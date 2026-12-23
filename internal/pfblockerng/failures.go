@@ -3,6 +3,7 @@ package pfblockerng
 import (
 	"context"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -12,6 +13,10 @@ import (
 // Why a list or a feed failed.
 const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
+	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
+	failedCountryKey   msg.Key = "pfblockerng.failed.countryKey"
+	failedCountryNone  msg.Key = "pfblockerng.failed.countryNoData"
+	failedCountryState msg.Key = "pfblockerng.failed.countryStatus"
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
 	failedDisk         msg.Key = "pfblockerng.failed.diskFull"
 	failedDownload     msg.Key = "pfblockerng.failed.download"
@@ -111,20 +116,30 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var out []Failure
 	for _, f := range answer.Failures {
 		if !slices.Contains(noFailure, f.Code) {
-			out = append(out, Failure{f.Resource, f.Code, f.Stage, f.Since, reason(f.Code, f.Params)})
+			out = append(out, Failure{f.Resource, f.Code, f.Stage, f.Since, reason(f.Resource, f.Code, f.Params)})
 		}
 	}
 	return out, nil
 }
 
 // reason is the text of a failure's code. Of params it takes only what the text names, by its type: one that does not read
-// gives the code's text without it.
-func reason(code string, params map[string]any) *msg.Error {
+// gives the code's text without it. The country data has texts of its own: it is MaxMind's, and no feed's.
+func reason(resource, code string, params map[string]any) *msg.Error {
 	// number is a whole number of params from 0 below a billion; absent says that params has none by that name.
 	number := func(name string) (n int, ok, absent bool) {
 		f, ok := params[name].(float64)
 		_, there := params[name]
 		return int(f), ok && f >= 0 && f < 1e9 && f == math.Trunc(f), !there
+	}
+	if resource == "geoip" || strings.HasPrefix(resource, "extra/geoip/") {
+		switch status, ok, _ := number("status"); {
+		case code != "http_status" || !ok || status < 100 || status > 999:
+			return msg.New(failedCountryData)
+		case status == 401:
+			return msg.New(failedCountryKey)
+		default:
+			return msg.New(failedCountryState).With(map[string]any{"status": status})
+		}
 	}
 	switch code {
 	case "http_status":
@@ -173,8 +188,10 @@ type ListFailure struct {
 	// Name, one of what the lists share.
 	ID, Name, Family string
 	Feed             string // "" for the list as a whole, or its own entries
-	Since            int64
-	Reason           *msg.Error
+	// Countries are the codes of the list's countries that failed for this reason, when it is theirs.
+	Countries []string
+	Since     int64
+	Reason    *msg.Error
 	// OldSource says that what the feed has is from before its source was changed.
 	OldSource bool
 }
@@ -198,6 +215,11 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 				lists["feed/"+l.FeedID(f.Name)] = of
 			}
 		}
+		of.Feed = ""
+		for _, code := range l.Countries {
+			of.Countries = []string{code}
+			lists["feed/"+l.FeedID(CountryFeed(l.Name, code))] = of
+		}
 	}
 	for _, class := range s.IPSettings.Combined {
 		for _, family := range []string{"ipv4", "ipv6"} {
@@ -209,6 +231,19 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 		of, ok := lists[f.resource]
 		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "group", "ip-aggregate", "ip-set"}, kind) {
 			continue // of a list, a feed or a class that is off or gone, which the next Update sees
+		}
+		// Without its files a geoip feed fails to be read, as one whose download failed.
+		if len(of.Countries) > 0 && f.code == "feed_fetch_failed" {
+			f.reason = msg.New(failedCountryNone)
+		}
+		// All countries of a list mostly fail together, as do the files of the country data: once is enough.
+		if len(of.Countries) > 0 || of.ID+of.Name == "" {
+			if i := slices.IndexFunc(out, func(o ListFailure) bool {
+				return o.ID == of.ID && o.Name == of.Name && (o.Countries == nil) == (of.Countries == nil) && reflect.DeepEqual(o.Reason, f.reason)
+			}); i >= 0 {
+				out[i].Countries, out[i].Since = append(out[i].Countries, of.Countries...), min(out[i].Since, f.since)
+				continue
+			}
 		}
 		of.Since, of.Reason, of.OldSource = f.since, f.reason, old[f.Kept()]
 		out = append(out, of)

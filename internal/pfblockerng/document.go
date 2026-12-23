@@ -43,6 +43,7 @@ type IPList struct {
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
+	Countries      []string  `json:"countries"` // two-letter codes
 	// SuppressionLimit is an IPv4 list's own widest network; 0 is the settings'.
 	SuppressionLimit int   `json:"suppressionLimit"`
 	KillStates       *bool `json:"killStates"` // nil is true
@@ -137,17 +138,24 @@ type IPSettings struct {
 		Password *Secret `json:"password"`
 	} `json:"proxy"`
 	IPinfoToken *Secret `json:"ipinfoToken"`
-	Suppression bool    `json:"suppression"`
+	MaxMind     *struct {
+		Account    string `json:"account"`
+		LicenseKey Secret `json:"licenseKey"`
+	} `json:"maxmind"`
+	Suppression bool `json:"suppression"`
 	Suppressed  []struct {
 		Address string `json:"address"`
 	} `json:"suppressed"`
 	SuppressionLimitV4 int `json:"suppressionLimitV4"`
 	SuppressionLimitV6 int `json:"suppressionLimitV6"`
 	Reputation         struct {
-		Max       bool `json:"max"`
-		MaxLimit  int  `json:"maxLimit"`
-		PMax      bool `json:"pMax"`
-		PMaxLimit int  `json:"pMaxLimit"`
+		Max               bool     `json:"max"`
+		MaxLimit          int      `json:"maxLimit"`
+		DMax              bool     `json:"dMax"`
+		DMaxLimit         int      `json:"dMaxLimit"`
+		PMax              bool     `json:"pMax"`
+		PMaxLimit         int      `json:"pMaxLimit"`
+		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
 }
@@ -224,12 +232,15 @@ func (s *Settings) Refs() map[string]Secret {
 	if t := s.IPSettings.IPinfoToken; t != nil {
 		out["/pfblockerng/ipSettings/ipinfoToken"] = *t
 	}
+	if m := s.IPSettings.MaxMind; m != nil {
+		out["/pfblockerng/ipSettings/maxmind/licenseKey"] = m.LicenseKey
+	}
 	return out
 }
 
 // Sources says of each feed that is on, in a list that is on, where its content comes from, by its FeedID: another value
 // needs another download. Its headers count, and a secret where it is part of the address or of a header, as a {field},
-// by its version.
+// by its version. A country is not among them: Core makes it from the country data, and again when that changes.
 func (s *Settings) Sources() map[string]string {
 	secrets := map[string]map[string]Secret{}
 	for _, c := range s.Credentials {
@@ -373,6 +384,9 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		for _, f := range l.Feeds {
 			feeds = append(feeds, s.feed(f, value))
 		}
+		for _, code := range l.Countries { // after the feeds, as path counts on
+			feeds = append(feeds, s.feed(Feed{Name: CountryFeed(l.Name, code), State: "enabled", Format: "geoip", Source: code}, value))
+		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
 			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": "", "customList": l.Entries,
@@ -399,7 +413,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		sets = append(sets, map[string]any{"id": c.ID, "values": fields})
 	}
-	proxyURL, proxyUser, proxyPassword, ipinfo := "", "", "", ""
+	proxyURL, proxyUser, proxyPassword, ipinfo, account, licenseKey := "", "", "", "", "", ""
 	if p := ip.Proxy; p != nil {
 		proxyURL, proxyUser = p.URL, p.Username
 		if p.Password != nil {
@@ -408,6 +422,9 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	}
 	if ip.IPinfoToken != nil {
 		ipinfo = value(ip.IPinfoToken.Secret)
+	}
+	if m := ip.MaxMind; m != nil {
+		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"], schedule["groups"] = ip.ScheduledUpdates, schedules
@@ -438,14 +455,16 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		},
 		"policy/ip": {
 			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": ip.KillStates,
-			"max": rep.Max, "maxLimit": rep.MaxLimit, "pMax": rep.PMax, "pMaxLimit": rep.PMaxLimit, "dMax": false, "dMaxLimit": 0,
-			// No country is excluded, so Max blocks the /24s of every country; pMax does whatever the action.
-			"countryWhitelistAction": "ignore", "countryBlacklistAction": "block", "countryWhitelist": []any{},
+			"max": rep.Max, "maxLimit": rep.MaxLimit, "pMax": rep.PMax, "pMaxLimit": rep.PMaxLimit, "dMax": rep.DMax, "dMaxLimit": rep.DMaxLimit,
+			// Max and dMax block the /24s of every country but the excluded ones, pMax those of all. The actions' other value
+			// writes lists for a Match rule, which Andaru has no use for.
+			"countryWhitelistAction": "ignore", "countryBlacklistAction": "block", "countryWhitelist": items("code", rep.ExcludedCountries),
 			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": items("cidr", suppressed[true]), "suppressionV6": items("cidr", suppressed[false]),
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
-		"extras":      {"ipinfoToken": ipinfo},
-		"hooks":       {"rows": hooks},
+		// The locale names countries in Core's own texts, which Andaru does not show.
+		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "maxmindCsvDisabled": false},
+		"hooks":  {"rows": hooks},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},
 		"dns":          {"pfbDnsEnabled": false},
@@ -460,6 +479,9 @@ func HoldsSignIn(source string) bool {
 	source = strings.ToLower(source)
 	return !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")
 }
+
+// CountryFeed is the name of the feed that holds a country's addresses in the list. The administrator never sees it.
+func CountryFeed(list, code string) string { return list + "_country_" + code }
 
 // feed is a feed of a group.
 func (s *Settings) feed(f Feed, value func(string) string) map[string]any {

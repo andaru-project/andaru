@@ -43,19 +43,20 @@ func TestPfbAPI(t *testing.T) {
 	const lists = `"lists":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feeds":[{"name":"a","checkedAt":null}]}],"failures":[]}`
 	b.run.settings.IPLists = append(b.run.settings.IPLists, pfblockerng.IPList{Name: "Off", Family: "ipv4"})
 	b.core.NextDue = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Unix()
-	state(`{"enabled":true,"core":true,"outpost":true,"updating":false,"update":null,"waiting":true,"applyPending":false,"nextUpdate":"2026-12-20T10:15:00Z","nextScheduled":"2026-12-21T00:00:00Z",` + lists)
+	b.core.Checked = map[string]int64{"extra:dcc": time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC).Unix()}
+	state(`{"enabled":true,"core":true,"outpost":true,"updating":false,"update":null,"waiting":true,"applyPending":false,"nextUpdate":"2026-12-20T10:15:00Z","nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` + lists)
 	b.clock = b.clock.Add(time.Minute)
 	if w := call(http.MethodPost, pfbUpdatePath, ""); w.Code != 202 || b.core.Took() != "manual ip none" {
 		t.Fatalf("update: %d %s", w.Code, w.Body)
 	}
 	refused(409, "UPDATE_RUNS")
 	b.ends(pfblockerng.Succeeded)
-	b.core.Checked = map[string]int64{"ipv4:a_v4": b.clock.Unix()}
+	b.core.Checked["ipv4:a_v4"] = b.clock.Unix()
 	b.core.Refuse["GetSchedule"] = "internal" // no time is known then, which is not that there was no check
-	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,` + lists)
+	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
 	delete(b.core.Refuse, "GetSchedule")
 	down = []string{generation.OutpostUnit}
-	state(`{"enabled":true,"core":true,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z",` +
+	state(`{"enabled":true,"core":true,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` +
 		strings.Replace(lists, "null", `"2026-12-20T10:06:05Z"`, 1))
 
 	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": "http_status", "params": map[string]any{"status": 404}, "message": "hunter2", "since": b.clock.Unix()}}
@@ -103,10 +104,10 @@ func TestPfbAPI(t *testing.T) {
 	b.run.pending = false
 	b.core.Stop()
 	refused(503, "PFBLOCKERNG_UNAVAILABLE")
-	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":null,` + lists)
+	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
 	b.set = pfbFile{}
 	refused(409, "PFBLOCKERNG_OFF")
-	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"lists":[],"failures":[]}`)
+	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,"lists":[],"failures":[]}`)
 	broken = errors.New("no systemd")
 	for _, c := range []struct {
 		method, path, body string
@@ -152,6 +153,42 @@ func TestPfbUpdateNowIsAudited(t *testing.T) {
 	}
 	if want := []audit.Result{audit.ResultPending, audit.ResultSuccess, audit.ResultPending, audit.ResultFailure}; !slices.Equal(results, want) {
 		t.Fatalf("results %v, want %v", results, want)
+	}
+}
+
+// A list's countries are no feeds to the administrator: they are shown where they fail only, by their codes.
+func TestPfbStatusOfCountries(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPLists[0].Countries = []string{"BR", "DE"}
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:Abuse_country_BR_v4", "stage": "download", "code": "feed_fetch_failed", "message": "hunter2", "since": 100},
+		{"resource": "feed/ipv4:Abuse_country_DE_v4", "stage": "download", "code": "feed_fetch_failed", "message": "hunter2", "since": 100}}
+	s, err := b.status(t.Context(), nil)
+	if err != nil || len(s.Lists) != 1 || len(s.Lists[0].Feeds) != 1 || s.Lists[0].Feeds[0].Name != "a" {
+		t.Fatalf("%+v %v", s.Lists, err)
+	}
+	if len(s.Failures) != 1 || s.Failures[0].ID != "pfl_1" || s.Failures[0].Feed != "" || !slices.Equal(s.Failures[0].Countries, []string{"BR", "DE"}) || s.Failures[0].Reason.Key != "pfblockerng.failed.countryNoData" {
+		t.Fatalf("%+v", s.Failures)
+	}
+}
+
+func TestPfbCountries(t *testing.T) {
+	a := &pfbAPI{countries: filepath.Join(t.TempDir(), "countries.json")}
+	call := func(method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbCountriesPath, nil), authz.ConfigurationRead))
+		return w
+	}
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.countriesUnavailable"`) {
+		t.Fatalf("missing: %d %s", w.Code, w.Body)
+	}
+	if err := os.WriteFile(a.countries, []byte(`[[831053,"XK","Kosovo","Europe"]]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"countries":[{"code":"XK","continent":"europe"}]}` {
+		t.Fatalf("countries: %d %s", w.Code, w.Body)
+	}
+	if w := call(http.MethodPost); w.Code != 405 {
+		t.Fatalf("post: %d", w.Code)
 	}
 }
 

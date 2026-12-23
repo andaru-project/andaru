@@ -84,11 +84,14 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
 			}}),
 		// The other family may use the same name, for the list and for a feed.
-		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre, "killStates": false}))
+		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre, "killStates": false,
+			// Countries alone make a list.
+			"feeds": nil, "countries": []any{"XK", "BR"}}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}, "suppressionLimitV4": 17, "suppressionLimitV6": 64, "killStates": true,
-		"reputation": map[string]any{"max": true, "maxLimit": 1, "pMax": false, "pMaxLimit": 50},
+		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
+		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}},
 		// In each family an address alone and a network, the IPv4 one written with its host bits; the IPv6 address
 		// lies in the IPv6 network, and is no duplicate of it.
 		"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": "Our office"}, map[string]any{"address": "10.1.0.0/8"},
@@ -101,6 +104,9 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	if got.Scripts[0].ID != pfbPre || got.Hooks[0].ID != pfbHook2 || got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
 		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
 		t.Fatalf("%+v", got)
+	}
+	if strings.Join(got.IPLists[1].Countries, ",") != "BR,XK" || strings.Join(got.IPSettings.Reputation.ExcludedCountries, ",") != "DE,NL" {
+		t.Fatalf("the countries are in no order: %v %v", got.IPLists[1].Countries, got.IPSettings.Reputation)
 	}
 	// Nothing is held of a section that is not there.
 	if empty := accepted(t, fixtureMap(t)); len(empty.PfBlockerNG.IPLists) != 0 {
@@ -151,6 +157,10 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"field in a header":        {feed(map[string]any{"credential": pfbCreds, "headers": []any{map[string]any{"name": "X", "value": "{key}"}}}), p + "/feeds/0/headers/0/value"},
 		"credentials for an AS":    {feed(map[string]any{"credential": pfbCreds, "source": "AS1", "format": "asn"}), p + "/feeds/0/credential"},
 		"credentials for rsync":    {feed(map[string]any{"credential": pfbCreds, "source": "rsync://x.example/a", "format": "rsync", "passwordField": "token"}), p + "/feeds/0/credential"},
+		"a country twice":          {map[string]any{"countries": []any{"DE", "DE"}}, p + "/countries"},
+		"a country in small":       {map[string]any{"countries": []any{"DE", "br"}}, p + "/countries/1"},
+		"a continent":              {map[string]any{"countries": []any{"Europe"}}, p + "/countries/0"},
+		"the name of a country":    {map[string]any{"countries": []any{"DE"}, "feeds": []any{pfbFeedMap(map[string]any{"name": "Abuse_country_DE"})}}, p + "/feeds/0/name"},
 		"the name of the entries":  {feed(map[string]any{"name": "Abuse_custom"}), p + "/feeds/0/name"},
 		"a field in ftp's source":  {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/{token}", "passwordField": "token"}), p + "/feeds/0/source"},
 		"headers over ftp":         {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/a", "passwordField": "token", "headers": []any{map[string]any{"name": "X", "value": "{token}"}}}), p + "/feeds/0/headers"},
@@ -191,7 +201,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	const settings = "/pfblockerng/ipSettings"
 	entry := func(address string) map[string]any { return map[string]any{"address": address} }
 	reputation := func(change map[string]any) map[string]any {
-		r := map[string]any{"max": false, "maxLimit": 5, "pMax": false, "pMaxLimit": 50}
+		r := map[string]any{"max": false, "maxLimit": 5, "dMax": false, "dMaxLimit": 5, "pMax": false, "pMaxLimit": 50}
 		for k, v := range change {
 			if v == nil {
 				delete(r, k)
@@ -210,32 +220,39 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		path   string
 		key    msg.Key // the message's key, where it is checked
 	}{
-		"no suppression switch":    {map[string]any{"suppression": nil}, settings, ""},
-		"IPv4 wider than /8":       {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address", pfblockerngSuppressedAddress},
-		"IPv4-mapped IPv6":         {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address", ""},
-		"IPv6 wider than /32":      {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address", ""},
-		"a name":                   {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address", ""},
-		"a zone":                   {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address", ""},
-		"the same network twice":   {map[string]any{"suppressed": []any{entry("192.0.2.0/24"), entry("192.0.2.9/24")}}, settings + "/suppressed/1/address", fieldPrefixDuplicate},
-		"a control character":      {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": "a\nb"}}}, settings + "/suppressed/0/description", ""},
-		"Core's field names":       {map[string]any{"suppressed": []any{map[string]any{"cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
-		"IPv4 limit above 17":      {map[string]any{"suppressionLimitV4": 18}, settings + "/suppressionLimitV4", ""},
-		"IPv6 limit above 64":      {map[string]any{"suppressionLimitV6": 65}, settings + "/suppressionLimitV6", ""},
-		"a reputation limit of 0":  {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation/maxLimit", ""},
-		"a reputation limit of 51": {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 5, "pMax": true, "pMaxLimit": 51}}, settings + "/reputation/pMaxLimit", ""},
-		"a mode without its limit": {map[string]any{"reputation": map[string]any{"max": true, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation", ""},
-		"a negative IPv4 limit":    {map[string]any{"suppressionLimitV4": -1}, settings + "/suppressionLimitV4", ""},
-		"a negative IPv6 limit":    {map[string]any{"suppressionLimitV6": -1}, settings + "/suppressionLimitV6", ""},
-		"a Max limit of 51":        {reputation(map[string]any{"maxLimit": 51}), settings + "/reputation/maxLimit", ""},
-		"a pMax limit of 0":        {reputation(map[string]any{"pMaxLimit": 0}), settings + "/reputation/pMaxLimit", ""},
-		"no max":                   {reputation(map[string]any{"max": nil}), settings + "/reputation", ""},
-		"no maxLimit":              {reputation(map[string]any{"maxLimit": nil}), settings + "/reputation", ""},
-		"no pMax":                  {reputation(map[string]any{"pMax": nil}), settings + "/reputation", ""},
-		"no pMaxLimit":             {reputation(map[string]any{"pMaxLimit": nil}), settings + "/reputation", ""},
-		"dMax":                     {reputation(map[string]any{"dMax": true}), settings + "/reputation", ""},
-		"a key beside an address":  {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
-		"a description too long":   {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": strings.Repeat("a", 4097)}}}, settings + "/suppressed/0/description", ""},
-		"4097 addresses":           {map[string]any{"suppressed": rows}, settings + "/suppressed", ""},
+		"no suppression switch":     {map[string]any{"suppression": nil}, settings, ""},
+		"IPv4 wider than /8":        {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address", pfblockerngSuppressedAddress},
+		"IPv4-mapped IPv6":          {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address", ""},
+		"IPv6 wider than /32":       {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address", ""},
+		"a name":                    {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address", ""},
+		"a zone":                    {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address", ""},
+		"the same network twice":    {map[string]any{"suppressed": []any{entry("192.0.2.0/24"), entry("192.0.2.9/24")}}, settings + "/suppressed/1/address", fieldPrefixDuplicate},
+		"a control character":       {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": "a\nb"}}}, settings + "/suppressed/0/description", ""},
+		"Core's field names":        {map[string]any{"suppressed": []any{map[string]any{"cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
+		"IPv4 limit above 17":       {map[string]any{"suppressionLimitV4": 18}, settings + "/suppressionLimitV4", ""},
+		"IPv6 limit above 64":       {map[string]any{"suppressionLimitV6": 65}, settings + "/suppressionLimitV6", ""},
+		"a reputation limit of 0":   {reputation(map[string]any{"maxLimit": 0}), settings + "/reputation/maxLimit", ""},
+		"a reputation limit of 51":  {reputation(map[string]any{"pMaxLimit": 51}), settings + "/reputation/pMaxLimit", ""},
+		"a mode without its limit":  {reputation(map[string]any{"dMaxLimit": nil}), settings + "/reputation", ""},
+		"a negative IPv4 limit":     {map[string]any{"suppressionLimitV4": -1}, settings + "/suppressionLimitV4", ""},
+		"a negative IPv6 limit":     {map[string]any{"suppressionLimitV6": -1}, settings + "/suppressionLimitV6", ""},
+		"a Max limit of 51":         {reputation(map[string]any{"maxLimit": 51}), settings + "/reputation/maxLimit", ""},
+		"a pMax limit of 0":         {reputation(map[string]any{"pMaxLimit": 0}), settings + "/reputation/pMaxLimit", ""},
+		"no max":                    {reputation(map[string]any{"max": nil}), settings + "/reputation", ""},
+		"no maxLimit":               {reputation(map[string]any{"maxLimit": nil}), settings + "/reputation", ""},
+		"no pMax":                   {reputation(map[string]any{"pMax": nil}), settings + "/reputation", ""},
+		"no pMaxLimit":              {reputation(map[string]any{"pMaxLimit": nil}), settings + "/reputation", ""},
+		"no dMax":                   {reputation(map[string]any{"dMax": nil}), settings + "/reputation", ""},
+		"a dMax limit of 51":        {reputation(map[string]any{"dMaxLimit": 51}), settings + "/reputation/dMaxLimit", ""},
+		"a dMax limit of 0":         {reputation(map[string]any{"dMaxLimit": 0}), settings + "/reputation/dMaxLimit", ""},
+		"an excluded name":          {reputation(map[string]any{"excludedCountries": []any{"Germany"}}), settings + "/reputation/excludedCountries/0", ""},
+		"an excluded one twice":     {reputation(map[string]any{"excludedCountries": []any{"DE", "DE"}}), settings + "/reputation/excludedCountries", ""},
+		"a key without an account":  {map[string]any{"maxmind": map[string]any{"licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind", ""},
+		"an account without a key":  {map[string]any{"maxmind": map[string]any{"account": "1"}}, settings + "/maxmind", ""},
+		"an account that is a name": {map[string]any{"maxmind": map[string]any{"account": "me@x.example", "licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind/account", ""},
+		"a key beside an address":   {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
+		"a description too long":    {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": strings.Repeat("a", 4097)}}}, settings + "/suppressed/0/description", ""},
+		"4097 addresses":            {map[string]any{"suppressed": rows}, settings + "/suppressed", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
@@ -399,6 +416,7 @@ func TestPfBlockerNGRealized(t *testing.T) {
 			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": updated, "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
 			"ipSettings": map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated},
+				"maxmind":    map[string]any{"account": "1", "licenseKey": map[string]any{"secret": "z", "version": "3", "updatedAt": updated}},
 				"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": description}}}}})
 		return raw
 	}
@@ -516,5 +534,50 @@ func TestPfBlockerNGInSnapshot(t *testing.T) {
 	snap, err := publicSnapshot(s)
 	if err != nil || !bytes.Contains(snap.Value, []byte(`"pfblockerng":{"ipLists":[{"id":"`+id)) {
 		t.Fatalf("%s %v", snap.Value, err)
+	}
+}
+
+// MaxMind's license key is a secret as the others: written once, kept with {}, shown to nobody, given to Core, and gone with
+// the account.
+func TestPfBlockerNGMaxMind(t *testing.T) {
+	s := seededState(t)
+	settings := func(fields map[string]any) string {
+		raw, err := json.Marshal(pfbSettingsMap(fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := "0"
+		if s.Config.PfBlockerNG.IPSettings != nil {
+			version = string(versionOf(&s, listKey("pfblockerng.ipSettings")).Version)
+		}
+		return `{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"` + version + `","value":` + string(raw) + `}`
+	}
+	list := pfbListMap(map[string]any{"feeds": nil, "countries": []any{"DE"}})
+	delete(list, "id")
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func(set string) map[string]any {
+		return map[string]any{"maxmind": map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk", "set": set, "expectedVersion": "0"}}}
+	}
+	mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.ipLists","value":`+string(raw)+`},`+settings(key("hunter2"))+`]}`)
+	snap, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snap.Value, []byte("hunter")) || !bytes.Contains(snap.Value, []byte(`"licenseKey":{"secret":"mk","isSet":true`)) || !bytes.Contains(snap.Value, []byte(`"countries":["DE"]`)) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 1 || refs[0].ref.Secret != "mk" || refs[0].path != "/pfblockerng/ipSettings/maxmind/licenseKey" || s.Secrets.Scopes["core"]["mk"].Kind != "pfblockerng" {
+		t.Fatalf("realized %+v", refs)
+	}
+	mustRun(t, &s, `{"operations":[`+settings(map[string]any{"maxmind": map[string]any{"account": "654321", "licenseKey": map[string]any{}}})+`]}`)
+	if m := s.Config.PfBlockerNG.IPSettings.MaxMind; m.Account != "654321" || s.Secrets.Scopes["core"]["mk"].Value != "hunter2" {
+		t.Fatalf("%+v", m)
+	}
+	mustRun(t, &s, `{"operations":[`+settings(nil)+`]}`)
+	if s.Config.PfBlockerNG.IPSettings.MaxMind != nil || s.Secrets.Scopes["core"]["mk"].Value != "" {
+		t.Fatal("the key outlives the account")
+	}
+	if _, err = run(t, &s, `{"operations":[`+settings(key("a\nb"))+`]}`); !strings.Contains(faultText(err), "/maxmind/licenseKey") {
+		t.Fatalf("control character: %s", faultText(err))
 	}
 }

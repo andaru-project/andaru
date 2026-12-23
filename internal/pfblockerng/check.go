@@ -41,6 +41,7 @@ const (
 	headerValue           msg.Key = "pfblockerng.check.headerValue"
 	headersNeedHTTP       msg.Key = "pfblockerng.check.headersNeedHTTP"
 	keyPlaceholder        msg.Key = "pfblockerng.check.keyPlaceholder"
+	licenseKey            msg.Key = "pfblockerng.check.licenseKey"
 	localSource           msg.Key = "pfblockerng.check.localSource"
 	proxyURL              msg.Key = "pfblockerng.check.proxy"
 	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
@@ -189,6 +190,8 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		name = redact.Text(name, forms)
 		m := checks[e.Code]
 		switch {
+		case strings.HasSuffix(path, "/maxmind/licenseKey"):
+			m = msg.New(licenseKey)
 		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
 			m = msg.New(nameReserved)
 		case e.Code == "invalid_header_value" && named:
@@ -448,6 +451,8 @@ var (
 		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
 		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
+		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
+		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
@@ -477,6 +482,14 @@ func (s *Settings) path(field string) string {
 			return section
 		}
 		out := fmt.Sprintf("%s/ipLists/%d%s", section, i, groupFields[m[3]])
+		// The countries' feeds follow the administrator's.
+		if n, err := strconv.Atoi(m[4]); m[3] == "feeds" && err == nil && n >= len(s.IPLists[i].Feeds) {
+			out = fmt.Sprintf("%s/ipLists/%d/countries", section, i)
+			if n -= len(s.IPLists[i].Feeds); n < len(s.IPLists[i].Countries) {
+				out += "/" + strconv.Itoa(n)
+			}
+			return out
+		}
 		if m[3] == "feeds" && m[4] != "" {
 			out += "/" + m[4] + feedFields[m[5]]
 			if m[5] == "headers" && m[6] != "" {

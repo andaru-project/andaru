@@ -9684,6 +9684,15 @@
       ],
       "additionalProperties": false
     },
+    "pfbCountries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]{2}$"
+      },
+      "maxItems": 300,
+      "uniqueItems": true
+    },
     "pfbListFields": {
       "allOf": [
         {
@@ -9775,6 +9784,9 @@
                 "$ref": "#/$defs/pfbFeed"
               },
               "maxItems": 500
+            },
+            "countries": {
+              "$ref": "#/$defs/pfbCountries"
             },
             "suppressionLimit": {
               "type": "integer",
@@ -10031,6 +10043,17 @@
               "minimum": 1,
               "maximum": 50
             },
+            "dMax": {
+              "type": "boolean"
+            },
+            "dMaxLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "excludedCountries": {
+              "$ref": "#/$defs/pfbCountries"
+            },
             "pMax": {
               "type": "boolean"
             },
@@ -10043,6 +10066,8 @@
           "required": [
             "max",
             "maxLimit",
+            "dMax",
+            "dMaxLimit",
             "pMax",
             "pMaxLimit"
           ],
@@ -10087,6 +10112,23 @@
               },
               "required": [
                 "url"
+              ],
+              "additionalProperties": false
+            },
+            "maxmind": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "licenseKey": {
+                  "$ref": "#/$defs/secretRef"
+                }
+              },
+              "required": [
+                "account",
+                "licenseKey"
               ],
               "additionalProperties": false
             },
@@ -10146,6 +10188,42 @@
               ],
               "additionalProperties": false
             },
+            "maxmind": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "licenseKey": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/secretWrite"
+                        },
+                        {
+                          "properties": {
+                            "set": {
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 0
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "account",
+                "licenseKey"
+              ],
+              "additionalProperties": false
+            },
             "ipinfoToken": {
               "oneOf": [
                 {
@@ -10199,6 +10277,23 @@
               },
               "required": [
                 "url"
+              ],
+              "additionalProperties": false
+            },
+            "maxmind": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "licenseKey": {
+                  "$ref": "#/$defs/secretView"
+                }
+              },
+              "required": [
+                "account",
+                "licenseKey"
               ],
               "additionalProperties": false
             },

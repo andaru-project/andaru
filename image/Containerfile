@@ -32,10 +32,13 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/src/locales/ web/src/locales/
-# The Feeds page reads the pinned catalog of feeds with internal/pfblockerng: a pin that it cannot read fails the build.
+# The pages read the pinned catalog of feeds and table of countries with internal/pfblockerng: a pin that it cannot read
+# fails the build.
 COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/pfblockerng_feeds.json /catalog/feeds.json
 COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/i18n/ /catalog/i18n/
-RUN PFBLOCKERNG_CATALOG=/catalog/feeds.json CGO_ENABLED=0 go test -count=1 -run '^TestPinnedCatalog$' ./internal/pfblockerng
+COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /catalog/countries.json
+RUN PFBLOCKERNG_CATALOG=/catalog/feeds.json PFBLOCKERNG_COUNTRIES=/catalog/countries.json CGO_ENABLED=0 \
+    go test -count=1 -run '^TestPinned(Catalog|Countries)$' ./internal/pfblockerng
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
@@ -85,6 +88,7 @@ COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/
 # The catalog of known feeds and the catalogs of its texts, which the Feeds page offers.
 COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/pfblockerng_feeds.json /usr/lib/pfblockerng/catalog/feeds.json
 COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/i18n/ /usr/lib/pfblockerng/catalog/i18n/
+COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /usr/lib/pfblockerng/catalog/countries.json
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 COPY packaging/man/ /usr/share/man/man8/
 COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/

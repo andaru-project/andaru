@@ -327,3 +327,40 @@ func TestPinnedCatalog(t *testing.T) {
 		}
 	}
 }
+
+// The table of countries is Core's own file: [GeoNames ID, code, name, continent] each. Only codes and continents are read.
+func TestReadCountries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "countries.json")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ReadCountries(path); err == nil {
+		t.Error("a table that is not there read")
+	}
+	write(`[[49518,"RW","Rwanda","Africa"],[831053,"XK","Kosovo","Europe"]]`)
+	if got, err := ReadCountries(path); err != nil || !slices.Equal(got, []Country{{"RW", "africa"}, {"XK", "europe"}}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, text := range []string{`{}`, `[]`, `[[1,"RW","Rwanda"]]`, `[[1,"rw","Rwanda","Africa"]]`, `[[1,"RW","Rwanda","Atlantis"]]`, `[[1,2,"Rwanda","Africa"]]`} {
+		write(text)
+		if got, err := ReadCountries(path); err == nil {
+			t.Errorf("%s read as %v", text, got)
+		}
+	}
+}
+
+// TestPinnedCountries reads the table of countries that the image takes from the pinned pfBlockerNG, where the image's build
+// runs it (PFBLOCKERNG_COUNTRIES names the file).
+func TestPinnedCountries(t *testing.T) {
+	path := os.Getenv("PFBLOCKERNG_COUNTRIES")
+	if path == "" {
+		t.Skip("PFBLOCKERNG_COUNTRIES names no table")
+	}
+	got, err := ReadCountries(path)
+	if err != nil || len(got) < 200 || !slices.Contains(got, Country{"XK", "europe"}) {
+		t.Fatalf("%d countries: %v", len(got), err)
+	}
+}

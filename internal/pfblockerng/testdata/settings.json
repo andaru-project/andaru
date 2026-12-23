@@ -32,7 +32,11 @@
     },
     "extras": {
       "values": {
-        "ipinfoToken": "ipinfo-token"
+        "ipinfoToken": "ipinfo-token",
+        "maxmindAccount": "123456",
+        "maxmindCsvDisabled": false,
+        "maxmindKey": "maxmind_key",
+        "maxmindLocale": "en"
       }
     },
     "feeds/dnsbl": {
@@ -96,6 +100,28 @@
                 "headers": [],
                 "state": "enabled",
                 "url": "rsync://z.example/a"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "geoip",
+                "header": "Abuse_country_BR",
+                "headers": [],
+                "state": "enabled",
+                "url": "BR"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "geoip",
+                "header": "Abuse_country_DE",
+                "headers": [],
+                "state": "enabled",
+                "url": "DE"
               }
             ],
             "listClass": "deny",
@@ -143,7 +169,30 @@
             "action": "Alias_Native",
             "bindAddress": "",
             "customList": "2001:db8::/32\n",
-            "feeds": [],
+            "feeds": [
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "geoip",
+                "header": "Abuse_country_BR",
+                "headers": [],
+                "state": "enabled",
+                "url": "BR"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "geoip",
+                "header": "Abuse_country_XK",
+                "headers": [],
+                "state": "enabled",
+                "url": "XK"
+              }
+            ],
             "listClass": "native",
             "name": "Abuse",
             "postScript": "",
@@ -208,10 +257,17 @@
           }
         ],
         "countryBlacklistAction": "block",
-        "countryWhitelist": [],
+        "countryWhitelist": [
+          {
+            "code": "DE"
+          },
+          {
+            "code": "NL"
+          }
+        ],
         "countryWhitelistAction": "ignore",
-        "dMax": false,
-        "dMaxLimit": 0,
+        "dMax": true,
+        "dMaxLimit": 10,
         "dedup": true,
         "etBlock": [],
         "etMatch": [],
@@ -271,5 +327,5 @@
       }
     }
   },
-  "revision": 62156475735025
+  "revision": 2184240831958365
 }

@@ -88,7 +88,7 @@ func TestClientFailures(t *testing.T) {
 	core := pfbtest.New(t)
 	c := pfblockerng.Client{Socket: core.Socket}
 	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipSettings":{"combined":["deny"]},"ipLists":[
-		{"id":"ipl_4","name":"Bad","enabled":true,"family":"ipv4","feeds":[{"name":"a","state":"enabled"},{"name":"off","state":"disabled"}]},
+		{"id":"ipl_4","name":"Bad","enabled":true,"family":"ipv4","countries":["DE","FR"],"feeds":[{"name":"a","state":"enabled"},{"name":"off","state":"disabled"}]},
 		{"id":"ipl_6","name":"Bad","enabled":true,"family":"ipv6"},{"id":"ipl_7","name":"Off","family":"ipv4","feeds":[{"name":"z"}]}]}}`))
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +129,14 @@ func TestClientFailures(t *testing.T) {
 		{"ip-set/Bad/ipv6", "set_not_applied", nil, "ipl_6 Bad ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-aggregate/deny/ipv6", "set_not_applied", nil, " deny ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-set/feeds", "feed_lists_not_kept", nil, "    false: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
+		{"feed/ipv4:Bad_country_DE_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 [DE] false: There is no country data yet. It comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP."},
+		{"feed/ipv4:Bad_country_FR_v4", "script_failed", nil, "ipl_4 Bad ipv4 [FR] false: The script of the list failed on the download. System › Logs may say why."},
+		{"feed/ipv6:Bad_country_DE_v6", "feed_fetch_failed", nil, ""}, {"feed/ipv4:Bad_country_NL_v4", "feed_fetch_failed", nil, ""},
+		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "    false: MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Country data that is here stays in use."},
+		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "    false: The country data could not be downloaded: MaxMind answered with HTTP status 429. Data that is here stays in use."},
+		{"extra/geoip/GeoLite2-Country.tar.gz", "extra_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
+		{"extra/geoip/countries", "country_conversion_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
+		{"geoip", "country_lookup_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
 		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
 	} {
@@ -141,7 +149,11 @@ func TestClientFailures(t *testing.T) {
 		}
 		got := ""
 		for _, l := range settings.Failed(failures, map[string]bool{"ipv4:a_v4": true}) {
-			got += fmt.Sprintf("%s %s %s %s %v: %v", l.ID, l.Name, l.Family, l.Feed, l.OldSource, l.Reason)
+			what := l.Feed
+			if len(l.Countries) > 0 {
+				what = fmt.Sprint(l.Countries)
+			}
+			got += fmt.Sprintf("%s %s %s %s %v: %v", l.ID, l.Name, l.Family, what, l.OldSource, l.Reason)
 			if l.Since != 100 {
 				t.Errorf("since %d", l.Since)
 			}
@@ -149,5 +161,38 @@ func TestClientFailures(t *testing.T) {
 		if got != f.want {
 			t.Errorf("%s %s:\n%s, want\n%s", f.resource, f.code, got, f.want)
 		}
+	}
+}
+
+// The countries of a list that failed alike are one failure, as are the files of the country data.
+func TestClientFailuresOfCountries(t *testing.T) {
+	core := pfbtest.New(t)
+	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipLists":[
+		{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","countries":["BR","DE","FR"]},{"id":"ipl_2","name":"Two","enabled":true,"family":"ipv4","countries":["DE"]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fail := func(resource, code string, since int, status any) map[string]any {
+		return map[string]any{"resource": resource, "stage": "download", "code": code, "params": map[string]any{"status": status}, "since": since}
+	}
+	core.Failures = []map[string]any{
+		fail("extra/geoip/GeoLite2-Country-CSV.zip", "http_status", 9, 503), fail("extra/geoip/GeoLite2-Country.tar.gz", "http_status", 8, 503),
+		fail("feed/ipv4:One_country_BR_v4", "feed_fetch_failed", 7, nil), fail("feed/ipv4:One_country_DE_v4", "script_failed", 5, nil),
+		fail("feed/ipv4:One_country_FR_v4", "feed_fetch_failed", 6, nil), fail("feed/ipv4:Two_country_DE_v4", "feed_fetch_failed", 4, nil),
+	}
+	failures, err := pfblockerng.Client{Socket: core.Socket}.Failures(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, l := range settings.Failed(failures, nil) {
+		got += fmt.Sprintf("%s%v%d %s\n", l.ID, l.Countries, l.Since, l.Reason.Key)
+	}
+	if want := `[]8 pfblockerng.failed.countryStatus
+ipl_1[BR FR]6 pfblockerng.failed.countryNoData
+ipl_1[DE]5 pfblockerng.failed.script
+ipl_2[DE]4 pfblockerng.failed.countryNoData
+`; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
