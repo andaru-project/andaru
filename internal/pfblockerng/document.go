@@ -374,7 +374,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
 	hooks := []any{}
 	for i, h := range s.Hooks {
-		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled})
+		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled, "credentialSets": []any{}})
 	}
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"groups": groups["ipv4"]},

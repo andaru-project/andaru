@@ -3,9 +3,9 @@ package pfblockerng
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -299,9 +299,9 @@ func TestHooks(t *testing.T) {
 		return out.Projections.Hooks.Values.Rows, out.Revision
 	}
 	rows, was := file(withHooks)
-	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "timeout": 60.0, "enabled": false},
-		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "timeout": 5.0, "enabled": true}}
-	if !slices.EqualFunc(rows, want, maps.Equal) {
+	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "timeout": 60.0, "enabled": false, "credentialSets": []any{}},
+		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "timeout": 5.0, "enabled": true, "credentialSets": []any{}}}
+	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("%v", rows)
 	}
 	for _, change := range [][2]string{{"is not for", "is never for"}, {`"timeout":5`, `"timeout":6`}, {`"enabled":false`, `"enabled":true`}} {
