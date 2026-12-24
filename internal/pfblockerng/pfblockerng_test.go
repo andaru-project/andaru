@@ -782,7 +782,7 @@ func TestRealCore(t *testing.T) {
 		for ; err == nil && u.Running && ctx.Err() == nil; u, err = client.Update(t.Context()) {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if err != nil || u.Running || u.Trigger != "manual" || u.ForceDownload != want {
+		if err != nil || u.Running || u.Trigger != "manual" || u.ForceParse || u.ForceDownload != want {
 			t.Fatalf("%+v %v", u, err)
 		}
 	}

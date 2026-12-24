@@ -763,7 +763,7 @@ func TestPfbFailuresAfterTheDownload(t *testing.T) {
 	b.after(pfbEvery, "manual ip scheduled")
 }
 
-// Core's download of every feed passes over a list that is never updated: one without an Update of its own downloads it.
+// A list that is never updated needs no download of every feed: any Update gets its feed while it has no list.
 func TestPfbFailuresAfterTheDownloadNever(t *testing.T) {
 	b := newPfbBench(t)
 	b.run.settings.IPSettings.ScheduledUpdates = false

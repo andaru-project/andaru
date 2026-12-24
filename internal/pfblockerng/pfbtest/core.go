@@ -147,10 +147,11 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	case "StartUpdate":
 		strict := json.NewDecoder(bytes.NewReader(raw))
 		strict.DisallowUnknownFields()
-		if strict.Decode(&struct {
+		var asked struct {
 			RequestID, Trigger, Scope, ForceDownload, Lifecycle, PkgOp string
 			ForceParse                                                 bool
-		}{}) != nil {
+		}
+		if strict.Decode(&asked) != nil || asked.ForceParse { // which the engine never asks for
 			refuse("invalid_argument")
 			return
 		}
