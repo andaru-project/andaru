@@ -133,9 +133,10 @@ those of a point in time run one after another in it.
 
 - **A hook starts no program** (owner, 2026-12-22): Core's Starlark has no way to
   ([pfBlockerNG#5715](https://github.com/pfBlockerNG/pfBlockerNG/issues/5715)).
-- **`http` reads no local file and no socket of the box's own** (tried with Core). It is Go's
-  `http.DefaultClient`: `file://` and `unix://` fail with `unsupported protocol scheme`, and so does a redirect to
-  `file://`. It reaches every TCP service the box and its networks serve, its own loopback and the management web UI
+- **`http` reads no local file and no socket of the box's own** (tried with Core): `file://` and `unix://` fail with
+  `unsupported protocol scheme`, and so does a redirect to `file://`. It follows a redirect only when the hook asks for it
+  (`follow_redirects = True`), and never from HTTPS to HTTP
+  ([pfBlockerNG#5835](https://github.com/pfBlockerNG/pfBlockerNG/issues/5835)). It reaches every TCP service the box and its networks serve, its own loopback and the management web UI
   included, as any client there does; Core's API is a Unix socket, which it cannot reach.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
