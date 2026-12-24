@@ -408,7 +408,8 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   as unlocked that stays blocked. The own entries of an earlier list block an address too, whatever a feed of a later one holds.
 - **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
   off and its Update is still to come. The answer then says that nothing was changed, and to try again in a
-  few minutes. The rows of other addresses never stand in the way: Core takes back every row that it holds.
+  few minutes. Core takes the rows of other addresses back as it holds them, so they are in the way only when an Update
+  ends one of them at that moment.
 - **An address that becomes an own entry during its unlock** is blocked again by the next Update. Core ends the unlock
   once an own entry holds the address in every list that has it
   ([pfBlockerNG#5811](https://github.com/pfBlockerNG/pfBlockerNG/issues/5811)); while a feed of another list still does, the page

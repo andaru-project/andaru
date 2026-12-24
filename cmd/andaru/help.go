@@ -307,9 +307,8 @@ Commands:
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address
           (NOT_BLOCKED), when a list's own entries hold it, also as part
-          of a network, and no feed has the same entry (OWN_ENTRIES), and
-          while pfBlockerNG has not finished an earlier change
-          (LISTS_CHANGE: try again in a few minutes)
+          of a network (OWN_ENTRIES), and while the lists that hold it are
+          changing (LISTS_CHANGE: try again in a few minutes)
   lock    End an unlock before its time: the address is blocked again.
           Also refused as LISTS_CHANGE
 `},
