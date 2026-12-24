@@ -2,6 +2,7 @@ package pfblockerng
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -359,7 +360,7 @@ func TestShippedCatalog(t *testing.T) {
 		}
 	}
 	if b, err := readBundle(path); err != nil || b.Scripts["ip_pre_pfB_AWS_EU.star"] == "" {
-		t.Errorf("the list scripts: %v", err)
+		t.Errorf("no ip_pre_pfB_AWS_EU.star in the list scripts %q: %v", slices.Sorted(maps.Keys(b.Scripts)), err)
 	}
 }
 

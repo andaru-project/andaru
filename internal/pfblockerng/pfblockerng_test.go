@@ -433,6 +433,13 @@ func TestCheckScriptsAlone(t *testing.T) {
 	if err != nil || r == nil || len(r.Problems) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
+	// One that does not read is the check's own fault, not a script's.
+	if err := os.WriteFile(filepath.Join(root, "share/feeds.bundle"), []byte("signature\n{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = checker.Check(t.Context(), json.RawMessage(withScripts), nil); err == nil || !strings.Contains(err.Error(), "share/feeds.bundle: ") {
+		t.Fatalf("%+v %v", r, err)
+	}
 }
 
 // Core loads the hooks as it loads the scripts, from a folder of their own, and without http: a check must not reach the
