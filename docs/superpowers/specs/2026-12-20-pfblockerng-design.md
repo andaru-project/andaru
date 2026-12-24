@@ -230,7 +230,7 @@ Without this object each of these fields has Core's own default, and the lists c
 - **Not offered yet:** ET IQRisk, which needs an ET feed with its `iprepdata` and the categories to block or match
   (`etBlock`, `etMatch`).
 - **Suppression** works on what feeds bring, and leaves an address or a network typed in a list's own entries as it is,
-  unless the list looks up its own entries (`resolveEntries`). While it is on,
+  except in a list that blocks and looks up its own entries (`resolveEntries`). While it is on,
   Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
   ones (a wider public network that holds some stays whole), and a
   feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
