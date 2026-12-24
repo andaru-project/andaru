@@ -5,8 +5,8 @@ Describe 'pfBlockerNG packaging'
   core="$root/packaging/systemd/pfblockerng-core.service"
   outpost="$root/packaging/systemd/pfblockerng-outpost.service"
 
-  It 'pins the source by a whole commit'
-    When call grep -Ecx 'ARG PFBLOCKERNG_COMMIT=[0-9a-f]{40}' "$root/image/Containerfile"
+  It 'builds the newest devel unless a build names a commit'
+    When call grep -cx 'ARG PFBLOCKERNG_COMMIT=devel' "$root/image/Containerfile"
     The output should equal 1
   End
 

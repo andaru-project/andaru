@@ -9,7 +9,7 @@ const bambenek = { name: 'BBC_C2', source: 'https://faf.example.com/c2.txt', cre
 const honeypot = { name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list_of_ips.php?rss=1', script: 'ip_pre_pfB_ProjectHoneyPot.star' };
 
 const group: PfbCatalogGroup = {
-  name: 'PRI1', action: 'deny', every: '1h', feeds: [
+  name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [
     { provider: 'Internet Storm Center', variants: [isc] },
     { provider: 'Gone', discontinued: true, variants: [{ name: 'Gone', source: 'https://gone.example/list.txt' }] },
     { provider: 'Q-Feeds', variants: [qfeeds] },
@@ -101,7 +101,7 @@ describe('pfBlockerNG catalog', () => {
   });
 
   it('lets a Permit group out, and takes the script its feeds need', () => {
-    const dns: PfbCatalogGroup = { name: 'AWS_4', action: 'permit', every: 'weekly', feeds: [{ provider: 'AWS', variants: [honeypot] }] };
+    const dns: PfbCatalogGroup = { name: 'AWS_4', description: '', action: 'permit', every: 'weekly', feeds: [{ provider: 'AWS', variants: [honeypot] }] };
     const p = listPayload(groupDraft(dns, 'ipv4', () => honeypot, [], []).draft);
     expect(p).toMatchObject({ action: 'permit', outbound: {}, update: { every: 'weekly' }, script: 'ip_pre_pfB_ProjectHoneyPot.star' });
     expect(p.inbound).toBeUndefined();

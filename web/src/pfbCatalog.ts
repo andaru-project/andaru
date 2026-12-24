@@ -4,9 +4,11 @@ import type { SavedObject } from './types';
 // pfBlockerNG's catalog of known feeds, as GET /api/v1/pfblockerng/catalog serves it, with its texts in the page's
 // language (ApiClient.pfbCatalog).
 
+export interface PfbCatalogInfo { text: string; warning?: boolean }
 export interface PfbCatalogVariant {
   name: string;
   source: string;
+  info?: PfbCatalogInfo[];
   pastSources?: string[];
   script?: string;
   credential?: string;
@@ -15,7 +17,7 @@ export interface PfbCatalogVariant {
   headers?: Array<{ name: string; value: string }>;
 }
 export interface PfbCatalogFeed { provider: string; website?: string; discontinued?: boolean; variants: PfbCatalogVariant[] }
-export interface PfbCatalogGroup { name: string; action: 'deny' | 'permit'; every?: string; discontinued?: boolean; feeds: PfbCatalogFeed[] }
+export interface PfbCatalogGroup { name: string; description: string; info?: PfbCatalogInfo[]; action: 'deny' | 'permit'; every?: string; discontinued?: boolean; feeds: PfbCatalogFeed[] }
 export interface PfbCatalogCredentials { label: string; register?: string; fields: Array<{ id: string; label: string }> }
 export interface PfbCatalog { ipv4: PfbCatalogGroup[]; ipv6: PfbCatalogGroup[]; credentials: Record<string, PfbCatalogCredentials> }
 
@@ -102,7 +104,7 @@ export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, chosen: (f
     if (held?.why === 'found' || held?.why === 'taken') left.taken.push(v.name);
     return held ? [] : [v];
   });
-  // shortcut: feeds that need different scripts get none, and fail; no group of the pinned catalog mixes them.
+  // shortcut: feeds that need different scripts get none, and fail; no group of the catalog mixes them.
   const scripts = new Set(variants.map((v) => v.script ?? ''));
   const draft: PfbListDraft = { ...catalogList(group, family, lists), script: scripts.size === 1 ? [...scripts][0] : '', feeds: variants.map((v) => catalogFeedDraft(v, credentials)) };
   return { draft, left };

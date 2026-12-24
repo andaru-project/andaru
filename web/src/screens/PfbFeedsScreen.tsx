@@ -4,10 +4,9 @@ import { useSearchParams } from 'react-router';
 import type { ApiClient } from '../api';
 import { locale, t } from '../i18n';
 import {
-  feedDraft, fits, foundIn, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogVariant,
+  feedDraft, fits, foundIn, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
 import { familyName, hasCountryAccess, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbIPList, type PfbListDraft, type PfbScript } from '../pfblockerng';
-import type { CatalogArgs } from '../catalogArgs';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -18,23 +17,6 @@ interface PfbFeedsScreenProps { api: ApiClient; session: Session; onSaved(): voi
 
 type Tab = PfbFamily | 'credentials';
 const tabs: Tab[] = ['ipv4', 'ipv6', 'credentials'];
-
-// What a group holds, in Andaru's words, by the catalog's name of it. A group a newer catalog adds has none until it is
-// written here: its name and its feeds say what it is.
-const groupTexts: Record<string, Extract<keyof CatalogArgs, `pfb.feeds.about.${string}`>> = {
-  PRI1: 'pfb.feeds.about.tier1', PRI2: 'pfb.feeds.about.tier2', PRI3: 'pfb.feeds.about.tier3', PRI4: 'pfb.feeds.about.tier4', PRI5: 'pfb.feeds.about.tier5',
-  PRI1_6: 'pfb.feeds.about.tier1v6', DoH_IP: 'pfb.feeds.about.doh', DoH_6: 'pfb.feeds.about.doh', SCANNERS: 'pfb.feeds.about.scanners',
-  SFS: 'pfb.feeds.about.sfs', SFS_6: 'pfb.feeds.about.sfs', TOR: 'pfb.feeds.about.tor', MAIL: 'pfb.feeds.about.mail', DNS_4: 'pfb.feeds.about.dns',
-  DNS_6: 'pfb.feeds.about.dns', Internic_4: 'pfb.feeds.about.root', Internic_6: 'pfb.feeds.about.root', Proxy_IP: 'pfb.feeds.about.proxy',
-  Torrent_IP: 'pfb.feeds.about.torrent', VPN_4: 'pfb.feeds.about.vpn', VPN_6: 'pfb.feeds.about.vpn', BlockListDE: 'pfb.feeds.about.blocklistde',
-  BlockListDE_6: 'pfb.feeds.about.blocklistde', HoneyPot: 'pfb.feeds.about.honeypot', AWS_4: 'pfb.feeds.about.aws', AWS_6: 'pfb.feeds.about.aws',
-  CC_6: 'pfb.feeds.about.cautiousConnect',
-};
-
-// Notes of a feed's own, where pfBlockerNG's catalog warns of it, by the variant's name.
-const feedNotes: Array<[RegExp, Extract<keyof CatalogArgs, `pfb.feeds.note.${string}`>]> = [
-  [/^LB_BL$/, 'pfb.feeds.note.large'], [/^Abuse_Feodo_C2_Agr$/, 'pfb.feeds.note.mistakes'], [/^QFeeds_/, 'pfb.feeds.note.qfeeds'],
-];
 
 interface FeedsData {
   lists: OrderedList<PfbIPList>;
@@ -134,6 +116,11 @@ function everyLabel(every: string | undefined) {
   return every && pfbEvery.includes(every as PfbEvery) ? t(`pfb.every.${every as PfbEvery}`) : '';
 }
 
+// Info is what the catalog tells of a group or a feed, a line each.
+function Info({ info }: { info?: PfbCatalogInfo[] }) {
+  return info?.map((i) => <Text key={i.text} size="xs" {...(i.warning ? { className: 'warning-text' } : { c: 'dimmed' })}>{i.text}</Text>);
+}
+
 function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredentials }: {
   catalog: PfbCatalog; family: PfbFamily; data: FeedsData; canWrite: boolean;
   onEdit(e: Editing): void; onProvide(id: string): void; onCredentials(): void;
@@ -161,7 +148,6 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
       <TextInput label={t('pfb.feeds.filter')} placeholder={t('pfb.feeds.filterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} maw={420} />
       {shown.length === 0 && <Text size="sm" c="dimmed">{t('pfb.feeds.noMatch')}</Text>}
       {shown.map(({ g, feeds }) => {
-        const about = groupTexts[g.name];
         const made = canWrite ? groupDraft(g, family, (i) => variantOf(g, i), lists, data.credentials) : undefined;
         // A list of the group's name is opened in its place, unless it has none of the group's feeds and some can be added.
         const named = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name);
@@ -181,7 +167,14 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
                     <Title order={3} size="h5" ff="monospace" id={`pfb-group-${family}-${g.name}`}>{g.name}</Title>
                     {g.discontinued && <Badge variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
                   </Group>
-                  {about && <Text size="sm" c="dimmed">{t(about)}</Text>}
+                  <Text size="sm" c="dimmed">{g.description}</Text>
+                  <Info info={g.info?.filter((i) => i.warning)} />
+                  {g.info?.some((i) => !i.warning) && (
+                    <details>
+                      <summary><Text span size="xs">{t('pfb.feeds.more', { group: g.name })}</Text></summary>
+                      <Info info={g.info.filter((i) => !i.warning)} />
+                    </details>
+                  )}
                   <Group gap="xs" wrap="wrap">
                     <Text size="xs" c="dimmed">{t('pfb.feeds.suggested')}</Text>
                     <Badge size="sm" variant="light" color={g.action === 'permit' ? 'green' : 'red'}>{t(`pfb.action.${g.action}`)}</Badge>
@@ -230,7 +223,6 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   const first = found.find((x) => x.variant === variant.name);
   const signs = first ? data.credentials.find((c) => c.value.id === first.list.feeds?.[first.feed]?.credential) : storedCredentials(variant.credential, data.credentials);
   const held = heldBack(f, variant, family, lists, data.credentials);
-  const note = feedNotes.find(([name]) => name.test(variant.name))?.[1];
   const familyLists = data.lists.items.filter((i) => i.value.family === family);
   const scriptName = (id: string) => data.scripts.find((s) => s.value.id === id)?.value.name ?? id;
   const add = (saved?: SavedObject<PfbIPList>) => onEdit({
@@ -243,7 +235,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
         <Text size="sm" fw={600}>{f.website ? <Anchor {...external(f.website)} inherit>{f.provider}</Anchor> : f.provider}</Text>
         {f.discontinued && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
         {variant.script && <Text size="xs" c="dimmed">{t('pfb.feeds.script', { script: variant.script })}</Text>}
-        {note && <Text size="xs" className="warning-text">{t(note)}</Text>}
+        <Info info={variant.info} />
         {set && (
           <Stack gap={0}>
             <Text size="xs">

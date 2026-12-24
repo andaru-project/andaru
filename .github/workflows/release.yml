@@ -32,6 +32,7 @@ jobs:
       version: ${{ steps.map.outputs.version }}
       prerelease: ${{ steps.map.outputs.prerelease }}
       base: ${{ steps.base.outputs.base }}
+      pfblockerng: ${{ steps.pfblockerng.outputs.commit }}
       gate: ${{ steps.gate.outputs.gate }}
       previous: ${{ steps.gate.outputs.previous }}
     steps:
@@ -80,6 +81,18 @@ jobs:
           fi
           echo "base=$FCOS_BASE" >>"$GITHUB_OUTPUT"
 
+      - name: Choose pfBlockerNG's commit
+        id: pfblockerng
+        # bash -e -o pipefail: a failed lookup must not give an empty commit.
+        shell: bash
+        run: |
+          set -eu
+          # One commit for both architectures: devel may move between the two builds.
+          # Andaru's first release has to pin a commit here, in place of the newest of devel.
+          commit=$(git ls-remote --exit-code https://github.com/pfBlockerNG/pfBlockerNG.git refs/heads/devel | cut -f1)
+          echo "pfBlockerNG $commit" >>"$GITHUB_STEP_SUMMARY"
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+
       - name: Decide on the install gate
         id: gate
         env:
@@ -126,9 +139,11 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           BASE: ${{ needs.version.outputs.base }}
+          PFBLOCKERNG: ${{ needs.version.outputs.pfblockerng }}
         run: |
           set -eu
-          podman build -f image/Containerfile --build-arg VERSION="$VERSION" --build-arg BASE_IMAGE="$BASE" -t andaru:build .
+          podman build -f image/Containerfile --build-arg VERSION="$VERSION" --build-arg BASE_IMAGE="$BASE" \
+            --build-arg PFBLOCKERNG_COMMIT="$PFBLOCKERNG" -t andaru:build .
           sh scripts/ci/rechunk.sh andaru:build
           sh scripts/ci/image-smoke.sh andaru:build "$VERSION"
 

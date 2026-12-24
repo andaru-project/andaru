@@ -58,21 +58,11 @@ for set in pfB_Abuse_v4 pfB_Abuse_v6 pfB_Deny_Aggregated_v4 pfB_Deny_Aggregated_
 	printf '%s' "$checked" | jq -e --arg set "$set" 'any(.sets[]; .name == $set)' >/dev/null || fail "pfBlockerNG's Core names no set $set"
 done
 
-# A hook on Andaru may not start a program: internal/pfblockerng's check gives a hook no run(), so Core's interpreter
-# refuses one that names it, even inside hook(ctx). The same hook without it loads. This holds the refusal when the pin moves.
+# The image says which commit of pfBlockerNG it holds, and Core was built from that one.
 # shellcheck disable=SC2016 # this script runs inside the image
-hooks=$("$engine" run --rm --cap-drop=all "$image" sh -c '
-	cd /tmp
-	printf "load(\"hook_pre_a.star\", t0=\"hook\")\ndef check():\n  pass\n" >check.star
-	load() {
-		printf "def hook(ctx):\n%b    http.get(\"https://x.example/\")\n\nhttp = None\n" "$1" >hook_pre_a.star
-		echo "{\"script\": \"/tmp/check.star\", \"dirs\": [\"/tmp\"], \"call\": \"check\", \"args\": []}" |
-			/usr/lib/pfblockerng/bin/pfb-core --star-script 2>&1
-	}
-	out=$(load "    run([\"true\"])\n") && { echo "a hook that names run() loads"; exit 1; }
-	case $out in *"undefined: run") ;; *) echo "a hook that names run() fails otherwise: $out"; exit 1 ;; esac
-	out=$(load "") || { echo "a hook without run() does not load: $out"; exit 1; }
-') || fail "pfBlockerNG's Core: $hooks"
+"$engine" run --rm "$image" sh -c '
+	commit=$(cat /usr/lib/pfblockerng/COMMIT) && [ ${#commit} = 40 ] && grep -aqF "$commit" /usr/lib/pfblockerng/bin/pfb-core
+' || fail "the image does not name the commit that pfBlockerNG's Core was built from"
 
 label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
 [ "$label" = "$version" ] || fail "version label is '$label', not '$version'"

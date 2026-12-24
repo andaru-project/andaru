@@ -6,30 +6,49 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// CatalogFile is pfBlockerNG's catalog of known feeds, as the image takes it from the pinned commit, with the catalogs of
-// its texts in i18n beside it.
-const CatalogFile = "/usr/lib/pfblockerng/catalog/feeds.json"
+// BundleFile is the feeds bundle that comes with pfBlockerNG in the image: its catalog of known feeds, the list scripts it
+// ships and their texts. A Core that runs may have a newer one (Client.Catalog).
+const BundleFile = "/usr/lib/pfblockerng/share/feeds.bundle"
+
+type bundle struct {
+	Catalog json.RawMessage
+	Scripts map[string]string            // by file name
+	Texts   map[string]map[string]string // by locale, such as pt_BR
+}
+
+// readBundle reads the bundle at path. Its first line is a signature, which Core checks; this copy came with the image.
+func readBundle(path string) (b bundle, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return b, err
+	}
+	_, payload, _ := bytes.Cut(data, []byte("\n"))
+	if err := json.Unmarshal(payload, &b); err != nil {
+		return b, fmt.Errorf("%s: %w", path, err)
+	}
+	return b, nil
+}
 
 // Catalog is the IP part of pfBlockerNG's catalog of known feeds, reduced to what the Feeds page shows: groups that a list
-// can be made of, each feed with its alternatives, and the credentials that some need. Its English descriptions are left
-// out: the page has texts of its own.
+// can be made of, each feed with its alternatives, and the credentials that some need.
 type Catalog struct {
 	IPv4        []CatalogGroup                `json:"ipv4"`
 	IPv6        []CatalogGroup                `json:"ipv6"`
 	Credentials map[string]CatalogCredentials `json:"credentials"`
-	// I18n are pfBlockerNG's own catalogs of texts, by locale, which the credentials' texts name ({"i18n": key}).
+	// I18n are pfBlockerNG's own catalogs of texts, by locale, which the catalog's texts name ({"i18n": key}).
 	I18n map[string]map[string]string `json:"i18n"`
 }
 
 // CatalogGroup is a group of the catalog, which becomes one list.
 type CatalogGroup struct {
-	Name   string `json:"name"`
-	Action string `json:"action"` // deny or permit
+	Name        string        `json:"name"`
+	Description catalogText   `json:"description"`
+	Info        []catalogInfo `json:"info,omitempty"`
+	Action      string        `json:"action"` // deny or permit
 	// Every is how often its lists update, as a list's update.every; "" when the catalog says nothing Andaru knows.
 	Every        string        `json:"every,omitempty"`
 	Discontinued bool          `json:"discontinued,omitempty"`
@@ -48,8 +67,9 @@ type CatalogFeed struct {
 
 // CatalogVariant is what a list's feed is made of: its name, its source, and how it signs in.
 type CatalogVariant struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
+	Name   string        `json:"name"`
+	Info   []catalogInfo `json:"info,omitempty"`
+	Source string        `json:"source"`
 	// PastSources are addresses the feed had before: a list's feed with one of them is this feed.
 	PastSources []string `json:"pastSources,omitempty"`
 	// Script is the file name of a script pfBlockerNG ships, which the list needs to read the feed.
@@ -78,6 +98,12 @@ type catalogText struct {
 	I18n string `json:"i18n"`
 }
 
+// catalogInfo is a sentence about a group or a feed. Warning says that it warns.
+type catalogInfo struct {
+	Text    catalogText `json:"text"`
+	Warning bool        `json:"warning,omitempty"`
+}
+
 // catalogEvery is Core's frequency of updates as Andaru's update.every.
 var catalogEvery = map[string]string{
 	"Never": "never", "01hour": "1h", "02hours": "2h", "03hours": "3h", "04hours": "4h", "06hours": "6h", "08hours": "8h",
@@ -91,6 +117,7 @@ var catalogAction = map[string]string{"block": "deny", "deny": "deny", "permit":
 // rawFeed is a feed of the catalog, or an alternative of one.
 type rawFeed struct {
 	Status     string
+	Info       []rawInfo
 	Feed       string
 	Website    string
 	URL        string
@@ -105,7 +132,14 @@ type rawFeed struct {
 
 type rawGroup struct {
 	Status, Action, Cron string
+	Description          catalogText
+	Info                 []rawInfo
 	Feeds                []rawFeed
+}
+
+type rawInfo struct {
+	I18n    string
+	Warning bool
 }
 
 // ordered is a JSON object in the order of its keys, which a map would lose.
@@ -137,9 +171,22 @@ func (o *ordered[T]) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ReadCatalog reads the catalog at path and the catalogs of its texts. The image takes them from the pinned commit, and
-// its build reads them with this (TestPinnedCatalog): a file of another form fails as a whole.
+// ReadCatalog is the catalog of the bundle at path, with its texts in every locale.
 func ReadCatalog(path string) (*Catalog, error) {
+	b, err := readBundle(path)
+	if err != nil {
+		return nil, err
+	}
+	texts := map[string]map[string]string{}
+	for locale, t := range b.Texts {
+		texts[strings.ReplaceAll(locale, "_", "-")] = t
+	}
+	return newCatalog(b.Catalog, texts)
+}
+
+// newCatalog reads a catalog of pfBlockerNG's, whose texts are texts, by locale. One of another form fails as a whole, in
+// the image's build too (TestShippedCatalog).
+func newCatalog(data []byte, texts map[string]map[string]string) (*Catalog, error) {
 	var raw struct {
 		IPv4, IPv6  ordered[rawGroup]
 		Credentials map[string]struct {
@@ -148,28 +195,25 @@ func ReadCatalog(path string) (*Catalog, error) {
 			Fields   ordered[struct{ Label catalogText }]
 		}
 	}
-	if err := readJSON(path, &raw); err != nil {
-		return nil, err
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("the catalog of feeds: %w", err)
 	}
 	ipv4, err := catalogGroups(raw.IPv4)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	ipv6, err := catalogGroups(raw.IPv6)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
-	c := &Catalog{IPv4: ipv4, IPv6: ipv6, Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
-	// Only the credentials a feed names: others are DNSBL's.
+	c := &Catalog{IPv4: ipv4, IPv6: ipv6, Credentials: map[string]CatalogCredentials{}, I18n: texts}
+	// Only the credentials a feed names: others are DNSBL's. A discontinued feed may name some that are gone.
 	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
 		for _, f := range g.Feeds {
 			for _, v := range f.Variants {
-				if v.Credential == "" {
-					continue
-				}
 				s, ok := raw.Credentials[v.Credential]
 				if !ok {
-					return nil, fmt.Errorf("%s: feed %s names credentials %q that the catalog has not", path, v.Name, v.Credential)
+					continue
 				}
 				set := CatalogCredentials{Label: s.Label, Register: link(s.Register), Fields: []CatalogField{}}
 				for _, field := range s.Fields {
@@ -178,17 +222,6 @@ func ReadCatalog(path string) (*Catalog, error) {
 				c.Credentials[v.Credential] = set
 			}
 		}
-	}
-	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "i18n", "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	for _, file := range files {
-		var texts map[string]string
-		if err := readJSON(file, &texts); err != nil {
-			return nil, err
-		}
-		c.I18n[strings.TrimSuffix(filepath.Base(file), ".json")] = texts
 	}
 	return c, nil
 }
@@ -208,7 +241,7 @@ func catalogGroups(raw ordered[rawGroup]) ([]CatalogGroup, error) {
 	out := []CatalogGroup{}
 	for _, entry := range raw {
 		g := entry.Value
-		group := CatalogGroup{Name: entry.Key, Action: catalogAction[g.Action], Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued"}
+		group := CatalogGroup{Name: entry.Key, Description: g.Description, Info: infos(g.Info), Action: catalogAction[g.Action], Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued"}
 		if group.Action == "" {
 			return nil, fmt.Errorf("group %s has action %q, which Andaru does not know", entry.Key, g.Action)
 		}
@@ -227,8 +260,15 @@ func catalogGroups(raw ordered[rawGroup]) ([]CatalogGroup, error) {
 	return out, nil
 }
 
+func infos(raw []rawInfo) (out []catalogInfo) {
+	for _, i := range raw {
+		out = append(out, catalogInfo{catalogText{i.I18n}, i.Warning})
+	}
+	return out
+}
+
 func catalogVariant(f rawFeed) CatalogVariant {
-	v := CatalogVariant{Name: f.Header, Source: f.URL, PastSources: f.PastURLs, Script: f.Script, Credential: f.Credential}
+	v := CatalogVariant{Name: f.Header, Info: infos(f.Info), Source: f.URL, PastSources: f.PastURLs, Script: f.Script, Credential: f.Credential}
 	if len(f.Basic) == 2 {
 		v.UserField, v.PasswordField = f.Basic[0], f.Basic[1]
 	}
@@ -238,7 +278,7 @@ func catalogVariant(f rawFeed) CatalogVariant {
 	return v
 }
 
-// CountriesFile is Core's own table of countries, as the image takes it from the pinned commit.
+// CountriesFile is Core's own table of countries, as the image takes it from pfBlockerNG.
 const CountriesFile = "/usr/lib/pfblockerng/catalog/countries.json"
 
 // Country is a country that a list can hold, by its two-letter code. The page names it, in its own language.
@@ -252,7 +292,7 @@ var continents = map[string]string{"Africa": "africa", "Antarctica": "antarctica
 	"North America": "northAmerica", "Oceania": "oceania", "South America": "southAmerica"}
 
 // ReadCountries reads the table at path, in which each country is [GeoNames ID, code, name, continent]. A file of another
-// form fails as a whole, in the image's build too (TestPinnedCountries).
+// form fails as a whole, in the image's build too (TestShippedCountries).
 func ReadCountries(path string) ([]Country, error) {
 	var rows [][]any
 	if err := readJSON(path, &rows); err != nil {

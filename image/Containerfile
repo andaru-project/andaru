@@ -11,15 +11,18 @@ RUN npm run build
 
 FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS golang
 
-# pfBlockerNG's Core and its Outpost for nftables. Git checks the content it fetches against the commit's hash; the
-# build's version, which Core logs, names the commit.
+# pfBlockerNG's Core and its Outpost for nftables, from the newest commit of its devel until Andaru's first release, or from
+# the one that --build-arg PFBLOCKERNG_COMMIT names. Core's version, which it logs, and /usr/lib/pfblockerng/COMMIT say which.
 FROM golang AS pfblockerng
-ARG PFBLOCKERNG_COMMIT=a3161ca1a53f28aaf84cf24474af5189054ab9aa
+ARG PFBLOCKERNG_COMMIT=devel
 WORKDIR /src
+# The repository's branches and their commits: when one moved, a build fetches again instead of taking its cached fetch.
+ADD https://github.com/pfBlockerNG/pfBlockerNG.git/info/refs?service=git-upload-pack /refs
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git "${PFBLOCKERNG_COMMIT}" && \
     git checkout -q FETCH_HEAD && \
-    test "$(git rev-parse HEAD)" = "${PFBLOCKERNG_COMMIT}"
+    git log -1 --format='pfBlockerNG %H of %cI' && \
+    git rev-parse HEAD >/COMMIT
 RUN cd go && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb-core ./pfb_core && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb_nft_outpost ./pfb_nft_outpost
@@ -32,13 +35,12 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/src/locales/ web/src/locales/
-# The pages read the pinned catalog of feeds and table of countries with internal/pfblockerng: a pin that it cannot read
-# fails the build.
-COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/pfblockerng_feeds.json /catalog/feeds.json
-COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/i18n/ /catalog/i18n/
+# The pages read pfBlockerNG's catalog of feeds and table of countries with internal/pfblockerng: a build that it cannot
+# read them from fails.
+COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/feeds.bundle /catalog/feeds.bundle
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /catalog/countries.json
-RUN PFBLOCKERNG_CATALOG=/catalog/feeds.json PFBLOCKERNG_COUNTRIES=/catalog/countries.json CGO_ENABLED=0 \
-    go test -count=1 -run '^TestPinned(Catalog|Countries)$' ./internal/pfblockerng
+RUN PFBLOCKERNG_BUNDLE=/catalog/feeds.bundle PFBLOCKERNG_COUNTRIES=/catalog/countries.json CGO_ENABLED=0 \
+    go test -count=1 -run '^TestShipped(Catalog|Countries)$' ./internal/pfblockerng
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
@@ -82,12 +84,10 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
 
 COPY --from=go /out/andaru /out/andaru-web /out/andaru-addon-script /usr/bin/
 COPY --from=web /src/web/dist/ /usr/share/andaru/web/
-# Core finds its data in share beside its bin.
+# Core finds its data, with the catalog of known feeds, in share beside its bin.
 COPY --from=pfblockerng /out/ /usr/lib/pfblockerng/bin/
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/pfblockerng/share/
-# The catalog of known feeds and the catalogs of its texts, which the Feeds page offers.
-COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/pfblockerng_feeds.json /usr/lib/pfblockerng/catalog/feeds.json
-COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/i18n/ /usr/lib/pfblockerng/catalog/i18n/
+COPY --from=pfblockerng /COMMIT /usr/lib/pfblockerng/COMMIT
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /usr/lib/pfblockerng/catalog/countries.json
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 COPY packaging/man/ /usr/share/man/man8/

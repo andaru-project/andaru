@@ -36,6 +36,8 @@ type Core struct {
 	Queued     bool
 	DenyTables []string
 	Resources  map[string]Resource
+	// Catalog is the catalog of known feeds, whose one text, "about", names the locale it was asked in; "" is none.
+	Catalog string
 	// Refuse is the code that a method is refused with, and Answer an answer instead of the method's own.
 	Refuse, Answer map[string]string
 	// Started is called for each Update that is admitted, and Called for each call before it is answered, with Mu held.
@@ -94,9 +96,9 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	var p struct {
-		RequestID, Trigger, Scope, Force, Name, Content, ID, Generation string
-		Unlocks                                                         []map[string]any
-		Resources                                                       map[string]any
+		RequestID, Trigger, Scope, Force, Name, Content, ID, Generation, Locale string
+		Unlocks                                                                 []map[string]any
+		Resources                                                               map[string]any
 	}
 	raw, _ := io.ReadAll(r.Body)
 	refuse := func(code string) {
@@ -133,6 +135,12 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 		answer = map[string]any{"running": c.Running, "update": c.Update, "log": "hunter2", "next": "0"}
 	case "GetSchedule":
 		answer = map[string]any{"scheduled": true, "feeds": map[string]int64{"lastRun": 0, "nextDue": c.NextDue}, "extras": map[string]any{}, "lastSuccessfulCheck": c.Checked}
+	case "GetFeedCatalog":
+		if c.Catalog == "" {
+			refuse("unavailable")
+			return
+		}
+		answer = map[string]any{"version": "v2026-12-23.2.1115aa8", "catalog": json.RawMessage(c.Catalog), "texts": map[string]string{"about": "in " + p.Locale}}
 	case "GetUpdateFailures":
 		answer = map[string]any{"failures": c.Failures}
 	case "StartUpdate":
