@@ -33,9 +33,13 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 | Writes | `/var/lib/pfblockerng/core` | `/var/lib/pfblockerng/sets` |
 | Reached by | the engine and the Outpost, over a Unix socket | Core, over a Unix socket |
 
-- **Build.** A stage of `image/Containerfile` builds both from a pinned commit of pfBlockerNG, and copies the data Core
-  ships (`share`, the list scripts) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
-  for it. The pin is raised by a pull request. Apache-2.0 code may be part of an AGPL-3.0 image; the image carries its
+- **Build.** A stage of `image/Containerfile` builds both from one commit of pfBlockerNG, and copies the data Core
+  ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
+  for it. Until Andaru's first release that is the newest commit of `devel` (owner, 2026-12-24): Andaru assumes it, and
+  supports no older one. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in
+  Core's version. A build fetches again when a branch of pfBlockerNG has moved, whatever its cache holds;
+  `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for both architectures, and
+  **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may be part of an AGPL-3.0 image; the image carries its
   licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
@@ -84,9 +88,8 @@ administrator's own are Starlark only: shell and Python scripts would run as pro
 configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
 **Hooks** (owner, 2026-12-20) are Starlark only. They run around an Update in Core, as its user. They may make web
-requests with `http` and may not start programs with `run()` (owner, 2026-12-22), which pfSense allows (pfBlockerNG
-`6a2e5f90e`). No other kind is accepted. Andaru's configuration holds them, and `andaru realize`
-writes them to `/run/pfblockerng/hooks`, which Core can read and not change ([Hooks](#hooks)).
+requests with `http` and cannot start programs. No other kind is accepted. Andaru's configuration holds them, and
+`andaru realize` writes them to `/run/pfblockerng/hooks`, which Core can read and not change ([Hooks](#hooks)).
 
 ### Hooks
 
@@ -102,8 +105,7 @@ those of a point in time run one after another in it.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
   `hook(ctx)`, from a folder of the hooks alone: Core resolves a hook's `load()` in the hooks' folder. The check runs as the
   engine, which is root, so it gives a hook no `http`: a hook that uses it at its top level, which Core would run, does
-  not load. One that names its own `http` does not load either. It gives a hook no `run()` either, so one that names
-  `run`, in its `hook(ctx)` or anywhere else, does not load: [Hooks start no program](#hooks-start-no-program). The
+  not load. One that names its own `http` does not load either. The
   check sees that `hook` is defined, not its parameters, as that needs a call: `def hook():` is saved and fails at each
   run.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
@@ -119,7 +121,7 @@ those of a point in time run one after another in it.
 - **`andaru realize` writes each hook** to `/run/pfblockerng/hooks/<name>`, root's, mode 0640 and of Core's group, in an
   apply and in a rollback, and removes those that are gone. Core reads the folder from `--hook-dir`.
 - **Core judges each file** as pfBlockerNG's `hookfile` does, and runs `pfb-core --star-script --hook` as its own child,
-  as its user and in its sandbox. Tried with Core at the image's pin, in an Update with four hooks: the two `pre` hooks and
+  as its user and in its sandbox. Tried with Core, in an Update with four hooks: the two `pre` hooks and
   the first `post` hook ran in order; one that calls `fail()` and one past its timeout, whose program was ended with it,
   were logged, and the next one ran.
 - **A hook that fails is in the log alone.** The Update's `result` stays `success`, and `GetUpdateFailures` has nothing of
@@ -129,31 +131,12 @@ those of a point in time run one after another in it.
   A secret written into a hook is the administrator's own responsibility. A hook cannot use the stored credentials yet
   ([the gaps](#gaps-in-pfblockerng-to-close-there)).
 
-#### Hooks start no program
-
-**Decision** (owner, 2026-12-22): on Andaru a hook may make web requests with `http`, and may not start programs with
-`run()`. A program it started could read the settings file, with the feeds' keys and the proxy's password. pfSense keeps
-both.
-
-- **A save and the preflight refuse a hook that names `run`,** in its `hook(ctx)` or at its top level, with its own text: hooks on Andaru cannot start programs with `run()`, and can make web requests with `http`. The check
-  leaves the name out (`hookShim` in `internal/pfblockerng/check.go`), so Starlark's resolver refuses the hook before it
-  runs, as it refuses any name it does not know. The text is chosen by that refusal (`undefined: run`, at a line and
-  column of the hook's own file), never by the word in the hook: `run` in a comment or a text loads, and so does a hook
-  that defines its own `run`. A hook that only loads one that names `run` keeps the text of a hook that does not load.
-- **Nothing else reaches `run()`** (read in Core's interpreter at the image's pin). Starlark has no `eval`, no globals
-  object and no attribute that holds a builtin of the module's: `getattr` reaches only the members of a value, and the
-  only module besides `http` is `json`. A hook's `load()` takes a bare `.star` name in the hooks' folder alone, which
-  only `andaru realize` writes, and which holds only hooks the check judged. A list script is loaded without `run()`.
-- **`http` reads no local file and no socket of the box's own** (tried with Core at the image's pin). It is Go's
+- **A hook starts no program** (owner, 2026-12-22): Core's Starlark has no way to
+  ([pfBlockerNG#5715](https://github.com/pfBlockerNG/pfBlockerNG/issues/5715)).
+- **`http` reads no local file and no socket of the box's own** (tried with Core). It is Go's
   `http.DefaultClient`: `file://` and `unix://` fail with `unsupported protocol scheme`, and so does a redirect to
   `file://`. It reaches every TCP service the box and its networks serve, its own loopback and the management web UI
   included, as any client there does; Core's API is a Unix socket, which it cannot reach.
-- Core itself would still offer `run()` to a hook that the configuration did not judge, which `andaru realize` never
-  places.
-
-**What `run()` could do:** a program that `run()` starts is Core's user in Core's sandbox: it could read the settings file
-with the feeds' keys, write Core's state, put a socket of its own in place of Core's API socket, and send the Outpost
-jobs as Core (tried with the unit's sandbox). It could not gain root, change a hook or touch the firewall's sets itself.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
 `/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
@@ -203,7 +186,7 @@ deleted.
 - **Andaru has no `postScript`.** Core reads the download into the list first and then runs such a script on a copy of
   the download, which it drops afterwards: a Starlark one cannot add to the list (tried in slice 4b-1). It can only empty
   it: when its copy holds no line but comments, and the list has no entry, Core publishes the list empty where it would
-  have kept the last one (Core at the image's pin). The document states Core's `postScript` empty.
+  have kept the last one. The document states Core's `postScript` empty.
 - **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
@@ -245,15 +228,19 @@ Without this object each of these fields has Core's own default, and the lists c
   Andaru either (tried with Core), and `countryWhitelistAction` is `ignore`, which leaves the excluded countries alone.
 - **Not offered yet:** ET IQRisk, which needs an ET feed with its `iprepdata` and the categories to block or match
   (`etBlock`, `etMatch`).
-- **Suppression** works on what feeds bring, and never exempts an address typed in a list's own entries. While it is on,
+- **Suppression** works on what feeds bring, and leaves an address or a network typed in a list's own entries as it is. While it is on,
   Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
   ones (a wider public network that holds some stays whole), and a
   feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
   `2a03:1234:5678::`). The `suppressed` addresses it takes out only of lists that block: Deny lists, also an
-  `Alias_Deny` one, and Alias lists whose combined list is Deny. A limit set while suppression is off does nothing. A
+  `Alias_Deny` one, and Alias lists whose combined list is Deny. There it also opens them in a /24 that Reputation made,
+  also in the list's own entries, but never what was typed. Own entries that are looked up (`resolveEntries`) lose private, reserved and
+  `suppressed` addresses in those lists, as a feed's do, but no limit narrows them
+  ([pfBlockerNG#5828](https://github.com/pfBlockerNG/pfBlockerNG/pull/5828)). A limit set while suppression is off does nothing. A
   list's own limit (`suppressionLimit`) acts on any IPv4 list.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
-  neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. pMax counts
+  neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. They count for
+  the /24 of dMax and pMax as well; typed ones keep their rows when a feed gets that /24. pMax counts
   across lists and blocks the /24; deduplication may leave it in one of them. dMax counts across lists too, but leaves a
   /24 of an excluded country alone, as Max does; pMax does not look at countries. Max acts first, then dMax, then pMax.
   dMax blocks nothing without country data, and Max then blocks also in excluded countries; IP › Reputation says so while
@@ -268,7 +255,8 @@ Without this object each of these fields has Core's own default, and the lists c
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
   it: Core logs the revision and a preview shows it, and a weak password could be guessed from it.
 - **Deduplication and CIDR aggregation are always on** and no setting (owner, 2026-12-20): `dedup` and `aggregate` are
-  written as true. nftables keeps a set as ranges anyway.
+  written as true. nftables keeps a set as ranges anyway. A list's own entries stay in it, also when an earlier list holds
+  them (pfBlockerNG#5828).
 - **The lists have an order,** which the administrator sets: Core keeps an address that several Deny lists hold in the
   first of them.
 - **A Deny list with a narrowed rule goes to Core as `Alias_Deny`** with the class `deny`: one with zones, addresses, `not`
@@ -298,8 +286,8 @@ country may be in several lists.
 - **A country is its two-letter code** (`DE`, and `XK` for Kosovo), in `countries` and in `reputation.excludedCountries`.
   Nothing of MaxMind's is stored, so another provider ([#291](https://github.com/andaru-project/andaru/issues/291)) can
   take its place. Continents are not stored either: the page only sorts by them.
-- **The table of codes and continents** is Core's (`go/pfb_core/geoip/countries.json` at the image's pin), copied into the
-  image as the catalog of feeds is and read by a test in the image's build. The engine serves it
+- **The table of codes and continents** is Core's (`go/pfb_core/geoip/countries.json`), copied into the
+  image and read by a test in the image's build. The engine serves it
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
   as Chromium has no names for them. A save refuses a code that the table lacks (`UK`), as Core takes any and finds no
   data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code, as
@@ -334,7 +322,7 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 - **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
   nothing waits, or the engine waits to try again after a failure, it downloads every feed again.
-- **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core at the image's pin: an `apply` Update
+- **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
 - **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
@@ -347,7 +335,7 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 - **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
   (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
   starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. An Update of Core's schedule asks
-  it too, and so does one asked for without a download (tried with Core at the image's pin); an apply's Update does not,
+  it too, and so does one asked for without a download (tried with Core); an apply's Update does not,
   as it makes only what the apply changed. Core does not try it again while scheduled Updates are off (tried), and its
   schedule passes over a list that is never updated. Core counts a feed's failed downloads by the local calendar day:
   once they reach `maxFailures`, an Update of its schedule drops the mark without asking, which ends the retries. One
@@ -415,17 +403,16 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   that holds the address. So Core's rows say which lists an unlock covers, and the engine has to keep no list of them. It
   finds the list of a row by the name of its set (`IPList.Table`).
 - **In a wide network, a country or a /24 of Reputation's** only the address is opened: Core splits the network.
-- **A list's own entries are not opened,** as a suppression never exempts them. Core refuses a row for such a set. The
+- **A list's own entries are not opened,** typed or looked up. Core refuses a row for such a set. The
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
-  as unlocked that stays blocked. An own entry that a feed of the same list holds too, or a feed of an earlier list that
-  blocks the same directions, counts as the feed's once Core has removed duplicates
-  ([pfBlockerNG#5119](https://github.com/pfBlockerNG/pfBlockerNG/issues/5119)), so such an address can be unlocked.
+  as unlocked that stays blocked. The own entries of an earlier list block an address too, whatever a feed of a later one holds.
 - **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
-  off and its Update is still to come. The same goes for any change while Core has not made an earlier one: the
-  row of another address may be what it refuses. The answer then says that nothing was changed, and to try again in a
-  few minutes.
-- **A limit:** an address that becomes an own entry during its unlock is blocked again at the next Update. Core keeps its
-  row, so the page shows the address as unlocked until the end. That is Core's to change.
+  off and its Update is still to come. The answer then says that nothing was changed, and to try again in a
+  few minutes. The rows of other addresses never stand in the way: Core takes back every row that it holds.
+- **An address that becomes an own entry during its unlock** is blocked again by the next Update. Core ends the unlock
+  once an own entry holds the address in every list that has it
+  ([pfBlockerNG#5811](https://github.com/pfBlockerNG/pfBlockerNG/issues/5811)); while a feed of another list still does, the page
+  goes on showing it, with that list.
 - **The administrator's own rules stay as they are,** and so does an Alias list that is not for Deny. An address that only
   such a list holds is refused, and the message says where to look.
 - **Rights and records:** `configuration.apply` to add or end one, as both change the live firewall at once, and
@@ -571,7 +558,7 @@ of single addresses, none next to another. The memory is the peak of the `nft` p
 - Andaru's own process needed up to 96 MB for the largest, and 0.2 s of the time to read and check the file.
 - **The boot's 10 s** hold a million addresses on that machine, with little to spare. A slower box starts with
   empty lists, and the engine loads them a moment later.
-- **The Outpost fills a set over netlink** at the image's pin, and no longer reads the other sets. Measured in slice
+- **The Outpost fills a set over netlink,** and no longer reads the other sets. Measured in slice
   4b-2, in a namespace, one run each: an Update that changes a small list took 0.6 to 0.75 s beside a set of 300,000
   addresses and without it alike, and the Outpost needed 16 MB.
 - **What is left:** an alias's refresh still reads every loaded set of ranges. It has a minute for `nft` instead of
@@ -603,12 +590,14 @@ everything where they know it, and its documentation fits both. The look is Anda
   links there for the rest.
 - **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
   Firewall, as the administrator's own rules use them too.
-- **Feeds** shows pfBlockerNG's catalog of known feeds (`pfblockerng_feeds.json` at the image's pin, copied into the
-  image with its `i18n` folder; no copy is kept by hand). The engine serves its IPv4 and IPv6 groups and the credentials
-  they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. A file that is missing or of another
-  form is a 503, and the rest of the page works without it; the image's build reads the pinned file the same way, so a
-  pin it cannot read fails there. A feed is found in a list by its source, as pfSense finds it: a past address of the
-  feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
+- **Feeds** shows pfBlockerNG's catalog of known feeds, which its feeds bundle holds. The engine asks Core for it
+  (`GetFeedCatalog`), which may use a newer bundle than the image's; while Core does not run, as no list is on, or gives
+  none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the IPv4
+  and IPv6 groups and the credentials
+  they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
+  503, and the rest of the page works without it; the image's build reads the bundle the same way, so one that
+  it cannot read fails there. A feed is found in a list by its source, as pfSense finds it: a past address of the
+feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
   stands for its field. A person adds a feed to a new or an existing list, or a group as a list: the list opens in the
   editor, filled in and not saved. A feed that a list has (by its source, or by its name, which is unique in a family),
   that its provider stopped, or whose credentials are not saved yet or lack a field it uses cannot be added; a group's list leaves such feeds
@@ -617,19 +606,18 @@ everything where they know it, and its documentation fits both. The look is Anda
   entries, which takes the feed's. A group's list takes the script its feeds share, and updates as the group says. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
   that need an account and where one registers.
-- **The catalog's texts.** Its credentials and their fields are `{"i18n": key}` with pfBlockerNG's own catalogs beside
-  it, which the page resolves as an add-on's. A group's `description` and a feed's `info` are English: the page shows
-  Andaru's own text of each known group by its name, and none for a group a newer pin adds until one is written. The
-  names of providers, feeds and groups are names, never translated. A feed's `info` is not shown. Where it warns, the
-  page has a note of its own for the feed: a very large feed (`LB_BL`), one that blocks harmless addresses
-  (`Abuse_Feodo_C2_Agr`), and how often Q-Feeds' Community data changes.
+- **The catalog's texts** are pfBlockerNG's: what a group is, what there is to know of a group or a feed, and the names of
+  credentials and their fields. Each is `{"i18n": key}` with the texts beside the catalog, in the page's language where
+  pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out; what else there is to know of a group
+  is folded. The names of providers, feeds and groups are names, never translated. Andaru has no texts of its own about them.
 - **Countries** are chosen in a list's editor: a search, and the continents with their countries, each continent as a whole or
   opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has.
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
   - **Entries** are the lines of the Outpost's file of the set (`/var/lib/pfblockerng/sets`), as the Outpost counts them
-    itself; nothing lists the set's elements. Each read of the counters streams each file once, counting its lines.
+    itself. Core's own number (`entries` in `GetResources`) is no substitute: it is of the lists Core published last,
+    which the firewall may not have taken, and there is none while Core does not run, when the sets stay in force; nothing lists the set's elements. Each read of the counters streams each file once, counting its lines.
     While the lists are empty every set holds 0 and no file is read; a set without a file holds 0; a file
     that is a link, not a plain file, over 64 MiB or unreadable is unknown, shown as such and never as 0.
   - **Hits** of a Deny or Permit list are its rule's, kept across loads and boots as an own rule's are. A Match list
@@ -753,24 +741,19 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `GetUpdate` does not say which revision of the settings an Update applied | The engine works it out from the settings file that was there before and after the Update | None |
-| An `apply` Update leaves a list as it is when its script or its source changed | The engine asks for a `manual` one | None |
-| Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect, and no failure says so | None |
+| An `apply` Update leaves a list as it is when its script changed | The engine asks for a `manual` one | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
-| A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone | A list with countries and a limit of its own blocks much less than its countries | None |
-| Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
-| Max, dMax and pMax count a country's networks as listed addresses | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
-| `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` Update downloaded | IP › GeoIP shows no time until the first daily check | None |
-| `GetSchedule` counts a daily check without a MaxMind access as successful, though it asked nothing | After the access is saved again, IP › GeoIP shows the time of that check until the next one | None |
+| A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone ([pfBlockerNG#5861](https://github.com/pfBlockerNG/pfBlockerNG/issues/5861)) | A list with countries and a limit of its own blocks much less than its countries | None |
+| Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it ([pfBlockerNG#5864](https://github.com/pfBlockerNG/pfBlockerNG/issues/5864)) | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
+| Max, dMax and pMax count a country's networks as listed addresses ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)) | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
+| `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` Update downloaded ([pfBlockerNG#5863](https://github.com/pfBlockerNG/pfBlockerNG/issues/5863)) | IP › GeoIP shows no time until the first daily check | None |
+| `GetSchedule` counts a daily check without a MaxMind access as successful, though it asked nothing ([pfBlockerNG#5863](https://github.com/pfBlockerNG/pfBlockerNG/issues/5863)) | After the access is saved again, IP › GeoIP shows the time of that check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
-| The catalog's group `description` and feed `info` are English, not `{"i18n": key}` as its credentials are | Andaru keeps its own text of each known group; a new group shows none until one is written | None |
-| Core's API gives a set's number of entries only with its body, in the resources the Outpost fetches during an Update | The realizer counts the lines of the Outpost's file of each set | None |
-| Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
+| Core's API has no check for a list script or a hook ([pfBlockerNG#5714](https://github.com/pfBlockerNG/pfBlockerNG/issues/5714)) | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
-| Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`, [pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490), at the image's pin) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
-| Core gives every Starlark hook `run()`, with no flag to refuse it | Andaru refuses it by the hooks it accepts ([Hooks start no program](#hooks-start-no-program)) | Hooks |
-| `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
-| Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
+| Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
+| `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist ([pfBlockerNG#4549](https://github.com/pfBlockerNG/pfBlockerNG/issues/4549)) | Andaru checks both itself, as Core finds out only at the download | None |
+| Core signs in to no `rsync` server, ([pfBlockerNG#5865](https://github.com/pfBlockerNG/pfBlockerNG/issues/5865)), and uses no chosen source address for one ([pfBlockerNG#5329](https://github.com/pfBlockerNG/pfBlockerNG/issues/5329)) | Andaru refuses credentials for such a feed | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
