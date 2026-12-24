@@ -9,9 +9,10 @@
   --andaru-chrome: #152330;
   --andaru-accent: #ffb21c;
   --andaru-ground: #f2f4f6;
-  /* Error and warning text beside other text: Mantine's default red/orange are under 4.5:1 on white. */
+  /* Error and warning text beside other text: Mantine's default red/orange are under 4.5:1 on white, and its
+     darkest orange still is. */
   --andaru-error-text: var(--mantine-color-red-9);
-  --andaru-warning-text: var(--mantine-color-orange-9);
+  --andaru-warning-text: #b83b0a;
   --andaru-diff-old: #fbdcd9;
   --andaru-diff-new: #d5efdb;
 }
