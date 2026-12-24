@@ -439,8 +439,9 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 		s.Applied, s.Placed, s.Sources = seen.file.revision, seen.file.placed, sources
 		if ip := seen.live.settings.IPSettings; len(s.Old) > 0 && !ip.ScheduledUpdates &&
 			(ip.MaxFailures == 0 || s.Failed != seen.file.revision || s.Fails < ip.MaxFailures) {
-			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, until it failed once
-			// more after maxFailures failures in a day: the engine asks no more often than that. One that failed after its
+			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, but one that is on hold
+			// or never updated and has its list, until it failed once more after maxFailures failures in a day: the engine asks no
+			// more often than that. One that failed after its
 			// download is read again from that download, unless the Update downloads; Core's download of every feed passes
 			// over a list that is never updated, which one without a download fetches while it has no list.
 			never := map[string]bool{}

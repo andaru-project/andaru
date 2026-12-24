@@ -327,13 +327,14 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
-- **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
+- **A changed source needs a forced download** (`forceDownload: scheduled`), as no other Update of the engine's follows it. The
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
   the content may come from another source since. A header's name and value are part of the source. Another value of a
   secret counts as another source where the secret is part of the address or of a header (`{field}`), and not where it
   only signs in. It asks again for the download while its Update fails as a whole, or Core
   does not run it: such an Update may not have reached a feed whose source changed, and Core keeps no failure of a feed it
-  did not reach. One whose download failed is marked by Core, which downloads it again in any later Update.
+  did not reach. One whose download failed is marked by Core, which downloads it again in any later Update, unless it keeps
+  its list (below).
 - **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
   (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
   starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. An Update of Core's schedule asks
@@ -345,22 +346,23 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   downloads every feed asks it again. `maxFailures` 0 sets no limit. While scheduled Updates are off, the engine asks again itself: an Update
   after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
   and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
-  are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). A
-  feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
+  are not yet what the settings say. Such an Update downloads the feed of a list that is never updated only while it has
+  no list yet. A feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
   next ask downloads every feed, also when the Update that got the new source did not download (tried). Not for a list
   that is never updated: a download of every feed passes over it, and an Update without one gets its feed while it has
   no list yet (tried). Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
   at most that many times for the same settings, as Core would download the feed no more that day, and then stops until
   the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
   notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
-  the day, so after a day's end it does not start again by itself. A list that is never updated is downloaded only by an
-  Update asked for without a download, while it has no list yet or its download failed, and by an apply's Update while
-  it has none yet. An Update that
-  downloads every feed, "Update now" too, passes over it, so its changed source is downloaded by none until
-  [pfBlockerNG#5857](https://github.com/pfBlockerNG/pfBlockerNG/issues/5857). A list or a feed that is off has no source, as Core drops its
+  the day, so after a day's end it does not start again by itself. A feed of a list that is never updated
+  is downloaded only while it has no list yet, by an Update asked for without a download and by an apply's. Once it has one,
+  none of the engine's Updates and none of Core's own downloads it again, also when its source changed or its last download
+  failed: only Core's forced download of all feeds does (`forceDownload: feeds`,
+  [pfBlockerNG#5857](https://github.com/pfBlockerNG/pfBlockerNG/issues/5857)), which the engine does not ask for yet. A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
-  feed once. With a script, its old download is read again. When the feed is turned on again, the new source comes with
+  feed once, and then again only in a forced download of all feeds. With a script, its old download is read again. When
+  the feed is turned on again, the new source comes with
   an "Update now" that downloads (tried), or once Core's own schedule finds the download changed.
 - **One feed that fails does not make the Update fail,** also not when it is the only one: Core's result is `success` (tried).
   The list keeps what it had.

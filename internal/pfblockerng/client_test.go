@@ -17,7 +17,7 @@ func TestClientUpdate(t *testing.T) {
 	if u, err := c.Update(t.Context()); err != nil || u != (pfblockerng.UpdateState{}) {
 		t.Fatalf("%+v %v", u, err)
 	}
-	for download, want := range map[bool]string{false: "manual ip none", true: "manual ip download"} {
+	for download, want := range map[bool]string{false: "manual ip none", true: "manual ip scheduled"} {
 		core.Running = false
 		if err := c.StartUpdate(t.Context(), download); err != nil || core.Took() != want {
 			t.Fatalf("%v: %v", download, err)
@@ -27,8 +27,8 @@ func TestClientUpdate(t *testing.T) {
 		t.Fatalf("while one runs: %v", err)
 	}
 	core.Running = false
-	core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": 100, "finishedAt": 130, "result": "failed"}
-	if u, err := c.Update(t.Context()); err != nil || u != (pfblockerng.UpdateState{Trigger: "scheduled", Force: "none", Started: 100, Finished: 130, Result: pfblockerng.Failed}) {
+	core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": true, "forceDownload": "none", "startedAt": 100, "finishedAt": 130, "result": "failed"}
+	if u, err := c.Update(t.Context()); err != nil || u != (pfblockerng.UpdateState{Trigger: "scheduled", ForceParse: true, ForceDownload: "none", Started: 100, Finished: 130, Result: pfblockerng.Failed}) {
 		t.Fatalf("%+v %v", u, err)
 	}
 	core.NextDue, core.Checked = 900, map[string]int64{"ipv4:a_v4": 7}

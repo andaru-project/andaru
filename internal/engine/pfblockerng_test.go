@@ -155,7 +155,7 @@ func TestPfbUpdateOvertaken(t *testing.T) {
 	feed.Source = "https://a.example/1"
 	b.save(8)
 	b.ends(pfblockerng.Succeeded)
-	b.after(15*time.Minute, "manual ip download")
+	b.after(15*time.Minute, "manual ip scheduled")
 
 	// A download that an apply with the same sources overtakes is enough.
 	b.save(10)
@@ -169,13 +169,13 @@ func TestPfbUpdateNotForTheSameSettings(t *testing.T) {
 	b.applied()
 	b.save(7)
 	b.after(time.Minute, "")
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.ends(pfblockerng.Succeeded)
 	b.after(15*time.Minute, "")
 	// With one in between it may have read others.
 	b.save(8)
 	b.save(7)
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.ends(pfblockerng.Succeeded)
 	b.after(15*time.Minute, "manual ip none")
 }
@@ -293,7 +293,7 @@ func (b *pfbBench) asks(days int, result string) (hours []float64, asked []strin
 // What fails is asked for ever more rarely. A download that did not end with success is asked for again: an Update that fails
 // as a whole may not have reached a feed whose source changed, which Core then has no failure of.
 func TestPfbUpdateWaitsLonger(t *testing.T) {
-	for result, again := range map[string]string{pfblockerng.Failed: "manual ip download", "skipped": "manual ip download"} {
+	for result, again := range map[string]string{pfblockerng.Failed: "manual ip scheduled", "skipped": "manual ip scheduled"} {
 		t.Run(result, func(t *testing.T) {
 			b := newPfbBench(t)
 			b.applied()
@@ -305,7 +305,7 @@ func TestPfbUpdateWaitsLonger(t *testing.T) {
 				t.Fatalf("asked after %v hours, want %v", hours, want)
 			}
 			for i, force := range asked {
-				if want := map[bool]string{true: "manual ip download", false: again}[i == 0]; force != want {
+				if want := map[bool]string{true: "manual ip scheduled", false: again}[i == 0]; force != want {
 					t.Errorf("%d: %s, want %s", i, force, want)
 				}
 			}
@@ -316,7 +316,7 @@ func TestPfbUpdateWaitsLonger(t *testing.T) {
 			b.save(9)
 			b.after(pfbEvery, again)
 			b.ends(result)
-			if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+			if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip scheduled" {
 				t.Fatal(err)
 			}
 			b.ends(result)
@@ -363,7 +363,7 @@ func TestPfbUpdateClockSetBack(t *testing.T) {
 func TestPfbUpdateOfCoresOwnFails(t *testing.T) {
 	b := newPfbBench(t)
 	b.applied()
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.ends(pfblockerng.Failed)
 	if told, _ := b.told(); told != pfbFailed {
 		t.Error("nobody is told")
@@ -372,7 +372,7 @@ func TestPfbUpdateOfCoresOwnFails(t *testing.T) {
 	b.after(pfbEvery, "")
 	// A person who asks after it gets the download, also with a change that waits.
 	b.save(8)
-	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip scheduled" {
 		t.Fatal(err)
 	}
 }
@@ -466,7 +466,7 @@ func TestPfbUpdateLater(t *testing.T) {
 	b := newPfbBench(t)
 	b.after(0, "")
 	b.clock = b.clock.Add(time.Minute)
-	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.after(10*time.Minute, "")
 	b.core.Running, b.core.Update["finishedAt"], b.core.Update["result"] = false, b.clock.Unix(), pfblockerng.Succeeded
 	b.after(5*time.Second, "manual ip none")
@@ -499,7 +499,7 @@ func TestPfbUpdateOfCoresOwn(t *testing.T) {
 	b.applied()
 	own := func() {
 		b.clock = b.clock.Add(time.Second)
-		b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+		b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 		b.ends(pfblockerng.Succeeded)
 	}
 	own()
@@ -529,11 +529,11 @@ func TestPfbUpdateOfAChangedSource(t *testing.T) {
 	b.ends(pfblockerng.Succeeded)
 	list.Feeds[0].Source = "https://a.example/2"
 	b.save(9)
-	b.after(15*time.Minute, "manual ip download")
+	b.after(15*time.Minute, "manual ip scheduled")
 	b.ends(pfblockerng.Failed)
 	list.Feeds[0].Source = "https://a.example/1" // Core may have the other's content by now
 	b.save(8)
-	b.after(15*time.Minute, "manual ip download")
+	b.after(15*time.Minute, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.after(15*time.Minute, "")
 }
@@ -586,7 +586,7 @@ func TestPfbFailures(t *testing.T) {
 	if b.shown() != "" {
 		t.Fatal("read with no Update in between")
 	}
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	told := b.updates
 	b.ends(pfblockerng.Succeeded)
 	if b.shown() != pfbTimedOut || reads != 3 || b.updates == told {
@@ -637,7 +637,7 @@ func TestPfbFailuresOfAChangedSource(t *testing.T) {
 	b.applied()
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(13*time.Minute, "manual ip download")
+	b.after(13*time.Minute, "manual ip scheduled")
 	b.core.Failures = fails("curl_incomplete")
 	b.ends(pfblockerng.Succeeded)
 	if b.shown() != pfbOldToo || b.state.Applied != 8 {
@@ -649,7 +649,7 @@ func TestPfbFailuresOfAChangedSource(t *testing.T) {
 		t.Fatalf("after a restart: %s", b.shown())
 	}
 	retry := func() {
-		b.core.Update = map[string]any{"trigger": "retry", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+		b.core.Update = map[string]any{"trigger": "retry", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 		b.ends(pfblockerng.Succeeded)
 	}
 	b.core.Failures = nil
@@ -671,9 +671,9 @@ func TestPfbFailuresWhileAnUpdateRuns(t *testing.T) {
 	b := newPfbBench(t)
 	b.applied()
 	b.core.Failures = fails("curl_incomplete")
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.ends(pfblockerng.Succeeded)
-	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.restart()
 	b.after(0, "")
 	if b.shown() != pfbTimedOut {
@@ -690,7 +690,7 @@ func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
 	b.state.Sources[id] = ""
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(13*time.Minute, "manual ip download")
+	b.after(13*time.Minute, "manual ip scheduled")
 	b.core.Failures = fails("curl_incomplete")
 	b.ends(pfblockerng.Succeeded)
 	if b.shown() != pfbOldToo || !b.state.Old[id] {
@@ -705,17 +705,17 @@ func TestPfbFailuresOfEachUpdate(t *testing.T) {
 	b := newPfbBench(t)
 	b.applied()
 	b.core.Failures = fails("curl_incomplete")
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.ends(pfblockerng.Succeeded)
 	// Another one ended, and its failures do not read; then one more starts before the next look.
-	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix()}
 	b.core.Refuse["GetUpdateFailures"] = "internal"
 	b.ends(pfblockerng.Succeeded)
 	if b.shown() != pfbTimedOut {
 		t.Fatalf("after a read that failed: %q", b.shown())
 	}
 	delete(b.core.Refuse, "GetUpdateFailures")
-	b.core.Running, b.core.Update = true, map[string]any{"trigger": "retry", "scope": "both", "force": "none", "startedAt": b.clock.Unix() + 1}
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "retry", "scope": "both", "forceParse": false, "forceDownload": "none", "startedAt": b.clock.Unix() + 1}
 	b.after(time.Minute, "")
 	if b.shown() != pfbTimedOut {
 		t.Fatalf("while the next one runs: %q", b.shown())
@@ -738,11 +738,11 @@ func TestPfbFailuresCapOfANewRevision(t *testing.T) {
 	b.core.Failures = fails("curl_incomplete")
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/3"
 	b.save(9)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	if b.state.Applied != 0 {
 		t.Fatalf("no try left for revision 9: %+v", b.state)
@@ -758,9 +758,9 @@ func TestPfbFailuresAfterTheDownload(t *testing.T) {
 	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 }
 
 // Core's download of every feed passes over a list that is never updated: one without an Update of its own downloads it.
@@ -773,7 +773,7 @@ func TestPfbFailuresAfterTheDownloadNever(t *testing.T) {
 	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.after(pfbEvery, "manual ip none")
 }
@@ -787,12 +787,12 @@ func TestPfbFailuresAfterTheDownloadOfARetry(t *testing.T) {
 	b.core.Failures = fails("curl_incomplete")
 	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.after(pfbEvery, "manual ip none")
 	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
 	b.ends(pfblockerng.Succeeded)
-	b.after(2*pfbEvery, "manual ip download")
+	b.after(2*pfbEvery, "manual ip scheduled")
 }
 
 // A feed whose source did not change and that failed after its download does not make the retry download every feed.
@@ -806,7 +806,7 @@ func TestPfbFailuresAfterTheDownloadOfAnother(t *testing.T) {
 	b.core.Failures = append(fails("curl_incomplete"), map[string]any{"resource": "feed/ipv4:b_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100})
 	list.Feeds[0].Source = "https://a.example/2"
 	b.save(8)
-	b.after(pfbEvery, "manual ip download")
+	b.after(pfbEvery, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.after(pfbEvery, "manual ip none")
 }
@@ -842,7 +842,7 @@ func TestPfbFailuresWithoutASchedule(t *testing.T) {
 		t.Fatalf("asked after %v hours, want %v", hours, want)
 	}
 	for i, force := range asked {
-		if want := map[bool]string{true: "manual ip download", false: "manual ip none"}[i == 0]; force != want {
+		if want := map[bool]string{true: "manual ip scheduled", false: "manual ip none"}[i == 0]; force != want {
 			t.Errorf("%d: %s, want %s", i, force, want)
 		}
 	}
@@ -857,7 +857,7 @@ func TestPfbFailuresWithoutASchedule(t *testing.T) {
 	}
 	// A feed whose source did not change waits for a person, as before.
 	b.core.Failures = fails("curl_incomplete")
-	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip scheduled" {
 		t.Fatal(err)
 	}
 	b.ends(pfblockerng.Succeeded)
@@ -907,7 +907,7 @@ func TestPfbUpdateScripts(t *testing.T) {
 	before := b.clock.Add(15 * time.Minute).Unix()
 	b.after(15*time.Minute, "save ip_pre_x.star")
 	delete(b.core.Refuse, "StartUpdate")
-	b.core.Update = map[string]any{"trigger": "manual", "scope": "ip", "force": "none", "startedAt": before}
+	b.core.Update = map[string]any{"trigger": "manual", "scope": "ip", "forceParse": false, "forceDownload": "none", "startedAt": before}
 	b.core.Running = true
 	b.after(0, "")
 	b.core.Running = false
@@ -928,7 +928,7 @@ func TestPfbUpdateNow(t *testing.T) {
 	now(nil, "manual ip none")
 	now(pfblockerng.Conflict, "")
 	b.ends(pfblockerng.Succeeded)
-	now(nil, "manual ip download")
+	now(nil, "manual ip scheduled")
 	b.ends(pfblockerng.Succeeded)
 	b.after(10*time.Minute, "")
 	b.set = pfbFile{}

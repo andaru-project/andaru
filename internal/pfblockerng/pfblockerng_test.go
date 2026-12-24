@@ -749,13 +749,14 @@ func TestRealCore(t *testing.T) {
 		}
 		t.Logf("%s: %v", r.Problems[0].Path, r.Problems[0].Message)
 	}
-	// Its API takes what the engine asks for the catalog with.
+	// Its API takes what the engine asks for the catalog and for an Update with.
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
 	client := Client{Socket: filepath.Join(dir, "s")}
-	core := exec.CommandContext(t.Context(), program, "--socket", client.Socket, "--state-dir", filepath.Join(dir, "state"), "--allow-uid", strconv.Itoa(os.Getuid()))
+	core := exec.CommandContext(t.Context(), program, "--socket", client.Socket, "--state-dir", filepath.Join(dir, "state"), "--allow-uid", strconv.Itoa(os.Getuid()),
+		"--update-cmd", "/bin/true", "--update-loop")
 	core.Stderr = t.Output()
 	if err := core.Start(); err != nil {
 		t.Fatal(err)
@@ -771,6 +772,19 @@ func TestRealCore(t *testing.T) {
 	}
 	if catalog, err := client.Catalog(t.Context(), "pt-BR"); err != nil || len(catalog.IPv4) == 0 {
 		t.Fatalf("%+v %v", catalog, err)
+	}
+	for download, want := range map[bool]string{false: "none", true: "scheduled"} {
+		if err := client.StartUpdate(t.Context(), download); err != nil {
+			t.Fatal(err)
+		}
+		// Without settings it ends at once, as failed: its worker must not outlive the folder either.
+		u, err := client.Update(t.Context())
+		for ; err == nil && u.Running && ctx.Err() == nil; u, err = client.Update(t.Context()) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err != nil || u.Running || u.Trigger != "manual" || u.ForceDownload != want {
+			t.Fatalf("%+v %v", u, err)
+		}
 	}
 	// Each thing that a saved configuration can still have wrong, and its text's key.
 	declare := func(list, feed, settings string) string {

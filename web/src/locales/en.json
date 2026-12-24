@@ -6070,7 +6070,7 @@
   "pfb.list.narrow.hide": "Hide what the rule matches",
   "pfb.list.narrow.show": "Match only some traffic",
   "pfb.list.narrowed": "The rule matches only the traffic chosen below.",
-  "pfb.list.never": "Downloaded once, then never again, not even when a feed's source changes. A download that failed is tried again. Its countries still follow new country data, and changes to its own entries and rules still take effect.",
+  "pfb.list.never": "Downloaded once, then never again, not even when a feed's source changes. If that download fails, a later Update tries it again. Its countries still follow new country data, and changes to its own entries and rules still take effect.",
   "pfb.list.new.text": "A new list matches nothing until its first Update has filled it. That follows once you apply the change.",
   "pfb.list.new.title": "Empty until its first Update",
   "pfb.list.noFeeds": "No feeds yet.",
