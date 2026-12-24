@@ -122,6 +122,19 @@ func (l *IPList) FeedID(feed string) string {
 	return l.Family + ":" + feed + "_v" + l.Family[len("ipv"):]
 }
 
+// Catalog is the catalog of known feeds that Core uses, with its texts in locale, such as pt-BR, where it has them, else in
+// English.
+func (c Client) Catalog(ctx context.Context, locale string) (*Catalog, error) {
+	var answer struct {
+		Catalog json.RawMessage
+		Texts   map[string]string
+	}
+	if err := c.call(ctx, "GetFeedCatalog", map[string]any{"locale": locale}, &answer); err != nil {
+		return nil, err
+	}
+	return newCatalog(answer.Catalog, map[string]map[string]string{locale: answer.Texts})
+}
+
 // SyncScripts makes the scripts that Core keeps the administrator's: it saves each that differs and deletes the others.
 // Before the first change it calls change, whose error ends it. Core's own scripts stay, and stand for one of the same name.
 func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func() error) error {
@@ -177,7 +190,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true}
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, callLimit)

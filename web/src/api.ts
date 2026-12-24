@@ -1,5 +1,5 @@
 import { filenameFromDisposition } from './download';
-import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
+import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
 import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
@@ -737,9 +737,9 @@ export class ApiClient {
     }, true);
   }
 
-  // pfbCatalog is the catalog of known feeds with its texts, {"i18n": key}, in the page's language from its own catalogs.
+  // pfbCatalog is the catalog of known feeds with its texts, {"i18n": key}, in the page's language.
   async pfbCatalog() {
-    return addonTexts(await this.request<PfbCatalog>('/api/v1/pfblockerng/catalog'));
+    return addonTexts(await this.request<PfbCatalog>(`/api/v1/pfblockerng/catalog?locale=${locale}`));
   }
 
   // pfbCountries are the countries a list can hold.

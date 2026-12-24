@@ -14,24 +14,29 @@ const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: 
 const empty = { state: 'saved', savedVersion: '8', items: [] };
 const ordered = (...items: PfbIPList[]) => ({ state: 'saved', savedVersion: '8', version: '5', items: items.map((value) => ({ value, version: '2' })) });
 
-// As the engine serves it: the credentials' texts are keys of the catalog's own catalogs of texts.
+// As the engine serves it: the texts are keys of the catalog's own texts, i18n.
 const catalog = {
   ipv4: [
     {
-      name: 'PRI1', action: 'deny', every: '1h', feeds: [
+      name: 'PRI1', description: { i18n: 'group.pri1' }, info: [{ text: { i18n: 'info.false' }, warning: true }, { text: { i18n: 'info.hourly' } }],
+      action: 'deny', every: '1h', feeds: [
         { provider: 'Internet Storm Center', website: 'https://isc.sans.edu/', variants: [{ name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', pastSources: ['https://isc.sans.edu/old.txt'] }] },
         { provider: 'Gone', discontinued: true, variants: [{ name: 'Gone', source: 'https://gone.example/list.txt' }] },
-        { provider: 'Q-Feeds', variants: [{ name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds' }] },
+        { provider: 'Q-Feeds', variants: [{ name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds', info: [{ text: { i18n: 'info.daily' } }] }] },
         { provider: 'CINS Army', variants: [{ name: 'CINS_army', source: 'https://cinsscore.com/list/ci-badguys.txt' }] },
       ],
     },
-    { name: 'VPN_4', action: 'deny', discontinued: true, feeds: [{ provider: 'Ejrv', discontinued: true, variants: [{ name: 'Ejrv_VPN', source: 'https://ejrv.example/vpn.txt' }] }] },
-    { name: 'HoneyPot', action: 'deny', feeds: [{ provider: 'Project Honey Pot', variants: [{ name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' }] }] },
-    { name: 'NEW_GROUP', action: 'permit', feeds: [{ provider: 'Somebody', variants: [{ name: 'Some', source: 'https://some.example/a.txt' }] }] },
+    { name: 'VPN_4', description: { i18n: 'group.vpn' }, action: 'deny', discontinued: true, feeds: [{ provider: 'Ejrv', discontinued: true, variants: [{ name: 'Ejrv_VPN', source: 'https://ejrv.example/vpn.txt' }] }] },
+    { name: 'HoneyPot', description: { i18n: 'group.honeypot' }, action: 'deny', feeds: [{ provider: 'Project Honey Pot', variants: [{ name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' }] }] },
+    { name: 'NEW_GROUP', description: { i18n: 'group.new' }, action: 'permit', feeds: [{ provider: 'Somebody', variants: [{ name: 'Some', source: 'https://some.example/a.txt' }] }] },
   ],
   ipv6: [],
   credentials: { qfeeds: { label: { i18n: 'cred.qfeeds' }, register: 'https://qfeeds.com/register', fields: [{ id: 'api_token', label: { i18n: 'cred.token' } }] } },
-  i18n: { en: { 'cred.qfeeds': 'Q-Feeds', 'cred.token': 'API token' } },
+  i18n: { en: {
+    'group.pri1': 'The first tier.', 'group.vpn': 'VPN providers.', 'group.honeypot': 'Honey pots.', 'group.new': 'Something new.',
+    'info.false': 'May block by mistake.', 'info.hourly': 'Updates each hour.', 'info.daily': 'Community data refreshes daily.',
+    'cred.qfeeds': 'Q-Feeds', 'cred.token': 'API token',
+  } },
 };
 
 const isc: PfbIPList = { id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }] };
@@ -58,12 +63,15 @@ describe('PfbFeedsScreen', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('shows the groups, which feeds a list has by any of their sources, and which are discontinued', async () => {
-    routes();
+    const fetched = routes();
     renderFeeds();
     const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    expect(section('PRI1').textContent).toContain('The primary tier: feeds from the most reputable blocklist providers.');
+    expect(fetched.mock.calls.map(([url]) => String(url))).toContain('/api/v1/pfblockerng/catalog?locale=en');
+    expect(section('PRI1').textContent).toContain('The first tier.Warning May block by mistake.');
+    expect(within(section('PRI1')).getByText('May block by mistake.')).toHaveClass('warning-text');
+    expect(within(section('PRI1')).getByText('Updates each hour.').closest('details')).toHaveTextContent('More about PRI1');
     expect(section('PRI1').textContent).toContain('For a new list:DenyEvery hour');
-    // A group a newer catalog adds has no text of Andaru's, and is there all the same.
+    expect(section('NEW_GROUP').textContent).toContain('Something new.');
     expect(within(section('NEW_GROUP')).getByText('Permit')).toBeInTheDocument();
     const found = rowOf(pri1, 'ISC_Block');
     expect(within(found).getByRole('button', { name: 'Open list Mine' })).toBeInTheDocument();
@@ -98,7 +106,7 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
-    expect(row.textContent).toContain('With a Community license, its data changes once a day: a daily update is enough.');
+    expect(row.textContent).toContain('Community data refreshes daily.');
     expect(within(row).getByRole('link', { name: 'Register with Q-Feeds' })).toHaveAttribute('href', 'https://qfeeds.com/register');
     expect(within(row).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeDisabled();
     fireEvent.click(within(row).getByRole('button', { name: 'Add credentials for Q-Feeds' }));
@@ -124,7 +132,7 @@ describe('PfbFeedsScreen', () => {
   it('says of a feed\'s chosen variant what it needs, not of another that a list has, and why a group cannot be added', async () => {
     const variant = (name: string) => ({ name, source: `https://bambenek.example/${name}?key={key}`, credential: 'qfeeds' });
     routes({
-      '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('BBC_C2'), variant('BBC_C2_Agr')] }] }] },
+      '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('BBC_C2'), variant('BBC_C2_Agr')] }] }] },
       '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'c2', source: 'https://bambenek.example/BBC_C2?key=x', format: 'auto', state: 'enabled' }] }),
     });
     renderFeeds();

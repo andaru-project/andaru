@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -132,6 +133,7 @@ func (u *pfbUpdates) listsByTable(ctx context.Context) (map[string]*pfblockerng.
 // them would let through stays blocked, so it is refused.
 func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.Duration) (queued bool, err error) {
 	var holders []pfblockerng.Holder
+	expires := u.now().Add(d).Unix()
 	queued, err = u.changeUnlocks(ctx, address, func(held pfblockerng.Unlocks, _ bool) (rows []pfblockerng.Unlock, err error) {
 		if holders, err = u.core.Holders(ctx, held.DenyTables, address); err != nil {
 			return nil, err
@@ -139,7 +141,6 @@ func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.
 		if len(holders) == 0 {
 			return nil, errPfbNotBlocked
 		}
-		expires := u.now().Add(d).Unix()
 		for _, h := range holders {
 			rows = append(rows, pfblockerng.Unlock{Address: address.String(), Table: h.Table, Expires: expires})
 		}
@@ -172,16 +173,23 @@ func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.
 
 // blockAgain ends an unlock before its time.
 func (u *pfbUpdates) blockAgain(ctx context.Context, address netip.Addr) (queued bool, err error) {
-	return u.changeUnlocks(ctx, address, func(_ pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error) {
+	queued, err = u.changeUnlocks(ctx, address, func(_ pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error) {
 		if !unlocked {
 			return nil, errPfbNotUnlocked
 		}
 		return nil, nil
 	})
+	if errors.Is(err, pfblockerng.Conflict) {
+		return false, errPfbListsChange
+	}
+	return queued, err
 }
 
 // changeUnlocks replaces the unlocks of the address with those that change gives, and leaves the others. Core takes all of
 // them at once and the engine is the only one here who sends them, so nothing else may change them from the read to the end.
+//
+// Core's Conflict can be about the row of another address, whose unlock an Update ended since the read, and can come after
+// Core made the change. So the unlocks are read again, and the change is tried once more unless they show it.
 func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, change func(held pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error)) (queued bool, err error) {
 	if file, err := u.file(); err != nil {
 		return false, err
@@ -190,26 +198,33 @@ func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, chan
 	}
 	u.unlocking.Lock()
 	defer u.unlocking.Unlock()
-	held, err := u.core.Unlocks(ctx)
-	if err != nil {
-		return false, err
-	}
-	ofAddress := func(row pfblockerng.Unlock) bool { return row.Address == address.String() }
-	rows, err := change(held, slices.ContainsFunc(held.Unlocks, ofAddress))
-	if err != nil {
-		return false, err
-	}
-	now := u.now().Unix()
-	for _, row := range held.Unlocks {
-		if !ofAddress(row) && row.Expires > now { // Core refuses them all for an ended one that it no longer knows
-			rows = append(rows, row)
+	for again := false; ; again = true {
+		ofAddress := func(row pfblockerng.Unlock) bool { return row.Address == address.String() }
+		var rows []pfblockerng.Unlock
+		held, err := u.core.Unlocks(ctx)
+		if err == nil {
+			rows, err = change(held, again || slices.ContainsFunc(held.Unlocks, ofAddress))
+		}
+		if err != nil {
+			if again {
+				err = fmt.Errorf("%w: %w", pfblockerng.ErrUncertain, err)
+			}
+			return false, err
+		}
+		for _, row := range held.Unlocks { // Core leaves out those that have ended
+			if !ofAddress(row) {
+				rows = append(rows, row)
+			}
+		}
+		missing := func(row pfblockerng.Unlock) bool { return !slices.Contains(held.Unlocks, row) }
+		if again && len(rows) == len(held.Unlocks) && !slices.ContainsFunc(rows, missing) {
+			return held.Queued, nil
+		}
+		queued, err = u.core.SetUnlocks(ctx, rows)
+		if again || !errors.Is(err, pfblockerng.Conflict) {
+			return queued, err
 		}
 	}
-	queued, err = u.core.SetUnlocks(ctx, rows)
-	if held.Queued && errors.Is(err, pfblockerng.Conflict) {
-		return false, errPfbListsChange // maybe for another address, whose unlock Core has not made yet
-	}
-	return queued, err
 }
 
 // unlockAddress reads one address as Core writes it.

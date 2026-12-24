@@ -130,7 +130,7 @@ The owner decided on 2026-12-19 that Andaru follows pfBlockerNG's rule for its l
 | When | Where | Holds | Status |
 | --- | --- | --- | --- |
 | Before a stable release or a release candidate (`rc`) is published, always | GitHub runner | The release | Exists |
-| Before an alpha or a beta is published, when the first-boot path, the Fedora CoreOS base or the image's package set changed | GitHub runner | The release | Exists |
+| Before an alpha or a beta is published, when the first-boot path, the Fedora CoreOS base, the image's package set or its commit of pfBlockerNG changed | GitHub runner | The release | Exists |
 | Once a day, on `main` | GitHub runner | Nothing: a failure is reported | Exists |
 | On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | The merge | Exists, started by hand |
 

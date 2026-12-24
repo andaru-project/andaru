@@ -32,6 +32,7 @@ jobs:
       version: ${{ steps.map.outputs.version }}
       prerelease: ${{ steps.map.outputs.prerelease }}
       base: ${{ steps.base.outputs.base }}
+      pfblockerng: ${{ steps.pfblockerng.outputs.commit }}
       gate: ${{ steps.gate.outputs.gate }}
       previous: ${{ steps.gate.outputs.previous }}
     steps:
@@ -80,6 +81,18 @@ jobs:
           fi
           echo "base=$FCOS_BASE" >>"$GITHUB_OUTPUT"
 
+      - name: Choose pfBlockerNG's commit
+        id: pfblockerng
+        # bash -e -o pipefail: a failed lookup must not give an empty commit.
+        shell: bash
+        run: |
+          set -eu
+          # One commit for both architectures: devel may move between the two builds.
+          # Andaru's first release has to pin a commit here, in place of the newest of devel.
+          commit=$(git ls-remote --exit-code https://github.com/pfBlockerNG/pfBlockerNG.git refs/heads/devel | cut -f1)
+          echo "pfBlockerNG $commit" >>"$GITHUB_STEP_SUMMARY"
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+
       - name: Decide on the install gate
         id: gate
         env:
@@ -126,9 +139,11 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           BASE: ${{ needs.version.outputs.base }}
+          PFBLOCKERNG: ${{ needs.version.outputs.pfblockerng }}
         run: |
           set -eu
-          podman build -f image/Containerfile --build-arg VERSION="$VERSION" --build-arg BASE_IMAGE="$BASE" -t andaru:build .
+          podman build -f image/Containerfile --build-arg VERSION="$VERSION" --build-arg BASE_IMAGE="$BASE" \
+            --build-arg PFBLOCKERNG_COMMIT="$PFBLOCKERNG" -t andaru:build .
           sh scripts/ci/rechunk.sh andaru:build
           sh scripts/ci/image-smoke.sh andaru:build "$VERSION"
 
@@ -464,8 +479,8 @@ jobs:
           retention-days: 30
 
   # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh): always for a release and a release
-  # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base or the
-  # image's package set changed since the last published release.
+  # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base, the
+  # image's package set or its commit of pfBlockerNG changed since the last published release.
   # Otherwise it passes without running: jobs after it need it.
   gate:
     needs: [version, sign, iso]
@@ -485,9 +500,9 @@ jobs:
           run=$GATE
           if [ "$run" = false ]; then
             # A new Fedora CoreOS base (its input hash) or a new package set (andaru.packages, from rpm -qa with epochs: the base's
-            # packages and those the Containerfile installs, versions included) changes first boot too. A lookup that
-            # fails, or an image missing either label, runs the gate.
-            labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"]]
+            # packages and those the Containerfile installs, versions included) changes first boot too, as does another
+            # commit of pfBlockerNG (andaru.pfblockerng). A lookup that fails, or an image missing a label, runs the gate.
+            labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"], .Labels["andaru.pfblockerng"]]
               | if all(. != null and . != "") then join(" ") else error("unlabelled") end'
             old=$(skopeo inspect --override-arch amd64 "docker://$IMAGE:$PREVIOUS" | jq -r "$labels") || old=''
             new=$(skopeo inspect --override-arch amd64 "docker://$IMAGE@$INDEX" | jq -r "$labels") || new=''

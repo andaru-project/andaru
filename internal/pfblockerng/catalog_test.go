@@ -2,28 +2,21 @@ package pfblockerng
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 )
 
-// writeCatalog places a catalog and its catalogs of texts in a folder of their own, as the image has them.
-func writeCatalog(t *testing.T, catalog string, texts map[string]string) string {
+// writeBundle places a bundle with a catalog and its texts by locale.
+func writeBundle(t *testing.T, catalog, texts string) string {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "feeds.json"), []byte(catalog), 0o644); err != nil {
+	path := filepath.Join(t.TempDir(), "feeds.bundle")
+	if err := os.WriteFile(path, []byte("c2lnbmF0dXJl\n"+`{"format":1,"version":"v2026-12-23.2.1115aa8","catalog":`+catalog+`,"scripts":{},"texts":`+texts+`}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(dir, "i18n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range texts {
-		if err := os.WriteFile(filepath.Join(dir, "i18n", name), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return filepath.Join(dir, "feeds.json")
+	return path
 }
 
 const catalogSample = `{
@@ -37,10 +30,10 @@ const catalogSample = `{
     "dnsbl_only": {"label": {"i18n": "credentials.dnsbl.label"}, "fields": {"key": {"label": {"i18n": "x"}}}}
   },
   "ipv4": {
-    "PRI1": {"info": "English", "description": "English", "action": "block", "cron": "01hour", "feeds": [
+    "PRI1": {"info": [{"i18n": "pri1.info"}, {"i18n": "mistakes", "warning": true}], "description": {"i18n": "pri1"}, "action": "block", "cron": "01hour", "feeds": [
       {"feed": "Abuse Feodo Tracker", "website": "https://feodotracker.abuse.ch/", "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt", "header": "Abuse_Feodo_C2",
-       "alternate": [{"url": "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "header": "Abuse_Feodo_C2_med", "info": "Medium"}]},
-      {"status": "discontinued", "feed": "Abuse Ransomware Tracker", "url": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt", "header": "Abuse_IPBL"},
+       "alternate": [{"url": "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "header": "Abuse_Feodo_C2_med", "info": [{"i18n": "medium"}]}]},
+      {"status": "discontinued", "feed": "Abuse Ransomware Tracker", "url": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt", "header": "Abuse_IPBL", "credential": "gone"},
       {"feed": "Internet Storm Center", "website": "https://isc.sans.edu/", "url": "https://isc.sans.edu/block.txt", "past_urls": ["https://isc.sans.edu/api/sources/attacks/1000/1?text"], "header": "ISC_Block"},
       {"feed": "Q-Feeds", "url": "https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}", "credential": "qfeeds", "header": "QFeeds_Malware_IP"},
       {"feed": "Odd website", "website": "javascript:alert(1)", "url": "http://example.com/plain.txt", "header": "Plain"}
@@ -61,10 +54,8 @@ const catalogSample = `{
 }`
 
 func TestCatalogKeepsWhatThePageShows(t *testing.T) {
-	path := writeCatalog(t, catalogSample, map[string]string{
-		"en.json":    `{"credentials.qfeeds.label": "Q-Feeds", "credentials.qfeeds.api_token.label": "API token"}`,
-		"pt_BR.json": `{"credentials.qfeeds.api_token.label": "Token da API"}`,
-	})
+	path := writeBundle(t, catalogSample, `{"en": {"credentials.qfeeds.label": "Q-Feeds", "credentials.qfeeds.api_token.label": "API token"},
+		"pt_BR": {"credentials.qfeeds.api_token.label": "Token da API"}}`)
 	c, err := ReadCatalog(path)
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +65,22 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
  "ipv4": [
   {
    "name": "PRI1",
+   "description": {
+    "i18n": "pri1"
+   },
+   "info": [
+    {
+     "text": {
+      "i18n": "pri1.info"
+     }
+    },
+    {
+     "text": {
+      "i18n": "mistakes"
+     },
+     "warning": true
+    }
+   ],
    "action": "deny",
    "every": "1h",
    "feeds": [
@@ -87,6 +94,13 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
       },
       {
        "name": "Abuse_Feodo_C2_med",
+       "info": [
+        {
+         "text": {
+          "i18n": "medium"
+         }
+        }
+       ],
        "source": "https://feodotracker.abuse.ch/downloads/ipblocklist.txt"
       }
      ]
@@ -97,7 +111,8 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "variants": [
       {
        "name": "Abuse_IPBL",
-       "source": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt"
+       "source": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt",
+       "credential": "gone"
       }
      ]
     },
@@ -137,6 +152,9 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
   },
   {
    "name": "PRI3",
+   "description": {
+    "i18n": ""
+   },
    "action": "deny",
    "every": "daily",
    "feeds": [
@@ -156,6 +174,9 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
   },
   {
    "name": "HoneyPot",
+   "description": {
+    "i18n": ""
+   },
    "action": "deny",
    "feeds": [
     {
@@ -174,6 +195,9 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
  "ipv6": [
   {
    "name": "VPN_6",
+   "description": {
+    "i18n": ""
+   },
    "action": "deny",
    "every": "weekly",
    "discontinued": true,
@@ -192,6 +216,9 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
   },
   {
    "name": "DNS_6",
+   "description": {
+    "i18n": ""
+   },
    "action": "permit",
    "every": "daily",
    "feeds": [
@@ -255,7 +282,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
    "credentials.qfeeds.api_token.label": "API token",
    "credentials.qfeeds.label": "Q-Feeds"
   },
-  "pt_BR": {
+  "pt-BR": {
    "credentials.qfeeds.api_token.label": "Token da API"
   }
  }
@@ -266,33 +293,29 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
 }
 
 func TestCatalogThatDoesNotRead(t *testing.T) {
-	if _, err := ReadCatalog(filepath.Join(t.TempDir(), "feeds.json")); err == nil {
+	if _, err := ReadCatalog(filepath.Join(t.TempDir(), "feeds.bundle")); err == nil {
 		t.Error("a missing catalog read")
 	}
 	for name, body := range map[string]string{
-		"not json":            "<html>",
-		"no object":           `[1, 2]`,
-		"a family no object":  `{"ipv4": [], "ipv6": {}}`,
-		"a feed of odd form":  `{"ipv4": {"PRI1": {"action": "block", "feeds": [{"feed": 7}]}}}`,
-		"an unknown action":   `{"ipv4": {"PRI1": {"action": "alias", "feeds": [{"feed": "X", "url": "https://example.com/a.txt", "header": "A"}]}}}`,
-		"a group of null":     `{"ipv4": {"PRI1": null}}`,
-		"unknown credentials": `{"ipv4": {"PRI1": {"action": "block", "feeds": [{"feed": "X", "url": "https://example.com/x?k={key}", "header": "X", "credential": "nobody"}]}}}`,
+		"not json":           "<html>",
+		"no object":          `[1, 2]`,
+		"a family no object": `{"ipv4": [], "ipv6": {}}`,
+		"a feed of odd form": `{"ipv4": {"PRI1": {"action": "block", "feeds": [{"feed": 7}]}}}`,
+		"an unknown action":  `{"ipv4": {"PRI1": {"action": "alias", "feeds": [{"feed": "X", "url": "https://example.com/a.txt", "header": "A"}]}}}`,
+		"a group of null":    `{"ipv4": {"PRI1": null}}`,
 	} {
-		if _, err := ReadCatalog(writeCatalog(t, body, nil)); err == nil {
+		if _, err := ReadCatalog(writeBundle(t, body, "{}")); err == nil {
 			t.Errorf("%s: read", name)
 		}
 	}
-	if _, err := ReadCatalog(writeCatalog(t, `{}`, map[string]string{"de.json": "not json"})); err == nil {
-		t.Error("a catalog of texts that is no JSON read")
-	}
 }
 
-// TestPinnedCatalog reads the catalog that the image takes from the pinned pfBlockerNG, where the image's build runs it
-// (PFBLOCKERNG_CATALOG names the file).
-func TestPinnedCatalog(t *testing.T) {
-	path := os.Getenv("PFBLOCKERNG_CATALOG")
+// TestShippedCatalog reads the feeds bundle of the pfBlockerNG that the image is built with, where the image's build runs it
+// (PFBLOCKERNG_BUNDLE names the file).
+func TestShippedCatalog(t *testing.T) {
+	path := os.Getenv("PFBLOCKERNG_BUNDLE")
 	if path == "" {
-		t.Skip("PFBLOCKERNG_CATALOG names no catalog")
+		t.Skip("PFBLOCKERNG_BUNDLE names no feeds bundle")
 	}
 	c, err := ReadCatalog(path)
 	if err != nil {
@@ -301,30 +324,43 @@ func TestPinnedCatalog(t *testing.T) {
 	if len(c.IPv4) == 0 || len(c.IPv6) == 0 || len(c.Credentials) == 0 {
 		t.Fatalf("groups %d and %d, credentials %d", len(c.IPv4), len(c.IPv6), len(c.Credentials))
 	}
+	text := func(of string, key catalogText) {
+		t.Helper()
+		if c.I18n["en"][key.I18n] == "" {
+			t.Errorf("%s: no English for %q", of, key.I18n)
+		}
+	}
 	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
-		// Every pinned group updates at an interval Andaru knows: a lost one would draft a daily list.
+		// Every group updates at an interval Andaru knows: a lost one would draft a daily list.
 		if g.Every == "" {
 			t.Errorf("%s: an interval Andaru does not know", g.Name)
+		}
+		text(g.Name, g.Description)
+		for _, i := range g.Info {
+			text(g.Name, i.Text)
 		}
 		for _, f := range g.Feeds {
 			for _, v := range f.Variants {
 				if f.Provider == "" || v.Name == "" || v.Source == "" {
 					t.Errorf("%s: a feed without a provider, name or source: %+v", g.Name, v)
 				}
+				for _, i := range v.Info {
+					text(v.Name, i.Text)
+				}
+				if _, ok := c.Credentials[v.Credential]; v.Credential != "" && !f.Discontinued && !ok {
+					t.Errorf("%s: no credentials %q in the catalog", v.Name, v.Credential)
+				}
 			}
 		}
 	}
 	for id, set := range c.Credentials {
-		for _, key := range append([]string{set.Label.I18n}, func() (keys []string) {
-			for _, f := range set.Fields {
-				keys = append(keys, f.Label.I18n)
-			}
-			return keys
-		}()...) {
-			if c.I18n["en"][key] == "" {
-				t.Errorf("credentials %s: no English for %q", id, key)
-			}
+		text(id, set.Label)
+		for _, f := range set.Fields {
+			text(id, f.Label)
 		}
+	}
+	if b, err := readBundle(path); err != nil || b.Scripts["ip_pre_pfB_AWS_EU.star"] == "" {
+		t.Errorf("no ip_pre_pfB_AWS_EU.star in the list scripts %q: %v", slices.Sorted(maps.Keys(b.Scripts)), err)
 	}
 }
 
@@ -354,9 +390,9 @@ func TestReadCountries(t *testing.T) {
 	}
 }
 
-// TestPinnedCountries reads the table of countries that the image takes from the pinned pfBlockerNG, where the image's build
+// TestShippedCountries reads the table of countries that the image takes from pfBlockerNG, where the image's build
 // runs it (PFBLOCKERNG_COUNTRIES names the file).
-func TestPinnedCountries(t *testing.T) {
+func TestShippedCountries(t *testing.T) {
 	path := os.Getenv("PFBLOCKERNG_COUNTRIES")
 	if path == "" {
 		t.Skip("PFBLOCKERNG_COUNTRIES names no table")

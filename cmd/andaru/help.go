@@ -285,7 +285,8 @@ it applies them (hook_post_*.star). They run only while a list is on: pre
 hooks when an Update builds something, post hooks after an apply that
 put them in place, so none runs when the lists were not applied. One that
 fails or runs out of time does not fail the Update. A hook can make web
-requests with http, but cannot start programs: using run() is refused.
+requests with http, which refuses a redirect unless
+follow_redirects = True is given; it cannot start programs.
 Keep secrets out of a hook's text: whoever may read the configuration reads
 it, and history and backups keep it. A secret written into a hook is the
 administrator's own responsibility.
@@ -307,9 +308,9 @@ Commands:
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address
           (NOT_BLOCKED), when a list's own entries hold it, also as part
-          of a network, and no feed has the same entry (OWN_ENTRIES), and
-          while pfBlockerNG has not finished an earlier change
-          (LISTS_CHANGE: try again in a few minutes)
+          of a network (OWN_ENTRIES), and when the lists have just changed
+          (LISTS_CHANGE: see whether it is unlocked, and try again in a
+          few minutes)
   lock    End an unlock before its time: the address is blocked again.
           Also refused as LISTS_CHANGE
 `},

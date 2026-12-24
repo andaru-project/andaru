@@ -250,34 +250,54 @@ func TestPfbCountries(t *testing.T) {
 	}
 }
 
+// The catalog of known feeds is the one that Core uses, in the page's language, and the image's while Core does not run or
+// gives none.
 func TestPfbCatalog(t *testing.T) {
-	dir := t.TempDir()
-	a := &pfbAPI{catalog: filepath.Join(dir, "feeds.json")}
-	call := func(method string) *httptest.ResponseRecorder {
+	b := newPfbBench(t)
+	const group = `{"ipv4":{"%s":{"description":{"i18n":"about"},"action":"block","cron":"Weekly","feeds":[{"feed":"X","url":"https://x.example/","header":"X"}]}},"ipv6":{},"credentials":{}}`
+	bundle := filepath.Join(t.TempDir(), "feeds.bundle")
+	if err := os.WriteFile(bundle, []byte("signature\n"+`{"catalog":`+strings.Replace(group, "%s", "Shipped", 1)+`,"texts":{"en":{"about":"English"},"pt_BR":{"about":"Português"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &pfbAPI{updates: b.pfbUpdates, bundle: bundle}
+	answers := func(query string, status int, want ...string) {
+		t.Helper()
 		w := httptest.NewRecorder()
-		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbCatalogPath, nil), authz.ConfigurationRead))
-		return w
+		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, pfbCatalogPath+query, nil))
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", query, w.Code, w.Body)
+		}
+		for _, text := range want {
+			if !strings.Contains(w.Body.String(), text) {
+				t.Fatalf("%s: %s\nwant %s", query, w.Body, text)
+			}
+		}
 	}
-	// Without the file the page still has its lists and credentials: only the catalog is missing.
-	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
-		t.Fatalf("missing: %d %s", w.Code, w.Body)
+	const shipped = `"i18n":{"en":{"about":"English"},"pt-BR":{"about":"Português"}}`
+	b.core.Catalog = strings.Replace(group, "%s", "Newer", 1)
+	answers("?locale=pt-BR", 200, `"name":"Newer"`, `"i18n":{"pt-BR":{"about":"in pt-BR"}}`)
+	answers("", 200, `"i18n":{"en":{"about":"in en"}}`)
+	b.core.Catalog = `{"ipv4":[]}` // of a form that is not known here
+	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
+	b.core.Catalog = ""
+	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
+	b.core.Called = func(method string) { t.Errorf("%s: no list is on", method) }
+	b.set = pfbFile{}
+	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
+	for _, query := range []string{"?locale=", "?locale=en&locale=de", "?locale=en&x=1", "?x=1", "?locale=e%22n"} {
+		answers(query, 400, "INVALID_REQUEST")
 	}
+	a.bundle = "/nowhere"
+	answers("", 503, "CATALOG_UNAVAILABLE")
 	// A catalog of another form is no catalog either, rather than one that lacks a group.
-	if err := os.WriteFile(a.catalog, []byte(`{"ipv4": {"TOR": {"action": "redirect", "feeds": []}}}`), 0o644); err != nil {
+	a.bundle = filepath.Join(t.TempDir(), "other.bundle")
+	if err := os.WriteFile(a.bundle, []byte("signature\n"+`{"catalog":{"ipv4":{"TOR":{"action":"redirect","feeds":[]}}},"texts":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
-		t.Fatalf("malformed: %d %s", w.Code, w.Body)
-	}
-	catalog := `{"ipv4": {"TOR": {"action": "block", "cron": "01hour", "feeds": [{"feed": "Tor", "url": "https://example.com/tor.txt", "header": "Tor_EN"}]}}}`
-	if err := os.WriteFile(a.catalog, []byte(catalog), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	want := `{"ipv4":[{"name":"TOR","action":"deny","every":"1h","feeds":[{"provider":"Tor","variants":[{"name":"Tor_EN","source":"https://example.com/tor.txt"}]}]}],"ipv6":[],"credentials":{},"i18n":{}}`
-	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
-		t.Fatalf("catalog: %d %s", w.Code, w.Body)
-	}
-	if w := call(http.MethodPost); w.Code != 405 {
+	answers("", 503, `"api.pfblockerng.catalogUnavailable"`)
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, pfbCatalogPath, nil))
+	if w.Code != 405 {
 		t.Fatalf("post: %d", w.Code)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"time"
 
@@ -28,7 +29,7 @@ const (
 const (
 	pfbStatusPath = "/api/v1/pfblockerng/status"
 	pfbUpdatePath = "/api/v1/pfblockerng/update"
-	// pfbCatalogPath serves the catalog of known feeds (pfblockerng.ReadCatalog).
+	// pfbCatalogPath serves the catalog of known feeds (pfbAPI.feeds).
 	pfbCatalogPath = "/api/v1/pfblockerng/catalog"
 	// pfbCountriesPath serves the countries that a list can hold (pfblockerng.ReadCountries).
 	pfbCountriesPath = "/api/v1/pfblockerng/countries"
@@ -173,15 +174,15 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 // shows, adds and ends temporary unlocks.
 type pfbAPI struct {
 	updates *pfbUpdates
-	// catalog is the file of the catalog of known feeds, and countries that of the countries.
-	catalog, countries string
-	audits             *audit.Store
+	// bundle is the file of the feeds bundle that came with the image, and countries that of the countries.
+	bundle, countries string
+	audits            *audit.Store
 	// down are the units that do not run.
 	down func(context.Context) ([]string, error)
 }
 
 func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !noQuery(w, r) {
+	if r.URL.Path != pfbCatalogPath && !noQuery(w, r) {
 		return
 	}
 	switch r.URL.Path {
@@ -210,8 +211,16 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, r, "GET, HEAD")
 			return
 		}
-		// The file is the image's and small: it is read for each request, which the page makes on opening and on Refresh.
-		catalog, err := pfblockerng.ReadCatalog(a.catalog)
+		locale := "en"
+		if r.URL.RawQuery != "" {
+			q := r.URL.Query()
+			locale = q.Get("locale")
+			if len(q) != 1 || len(q["locale"]) != 1 || !localeTag.MatchString(locale) {
+				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityQueryInvalid))
+				return
+			}
+		}
+		catalog, err := a.feeds(r.Context(), locale)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "pfBlockerNG's catalog of feeds unavailable", "error", err)
 			writeMessage(w, r, http.StatusServiceUnavailable, "CATALOG_UNAVAILABLE", msg.New(pfbCatalogUnavailable))
@@ -233,6 +242,25 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		a.lockAgain(w, r)
 	}
+}
+
+// localeTag is a language's tag, such as pt-BR.
+var localeTag = regexp.MustCompile(`^[A-Za-z0-9-]{1,35}$`)
+
+// feeds is the catalog of known feeds: the one that Core uses, which may be newer than the image's, with its texts in
+// locale. Without a list that is on Core does not run, and the image's is read, whose texts are there in every locale. The
+// page asks when it opens and on Refresh.
+func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog, error) {
+	if file, err := a.updates.file(); err == nil && file.on {
+		ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
+		defer cancel()
+		catalog, err := a.updates.core.Catalog(ctx, locale)
+		if err == nil {
+			return catalog, nil
+		}
+		slog.WarnContext(ctx, "pfBlockerNG's Core gave no catalog of feeds, so the image's is shown", "error", err)
+	}
+	return pfblockerng.ReadCatalog(a.bundle)
 }
 
 func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {

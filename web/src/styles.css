@@ -9,9 +9,10 @@
   --andaru-chrome: #152330;
   --andaru-accent: #ffb21c;
   --andaru-ground: #f2f4f6;
-  /* Error and warning text beside other text: Mantine's default red/orange are under 4.5:1 on white. */
+  /* Error and warning text beside other text: Mantine's default red/orange are under 4.5:1 on white, and its
+     darkest orange still is. */
   --andaru-error-text: var(--mantine-color-red-9);
-  --andaru-warning-text: var(--mantine-color-orange-9);
+  --andaru-warning-text: #b83b0a;
   --andaru-diff-old: #fbdcd9;
   --andaru-diff-new: #d5efdb;
 }
@@ -504,6 +505,10 @@ path.traffic-sent {
     padding-block: 0.7rem;
   }
 
+  .feed-notes > summary {
+    padding-block: 0.8rem;
+  }
+
   .mantine-SegmentedControl-label {
     padding-block: 0.7rem;
   }
@@ -851,6 +856,16 @@ path.traffic-sent {
   font-size: var(--mantine-font-size-sm);
   font-weight: 600;
   padding: 0.25rem 0;
+}
+
+.feed-notes > summary {
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.feed-notes > :not(summary) {
+  padding-inline-start: 1rem;
 }
 
 .dhcp-repeat-row {

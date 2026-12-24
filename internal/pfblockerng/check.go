@@ -28,7 +28,6 @@ const (
 	checkFailed    msg.Key = "pfblockerng.checkFailed"
 	checkTimedOut  msg.Key = "pfblockerng.checkTimedOut"
 	countryUnknown msg.Key = "pfblockerng.countryUnknown"
-	hookRun        msg.Key = "pfblockerng.hookRun"
 	nameReserved   msg.Key = "pfblockerng.nameReserved"
 	refused        msg.Key = "pfblockerng.refused"
 	scriptFails    msg.Key = "pfblockerng.scriptFails"
@@ -220,8 +219,17 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
 	}
 	// Core finds a script that is not there only when it runs it.
+	var shipped map[string]string
 	for i, l := range s.IPLists {
-		if strings.HasSuffix(l.Script, ".star") && !c.ships(l.Script) {
+		if !strings.HasSuffix(l.Script, ".star") {
+			continue
+		}
+		if shipped == nil {
+			if shipped, err = c.shipped(); err != nil {
+				return failed(err)
+			}
+		}
+		if _, ok := shipped[l.Script]; !ok {
 			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
 		}
 	}
@@ -312,14 +320,10 @@ func (c Checker) inForce() (string, error) {
 	return encode(doc), nil
 }
 
-// shipped is the folder of the scripts that come with Core.
-func (c Checker) shipped() string {
-	return filepath.Join(filepath.Dir(c.Program), "../share/list_scripts")
-}
-
-func (c Checker) ships(script string) bool {
-	_, err := os.Stat(filepath.Join(c.shipped(), script))
-	return err == nil
+// shipped are the scripts that come with Core, by their file names.
+func (c Checker) shipped() (map[string]string, error) {
+	b, err := readBundle(filepath.Join(filepath.Dir(c.Program), "../share", filepath.Base(BundleFile)))
+	return b.Scripts, err
 }
 
 // ownKind is a kind of the administrator's own scripts: list scripts or hooks.
@@ -341,11 +345,6 @@ var (
 // shortcut: such a hook is refused although Core would run it; Core's check of a hook, if it gets one, replaces this.
 const hookShim = "\nhttp = None\n"
 
-// runUndefined is the resolver's refusal of the name run, at a line and column of a hook's own file. Core gives a hook
-// run() too, which starts a program that can read the settings file with the feeds' keys. On Andaru a hook may not start
-// one: the check defines no run, so Starlark's resolver refuses a hook that names it, wherever.
-var runUndefined = regexp.MustCompile(`^cannot load \S+: \S+:\d+:\d+: undefined: run( |$)`)
-
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
 // for one, and would find a mistake at the download only, or for a hook in the log only.
 func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, forms []string) ([]Problem, error) {
@@ -358,8 +357,19 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	for _, s := range scripts {
-		if err := os.WriteFile(filepath.Join(dir, s.Name), []byte(s.Content), 0o600); err != nil {
+	files := map[string]string{}
+	if kind.shipped {
+		shipped, err := c.shipped()
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(files, shipped)
+	}
+	for _, s := range scripts { // none has the name of a shipped one, which the configuration refuses
+		files[s.Name] = s.Content
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -379,11 +389,7 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 				detail = err.Error()
 			}
 			detail = strings.ReplaceAll(detail, dir+"/", "")
-			m := msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))
-			if kind == hookScripts && runUndefined.MatchString(detail) {
-				m = msg.New(hookRun)
-			}
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), m})
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))})
 		} else if err != nil && len(out) == 0 { // out of time: what was found by then says more
 			return nil, err
 		}
@@ -410,11 +416,7 @@ func (c Checker) load(ctx context.Context, dir string, scripts []Script, kind ow
 	if err := os.WriteFile(path, []byte(text.String()), 0o600); err != nil {
 		return err
 	}
-	dirs := []string{dir}
-	if kind.shipped {
-		dirs = []string{c.shipped(), dir}
-	}
-	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": dirs, "call": "check", "args": []any{}}), "", "--star-script")
+	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": []string{dir}, "call": "check", "args": []any{}}), "", "--star-script")
 	return err
 }
 

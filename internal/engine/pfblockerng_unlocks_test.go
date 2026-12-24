@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -128,14 +130,15 @@ func TestPfbUnlockRefused(t *testing.T) {
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
 	refused(`{"address":"192.0.2.77","duration":"5m"}`, 409, "NOT_BLOCKED", "192.0.2.77")
-	// An unlock that Core has not made yet can be what it refuses, so no list is blamed.
+	// Core never refuses the unlock of another address for what it holds, also while that waits: the list is named.
 	b.core.Queued = true
-	b.core.Unlocks = []map[string]any{{"address": "192.0.2.50", "table": "pfB_Ads_v4", "expires": 1797761400}, {"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Own.")
+	// Core refuses to lock too, whether or not something waits.
+	b.core.Queued = false
 	if w := call("DELETE", pfbUnlockPath+"192.0.2.1", ""); w.Code != 409 || !strings.Contains(w.Body.String(), `"LISTS_CHANGE"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	b.core.Queued = false
 	b.core.Unlocks = nil
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "unavailable"
 	refused(`{"address":"192.0.2.1","duration":"5m"}`, 503, "PFBLOCKERNG_UNAVAILABLE", "")
@@ -165,6 +168,65 @@ func TestPfbUnlockRefused(t *testing.T) {
 	}
 }
 
+// Core can refuse for the row of another address, whose unlock an Update ended since the read, and after it carried out the
+// change. The engine reads again, and tries once more unless Core has what was asked for.
+func TestPfbUnlockTriedAgain(t *testing.T) {
+	type rows = []map[string]any
+	six := func(end int64) map[string]any {
+		return map[string]any{"address": "2001:db8::1", "table": "pfB_Six_v6", "expires": end}
+	}
+	other := map[string]any{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}
+	const unlock, sixSent = `{"address":"2001:db8::1","duration":"5m"}`, `{"address":"2001:db8::1","expires":1797761400,"table":"pfB_Six_v6"}`
+	for name, c := range map[string]struct {
+		method, path, body string
+		before, after      rows // what Core holds before it refuses, and after
+		took               string
+	}{
+		"unlock, another ended":     {"POST", pfbUnlocksPath, unlock, rows{other}, nil, "unlocks [" + sixSent + "]"},
+		"lock, another ended":       {"DELETE", pfbUnlockPath + "2001:db8::1", "", rows{six(1797761300), other}, rows{six(1797761300)}, "unlocks []"},
+		"unlocked all the same":     {"POST", pfbUnlocksPath, unlock, rows{six(1797761300), other}, rows{other, six(1797761400)}, ""},
+		"locked all the same":       {"DELETE", pfbUnlockPath + "2001:db8::1", "", rows{six(1797761300), other}, rows{other}, ""},
+		"still unlocked to the old": {"POST", pfbUnlocksPath, unlock, rows{six(1797761300), other}, rows{six(1797761300)}, "unlocks [" + sixSent + "]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, call := unlockBench(t)
+			b.core.Unlocks = c.before
+			sets := 0
+			b.core.Called = func(method string) {
+				if method != "SetTemporaryIPUnlocks" {
+					return
+				}
+				if sets++; sets == 1 {
+					b.core.Refuse[method], b.core.Unlocks = "conflict", c.after
+				} else {
+					delete(b.core.Refuse, method)
+				}
+			}
+			if w := call(c.method, c.path, c.body); w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if took := b.core.Took(); took != c.took {
+				t.Fatalf("Core was asked %s\nwant %s", took, c.took)
+			}
+		})
+	}
+}
+
+// When what Core holds after its refusal cannot be read, it may have made the change, which the audit then says.
+func TestPfbUnlockUncertain(t *testing.T) {
+	for _, read := range []string{"GetTemporaryIPUnlocks", "GetResources"} {
+		b, _ := unlockBench(t)
+		b.core.Called = func(method string) {
+			if method == "SetTemporaryIPUnlocks" {
+				b.core.Refuse[method], b.core.Refuse[read] = "conflict", "unavailable"
+			}
+		}
+		if _, err := b.letThrough(t.Context(), netip.MustParseAddr("192.0.2.1"), time.Minute); !errors.Is(err, pfblockerng.ErrUncertain) {
+			t.Errorf("%s: %v", read, err)
+		}
+	}
+}
+
 // Two at once: the second reads what the first set, so neither is lost.
 func TestPfbUnlocksOneAtATime(t *testing.T) {
 	b, call := unlockBench(t)
@@ -190,10 +252,11 @@ func TestPfbUnlocksOneAtATime(t *testing.T) {
 	}
 }
 
-// Another address's unlock that ends between the read and the change is left out: Core would refuse them all for it.
-func TestPfbUnlockLeavesOutTheEnded(t *testing.T) {
+// An unlock that ends between the read and the change is Core's to leave out. One that has ended by the time it is shown has
+// no time left.
+func TestPfbUnlockEnds(t *testing.T) {
 	b, call := unlockBench(t)
-	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 1}, {"address": "198.51.100.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 2}}
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 1}}
 	b.core.Called = func(method string) {
 		if method == "GetResources" {
 			b.clock = b.clock.Add(time.Second)
@@ -202,12 +265,10 @@ func TestPfbUnlockLeavesOutTheEnded(t *testing.T) {
 	if w := call("POST", pfbUnlocksPath, `{"address":"2001:db8::1","duration":"5m"}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if took := b.core.Took(); strings.Contains(took, "192.0.2.1") || !strings.Contains(took, "198.51.100.1") {
+	if took := b.core.Took(); !strings.Contains(took, "192.0.2.1") {
 		t.Fatalf("Core was asked %s", took)
 	}
-	// One that has ended by the time it is shown has no time left.
-	b.clock = b.clock.Add(time.Hour)
-	if w := call("GET", pfbUnlocksPath, ""); strings.Count(w.Body.String(), `"remainingSeconds":0,`) != 2 {
+	if w := call("GET", pfbUnlocksPath, ""); strings.Count(w.Body.String(), `"remainingSeconds":0,`) != 1 {
 		t.Fatalf("%s", w.Body)
 	}
 }
