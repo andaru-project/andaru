@@ -479,8 +479,8 @@ jobs:
           retention-days: 30
 
   # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh): always for a release and a release
-  # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base or the
-  # image's package set changed since the last published release.
+  # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base, the
+  # image's package set or its commit of pfBlockerNG changed since the last published release.
   # Otherwise it passes without running: jobs after it need it.
   gate:
     needs: [version, sign, iso]
@@ -500,9 +500,9 @@ jobs:
           run=$GATE
           if [ "$run" = false ]; then
             # A new Fedora CoreOS base (its input hash) or a new package set (andaru.packages, from rpm -qa with epochs: the base's
-            # packages and those the Containerfile installs, versions included) changes first boot too. A lookup that
-            # fails, or an image missing either label, runs the gate.
-            labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"]]
+            # packages and those the Containerfile installs, versions included) changes first boot too, as does another
+            # commit of pfBlockerNG (andaru.pfblockerng). A lookup that fails, or an image missing a label, runs the gate.
+            labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"], .Labels["andaru.pfblockerng"]]
               | if all(. != null and . != "") then join(" ") else error("unlabelled") end'
             old=$(skopeo inspect --override-arch amd64 "docker://$IMAGE:$PREVIOUS" | jq -r "$labels") || old=''
             new=$(skopeo inspect --override-arch amd64 "docker://$IMAGE@$INDEX" | jq -r "$labels") || new=''

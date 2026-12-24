@@ -58,11 +58,13 @@ for set in pfB_Abuse_v4 pfB_Abuse_v6 pfB_Deny_Aggregated_v4 pfB_Deny_Aggregated_
 	printf '%s' "$checked" | jq -e --arg set "$set" 'any(.sets[]; .name == $set)' >/dev/null || fail "pfBlockerNG's Core names no set $set"
 done
 
-# The image says which commit of pfBlockerNG it holds, and Core was built from that one.
+# The image says which commit of pfBlockerNG it holds, as its label does, and Core was built from that one.
 # shellcheck disable=SC2016 # this script runs inside the image
-"$engine" run --rm --cap-drop=all "$image" sh -c '
-	commit=$(cat /usr/lib/pfblockerng/COMMIT) && [ ${#commit} = 40 ] && grep -aqF "$commit" /usr/lib/pfblockerng/bin/pfb-core
-' || fail "the image does not name the commit that pfBlockerNG's Core was built from"
+commit=$("$engine" run --rm --cap-drop=all "$image" sh -c '
+	commit=$(cat /usr/lib/pfblockerng/COMMIT) && [ ${#commit} = 40 ] && grep -aqF "$commit" /usr/lib/pfblockerng/bin/pfb-core && echo "$commit"
+') || fail "the image does not name the commit that pfBlockerNG's Core was built from"
+label=$("$engine" image inspect --format '{{index .Config.Labels "andaru.pfblockerng"}}' "$image")
+[ "$label" = "$commit" ] || fail "the label of pfBlockerNG's commit is '$label', not '$commit'"
 
 label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
 [ "$label" = "$version" ] || fail "version label is '$label', not '$version'"

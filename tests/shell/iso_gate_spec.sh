@@ -52,6 +52,44 @@ Describe 'image/iso/gate/changed.sh'
   End
 End
 
+# The "Decide" step of release.yml's gate job, run with skopeo answering labels: the last release's, then the new image's.
+Describe "the release's comparison of two images"
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+
+  labels() { printf '{"Labels":{"com.coreos.inputhash":"%s","andaru.packages":"%s"%s}}' "$1" "$2" "${3:+,\"andaru.pfblockerng\":\"$3\"}"; }
+  decide() {
+    dir=$(mktemp -d)
+    awk '/^        id: decide$/ { step = 1 } step && /^      - name:/ { exit } run { print } step && /^        run: \|$/ { run = 1 }' \
+      "$root/.github/workflows/release.yml" >"$dir/run"
+    # shellcheck disable=SC2016 # the stub's own
+    printf '#!/bin/sh\ncase $4 in *:old) cat "%s/old" ;; *) cat "%s/new" ;; esac\n' "$dir" "$dir" >"$dir/skopeo"
+    chmod +x "$dir/skopeo"
+    printf '%s' "$1" >"$dir/old"
+    printf '%s' "$2" >"$dir/new"
+    PATH="$dir:$PATH" IMAGE=x GATE=false PREVIOUS=old INDEX=sha256:1 GITHUB_STEP_SUMMARY=/dev/null GITHUB_OUTPUT="$dir/out" sh "$dir/run" 2>/dev/null
+    cat "$dir/out"
+    rm -rf "$dir"
+  }
+
+  It 'skips the gate for the same base, packages and pfBlockerNG'
+    When call decide "$(labels a b c)" "$(labels a b c)"
+    The output should equal run=false
+  End
+  Context 'when one differs or is not known'
+    Parameters
+      'another base' "$(labels a b c)" "$(labels x b c)"
+      'another package set' "$(labels a b c)" "$(labels a x c)"
+      'another commit of pfBlockerNG' "$(labels a b c)" "$(labels a b x)"
+      'a release without the label' "$(labels a b)" "$(labels a b c)"
+      'no such label at all' "$(labels a b)" "$(labels a b)"
+    End
+    It "runs it for $1"
+      When call decide "$2" "$3"
+      The output should equal run=true
+    End
+  End
+End
+
 Describe 'image/iso/gate/gate.sh'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
   Include "$root/image/iso/gate/gate.sh"
