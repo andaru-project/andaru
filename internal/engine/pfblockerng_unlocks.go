@@ -199,16 +199,16 @@ func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, chan
 	u.unlocking.Lock()
 	defer u.unlocking.Unlock()
 	for again := false; ; again = true {
+		ofAddress := func(row pfblockerng.Unlock) bool { return row.Address == address.String() }
+		var rows []pfblockerng.Unlock
 		held, err := u.core.Unlocks(ctx)
+		if err == nil {
+			rows, err = change(held, again || slices.ContainsFunc(held.Unlocks, ofAddress))
+		}
 		if err != nil {
 			if again {
 				err = fmt.Errorf("%w: %w", pfblockerng.ErrUncertain, err)
 			}
-			return false, err
-		}
-		ofAddress := func(row pfblockerng.Unlock) bool { return row.Address == address.String() }
-		rows, err := change(held, again || slices.ContainsFunc(held.Unlocks, ofAddress))
-		if err != nil {
 			return false, err
 		}
 		for _, row := range held.Unlocks { // Core leaves out those that have ended

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +209,21 @@ func TestPfbUnlockTriedAgain(t *testing.T) {
 				t.Fatalf("Core was asked %s\nwant %s", took, c.took)
 			}
 		})
+	}
+}
+
+// When what Core holds after its refusal cannot be read, it may have made the change, which the audit then says.
+func TestPfbUnlockUncertain(t *testing.T) {
+	for _, read := range []string{"GetTemporaryIPUnlocks", "GetResources"} {
+		b, _ := unlockBench(t)
+		b.core.Called = func(method string) {
+			if method == "SetTemporaryIPUnlocks" {
+				b.core.Refuse[method], b.core.Refuse[read] = "conflict", "unavailable"
+			}
+		}
+		if _, err := b.letThrough(t.Context(), netip.MustParseAddr("192.0.2.1"), time.Minute); !errors.Is(err, pfblockerng.ErrUncertain) {
+			t.Errorf("%s: %v", read, err)
+		}
 	}
 }
 
