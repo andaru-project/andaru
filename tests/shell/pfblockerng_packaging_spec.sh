@@ -6,7 +6,7 @@ Describe 'pfBlockerNG packaging'
   outpost="$root/packaging/systemd/pfblockerng-outpost.service"
 
   It 'builds the newest devel unless a build names a commit'
-    When call grep -cx 'ARG PFBLOCKERNG_COMMIT=devel' "$root/image/Containerfile"
+    When call grep -cx 'ARG PFBLOCKERNG_COMMIT=refs/heads/devel' "$root/image/Containerfile"
     The output should equal 1
   End
 

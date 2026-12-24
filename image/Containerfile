@@ -14,7 +14,7 @@ FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d
 # pfBlockerNG's Core and its Outpost for nftables, from the newest commit of its devel until Andaru's first release, or from
 # the one that --build-arg PFBLOCKERNG_COMMIT names. Core's version, which it logs, and /usr/lib/pfblockerng/COMMIT say which.
 FROM golang AS pfblockerng
-ARG PFBLOCKERNG_COMMIT=devel
+ARG PFBLOCKERNG_COMMIT=refs/heads/devel
 WORKDIR /src
 # The repository's refs and their commits: when any moved, a branch or a pull request's, a build fetches again instead of
 # taking its cached fetch.
