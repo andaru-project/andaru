@@ -355,7 +355,7 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
   notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
   the day, so after a day's end it does not start again by itself. A feed of a list that is never updated
-  is downloaded only while it has no list yet, by an Update asked for without a download and by an apply's. Once it has one,
+  is downloaded only while it has no list yet, by any Update that is asked for and by an apply's. Once it has one,
   none of the engine's Updates and none of Core's own downloads it again, also when its source changed or its last download
   failed: only Core's forced download of all feeds does (`forceDownload: feeds`,
   [pfBlockerNG#5857](https://github.com/pfBlockerNG/pfBlockerNG/issues/5857)), which the engine does not ask for yet. A list or a feed that is off has no source, as Core drops its

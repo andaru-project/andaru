@@ -72,7 +72,7 @@ func (c Client) SettingsChanged(ctx context.Context) error {
 
 // StartUpdate asks for an Update of the IP lists with the settings as they are, and returns once it is admitted. Without
 // download it parses again what an earlier one downloaded, and downloads only what it has not got yet. With it, it downloads
-// every feed again but one on hold that has its list and those of a list that is never updated.
+// every feed again but one that has its list and is on hold or of a list that is never updated.
 //
 // Core's trigger "apply" is the other choice. It leaves a list as it is that an earlier Update built, also when its script
 // changed since. No Update but one that downloads sees that a list's source changed.
