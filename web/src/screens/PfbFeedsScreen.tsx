@@ -116,9 +116,11 @@ function everyLabel(every: string | undefined) {
   return every && pfbEvery.includes(every as PfbEvery) ? t(`pfb.every.${every as PfbEvery}`) : '';
 }
 
-// Info is what the catalog tells of a group or a feed, a line each.
+// Info is what the catalog tells of a group or a feed, a line each. A warning is marked by more than its color.
 function Info({ info }: { info?: PfbCatalogInfo[] }) {
-  return info?.map((i) => <Text key={i.text} size="xs" {...(i.warning ? { className: 'warning-text' } : { c: 'dimmed' })}>{i.text}</Text>);
+  return info?.map((i, n) => (i.warning
+    ? <Text key={n} size="xs" className="warning-text"><Badge component="span" size="xs" variant="outline" color="var(--andaru-warning-text)">{t('pfb.feeds.warning')}</Badge> {i.text}</Text>
+    : <Text key={n} size="xs" c="dimmed">{i.text}</Text>));
 }
 
 function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredentials }: {
@@ -158,29 +160,30 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
           ...(made.left.taken.length > 0 ? [t('pfb.list.added.taken', { feeds: names(made.left.taken) })] : []),
           t('pfb.list.added.review'),
         ];
+        const notes = g.info?.filter((i) => !i.warning) ?? [];
         return (
           <Paper key={g.name} withBorder p="md" component="section" aria-labelledby={`pfb-group-${family}-${g.name}`}>
             <Stack gap="xs">
               <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
-                <Stack gap={2}>
+                <Stack gap={2} flex="1 1 18rem" miw={0} maw={720}>
                   <Group gap="xs" wrap="wrap">
                     <Title order={3} size="h5" ff="monospace" id={`pfb-group-${family}-${g.name}`}>{g.name}</Title>
                     {g.discontinued && <Badge variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
                   </Group>
-                  <Text size="sm" c="dimmed">{g.description}</Text>
+                  {g.description && <Text size="sm" c="dimmed">{g.description}</Text>}
                   <Info info={g.info?.filter((i) => i.warning)} />
-                  {g.info?.some((i) => !i.warning) && (
-                    <details>
-                      <summary><Text span size="xs">{t('pfb.feeds.more', { group: g.name })}</Text></summary>
-                      <Info info={g.info.filter((i) => !i.warning)} />
-                    </details>
-                  )}
                   <Group gap="xs" wrap="wrap">
                     <Text size="xs" c="dimmed">{t('pfb.feeds.suggested')}</Text>
                     <Badge size="sm" variant="light" color={g.action === 'permit' ? 'green' : 'red'}>{t(`pfb.action.${g.action}`)}</Badge>
                     {everyLabel(g.every) && <Text size="xs" c="dimmed">{everyLabel(g.every)}</Text>}
                   </Group>
                   {feeds.length < g.feeds.length && <Text size="xs" c="dimmed">{t('pfb.feeds.showing', { shown: feeds.length, count: g.feeds.length })}</Text>}
+                  {notes.length > 0 && (
+                    <details className="feed-notes">
+                      <summary>{t('pfb.feeds.more', { group: g.name })}</summary>
+                      <Info info={notes} />
+                    </details>
+                  )}
                 </Stack>
                 {own ? (
                   <Button size="xs" variant="default" onClick={() => onEdit({ saved: own, family })}>{t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: own.value.name })}</Button>
@@ -232,22 +235,24 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   return (
     <Table.Tr>
       <Table.Td data-label={t('pfb.feeds.column.feed')}>
-        <Text size="sm" fw={600}>{f.website ? <Anchor {...external(f.website)} inherit>{f.provider}</Anchor> : f.provider}</Text>
-        {f.discontinued && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
-        {variant.script && <Text size="xs" c="dimmed">{t('pfb.feeds.script', { script: variant.script })}</Text>}
-        <Info info={variant.info} />
-        {set && (
-          <Stack gap={0}>
-            <Text size="xs">
-              {held?.why === 'fields' ? t('pfb.feeds.held.fields', { credentials: held.credentials, fields: names(held.fields) })
-                : signs ? t('pfb.feeds.signsIn', { provider, credentials: signs.value.name }) : first ? t('pfb.feeds.foundWithout', { list: first.list.name, provider }) : t('pfb.feeds.needsCredentials', { provider })}
-            </Text>
-            <Group gap="xs">
-              {set.register && <Anchor size="xs" {...external(set.register)}>{t('pfb.feeds.register', { provider })}</Anchor>}
-              {signs && <Anchor size="xs" component="button" type="button" onClick={onCredentials}>{t('pfb.feeds.seeCredentials')}</Anchor>}
-            </Group>
-          </Stack>
-        )}
+        <Stack gap={2} align="flex-start">
+          <Text size="sm" fw={600}>{f.website ? <Anchor {...external(f.website)} inherit>{f.provider}</Anchor> : f.provider}</Text>
+          {f.discontinued && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
+          {variant.script && <Text size="xs" c="dimmed">{t('pfb.feeds.script', { script: variant.script })}</Text>}
+          <Info info={variant.info} />
+          {set && (
+            <Stack gap={0}>
+              <Text size="xs">
+                {held?.why === 'fields' ? t('pfb.feeds.held.fields', { credentials: held.credentials, fields: names(held.fields) })
+                  : signs ? t('pfb.feeds.signsIn', { provider, credentials: signs.value.name }) : first ? t('pfb.feeds.foundWithout', { list: first.list.name, provider }) : t('pfb.feeds.needsCredentials', { provider })}
+              </Text>
+              <Group gap="xs">
+                {set.register && <Anchor size="xs" {...external(set.register)}>{t('pfb.feeds.register', { provider })}</Anchor>}
+                {signs && <Anchor size="xs" component="button" type="button" onClick={onCredentials}>{t('pfb.feeds.seeCredentials')}</Anchor>}
+              </Group>
+            </Stack>
+          )}
+        </Stack>
       </Table.Td>
       <Table.Td data-label={t('common.name')}>
         {f.variants.length > 1 ? (

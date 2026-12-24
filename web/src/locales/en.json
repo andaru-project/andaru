@@ -5930,6 +5930,7 @@
   "pfb.feeds.toNewList": "To a new list",
   "pfb.feeds.variant": "Feed of {provider}",
   "pfb.feeds.viewList": "View list {name}",
+  "pfb.feeds.warning": "Warning",
   "pfb.feeds.what": "the catalog of known feeds",
   "pfb.format.asn": "AS number",
   "pfb.format.asn.help": "The source is an AS number, looked up for its networks. Needs the IPinfo token in IP › General.",

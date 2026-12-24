@@ -63,10 +63,11 @@ describe('PfbFeedsScreen', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('shows the groups, which feeds a list has by any of their sources, and which are discontinued', async () => {
-    routes();
+    const fetched = routes();
     renderFeeds();
     const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    expect(section('PRI1').textContent).toContain('The first tier.May block by mistake.');
+    expect(fetched.mock.calls.map(([url]) => String(url))).toContain('/api/v1/pfblockerng/catalog?locale=en');
+    expect(section('PRI1').textContent).toContain('The first tier.Warning May block by mistake.');
     expect(within(section('PRI1')).getByText('May block by mistake.')).toHaveClass('warning-text');
     expect(within(section('PRI1')).getByText('Updates each hour.').closest('details')).toHaveTextContent('More about PRI1');
     expect(section('PRI1').textContent).toContain('For a new list:DenyEvery hour');

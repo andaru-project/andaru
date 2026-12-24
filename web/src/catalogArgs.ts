@@ -3974,6 +3974,7 @@ export interface CatalogArgs {
   "pfb.feeds.toNewList": Record<never, never>;
   "pfb.feeds.variant": { provider: string | number };
   "pfb.feeds.viewList": { name: string | number };
+  "pfb.feeds.warning": Record<never, never>;
   "pfb.feeds.what": Record<never, never>;
   "pfb.format.asn": Record<never, never>;
   "pfb.format.asn.help": Record<never, never>;

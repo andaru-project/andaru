@@ -505,6 +505,10 @@ path.traffic-sent {
     padding-block: 0.7rem;
   }
 
+  .feed-notes > summary {
+    padding-block: 0.8rem;
+  }
+
   .mantine-SegmentedControl-label {
     padding-block: 0.7rem;
   }
@@ -852,6 +856,16 @@ path.traffic-sent {
   font-size: var(--mantine-font-size-sm);
   font-weight: 600;
   padding: 0.25rem 0;
+}
+
+.feed-notes > summary {
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.feed-notes > :not(summary) {
+  padding-inline-start: 1rem;
 }
 
 .dhcp-repeat-row {
