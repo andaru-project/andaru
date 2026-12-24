@@ -37,10 +37,10 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
   ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
   for it. Until Andaru's first release that is the newest commit of `devel` (owner, 2026-12-24): Andaru assumes it, and
   supports no older one. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in
-  Core's version. A build fetches again when a branch of pfBlockerNG has moved, whatever its cache holds;
-  `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for both architectures, and
-  **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may be part of an AGPL-3.0 image; the image carries its
-  licence file.
+  Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
+  whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for
+  both architectures, and **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may
+  be part of an AGPL-3.0 image; the image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
@@ -408,8 +408,9 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
   as unlocked that stays blocked. The own entries of an earlier list block an address too, whatever a feed of a later one holds.
 - **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
-  off and its Update is still to come. The answer then says that nothing was changed, and to try again in a
-  few minutes. Core takes the rows of other addresses back as it holds them, so they are in the way only when an Update
+  off and its Update is still to come. The answer then says that the lists have just changed, that nothing was changed for
+  the address, and to try again in a few minutes. It does not blame the address's own lists, as another address's row may
+  be the cause. Core takes the rows of other addresses back as it holds them, so they are in the way only when an Update
   ends one of them at that moment.
 - **An address that becomes an own entry during its unlock** is blocked again by the next Update. Core ends the unlock
   once an own entry holds the address in every list that has it
@@ -597,9 +598,10 @@ everything where they know it, and its documentation fits both. The look is Anda
   none that reads, it takes the bundle in the image (`share/feeds.bundle`), as pfSense's page does. It serves the IPv4
   and IPv6 groups and the credentials
   they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
-  503, and the rest of the page works without it; the image's build reads the bundle the same way, so one that
-  it cannot read fails there. A feed is found in a list by its source, as pfSense finds it: a past address of the
-feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
+  503, and the rest of the page works without it; the image's build runs pfBlockerNG's own test of the
+  bundle, which reads it as Core does, and reads the catalog with Andaru's code, so one that either cannot read fails
+  there. A feed is found in a list by its source, as pfSense finds it: a past address of the
+  feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
   stands for its field. A person adds a feed to a new or an existing list, or a group as a list: the list opens in the
   editor, filled in and not saved. A feed that a list has (by its source, or by its name, which is unique in a family),
   that its provider stopped, or whose credentials are not saved yet or lack a field it uses cannot be added; a group's list leaves such feeds
@@ -755,7 +757,8 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist ([pfBlockerNG#4549](https://github.com/pfBlockerNG/pfBlockerNG/issues/4549)) | Andaru checks both itself, as Core finds out only at the download | None |
-| Core signs in to no `rsync` server, ([pfBlockerNG#5865](https://github.com/pfBlockerNG/pfBlockerNG/issues/5865)), and uses no chosen source address for one ([pfBlockerNG#5329](https://github.com/pfBlockerNG/pfBlockerNG/issues/5329)) | Andaru refuses credentials for such a feed | None |
+| Core signs in to no `rsync` server ([pfBlockerNG#5865](https://github.com/pfBlockerNG/pfBlockerNG/issues/5865)), and uses no chosen source address for one ([pfBlockerNG#5329](https://github.com/pfBlockerNG/pfBlockerNG/issues/5329)) | Andaru refuses credentials for such a feed | None |
+| Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
