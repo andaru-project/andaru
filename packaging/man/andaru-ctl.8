@@ -160,7 +160,8 @@ Commands:
           no list. Refused when no list that blocks holds the address
           (NOT_BLOCKED), when a list\(aqs own entries hold it, also as part
           of a network (OWN_ENTRIES), and when the lists have just changed
-          (LISTS_CHANGE: try again in a few minutes)
+          (LISTS_CHANGE: see whether it is unlocked, and try again in a
+          few minutes)
   lock    End an unlock before its time: the address is blocked again.
           Also refused as LISTS_CHANGE
 .fi

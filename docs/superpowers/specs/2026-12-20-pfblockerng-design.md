@@ -408,10 +408,10 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
   as unlocked that stays blocked. The own entries of an earlier list block an address too, whatever a feed of a later one holds.
 - **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
-  off and its Update is still to come. The answer then says that the lists have just changed, that nothing was changed for
-  the address, and to try again in a few minutes. It does not blame the address's own lists, as another address's row may
-  be the cause. Core takes the rows of other addresses back as it holds them, so they are in the way only when an Update
-  ends one of them at that moment.
+  off and its Update is still to come. It may also refuse for the row of another address, whose unlock an Update ended
+  since the engine's read, or after it made the change. So the engine reads the unlocks again, and tries once more unless
+  they show what was asked for. After a second refusal the answer says that the lists have just changed and that this may
+  not have worked for the address, and does not blame the address's own lists.
 - **An address that becomes an own entry during its unlock** is blocked again by the next Update. Core ends the unlock
   once an own entry holds the address in every list that has it
   ([pfBlockerNG#5811](https://github.com/pfBlockerNG/pfBlockerNG/issues/5811)); while a feed of another list still does, the page

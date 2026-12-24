@@ -39,8 +39,9 @@ func (c Client) Unlocks(ctx context.Context) (Unlocks, error) {
 // ErrUncertain says that Core may have made a change that it was asked for: it did not answer, or failed on the way.
 var ErrUncertain = errors.New("Core may have made the change")
 
-// SetUnlocks makes unlocks the only ones, and says whether that waits. It is Conflict, and changes nothing, when a set does
-// not hold the address of a new one, or holds it for the list's own entries, which Core never opens.
+// SetUnlocks makes unlocks the only ones, and says whether that waits. It is Conflict when a set does
+// not hold the address of a new one, or holds it for the list's own entries, which Core never opens. Core may have made the
+// rest of the change then.
 func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, err error) {
 	var answer struct{ Queued bool }
 	err = c.call(ctx, "SetTemporaryIPUnlocks", map[string]any{"unlocks": append([]Unlock{}, unlocks...)}, &answer)
