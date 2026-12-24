@@ -23,7 +23,9 @@ adding catalogs, with no code changes.
 - **Where it applies:** the web UI resolves every text itself, its own, the engine's and the add-ons', so the engine
   stays locale-free and never needs the user's language (owner, 2026-12-01). The engine sends an add-on's texts as the
   keys the manifest wrote, `{"i18n": key}`, with the add-on's catalogs beside them (`i18n`, by locale); the UI resolves
-  each key in the closest locale the add-on ships, falling back to `en` (`addonTexts` in `web/src/i18n.ts`).
+  each key in the closest locale the add-on ships, falling back to `en` (`addonTexts` in `web/src/i18n.ts`). One request
+  carries the page's language: that for pfBlockerNG's catalog of feeds (`GET /api/v1/pfblockerng/catalog?locale=`), as
+  pfBlockerNG's Core resolves its own texts. The engine only passes the language on.
 - **Formats:** dates, numbers and byte counts go through `Intl` with the chosen locale. Most of that is already in
   `web/src/format.ts`.
 

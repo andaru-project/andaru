@@ -356,8 +356,8 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   the day, so after a day's end it does not start again by itself. A list that is never updated is downloaded only by an
   Update asked for without a download, while it has no list yet or its download failed, and by an apply's Update while
   it has none yet. An Update that
-  downloads every feed, "Update now" too, passes over it, so its changed source is downloaded by none, which the gaps
-  below say. A list or a feed that is off has no source, as Core drops its
+  downloads every feed, "Update now" too, passes over it, so its changed source is downloaded by none until
+  [pfBlockerNG#5857](https://github.com/pfBlockerNG/pfBlockerNG/issues/5857). A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
   feed once. With a script, its old download is read again. When the feed is turned on again, the new source comes with
