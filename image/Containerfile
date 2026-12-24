@@ -16,14 +16,17 @@ FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d
 FROM golang AS pfblockerng
 ARG PFBLOCKERNG_COMMIT=devel
 WORKDIR /src
-# The repository's branches and their commits: when one moved, a build fetches again instead of taking its cached fetch.
+# The repository's refs and their commits: when any moved, a branch or a pull request's, a build fetches again instead of
+# taking its cached fetch.
 ADD https://github.com/pfBlockerNG/pfBlockerNG.git/info/refs?service=git-upload-pack /refs
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git "${PFBLOCKERNG_COMMIT}" && \
     git checkout -q FETCH_HEAD && \
     git log -1 --format='pfBlockerNG %H of %cI' && \
     git rev-parse HEAD >/COMMIT
+# Core refuses a feeds bundle of another format or signature: pfBlockerNG's own tests read the shipped one as Core does.
 RUN cd go && \
+    CGO_ENABLED=0 go test -count=1 ./pfb_core/feedbundle && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb-core ./pfb_core && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb_nft_outpost ./pfb_nft_outpost
 
