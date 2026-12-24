@@ -770,7 +770,7 @@ describe('PfbIPScreen', () => {
     const onSaved = vi.fn();
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    expect(await screen.findByText(/never exempts an address typed in a list's own entries/)).toBeInTheDocument();
+    expect(await screen.findByText(/typed in a list's own entries stays as it is/)).toBeInTheDocument();
     expect(screen.getByText(/Deny lists with a narrowed rule and Alias lists are never included/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Suppressed address 2' })).toHaveTextContent('Address or network');
     expect(screen.getAllByRole('textbox', { name: 'Address or network' }).map((i) => (i as HTMLInputElement).value)).toEqual(['192.0.2.7', '2001:db8::/48']);
