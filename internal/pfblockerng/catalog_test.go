@@ -346,6 +346,9 @@ func TestShippedCatalog(t *testing.T) {
 				for _, i := range v.Info {
 					text(v.Name, i.Text)
 				}
+				if _, ok := c.Credentials[v.Credential]; v.Credential != "" && !f.Discontinued && !ok {
+					t.Errorf("%s: no credentials %q in the catalog", v.Name, v.Credential)
+				}
 			}
 		}
 	}
