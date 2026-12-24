@@ -2418,7 +2418,7 @@
   "engine.api.pfblockerng.unlock.duration": "An unlock lasts 1, 5 or 15 minutes, 1 hour or 24 hours.",
   "engine.api.pfblockerng.unlock.ended": "{address} is no longer unlocked.",
   "engine.api.pfblockerng.unlock.invalid": "The request does not read: it needs an address and a duration.",
-  "engine.api.pfblockerng.unlock.listsChange": "The lists that hold {address} are changing, so nothing was changed for it. Try again in a few minutes.",
+  "engine.api.pfblockerng.unlock.listsChange": "pfBlockerNG's lists have just changed, so nothing was changed for {address}. Try again in a few minutes.",
   "engine.api.pfblockerng.unlock.notBlocked": "No list that blocks holds {address}, so there is nothing to unlock. If it is blocked all the same, look for the rule on Firewall › Rules: an unlock changes no rule of your own, and opens an Alias list only when its combined list is Deny.",
   "engine.api.pfblockerng.unlock.ownEntries": "{address} stays blocked: a list's own entries hold it, and an unlock does not open those. One of these lists has it in its own entries, alone or in a network: {lists}.",
   "engine.api.pki.caCannotSign": "The certificate authority cannot sign: {detail}.",
