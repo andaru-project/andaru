@@ -128,10 +128,11 @@ func TestPfbUnlockRefused(t *testing.T) {
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
 	refused(`{"address":"192.0.2.77","duration":"5m"}`, 409, "NOT_BLOCKED", "192.0.2.77")
-	// An unlock that Core has not made yet can be what it refuses, so no list is blamed.
+	// Core never refuses the unlock of another address for what it holds, also while that waits: the list is named.
 	b.core.Queued = true
-	b.core.Unlocks = []map[string]any{{"address": "192.0.2.50", "table": "pfB_Ads_v4", "expires": 1797761400}, {"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Own.")
+	// An Update can end another one between the read and the change.
 	if w := call("DELETE", pfbUnlockPath+"192.0.2.1", ""); w.Code != 409 || !strings.Contains(w.Body.String(), `"LISTS_CHANGE"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -190,24 +191,20 @@ func TestPfbUnlocksOneAtATime(t *testing.T) {
 	}
 }
 
-// Another address's unlock that ends between the read and the change is left out: Core would refuse them all for it.
-func TestPfbUnlockLeavesOutTheEnded(t *testing.T) {
+// An unlock that ends between the read and the change is Core's to leave out. One that has ended by the time it is shown has
+// no time left.
+func TestPfbUnlockEnds(t *testing.T) {
 	b, call := unlockBench(t)
-	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 1}, {"address": "198.51.100.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 2}}
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 1}}
 	b.core.Called = func(method string) {
 		if method == "GetResources" {
 			b.clock = b.clock.Add(time.Second)
 		}
 	}
-	if w := call("POST", pfbUnlocksPath, `{"address":"2001:db8::1","duration":"5m"}`); w.Code != 200 {
+	if w := call("POST", pfbUnlocksPath, `{"address":"2001:db8::1","duration":"5m"}`); w.Code != 200 || !strings.Contains(b.core.Took(), "192.0.2.1") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if took := b.core.Took(); strings.Contains(took, "192.0.2.1") || !strings.Contains(took, "198.51.100.1") {
-		t.Fatalf("Core was asked %s", took)
-	}
-	// One that has ended by the time it is shown has no time left.
-	b.clock = b.clock.Add(time.Hour)
-	if w := call("GET", pfbUnlocksPath, ""); strings.Count(w.Body.String(), `"remainingSeconds":0,`) != 2 {
+	if w := call("GET", pfbUnlocksPath, ""); strings.Count(w.Body.String(), `"remainingSeconds":0,`) != 1 {
 		t.Fatalf("%s", w.Body)
 	}
 }

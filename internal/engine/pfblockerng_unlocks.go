@@ -172,12 +172,16 @@ func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.
 
 // blockAgain ends an unlock before its time.
 func (u *pfbUpdates) blockAgain(ctx context.Context, address netip.Addr) (queued bool, err error) {
-	return u.changeUnlocks(ctx, address, func(_ pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error) {
+	queued, err = u.changeUnlocks(ctx, address, func(_ pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error) {
 		if !unlocked {
 			return nil, errPfbNotUnlocked
 		}
 		return nil, nil
 	})
+	if errors.Is(err, pfblockerng.Conflict) { // an Update ended another address's unlock since the read
+		return false, errPfbListsChange
+	}
+	return queued, err
 }
 
 // changeUnlocks replaces the unlocks of the address with those that change gives, and leaves the others. Core takes all of
@@ -199,17 +203,12 @@ func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, chan
 	if err != nil {
 		return false, err
 	}
-	now := u.now().Unix()
-	for _, row := range held.Unlocks {
-		if !ofAddress(row) && row.Expires > now { // Core refuses them all for an ended one that it no longer knows
+	for _, row := range held.Unlocks { // Core leaves out those that have ended
+		if !ofAddress(row) {
 			rows = append(rows, row)
 		}
 	}
-	queued, err = u.core.SetUnlocks(ctx, rows)
-	if held.Queued && errors.Is(err, pfblockerng.Conflict) {
-		return false, errPfbListsChange // maybe for another address, whose unlock Core has not made yet
-	}
-	return queued, err
+	return u.core.SetUnlocks(ctx, rows)
 }
 
 // unlockAddress reads one address as Core writes it.
