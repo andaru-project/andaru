@@ -60,7 +60,7 @@ done
 
 # The image says which commit of pfBlockerNG it holds, and Core was built from that one.
 # shellcheck disable=SC2016 # this script runs inside the image
-"$engine" run --rm "$image" sh -c '
+"$engine" run --rm --cap-drop=all "$image" sh -c '
 	commit=$(cat /usr/lib/pfblockerng/COMMIT) && [ ${#commit} = 40 ] && grep -aqF "$commit" /usr/lib/pfblockerng/bin/pfb-core
 ' || fail "the image does not name the commit that pfBlockerNG's Core was built from"
 
