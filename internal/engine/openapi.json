@@ -7626,7 +7626,7 @@
             }
           }
         },
-        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http; it cannot start programs. Its text is no place for a secret: one written into it is the administrator's own responsibility. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
+        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http, which refuses a redirect unless follow_redirects = True is given; it cannot start programs. Its text is no place for a secret: one written into it is the administrator's own responsibility. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
       },
       "head": {
         "x-required-capability": "configuration.read",

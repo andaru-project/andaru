@@ -137,7 +137,8 @@ it applies them (hook_post_*.star). They run only while a list is on: pre
 hooks when an Update builds something, post hooks after an apply that
 put them in place, so none runs when the lists were not applied. One that
 fails or runs out of time does not fail the Update. A hook can make web
-requests with http; it cannot start programs.
+requests with http, which refuses a redirect unless
+follow_redirects = True is given; it cannot start programs.
 Keep secrets out of a hook\(aqs text: whoever may read the configuration reads
 it, and history and backups keep it. A secret written into a hook is the
 administrator\(aqs own responsibility.
