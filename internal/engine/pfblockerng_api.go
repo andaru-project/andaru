@@ -211,15 +211,14 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, r, "GET, HEAD")
 			return
 		}
-		locale, ok := "en", true
+		locale := "en"
 		if r.URL.RawQuery != "" {
 			q := r.URL.Query()
 			locale = q.Get("locale")
-			ok = len(q) == 1 && len(q["locale"]) == 1 && localeTag.MatchString(locale)
-		}
-		if !ok {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityQueryInvalid))
-			return
+			if len(q) != 1 || len(q["locale"]) != 1 || !localeTag.MatchString(locale) {
+				writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityQueryInvalid))
+				return
+			}
 		}
 		catalog, err := a.feeds(r.Context(), locale)
 		if err != nil {

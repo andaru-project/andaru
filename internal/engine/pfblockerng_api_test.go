@@ -264,9 +264,12 @@ func TestPfbCatalog(t *testing.T) {
 		t.Helper()
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, pfbCatalogPath+query, nil))
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", query, w.Code, w.Body)
+		}
 		for _, text := range want {
-			if w.Code != status || !strings.Contains(w.Body.String(), text) {
-				t.Fatalf("%s: %d %s\nwant %s", query, w.Code, w.Body, text)
+			if !strings.Contains(w.Body.String(), text) {
+				t.Fatalf("%s: %s\nwant %s", query, w.Body, text)
 			}
 		}
 	}
