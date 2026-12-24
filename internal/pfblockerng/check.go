@@ -359,9 +359,11 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 	defer os.RemoveAll(dir)
 	files := map[string]string{}
 	if kind.shipped {
-		if files, err = c.shipped(); err != nil {
+		shipped, err := c.shipped()
+		if err != nil {
 			return nil, err
 		}
+		maps.Copy(files, shipped)
 	}
 	for _, s := range scripts { // none has the name of a shipped one, which the configuration refuses
 		files[s.Name] = s.Content

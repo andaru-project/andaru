@@ -421,6 +421,18 @@ done`
 	}
 }
 
+// A bundle that lacks scripts only leaves the administrator's to load.
+func TestCheckScriptsAlone(t *testing.T) {
+	checker, root := fake(t, `[ "$1" = --star-script ] || echo '{"sets":[{"name":"pfB_Mine_v4","family":"ipv4","resource":"ip-set/Mine/ipv4"}]}'`)
+	if err := os.WriteFile(filepath.Join(root, "share/feeds.bundle"), []byte("signature\n{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := checker.Check(t.Context(), json.RawMessage(withScripts), nil)
+	if err != nil || r == nil || len(r.Problems) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 // Core loads the hooks as it loads the scripts, from a folder of their own, and without http: a check must not reach the
 // network, as the engine is root. A hook needs its hook().
 func TestCheckHooks(t *testing.T) {
