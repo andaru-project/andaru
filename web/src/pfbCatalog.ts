@@ -72,15 +72,14 @@ export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, family: Pfb
   return fields.length > 0 ? { why: 'fields', credentials: stored.value.name, fields } : undefined;
 }
 
-// fits says whether list can take v: a list has one script, which reads all its feeds, its countries and its own entries.
-export const fits = (list: PfbIPList, v: PfbCatalogVariant) => (!list.feeds?.length && !list.countries?.length && !list.entries?.trim()) || (list.script ?? '') === (v.script ?? '');
-
-// catalogFeedDraft is a list's feed made of a variant, signed in with the credentials saved for its provider.
+// catalogFeedDraft is a list's feed made of a variant, with the script it needs, signed in with the credentials saved for its
+// provider.
 function catalogFeedDraft(v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbFeedDraft {
   return {
     ...newFeedDraft(), name: v.name, source: v.source, signIn: Boolean(v.credential), credential: storedCredentials(v.credential, credentials)?.value.id ?? '',
     userField: v.userField ?? '', passwordField: v.passwordField ?? '',
     headers: (v.headers ?? []).map((h) => ({ ...newHeaderDraft(), name: h.name, value: h.value })),
+    script: v.script ?? '',
   };
 }
 
@@ -104,15 +103,12 @@ export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, chosen: (f
     if (held?.why === 'found' || held?.why === 'taken') left.taken.push(v.name);
     return held ? [] : [v];
   });
-  // shortcut: feeds that need different scripts get none, and fail; no group of the catalog mixes them.
-  const scripts = new Set(variants.map((v) => v.script ?? ''));
-  const draft: PfbListDraft = { ...catalogList(group, family, lists), script: scripts.size === 1 ? [...scripts][0] : '', feeds: variants.map((v) => catalogFeedDraft(v, credentials)) };
+  const draft: PfbListDraft = { ...catalogList(group, family, lists), feeds: variants.map((v) => catalogFeedDraft(v, credentials)) };
   return { draft, left };
 }
 
-// feedDraft is list with the variant added, or a new list of the group with it. A list without feeds,
-// countries or entries takes its script.
+// feedDraft is list with the variant added, or a new list of the group with it.
 export function feedDraft(group: PfbCatalogGroup, family: PfbFamily, v: PfbCatalogVariant, list: PfbIPList | undefined, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>): PfbListDraft {
   const d = list ? listDraftOf(list, family) : catalogList(group, family, lists);
-  return { ...d, script: d.feeds.length > 0 || d.countries.length > 0 || d.entries.trim() ? d.script : v.script ?? '', feeds: [...d.feeds, catalogFeedDraft(v, credentials)] };
+  return { ...d, feeds: [...d.feeds, catalogFeedDraft(v, credentials)] };
 }

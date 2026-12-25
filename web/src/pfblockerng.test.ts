@@ -10,8 +10,8 @@ const stored = { secret: 'pfb_proxy_0a1b', isSet: true, updatedAt: '2026-12-20T1
 const list: PfbIPList = {
   id: 'ipl_1', name: 'Spamhaus', description: 'DROP', enabled: true, family: 'ipv4', action: 'deny',
   inbound: { zones: ['zon_wan'] }, outbound: {}, update: { every: 'weekly', at: { weekday: 2, hour: 3, minute: 15 } },
-  downloadFrom: '192.0.2.1', script: 'lsc_1', entries: '198.51.100.0/24\n', resolveEntries: true,
-  feeds: [{ name: 'drop', source: 'https://example.com/drop.txt', format: 'auto', state: 'enabled', credential: 'fcr_1', userField: 'user', passwordField: 'pass', headers: [{ name: 'X-Key', value: '{key}' }] }],
+  downloadFrom: '192.0.2.1', entries: '198.51.100.0/24\n', resolveEntries: true,
+  feeds: [{ name: 'drop', source: 'https://example.com/drop.txt', format: 'auto', state: 'enabled', credential: 'fcr_1', userField: 'user', passwordField: 'pass', headers: [{ name: 'X-Key', value: '{key}' }], script: 'lsc_1' }],
 };
 
 const refusal = (...paths: string[]) => new ApiError(422, 'VALIDATION_FAILED', 'refused', paths.map((path) => ({ path, message: `bad ${path}` })));
@@ -20,6 +20,13 @@ describe('pfblockerng', () => {
   it('round-trips a saved list', () => {
     // toEqual takes an undefined id as none: the write carries no id.
     expect(listPayload(listDraftOf(list, 'ipv6'))).toEqual({ ...list, id: undefined });
+  });
+
+  it('refuses a shipped script without its file name, and keeps a refusal at the script of its feed', () => {
+    const d = listDraftOf(list, 'ipv4');
+    expect([...checkList({ ...d, feeds: [{ ...d.feeds[0], script: '', shipped: true }] }).keys()]).toEqual(['feeds/0/script']);
+    expect(checkList({ ...d, feeds: [{ ...d.feeds[0], script: '' }] }).size).toBe(0);
+    expect([...listErrors(refusal('/pfblockerng/ipLists/0/feeds/0/script'), 0).keys()]).toEqual(['feeds/0/script']);
   });
 
   it('holds countries alone, writes none as none, and keeps a refusal at them', () => {
@@ -61,7 +68,7 @@ describe('pfblockerng', () => {
     expect(alias.inbound).toBeUndefined();
     expect(alias.outbound).toBeUndefined();
     expect(alias.contents).toBe('deny');
-    expect(alias.feeds?.[0]).toEqual({ name: 'drop', source: 'https://example.com/drop.txt', format: 'whois', state: 'enabled' });
+    expect(alias.feeds?.[0]).toEqual({ name: 'drop', source: 'https://example.com/drop.txt', format: 'whois', state: 'enabled', script: 'lsc_1' });
     // Not says nothing without addresses. An own time stays while the list is never updated, for when it is again.
     const plain = listPayload({ ...d, inbound: { ...d.inbound, not: true, addresses: [] }, every: 'never' });
     expect(plain.inbound).toEqual({ zones: ['zon_wan'] });
@@ -73,7 +80,7 @@ describe('pfblockerng', () => {
   it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {
     const d = listDraftOf(list, 'ipv4');
     const local = listPayload({ ...d, feeds: [{ ...d.feeds[0], source: 'FILE:///var/lib/pfblockerng/feeds/a.txt' }] });
-    expect(local.feeds?.[0]).toEqual({ name: 'drop', source: 'FILE:///var/lib/pfblockerng/feeds/a.txt', format: 'auto', state: 'enabled' });
+    expect(local.feeds?.[0]).toEqual({ name: 'drop', source: 'FILE:///var/lib/pfblockerng/feeds/a.txt', format: 'auto', state: 'enabled', script: 'lsc_1' });
     const off = listPayload({ ...d, feeds: [{ ...d.feeds[0], signIn: false }] });
     expect(off.feeds?.[0]).not.toHaveProperty('credential');
     expect(off.feeds?.[0]).not.toHaveProperty('headers');

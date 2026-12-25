@@ -162,38 +162,24 @@ describe('PfbFeedsScreen', () => {
     expect((body as { feeds: unknown[] }).feeds).toEqual([expect.objectContaining({ name: 'CINS_army', state: 'enabled' })]);
   });
 
-  it('adds a feed to a list whose script reads it, with what the list held kept, unsaved until saved', async () => {
-    let body: { feeds?: unknown[]; script?: string } = {};
+  it('adds a feed with the script it needs to a list, with what the list held kept, unsaved until saved', async () => {
+    let body: { feeds?: unknown[] } = {};
     routes({ 'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: isc, version: '3' }); } });
     renderFeeds();
-    // A feed that needs a script cannot join a list whose feeds need none.
     fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
-    const mine = await screen.findByRole('menuitem', { name: /^Mine/ });
-    expect(mine).toBeDisabled();
-    expect(mine.textContent).toContain('Runs no script on its feeds and entries');
-    fireEvent.keyDown(mine, { key: 'Escape' });
-    fireEvent.click(within(rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'CINS_army')).getByRole('button', { name: 'Add CINS_army' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mine' }));
     const drawer = await screen.findByRole('dialog');
     const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
-    expect(notice.textContent).toContain('CINS_army is added to this list.');
+    expect(notice.textContent).toContain('HoneyPot_IPs is added to this list.');
     expect(notice.textContent).not.toContain('catalog');
+    // The feed that was there has no script, the new one the catalog's.
+    expect(within(drawer).getAllByRole('combobox', { name: /^Script/ }).map((s) => (s as HTMLSelectElement).value)).toEqual(['', 'shipped']);
+    expect(within(drawer).getByRole('textbox', { name: /File name of the script/ })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body.feeds).toEqual([
       { name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' },
-      expect.objectContaining({ name: 'CINS_army', source: 'https://cinsscore.com/list/ci-badguys.txt' }),
+      { name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', format: 'auto', state: 'enabled', script: 'ip_pre_pfB_ProjectHoneyPot.star' },
     ]));
-    expect(body.script).toBeUndefined();
-  });
-
-  it('offers a list with entries of its own only to a feed that needs no other script', async () => {
-    const typed: PfbIPList = { ...isc, id: 'ipl_2', name: 'Typed', feeds: [], entries: '192.0.2.1\n' };
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, typed) });
-    renderFeeds();
-    fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
-    const item = await screen.findByRole('menuitem', { name: /^Typed/ });
-    expect(item).toBeDisabled();
-    expect(item.textContent).toContain('Runs no script on its feeds and entries');
   });
 
   it('holds back a feed whose credentials lack a field it signs in with, and points to them', async () => {

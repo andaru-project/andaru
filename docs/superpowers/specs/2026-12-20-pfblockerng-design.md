@@ -83,7 +83,8 @@ the API, so Core can change it without a change of saved configurations.
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
 apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
 
-**List scripts.** A list can name a script that changes its feeds' text before it is read. pfBlockerNG's own come with the image. An
+**List scripts.** Each feed can name a script that changes its download before it is read, as on pfSense
+([pfBlockerNG#5976](https://github.com/pfBlockerNG/pfBlockerNG/issues/5976)). pfBlockerNG's own come with the image. An
 administrator's own are Starlark only: shell and Python scripts would run as programs on the firewall. Andaru's
 configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
@@ -164,7 +165,6 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
 | `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
-| `script` | `preScript` | What changes a download before it is read: the ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
 | `feeds` | `feeds` | See below |
 | `countries` | `feeds`: one for each, `format` `geoip` | Two-letter codes, see [Countries](#countries) |
@@ -175,26 +175,27 @@ and `ports` (port aliases and literals, which hold the protocol, as in a firewal
 
 A feed has a `name` (Core's `header`, once for each family, and not `<list>_custom`, which is the feed that Core makes of a
 list's `entries`), a `source` (`url`: a URL, a domain or an AS number), a
-`format` (`auto`, `regex`, `whois`, `asn`, `rsync`), a `state` (`enabled`, `disabled`, `hold`, `flex`), and how it uses
-a set of credentials: `credential`, `userField`, `passwordField` and `headers`. `{field}` in the source or in a header's
+`format` (`auto`, `regex`, `whois`, `asn`, `rsync`), a `state` (`enabled`, `disabled`, `hold`, `flex`), a `script`
+(Core's `preScript`: what changes its download before it is read, the ID of a script of the administrator's own or the
+file name of one that pfBlockerNG ships), and how it uses a set of credentials: `credential`, `userField`, `passwordField` and `headers`. `{field}` in the source or in a header's
 value stands for one of the set's values.
 
 **A script** (`pfblockerng.scripts`) is a list script of the administrator's own, in Starlark: a `name`, which is its file
 name (`ip_pre_….star`), a `description` and its `content`. Up to 32 of at
-most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a list names cannot be
-deleted.
+most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a feed names cannot be
+deleted. No script runs on a list's own entries or its countries.
 
 - **Andaru has no `postScript`.** Core reads the download into the list first and then runs such a script on a copy of
   the download, which it drops afterwards: a Starlark one cannot add to the list (tried in slice 4b-1). It can only empty
   it: when its copy holds no line but comments, and the list has no entry, Core publishes the list empty where it would
-  have kept the last one. The document states Core's `postScript` empty.
+  have kept the last one. The document states each feed's `postScript` empty.
 - **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
-  its `transform`. Core's API has no check, and would find a mistake only in an Update, where the list stays as it was: its
-  failure says that the script failed, and only the log says why. What a script does with a list's text is not tried.
-- **Every script is in the settings' revision,** also one that no list names: a script may load another one.
+  its `transform`. Core's API has no check, and would find a mistake only in an Update, where the feed stays as it was: its
+  failure says that the script failed, and only the log says why. What a script does with a download is not tried.
+- **Every script is in the settings' revision,** also one that no feed names: a script may load another one.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
 stored secrets by field, as a dynamic DNS entry has them. Core signs in with a set over http and https only, so the user
@@ -305,8 +306,8 @@ country may be in several lists.
 - **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
   check last worked, while an access is saved, as Core counts a check that asked nothing too, and why the last one did not. Core records no time for the first download.
 - **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
-  address that a later one holds too, the list's script runs on the country's networks, and Max, dMax and pMax count
-  them. Kill States ends its connections too, which was read in Core and not tried. The limit of all lists does not touch
+  address that a later one holds too, and Max, dMax and pMax count
+  them. No script runs on them. Kill States ends its connections too, which was read in Core and not tried. The limit of all lists does not touch
   a country, but the list's own does (gaps).
 - **Size,** measured with made-up data of the United States' size, 175,000 IPv4 and 132,000 IPv6 networks: the first Update
   took 7 s with the download, later ones 1 to 5 s. Core used 219 MB at most, the Outpost 61 MB, and `nft` loaded both
@@ -325,7 +326,7 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
   nothing waits, or the engine waits to try again after a failure, it downloads every feed again, but one that keeps its list (below).
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core: an `apply` Update
-  builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
+  builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when a feed's script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
 - **A changed source needs a forced download** (`forceDownload: scheduled`), as no other Update of the engine's follows it. The
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
@@ -607,9 +608,8 @@ everything where they know it, and its documentation fits both. The look is Anda
   stands for its field. A person adds a feed to a new or an existing list, or a group as a list: the list opens in the
   editor, filled in and not saved. A feed that a list has (by its source, or by its name, which is unique in a family),
   that its provider stopped, or whose credentials are not saved yet or lack a field it uses cannot be added; a group's list leaves such feeds
-  out and names them, but for the discontinued ones, and a group with none left cannot be added. A list has one script,
-  which reads all its feeds: a feed joins only a list whose script is its own, both none, or a list without feeds or
-  entries, which takes the feed's. A group's list takes the script its feeds share, and updates as the group says. Credentials are
+  out and names them, but for the discontinued ones, and a group with none left cannot be added. Each feed added comes with
+  the script that the catalog names for it, if any, and a group's list updates as the group says. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
   that need an account and where one registers.
 - **The catalog's texts** are pfBlockerNG's: what a group is, what there is to know of a group or a feed, and the names of
@@ -734,7 +734,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
   Core's `GetUpdateFailures` once it has started, also while an Update runs, and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
-  AS numbers resolved, a script left out, a name taken, a set the firewall may not have taken). Each of Core's codes for an
+  AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for an
   IP list has a text, and codes that mean the same to a person share one (`failures` in
   `internal/pfblockerng/failures.go`). The reason holds no URL, no header and no text of Core's or a server's, neither in
   the message nor in its arguments, because a feed's URL can hold a key: of Core's params only `status`, `kind`, `lines`
@@ -747,7 +747,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| An `apply` Update leaves a list as it is when its script changed | The engine asks for a `manual` one | None |
+| An `apply` Update leaves a list as it is when a feed's script changed | The engine asks for a `manual` one | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone ([pfBlockerNG#5861](https://github.com/pfBlockerNG/pfBlockerNG/issues/5861)) | A list with countries and a limit of its own blocks much less than its countries | None |
 | Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it ([pfBlockerNG#5864](https://github.com/pfBlockerNG/pfBlockerNG/issues/5864)) | After a first download that failed, IP › Reputation can only say that country data may be missing | None |

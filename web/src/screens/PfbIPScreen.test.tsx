@@ -400,13 +400,18 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const drawer = await screen.findByRole('dialog');
-    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
-    fireEvent.change(await within(drawer).findByRole('combobox', { name: /^Script/ }), { target: { value: 'shipped' } });
+    fireEvent.change((await within(drawer).findAllByRole('combobox', { name: /^Script/ }))[0], { target: { value: 'shipped' } });
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
     const file = within(drawer).getByRole('textbox', { name: /File name of the script/ });
     await waitFor(() => expect(file).toHaveFocus());
     expect(file).toHaveAttribute('aria-invalid', 'true');
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    const choice = within(drawer).getAllByRole('combobox', { name: /^Script/ })[0];
+    fireEvent.change(choice, { target: { value: '' } });
+    expect(choice).toHaveValue('');
+    expect(choice).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(choice, { target: { value: 'shipped' } });
+    expect(within(drawer).getByRole('textbox', { name: /File name of the script/ })).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('names the pfBlockerNG lists a rule of a list takes', async () => {
@@ -476,9 +481,9 @@ describe('PfbIPScreen', () => {
     expect(onSaved).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps scripts that a list uses, and leads to the credentials on Feeds', async () => {
+  it('keeps scripts that a feed uses, and leads to the credentials on Feeds', async () => {
     routes({
-      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, script: 'lsc_1' }),
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], script: 'lsc_1' }] }),
       '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'x' }, version: '1' }] },
     });
     renderIP();
@@ -590,6 +595,26 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(list).toMatchObject({ feeds: [{ name: 'drop', credential: 'fcr_9' }] }));
+  });
+
+  it('chooses a script added from a feed on that feed alone', async () => {
+    let list: { feeds?: unknown[] } = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [deny.feeds![0], { ...deny.feeds![0], name: 'json' }] }),
+      'POST /api/v1/config/pfblockerng/scripts': () => jsonResponse(201, { value: { id: 'lsc_9', name: 'ip_pre_x.star', content: 'x' }, version: '1' }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { list = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getAllByRole('button', { name: 'Add script' })[1]);
+    const modal = await screen.findByRole('dialog', { name: 'Add script' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Script/ }), { target: { value: 'x' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(drawer).getAllByRole('combobox', { name: /^Script/ })[1]).toHaveValue('lsc_9'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(list.feeds).toEqual([deny.feeds![0], { ...deny.feeds![0], name: 'json', script: 'lsc_9' }]));
   });
 
   it('keeps the field names that new credentials have, and clears the others', async () => {

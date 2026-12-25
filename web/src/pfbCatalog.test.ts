@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feedDraft, fits, foundIn, groupDraft, heldBack, sameSource, storedCredentials, type PfbCatalogGroup } from './pfbCatalog';
+import { feedDraft, foundIn, groupDraft, heldBack, sameSource, storedCredentials, type PfbCatalogGroup } from './pfbCatalog';
 import { listPayload, type PfbCredentials, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
@@ -60,23 +60,6 @@ describe('pfBlockerNG catalog', () => {
     expect(heldBack(group.feeds[0], isc, 'ipv6', lists, [])).toBeUndefined();
   });
 
-  it('offers a feed only to a list whose script reads it, or one without feeds', () => {
-    const own = { name: 'own', source: 'https://example.com/own.txt', format: 'auto' as const, state: 'enabled' as const };
-    expect(fits(list({ feeds: [own] }), isc)).toBe(true);
-    expect(fits(list({ feeds: [own] }), honeypot)).toBe(false);
-    expect(fits(list({ script: honeypot.script, feeds: [own] }), honeypot)).toBe(true);
-    expect(fits(list({ script: 'lsc_1', feeds: [own] }), isc)).toBe(false);
-    expect(fits(list({ script: 'lsc_1' }), honeypot)).toBe(true);
-    // A list's script reads its own entries too: a list that has some keeps its script.
-    expect(fits(list({ entries: '192.0.2.1\n' }), honeypot)).toBe(false);
-    expect(fits(list({ script: honeypot.script, entries: '192.0.2.1\n' }), honeypot)).toBe(true);
-    expect(fits(list({ entries: ' \n' }), honeypot)).toBe(true);
-    // And its countries.
-    expect(fits(list({ countries: ['DE'] }), honeypot)).toBe(false);
-    expect(fits(list({ countries: ['DE'] }), isc)).toBe(true);
-    expect(fits(list({ countries: [] }), honeypot)).toBe(true);
-  });
-
   it('makes a whole group a list of the feeds that can join it, and names those left out', () => {
     const { draft, left } = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[i === 3 ? 1 : 0], [], []);
     const p = listPayload(draft);
@@ -100,32 +83,27 @@ describe('pfBlockerNG catalog', () => {
     expect(groupDraft(gone, 'ipv4', () => isc, [], []).draft.feeds).toEqual([]);
   });
 
-  it('lets a Permit group out, and takes the script its feeds need', () => {
+  it('lets a Permit group out, and gives each feed the script it needs', () => {
     const dns: PfbCatalogGroup = { name: 'AWS_4', description: '', action: 'permit', every: 'weekly', feeds: [{ provider: 'AWS', variants: [honeypot] }] };
     const p = listPayload(groupDraft(dns, 'ipv4', () => honeypot, [], []).draft);
-    expect(p).toMatchObject({ action: 'permit', outbound: {}, update: { every: 'weekly' }, script: 'ip_pre_pfB_ProjectHoneyPot.star' });
+    expect(p).toMatchObject({ action: 'permit', outbound: {}, update: { every: 'weekly' }, feeds: [{ script: honeypot.script }] });
     expect(p.inbound).toBeUndefined();
-    // Feeds that need different scripts, or a script and none: no one script reads them all.
+    // Each feed has its own script, or none.
     const two: PfbCatalogGroup = { ...dns, feeds: [{ provider: 'A', variants: [honeypot] }, { provider: 'B', variants: [isc] }] };
-    expect(groupDraft(two, 'ipv4', (i) => two.feeds[i].variants[0], [], []).draft.script).toBe('');
+    expect(listPayload(groupDraft(two, 'ipv4', (i) => two.feeds[i].variants[0], [], []).draft).feeds?.map((f) => f.script)).toEqual([honeypot.script, undefined]);
     // An unknown frequency is the editor's own default.
     expect(groupDraft({ ...dns, every: 'fortnightly' }, 'ipv4', () => honeypot, [], []).draft.every).toBe('daily');
   });
 
-  it('adds one feed to a new list or to a list, which keeps its own script', () => {
+  it('adds one feed with the script it needs to a new list or to a list, whose feeds keep theirs', () => {
     const fresh = listPayload(feedDraft(group, 'ipv4', bambenek, undefined, [], [creds('bambenek')]));
     expect(fresh).toMatchObject({ name: 'PRI1', action: 'deny', update: { every: '1h' } });
     expect(fresh.feeds).toEqual([{ name: 'BBC_C2', source: bambenek.source, format: 'auto', state: 'enabled', credential: 'fcr_bambenek', userField: 'username', passwordField: 'password' }]);
-    const mine = list({ script: honeypot.script, feeds: [{ name: 'own', source: 'https://example.com/own.txt', format: 'auto', state: 'enabled' }] });
+    const mine = list({ entries: '192.0.2.1\n', feeds: [{ name: 'own', source: 'https://example.com/own.txt', format: 'auto', state: 'enabled', script: 'lsc_1' }] });
     const added = listPayload(feedDraft(group, 'ipv4', honeypot, mine, [mine], []));
-    expect(added).toMatchObject({ name: 'Mine', script: honeypot.script });
-    expect(added.feeds?.map((f) => f.name)).toEqual(['own', 'HoneyPot_IPs']);
-    // A list without feeds takes the feed's script, or none.
-    expect(listPayload(feedDraft(group, 'ipv4', honeypot, list({ script: 'lsc_1' }), [], [])).script).toBe(honeypot.script);
-    expect(listPayload(feedDraft(group, 'ipv4', isc, list({ script: 'lsc_1' }), [], [])).script).toBeUndefined();
-    // A list with countries alone keeps its script, or none.
-    expect(listPayload(feedDraft(group, 'ipv4', honeypot, list({ countries: ['DE'] }), [], [])).script).toBeUndefined();
-    expect(listPayload(feedDraft(group, 'ipv4', isc, list({ countries: ['DE'], script: 'lsc_1' }), [], [])).script).toBe('lsc_1');
+    expect(added).toMatchObject({ name: 'Mine', entries: '192.0.2.1\n' });
+    expect(added.feeds?.map((f) => [f.name, f.script])).toEqual([['own', 'lsc_1'], ['HoneyPot_IPs', honeypot.script]]);
+    expect(listPayload(feedDraft(group, 'ipv4', isc, mine, [mine], [])).feeds?.[1]).not.toHaveProperty('script');
   });
 
   it('knows a provider\'s saved credentials by the catalog\'s name of them', () => {

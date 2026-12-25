@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import type { ApiClient } from '../api';
 import { locale, t } from '../i18n';
 import {
-  feedDraft, fits, foundIn, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
+  feedDraft, foundIn, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
 import { familyName, hasCountryAccess, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbIPList, type PfbListDraft, type PfbScript } from '../pfblockerng';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
@@ -227,7 +227,6 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   const signs = first ? data.credentials.find((c) => c.value.id === first.list.feeds?.[first.feed]?.credential) : storedCredentials(variant.credential, data.credentials);
   const held = heldBack(f, variant, family, lists, data.credentials);
   const familyLists = data.lists.items.filter((i) => i.value.family === family);
-  const scriptName = (id: string) => data.scripts.find((s) => s.value.id === id)?.value.name ?? id;
   const add = (saved?: SavedObject<PfbIPList>) => onEdit({
     saved, family, draft: feedDraft(group, family, variant, saved?.value, lists, data.credentials),
     notice: [t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: variant.name }), t('pfb.list.added.review')],
@@ -289,16 +288,11 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
               <Menu.Dropdown>
                 <Menu.Item onClick={() => add()}>{t('pfb.feeds.toNewList')}</Menu.Item>
                 {familyLists.length > 0 && <Menu.Label>{t('pfb.feeds.toList')}</Menu.Label>}
-                {familyLists.map((i) => {
-                  const fit = fits(i.value, variant);
-                  const why = i.value.script ? t('pfb.feeds.listScript', { script: scriptName(i.value.script) }) : t('pfb.feeds.listNoScript');
-                  return (
-                    <Menu.Item key={i.value.id} disabled={!fit} onClick={() => add(i)}>
-                      <Text size="sm" ff="monospace">{i.value.name}</Text>
-                      {!fit && <Text size="xs" c="dimmed">{why}</Text>}
-                    </Menu.Item>
-                  );
-                })}
+                {familyLists.map((i) => (
+                  <Menu.Item key={i.value.id} onClick={() => add(i)}>
+                    <Text size="sm" ff="monospace">{i.value.name}</Text>
+                  </Menu.Item>
+                ))}
               </Menu.Dropdown>
             </Menu>
             {held?.why === 'credentials' && (

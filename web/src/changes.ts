@@ -211,7 +211,7 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
-  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'script', 'feeds.credential']),
+  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'feeds.credential', 'feeds.script']),
   'pfblockerng.hooks': new Set(['']),
   'pfblockerng.ipSettings': new Set(),
 };

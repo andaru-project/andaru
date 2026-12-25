@@ -74,17 +74,17 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbListMap(map[string]any{
 			"inbound": map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
 			"update":  map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9",
-			"script": "ip_pre_pfB_AWS_EU.star", "entries": "198.51.100.0/24 # mine\n", "resolveEntries": true, "suppressionLimit": 32, "killStates": true,
+			"entries": "198.51.100.0/24 # mine\n", "resolveEntries": true, "suppressionLimit": 32, "killStates": true,
 			"feeds": []any{
 				pfbFeedMap(map[string]any{"name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token"}),
 				pfbFeedMap(map[string]any{"name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
-				pfbFeedMap(map[string]any{"name": "c", "source": "AS64500", "format": "asn", "state": "hold"}),
+				pfbFeedMap(map[string]any{"name": "c", "source": "AS64500", "format": "asn", "state": "hold", "script": pfbPre}),
 				pfbFeedMap(map[string]any{"name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
 				pfbFeedMap(map[string]any{"name": "r", "source": "rsync://x.example/a", "format": "rsync"}),
-				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
+				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
 			}}),
 		// The other family may use the same name, for the list and for a feed.
-		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre, "killStates": false,
+		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "killStates": false,
 			// Countries alone make a list.
 			"feeds": nil, "countries": []any{"XK", "BR"}}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
@@ -132,10 +132,11 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"name with a hyphen":       {map[string]any{"name": "a-b"}, p + "/name"},
 		"name too long":            {map[string]any{"name": strings.Repeat("a", 25)}, p + "/name"},
 		"GeoIP":                    {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
-		"own script":               {map[string]any{"script": "mine.star"}, p + "/script"},
-		"shell script":             {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
-		"missing script":           {map[string]any{"script": "lsc_00000000-0000-4000-8000-0000000000ff"}, p + "/script"},
-		"script after the parse":   {map[string]any{"script": "ip_post_mine.star"}, p + "/script"},
+		"own script":               {feed(map[string]any{"script": "mine.star"}), p + "/feeds/0/script"},
+		"shell script":             {feed(map[string]any{"script": "ip_pre_mine.sh"}), p + "/feeds/0/script"},
+		"missing script":           {feed(map[string]any{"script": "lsc_00000000-0000-4000-8000-0000000000ff"}), p + "/feeds/0/script"},
+		"script after the parse":   {feed(map[string]any{"script": "ip_post_mine.star"}), p + "/feeds/0/script"},
+		"script of the list":       {map[string]any{"script": pfbPre}, p + "/script"},
 		"Core's field names":       {map[string]any{"customList": "192.0.2.1"}, p},
 		"no direction":             {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
 		"alias with a rule":        {map[string]any{"action": "alias"}, p + "/action"},
@@ -354,11 +355,11 @@ func TestPfBlockerNGChanges(t *testing.T) {
 	}
 }
 
-// A list names the administrator's scripts as it names credentials: one made in the same batch, and none is deleted while a
-// list names it.
+// A feed names the administrator's scripts as it names credentials: one made in the same batch, and none is deleted while a
+// feed names it.
 func TestPfBlockerNGScripts(t *testing.T) {
 	s := seededState(t)
-	list := pfbListMap(map[string]any{"script": "@pre"})
+	list := pfbListMap(map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"script": "@pre"})}})
 	delete(list, "id")
 	raw, err := json.Marshal(list)
 	if err != nil {
@@ -366,8 +367,8 @@ func TestPfBlockerNGScripts(t *testing.T) {
 	}
 	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.scripts","localId":"pre","value":{"name":"ip_pre_a.star","content":"y"}},
 		{"op":"create","collection":"pfblockerng.ipLists","localId":"l","value":`+string(raw)+`}]}`)
-	if l := s.Config.PfBlockerNG.IPLists[0]; !strings.HasPrefix(l.Script, "lsc_") || l.Script != p.Created["pre"] {
-		t.Fatalf("%+v %+v", l, p.Created)
+	if f := s.Config.PfBlockerNG.IPLists[0].Feeds[0]; !strings.HasPrefix(f.Script, "lsc_") || f.Script != p.Created["pre"] {
+		t.Fatalf("%+v %+v", f, p.Created)
 	}
 	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"content":"y"`)) {
 		t.Fatalf("snapshot %s %v", snap.Value, err)

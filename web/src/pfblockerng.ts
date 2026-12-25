@@ -30,6 +30,8 @@ export interface PfbFeed {
   userField?: string;
   passwordField?: string;
   headers?: Array<{ name: string; value: string }>;
+  // The ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships.
+  script?: string;
 }
 
 export interface PfbIPList {
@@ -44,7 +46,6 @@ export interface PfbIPList {
   outbound?: PfbListRule;
   update: { every: PfbEvery; at?: PfbSlot };
   downloadFrom?: string;
-  script?: string;
   entries?: string;
   resolveEntries?: boolean;
   feeds?: PfbFeed[];
@@ -238,6 +239,9 @@ export interface PfbFeedDraft {
   userField: string;
   passwordField: string;
   headers: PfbHeaderDraft[];
+  script: string;
+  // One that pfBlockerNG ships was chosen: its file name is typed.
+  shipped: boolean;
 }
 export interface PfbListDraft {
   name: string;
@@ -252,7 +256,6 @@ export interface PfbListDraft {
   ownTime: boolean;
   at: PfbSlot;
   downloadFrom: string;
-  script: string;
   entries: string;
   resolveEntries: boolean;
   feeds: PfbFeedDraft[];
@@ -269,7 +272,7 @@ const ruleDraft = (r: PfbListRule | undefined, on: boolean): PfbRuleDraft => ({
 });
 
 export function newFeedDraft(): PfbFeedDraft {
-  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', signIn: false, credential: '', userField: '', passwordField: '', headers: [] };
+  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', signIn: false, credential: '', userField: '', passwordField: '', headers: [], script: '', shipped: false };
 }
 
 export function newHeaderDraft(): PfbHeaderDraft {
@@ -292,7 +295,6 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     ownTime: Boolean(list?.update?.at),
     at: list?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
     downloadFrom: list?.downloadFrom ?? '',
-    script: list?.script ?? '',
     entries: list?.entries ?? '',
     resolveEntries: Boolean(list?.resolveEntries),
     suppressionLimit: list?.suppressionLimit ?? 0,
@@ -301,6 +303,7 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     feeds: (list?.feeds ?? []).map((f) => ({
       key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', signIn: Boolean(f.credential), credential: f.credential ?? '',
       userField: f.userField ?? '', passwordField: f.passwordField ?? '', headers: (f.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
+      script: f.script ?? '', shipped: false,
     })),
   };
 }
@@ -329,7 +332,6 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(!alias && d.outbound.on ? { outbound: rulePayload(d.outbound) } : {}),
     update: { every: d.every, ...(d.ownTime ? { at: d.at } : {}) },
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
-    ...(d.script ? { script: d.script } : {}),
     ...(d.entries.trim() ? { entries: d.entries } : {}),
     ...(d.resolveEntries ? { resolveEntries: true } : {}),
     // Kept whatever the action, as the other lists' settings are.
@@ -346,6 +348,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
           ...(signs && f.userField ? { userField: f.userField } : {}),
           ...(signs && f.passwordField ? { passwordField: f.passwordField } : {}),
           ...(signs && headers.length > 0 ? { headers: headers.map((h) => ({ name: h.name.trim(), value: h.value })) } : {}),
+          ...(f.script ? { script: f.script } : {}),
         };
       }),
     } : {}),
@@ -364,6 +367,7 @@ export function checkList(d: PfbListDraft): Map<string, string> {
     if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
     if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
     if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
+    if (f.shipped && !f.script) found.set(`feeds/${i}/script`, t('pfb.list.check.script'));
   });
   if (d.enabled && !d.entries.trim() && d.countries.length === 0 && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
   return found;
@@ -382,7 +386,7 @@ export function dropRowErrors(errors: Map<string, string>, index: number, collec
   return out;
 }
 
-const listField = /^(name|description|enabled|family|action|contents|suppressionLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers)|feeds|countries)(?:\/|$)/;
+const listField = /^(name|description|enabled|family|action|contents|suppressionLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script)|feeds|countries)(?:\/|$)/;
 
 // pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
 // (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and
