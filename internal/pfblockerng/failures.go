@@ -211,7 +211,7 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 			continue
 		}
 		of := ListFailure{ID: l.ID, Name: l.Name, Family: l.Family}
-		for _, id := range []string{"group/" + l.Family + ":" + l.Name, "ip-set/" + l.Name + "/" + l.Family, "feed/custom:" + l.Family + ":" + l.Name} {
+		for _, id := range []string{"ip-set/" + l.Name + "/" + l.Family, "feed/custom:" + l.Family + ":" + l.Name} {
 			lists[id] = of
 		}
 		for _, f := range l.Feeds {
@@ -234,7 +234,7 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 	var out []ListFailure
 	for _, f := range failures {
 		of, ok := lists[f.resource]
-		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "group", "ip-aggregate", "ip-set"}, kind) {
+		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "ip-aggregate", "ip-set"}, kind) {
 			continue // of a list, a feed or a class that is off or gone, which the next Update sees
 		}
 		// Without its files a geoip feed fails to be read, as one whose download failed.

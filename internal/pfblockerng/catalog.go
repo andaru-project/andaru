@@ -72,7 +72,7 @@ type CatalogVariant struct {
 	Source string        `json:"source"`
 	// PastSources are addresses the feed had before: a list's feed with one of them is this feed.
 	PastSources []string `json:"pastSources,omitempty"`
-	// Script is the file name of a script pfBlockerNG ships, which the list needs to read the feed.
+	// Script is the file name of a script pfBlockerNG ships, which the feed needs to be read.
 	Script string `json:"script,omitempty"`
 	// Credential names one of the catalog's Credentials; the fields sign in, or are {field} in Source or a header.
 	Credential    string   `json:"credential,omitempty"`

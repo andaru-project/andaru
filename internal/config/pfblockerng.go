@@ -56,10 +56,7 @@ type pfbIPList struct {
 	Outbound *pfbListRule `json:"outbound,omitempty"`
 	Update   pfbUpdate    `json:"update"`
 	// DownloadFrom is the box's address that downloads leave from.
-	DownloadFrom string `json:"downloadFrom,omitempty"`
-	// Script reads a feed's format as it is downloaded. It is the ID of one of Scripts, or the file name of one that
-	// pfBlockerNG ships.
-	Script         string    `json:"script,omitempty"`
+	DownloadFrom   string    `json:"downloadFrom,omitempty"`
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
@@ -104,6 +101,9 @@ type pfbFeed struct {
 	UserField     string      `json:"userField,omitempty"`
 	PasswordField string      `json:"passwordField,omitempty"`
 	Headers       []pfbHeader `json:"headers,omitempty"`
+	// Script reads the feed's format as it is downloaded. It is the ID of one of Scripts, or the file name of one that
+	// pfBlockerNG ships.
+	Script string `json:"script,omitempty"`
 }
 
 type pfbHeader struct {
@@ -351,9 +351,6 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
 		}
-		if l.Script != "" && !strings.HasSuffix(l.Script, ".star") && !scripts[l.Script] { // the latter is pfBlockerNG's own, for Core's check
-			bad(p+"/script", msg.New(pfblockerngScriptUnknown))
-		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}
 		for _, side := range []struct {
@@ -384,6 +381,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				bad(fp+"/name", msg.New(fieldNameTaken))
 			}
 			feeds[l.Family+" "+f.Name] = true
+			if f.Script != "" && !strings.HasSuffix(f.Script, ".star") && !scripts[f.Script] { // the latter is pfBlockerNG's own, for Core's check
+				bad(fp+"/script", msg.New(pfblockerngScriptUnknown))
+			}
 			if f.Credential != "" && sets[f.Credential] == nil {
 				bad(fp+"/credential", msg.New(pfblockerngCredentialUnknown))
 				continue

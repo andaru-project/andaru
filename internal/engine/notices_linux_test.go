@@ -544,11 +544,11 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 // The countries of a list are named by their codes, or counted when they are many, apart from the list's other failures.
 func TestPfbListLinesOfCountries(t *testing.T) {
 	lines := pfbListLines([]pfblockerng.ListFailure{
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"BR", "DE"}, Reason: msg.New("pfblockerng.failed.script")},
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"FR"}, Reason: msg.New("pfblockerng.failed.script")},
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Reason: msg.New("pfblockerng.failed.script")},
-		{ID: "ipl_3", Name: "Five", Family: "ipv4", Countries: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: msg.New("pfblockerng.failed.script")},
-		{ID: "ipl_2", Name: "Many", Family: "ipv6", Countries: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"BR", "DE"}, Reason: msg.New("pfblockerng.failed.unreadable")},
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"FR"}, Reason: msg.New("pfblockerng.failed.unreadable")},
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Reason: msg.New("pfblockerng.failed.unreadable")},
+		{ID: "ipl_3", Name: "Five", Family: "ipv4", Countries: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: msg.New("pfblockerng.failed.unreadable")},
+		{ID: "ipl_2", Name: "Many", Family: "ipv6", Countries: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: msg.New("pfblockerng.failed.unreadable")},
 	})
 	var got []string
 	for _, line := range lines {

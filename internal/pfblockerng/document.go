@@ -39,7 +39,6 @@ type IPList struct {
 	Outbound       *ListRule `json:"outbound"`
 	Update         Update    `json:"update"`
 	DownloadFrom   string    `json:"downloadFrom"`
-	Script         string    `json:"script"` // the ID of one of Scripts or the name of one of Core's own
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
@@ -76,6 +75,7 @@ type Feed struct {
 	UserField     string   `json:"userField"`
 	PasswordField string   `json:"passwordField"`
 	Headers       []Header `json:"headers"`
+	Script        string   `json:"script"` // the ID of one of Scripts or the name of one of Core's own
 }
 
 type Header struct {
@@ -287,7 +287,7 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	hidden := s.document(func(string) string { return redacted })
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
-	// script, as one that a list names may load any other. It does not follow the hooks: the engine asks for an Update while
+	// script, as one that a feed names may load any other. It does not follow the hooks: the engine asks for an Update while
 	// the lists are not made from the revision that is placed, and a hook changes nothing of them. Core reads the rows and
 	// the hooks' files at each Update.
 	scripts := map[string]string{}
@@ -389,7 +389,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": "", "customList": l.Entries,
+			"bindAddress": l.DownloadFrom, "customList": l.Entries,
 			"whoisConvert": l.ResolveEntries, "statesRemoval": l.KillStates == nil || *l.KillStates, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {
@@ -490,7 +490,8 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 		headers = append(headers, map[string]any{"name": h.Name, "value": h.Value})
 	}
 	out := map[string]any{"header": f.Name, "state": f.State, "format": f.Format, "url": f.Source, "credentials": "",
-		"credential": f.Credential, "basicUser": f.UserField, "basicPassword": f.PasswordField, "headers": headers}
+		"credential": f.Credential, "basicUser": f.UserField, "basicPassword": f.PasswordField, "headers": headers,
+		"preScript": s.script(f.Script), "postScript": ""}
 	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Source) {
 		return out
 	}

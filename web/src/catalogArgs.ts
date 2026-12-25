@@ -3902,6 +3902,12 @@ export interface CatalogArgs {
   "pfb.feed.remove": Record<never, never>;
   "pfb.feed.removeHeader": { number: string | number };
   "pfb.feed.removeNamed": { number: string | number };
+  "pfb.feed.script": Record<never, never>;
+  "pfb.feed.script.file": Record<never, never>;
+  "pfb.feed.script.fileHelp": Record<never, never>;
+  "pfb.feed.script.none": Record<never, never>;
+  "pfb.feed.script.shipped": Record<never, never>;
+  "pfb.feed.scriptHelp": Record<never, never>;
   "pfb.feed.signIn": Record<never, never>;
   "pfb.feed.signInHelp": Record<never, never>;
   "pfb.feed.source": Record<never, never>;
@@ -3939,9 +3945,7 @@ export interface CatalogArgs {
   "pfb.feeds.inNone": Record<never, never>;
   "pfb.feeds.intro": Record<never, never>;
   "pfb.feeds.introView": Record<never, never>;
-  "pfb.feeds.listNoScript": Record<never, never>;
   "pfb.feeds.listOff": Record<never, never>;
-  "pfb.feeds.listScript": { script: string | number };
   "pfb.feeds.more": { group: string | number };
   "pfb.feeds.needsCredentials": { provider: string | number };
   "pfb.feeds.noMatch": Record<never, never>;
@@ -4088,7 +4092,6 @@ export interface CatalogArgs {
   "pfb.list.contentsHelp": Record<never, never>;
   "pfb.list.countries": Record<never, never>;
   "pfb.list.countriesHelp": Record<never, never>;
-  "pfb.list.countriesScript": Record<never, never>;
   "pfb.list.create": Record<never, never>;
   "pfb.list.delete": Record<never, never>;
   "pfb.list.downloadFrom": Record<never, never>;
@@ -4136,12 +4139,6 @@ export interface CatalogArgs {
   "pfb.list.portsHelp": Record<never, never>;
   "pfb.list.resolve": Record<never, never>;
   "pfb.list.resolveHelp": Record<never, never>;
-  "pfb.list.script": Record<never, never>;
-  "pfb.list.script.file": Record<never, never>;
-  "pfb.list.script.fileHelp": Record<never, never>;
-  "pfb.list.script.none": Record<never, never>;
-  "pfb.list.script.shipped": Record<never, never>;
-  "pfb.list.scriptHelp": Record<never, never>;
   "pfb.list.suppressionLimit": Record<never, never>;
   "pfb.list.suppressionLimit.global": Record<never, never>;
   "pfb.list.suppressionLimitHelp": { place: string | number };

@@ -60,6 +60,8 @@
                 "format": "auto",
                 "header": "basic",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "https://x.example/{token}"
               },
@@ -76,6 +78,8 @@
                     "value": "k {token}"
                   }
                 ],
+                "postScript": "",
+                "preScript": "ip_pre_pfB_AWS_EU.star",
                 "state": "flex",
                 "url": "https://y.example/a"
               },
@@ -87,6 +91,8 @@
                 "format": "auto",
                 "header": "ftp",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "hold",
                 "url": "ftp://z.example/a"
               },
@@ -98,6 +104,8 @@
                 "format": "rsync",
                 "header": "sync",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "rsync://z.example/a"
               },
@@ -109,6 +117,8 @@
                 "format": "geoip",
                 "header": "Abuse_country_BR",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "BR"
               },
@@ -120,14 +130,14 @@
                 "format": "geoip",
                 "header": "Abuse_country_DE",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "DE"
               }
             ],
             "listClass": "deny",
             "name": "Abuse",
-            "postScript": "",
-            "preScript": "ip_pre_pfB_AWS_EU.star",
             "statesRemoval": true,
             "suppressionCidr": 20,
             "updateFrequency": "EveryDay",
@@ -146,14 +156,14 @@
                 "format": "asn",
                 "header": "as",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "AS64500"
               }
             ],
             "listClass": "permit",
             "name": "Off",
-            "postScript": "",
-            "preScript": "",
             "statesRemoval": false,
             "suppressionCidr": 0,
             "updateFrequency": "12hours",
@@ -178,6 +188,8 @@
                 "format": "geoip",
                 "header": "Abuse_country_BR",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "BR"
               },
@@ -189,14 +201,14 @@
                 "format": "geoip",
                 "header": "Abuse_country_XK",
                 "headers": [],
+                "postScript": "",
+                "preScript": "",
                 "state": "enabled",
                 "url": "XK"
               }
             ],
             "listClass": "native",
             "name": "Abuse",
-            "postScript": "",
-            "preScript": "",
             "statesRemoval": true,
             "updateFrequency": "Never",
             "whoisConvert": false
@@ -327,5 +339,5 @@
       }
     }
   },
-  "revision": 2184240831958365
+  "revision": 296736005125797
 }

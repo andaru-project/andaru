@@ -112,7 +112,7 @@ it('names pfBlockerNG lists and credentials, and what a list refers to', () => {
   const shown = (value: unknown, collection: string, path = '') => resolveReferences(value, names, collection, path);
   expect(shown({ inbound: { zones: ['zon_wan'], addresses: ['adr_web'], ports: ['svc_web'] }, feeds: [{ name: 'fcr_a', credential: 'fcr_a' }] }, 'pfblockerng.ipLists'))
     .toEqual({ inbound: { zones: ['WAN'], addresses: ['Web'], ports: ['HTTPS'] }, feeds: [{ name: 'fcr_a', credential: 'renamed' }] });
-  expect(shown({ script: 'lsc_a' }, 'pfblockerng.ipLists')).toEqual({ script: 'ip_pre_a.star' });
+  expect(shown({ feeds: [{ name: 'a', script: 'lsc_a' }] }, 'pfblockerng.ipLists')).toEqual({ feeds: [{ name: 'a', script: 'ip_pre_a.star' }] });
   expect(shown(['hok_b', 'hok_a'], 'pfblockerng.hooks')).toEqual(['hook_post_b.star', 'hook_pre_a.star']);
   expect(shown(['ipl_4', 'ipl_6'], 'pfblockerng.ipLists')).toEqual(['Abuse (pfBlockerNG IPv4 list)', 'Abuse (pfBlockerNG IPv6 list)']);
   expect(shown(['ipl_6', 'combined:deny'], 'rules', 'from.addresses')).toEqual(['Abuse (pfBlockerNG IPv6 list)', 'All pfBlockerNG deny lists']);

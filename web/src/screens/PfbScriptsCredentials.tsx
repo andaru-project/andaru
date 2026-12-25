@@ -257,7 +257,7 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
             <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
-                const used = listNames(lists, (l) => l.script === item.value.id);
+                const used = listNames(lists, (l) => Boolean(l.feeds?.some((f) => f.script === item.value.id)));
                 return (
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>

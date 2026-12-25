@@ -9674,6 +9674,9 @@
             "additionalProperties": false
           },
           "maxItems": 16
+        },
+        "script": {
+          "$ref": "#/$defs/pfbPreScriptRef"
         }
       },
       "required": [
@@ -9767,9 +9770,6 @@
             "downloadFrom": {
               "type": "string",
               "maxLength": 64
-            },
-            "script": {
-              "$ref": "#/$defs/pfbPreScriptRef"
             },
             "entries": {
               "type": "string",

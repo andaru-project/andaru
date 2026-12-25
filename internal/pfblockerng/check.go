@@ -221,16 +221,18 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	// Core finds a script that is not there only when it runs it.
 	var shipped map[string]string
 	for i, l := range s.IPLists {
-		if !strings.HasSuffix(l.Script, ".star") {
-			continue
-		}
-		if shipped == nil {
-			if shipped, err = c.shipped(); err != nil {
-				return failed(err)
+		for j, f := range l.Feeds {
+			if !strings.HasSuffix(f.Script, ".star") {
+				continue
 			}
-		}
-		if _, ok := shipped[l.Script]; !ok {
-			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
+			if shipped == nil {
+				if shipped, err = c.shipped(); err != nil {
+					return failed(err)
+				}
+			}
+			if _, ok := shipped[f.Script]; !ok {
+				r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/feeds/%d/script", i, j), msg.New(scriptMissing).With(map[string]any{"script": f.Script})})
+			}
 		}
 	}
 	if len(r.Problems) > 0 {
@@ -483,9 +485,9 @@ func (c *capped) Write(p []byte) (int, error) {
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
+		"customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
-		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
+		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",

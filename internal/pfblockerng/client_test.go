@@ -108,9 +108,9 @@ func TestClientFailures(t *testing.T) {
 		{"feed/ipv4:a_v4", "et_reprocess_failed", nil, "ipl_4 Bad ipv4 a true: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": -404}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
-		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "json"}, "ipl_4 Bad ipv4 a true: The download is JSON, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
-		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "html"}, "ipl_4 Bad ipv4 a true: The download is HTML, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
-		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "xml"}, "ipl_4 Bad ipv4 a true: The download is XML, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "json"}, "ipl_4 Bad ipv4 a true: The download is JSON, not a plain list. Choose a script for the feed that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "html"}, "ipl_4 Bad ipv4 a true: The download is HTML, not a plain list. Choose a script for the feed that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "xml"}, "ipl_4 Bad ipv4 a true: The download is XML, not a plain list. Choose a script for the feed that reads it, or use an address that has the list as plain text."},
 		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "hunter2"}, "ipl_4 Bad ipv4 a true: pfBlockerNG could not update it. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1, "skipped": 0}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1 line."},
 		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1200, "skipped": 7}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1200 lines. Strict parsing of domains kept nothing from 7 of them."},
@@ -125,12 +125,13 @@ func TestClientFailures(t *testing.T) {
 		{"feed/ipv4:a_v4", "from_the_future", nil, "ipl_4 Bad ipv4 a true: pfBlockerNG could not update it. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "whois_partial", nil, "ipl_4 Bad ipv4 a false: Some of the AS numbers or domains could not be resolved to addresses. Only the addresses of the others are used."},
 		{"feed/custom:ipv6:Bad", "whois_failed", nil, "ipl_6 Bad ipv6  false: None of the AS numbers or domains could be resolved to addresses."},
-		{"group/ipv4:Bad", "list_script_refused", map[string]any{"slot": "pre", "script": "x"}, "ipl_4 Bad ipv4  false: The script of the list could not be used, so the list was made without it."},
+		{"feed/ipv4:a_v4", "list_script_refused", map[string]any{"slot": "pre", "script": "x"}, "ipl_4 Bad ipv4 a true: The script of the feed could not be used, so the feed was not updated."},
+		{"feed/ipv4:a_v4", "script_failed", nil, "ipl_4 Bad ipv4 a true: The script of the feed failed on the download. System › Logs may say why."},
 		{"ip-set/Bad/ipv6", "set_not_applied", nil, "ipl_6 Bad ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-aggregate/deny/ipv6", "set_not_applied", nil, " deny ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-set/feeds", "feed_lists_not_kept", nil, "    false: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
 		{"feed/ipv4:Bad_country_DE_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 [DE] false: There is no data for this country. Country data comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP."},
-		{"feed/ipv4:Bad_country_FR_v4", "script_failed", nil, "ipl_4 Bad ipv4 [FR] false: The script of the list failed on the download. System › Logs may say why."},
+		{"feed/ipv4:Bad_country_FR_v4", "ip_parse_failed", nil, "ipl_4 Bad ipv4 [FR] false: pfBlockerNG could not read the download as a list of addresses."},
 		{"feed/ipv6:Bad_country_DE_v6", "feed_fetch_failed", nil, ""}, {"feed/ipv4:Bad_country_NL_v4", "feed_fetch_failed", nil, ""},
 		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "    false: MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Any country data already here stays in use."},
 		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "    false: The country data could not be downloaded: MaxMind answered with HTTP status 429. Any country data already here stays in use."},
@@ -177,10 +178,10 @@ func TestClientFailuresOfCountries(t *testing.T) {
 	}
 	core.Failures = []map[string]any{
 		fail("extra/geoip/GeoLite2-Country-CSV.zip", "http_status", 9, 503), fail("extra/geoip/GeoLite2-Country.tar.gz", "http_status", 8, 503),
-		fail("feed/ipv4:One_country_BR_v4", "feed_fetch_failed", 7, nil), fail("feed/ipv4:One_country_DE_v4", "script_failed", 5, nil),
+		fail("feed/ipv4:One_country_BR_v4", "feed_fetch_failed", 7, nil), fail("feed/ipv4:One_country_DE_v4", "ip_parse_failed", 5, nil),
 		fail("feed/ipv4:One_country_FR_v4", "feed_fetch_failed", 6, nil), fail("feed/ipv4:Two_country_DE_v4", "feed_fetch_failed", 4, nil),
 		// The list as a whole for the reason of one of its countries before it, and a country for that of its list.
-		fail("group/ipv4:One", "script_failed", 3, nil), fail("group/ipv4:Two", "script_failed", 2, nil), fail("feed/ipv4:Two_country_DE_v4", "script_failed", 1, nil),
+		fail("ip-set/One/ipv4", "ip_parse_failed", 3, nil), fail("ip-set/Two/ipv4", "ip_parse_failed", 2, nil), fail("feed/ipv4:Two_country_DE_v4", "ip_parse_failed", 1, nil),
 	}
 	failures, err := pfblockerng.Client{Socket: core.Socket}.Failures(t.Context())
 	if err != nil {
@@ -192,11 +193,11 @@ func TestClientFailuresOfCountries(t *testing.T) {
 	}
 	if want := `[]8 pfblockerng.failed.countryStatus <nil>
 ipl_1[BR FR]6 pfblockerng.failed.countryNoData 2
-ipl_1[DE]5 pfblockerng.failed.script <nil>
+ipl_1[DE]5 pfblockerng.failed.unreadable <nil>
 ipl_2[DE]4 pfblockerng.failed.countryNoData 1
-ipl_1[]3 pfblockerng.failed.script <nil>
-ipl_2[]2 pfblockerng.failed.script <nil>
-ipl_2[DE]1 pfblockerng.failed.script <nil>
+ipl_1[]3 pfblockerng.failed.unreadable <nil>
+ipl_2[]2 pfblockerng.failed.unreadable <nil>
+ipl_2[DE]1 pfblockerng.failed.unreadable <nil>
 `; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}

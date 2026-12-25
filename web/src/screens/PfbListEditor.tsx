@@ -56,21 +56,21 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   // A Deny list with Kill States off opens More options to show it, unless a narrowed rule hides the switch there.
-  const [more, setMore] = useState(() => Boolean(draft.script || draft.downloadFrom || draft.suppressionLimit
+  const [more, setMore] = useState(() => Boolean(draft.downloadFrom || draft.suppressionLimit
     || (draft.action === 'deny' && !draft.killStates && ![draft.inbound, draft.outbound].some((r) => r.on && narrows(r)))));
   // Scripts and credentials added here, before the page has read them again.
   const [addedScripts, setAddedScripts] = useState<Array<SavedObject<PfbScript>>>([]);
   const [addedCredentials, setAddedCredentials] = useState<Array<SavedObject<PfbCredentials>>>([]);
   const ownScripts = [...scripts, ...addedScripts.filter((s) => !scripts.some((x) => x.value.id === s.value.id))];
   const ownCredentials = [...credentials, ...addedCredentials.filter((c) => !credentials.some((x) => x.value.id === c.value.id))];
-  const [adding, setAdding] = useState<{ kind: 'script' } | { kind: 'credentials'; feed: number }>();
+  const [adding, setAdding] = useState<{ kind: 'script'; feed: number } | { kind: 'credentials'; feed: number }>();
   const formRef = useRef<HTMLFormElement>(null);
   const [focusTick, setFocusTick] = useState(0);
   useFocusRefused(formRef, focusTick);
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const inMore = (found: Map<string, string>) => ['script', 'downloadFrom', 'suppressionLimit', 'killStates'].some((key) => found.has(key));
+  const inMore = (found: Map<string, string>) => ['downloadFrom', 'suppressionLimit', 'killStates'].some((key) => found.has(key));
   // A refusal under More options opens that part in the same render, so its field can take the focus.
   const refuse = (found: Map<string, string>) => {
     setErrors(found);
@@ -86,7 +86,6 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     event.preventDefault();
     if (busy) return;
     const found = checkList(draft);
-    if (shipped && !draft.script) found.set('script', t('pfb.list.check.script'));
     if (found.size > 0) {
       refuse(found);
       setFailure('');
@@ -122,14 +121,6 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       <DirectionFields key={key} readOnly={readOnly} name={key} rule={r} set={set} errors={errors} api={api} zones={zones} zoneColors={zoneColors} addressAliases={addressAliases} portOptions={portOptions} onSessionLost={onSessionLost} />
     );
   };
-
-  const scriptOptions = [
-    { value: '', label: t('pfb.list.script.none') },
-    ...ownScripts.map((s) => ({ value: s.value.id, label: s.value.name })),
-    { value: 'shipped', label: t('pfb.list.script.shipped') },
-  ];
-  const ownScript = draft.script === '' || ownScripts.some((s) => s.value.id === draft.script);
-  const [shipped, setShipped] = useState(!ownScript);
 
   return (
     <Drawer className="pfb-editor" opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy && !adding} position="right" size="lg"
@@ -172,9 +163,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <Text size="sm" c="dimmed">{t('pfb.list.feedsHelp')}</Text>
                   {draft.feeds.map((f, i) => (
-                    <FeedFields key={f.key} readOnly={readOnly} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
+                    <FeedFields key={f.key} readOnly={readOnly} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials} scripts={ownScripts}
                       onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropRowErrors(e, i)); }}
-                      onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} />
+                      onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} onNewScript={() => setAdding({ kind: 'script', feed: i })} />
                   ))}
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
                   {fieldAlert('feeds')}
@@ -186,7 +177,6 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <Text size="sm" c="dimmed">{t('pfb.list.countriesHelp')}</Text>
                   {draft.countries.length > 0 && !countryAccess && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title')}>{t('pfb.countries.noAccess.list', { place: t('pfb.page.geoip') })}</Alert>}
-                  {draft.countries.length > 0 && draft.script && <Text size="sm" c="dimmed">{t('pfb.list.countriesScript')}</Text>}
                   <CountryPicker api={api} label={t('pfb.list.countries')} value={draft.countries} readOnly={readOnly} error={err('countries')} onChange={(countries) => patch({ countries })} onSessionLost={onSessionLost} />
                 </Stack>
               </Fieldset>
@@ -221,16 +211,6 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} aria-controls="pfb-list-more" leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
                 <Collapse id="pfb-list-more" expanded={readOnly || more} transitionDuration={inMore(errors) ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
-                    <Group gap="xs" align="flex-end" wrap="wrap">
-                      <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}
-                        value={shipped ? 'shipped' : draft.script}
-                        onChange={(e) => { const v = e.currentTarget.value; setShipped(v === 'shipped'); patch({ script: v === 'shipped' ? '' : v }); }} />
-                      {!readOnly && <Button size="xs" variant="default" onClick={() => setAdding({ kind: 'script' })}>{t('pfb.script.add')}</Button>}
-                    </Group>
-                    {shipped && (
-                      <TextInput label={t('pfb.list.script.file')} description={t('pfb.list.script.fileHelp')} classNames={mono} placeholder={examples.script}
-                        value={draft.script} error={err('script')} onChange={(e) => patch({ script: e.currentTarget.value.trim() })} />
-                    )}
                     <TextInput label={t('pfb.list.downloadFrom')} description={t('pfb.list.downloadFromHelp')} classNames={mono} maxLength={64}
                       value={draft.downloadFrom} error={err('downloadFrom')} onChange={(e) => patch({ downloadFrom: e.currentTarget.value })} />
                     {draft.family === 'ipv4' && (
@@ -259,7 +239,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       </form>
       {adding?.kind === 'script' && (
         <ScriptModal api={api} index={ownScripts.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
-          onSaved={(s) => { setAddedScripts((all) => [...all, s]); setShipped(false); patch({ script: s.value.id }); setAdding(undefined); onAdded(); }} />
+          onSaved={(s) => { setAddedScripts((all) => [...all, s]); setFeed(adding.feed, { script: s.value.id, shipped: false }); setAdding(undefined); onAdded(); }} />
       )}
       {adding?.kind === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
@@ -313,15 +293,17 @@ const keptFields = (feed: PfbFeedDraft, c: PfbCredentials | undefined) => ({
   passwordField: c && Object.hasOwn(c.secrets ?? {}, feed.passwordField) ? feed.passwordField : '',
 });
 
-function FeedFields({ readOnly, feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {
-  readOnly: boolean; feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>;
-  onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
+function FeedFields({ readOnly, feed, index, family, errors, credentials, scripts, onChange, onRemove, onNewCredentials, onNewScript }: {
+  readOnly: boolean; feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>; scripts: Array<SavedObject<PfbScript>>;
+  onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void; onNewScript(): void;
 }) {
   const err = (k: string) => errors.get(`feeds/${index}/${k}`);
   // The field names the feed came with: credentials chosen after others that lacked them take them again.
   const [named] = useState(() => ({ userField: feed.userField, passwordField: feed.passwordField }));
   const chosen = credentials.find((c) => c.value.id === feed.credential)?.value;
   const fieldOptions = [{ value: '', label: t('pfb.feed.field.none') }, ...Object.keys(chosen?.secrets ?? {}).sort().map((f) => ({ value: f, label: f }))];
+  // A script that is none of the administrator's own is one that pfBlockerNG ships.
+  const shipped = feed.shipped || (feed.script !== '' && !scripts.some((s) => s.value.id === feed.script));
   const http = /^https?:\/\//i.test(feed.source.trim());
   const local = feed.source.trim().toLowerCase().startsWith('file://');
   return (
@@ -389,6 +371,17 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
               </Stack>
             )}
           </>
+        )}
+        <Group gap="xs" align="flex-end" wrap="wrap">
+          <NativeSelect className="grow" label={t('pfb.feed.script')} description={t('pfb.feed.scriptHelp')} error={shipped ? undefined : err('script')}
+            data={[{ value: '', label: t('pfb.feed.script.none') }, ...scripts.map((s) => ({ value: s.value.id, label: s.value.name })), { value: 'shipped', label: t('pfb.feed.script.shipped') }]}
+            value={shipped ? 'shipped' : feed.script}
+            onChange={(e) => { const v = e.currentTarget.value; onChange(v === 'shipped' ? { script: '', shipped: true } : { script: v, shipped: false }); }} />
+          {!readOnly && <Button size="xs" variant="default" onClick={onNewScript}>{t('pfb.script.add')}</Button>}
+        </Group>
+        {shipped && (
+          <TextInput label={t('pfb.feed.script.file')} description={t('pfb.feed.script.fileHelp')} classNames={mono} placeholder={examples.script}
+            value={feed.script} error={err('script')} onChange={(e) => onChange({ script: e.currentTarget.value.trim(), shipped: true })} />
         )}
         {!readOnly && <Group justify="flex-end">
           <Button size="compact-xs" variant="subtle" color="red" aria-label={t('pfb.feed.removeNamed', { number: index + 1 })} onClick={onRemove}>{t('pfb.feed.remove')}</Button>

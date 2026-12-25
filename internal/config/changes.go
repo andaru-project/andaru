@@ -1370,11 +1370,11 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 				resolveAll(m, "ports")
 			}
 		}
-		resolve(v, "script")
 		if feeds, ok := v["feeds"].([]any); ok {
 			for _, f := range feeds {
 				if m, ok := f.(map[string]any); ok {
 					resolve(m, "credential")
+					resolve(m, "script")
 				}
 			}
 		}
