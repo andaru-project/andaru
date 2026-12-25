@@ -8863,7 +8863,7 @@
           }
         },
         "x-required-capability": "configuration.write",
-        "description": "The script has to load, and to define transform(text, family). A list that names it keeps it under a new name, which needs the same prefix."
+        "description": "The script has to load, and to define transform(text, family). A feed that names it keeps it under a new name, which needs the same prefix."
       },
       "delete": {
         "parameters": [

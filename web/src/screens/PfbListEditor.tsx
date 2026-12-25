@@ -80,8 +80,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
   const setFeed = (i: number, change: Partial<PfbFeedDraft>) => {
     setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
-    // A refusal of the file name is not one of the script chosen in its place.
-    if (change.shipped === false) setErrors((e) => new Map([...e].filter(([key]) => key !== `feeds/${i}/script`)));
+    // A refusal of a script is not one of the script chosen in its place.
+    if (change.script !== undefined) setErrors((e) => new Map([...e].filter(([key]) => key !== `feeds/${i}/script`)));
   };
   const alias = draft.action === 'alias';
   const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && narrows(r));

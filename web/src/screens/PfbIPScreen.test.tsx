@@ -408,7 +408,10 @@ describe('PfbIPScreen', () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     const choice = within(drawer).getAllByRole('combobox', { name: /^Script/ })[0];
     fireEvent.change(choice, { target: { value: '' } });
+    expect(choice).toHaveValue('');
     expect(choice).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(choice, { target: { value: 'shipped' } });
+    expect(within(drawer).getByRole('textbox', { name: /File name of the script/ })).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('names the pfBlockerNG lists a rule of a list takes', async () => {
