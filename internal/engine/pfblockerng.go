@@ -439,10 +439,11 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 		s.Applied, s.Placed, s.Sources = seen.file.revision, seen.file.placed, sources
 		if ip := seen.live.settings.IPSettings; len(s.Old) > 0 && !ip.ScheduledUpdates &&
 			(ip.MaxFailures == 0 || s.Failed != seen.file.revision || s.Fails < ip.MaxFailures) {
-			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, until it failed once
-			// more after maxFailures failures in a day: the engine asks no more often than that. One that failed after its
-			// download is read again from that download, unless the Update downloads; Core's download of every feed passes
-			// over a list that is never updated, which one without a download fetches while it has no list.
+			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, but one that has its
+			// list and is on hold or never updated, until it failed once more after maxFailures failures in a day: the engine
+			// asks no more often than that. One that failed after its download is read again from the copy Core kept before, unless
+			// the Update downloads. A list that is never updated needs no such Update: any that is asked for gets its feed while it has no list, and
+			// none that the engine asks for does once it has one.
 			never := map[string]bool{}
 			for _, l := range seen.live.settings.IPLists {
 				for _, f := range l.Feeds {
@@ -524,7 +525,8 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 
 // ask makes Core's scripts the administrator's, and asks for an Update when Core's lists are not made from the settings as
 // they are, or a file is damaged. A download for a changed source is asked for until an Update with it ends with success:
-// Core itself downloads a feed that failed again, in an Update of its schedule or in any that is asked for.
+// Core itself downloads a feed that failed again, in an Update of its schedule or in any that is asked for,
+// but one that has its list and is on hold or never updated.
 // A person who asks with nothing to apply, or after a failure, wants the feeds downloaded.
 func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 	s := &u.state

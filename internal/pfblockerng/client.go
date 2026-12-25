@@ -46,9 +46,10 @@ const (
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.
 type UpdateState struct {
-	Running bool   `json:"running,omitempty"`
-	Trigger string `json:"trigger,omitempty"`
-	Force   string `json:"force,omitempty"`
+	Running       bool   `json:"running,omitempty"`
+	Trigger       string `json:"trigger,omitempty"`
+	ForceParse    bool   `json:"forceParse,omitempty"`
+	ForceDownload string `json:"forceDownload,omitempty"`
 	// Started and Finished are Unix seconds. Finished and Result are there once it ended.
 	Started  int64  `json:"started,omitempty"`
 	Finished int64  `json:"finished,omitempty"`
@@ -70,12 +71,13 @@ func (c Client) SettingsChanged(ctx context.Context) error {
 }
 
 // StartUpdate asks for an Update of the IP lists with the settings as they are, and returns once it is admitted. Without
-// download it parses again what an earlier one downloaded, and downloads only what it has not got yet.
+// download it parses again what an earlier one downloaded, and downloads only what it has not got yet. With it, it downloads
+// every feed again but one that has its list and is on hold or of a list that is never updated.
 //
 // Core's trigger "apply" is the other choice. It leaves a list as it is that an earlier Update built, also when its script
 // changed since. No Update but one that downloads sees that a list's source changed.
 func (c Client) StartUpdate(ctx context.Context, download bool) error {
-	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "ip", "force": map[bool]string{false: "none", true: "download"}[download]}, nil)
+	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "ip", "forceDownload": map[bool]string{false: "none", true: "scheduled"}[download]}, nil)
 }
 
 // Update is the last Update, or the one that runs.
@@ -83,8 +85,9 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	var answer struct {
 		Running *bool
 		Update  *struct {
-			Trigger, Force, Result string
-			StartedAt, FinishedAt  int64
+			Trigger, ForceDownload, Result string
+			ForceParse                     bool
+			StartedAt, FinishedAt          int64
 		}
 	}
 	err := c.call(ctx, "GetUpdate", nil, &answer)
@@ -96,7 +99,7 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	}
 	u := UpdateState{Running: *answer.Running}
 	if a := answer.Update; a != nil {
-		u.Trigger, u.Force, u.Started, u.Finished, u.Result = a.Trigger, a.Force, a.StartedAt, a.FinishedAt, a.Result
+		u.Trigger, u.ForceParse, u.ForceDownload, u.Started, u.Finished, u.Result = a.Trigger, a.ForceParse, a.ForceDownload, a.StartedAt, a.FinishedAt, a.Result
 	}
 	return u, nil
 }

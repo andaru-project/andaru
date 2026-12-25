@@ -183,7 +183,8 @@ func (f Failure) Kept() string {
 	return id
 }
 
-// Downloading says that it failed at the download: an Update without one downloads such a feed again.
+// Downloading says that it failed at the download: an Update asked for without one downloads such a feed again,
+// but one that has its list and is on hold or never updated.
 func (f Failure) Downloading() bool { return f.stage == "download" }
 
 // ListFailure is a failure in Andaru's names.

@@ -39,7 +39,8 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/src/locales/ web/src/locales/
 # The pages read pfBlockerNG's catalog of feeds and table of countries with internal/pfblockerng: a build that it cannot
-# read them from fails. So does one whose Core answers in another way than the settings check and the catalog take.
+# read them from fails. So does one whose Core answers in another way than the settings check, the catalog and the
+# request for an Update take.
 COPY --from=pfblockerng /out/pfb-core /pfblockerng/bin/
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /pfblockerng/share/
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /pfblockerng/countries.json

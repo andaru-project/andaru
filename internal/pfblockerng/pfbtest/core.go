@@ -2,6 +2,7 @@
 package pfbtest
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net"
@@ -17,7 +18,7 @@ import (
 type Core struct {
 	Socket string
 	Mu     sync.Mutex
-	// Calls are the methods that were called and changed something, each with its force or script.
+	// Calls are the methods that were called and changed something, each with its forced download or script.
 	Calls []string
 	// Update is the last one, as Core shows it; nil is none.
 	Update  map[string]any
@@ -96,9 +97,9 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	var p struct {
-		RequestID, Trigger, Scope, Force, Name, Content, ID, Generation, Locale string
-		Unlocks                                                                 []map[string]any
-		Resources                                                               map[string]any
+		RequestID, Trigger, Scope, ForceDownload, Name, Content, ID, Generation, Locale string
+		Unlocks                                                                         []map[string]any
+		Resources                                                                       map[string]any
 	}
 	raw, _ := io.ReadAll(r.Body)
 	refuse := func(code string) {
@@ -144,13 +145,23 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	case "GetUpdateFailures":
 		answer = map[string]any{"failures": c.Failures}
 	case "StartUpdate":
+		strict := json.NewDecoder(bytes.NewReader(raw))
+		strict.DisallowUnknownFields()
+		var asked struct {
+			RequestID, Trigger, Scope, ForceDownload, Lifecycle, PkgOp string
+			ForceParse                                                 bool
+		}
+		if strict.Decode(&asked) != nil || asked.ForceParse { // which the engine never asks for
+			refuse("invalid_argument")
+			return
+		}
 		if c.Running {
 			refuse("conflict")
 			return
 		}
-		c.Calls = append(c.Calls, p.Trigger+" "+p.Scope+" "+p.Force)
+		c.Calls = append(c.Calls, p.Trigger+" "+p.Scope+" "+p.ForceDownload)
 		c.Running = true
-		c.Update = map[string]any{"trigger": p.Trigger, "scope": p.Scope, "force": p.Force}
+		c.Update = map[string]any{"trigger": p.Trigger, "scope": p.Scope, "forceParse": false, "forceDownload": p.ForceDownload}
 		if c.Started != nil {
 			c.Started()
 		}
