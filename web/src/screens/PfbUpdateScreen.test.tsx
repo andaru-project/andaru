@@ -309,6 +309,17 @@ describe('PfbGeneralScreen', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: /^Allowed/ })).toHaveFocus());
   });
 
+  it('refuses a proxy without an address, at its field', async () => {
+    const put = vi.fn();
+    fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('textbox', { name: /Proxy address/ }), { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter the address of the proxy.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Proxy address/ })).toHaveFocus());
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('keeps the edits when somebody else saved first, and Reset loads theirs', async () => {
     let version = '2';
     fetchRoutes({
