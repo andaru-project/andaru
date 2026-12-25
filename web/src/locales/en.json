@@ -5946,7 +5946,7 @@
   "pfb.general.allowed.label": "Allowed private hosts",
   "pfb.general.downloads": "Downloads",
   "pfb.general.intro": "When lists update, and how they download. The lists and their rules are on {place}.",
-  "pfb.general.maxFailures.help": "Failed downloads of a feed in a day after which scheduled Updates do not try it again until the next day. Update now still tries it. The feed keeps its last good entries.",
+  "pfb.general.maxFailures.help": "Failed downloads of a feed in a day after which scheduled Updates do not try it again until the next day. Update now still tries it, unless it has entries already and is on hold or in a list that is never updated. The feed keeps its last good entries.",
   "pfb.general.maxFailures.label": "Failed downloads per day",
   "pfb.general.maxFailures.none": "No limit",
   "pfb.general.private.help": "Feeds are not downloaded from servers with a private or reserved address, unless the server is allowed below.",

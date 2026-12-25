@@ -323,7 +323,7 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 
 - **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
-  nothing waits, or the engine waits to try again after a failure, it downloads every feed again.
+  nothing waits, or the engine waits to try again after a failure, it downloads every feed again, but one that keeps its list (below).
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
@@ -343,13 +343,13 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   schedule passes over a list that is never updated. Core counts a feed's failed downloads by the local calendar day:
   once they reach `maxFailures`, an Update of its schedule drops the mark without asking, which ends the retries. One
   asked for without a download does not look at the count and still asks the marked feed once more (tried), and one that
-  downloads every feed asks it again. `maxFailures` 0 sets no limit. While scheduled Updates are off, the engine asks again itself: an Update
+  downloads every feed asks it again, unless it keeps its list (below). `maxFailures` 0 sets no limit. While scheduled Updates are off, the engine asks again itself: an Update
   after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
   and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
   are not yet what the settings say. Such an Update downloads the feed of a list that is never updated only while it has
   no list yet. A feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
   next ask downloads every feed, also when the Update that got the new source did not download (tried). Not for a list
-  that is never updated: any Update gets its feed while it has no list yet, and none of the engine's does once it has one. Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
+  that is never updated: any Update asked for gets its feed while it has no list yet, and none of the engine's does once it has one. Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
   at most that many times for the same settings, as Core would download the feed no more that day, and then stops until
   the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
   notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
