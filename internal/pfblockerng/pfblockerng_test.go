@@ -148,61 +148,30 @@ func TestSuppressionAndReputation(t *testing.T) {
 	}
 }
 
-// Another format or source of a feed needs another download. A list that is off has nothing to download.
-func TestSources(t *testing.T) {
-	sources := func(list, feed string) map[string]string {
-		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":` + list + `,"family":"ipv6","feeds":[{"name":"a",` + feed + `}]}]}}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s.Sources()
+// The pending token is the file's revision, so the same settings have the same one, whenever it is written, and the rest of
+// the file stays as it is.
+func TestWithToken(t *testing.T) {
+	content, _ := read(t).File(secrets)
+	was, err := ReadFile([]byte(content))
+	if err != nil || was.Token != "" || was.Revision == 0 {
+		t.Fatalf("a rendered file: %+v %v", was, err)
 	}
-	was := sources("true", `"format":"auto","source":"x"`)["ipv6:a_v6"]
-	if was == "" || sources("true", `"format":"auto","source":"x","state":"hold"`)["ipv6:a_v6"] != was {
-		t.Error("the same source reads as another one")
+	first, err := WithToken([]byte(content))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, feed := range []string{`"format":"regex","source":"x"`, `"format":"auto","source":"y"`} {
-		if sources("true", feed)["ipv6:a_v6"] == was {
-			t.Errorf("%s reads as the same source", feed)
-		}
+	if f, err := ReadFile(first); err != nil || f != (FileState{was.Revision, strconv.FormatUint(was.Revision, 10)}) {
+		t.Fatalf("%+v %v", f, err)
 	}
-	// A header may choose what the server answers: its name and its value are part of the source.
-	headed := sources("true", `"format":"auto","source":"x","headers":[{"name":"Accept","value":"text/plain"}]`)["ipv6:a_v6"]
-	for _, headers := range []string{`[]`, `[{"name":"Accept","value":"text/csv"}]`, `[{"name":"Range","value":"text/plain"}]`,
-		`[{"name":"Accept","value":"text/plain"},{"name":"X","value":"y"}]`, `[{"name":"Accept text/plain","value":""}]`} {
-		if sources("true", `"format":"auto","source":"x","headers":`+headers)["ipv6:a_v6"] == headed {
-			t.Errorf("headers %s read as the same source", headers)
-		}
+	if again, err := WithToken(first); err != nil || string(again) != string(first) {
+		t.Errorf("a second time: %v", err)
 	}
-	// A country comes from the country data, whatever changes in the settings.
-	s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"name":"L","enabled":true,"family":"ipv4","countries":["DE"]}]}}`))
-	if err != nil || len(s.Sources()) != 0 {
-		t.Errorf("a country has a source to download again: %v %v", s.Sources(), err)
+	if rest := strings.Replace(string(first), `  "pendingToken": "`+strconv.FormatUint(was.Revision, 10)+"\",\n", "", 1); rest != content {
+		t.Errorf("more than the token changed:\n%s", rest)
 	}
-	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
-		t.Error("a list or a feed that is off has sources")
-	}
-}
-
-// A secret that is part of a feed's address or of a header may choose what it gets. One it only signs in with does not.
-func TestSourcesOfCredentials(t *testing.T) {
-	source := func(feed, version string) string {
-		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true,"family":"ipv4","feeds":[{"name":"a","credential":"crd_1",` + feed + `}]}],
-			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"` + version + `"},"user":{"secret":"u","version":"1"}}},
-				{"id":"crd_2","secrets":{"key":{"secret":"other","version":"1"}}}]}}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s.Sources()["ipv4:a_v4"]
-	}
-	for feed, want := range map[string]bool{
-		`"source":"https://x.example/{key}/list"`:                                             true,
-		`"source":"https://x.example/","headers":[{"name":"X-Key","value":"v {key}"}]`:        true,
-		`"source":"https://x.example/","userField":"user","passwordField":"key"`:              false,
-		`"source":"https://x.example/{user}","headers":[{"name":"X-Key","value":"keys key"}]`: false,
-	} {
-		if got := source(feed, "1") != source(feed, "2"); got != want {
-			t.Errorf("%s: another source %v", feed, got)
+	for _, broken := range []string{"", "{}", `{"password":"hunter2`, `{"revision":"hunter2"}`} {
+		if _, err := WithToken([]byte(broken)); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", broken, err)
 		}
 	}
 }
@@ -289,7 +258,7 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 	}
 	c = Checker{Program: filepath.Join(root, "bin", "pfb-core"), File: filepath.Join(root, "settings.json")}
 	for path, text := range map[string]string{filepath.Join(root, "share/feeds.bundle"): "signature\n" + `{"scripts":{"ip_pre_pfB_AWS_EU.star":"def transform(text, family):\n    return text\n"}}`,
-		c.Program: "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >" + root + "/args\ncat \"$3\" >" + root + "/current\ncat >" + root + "/document\n" + script + "\n"} {
+		c.Program: "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >" + root + "/args\ncat \"$3\" >" + root + "/current\n[ -z \"$5\" ] || cat \"$5\" >" + root + "/scripts\ncat >" + root + "/document\n" + script + "\n"} {
 		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -332,8 +301,7 @@ const withHooks = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabl
 		{"id":"hok_1","name":"hook_pre_a.star","content":"load('hook_post_b.star', b='hook')\n# this is not for a list\ndef hook(ctx):\n    http.get('https://x.example/')\n","timeout":5,"enabled":true}]}}`
 
 // The hooks are rows of Core's document in their order, each at the point in time its name says. A hook changes nothing
-// that an Update makes, so the revision, by which the engine tells whether the lists are made from the settings, does not
-// follow them: Core reads the rows and the files at each Update.
+// that an Update makes, so the revision, which is the pending token by which Core starts an Update, does not follow them: Core reads the rows and the files at each Update.
 func TestHooks(t *testing.T) {
 	file := func(declaration string) (rows []map[string]any, revision uint64) {
 		t.Helper()
@@ -522,8 +490,11 @@ func TestCheckSets(t *testing.T) {
 		}
 		return string(raw)
 	}
-	if args := given("args"); args != "--check-settings --current-settings /dev/fd/3\n" {
+	if args := given("args"); args != "--check-settings --current-settings /dev/fd/3 --list-scripts /dev/fd/4\n" {
 		t.Errorf("args %q", args)
+	}
+	if given("scripts") != "[]\n" {
+		t.Errorf("scripts %q", given("scripts"))
 	}
 	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets))) {
 		t.Error("another document was judged")
@@ -542,17 +513,15 @@ func TestCheckSets(t *testing.T) {
 }
 
 func TestCheckRefuses(t *testing.T) {
-	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
+	c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
 		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},
 		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"without its param","code":"repeated_header"},
 		{"field":"feeds/ipv4.groups[0].feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
 		{"field":"feeds/ipv4.groups[0].feeds[2].header","message":"x","code":"reserved_value","params":{"value":"x"}},
 		{"field":"feeds/ipv4.groups[0].feeds[3].preScript","message":"x","code":"pattern_mismatch","params":{"pattern":"x"}},
+		{"field":"feeds/ipv4.groups[0].feeds[1].preScript","message":"x","code":"unknown_list_script","params":{"script":"ip_pre_s3cret-token.star"}},
 		{"field":"extras.maxmindKey","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
 		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}}],"faults":["broken"],"sets":[]}'; exit 1`)
-	if err := os.WriteFile(filepath.Join(root, "share/feeds.bundle"), []byte("signature\n{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
 	if err != nil || len(r.Problems) != 10 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
@@ -561,13 +530,13 @@ func TestCheckRefuses(t *testing.T) {
 		path string
 		key  msg.Key
 	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng/ipLists/0/feeds/1/credential", headerReserved}, {"/pfblockerng/ipLists/0/feeds/1/credential", refused},
-		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipLists/0/feeds/3/script", characters}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/feeds/1/script", scriptMissing}} {
+		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipLists/0/feeds/3/script", characters}, {"/pfblockerng/ipLists/0/feeds/1/script", scriptMissing}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
 	}
-	for i, want := range map[int]string{0: "no *** here", 1: "***", 7: `"***" is reserved`} {
-		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want {
+	for i, want := range map[int]string{0: "no *** here", 1: "***", 6: "ip_pre_***.star", 8: `"***" is reserved`} {
+		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want && p["script"] != want {
 			t.Errorf("%d: %v", i, p)
 		}
 	}
@@ -582,6 +551,7 @@ func TestCheckEveryCode(t *testing.T) {
 		{"api_key_placeholder", "url", "", keyPlaceholder}, {"authorization_and_basic", "url", "", basicAndAuthorization},
 		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
 		{"credentials_need_http", "url", "", headersNeedHTTP}, {"credentials_need_scheme", "url", "", schemeRequired},
+		{"credential_fields_missing", "credential", "", failedCredentials}, {"unknown_credential_set", "credential", "", failedCredentials},
 		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
 		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
 		{"url_required", "url", "", sourceRequired}, {"reserved_value", "header", "", nameReserved},
@@ -595,10 +565,19 @@ func TestCheckEveryCode(t *testing.T) {
 		}
 		errs = append(errs, `{"field":"feeds/ipv4.groups[0].feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
 	}
+	for _, field := range []string{"bindAddress", "bindAddressV6"} {
+		code := map[string]string{"bindAddress": "invalid_bind_address", "bindAddressV6": "invalid_bind_address_family"}[field]
+		errs = append(errs, `{"field":"feeds/ipv4.groups[0].`+field+`","message":"x","code":"`+code+`"}`)
+	}
 	c, _ := fake(t, `echo '{"fieldErrors":[`+strings.Join(errs, ",")+`],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) < len(codes) {
+	if err != nil || len(r.Problems) != len(errs) {
 		t.Fatalf("%+v %v", r, err)
+	}
+	for _, p := range r.Problems[len(codes):] {
+		if p.Path != "/pfblockerng/ipLists/0/downloadFrom" || p.Message.Key != downloadFrom {
+			t.Errorf("%+v", p)
+		}
 	}
 	for i, want := range codes {
 		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
@@ -775,8 +754,8 @@ func TestRealCore(t *testing.T) {
 	if catalog, err := client.Catalog(t.Context(), "pt-BR"); err != nil || len(catalog.IPv4) == 0 {
 		t.Fatalf("%+v %v", catalog, err)
 	}
-	for download, want := range map[bool]string{false: "none", true: "scheduled"} {
-		if err := client.StartUpdate(t.Context(), download); err != nil {
+	for want, parse := range map[string]bool{DownloadNone: true, DownloadScheduled: false, DownloadFeeds: true, DownloadAll: false} {
+		if err := client.StartUpdate(t.Context(), parse, want); err != nil {
 			t.Fatal(err)
 		}
 		// Without settings it ends at once, as failed: its worker must not outlive the folder either.
@@ -784,14 +763,14 @@ func TestRealCore(t *testing.T) {
 		for ; err == nil && u.Running && ctx.Err() == nil; u, err = client.Update(t.Context()) {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if err != nil || u.Running || u.Trigger != "manual" || u.ForceParse || u.ForceDownload != want {
+		if err != nil || u.Running || u.Trigger != "manual" || u.ForceParse != parse || u.ForceDownload != want {
 			t.Fatalf("%+v %v", u, err)
 		}
 	}
 	// Each thing that a saved configuration can still have wrong, and its text's key.
 	declare := func(list, feed, settings string) string {
 		return `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"` + list + `","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"feeds":[{"name":"a","format":"auto","state":"enabled",` + feed + `}]}],
-			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"ft"},"user":{"secret":"fu"}}}],
+			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"ft"},"user":{"secret":"fu"},"empty":{"secret":"none"}}}],
 			"ipSettings":{"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}` + settings + `}}}`
 	}
 	const good = `"source":"https://x.example/"`
@@ -802,6 +781,8 @@ func TestRealCore(t *testing.T) {
 		declaration, path string
 		key               msg.Key
 	}{
+		{declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, ""), "/ipLists/0/feeds/0/script", scriptMissing},
+		{declare("Mine", good+`,"credential":"crd_1","userField":"user","passwordField":"empty"`, ""), "/ipLists/0/feeds/0/credential", failedCredentials},
 		{declare("DNSBLIP", good, ""), "/ipLists/0/name", nameReserved},
 		{declare("Mine", good+`},{"name":"pfB_Top","format":"auto","state":"enabled",`+good, ""), "/ipLists/0/feeds/1/name", nameReserved},
 		{declare("Mine", `"source":""`, ""), "/ipLists/0/feeds/0/source", sourceRequired},

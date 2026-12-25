@@ -14,12 +14,15 @@ import (
 const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
+	failedCountryGone  msg.Key = "pfblockerng.failed.countryDatabase"
 	failedCountryKey   msg.Key = "pfblockerng.failed.countryKey"
 	failedCountryOpen  msg.Key = "pfblockerng.failed.countryLookup"
 	failedCountryNone  msg.Key = "pfblockerng.failed.countryNoData"
 	failedCountryState msg.Key = "pfblockerng.failed.countryStatus"
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
 	failedDisk         msg.Key = "pfblockerng.failed.diskFull"
+	failedBindFamily   msg.Key = "pfblockerng.failed.downloadFromFamily"
+	failedBindNothing  msg.Key = "pfblockerng.failed.downloadFromNone"
 	failedDownload     msg.Key = "pfblockerng.failed.download"
 	failedEmpty        msg.Key = "pfblockerng.failed.empty"
 	failedFiles        msg.Key = "pfblockerng.failed.files"
@@ -45,6 +48,7 @@ const (
 	failedSource       msg.Key = "pfblockerng.failed.source"
 	failedStopped      msg.Key = "pfblockerng.failed.stopped"
 	failedTooLarge     msg.Key = "pfblockerng.failed.tooLarge"
+	failedUnlocks      msg.Key = "pfblockerng.failed.unlocks"
 	failedUnreadable   msg.Key = "pfblockerng.failed.unreadable"
 	failedWebPage      msg.Key = "pfblockerng.failed.webPage"
 )
@@ -54,11 +58,13 @@ const (
 var failures = func() map[string]*msg.Error {
 	out := map[string]*msg.Error{}
 	for codes, m := range map[string]*msg.Error{
-		"extraction_failed probe_failed unsafe_member_name": msg.New(failedArchive),
-		"credential_missing":                              msg.New(failedCredentials),
-		"feed_failed feed_fetch_failed feed_probe_failed": msg.New(failedDownload),
-		"staging_space_low":                               msg.New(failedDisk),
-		"below_min_content":                               msg.New(failedEmpty),
+		"extraction_failed probe_failed unsafe_member_name":                   msg.New(failedArchive),
+		"bind_address_family_missing":                                         msg.New(failedBindFamily),
+		"bind_address_unspecified":                                            msg.New(failedBindNothing),
+		"credential_missing":                                                  msg.New(failedCredentials),
+		"feed_failed feed_fetch_failed feed_probe_failed":                     msg.New(failedDownload),
+		"staging_space_low":                                                   msg.New(failedDisk),
+		"below_min_content":                                                   msg.New(failedEmpty),
 		"mime_not_allowed inner_mime_not_allowed compressed_mime_not_allowed": msg.New(failedFileType),
 		"nul_bytes nul_in_every_line":                                         msg.New(failedFileType),
 		"set_not_applied":                                                     msg.New(failedFirewall),
@@ -77,8 +83,9 @@ var failures = func() map[string]*msg.Error {
 		"feed_source_invalid":                                                 msg.New(failedSource),
 		"cancelled":                                                           msg.New(failedStopped),
 		"download_too_large local_too_large rsync_too_large xlsx_too_many_addresses": msg.New(failedTooLarge),
-		"ip_parse_failed": msg.New(failedUnreadable),
-		"html_error_page": msg.New(failedWebPage),
+		"ip_parse_failed":       msg.New(failedUnreadable),
+		"ip_unlocks_unreadable": msg.New(failedUnlocks),
+		"html_error_page":       msg.New(failedWebPage),
 		"baseline_commit_failed baseline_unavailable custom_source_unavailable fail_marker_publish_failed fail_marker_remove_failed": msg.New(failedFiles),
 		"feed_directory_invalid feed_directory_missing feed_directory_unavailable feed_folder_unrecoverable":                         msg.New(failedFiles),
 		"feed_force_prepare_failed feed_lists_not_kept normalized_feed_unavailable parsed_publish_failed":                            msg.New(failedFiles),
@@ -97,18 +104,18 @@ var noFailure = []string{"member_refused", "rows_left_out", "regex_feed_heavy"}
 
 // Failure is what Core's Updates left failed. Its reason holds none of Core's words, nor of a server's.
 type Failure struct {
-	resource, code, stage string
-	since                 int64
-	reason                *msg.Error
+	resource, code string
+	since          int64
+	reason         *msg.Error
 }
 
 // Failures are what the Updates so far left failed: only an Update changes them.
 func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var answer struct {
 		Failures []struct {
-			Resource, Code, Stage string
-			Params                map[string]any
-			Since                 int64
+			Resource, Code string
+			Params         map[string]any
+			Since          int64
 		}
 	}
 	if err := c.call(ctx, "GetUpdateFailures", nil, &answer); err != nil {
@@ -117,7 +124,7 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var out []Failure
 	for _, f := range answer.Failures {
 		if !slices.Contains(noFailure, f.Code) {
-			out = append(out, Failure{f.Resource, f.Code, f.Stage, f.Since, reason(f.Resource, f.Code, f.Params)})
+			out = append(out, Failure{f.Resource, f.Code, f.Since, reason(f.Resource, f.Code, f.Params)})
 		}
 	}
 	return out, nil
@@ -132,7 +139,10 @@ func reason(resource, code string, params map[string]any) *msg.Error {
 		_, there := params[name]
 		return int(f), ok && f >= 0 && f < 1e9 && f == math.Trunc(f), !there
 	}
-	if code == "country_lookup_failed" { // the database is there and cannot be opened; Core says nothing of a missing one
+	switch code {
+	case "country_database_missing":
+		return msg.New(failedCountryGone)
+	case "country_lookup_failed": // the database is there and cannot be opened
 		return msg.New(failedCountryOpen)
 	}
 	if resource == "geoip" || strings.HasPrefix(resource, "extra/geoip/") {
@@ -173,20 +183,6 @@ func reason(resource, code string, params map[string]any) *msg.Error {
 	return msg.New(failedOther)
 }
 
-// Kept is the FeedID of the feed that has only what it had before it failed, "" when the failure is no feed's or says nothing
-// of that.
-func (f Failure) Kept() string {
-	id, ok := strings.CutPrefix(f.resource, "feed/")
-	if !ok || f.code == "whois_partial" {
-		return ""
-	}
-	return id
-}
-
-// Downloading says that it failed at the download: an Update asked for without one downloads such a feed again,
-// but one that has its list and is on hold or never updated.
-func (f Failure) Downloading() bool { return f.stage == "download" }
-
 // ListFailure is a failure in Andaru's names.
 type ListFailure struct {
 	// ID, Name and Family are the list's. Without an ID it is that of the lists of the class Name together, or, without a
@@ -197,13 +193,10 @@ type ListFailure struct {
 	Countries []string
 	Since     int64
 	Reason    *msg.Error
-	// OldSource says that what the feed has is from before its source was changed.
-	OldSource bool
 }
 
-// Failed are the failures of what is on, in the lists' names. old are the feeds, by FeedID, that were not downloaded with
-// success since their source changed.
-func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure {
+// Failed are the failures of what is on, in the lists' names.
+func (s *Settings) Failed(failures []Failure) []ListFailure {
 	lists := map[string]ListFailure{}
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
@@ -250,7 +243,7 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 				continue
 			}
 		}
-		of.Since, of.Reason, of.OldSource = f.since, f.reason, old[f.Kept()]
+		of.Since, of.Reason = f.since, f.reason
 		out = append(out, of)
 	}
 	for i := range out {

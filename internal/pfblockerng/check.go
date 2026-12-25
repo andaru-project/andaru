@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -36,6 +37,7 @@ const (
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
 	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
+	downloadFrom          msg.Key = "pfblockerng.check.downloadFrom"
 	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
 	headerName            msg.Key = "pfblockerng.check.headerName"
 	headerReserved        msg.Key = "pfblockerng.check.headerReserved"
@@ -54,19 +56,23 @@ const (
 // checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
 // fills in.
 var checks = map[string]*msg.Error{
-	"api_key_placeholder":      msg.New(keyPlaceholder),
-	"authorization_and_basic":  msg.New(basicAndAuthorization),
-	"credential_field_in_host": msg.New(fieldInHost),
-	"credentials_in_url":       msg.New(credentialsInSource),
-	"credentials_need_http":    msg.New(headersNeedHTTP),
-	"credentials_need_scheme":  msg.New(schemeRequired),
-	"duplicate_key":            msg.New(twice),
-	"invalid_header_name":      msg.New(headerName),
-	"invalid_proxy_url":        msg.New(proxyURL),
-	"local_path":               msg.New(localSource),
-	"pattern_mismatch":         msg.New(characters),
-	"reserved_group_name":      msg.New(nameReserved),
-	"url_required":             msg.New(sourceRequired),
+	"api_key_placeholder":         msg.New(keyPlaceholder),
+	"authorization_and_basic":     msg.New(basicAndAuthorization),
+	"credential_fields_missing":   msg.New(failedCredentials),
+	"credential_field_in_host":    msg.New(fieldInHost),
+	"credentials_in_url":          msg.New(credentialsInSource),
+	"credentials_need_http":       msg.New(headersNeedHTTP),
+	"credentials_need_scheme":     msg.New(schemeRequired),
+	"duplicate_key":               msg.New(twice),
+	"invalid_bind_address":        msg.New(downloadFrom),
+	"invalid_bind_address_family": msg.New(downloadFrom),
+	"invalid_header_name":         msg.New(headerName),
+	"invalid_proxy_url":           msg.New(proxyURL),
+	"local_path":                  msg.New(localSource),
+	"pattern_mismatch":            msg.New(characters),
+	"reserved_group_name":         msg.New(nameReserved),
+	"unknown_credential_set":      msg.New(failedCredentials),
+	"url_required":                msg.New(sourceRequired),
 }
 
 const (
@@ -180,10 +186,14 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	raw, err := c.judge(ctx, document, inForce)
+	names := []string{}
+	for _, own := range s.Scripts {
+		names = append(names, own.Name)
+	}
+	raw, err := c.judge(ctx, document, inForce, names)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 && inForce != "{}" {
 		// Core may no longer read what an older one placed. Then the whole document is judged as new.
-		raw, err = c.judge(ctx, document, "{}")
+		raw, err = c.judge(ctx, document, "{}", names)
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
 		err = nil // the report says what is wrong
@@ -198,6 +208,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		path := s.path(e.Field)
 		name, named := e.Params["header"].(string)
 		name = redact.Text(name, forms)
+		script, missing := e.Params["script"].(string)
 		m := checks[e.Code]
 		switch {
 		case strings.HasSuffix(path, "/maxmind/licenseKey"):
@@ -210,6 +221,8 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 			m = msg.New(headerTwice).With(map[string]any{"header": name})
 		case e.Code == "reserved_header" && named:
 			m = msg.New(headerReserved).With(map[string]any{"header": name})
+		case e.Code == "unknown_list_script" && missing:
+			m = msg.New(scriptMissing).With(map[string]any{"script": redact.Text(script, forms)})
 		case m == nil:
 			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
 		}
@@ -217,23 +230,6 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	for _, fault := range answer.Faults {
 		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
-	}
-	// Core finds a script that is not there only when it runs it.
-	var shipped map[string]string
-	for i, l := range s.IPLists {
-		for j, f := range l.Feeds {
-			if !strings.HasSuffix(f.Script, ".star") {
-				continue
-			}
-			if shipped == nil {
-				if shipped, err = c.shipped(); err != nil {
-					return failed(err)
-				}
-			}
-			if _, ok := shipped[f.Script]; !ok {
-				r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/feeds/%d/script", i, j), msg.New(scriptMissing).With(map[string]any{"script": f.Script})})
-			}
-		}
 	}
 	if len(r.Problems) > 0 {
 		return r, nil
@@ -418,41 +414,54 @@ func (c Checker) load(ctx context.Context, dir string, scripts []Script, kind ow
 	if err := os.WriteFile(path, []byte(text.String()), 0o600); err != nil {
 		return err
 	}
-	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": []string{dir}, "call": "check", "args": []any{}}), "", "--star-script")
+	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": []string{dir}, "call": "check", "args": []any{}}), nil, "--star-script")
 	return err
 }
 
-// judge runs Core's check on a document. No file holds either document: they go in by a pipe each.
-func (c Checker) judge(ctx context.Context, document, inForce string) ([]byte, error) {
-	return c.run(ctx, document, inForce, "--check-settings", "--current-settings", "/dev/fd/3")
+// judge runs Core's check on a document, with the administrator's scripts by their names. No file holds either document: they
+// go in by a pipe each.
+func (c Checker) judge(ctx context.Context, document, inForce string, scripts []string) ([]byte, error) {
+	return c.run(ctx, document, []string{inForce, encode(scripts)}, "--check-settings", "--current-settings", "/dev/fd/3", "--list-scripts", "/dev/fd/4")
 }
 
-// run runs Core with args, and gives it stdin and, as its file 3, third.
-func (c Checker) run(ctx context.Context, stdin, third string, args ...string) ([]byte, error) {
+// run runs Core with args, and gives it stdin and, as its files from 3 on, more.
+func (c Checker) run(ctx context.Context, stdin string, more []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
-	in, out, err := os.Pipe()
-	if err != nil {
-		return nil, err
+	var ins, outs []*os.File
+	shut := func(files []*os.File) {
+		for _, f := range files {
+			f.Close()
+		}
 	}
-	defer in.Close()
+	defer func() { shut(ins) }()
+	for range more {
+		in, out, err := os.Pipe()
+		if err != nil {
+			shut(outs)
+			return nil, err
+		}
+		ins, outs = append(ins, in), append(outs, out)
+	}
 	cmd := exec.CommandContext(ctx, c.Program, args...)
 	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 4 << 10}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, []*os.File{in}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, ins
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		out.Close()
+		shut(outs)
 		return nil, err
 	}
-	in.Close()
-	wrote := make(chan struct{})
-	go func() {
-		defer close(wrote)
-		defer out.Close()
-		_, _ = io.WriteString(out, third) // a program that ended without reading it says why itself
-	}()
-	err = cmd.Wait()
-	<-wrote
+	shut(ins)
+	ins = nil
+	var wrote sync.WaitGroup
+	for i, out := range outs {
+		wrote.Go(func() {
+			defer out.Close()
+			_, _ = io.WriteString(out, more[i]) // a program that ended without reading it says why itself
+		})
+	}
+	err := cmd.Wait()
+	wrote.Wait()
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
@@ -484,7 +493,7 @@ func (c *capped) Write(p []byte) (int, error) {
 
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
-	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom", "bindAddressV6": "/downloadFrom",
 		"customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}

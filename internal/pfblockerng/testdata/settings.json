@@ -50,6 +50,7 @@
           {
             "action": "Alias_Deny",
             "bindAddress": "192.0.2.9",
+            "bindAddressV6": "",
             "customList": "198.51.100.0/24\n",
             "feeds": [
               {
@@ -146,6 +147,7 @@
           {
             "action": "Disabled",
             "bindAddress": "",
+            "bindAddressV6": "",
             "customList": "",
             "feeds": [
               {
@@ -178,6 +180,7 @@
           {
             "action": "Alias_Native",
             "bindAddress": "",
+            "bindAddressV6": "",
             "customList": "2001:db8::/32\n",
             "feeds": [
               {
@@ -338,5 +341,5 @@
       }
     }
   },
-  "revision": 148443878817261
+  "revision": 2021514836576469
 }
