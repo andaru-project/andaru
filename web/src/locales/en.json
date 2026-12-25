@@ -6295,7 +6295,7 @@
   "pfb.update.trigger.retry": "a new try of a failed download",
   "pfb.update.trigger.scheduled": "scheduled",
   "pfb.update.wait.apply": "An apply waits for its confirmation. The lists are updated once it is confirmed.",
-  "pfb.update.wait.at": "The lists are not yet made from the settings in effect. The Update that changes that starts at {time}.",
+  "pfb.update.wait.at": "The lists are not yet made from the settings in effect. The Update that changes that starts at {time}, or a quarter hour later if scheduled downloads are due then.",
   "pfb.update.wait.core": "The lists are not yet made from the settings in effect. pfBlockerNG does not answer. Once it does, the Update starts at a quarter hour.",
   "pfb.update.wait.due": "The lists are not yet made from the settings in effect. The Update that changes that starts at a quarter hour. If none does, System › Logs may say why.",
   "pfb.update.wait.running": "The lists are not yet made from the settings in effect. The Update that runs may change that.",

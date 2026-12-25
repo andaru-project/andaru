@@ -75,7 +75,7 @@ the API, so Core can change it without a change of saved configurations.
    be the one: the timer that rolls back an unconfirmed apply runs without it.
 5. **Then an Update has to run.** Core keeps track of that: the settings file carries a `pendingToken`, and a change waits
    while the file holds another token than the one Core last applied. Core starts an `apply` Update for it at the next
-   quarter hour. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
+   quarter hour at which no scheduled download is due. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
 6. **The token is written only when the apply is confirmed** (owner, 2026-12-25), and the button waits too. The sets' files
    are in no generation, so an Update before that would leave the new content under the old rules after a rollback. The
    generation's own file has no token: an apply, a rollback and a boot place it without one, and once nothing awaits a
@@ -332,7 +332,8 @@ lists change in an Update only.
   (`internal/engine/pfblockerng.go`) sends it the list scripts, has the token written ([Settings](#settings)), and sends
   `SettingsChanged`. In that order, as the token has Core start an Update that runs the scripts. While an Update runs it
   waits for its end. Core then starts an `apply` Update at the next quarter hour, also while scheduled Updates are off,
-  and again at each quarter hour while it fails. The engine keeps no state of its own: a settings file without a token is
+  and again at each quarter hour while it fails. Scheduled downloads that are due at a quarter hour, of a feed or of the
+  country data, go first: the change then waits for the next one (tried). The engine keeps no state of its own: a settings file without a token is
   one that is not followed yet.
 - **What such an Update does:** it builds new lists, takes changed entries, actions, formats and scripts, reads a feed again
   from its last download where that is enough, and downloads the feeds that have no list yet.
