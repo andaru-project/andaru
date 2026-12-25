@@ -714,7 +714,8 @@ func TestRealCore(t *testing.T) {
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if r, err = c.Check(t.Context(), json.RawMessage(withScripts), nil); err != nil || len(r.Problems) != 0 || len(r.Sets) != 1 {
+	scriptSecrets := map[string]secret.SecretValue{"k": "list-key"} // Core refuses a credential without a value
+	if r, err = c.Check(t.Context(), json.RawMessage(withScripts), scriptSecrets); err != nil || len(r.Problems) != 0 || len(r.Sets) != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for text, wrong := range map[string]string{"def transform(text, family)": "def transform(text", `transform(text, family):\n    return text`: `other(text, family):\n    return text`, "ip_pre_mine.star', ": "ip_pre_none.star', "} {
@@ -730,7 +731,7 @@ func TestRealCore(t *testing.T) {
 		}
 	}
 	// A script may load one that Core ships.
-	if r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, "ip_pre_mine.star', ", "ip_pre_pfB_AWS_EU.star', ", 1)), nil); err != nil || len(r.Problems) != 0 {
+	if r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, "ip_pre_mine.star', ", "ip_pre_pfB_AWS_EU.star', ", 1)), scriptSecrets); err != nil || len(r.Problems) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	// A hook loads with Core's own interpreter, and may use http in its hook(), never at its top level here.
