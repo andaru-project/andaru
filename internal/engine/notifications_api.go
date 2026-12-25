@@ -64,7 +64,6 @@ const (
 	noticePfbListsSubject    msg.Key = "notify.pfblockerng.lists.subject"
 	noticePfbListsDetail     msg.Key = "notify.pfblockerng.lists.detail"
 	noticePfbListsFeed       msg.Key = "notify.pfblockerng.lists.feed"
-	noticePfbListsFeedOld    msg.Key = "notify.pfblockerng.lists.feedOldSource"
 	noticePfbListsList       msg.Key = "notify.pfblockerng.lists.list"
 	noticePfbListsCodes      msg.Key = "notify.pfblockerng.lists.countries"
 	noticePfbListsCountry    msg.Key = "notify.pfblockerng.lists.countryCount"

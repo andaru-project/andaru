@@ -3878,7 +3878,6 @@ export interface CatalogArgs {
   "pfb.failures.kept": Record<never, never>;
   "pfb.failures.noReason": Record<never, never>;
   "pfb.failures.none": Record<never, never>;
-  "pfb.failures.oldSource": Record<never, never>;
   "pfb.failures.title": Record<never, never>;
   "pfb.failures.wholeList": Record<never, never>;
   "pfb.feed.add": Record<never, never>;

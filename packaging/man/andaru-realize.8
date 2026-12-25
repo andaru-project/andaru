@@ -5,7 +5,7 @@
 andaru\-realize \- privileged host steps of Andaru
 .SH SYNOPSIS
 .nf
-andaru realize [OPTIONS] activate|confirm N
+andaru realize [OPTIONS] activate|confirm|lists\-follow N
 andaru realize [OPTIONS] rollback N deadline|requested
 andaru realize [OPTIONS] boot|leases|prefixes|aliases|lists
 andaru realize [OPTIONS] factory\-reset|factory\-reset\-cleanup
@@ -45,6 +45,8 @@ Privileged host steps. The engine runs them in transient systemd units, and Anda
   aliases              Load the fetched URL and host\-name alias lists into nft
   lists                Load the packet filter with pfBlockerNG\(aqs lists again,
                        after a boot or a rollback loaded it with them empty
+  lists\-follow N       Have pfBlockerNG put generation N\(aqs settings into effect,
+                       once N is confirmed
   addons\-release\-hold  Release the boot add\-on hold once settings are ready
   addon\-stage S D      Pull and verify the container image of add\-on S\(aqs
                        manifest D (pinned, or the catalog\(aqs entry)

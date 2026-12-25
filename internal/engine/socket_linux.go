@@ -196,7 +196,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		// The load replaced the table, as an apply does: a running HTTP-01 challenge needs its redirect again.
 		loaded:  func() { sources.nudge(); acmeOrders.onApply("", nil) },
 		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
-	pfbLists := newPfbUpdates(stateDir, store)
+	pfbLists := newPfbUpdates(stateDir, store, func(ctx context.Context, id int) error { return runner.Realize(ctx, "lists-follow", id) })
 	pfbLists.updated = func() { lists.retry(); sources.nudge() } // it may have mended a file
 	sources.pfbTold, sources.pfbLists = pfbLists.told, pfbLists.lists
 	writeSecrets := func() {

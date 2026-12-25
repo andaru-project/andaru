@@ -80,6 +80,9 @@ const (
 	DownloadAll       = "all"       // every feed, and the country data
 )
 
+// Downloads are the choices that StartUpdate has.
+var Downloads = []string{DownloadNone, DownloadScheduled, DownloadFeeds, DownloadAll}
+
 // StartUpdate asks for an Update with the settings as they are, and returns once it is admitted. It has everything follow
 // the settings but a feed's changed source, which only a check or a download sees. parse has it read each feed's last
 // download again too.

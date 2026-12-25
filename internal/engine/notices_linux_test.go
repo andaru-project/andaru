@@ -52,6 +52,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
 	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
 	b.notices.pfbDown = func(context.Context) ([]string, error) { return b.pfbDown, b.fail }
+	b.pfbSays = pfbFine
 	b.pfbTold = func() (int32, error) { return b.pfbSays, b.fail }
 	b.pfbLists = func() ([]pfblockerng.ListFailure, bool, error) { return b.pfbFailed, !b.pfbUnread, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
@@ -426,8 +427,14 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 		if said := b.run(false); len(said) != 0 {
 			t.Fatalf("changed while unreadable: %v", said)
 		}
-		// A new start says an outage again that is still there.
 		b.fail = nil
+		// At a start it is not known yet how the last Update ended: what was said before stays.
+		b.pfbSays = pfbUnknown
+		if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning}}); said[pfbUpdateKey].Key != "" {
+			t.Fatalf("said before it is known: %v", said)
+		}
+		b.pfbSays = pfbFailed
+		// A new start says an outage again that is still there.
 		if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning}}); said[pfbUnitsKey].Severity != notify.Warning {
 			t.Fatalf("not said again: %v", said)
 		}
@@ -452,7 +459,7 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 	}
 	b.pfbUnread = false
 	partial := msg.New("pfblockerng.failed.resolveSome")
-	b.pfbFailed = []pfblockerng.ListFailure{{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: partial, OldSource: true}, {ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
+	b.pfbFailed = []pfblockerng.ListFailure{{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: partial}, {ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
 		{Name: "deny", Family: "ipv4", Reason: partial}, {Name: "match", Family: "ipv6", Reason: partial}, {Name: "native", Family: "ipv4", Reason: partial},
 		{Name: "permit", Family: "ipv6", Reason: partial}, {Reason: partial},
 		// A feed with two failures has one line, with the first reason.
@@ -482,7 +489,7 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 	for i := 0; len(b.pfbFailed) < notify.LinesMax+1; i++ {
 		b.pfbFailed = append(b.pfbFailed, feed(i))
 	}
-	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].Key != noticePfbListsFeedOld {
+	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].Key != noticePfbListsFeed {
 		t.Fatalf("%d lines", len(r.Lines))
 	}
 	b.pfbFailed = append(b.pfbFailed, feed(100), feed(101))

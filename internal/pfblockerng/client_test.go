@@ -17,7 +17,7 @@ func TestClientUpdate(t *testing.T) {
 	if u, err := c.Update(t.Context()); err != nil || u != (pfblockerng.UpdateState{}) {
 		t.Fatalf("%+v %v", u, err)
 	}
-	for _, download := range []string{pfblockerng.DownloadNone, pfblockerng.DownloadScheduled, pfblockerng.DownloadFeeds, pfblockerng.DownloadAll} {
+	for _, download := range pfblockerng.Downloads {
 		for parse, suffix := range map[bool]string{false: "", true: " parse"} {
 			core.Running = false
 			if err := c.StartUpdate(t.Context(), parse, download); err != nil || core.Took() != "manual both "+download+suffix {

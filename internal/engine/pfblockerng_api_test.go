@@ -41,70 +41,72 @@ func TestPfbAPI(t *testing.T) {
 		}
 	}
 	const lists = `"lists":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feeds":[{"name":"a","checkedAt":null}]}],"failures":[]}`
+	const ended = `"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"}`
 	b.run.settings.IPLists = append(b.run.settings.IPLists, pfblockerng.IPList{Name: "Off", Family: "ipv4"})
 	b.core.NextDue = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Unix()
 	b.core.Checked = map[string]int64{"extra:dcc": time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC).Unix()}
+	// Core does not know of the change before the token is there: no time is promised.
+	state(`{"enabled":true,"core":true,"outpost":true,"updating":false,"update":null,"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` + lists)
+	b.after(0, "token 7, settings")
+	b.core.Pending = true
 	state(`{"enabled":true,"core":true,"outpost":true,"updating":false,"update":null,"waiting":true,"applyPending":false,"nextUpdate":"2026-12-20T10:15:00Z","nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` + lists)
 	b.clock = b.clock.Add(time.Minute)
-	if w := call(http.MethodPost, pfbUpdatePath, ""); w.Code != 202 || b.core.Took() != "manual ip none" {
+	if w := call(http.MethodPost, pfbUpdatePath, ""); w.Code != 202 || b.core.Took() != "manual both none" {
 		t.Fatalf("update: %d %s", w.Code, w.Body)
 	}
+	if s, err := b.status(t.Context(), nil); err != nil || !s.Updating || !s.Waiting || s.NextUpdate != nil {
+		t.Fatalf("promises %v while an Update runs: %v", s.NextUpdate, err)
+	}
 	refused(409, "UPDATE_RUNS")
+	b.core.Pending = false
 	b.ends(pfblockerng.Succeeded)
 	b.core.Checked["ipv4:a_v4"] = b.clock.Unix()
 	b.core.Refuse["GetSchedule"] = "internal" // no time is known then, which is not that there was no check
-	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
+	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
+	b.core.Pending = true
+	if s, err := b.status(t.Context(), nil); err != nil || !s.Waiting || s.NextUpdate != nil {
+		t.Fatalf("promises %v without Core: %v", s.NextUpdate, err)
+	}
+	b.core.Pending = false
 	delete(b.core.Refuse, "GetSchedule")
 	down = []string{generation.OutpostUnit}
-	state(`{"enabled":true,"core":true,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` +
+	state(`{"enabled":true,"core":true,"outpost":false,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z","countriesCheckedAt":"2026-12-20T03:00:00Z",` +
 		strings.Replace(lists, "null", `"2026-12-20T10:06:05Z"`, 1))
 
-	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": "http_status", "params": map[string]any{"status": 404}, "message": "hunter2", "since": b.clock.Unix()}}
+	// A failure of a feed, and one of the whole list, which names no feed.
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": "http_status", "params": map[string]any{"status": 404}, "message": "hunter2", "since": b.clock.Unix()},
+		{"resource": "ip-set/Abuse/ipv4", "stage": "apply", "code": "list_name_taken", "message": "hunter2", "since": b.clock.Unix()}}
 	b.restart()
 	a.updates = b.pfbUpdates
-	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}},"oldSource":false}]`) {
-		t.Fatalf("status: %s", w.Body)
-	}
-	// A feed with its old source's entries, and a failure of the whole list, which names no feed.
-	b.pfbUpdates.state.Old = map[string]bool{"ipv4:a_v4": true}
-	if err := b.pfbUpdates.save(); err != nil {
-		t.Fatal(err)
-	}
-	b.core.Failures = append(b.core.Failures, map[string]any{"resource": "ip-set/Abuse/ipv4", "stage": "apply", "code": "list_name_taken", "message": "hunter2", "since": b.clock.Unix()})
-	b.restart()
-	a.updates = b.pfbUpdates
-	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}},"oldSource":true},`+
-		`{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a list of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"},"oldSource":false}]`) {
+	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}}},`+
+		`{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a list of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"}}]`) {
 		t.Fatalf("status: %s", w.Body)
 	}
 	b.core.Failures = nil
-	b.pfbUpdates.state.Old = nil
-	if err := b.pfbUpdates.save(); err != nil {
-		t.Fatal(err)
-	}
 	b.restart()
 	a.updates = b.pfbUpdates
-	b.save(8)
-	if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate == nil {
-		t.Fatalf("promises no time: %v", err)
+	b.after(0, "")
+
+	for body, want := range map[string]string{"{}": "manual both none", `{"forceParse":true}`: "manual both none parse", `{"forceDownload":"scheduled"}`: "manual both scheduled",
+		`{"forceDownload":"feeds"}`: "manual both feeds", `{"forceParse":true,"forceDownload":"all"}`: "manual both all parse"} {
+		before := b.core.Update
+		if w := call(http.MethodPost, pfbUpdatePath, body); w.Code != 202 || b.core.Took() != want {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		b.core.Running, b.core.Update = false, before
 	}
-	b.core.Refuse["GetSchedule"] = "internal"
-	if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate != nil {
-		t.Fatalf("promises %v without Core: %v", s.NextUpdate, err)
-	}
-	delete(b.core.Refuse, "GetSchedule")
-	ended := b.core.Update
-	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "startedAt": b.clock.Unix()}
-	if s, err := b.status(t.Context(), nil); err != nil || !s.Updating || s.NextUpdate != nil {
-		t.Fatalf("promises %v while Core's own runs: %v", s.NextUpdate, err)
-	}
-	b.core.Running, b.core.Update = false, ended
 	b.run.pending = true
+	b.core.Pending = true
+	if s, err := b.status(t.Context(), nil); err != nil || !s.ApplyPending || !s.Waiting || s.NextUpdate != nil {
+		t.Fatalf("promises %v before the confirmation: %v", s.NextUpdate, err)
+	}
 	refused(409, "APPLY_PENDING")
+	b.core.Pending = false
 	b.run.pending = false
+	b.after(0, "")
 	b.core.Stop()
 	refused(503, "PFBLOCKERNG_UNAVAILABLE")
-	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
+	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
 	b.set = pfbFile{}
 	refused(409, "PFBLOCKERNG_OFF")
 	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,"lists":[],"failures":[]}`)
@@ -114,7 +116,8 @@ func TestPfbAPI(t *testing.T) {
 		status             int
 	}{
 		{http.MethodGet, pfbStatusPath, "", 503}, {http.MethodGet, pfbStatusPath + "?x=1", "", 400}, {http.MethodPost, pfbStatusPath, "", 405},
-		{http.MethodGet, pfbUpdatePath, "", 405}, {http.MethodPost, pfbUpdatePath, "{}", 400},
+		{http.MethodGet, pfbUpdatePath, "", 405}, {http.MethodPost, pfbUpdatePath, `{"forceDownload":"everything"}`, 400}, {http.MethodPost, pfbUpdatePath, `{"forceDownload":""}`, 400},
+		{http.MethodPost, pfbUpdatePath, `{"force":true}`, 400}, {http.MethodPost, pfbUpdatePath, `{"forceParse":"yes"}`, 400}, {http.MethodPost, pfbUpdatePath, "[]", 400},
 	} {
 		if w := call(c.method, c.path, c.body); w.Code != c.status {
 			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
