@@ -180,7 +180,6 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                   <Text size="sm">{ip.scheduledUpdates ? t('pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t('pfb.update.schedule.off')}</Text>
                   <Text size="sm" c="dimmed">{t('pfb.update.schedule.lists')}</Text>
                   <Text size="sm" c="dimmed">{t('pfb.update.schedule.saved')}</Text>
-                  {ip.applyWindow && <Text size="sm">{t('pfb.update.schedule.window', { window: ip.applyWindow.replace('-', '–') })}</Text>}
                   <Text size="sm"><Anchor component={Link} to="/pfblockerng/general">{t('pfb.update.schedule.change')}</Anchor></Text>
                 </Stack>
               )}

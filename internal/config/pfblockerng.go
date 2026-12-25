@@ -149,7 +149,6 @@ type pfbIPSettings struct {
 	Combined          []string         `json:"combined,omitempty"`
 	ScheduledUpdates  bool             `json:"scheduledUpdates"`
 	UpdateAt          pfbSlot          `json:"updateAt"`
-	ApplyWindow       string           `json:"applyWindow,omitempty"`
 	MaxFailures       int              `json:"maxFailures,omitempty"`
 	CheckText         bool             `json:"checkText"`
 	BlockPrivateHosts bool             `json:"blockPrivateHosts"`

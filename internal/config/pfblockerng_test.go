@@ -87,7 +87,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "killStates": false,
 			// Countries alone make a list.
 			"feeds": nil, "countries": []any{"XK", "BR"}}))
-	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
+	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}, "suppressionLimitV4": 17, "suppressionLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},

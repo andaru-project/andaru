@@ -490,7 +490,7 @@ var (
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
-		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
+		"ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
 		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
 		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",

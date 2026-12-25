@@ -209,7 +209,7 @@ credentials.
 | `place`: `listsFirst`, `ownBeforeDeny`, `ownFirst` | None: [Their place](#the-firewall) |
 | `combined`: `deny`, `permit`, `match`, `native` | `policy/ip.aggregates`: a set with all lists of that class. A rule names it as `combined:deny` |
 | `scheduledUpdates`, `updateAt` | `schedule`: `scheduledUpdates`, `weekday`, `hour`, `minute` |
-| `applyWindow`, `maxFailures`, `checkText` | `ingest`: `applyWindow`, `skipFeedLimit`, `feedSanity` |
+| `maxFailures`, `checkText` | `ingest`: `skipFeedLimit`, `feedSanity` |
 | `blockPrivateHosts`, `allowedHosts` | `ingest`: `feedHostFilter`, `feedHostAllowlist` |
 | `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
 | `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |

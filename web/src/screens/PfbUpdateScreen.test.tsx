@@ -206,7 +206,6 @@ describe('PfbGeneralScreen', () => {
     });
     const onSaved = renderGeneral(allCaps);
     fireEvent.change(await screen.findByRole('combobox', { name: 'Hour' }), { target: { value: '5' } });
-    fireEvent.click(screen.getByRole('switch', { name: /Apply window/ }));
     fireEvent.change(screen.getByRole('combobox', { name: /Failed downloads per day/ }), { target: { value: '3' } });
     fireEvent.change(screen.getByRole('textbox', { name: /Allowed private hosts/ }), { target: { value: '192.0.2.9\n10.0.0.0/8' } });
     fireEvent.click(screen.getByRole('switch', { name: /Check each download/ }));
@@ -216,7 +215,7 @@ describe('PfbGeneralScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(body).toEqual({
-      place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, applyWindow: '00:00-06:00', maxFailures: 3,
+      place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, maxFailures: 3,
       checkText: true, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'],
       proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
     });
@@ -308,21 +307,6 @@ describe('PfbGeneralScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Not an address.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: /^Allowed/ })).toHaveFocus());
-  });
-
-  it('refuses an apply window shorter than a quarter hour, also over midnight, at its field', async () => {
-    const put = vi.fn();
-    fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });
-    renderGeneral(allCaps);
-    fireEvent.click(await screen.findByRole('switch', { name: /Apply window/ }));
-    for (const [from, until] of [['00:00', '00:00'], ['23:55', '00:05']]) {
-      fireEvent.change(screen.getByLabelText('From'), { target: { value: from } });
-      fireEvent.change(screen.getByLabelText('Until'), { target: { value: until } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByText(/The window needs at least 15 minutes/)).toBeInTheDocument();
-      await waitFor(() => expect(screen.getByLabelText('From')).toHaveFocus());
-    }
-    expect(put).not.toHaveBeenCalled();
   });
 
   it('keeps the edits when somebody else saved first, and Reset loads theirs', async () => {

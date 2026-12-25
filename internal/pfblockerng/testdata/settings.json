@@ -223,7 +223,6 @@
     },
     "ingest": {
       "values": {
-        "applyWindow": "01:00-05:00",
         "dnsblIp": false,
         "feedHostAllowlist": [
           {
@@ -339,5 +338,5 @@
       }
     }
   },
-  "revision": 296736005125797
+  "revision": 148443878817261
 }

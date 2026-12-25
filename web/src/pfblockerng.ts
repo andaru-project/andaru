@@ -67,7 +67,6 @@ interface PfbIPSettingsBase {
   combined?: PfbClass[];
   scheduledUpdates: boolean;
   updateAt: PfbSlot;
-  applyWindow?: string;
   maxFailures?: number;
   checkText: boolean;
   blockPrivateHosts: boolean;
@@ -425,7 +424,7 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|applyWindow|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|suppression|suppressed\/\d+\/(?:address|description)|suppressed\/\d+|suppressed|suppressionLimitV4|suppressionLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|suppression|suppressed\/\d+\/(?:address|description)|suppressed\/\d+|suppressed|suppressionLimitV4|suppressionLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);
