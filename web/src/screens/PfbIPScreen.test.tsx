@@ -406,6 +406,9 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(file).toHaveFocus());
     expect(file).toHaveAttribute('aria-invalid', 'true');
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    const choice = within(drawer).getAllByRole('combobox', { name: /^Script/ })[0];
+    fireEvent.change(choice, { target: { value: '' } });
+    expect(choice).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('names the pfBlockerNG lists a rule of a list takes', async () => {

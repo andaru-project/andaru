@@ -78,7 +78,11 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     setFocusTick((n) => n + 1);
   };
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
-  const setFeed = (i: number, change: Partial<PfbFeedDraft>) => setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
+  const setFeed = (i: number, change: Partial<PfbFeedDraft>) => {
+    setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
+    // A refusal of the file name is not one of the script chosen in its place.
+    if (change.shipped === false) setErrors((e) => new Map([...e].filter(([key]) => key !== `feeds/${i}/script`)));
+  };
   const alias = draft.action === 'alias';
   const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && narrows(r));
 
@@ -380,7 +384,7 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, script
           {!readOnly && <Button size="xs" variant="default" onClick={onNewScript}>{t('pfb.script.add')}</Button>}
         </Group>
         {shipped && (
-          <TextInput label={t('pfb.feed.script.file')} description={t('pfb.feed.script.fileHelp')} classNames={mono} placeholder={examples.script}
+          <TextInput label={t('pfb.feed.script.file')} description={t('pfb.feed.script.fileHelp')} required classNames={mono} placeholder={examples.script}
             value={feed.script} error={err('script')} onChange={(e) => onChange({ script: e.currentTarget.value.trim(), shipped: true })} />
         )}
         {!readOnly && <Group justify="flex-end">
