@@ -5778,7 +5778,7 @@
   "pfb.countries.chosen.other": "{count} countries chosen: {names}.",
   "pfb.countries.continent": "{continent} ({chosen} of {count})",
   "pfb.countries.missing.dMax": "dMax blocks nothing without country data. New data comes only with a working MaxMind account ID and license key, saved on {place} and applied.",
-  "pfb.countries.missing.excluded": "Without country data, Max blocks whole /24s in excluded countries too. New data comes only with a working MaxMind account ID and license key, saved on {place} and applied.",
+  "pfb.countries.missing.excluded": "While countries are excluded, Max blocks no whole /24 without country data. New data comes only with a working MaxMind account ID and license key, saved on {place} and applied.",
   "pfb.countries.missing.title": "Country data may be missing or old",
   "pfb.countries.more.one": "{names} and {count} more",
   "pfb.countries.more.other": "{names} and {count} more",
