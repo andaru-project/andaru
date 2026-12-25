@@ -127,7 +127,6 @@ type IPSettings struct {
 	Combined          []string `json:"combined"`
 	ScheduledUpdates  bool     `json:"scheduledUpdates"`
 	UpdateAt          Slot     `json:"updateAt"`
-	ApplyWindow       string   `json:"applyWindow"`
 	MaxFailures       int      `json:"maxFailures"`
 	CheckText         bool     `json:"checkText"`
 	BlockPrivateHosts bool     `json:"blockPrivateHosts"`
@@ -450,7 +449,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			"suppression": ip.Suppression, "suppressionCidrV4": ip.SuppressionLimitV4, "suppressionCidrV6": ip.SuppressionLimitV6, "dnsblIp": false,
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
-			"scheduledWorkDisabled": false, "packageDisabled": false, "applyWindow": ip.ApplyWindow,
+			"scheduledWorkDisabled": false, "packageDisabled": false,
 			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText, "requireConverterScripts": true,
 		},
 		"policy/ip": {

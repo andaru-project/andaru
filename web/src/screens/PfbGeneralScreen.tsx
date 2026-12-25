@@ -1,4 +1,4 @@
-import { Group, NativeSelect, Paper, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { NativeSelect, Paper, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useCallback, useRef } from 'react';
 import { ApiClient } from '../api';
 import { t } from '../i18n';
@@ -18,9 +18,6 @@ const examples = { hosts: '192.0.2.10\n198.51.100.0/24', proxy: 'http://proxy.ex
 interface Draft {
   scheduledUpdates: boolean;
   updateAt: PfbSlot;
-  windowOn: boolean;
-  windowStart: string;
-  windowEnd: string;
   maxFailures: string;
   blockPrivateHosts: boolean;
   allowedHosts: string;
@@ -33,13 +30,9 @@ interface Draft {
 }
 
 function draftOf(s: PfbIPSettings | null): Draft {
-  const [start, end] = (s?.applyWindow ?? '').split('-');
   return {
     scheduledUpdates: s?.scheduledUpdates ?? pfbDefaultSettings.scheduledUpdates,
     updateAt: s?.updateAt ?? pfbDefaultSettings.updateAt,
-    windowOn: Boolean(s?.applyWindow),
-    windowStart: start || '00:00',
-    windowEnd: end || '06:00',
     maxFailures: String(s?.maxFailures ?? 0),
     blockPrivateHosts: s?.blockPrivateHosts ?? pfbDefaultSettings.blockPrivateHosts,
     allowedHosts: (s?.allowedHosts ?? []).join('\n'),
@@ -51,8 +44,6 @@ function draftOf(s: PfbIPSettings | null): Draft {
     dropPassword: false,
   };
 }
-
-const time = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 // The general settings of pfBlockerNG, as its General page on pfSense has them: when lists update, and how they download.
 export function PfbGeneralScreen({ api, session, onSaved, onSessionLost }: PfbGeneralScreenProps) {
@@ -83,12 +74,8 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
   const storedPassword = saved?.proxy?.password;
   const readOnly = !canWrite;
 
-  const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
   const check = () => {
     const found = new Map<string, string>();
-    if (draft.windowOn && (!time.test(draft.windowStart) || !time.test(draft.windowEnd))) found.set('applyWindow', t('pfb.general.window.check'));
-    // Core looks each quarter hour, so a shorter window may never be seen open; it may run over midnight.
-    else if (draft.windowOn && (minutes(draft.windowEnd) - minutes(draft.windowStart) + 1440) % 1440 < 15) found.set('applyWindow', t('pfb.general.window.short'));
     if (draft.proxyOn && !draft.proxyUrl.trim()) found.set('proxy/url', t('pfb.ipSettings.proxy.check'));
     return found;
   };
@@ -98,7 +85,6 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
     return {
       scheduledUpdates: draft.scheduledUpdates,
       updateAt: draft.updateAt,
-      applyWindow: draft.windowOn ? `${draft.windowStart}-${draft.windowEnd}` : undefined,
       maxFailures: Number(draft.maxFailures),
       blockPrivateHosts: draft.blockPrivateHosts,
       // Kept while blocking is off, as the list it was.
@@ -124,13 +110,6 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
               </Stack>
             ))}
             {!draft.scheduledUpdates && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.general.scheduled.offHelp', { place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /></Text>}
-            <Toggle readOnly={readOnly} label={t('pfb.general.window.label')} description={t('pfb.general.window.help')} checked={draft.windowOn} onChange={(windowOn) => patch({ windowOn })} />
-            {draft.windowOn && (
-                <Group gap="xs" align="flex-start" wrap="wrap">
-                  <TextInput type="time" step={900} classNames={mono} label={t('pfb.general.window.start')} value={draft.windowStart} error={err('applyWindow')} onChange={(e) => patch({ windowStart: e.currentTarget.value })} />
-                  <TextInput type="time" step={900} classNames={mono} label={t('pfb.general.window.end')} value={draft.windowEnd} onChange={(e) => patch({ windowEnd: e.currentTarget.value })} />
-                </Group>
-            )}
           </Stack>
         </Paper>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-downloads">

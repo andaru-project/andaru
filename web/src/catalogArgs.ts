@@ -4007,12 +4007,6 @@ export interface CatalogArgs {
   "pfb.general.title": Record<never, never>;
   "pfb.general.updateAt.help": Record<never, never>;
   "pfb.general.what": Record<never, never>;
-  "pfb.general.window.check": Record<never, never>;
-  "pfb.general.window.end": Record<never, never>;
-  "pfb.general.window.help": Record<never, never>;
-  "pfb.general.window.label": Record<never, never>;
-  "pfb.general.window.short": Record<never, never>;
-  "pfb.general.window.start": Record<never, never>;
   "pfb.geoip.account": Record<never, never>;
   "pfb.geoip.check.account": Record<never, never>;
   "pfb.geoip.check.dropped": Record<never, never>;
@@ -4325,7 +4319,6 @@ export interface CatalogArgs {
   "pfb.update.schedule.saved": Record<never, never>;
   "pfb.update.schedule.title": Record<never, never>;
   "pfb.update.schedule.what": Record<never, never>;
-  "pfb.update.schedule.window": { window: string | number };
   "pfb.update.state.coreOff": Record<never, never>;
   "pfb.update.state.coreOffText": Record<never, never>;
   "pfb.update.state.outpostOff": Record<never, never>;

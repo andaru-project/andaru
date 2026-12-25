@@ -9974,11 +9974,6 @@
         "updateAt": {
           "$ref": "#/$defs/pfbSlot"
         },
-        "applyWindow": {
-          "type": "string",
-          "maxLength": 11,
-          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
-        },
         "maxFailures": {
           "type": "integer",
           "minimum": 0,

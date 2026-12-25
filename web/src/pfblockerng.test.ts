@@ -113,7 +113,7 @@ describe('pfblockerng', () => {
     expect(fields.get('feeds/1/headers/0/value')).toBe('bad /feeds/1/headers/0/value');
     expect(fields.get('inbound/addresses')).toBe('bad /inbound/addresses/0');
     expect(fields.get('')).toBe('bad /pfblockerng/ipLists/0/name bad /pfblockerng/credentials/0/secrets/key');
-    expect(settingsErrors(refusal('/pfblockerng/ipSettings/proxy/url', '/applyWindow')).get('proxy/url')).toBe('bad /pfblockerng/ipSettings/proxy/url');
+    expect(settingsErrors(refusal('/pfblockerng/ipSettings/proxy/url', '/maxFailures')).get('proxy/url')).toBe('bad /pfblockerng/ipSettings/proxy/url');
   });
 
   it('keeps a list\'s own limit and Kill States off, and maps their refusals and those of suppressed addresses', () => {
