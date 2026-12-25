@@ -61,7 +61,6 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
           <Text size="xs">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
-          {f.oldSource && <Text size="xs" c="dimmed">{t('pfb.failures.oldSource')}</Text>}
         </Stack>
       ))}
     </Stack>

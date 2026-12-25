@@ -29,7 +29,7 @@ const status: PfbStatus = {
     { id: 'ipl_1', feeds: [{ name: 'drop', checkedAt: '2026-12-21T08:00:00Z' }] },
     { id: 'ipl_2', feeds: [] },
   ],
-  failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
+  failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } } }],
 };
 
 function renderIP(caps = allCaps, onSaved = vi.fn(), at = '/pfblockerng/ip') {
@@ -67,7 +67,6 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
-    expect(cell(rowOf('Drop'), 'State').textContent).toContain('Any entries it has are from before its source was changed.');
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
@@ -228,7 +227,7 @@ describe('PfbIPScreen', () => {
 
   it('says no In effect beside a failure without a check, and Off only when the status shows it', async () => {
     const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
-    const failure = { ...status.failures[0], id: 'ipl_2', name: 'Fresh', feed: '', oldSource: false };
+    const failure = { ...status.failures[0], id: 'ipl_2', name: 'Fresh', feed: '' };
     routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, update, failures: [failure] } });
     const { unmount } = renderIP();
     await screen.findByText('Drop');
@@ -1011,7 +1010,7 @@ describe('PfbIPScreen', () => {
   it('says what a list is made of, and which of its countries failed', async () => {
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'BR'] }, { ...fresh, countries: ['JP'], entries: undefined }),
-      '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], feed: '', countries: ['DE', 'BR'], oldSource: false }] },
+      '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], feed: '', countries: ['DE', 'BR'] }] },
     });
     renderIP();
     await screen.findByText('Drop');
@@ -1036,7 +1035,7 @@ describe('PfbIPScreen', () => {
     let stored: Record<string, unknown> = { value: base, version: '4' };
     routes({
       '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
-      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey' }, oldSource: false }] },
+      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey' } }] },
       'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
         const body = JSON.parse(String(init.body)); bodies.push(body);
         const saved = body.maxmind && { account: body.maxmind.account, licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' } };
@@ -1104,7 +1103,7 @@ describe('PfbIPScreen', () => {
 
   it('says on Reputation that country data may be missing when its download failed, with an access saved', async () => {
     const maxmind = { account: '42', licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '', version: '1' } };
-    const failure = { id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryStatus', params: { status: 503 } }, oldSource: false };
+    const failure = { id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryStatus', params: { status: 503 } } };
     let failures: unknown[] = [];
     routes({
       '/api/v1/config/pfblockerng/ipSettings': { value: { ...base, maxmind, reputation: { max: true, maxLimit: 5, dMax: false, dMaxLimit: 5, pMax: false, pMaxLimit: 50, excludedCountries: ['DE'] } }, version: '4' },

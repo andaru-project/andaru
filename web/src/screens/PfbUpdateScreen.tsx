@@ -36,7 +36,6 @@ function FailuresTable({ failures, timeZone }: { failures: PfbFailure[]; timeZon
               <Table.Td data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
                 <Text size="sm">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
-                {f.oldSource && <Text size="xs" c="dimmed">{t('pfb.failures.oldSource')}</Text>}
               </Table.Td>
             </Table.Tr>
           ))}
@@ -142,7 +141,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                     {s.update?.result === 'failed' && !s.updating && <Text size="xs" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
                     {s.waiting ? (
                       <Alert color="yellow" role="status" title={t('pfb.update.wait.title')}>{waitReason(s, timeZone)}</Alert>
-                    ) : !(s.failures ?? []).some((f) => f?.oldSource) && <Text size="sm">{t('pfb.update.current')}</Text>}
+                    ) : s.core && <Text size="sm">{t('pfb.update.current')}</Text>}
                     {s.nextScheduled && <Text size="sm" className="tabular">{t('pfb.update.nextScheduled', { time: formatTimestamp(s.nextScheduled, timeZone) })}</Text>}
                     {canWrite && (
                       <Stack gap={4} align="flex-start">
