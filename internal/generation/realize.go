@@ -569,17 +569,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
-	if !r.restoring {
-		return r.pfblockerng(ctx, from, to)
-	}
-	// Failing would lose the configuration that ran for an older one, and a long wait would leave the add-ons' check no time.
-	// systemd goes on with a restart that nobody waits for, and the engine tells Core of its settings until it takes them.
-	ctx, cancel := context.WithTimeout(ctx, restorePfBlockerNG)
-	defer cancel()
-	if err := r.pfblockerng(ctx, from, to); err != nil {
-		slog.Warn("a generation is restored without pfBlockerNG", "error", err)
-	}
-	return nil
+	return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

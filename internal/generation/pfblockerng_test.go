@@ -298,8 +298,22 @@ func TestPfBlockerNGFailsInARestore(t *testing.T) {
 			if err := b.r.Confirm(t.Context(), before); err != nil {
 				t.Fatal(err)
 			}
+			// pfBlockerNG's steps end before the restore's time does, which the add-ons' check needs too.
+			var restore, own time.Time
+			run := b.r.Run
+			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if slices.Contains(args, coreUnit) {
+					own, _ = ctx.Deadline()
+				} else if slices.Contains(args, "reload") {
+					restore, _ = ctx.Deadline()
+				}
+				return run(ctx, name, args...)
+			}
 			restored := func(what string) {
 				t.Helper()
+				if own.IsZero() || !own.Before(restore) {
+					t.Fatalf("%s: pfBlockerNG has until %v, the restore until %v", what, own, restore)
+				}
 				p, err := readPointers(b.r.dir())
 				if err != nil || p.Pending != nil || !is(p.Live, before) {
 					t.Fatalf("%s: %+v %v", what, p, err)
@@ -319,30 +333,38 @@ func TestPfBlockerNGFailsInARestore(t *testing.T) {
 			f.mu.Lock()
 			breaks(f)
 			f.mu.Unlock()
-			// pfBlockerNG's steps end before the restore's time does, which the add-ons' check needs too.
-			var restore, own time.Time
-			run := b.r.Run
-			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-				if slices.Contains(args, coreUnit) {
-					own, _ = ctx.Deadline()
-				} else if slices.Contains(args, "reload") {
-					restore, _ = ctx.Deadline()
-				}
-				return run(ctx, name, args...)
-			}
 			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 				t.Fatal(err)
 			}
 			restored("a rollback")
-			if own.IsZero() || !own.Before(restore) {
-				t.Fatalf("pfBlockerNG has until %v, the restore until %v", own, restore)
-			}
 			if err := b.r.Activate(t.Context(), b.gen(withSettings(`{"revision":8,"projections":{}}`))); err == nil {
 				t.Fatal("an apply that pfBlockerNG does not take went through")
 			}
 			restored("an apply that failed")
 		})
 	}
+}
+
+// A rollback to a generation without a list goes on also when both units do not stop.
+func TestPfBlockerNGStopFailsInARestore(t *testing.T) {
+	b := newBench(t)
+	newFakePfBlockerNG(b)
+	b.live(one)
+	id := b.applied(withSettings("A"))
+	run := b.r.Run
+	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if slices.Equal(args, []string{"stop", coreUnit, OutpostUnit}) {
+			return nil, errors.New("timed out")
+		}
+		return run(ctx, name, args...)
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	if b.exists(pfblockerng.SettingsFile[1:]) {
+		t.Fatal("the settings file stayed")
+	}
+	b.wantDisk(one)
 }
 
 // Boot places the file and leaves the start to systemd.
