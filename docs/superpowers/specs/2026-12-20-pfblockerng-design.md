@@ -77,15 +77,15 @@ the API, so Core can change it without a change of saved configurations.
 4. **`andaru realize` sends `SettingsChanged`** once the file is placed, in an apply and in a rollback. The engine cannot
    be the one: the timer that rolls back an unconfirmed apply runs without it.
 5. **Then an Update has to run.** Core keeps track of that: the settings file carries a `pendingToken`, and a change waits
-   while the file holds another token than the one Core last applied. Core starts an `apply` Update for it at the next
-   quarter hour at which no scheduled download is due. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
+   while the file holds another token than the one Core last applied. Core starts an Update for it at the next
+   quarter hour, whether or not a scheduled download is due. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
 6. **The token is written only when the apply is confirmed** (owner, 2026-12-25), and the button waits too. The sets' files
    are in no generation, so an Update before that would leave the new content under the old rules after a rollback. The
    generation's own file has no token: a rollback, a boot and an apply that changes the settings place it without one (an
    apply that does not leaves the file, and so Core, alone), and once nothing awaits a
    confirmation, `andaru realize lists-follow N` writes it. After a rollback that is the token Core already applied, so
    nothing waits. An Update that Core's own schedule starts before the confirmation can still use the new settings. If it
-   builds anything, Core forgets the applied token: after a rollback the earlier settings then wait again, and an `apply`
+   builds anything, Core forgets the applied token: after a rollback the earlier settings then wait again, and the next
    Update puts the lists right by itself.
 
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
@@ -123,7 +123,7 @@ those of a point in time run one after another in it.
   lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
   An apply that changes only a hook therefore starts no Update, unless one that Core's schedule starts before the token is
-  back builds something: the token then waits again, and an `apply` Update follows.
+  back builds something: the token then waits again, and the next Update applies it.
 - **An Update around an apply:** Core reads the rows at an Update's start and each file when it runs it, so an Update that
   runs during an apply or a rollback can run a new text by the old rows. One that Core's schedule starts while an apply
   waits for its confirmation runs the new hooks, and a rollback does not take back what they did.
@@ -338,17 +338,20 @@ lists change in an Update only.
 
 - **Core puts a confirmed change into effect itself.** Within a minute after the confirmation the engine
   (`internal/engine/pfblockerng.go`) sends it the list scripts, has the token written ([Settings](#settings)), and sends
-  `SettingsChanged`, again until Core took it, and once after its own start. In that order, as the token has Core start an Update that runs the scripts. While an Update runs it
-  waits for its end. Core then starts an `apply` Update at the next quarter hour, also while scheduled Updates are off,
-  and again at each quarter hour while it fails. Scheduled downloads that are due at a quarter hour, of a feed or of the
-  country data, go first: the change then waits for the next one (tried). The engine keeps no state of its own: a settings file without a token is
+  `SettingsChanged`, again until Core took it, and once after its own start. In that order, as the token has Core start an Update that may run the scripts. While an Update runs it
+  waits for its end. Core then starts an Update at the next quarter hour, also while scheduled Updates are off,
+  and again at each quarter hour while it fails. The same Update does the scheduled downloads that are due, of a feed or of the
+  country data ([pfBlockerNG#6095](https://github.com/pfBlockerNG/pfBlockerNG/issues/6095)). The engine keeps no state of its own: a settings file without a token is
   one that is not followed yet.
-- **What such an Update does:** it builds new lists, takes changed entries, actions, formats and scripts, reads a feed again
-  from its last download where that is enough, and downloads the feeds that have no list yet.
+- **What such an Update does:** it builds new lists, takes changed entries and actions, reads a feed again from its last
+  download when its format, a limit or the suppression changed, and downloads the feeds that have no download yet.
 - **A changed source alone never causes a download** (owner, 2026-12-25). The feed keeps the entries it has until its next
   scheduled check, or until a forced download.
+- **A changed list script waits for the feed's next scheduled check too,** whether the feed names another one or its
+  content was edited. The feed is then processed with it, also when its source has nothing new. A forced parse or download
+  uses it at once ([pfBlockerNG#6095](https://github.com/pfBlockerNG/pfBlockerNG/issues/6095)).
 - **A feed on `hold`, and one of a list that is never updated,** is downloaded once. After that only a forced download of all
-  feeds gets it again, also when its source changed.
+  feeds gets it again, also when its source changed, and only that or a forced parse uses a changed script.
 - **"Update now"** (`POST /api/v1/pfblockerng/update`, `andaru ctl pfblockerng update`) is a `manual` Update of the IP and DNS
   lists. It builds the lists at once, and downloads the feeds that are new or whose last download failed. Two options
   force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it leaves

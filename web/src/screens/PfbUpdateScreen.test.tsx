@@ -43,7 +43,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
-    expect(screen.getByText(/The Update that changes that starts on the quarter hour, at 2026-12-21 08:15:00 \+00:00 at the earliest/)).toBeInTheDocument();
+    expect(screen.getByText(/The Update that changes that starts on the quarter hour, at 2026-12-21 08:15:00 \+00:00\./)).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates next look for lists that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates are on, counted from Sunday at 00:00.')).toBeInTheDocument();
     expect(screen.getByText(/As saved: a change to it takes effect once applied/)).toBeInTheDocument();

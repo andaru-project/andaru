@@ -125,9 +125,10 @@ last Update, whether a confirmed change still waits for one, each feed\(aqs
 last successful check and that of the country data, and the lists, feeds and
 countries that failed, with why and since when.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
-an Update at the next quarter hour at which no scheduled download is due. A
-feed whose source changed keeps its entries until its next scheduled check,
-or until a forced download.
+an Update at the next quarter hour, whether or not a scheduled download is
+due. A feed whose source or script changed keeps its entries until its next
+scheduled check, or until a forced download. A changed script is also used
+when \-\-force\-parse is given.
 The lists are the configuration collection pfblockerng/ipLists. The hooks,
 pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
