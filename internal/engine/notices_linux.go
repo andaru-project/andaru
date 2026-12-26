@@ -297,16 +297,17 @@ func (n *notices) state(ctx context.Context) {
 				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
 	}
-	if told, err := n.pfbTold(); !read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) {
-	} else if r, ok := n.sent[pfbUpdateKey]; ok && told == pfbUnknown {
-		want[pfbUpdateKey] = r
-	} else if told == pfbFailed || told == pfbRefused {
-		subject, detail := msg.New(noticePfbUpdateSubject), msg.New(noticePfbUpdateDetail)
-		if told == pfbRefused {
-			subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
+	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) {
+		if r, ok := n.sent[pfbUpdateKey]; ok && told == pfbUnknown {
+			want[pfbUpdateKey] = r
+		} else if told == pfbFailed || told == pfbRefused {
+			subject, detail := msg.New(noticePfbUpdateSubject), msg.New(noticePfbUpdateDetail)
+			if told == pfbRefused {
+				subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
+			}
+			want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
+				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
-		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
-			Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 	}
 	if failed, known, err := n.pfbLists(); read("pfBlockerNG's failed lists", err, func(k string) bool { return k == pfbListsKey }) {
 		if r, ok := n.sent[pfbListsKey]; ok && !known {

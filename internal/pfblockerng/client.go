@@ -46,16 +46,16 @@ const (
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.
 type UpdateState struct {
-	Running       bool   `json:"running,omitempty"`
-	Trigger       string `json:"trigger,omitempty"`
-	ForceParse    bool   `json:"forceParse,omitempty"`
-	ForceDownload string `json:"forceDownload,omitempty"`
+	Running       bool
+	Trigger       string
+	ForceParse    bool
+	ForceDownload string
 	// Started and Finished are Unix seconds. Finished and Result are there once it ended.
-	Started  int64  `json:"started,omitempty"`
-	Finished int64  `json:"finished,omitempty"`
-	Result   string `json:"result,omitempty"`
+	Started  int64
+	Finished int64
+	Result   string
 	// PendingApply says that the settings file holds a change that no Update has put into effect yet.
-	PendingApply bool `json:"pendingApply,omitempty"`
+	PendingApply bool
 }
 
 // The results of an Update.

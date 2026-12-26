@@ -425,18 +425,13 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	var ins, outs []*os.File
-	shut := func(files []*os.File) {
-		for _, f := range files {
-			f.Close()
-		}
-	}
-	defer func() { shut(ins) }()
 	for range more {
 		in, out, err := os.Pipe()
 		if err != nil {
-			shut(outs)
 			return nil, err
 		}
+		defer in.Close()
+		defer out.Close()
 		ins, outs = append(ins, in), append(outs, out)
 	}
 	cmd := exec.CommandContext(ctx, c.Program, args...)
@@ -444,11 +439,11 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, ins
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		shut(outs)
 		return nil, err
 	}
-	shut(ins)
-	ins = nil
+	for _, in := range ins {
+		in.Close() // the program has its own: a write ends once that one is gone
+	}
 	var wrote sync.WaitGroup
 	for i, out := range outs {
 		wrote.Go(func() {
