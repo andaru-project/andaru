@@ -551,7 +551,7 @@ func TestCheckEveryCode(t *testing.T) {
 		{"api_key_placeholder", "url", "", keyPlaceholder}, {"authorization_and_basic", "url", "", basicAndAuthorization},
 		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
 		{"credentials_need_http", "url", "", headersNeedHTTP}, {"credentials_need_scheme", "url", "", schemeRequired},
-		{"credential_fields_missing", "credential", "", failedCredentials}, {"unknown_credential_set", "credential", "", failedCredentials},
+		{"credential_fields_missing", "credential", "", failedCredentials},
 		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
 		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
 		{"url_required", "url", "", sourceRequired}, {"reserved_value", "header", "", nameReserved},
@@ -565,19 +565,10 @@ func TestCheckEveryCode(t *testing.T) {
 		}
 		errs = append(errs, `{"field":"feeds/ipv4.groups[0].feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
 	}
-	for _, field := range []string{"bindAddress", "bindAddressV6"} {
-		code := map[string]string{"bindAddress": "invalid_bind_address", "bindAddressV6": "invalid_bind_address_family"}[field]
-		errs = append(errs, `{"field":"feeds/ipv4.groups[0].`+field+`","message":"x","code":"`+code+`"}`)
-	}
 	c, _ := fake(t, `echo '{"fieldErrors":[`+strings.Join(errs, ",")+`],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
 	if err != nil || len(r.Problems) != len(errs) {
 		t.Fatalf("%+v %v", r, err)
-	}
-	for _, p := range r.Problems[len(codes):] {
-		if p.Path != "/pfblockerng/ipLists/0/downloadFrom" || p.Message.Key != downloadFrom {
-			t.Errorf("%+v", p)
-		}
 	}
 	for i, want := range codes {
 		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
@@ -687,6 +678,10 @@ func TestRealCore(t *testing.T) {
 	c := Checker{Program: program, File: filepath.Join("testdata", "settings.json")}
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
 	if err != nil || !slices.Equal(r.Sets, []Set{{"pfB_Deny_Aggregated_v4", 4, "combined:deny"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}, {"pfB_Abuse_v4", 4, "ipl_1"}, {"pfB_Abuse_v6", 6, "ipl_2"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// One field takes the address that downloads leave from, of either family.
+	if r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"downloadFrom":"192.0.2.9"`, `"downloadFrom":"2001:db8::9"`, 1)), secrets); err != nil || len(r.Problems) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	c.File = "/nowhere/settings.json"

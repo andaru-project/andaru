@@ -385,7 +385,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "bindAddressV6": "", "customList": l.Entries,
+			"bindAddress": l.DownloadFrom, "customList": l.Entries,
 			"whoisConvert": l.ResolveEntries, "statesRemoval": l.KillStates == nil || *l.KillStates, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {

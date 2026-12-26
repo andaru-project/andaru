@@ -37,7 +37,6 @@ const (
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
 	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
-	downloadFrom          msg.Key = "pfblockerng.check.downloadFrom"
 	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
 	headerName            msg.Key = "pfblockerng.check.headerName"
 	headerReserved        msg.Key = "pfblockerng.check.headerReserved"
@@ -56,23 +55,20 @@ const (
 // checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
 // fills in.
 var checks = map[string]*msg.Error{
-	"api_key_placeholder":         msg.New(keyPlaceholder),
-	"authorization_and_basic":     msg.New(basicAndAuthorization),
-	"credential_fields_missing":   msg.New(failedCredentials),
-	"credential_field_in_host":    msg.New(fieldInHost),
-	"credentials_in_url":          msg.New(credentialsInSource),
-	"credentials_need_http":       msg.New(headersNeedHTTP),
-	"credentials_need_scheme":     msg.New(schemeRequired),
-	"duplicate_key":               msg.New(twice),
-	"invalid_bind_address":        msg.New(downloadFrom),
-	"invalid_bind_address_family": msg.New(downloadFrom),
-	"invalid_header_name":         msg.New(headerName),
-	"invalid_proxy_url":           msg.New(proxyURL),
-	"local_path":                  msg.New(localSource),
-	"pattern_mismatch":            msg.New(characters),
-	"reserved_group_name":         msg.New(nameReserved),
-	"unknown_credential_set":      msg.New(failedCredentials),
-	"url_required":                msg.New(sourceRequired),
+	"api_key_placeholder":       msg.New(keyPlaceholder),
+	"authorization_and_basic":   msg.New(basicAndAuthorization),
+	"credential_fields_missing": msg.New(failedCredentials),
+	"credential_field_in_host":  msg.New(fieldInHost),
+	"credentials_in_url":        msg.New(credentialsInSource),
+	"credentials_need_http":     msg.New(headersNeedHTTP),
+	"credentials_need_scheme":   msg.New(schemeRequired),
+	"duplicate_key":             msg.New(twice),
+	"invalid_header_name":       msg.New(headerName),
+	"invalid_proxy_url":         msg.New(proxyURL),
+	"local_path":                msg.New(localSource),
+	"pattern_mismatch":          msg.New(characters),
+	"reserved_group_name":       msg.New(nameReserved),
+	"url_required":              msg.New(sourceRequired),
 }
 
 const (
@@ -493,7 +489,7 @@ func (c *capped) Write(p []byte) (int, error) {
 
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
-	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom", "bindAddressV6": "/downloadFrom",
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
 		"customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}

@@ -3542,7 +3542,6 @@
   "engine.pfblockerng.check.basicAndAuthorization": "The feed signs in with a user and password, and has an Authorization header too. Remove one of them.",
   "engine.pfblockerng.check.characters": "This value has a character that pfBlockerNG does not allow: a control character or, in an address, <, > or a double quote. Remove it.",
   "engine.pfblockerng.check.credentialsInSource": "The address has a username or password in it. Remove them, put them in credentials, and choose those for the feed.",
-  "engine.pfblockerng.check.downloadFrom": "Download from address must be one IPv4 or IPv6 address, or empty.",
   "engine.pfblockerng.check.fieldInHost": "A credential field can only come after the name of the server, in an address that starts with its protocol, such as https://.",
   "engine.pfblockerng.check.headerName": "The name of a header has a character that it cannot have. Use letters, digits and hyphens.",
   "engine.pfblockerng.check.headerReserved": "pfBlockerNG sets the header {header} itself. Remove it.",
