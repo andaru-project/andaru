@@ -434,6 +434,11 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 			t.Fatalf("said before it is known: %v", said)
 		}
 		b.pfbSays = pfbFailed
+		b.pfbSays = pfbUnknown
+		if said := b.run(true); said[pfbUpdateKey].Key != "" {
+			t.Fatalf("said before it is known, with nothing said before: %v", said)
+		}
+		b.pfbSays = pfbFailed
 		// A new start says an outage again that is still there.
 		if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning}}); said[pfbUnitsKey].Severity != notify.Warning {
 			t.Fatalf("not said again: %v", said)

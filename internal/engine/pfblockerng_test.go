@@ -435,6 +435,12 @@ func TestPfbUpdateNow(t *testing.T) {
 			t.Fatalf("%v, want %v and %q", err, want, asked)
 		}
 	}
+	b.core.Refuse["SettingsChanged"] = "unavailable"
+	if err := b.updateNow(t.Context(), false, pfblockerng.DownloadNone); err == nil || strings.Contains(b.core.Took(), "manual") {
+		t.Fatalf("an Update of settings that Core did not take: %v", err)
+	}
+	delete(b.core.Refuse, "SettingsChanged")
+	b.save(7)
 	now(false, pfblockerng.DownloadNone, nil, "token 7, settings, manual both none")
 	now(false, pfblockerng.DownloadNone, pfblockerng.Conflict, "")
 	b.ends(pfblockerng.Failed)

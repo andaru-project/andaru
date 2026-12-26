@@ -325,8 +325,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "rule-counters-save":
 		err = verbs.SaveCounters(ctx)
 	}
-	// A verb on a generation may change its state even when it fails, so the bus hears of each one.
-	if id != 0 && *busSocket != "" {
+	// A verb on a generation may change its state even when it fails, so the bus hears of each one. lists-follow changes none,
+	// and the engine, which runs it and tries again at each event, would hear itself.
+	if id != 0 && verb != "lists-follow" && *busSocket != "" {
 		if tellErr := tellApply(ctx, *busSocket, id); tellErr != nil {
 			fmt.Fprintln(stderr, "event bus not told of the apply:", tellErr)
 		}

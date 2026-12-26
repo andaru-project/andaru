@@ -295,12 +295,12 @@ func TestPfBlockerNGBoot(t *testing.T) {
 	}
 }
 
-// The settings file gets its token once the generation that has it is confirmed, never before. An apply, a rollback and a
-// boot place it without one again.
+// The settings file gets its token once the generation that has it is confirmed, never before. A rollback, a boot and an
+// apply that changes the settings place it without one again; another apply leaves the file and Core alone.
 func TestFollowLists(t *testing.T) {
 	const first, second, third = `{"revision":7,"projections":{}}`, `{"revision":8,"projections":{}}`, `{"revision":9,"projections":{}}`
 	b := newBench(t)
-	newFakePfBlockerNG(b)
+	f := newFakePfBlockerNG(b)
 	b.live(one)
 	state := func() pfblockerng.FileState {
 		t.Helper()
@@ -338,6 +338,16 @@ func TestFollowLists(t *testing.T) {
 		t.Fatalf("not for Core's group alone: %v %v %q", info, err, b.net.chowns)
 	}
 	follow("again", was, 7, "7")
+	other := withSettings(first)
+	other["50-andaru-eth0.network"] = uplinkStatic
+	f.took()
+	was = b.applied(other)
+	if got := state(); got.Token != "7" || f.took() != "" {
+		t.Fatalf("another change was not kept from the lists: %+v", got)
+	}
+	if err := b.r.Confirm(t.Context(), was); err != nil {
+		t.Fatal(err)
+	}
 	later := b.applied(withSettings(third))
 	if err := b.r.Confirm(t.Context(), later); err != nil {
 		t.Fatal(err)
@@ -357,6 +367,9 @@ func TestFollowLists(t *testing.T) {
 	b.reboot()
 	if err := b.r.Boot(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if got := state(); got.Token != "" {
+		t.Fatalf("booted: %+v", got)
 	}
 	follow("after a boot", later, 9, "9")
 }

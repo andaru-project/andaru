@@ -368,6 +368,18 @@ func TestRealizeExitCodes(t *testing.T) {
 			t.Fatalf("%q: exit=%d calls=%q dir=%q stderr=%q", row.args, code, verbs.calls, dir, diagnostics.String())
 		}
 	}
+	// The engine tries lists-follow again at each event of an apply, so that verb makes none.
+	for _, row := range []struct {
+		args []string
+		told bool
+	}{{[]string{"confirm", "7"}, true}, {[]string{"lists-follow", "7"}, false}} {
+		var diagnostics bytes.Buffer
+		args := append([]string{"--bus-socket", filepath.Join(t.TempDir(), "missing.sock")}, row.args...)
+		realizeCommand(context.Background(), args, nil, &diagnostics, func(string, string) (realizeVerbs, error) { return &fakeVerbs{}, nil })
+		if strings.Contains(diagnostics.String(), "event bus not told") != row.told {
+			t.Fatalf("%q: %s", row.args, diagnostics.String())
+		}
+	}
 	code := realizeCommand(context.Background(), []string{"boot"}, nil, io.Discard, func(string, string) (realizeVerbs, error) { return nil, errors.New("not root") })
 	if code != 1 {
 		t.Fatalf("a refused privilege check exited %d", code)

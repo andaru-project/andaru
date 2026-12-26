@@ -66,15 +66,15 @@ type pfbUpdates struct {
 	follow func(ctx context.Context, id int) error
 	// damaged says the loaded filter's lists are empty because a file does not read.
 	damaged func() bool
-	// updated hears of each Update that began or ended, and of a change of what there is to tell.
+	// updated hears of each Update that ended, and of a change of what there is to tell.
 	updated func()
 	now     func() time.Time
 	poke    chan struct{}
 
-	// last is what Core said of its Updates when it was last asked, and ended the last one that had ended by then; nil while
-	// that is not known. failed is what failed, in the lists' names, for the notifications.
-	last, ended *pfblockerng.UpdateState
-	failed      atomic.Pointer[[]pfblockerng.ListFailure]
+	// ended is the last Update that had ended when Core was last asked, nil while that is not known. failed is what failed, in
+	// the lists' names, for the notifications.
+	ended  *pfblockerng.UpdateState
+	failed atomic.Pointer[[]pfblockerng.ListFailure]
 	// trouble is what there is to tell of the Updates: the notifications must not wait for a look.
 	trouble atomic.Int32
 	// settled is the token that Core was last told of, "" while that is not known: the change it stands for waits until then.
@@ -282,13 +282,12 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if err != nil {
 		return seen, err
 	}
-	changed := u.last == nil || seen.update != *u.last
-	u.last = &seen.update
-	if !seen.update.Running {
-		u.ended = u.last
+	changed := !seen.update.Running && (u.ended == nil || seen.update != *u.ended)
+	if changed {
+		u.ended = &seen.update
 	}
 	failed := seen.live.settings.Failed(failures)
-	if was := u.failed.Swap(&failed); changed || was != nil && !reflect.DeepEqual(*was, failed) {
+	if was := u.failed.Swap(&failed); changed || was == nil || !reflect.DeepEqual(*was, failed) {
 		u.updated()
 	}
 	u.tell()

@@ -78,7 +78,8 @@ the API, so Core can change it without a change of saved configurations.
    quarter hour at which no scheduled download is due. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
 6. **The token is written only when the apply is confirmed** (owner, 2026-12-25), and the button waits too. The sets' files
    are in no generation, so an Update before that would leave the new content under the old rules after a rollback. The
-   generation's own file has no token: an apply, a rollback and a boot place it without one, and once nothing awaits a
+   generation's own file has no token: a rollback, a boot and an apply that changes the settings place it without one (an
+   apply that does not leaves the file, and so Core, alone), and once nothing awaits a
    confirmation, `andaru realize lists-follow N` writes it. After a rollback that is the token Core already applied, so
    nothing waits. An Update that Core's own schedule starts before the confirmation can still use the new settings. If it
    builds anything, Core forgets the applied token: after a rollback the earlier settings then wait again, and an `apply`
@@ -118,7 +119,8 @@ those of a point in time run one after another in it.
 - **The revision does not follow the hooks,** and neither does the token that is made from it. A hook changes nothing of the
   lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
-  An apply that changes only a hook therefore starts no Update.
+  An apply that changes only a hook therefore starts no Update, unless one that Core's schedule starts before the token is
+  back builds something: the token then waits again, and an `apply` Update follows.
 - **An Update around an apply:** Core reads the rows at an Update's start and each file when it runs it, so an Update that
   runs during an apply or a rollback can run a new text by the old rows. One that Core's schedule starts while an apply
   waits for its confirmation runs the new hooks, and a rollback does not take back what they did.
@@ -195,8 +197,8 @@ deleted. No script runs on a list's own entries or its countries.
 - **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
-- **A feed's script has to exist.** `--check-settings` gets the names of the scripts there are (`--list-scripts`), pfBlockerNG's
-  own and the administrator's, and refuses a feed that names another one.
+- **The script of a feed that is on has to exist.** `--check-settings` gets the names of the scripts there are (`--list-scripts`), pfBlockerNG's
+  own and the administrator's, and refuses a feed that is on, in a list that is on, and names another one.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the feed stays as it was: its
   failure says that the script failed, and only the log says why. What a script does with a download is not tried.
