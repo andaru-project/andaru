@@ -455,6 +455,19 @@ func TestPfbUpdateNow(t *testing.T) {
 	now(false, pfblockerng.DownloadNone, errPfbOff, "")
 }
 
+// The first look during an Update tells of what failed before it.
+func TestPfbFailuresKnownAtOnce(t *testing.T) {
+	b := newPfbBench(t)
+	b.followed()
+	b.starts("apply")
+	b.restart()
+	b.updates = 0
+	b.after(time.Minute, "")
+	if b.updates != 1 {
+		t.Fatalf("told %d times of what failed before the Update that runs", b.updates)
+	}
+}
+
 // A file that does not read has an Update at once, one for each time, and one that Core refuses is asked for again.
 func TestPfbUpdateMendsAFile(t *testing.T) {
 	const update = "manual both none"
