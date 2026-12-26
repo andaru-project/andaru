@@ -48,8 +48,8 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
   `andaru realize` starts them in each apply, after it has placed the file, and waits until each answers: Core to a call
   of its API, and of the Outpost the kernel's list of sockets says that it listens, as it talks to Core's user only and
   logs any other that connects. A start that fails fails the apply, but not a rollback or the undoing of a failed apply:
-  what ran before comes back without pfBlockerNG rather than not at all, systemd starts the units again, and the engine
-  tells Core of its settings until it takes them. While both run, they are left running, also when the
+  what ran before comes back after at most five seconds of waiting for pfBlockerNG. systemd starts a unit again that ended,
+  the engine tells Core of its settings until it takes them, and the notifications tell of one that stays away. While both run, they are left running, also when the
   settings change; when one of them does not, both are started anew. Their programs change with the image alone, which
   is another boot. It stops both when the target generation has no such file, before it removes the file: systemd does
   not check the condition again when it restarts a program that ended. At boot it waits for neither, as with strongSwan:

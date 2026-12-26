@@ -35,6 +35,8 @@ const (
 	activateLimit = 45 * time.Second
 	verbLimit     = 60 * time.Second
 	restoreLimit  = 20 * time.Second
+	// restorePfBlockerNG is how long a restore waits for pfBlockerNG.
+	restorePfBlockerNG = 5 * time.Second
 	// Verbs that restart units, which a tool otherwise waits on for a minute (#604).
 	certSyncLimit     = 20 * time.Second
 	addonControlLimit = 25 * time.Second
@@ -567,14 +569,17 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
-	err := r.pfblockerng(ctx, from, to)
-	if err != nil && r.restoring {
-		// It would lose the configuration that ran for an older one. systemd starts both units again, and the engine tells Core
-		// of its settings until it takes them.
-		slog.Warn("a generation is restored without pfBlockerNG", "error", err)
-		return nil
+	if !r.restoring {
+		return r.pfblockerng(ctx, from, to)
 	}
-	return err
+	// Failing would lose the configuration that ran for an older one, and a long wait would leave the add-ons' check no time.
+	// systemd goes on with a restart that nobody waits for, and the engine tells Core of its settings until it takes them.
+	ctx, cancel := context.WithTimeout(ctx, restorePfBlockerNG)
+	defer cancel()
+	if err := r.pfblockerng(ctx, from, to); err != nil {
+		slog.Warn("a generation is restored without pfBlockerNG", "error", err)
+	}
+	return nil
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

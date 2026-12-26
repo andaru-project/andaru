@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
@@ -300,8 +301,16 @@ func TestPfBlockerNGFailsInARestore(t *testing.T) {
 			restored := func(what string) {
 				t.Helper()
 				p, err := readPointers(b.r.dir())
-				if err != nil || p.Pending != nil || !is(p.Live, before) || !b.exists(pfblockerng.SettingsFile[1:]) {
+				if err != nil || p.Pending != nil || !is(p.Live, before) {
 					t.Fatalf("%s: %+v %v", what, p, err)
+				}
+				for name, want := range withSettings(settings) {
+					if !strings.HasPrefix(name, "/") {
+						name = "/run/systemd/network/" + name
+					}
+					if got, err := os.ReadFile(b.net.root + name); err != nil || string(got) != want {
+						t.Fatalf("%s: %s is %q, %v", what, name, got, err)
+					}
 				}
 			}
 			other := withSettings(settings)
@@ -310,10 +319,24 @@ func TestPfBlockerNGFailsInARestore(t *testing.T) {
 			f.mu.Lock()
 			breaks(f)
 			f.mu.Unlock()
+			// pfBlockerNG's steps end before the restore's time does, which the add-ons' check needs too.
+			var restore, own time.Time
+			run := b.r.Run
+			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if slices.Contains(args, coreUnit) {
+					own, _ = ctx.Deadline()
+				} else if slices.Contains(args, "reload") {
+					restore, _ = ctx.Deadline()
+				}
+				return run(ctx, name, args...)
+			}
 			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 				t.Fatal(err)
 			}
 			restored("a rollback")
+			if own.IsZero() || !own.Before(restore) {
+				t.Fatalf("pfBlockerNG has until %v, the restore until %v", own, restore)
+			}
 			if err := b.r.Activate(t.Context(), b.gen(withSettings(`{"revision":8,"projections":{}}`))); err == nil {
 				t.Fatal("an apply that pfBlockerNG does not take went through")
 			}
