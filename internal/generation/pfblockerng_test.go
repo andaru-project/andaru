@@ -298,7 +298,7 @@ func TestPfBlockerNGBoot(t *testing.T) {
 // The settings file gets its token once the generation that has it is confirmed, never before. An apply, a rollback and a
 // boot place it without one again.
 func TestFollowLists(t *testing.T) {
-	const first, second = `{"revision":7,"projections":{}}`, `{"revision":8,"projections":{}}`
+	const first, second, third = `{"revision":7,"projections":{}}`, `{"revision":8,"projections":{}}`, `{"revision":9,"projections":{}}`
 	b := newBench(t)
 	newFakePfBlockerNG(b)
 	b.live(one)
@@ -338,19 +338,25 @@ func TestFollowLists(t *testing.T) {
 		t.Fatalf("not for Core's group alone: %v %v %q", info, err, b.net.chowns)
 	}
 	follow("again", was, 7, "7")
+	later := b.applied(withSettings(third))
+	if err := b.r.Confirm(t.Context(), later); err != nil {
+		t.Fatal(err)
+	}
+	follow("one confirmed earlier, with settings of its own", was, 9, "")
+	follow("the one that runs", later, 9, "9")
 	now := b.applied(withSettings(second))
 	follow("the next one, not confirmed", now, 8, "")
-	follow("the one before, while the next one is not confirmed", was, 8, "")
+	follow("the one before, while the next one is not confirmed", later, 8, "")
 	if err := b.r.Rollback(t.Context(), now, "requested"); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got.Token != "" {
 		t.Fatalf("rolled back: %+v", got)
 	}
-	follow("rolled back", was, 7, "7")
+	follow("rolled back", later, 9, "9")
 	b.reboot()
 	if err := b.r.Boot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	follow("after a boot", was, 7, "7")
+	follow("after a boot", later, 9, "9")
 }
