@@ -349,6 +349,16 @@ func TestPfbRefusedDuringUpdates(t *testing.T) {
 	if !b.refusing.IsZero() {
 		t.Fatal("still refusing")
 	}
+	// Nor during an apply that waits for its confirmation: there is nothing to follow yet.
+	b.core.Stop()
+	b.after(time.Minute, "")
+	b.core.Start(t)
+	b.run.pending = true
+	b.save(9)
+	b.after(time.Minute, "")
+	if !b.refusing.IsZero() {
+		t.Fatal("still refusing during an apply")
+	}
 }
 
 // Nothing is told of a Core that does not run because no list is on.
