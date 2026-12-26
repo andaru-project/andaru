@@ -312,6 +312,8 @@ country may be in several lists.
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
 - **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
   check last worked, while an access is saved, and why the last one did not.
+- **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
+  because MaxMind requires current data. It says since when and, for a refused key, to correct it. The data stays in use.
 - **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
   address that a later one holds too. Max, dMax and pMax leave a country's networks out
   ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)). No script runs on them. Kill States ends its connections too, which was read in Core and not tried. Neither the limit of all lists nor the
@@ -704,7 +706,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names the list, its
   family, the feed and the first reason (Core may keep a script's failure beside a later download's), and one for each
   failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
-  Core's `GetUpdateFailures` once it has started, also while an Update runs, and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
+  Core's `GetUpdateFailures` at each look, at most a minute apart, since country data gets old with no Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
   AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for an
   IP list has a text, and codes that mean the same to a person share one (`failures` in

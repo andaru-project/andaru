@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -16,6 +17,10 @@ const (
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
 	failedCountryGone  msg.Key = "pfblockerng.failed.countryDatabase"
 	failedCountryKey   msg.Key = "pfblockerng.failed.countryKey"
+	failedCountryOld   msg.Key = "pfblockerng.failed.countryOld"
+	failedCountryLists msg.Key = "pfblockerng.failed.countryOldLists"
+	failedCountryDeny  msg.Key = "pfblockerng.failed.countryOldKey"
+	failedCountryAging msg.Key = "pfblockerng.failed.countryOldStatus"
 	failedCountryOpen  msg.Key = "pfblockerng.failed.countryLookup"
 	failedCountryNone  msg.Key = "pfblockerng.failed.countryNoData"
 	failedCountryState msg.Key = "pfblockerng.failed.countryStatus"
@@ -107,7 +112,7 @@ type Failure struct {
 	reason         *msg.Error
 }
 
-// Failures are what the Updates so far left failed: only an Update changes them.
+// Failures are what the Updates so far left failed, and country data that is old, which comes with time.
 func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var answer struct {
 		Failures []struct {
@@ -122,7 +127,7 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var out []Failure
 	for _, f := range answer.Failures {
 		if !slices.Contains(noFailure, f.Code) {
-			out = append(out, Failure{f.Resource, f.Code, f.Since, reason(f.Resource, f.Code, f.Params)})
+			out = append(out, Failure{f.Resource, f.Code, f.Since, reason(f.Resource, f.Code, f.Since, f.Params)})
 		}
 	}
 	return out, nil
@@ -130,24 +135,41 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 
 // reason is the text of a failure's code. Of params it takes only what the text names, by its type: one that does not read
 // gives the code's text without it. The country data has texts of its own: it is MaxMind's, and no feed's.
-func reason(resource, code string, params map[string]any) *msg.Error {
+func reason(resource, code string, since int64, params map[string]any) *msg.Error {
 	// number is a whole number of params from 0 below a billion; absent says that params has none by that name.
 	number := func(name string) (n int, ok, absent bool) {
 		f, ok := params[name].(float64)
 		_, there := params[name]
 		return int(f), ok && f >= 0 && f < 1e9 && f == math.Trunc(f), !there
 	}
+	status, answered, _ := number("status")
+	answered = answered && status >= 100 && status <= 999
+	refused := answered && (status == 401 || status == 403) // MaxMind's answer to a wrong account ID or license key
 	switch code {
+	case "country_data_old":
+		// Its reason is the code of the failure that keeps it old, with that one's params.
+		why, _ := params["reason"].(string)
+		date := time.Unix(since, 0).UTC().Format(time.DateOnly)
+		switch {
+		case why == "country_conversion_failed":
+			return msg.New(failedCountryLists).With(map[string]any{"date": date})
+		case why != "http_status" || !answered:
+			return msg.New(failedCountryOld).With(map[string]any{"date": date})
+		case refused:
+			return msg.New(failedCountryDeny).With(map[string]any{"date": date})
+		default:
+			return msg.New(failedCountryAging).With(map[string]any{"date": date, "status": status})
+		}
 	case "country_database_missing":
 		return msg.New(failedCountryGone)
 	case "country_lookup_failed": // the database is there and cannot be opened
 		return msg.New(failedCountryOpen)
 	}
 	if resource == "geoip" || strings.HasPrefix(resource, "extra/geoip/") {
-		switch status, ok, _ := number("status"); {
-		case code != "http_status" || !ok || status < 100 || status > 999:
+		switch {
+		case code != "http_status" || !answered:
 			return msg.New(failedCountryData)
-		case status == 401:
+		case refused:
 			return msg.New(failedCountryKey)
 		default:
 			return msg.New(failedCountryState).With(map[string]any{"status": status})
@@ -155,7 +177,7 @@ func reason(resource, code string, params map[string]any) *msg.Error {
 	}
 	switch code {
 	case "http_status":
-		if status, ok, _ := number("status"); ok && status >= 100 && status <= 999 {
+		if answered {
 			return msg.New(failedHTTPStatus).With(map[string]any{"status": status})
 		}
 		return msg.New(failedDownload)

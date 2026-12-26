@@ -498,32 +498,33 @@ func (b *pfbBench) shown() string {
 
 const pfbTimedOut = "Abuse (IPv4), feed a: The server gave no complete answer. It could not be reached, its certificate is not valid, or the connection ended early."
 
-// The failures are read once the engine has started and once for each Update that Core shows, running or not.
+// The failures are read at each look: Updates leave them, and country data gets old between two.
 func TestPfbFailures(t *testing.T) {
 	b := newPfbBench(t)
-	reads := 0
-	b.core.Called = func(method string) {
-		if method == "GetUpdateFailures" {
-			reads++
-		}
-	}
 	if s := b.shown(); s != "unknown" {
 		t.Fatalf("before a look: %s", s)
 	}
 	b.followed()
-	if b.shown() != "" || reads != 1 {
-		t.Fatalf("%d reads: %s", reads, b.shown())
+	if b.shown() != "" {
+		t.Fatal(b.shown())
+	}
+	told := b.updates
+	b.core.Failures = []map[string]any{{"resource": "extra/geoip", "stage": "download", "code": "country_data_old", "since": 100}}
+	b.after(time.Minute, "")
+	if !strings.Contains(b.shown(), "since 1970-01-01") || b.updates == told {
+		t.Fatalf("old country data with no Update in between: %q", b.shown())
+	}
+	told = b.updates
+	b.after(time.Minute, "")
+	if b.updates != told {
+		t.Fatal("nothing changed")
 	}
 	b.core.Failures = fails("curl_incomplete")
-	b.after(time.Minute, "")
-	if b.shown() != "" {
-		t.Fatal("read with no Update in between")
-	}
 	b.starts("scheduled")
-	told := b.updates
+	told = b.updates
 	b.ends(pfblockerng.Succeeded)
-	if b.shown() != pfbTimedOut || reads != 2 || b.updates == told {
-		t.Fatalf("%d reads: %s", reads, b.shown())
+	if b.shown() != pfbTimedOut || b.updates == told {
+		t.Fatal(b.shown())
 	}
 	// A failure that an Update left while the next one runs is read too.
 	b.core.Failures = append(fails("curl_incomplete"), map[string]any{"resource": "ip-set/feeds", "stage": "apply", "code": "set_not_read", "since": 100})

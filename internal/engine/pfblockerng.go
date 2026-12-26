@@ -72,9 +72,8 @@ type pfbUpdates struct {
 	poke    chan struct{}
 
 	// last is what Core said of its Updates when it was last asked, and ended the last one that had ended by then; nil while
-	// that is not known. failures are what they left failed, and failed the same in the lists' names, for the notifications.
+	// that is not known. failed is what failed, in the lists' names, for the notifications.
 	last, ended *pfblockerng.UpdateState
-	failures    []pfblockerng.Failure
 	failed      atomic.Pointer[[]pfblockerng.ListFailure]
 	// trouble is what there is to tell of the Updates: the notifications must not wait for a look.
 	trouble atomic.Int32
@@ -278,19 +277,17 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.update, err = u.core.Update(ctx); err != nil {
 		return seen, err
 	}
-	// Only an Update changes what failed: they are read again for each that GetUpdate answers with, running or not.
-	changed := u.last == nil || seen.update != *u.last
-	if changed {
-		failures, err := u.core.Failures(ctx)
-		if err != nil {
-			return seen, err
-		}
-		u.failures, u.last = failures, &seen.update
-		if !seen.update.Running {
-			u.ended = u.last
-		}
+	// They are read after the Update, which leaves them before it ends.
+	failures, err := u.core.Failures(ctx)
+	if err != nil {
+		return seen, err
 	}
-	failed := seen.live.settings.Failed(u.failures)
+	changed := u.last == nil || seen.update != *u.last
+	u.last = &seen.update
+	if !seen.update.Running {
+		u.ended = u.last
+	}
+	failed := seen.live.settings.Failed(failures)
 	if was := u.failed.Swap(&failed); changed || was != nil && !reflect.DeepEqual(*was, failed) {
 		u.updated()
 	}
