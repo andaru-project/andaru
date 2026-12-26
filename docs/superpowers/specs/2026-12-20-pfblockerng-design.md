@@ -80,8 +80,9 @@ the API, so Core can change it without a change of saved configurations.
    are in no generation, so an Update before that would leave the new content under the old rules after a rollback. The
    generation's own file has no token: an apply, a rollback and a boot place it without one, and once nothing awaits a
    confirmation, `andaru realize lists-follow N` writes it. After a rollback that is the token Core already applied, so
-   nothing waits. An Update that Core's own schedule starts before the confirmation can still use the new settings. A
-   rollback then gives a token that counts as applied, and the lists follow at their next Updates.
+   nothing waits. An Update that Core's own schedule starts before the confirmation can still use the new settings. If it
+   builds anything, Core forgets the applied token: after a rollback the earlier settings then wait again, and an `apply`
+   Update puts the lists right by itself.
 
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
 apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
@@ -164,7 +165,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
-| `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is written empty |
+| `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
 | `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
@@ -330,7 +331,7 @@ lists change in an Update only.
 
 - **Core puts a confirmed change into effect itself.** Within a minute after the confirmation the engine
   (`internal/engine/pfblockerng.go`) sends it the list scripts, has the token written ([Settings](#settings)), and sends
-  `SettingsChanged`. In that order, as the token has Core start an Update that runs the scripts. While an Update runs it
+  `SettingsChanged`, again until Core took it, and once after its own start. In that order, as the token has Core start an Update that runs the scripts. While an Update runs it
   waits for its end. Core then starts an `apply` Update at the next quarter hour, also while scheduled Updates are off,
   and again at each quarter hour while it fails. Scheduled downloads that are due at a quarter hour, of a feed or of the
   country data, go first: the change then waits for the next one (tried). The engine keeps no state of its own: a settings file without a token is
@@ -343,7 +344,8 @@ lists change in an Update only.
   feeds gets it again, also when its source changed.
 - **"Update now"** (`POST /api/v1/pfblockerng/update`, `andaru ctl pfblockerng update`) is a `manual` Update of the IP and DNS
   lists. It builds the lists at once, and downloads the feeds that are new or whose last download failed. Two options
-  force more, in Core's own terms: `forceParse` reads every feed's last download again, and `forceDownload` downloads again
+  force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it leaves
+  changed domains and AS numbers in a list's own entries to the next Update without it), and `forceDownload` downloads again
   whether due or not: `none` (the default), `scheduled` (all but those that have their list and are on hold or never
   updated), `feeds` (all) or `all` (the country data too). The Update page offers neither option yet.
 - **A feed whose download failed** is tried again by Core at a quarter hour, up to `maxFailures` times a day and only while
@@ -355,7 +357,8 @@ lists change in an Update only.
 - **An Update by Core's schedule** can start at any time, also while an apply awaits its confirmation. It uses the settings
   that are placed then.
 - **A list's file that does not read** gets an Update at once, which writes it again: after an apply that it refused, and
-  while the sets are empty because of it. Once for each such apply and for each time the sets are empty. A file that is too
+  while the sets are empty because of it. Once for each such apply and for each time the sets are empty, and
+  once more after a start of the engine, which keeps no record of it. A file that is too
   large, or whose lock is taken, gets none. Afterwards the sets are loaded without waiting for the next try, and the
   administrator applies again. It cannot help when pfBlockerNG is off and a damaged file of earlier is there when
   it is turned on: no Core runs then.

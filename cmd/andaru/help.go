@@ -294,7 +294,9 @@ administrator's own responsibility.
 Commands:
   update  Make the lists from the running configuration now instead of at
           a quarter hour. It downloads what is new or failed before.
-          --force-parse reads every feed's last download again.
+          --force-parse reads every feed's last download again. Alone, it
+          does not look up changed domains and AS numbers in a list's own
+          entries: they wait for the next Update without it.
           --force-download also downloads again, whether due or not:
           none       nothing, which is the default
           scheduled  every feed, but one that has its list and is on hold or
