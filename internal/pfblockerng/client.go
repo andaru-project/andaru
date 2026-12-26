@@ -84,8 +84,8 @@ const (
 var Downloads = []string{DownloadNone, DownloadScheduled, DownloadFeeds, DownloadAll}
 
 // StartUpdate asks for an Update with the settings as they are, and returns once it is admitted. It has everything follow
-// the settings but a feed's changed source, which only a check or a download sees. parse has it read each feed's last
-// download again too.
+// the settings but a feed's changed source or list script, which wait for the feed's next scheduled check or a forced
+// download. parse has it read each feed's last download again too, with a changed script.
 func (c Client) StartUpdate(ctx context.Context, parse bool, download string) error {
 	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "both", "forceParse": parse, "forceDownload": download}, nil)
 }

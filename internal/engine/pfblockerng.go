@@ -307,7 +307,7 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 // follows says whether Core was told of the file's token.
 func (u *pfbUpdates) follows(file pfbFile) bool { return file.Token != "" && file.Token == u.settled }
 
-// settle has Core follow the confirmed settings. The scripts go first: the token has Core start an Update that runs them.
+// settle has Core follow the confirmed settings. The scripts go first: the token has Core start an Update that may run them.
 // What fails here is tried again at the next look.
 func (u *pfbUpdates) settle(ctx context.Context, seen pfbSeen) error {
 	if u.follows(seen.file) {
