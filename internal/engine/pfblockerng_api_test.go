@@ -85,7 +85,7 @@ func TestPfbAPI(t *testing.T) {
 	b.core.Failures = nil
 	b.restart()
 	a.updates = b.pfbUpdates
-	b.after(0, "")
+	b.after(0, "settings")
 
 	for body, want := range map[string]string{"{}": "manual both none", `{"forceParse":true}`: "manual both none parse", `{"forceDownload":"scheduled"}`: "manual both scheduled",
 		`{"forceDownload":"feeds"}`: "manual both feeds", `{"forceParse":true,"forceDownload":"all"}`: "manual both all parse"} {

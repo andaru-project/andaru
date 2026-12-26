@@ -31,7 +31,7 @@ type pfbBench struct {
 // newPfbBench runs revision 7, confirmed and not followed yet.
 func newPfbBench(t *testing.T) *pfbBench {
 	b := &pfbBench{t: t, core: pfbtest.New(t), clock: time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC)}
-	b.run.settings = &pfblockerng.Settings{IPSettings: &pfblockerng.IPSettings{ScheduledUpdates: true}, IPLists: []pfblockerng.IPList{{ID: "pfl_1", Name: "Abuse", Family: "ipv4", Enabled: true,
+	b.run.settings = &pfblockerng.Settings{IPSettings: &pfblockerng.IPSettings{}, IPLists: []pfblockerng.IPList{{ID: "pfl_1", Name: "Abuse", Family: "ipv4", Enabled: true,
 		Feeds: []pfblockerng.Feed{{Name: "a", Format: "auto", Source: "https://a.example/1"}}}}}
 	b.core.Started = func() { b.core.Update["startedAt"] = b.clock.Unix() }
 	b.restart()
@@ -116,8 +116,10 @@ func TestPfbFollow(t *testing.T) {
 	b.after(time.Hour, "")
 	b.save(8)
 	b.after(time.Minute, "token 8, settings")
-	// An engine that starts anew has nothing to do again. A boot places the file without its token.
+	// An engine that starts anew cannot know what Core was told, and tells it once more. A boot places the file without its
+	// token.
 	b.restart()
+	b.after(time.Minute, "settings")
 	b.after(time.Minute, "")
 	b.set.Token = ""
 	b.after(time.Minute, "token 8, settings")
@@ -126,16 +128,33 @@ func TestPfbFollow(t *testing.T) {
 // What is not confirmed is not followed, also when it is taken back: what ran before then has its own token again.
 func TestPfbFollowNotBeforeTheConfirmation(t *testing.T) {
 	b := newPfbBench(t)
-	b.followed()
+	script := func(content string) { // the generation's own
+		settings := *b.run.settings
+		settings.Scripts = []pfblockerng.Script{{ID: "lsc_1", Name: "ip_pre_x.star", Content: content}}
+		b.run.settings = &settings
+	}
+	unchanged := func(when string) {
+		t.Helper()
+		if got := b.core.Scripts["ip_pre_x.star"]; got != "one" {
+			t.Fatalf("%s Core has the script %q", when, got)
+		}
+	}
+	script("one")
+	b.after(0, "save ip_pre_x.star, token 7, settings")
 	b.run.pending = true
 	b.save(8)
+	script("two")
 	b.after(time.Minute, "")
+	unchanged("before the confirmation")
 	if err := b.updateNow(t.Context(), false, pfblockerng.DownloadNone); !errors.Is(err, errPfbPending) || b.core.Took() != "" {
 		t.Fatalf("%v", err)
 	}
+	unchanged("after a person asked")
 	b.run.pending = false
 	b.save(7) // rolled back
+	script("one")
 	b.after(time.Minute, "token 7, settings")
+	unchanged("after the rollback")
 	b.run.pending = true
 	b.save(9)
 	b.after(time.Minute, "")
@@ -206,6 +225,39 @@ func TestPfbFollowScripts(t *testing.T) {
 	b.after(time.Minute, "delete ip_pre_x.star, token 8, settings")
 }
 
+// Core is told of a token until it took it: once more after it refused, and after an engine's start in between. Until then
+// the change waits.
+func TestPfbFollowToldAgain(t *testing.T) {
+	b := newPfbBench(t)
+	waits := func(want bool) {
+		t.Helper()
+		if s, err := b.status(t.Context(), nil); err != nil || s.Waiting != want || s.NextUpdate != nil {
+			t.Fatalf("waiting %v, promises %v: %v", s.Waiting, s.NextUpdate, err)
+		}
+	}
+	b.core.Refuse["SettingsChanged"] = "internal"
+	b.after(0, "token 7")
+	waits(true)
+	delete(b.core.Refuse, "SettingsChanged")
+	b.after(time.Minute, "settings")
+	waits(false)
+	b.save(8)
+	b.core.Refuse["SettingsChanged"] = "internal"
+	b.after(time.Minute, "token 8")
+	b.restart()
+	delete(b.core.Refuse, "SettingsChanged")
+	waits(true)
+	b.after(time.Minute, "settings")
+	waits(false)
+	// The same token again, as after a rollback, is told again: Core has read a file without it in between.
+	b.save(8)
+	b.core.Refuse["SettingsChanged"] = "internal"
+	b.after(time.Minute, "token 8")
+	delete(b.core.Refuse, "SettingsChanged")
+	b.after(time.Minute, "settings")
+	b.after(time.Minute, "")
+}
+
 // While an Update runs, no script changes under it: the change follows once it ended.
 func TestPfbFollowAfterAnUpdate(t *testing.T) {
 	b := newPfbBench(t)
@@ -261,6 +313,44 @@ func TestPfbRefused(t *testing.T) {
 	}
 }
 
+// Scheduled Updates that go on meanwhile do not hide that a change cannot be followed.
+func TestPfbRefusedDuringUpdates(t *testing.T) {
+	b := newPfbBench(t)
+	b.followed()
+	b.save(8)
+	b.refuse = errors.New("not written")
+	for range 6 {
+		b.after(5*time.Minute, "")
+		b.starts("scheduled")
+		b.after(time.Minute, "")
+		b.ends(pfblockerng.Succeeded)
+	}
+	if told, _ := b.told(); told != pfbRefused {
+		t.Fatalf("told %d", told)
+	}
+	b.starts("scheduled")
+	b.after(time.Minute, "")
+	if told, _ := b.told(); told != pfbRefused {
+		t.Fatalf("told %d while one runs", told)
+	}
+	b.refuse = nil
+	b.core.Running = false
+	b.core.Update["finishedAt"], b.core.Update["result"] = b.clock.Unix(), pfblockerng.Succeeded
+	b.after(0, "token 8, settings")
+	if told, _ := b.told(); told != pfbFine {
+		t.Fatalf("told %d once it is followed", told)
+	}
+	// One that only did not answer for a while is no news once an Update runs.
+	b.core.Stop()
+	b.after(time.Minute, "")
+	b.core.Start(t)
+	b.starts("scheduled")
+	b.after(time.Minute, "")
+	if !b.refusing.IsZero() {
+		t.Fatal("still refusing")
+	}
+}
+
 // Nothing is told of a Core that does not run because no list is on.
 func TestPfbRefusedNotWhileOff(t *testing.T) {
 	b := newPfbBench(t)
@@ -312,7 +402,7 @@ func TestPfbToldOfAFailure(t *testing.T) {
 	told(pfbFailed)
 	b.restart()
 	told(pfbUnknown)
-	b.after(0, "")
+	b.after(0, "settings")
 	told(pfbFailed)
 	b.starts("apply")
 	b.after(time.Minute, "")
@@ -320,7 +410,9 @@ func TestPfbToldOfAFailure(t *testing.T) {
 	b.restart()
 	b.after(0, "")
 	told(pfbUnknown) // Core shows the one that runs
-	b.ends(pfblockerng.Succeeded)
+	b.core.Running = false
+	b.core.Update["finishedAt"], b.core.Update["result"] = b.clock.Unix(), pfblockerng.Succeeded
+	b.after(0, "settings")
 	told(pfbFine)
 }
 

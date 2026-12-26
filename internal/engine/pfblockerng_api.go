@@ -129,8 +129,8 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	case u.ended != nil:
 		last = *u.ended
 	}
-	// Without a token Core does not know of the change yet.
-	out.Waiting = seen.file.Token == "" || last.PendingApply
+	// Core knows of a change once it was told of the file's token.
+	out.Waiting = !u.follows(seen.file) || last.PendingApply
 	if err == nil && last.PendingApply && !out.ApplyPending && !last.Running {
 		next := u.now().UTC().Truncate(pfbQuarter).Add(pfbQuarter)
 		out.NextUpdate = &next

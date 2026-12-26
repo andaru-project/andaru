@@ -78,6 +78,8 @@ type pfbUpdates struct {
 	failed      atomic.Pointer[[]pfblockerng.ListFailure]
 	// trouble is what there is to tell of the Updates: the notifications must not wait for a look.
 	trouble atomic.Int32
+	// settled is the token that Core was last told of, "" while that is not known: the change it stands for waits until then.
+	settled string
 	// refusing is since when Core refuses, or does not answer, zero while it does.
 	refusing time.Time
 	// repaired says that an Update was asked for the damaged file that damaged tells of, and mended is the last generation
@@ -221,7 +223,9 @@ func (u *pfbUpdates) turn(ctx context.Context) (time.Duration, error) {
 		return pfbLook, nil
 	}
 	if err == nil && seen.update.Running {
-		u.refusing = time.Time{}
+		if seen.live.pending || u.follows(seen.file) {
+			u.refusing = time.Time{}
+		}
 		return pfbPoll, nil
 	}
 	wait := pfbLook
@@ -304,25 +308,38 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 	return live.damaged != 0 && live.damaged != u.mended
 }
 
+// follows says whether Core was told of the file's token.
+func (u *pfbUpdates) follows(file pfbFile) bool { return file.Token != "" && file.Token == u.settled }
+
 // settle has Core follow the confirmed settings. The scripts go first: the token has Core start an Update that runs them.
-// Without a token nothing waits in Core, so what fails here is tried again at the next look.
+// What fails here is tried again at the next look.
 func (u *pfbUpdates) settle(ctx context.Context, seen pfbSeen) error {
-	if seen.file.Token != "" {
+	if u.follows(seen.file) {
 		return nil
 	}
-	if err := u.core.SyncScripts(ctx, seen.live.settings.Scripts); err != nil {
+	token := seen.file.Token
+	if token == "" {
+		if err := u.core.SyncScripts(ctx, seen.live.settings.Scripts); err != nil {
+			return err
+		}
+		u.settled = "" // the token may be one that Core was told of before, as after a rollback
+		if err := u.follow(ctx, seen.live.id); err != nil {
+			return err
+		}
+		// It is not written once an apply has begun since the look.
+		file, err := u.file()
+		if err != nil {
+			return err
+		}
+		if token = file.Token; token == "" {
+			return errPfbPending
+		}
+	}
+	if err := u.core.SettingsChanged(ctx); err != nil {
 		return err
 	}
-	if err := u.follow(ctx, seen.live.id); err != nil {
-		return err
-	}
-	// It is not written once an apply has begun since the look.
-	if file, err := u.file(); err != nil {
-		return err
-	} else if file.Token == "" {
-		return errPfbPending
-	}
-	return u.core.SettingsChanged(ctx)
+	u.settled = token
+	return nil
 }
 
 // ask asks for an Update, of confirmed settings only.
