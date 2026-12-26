@@ -35,6 +35,8 @@ const (
 	activateLimit = 45 * time.Second
 	verbLimit     = 60 * time.Second
 	restoreLimit  = 20 * time.Second
+	// restorePfBlockerNG is how long a restore waits for pfBlockerNG.
+	restorePfBlockerNG = 5 * time.Second
 	// Verbs that restart units, which a tool otherwise waits on for a minute (#604).
 	certSyncLimit     = 20 * time.Second
 	addonControlLimit = 25 * time.Second
@@ -79,7 +81,8 @@ type Realizer struct {
 	HealthGet func(ctx context.Context, url string) (int, error)
 	// fchown lets unprivileged tests record the owner given to an open add-on file, by its name; nil: fchown.
 	fchown func(name string, uid, gid int) error
-	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on.
+	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on, and pfBlockerNG
+	// that fails does not fail it.
 	restoring bool
 	// emptyLists is set while a boot or a rollback loads a filter without filling pfBlockerNG's lists.
 	emptyLists bool
@@ -566,7 +569,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
-	return r.pfblockerng(ctx, from, to)
+	return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

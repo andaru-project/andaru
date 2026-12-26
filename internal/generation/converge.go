@@ -231,7 +231,7 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if chain == nil {
 		target = keepToken(held, target)
 	}
-	if err := r.stopPfBlockerNG(ctx, held, target); err != nil {
+	if err := r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.stopPfBlockerNG(ctx, held, target) }); err != nil {
 		return err
 	}
 	recreateWG := r.changedWireGuard(held, target)
