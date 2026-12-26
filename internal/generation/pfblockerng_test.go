@@ -281,6 +281,47 @@ func TestPfBlockerNGFails(t *testing.T) {
 	}
 }
 
+// What ran before comes back also when pfBlockerNG has a fault, after a rollback and after an apply that failed.
+func TestPfBlockerNGFailsInARestore(t *testing.T) {
+	const settings = `{"revision":7,"projections":{}}`
+	for name, breaks := range map[string]func(*fakePfBlockerNG){
+		"no answer": func(f *fakePfBlockerNG) { f.dead = coreUnit; f.end() },
+		"not taken": func(f *fakePfBlockerNG) { f.refuses = "SettingsChanged" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.r.VerifyWait = b.r.Poll
+			f := newFakePfBlockerNG(b)
+			b.live(one)
+			before := b.applied(withSettings(settings))
+			if err := b.r.Confirm(t.Context(), before); err != nil {
+				t.Fatal(err)
+			}
+			restored := func(what string) {
+				t.Helper()
+				p, err := readPointers(b.r.dir())
+				if err != nil || p.Pending != nil || !is(p.Live, before) || !b.exists(pfblockerng.SettingsFile[1:]) {
+					t.Fatalf("%s: %+v %v", what, p, err)
+				}
+			}
+			other := withSettings(settings)
+			other["50-andaru-eth0.network"] = uplinkStatic
+			id := b.applied(other)
+			f.mu.Lock()
+			breaks(f)
+			f.mu.Unlock()
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			restored("a rollback")
+			if err := b.r.Activate(t.Context(), b.gen(withSettings(`{"revision":8,"projections":{}}`))); err == nil {
+				t.Fatal("an apply that pfBlockerNG does not take went through")
+			}
+			restored("an apply that failed")
+		})
+	}
+}
+
 // Boot places the file and leaves the start to systemd.
 func TestPfBlockerNGBoot(t *testing.T) {
 	b := newBench(t)

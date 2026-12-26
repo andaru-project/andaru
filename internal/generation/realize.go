@@ -79,7 +79,8 @@ type Realizer struct {
 	HealthGet func(ctx context.Context, url string) (int, error)
 	// fchown lets unprivileged tests record the owner given to an open add-on file, by its name; nil: fchown.
 	fchown func(name string, uid, gid int) error
-	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on.
+	// restoring is set while files that ran before come back: a reload that fails then restarts the add-on, and pfBlockerNG
+	// that fails does not fail it.
 	restoring bool
 	// emptyLists is set while a boot or a rollback loads a filter without filling pfBlockerNG's lists.
 	emptyLists bool
@@ -566,7 +567,14 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
-	return r.pfblockerng(ctx, from, to)
+	err := r.pfblockerng(ctx, from, to)
+	if err != nil && r.restoring {
+		// It would lose the configuration that ran for an older one. systemd starts both units again, and the engine tells Core
+		// of its settings until it takes them.
+		slog.Warn("a generation is restored without pfBlockerNG", "error", err)
+		return nil
+	}
+	return err
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.
