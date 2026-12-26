@@ -250,6 +250,14 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^A change waits for the next UpdateLast checked 2026-12-21 08:00/);
   });
 
+  it('says that an apply waits for its confirmation, before which no Update follows', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    routes({ '/api/v1/pfblockerng/status': { ...status, applyPending: true, nextUpdate: null, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Waits for the apply to be confirmed');
+  });
+
   it('shows odd status to somebody who may read it without breaking', async () => {
     routes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null } });
     renderIP(['configuration.read', 'status.read']);

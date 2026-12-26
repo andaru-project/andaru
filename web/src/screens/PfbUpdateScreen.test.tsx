@@ -43,7 +43,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
-    expect(screen.getByText(/The Update that changes that starts at 2026-12-21 08:15/)).toBeInTheDocument();
+    expect(screen.getByText(/The Update that changes that starts on the quarter hour, at 2026-12-21 08:15:00 \+00:00 at the earliest/)).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates next look for lists that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates are on, counted from Sunday at 00:00.')).toBeInTheDocument();
     expect(screen.getByText(/As saved: a change to it takes effect once applied/)).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByText('Put off')).toBeInTheDocument();
     expect(screen.getByText(/It is tried again/)).toBeInTheDocument();
     expect(screen.queryByText(/shortly|as soon as/)).toBeNull();
-    expect(screen.getByText(/The Update that changes that starts at a quarter hour\./)).toBeInTheDocument();
+    expect(screen.getByText(/The Update that changes that starts on the quarter hour\./)).toBeInTheDocument();
   });
 
   it('says the lists are made from the settings in effect only while Core answers', async () => {
@@ -173,7 +173,7 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
     expect(screen.getByText(/Not while an apply waits for its confirmation/)).toBeInTheDocument();
-    expect(screen.getByText('An apply waits for its confirmation. The lists are updated once it is confirmed.')).toBeInTheDocument();
+    expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
   });
 
   it('says pfBlockerNG is off, and shows a reader of the status no button', async () => {
