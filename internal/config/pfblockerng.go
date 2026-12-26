@@ -22,6 +22,7 @@ const (
 	pfblockerngCredentialRequired msg.Key = "config.pfblockerng.credentialRequired"
 	pfblockerngCredentialUnknown  msg.Key = "config.pfblockerng.credentialUnknown"
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
+	pfblockerngDownloadFromNone   msg.Key = "config.pfblockerng.downloadFromNone"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
@@ -349,6 +350,8 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		}
 		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
+		} else if a.IsValid() && a.Unmap().IsUnspecified() {
+			bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}

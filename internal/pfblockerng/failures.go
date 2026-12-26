@@ -22,7 +22,6 @@ const (
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
 	failedDisk         msg.Key = "pfblockerng.failed.diskFull"
 	failedBindFamily   msg.Key = "pfblockerng.failed.downloadFromFamily"
-	failedBindNothing  msg.Key = "pfblockerng.failed.downloadFromNone"
 	failedDownload     msg.Key = "pfblockerng.failed.download"
 	failedEmpty        msg.Key = "pfblockerng.failed.empty"
 	failedFiles        msg.Key = "pfblockerng.failed.files"
@@ -60,7 +59,6 @@ var failures = func() map[string]*msg.Error {
 	for codes, m := range map[string]*msg.Error{
 		"extraction_failed probe_failed unsafe_member_name":                   msg.New(failedArchive),
 		"bind_address_family_missing":                                         msg.New(failedBindFamily),
-		"bind_address_unspecified":                                            msg.New(failedBindNothing),
 		"credential_missing":                                                  msg.New(failedCredentials),
 		"feed_failed feed_fetch_failed feed_probe_failed":                     msg.New(failedDownload),
 		"staging_space_low":                                                   msg.New(failedDisk),

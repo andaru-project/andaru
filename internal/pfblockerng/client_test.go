@@ -141,7 +141,6 @@ func TestClientFailures(t *testing.T) {
 		{"geoip", "country_lookup_failed", nil, "   : The country database cannot be opened. Until it can, dMax blocks no whole /24, and Max blocks none while countries are excluded on IP › Reputation."},
 		{"geoip", "country_database_missing", nil, "   : There is no country database. It comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP. Until it is there, dMax blocks no whole /24, and Max blocks none while countries are excluded on IP › Reputation."},
 		{"feed/ipv4:a_v4", "bind_address_family_missing", nil, "ipl_4 Bad ipv4 a: Download from address has the wrong kind of address for this feed: IPv4 where the server or the proxy has only IPv6, or the other way round. Enter one of the other kind, or leave it empty."},
-		{"feed/ipv4:a_v4", "bind_address_unspecified", nil, "ipl_4 Bad ipv4 a: Download from address is 0.0.0.0 or ::, which is no address of this firewall. Enter one that is, or leave it empty."},
 		{"dnsbl/ip-holes", "ip_unlocks_unreadable", nil, "   : Some of the unlocked addresses could not be read, so they are blocked again. Unlock them again if you still need to."},
 		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
