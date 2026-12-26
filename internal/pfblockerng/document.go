@@ -459,7 +459,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
-		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "maxmindCsvDisabled": false},
+		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en"},
 		"hooks":  {"rows": hooks},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},
