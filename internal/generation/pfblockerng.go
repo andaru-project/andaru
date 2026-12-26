@@ -25,7 +25,9 @@ const (
 
 // pfblockerngStep runs a step of pfBlockerNG's, whose fault fails an apply but no restore: that would lose the configuration
 // that ran for an older one, and a long wait would leave the add-ons' check no time. systemd goes on with a restart or a stop
-// that nobody waits for, and the engine tells Core of its settings until it takes them.
+// that it took and nobody waits for, and the engine tells Core of its settings until it takes them.
+// shortcut: a stop that never reaches systemd leaves both units running without a file until lists are on again or a reboot;
+// have an apply without lists stop them when that is seen to happen.
 func (r Realizer) pfblockerngStep(ctx context.Context, step func(context.Context) error) error {
 	if !r.restoring {
 		return step(ctx)
@@ -33,7 +35,7 @@ func (r Realizer) pfblockerngStep(ctx context.Context, step func(context.Context
 	ctx, cancel := context.WithTimeout(ctx, restorePfBlockerNG)
 	defer cancel()
 	if err := step(ctx); err != nil {
-		slog.Warn("a generation is restored without pfBlockerNG", "error", err)
+		slog.Warn("a generation is restored despite a fault of pfBlockerNG", "error", err)
 	}
 	return nil
 }
