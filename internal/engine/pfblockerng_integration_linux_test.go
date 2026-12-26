@@ -7,14 +7,56 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/secret"
 )
+
+// What runs is read from the generations folder: its number, its settings and whether an apply awaits its confirmation.
+func TestLivePfb(t *testing.T) {
+	requireRoot(t)
+	stateDir := filepath.Join(privateTestDir(t), "state")
+	store, err := config.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	change, err := config.ObjectChange("create", "pfblockerng.ipLists", "", nil, []byte(`{"name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"never"},"entries":"192.0.2.1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := store.Save(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := string(result.SavedVersion)
+	seedLiveFiles(t, stateDir, 1, saved, nil)
+	seedLiveFiles(t, stateDir, 2, saved, nil)
+	seen, err := livePfb(stateDir, store)(t.Context())
+	if err != nil || seen.id != 2 || seen.pending || seen.settings == nil || len(seen.settings.IPLists) != 1 {
+		t.Fatalf("%+v %v", seen, err)
+	}
+	one, two := 1, 2
+	raw, err := json.Marshal(generation.Pointers{Live: &two, Pending: &two, Confirmed: &one})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), "pointers.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err = livePfb(stateDir, store)(t.Context()); err != nil || seen.id != 2 || !seen.pending {
+		t.Fatalf("%+v %v", seen, err)
+	}
+}
 
 // The lists through the API: Core's refusal is the field's, and the preview has the settings file without its secrets.
 func TestPfBlockerNGLists(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -237,40 +237,6 @@ func (s *Settings) Refs() map[string]Secret {
 	return out
 }
 
-// Sources says of each feed that is on, in a list that is on, where its content comes from, by its FeedID: another value
-// needs another download. Its headers count, and a secret where it is part of the address or of a header, as a {field},
-// by its version. A country is not among them: Core makes it from the country data, and again when that changes.
-func (s *Settings) Sources() map[string]string {
-	secrets := map[string]map[string]Secret{}
-	for _, c := range s.Credentials {
-		secrets[c.ID] = c.Secrets
-	}
-	out := map[string]string{}
-	for i := range s.IPLists {
-		if !s.IPLists[i].Enabled {
-			continue // Core drops what it has of a list that is off, and of a feed
-		}
-		for _, f := range s.IPLists[i].Feeds {
-			if f.State == "disabled" {
-				continue
-			}
-			source, text := f.Format+" "+f.Source, f.Source
-			for _, h := range f.Headers {
-				text += " " + h.Value
-				source += " " + strconv.Quote(h.Name) + strconv.Quote(h.Value) // a header may choose what the server answers
-			}
-			for _, field := range sortedKeys(secrets[f.Credential]) {
-				if ref := secrets[f.Credential][field]; strings.Contains(text, "{"+field+"}") {
-					source += " " + ref.Secret + " " + ref.Version
-				}
-			}
-			sum := sha256.Sum256([]byte(source)) // an address may hold a key
-			out[s.IPLists[i].FeedID(f.Name)] = hex.EncodeToString(sum[:8])
-		}
-	}
-	return out
-}
-
 func (s *Settings) uses(credential string) bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool {
 		return slices.ContainsFunc(l.Feeds, func(f Feed) bool { return f.Credential == credential })
@@ -286,9 +252,9 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	hidden := s.document(func(string) string { return redacted })
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
-	// script, as one that a feed names may load any other. It does not follow the hooks: the engine asks for an Update while
-	// the lists are not made from the revision that is placed, and a hook changes nothing of them. Core reads the rows and
-	// the hooks' files at each Update.
+	// script, as one that a feed names may load any other. It does not follow the hooks: it is the pending token too, by which
+	// Core starts an Update (WithToken), and a hook changes nothing of the lists. Core reads the rows and the hooks' files
+	// at each Update.
 	scripts := map[string]string{}
 	for _, own := range s.Scripts {
 		scripts[own.Name] = own.Content
@@ -305,6 +271,37 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		return encode(map[string]any{"format": 1, "revision": revision, "projections": wrapped})
 	}
 	return file(s.document(values(secrets))), file(hidden)
+}
+
+// FileState is what a settings file says of itself.
+type FileState struct {
+	Revision uint64
+	// Token is the pending token, "" without one. Core puts the file's settings into effect in an Update of its own when it
+	// has the token of none that it put into effect.
+	Token string `json:"pendingToken"`
+}
+
+// ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
+func ReadFile(content []byte) (FileState, error) {
+	var f FileState
+	if json.Unmarshal(content, &f) != nil || f.Revision == 0 {
+		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
+	}
+	return f, nil
+}
+
+// WithToken is a settings file with its pending token: its revision, which follows all that an Update makes the lists from.
+func WithToken(content []byte) ([]byte, error) {
+	f, err := ReadFile(content)
+	if err != nil {
+		return nil, err
+	}
+	doc := map[string]json.RawMessage{}
+	if json.Unmarshal(content, &doc) != nil {
+		return nil, errors.New("pfBlockerNG's settings file does not read")
+	}
+	doc["pendingToken"] = json.RawMessage(strconv.Quote(strconv.FormatUint(f.Revision, 10)))
+	return []byte(encode(doc)), nil
 }
 
 // values gives a secret's value by its name, for the document to hold.
@@ -462,7 +459,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.
-		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en", "maxmindCsvDisabled": false},
+		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en"},
 		"hooks":  {"rows": hooks},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},

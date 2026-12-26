@@ -23,6 +23,8 @@ type Core struct {
 	// Update is the last one, as Core shows it; nil is none.
 	Update  map[string]any
 	Running bool
+	// Pending says that the settings file holds a change that waits for an Update.
+	Pending bool
 	// Scripts are the administrator's, and BuiltIn the names of Core's own.
 	Scripts map[string]string
 	BuiltIn []string
@@ -131,9 +133,15 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := any(map[string]any{})
 	switch method {
-	case "GetVersion", "SettingsChanged":
+	case "GetVersion":
+	case "SettingsChanged":
+		c.Calls = append(c.Calls, "settings")
 	case "GetUpdate":
-		answer = map[string]any{"running": c.Running, "update": c.Update, "log": "hunter2", "next": "0"}
+		shown := map[string]any{"running": c.Running, "update": c.Update, "log": "hunter2", "next": "0"}
+		if c.Pending { // else it is absent
+			shown["pendingApply"] = true
+		}
+		answer = shown
 	case "GetSchedule":
 		answer = map[string]any{"scheduled": true, "feeds": map[string]int64{"lastRun": 0, "nextDue": c.NextDue}, "extras": map[string]any{}, "lastSuccessfulCheck": c.Checked}
 	case "GetFeedCatalog":
@@ -151,7 +159,7 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			RequestID, Trigger, Scope, ForceDownload, Lifecycle, PkgOp string
 			ForceParse                                                 bool
 		}
-		if strict.Decode(&asked) != nil || asked.ForceParse { // which the engine never asks for
+		if strict.Decode(&asked) != nil {
 			refuse("invalid_argument")
 			return
 		}
@@ -159,9 +167,13 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			refuse("conflict")
 			return
 		}
-		c.Calls = append(c.Calls, p.Trigger+" "+p.Scope+" "+p.ForceDownload)
+		call := p.Trigger + " " + p.Scope + " " + p.ForceDownload
+		if asked.ForceParse {
+			call += " parse"
+		}
+		c.Calls = append(c.Calls, call)
 		c.Running = true
-		c.Update = map[string]any{"trigger": p.Trigger, "scope": p.Scope, "forceParse": false, "forceDownload": p.ForceDownload}
+		c.Update = map[string]any{"trigger": p.Trigger, "scope": p.Scope, "forceParse": asked.ForceParse, "forceDownload": p.ForceDownload}
 		if c.Started != nil {
 			c.Started()
 		}

@@ -80,7 +80,7 @@ type notices struct {
 	// openvpnDown are the units of the placed OpenVPN servers that do not run.
 	openvpnDown func(context.Context) ([]string, error)
 	// pfbDown are pfBlockerNG's units that do not run though a list is on, and pfbTold what its Updates have to
-	// tell.
+	// tell, if that is known yet.
 	pfbDown func(context.Context) ([]string, error)
 	pfbTold func() (int32, error)
 	// pfbLists are its lists and feeds that failed, and whether that is known yet.
@@ -297,13 +297,17 @@ func (n *notices) state(ctx context.Context) {
 				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
 	}
-	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) && told != pfbFine {
-		subject, detail := msg.New(noticePfbUpdateSubject), msg.New(noticePfbUpdateDetail)
-		if told == pfbRefused {
-			subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
+	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) {
+		if r, ok := n.sent[pfbUpdateKey]; ok && told == pfbUnknown {
+			want[pfbUpdateKey] = r
+		} else if told == pfbFailed || told == pfbRefused {
+			subject, detail := msg.New(noticePfbUpdateSubject), msg.New(noticePfbUpdateDetail)
+			if told == pfbRefused {
+				subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
+			}
+			want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
+				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
-		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
-			Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 	}
 	if failed, known, err := n.pfbLists(); read("pfBlockerNG's failed lists", err, func(k string) bool { return k == pfbListsKey }) {
 		if r, ok := n.sent[pfbListsKey]; ok && !known {
@@ -362,8 +366,6 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 			line = msg.New(noticePfbListsCountry).With(map[string]any{"list": f.Name, "family": family, "count": len(f.Countries), "reason": f.Reason})
 		case len(f.Countries) > 0:
 			line = msg.New(noticePfbListsCodes).With(map[string]any{"list": f.Name, "family": family, "countries": strings.Join(f.Countries, ", "), "reason": f.Reason})
-		case f.Feed != "" && f.OldSource:
-			line = msg.New(noticePfbListsFeedOld).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
 		case f.Feed != "":
 			line = msg.New(noticePfbListsFeed).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
 		case f.ID != "":

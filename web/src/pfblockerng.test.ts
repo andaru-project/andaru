@@ -50,7 +50,7 @@ describe('pfblockerng', () => {
   });
 
   it('knows a failure of the country data from those of lists and feeds', () => {
-    const f = (over: object, key: string) => ({ id: '', name: '', family: '' as const, feed: '', since: null, reason: { message: '', key }, oldSource: false, ...over });
+    const f = (over: object, key: string) => ({ id: '', name: '', family: '' as const, feed: '', since: null, reason: { message: '', key }, ...over });
     const others = [
       f({ id: 'ipl_1', name: 'A', family: 'ipv4', countries: ['DE'] }, 'pfblockerng.failed.countryNoData'), f({ id: 'ipl_1', name: 'A', family: 'ipv4', feed: 'a' }, 'pfblockerng.failed.httpStatus'),
       f({ name: 'deny', family: 'ipv4' }, 'pfblockerng.failed.countryData'), f({}, 'pfblockerng.failed.diskFull'), { ...f({}, ''), reason: null },

@@ -17,8 +17,8 @@ const status: PfbStatus = {
   update: { trigger: 'manual', startedAt: '2026-12-21T08:00:00Z', finishedAt: '2026-12-21T08:01:00Z', result: 'success' },
   waiting: true, applyPending: false, nextUpdate: '2026-12-21T08:15:00Z', nextScheduled: '2026-12-22T00:00:00Z', lists: [],
   failures: [
-    { id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T07:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' }, oldSource: false },
-    { id: '', name: '', family: '', feed: '', since: null, reason: null, oldSource: false },
+    { id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T07:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } },
+    { id: '', name: '', family: '', feed: '', since: null, reason: null },
   ],
 };
 
@@ -43,7 +43,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
-    expect(screen.getByText(/The engine asks for the Update that changes that at 2026-12-21 08:15/)).toBeInTheDocument();
+    expect(screen.getByText(/The Update that changes that starts on the quarter hour, at 2026-12-21 08:15:00 \+00:00 at the earliest/)).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates next look for lists that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates are on, counted from Sunday at 00:00.')).toBeInTheDocument();
     expect(screen.getByText(/As saved: a change to it takes effect once applied/)).toBeInTheDocument();
@@ -85,18 +85,18 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByText('Put off')).toBeInTheDocument();
     expect(screen.getByText(/It is tried again/)).toBeInTheDocument();
     expect(screen.queryByText(/shortly|as soon as/)).toBeNull();
-    expect(screen.getByText(/The engine asks for the Update at a quarter hour;/)).toBeInTheDocument();
+    expect(screen.getByText(/The Update that changes that starts on the quarter hour\./)).toBeInTheDocument();
   });
 
-  it('does not say the lists are made from the settings in effect while one keeps its old source', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, failures: [{ ...status.failures[0], oldSource: true }] } });
+  it('says the lists are made from the settings in effect only while Core answers', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, core: false } });
     const { unmount } = renderUpdate();
-    expect(await screen.findByRole('table', { name: 'Failures' })).toBeInTheDocument();
-    expect(screen.queryByText('The lists are made from the settings in effect.')).toBeNull();
+    expect(await screen.findByText('Core is not running')).toBeInTheDocument();
+    expect(screen.queryByText(/The lists are made from the settings in effect\./)).toBeNull();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false } });
     renderUpdate();
-    expect(await screen.findByText('The lists are made from the settings in effect.')).toBeInTheDocument();
+    expect(await screen.findByText(/The lists are made from the settings in effect\./)).toBeInTheDocument();
   });
 
   it('says no failure only while Core answers', async () => {
@@ -173,7 +173,7 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
     expect(screen.getByText(/Not while an apply waits for its confirmation/)).toBeInTheDocument();
-    expect(screen.getByText('An apply waits for its confirmation. The lists are updated once it is confirmed.')).toBeInTheDocument();
+    expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
   });
 
   it('says pfBlockerNG is off, and shows a reader of the status no button', async () => {

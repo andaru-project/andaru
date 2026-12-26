@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 type ctlRequest struct {
@@ -118,8 +119,23 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		req.method, req.path, req.kind, req.status = "POST", "/api/v1/ddns/"+args[2]+"/update", "accepted", 202
 		return req, nil
 	}
-	if len(args) == 2 && args[0] == "pfblockerng" && args[1] == "update" {
+	if len(args) >= 2 && args[0] == "pfblockerng" && args[1] == "update" {
+		fs := flag.NewFlagSet("update", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		fs.Usage = func() {} // the caller prints the command's usage
+		parse := fs.Bool("force-parse", false, "")
+		download := fs.String("force-download", pfblockerng.DownloadNone, "")
+		if e := fs.Parse(args[2:]); e != nil {
+			return req, e
+		}
+		if fs.NArg() > 0 || !slices.Contains(pfblockerng.Downloads, *download) {
+			return req, errUsage
+		}
 		req.method, req.path, req.kind, req.status = "POST", "/api/v1/pfblockerng/update", "accepted", 202
+		req.payload, _ = json.Marshal(struct {
+			ForceParse    bool   `json:"forceParse"`
+			ForceDownload string `json:"forceDownload"`
+		}{*parse, *download})
 		return req, nil
 	}
 	if len(args) >= 2 && args[0] == "pfblockerng" {

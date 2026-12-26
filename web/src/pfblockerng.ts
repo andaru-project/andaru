@@ -132,7 +132,6 @@ export interface PfbFailure {
   countries?: string[];
   since: string | null;
   reason: EngineMessage | null;
-  oldSource: boolean;
 }
 
 // failedPart is what failed of a list, as the pages name it: one of its feeds, some of its countries, or the list itself.

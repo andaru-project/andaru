@@ -35,6 +35,7 @@ type realizeVerbs interface {
 	SyncPrefixes(ctx context.Context) error
 	FillAliases(ctx context.Context) error
 	FillLists(ctx context.Context) error
+	FollowLists(ctx context.Context, id int) error
 	ReleaseAddonsHold(ctx context.Context) error
 	AddonControl(ctx context.Context, action, slug string) error
 	SyncAddonBusTokens(ctx context.Context, tokens map[string]string) error
@@ -144,7 +145,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	parseErr := flags.Parse(slices.DeleteFunc(slices.Clone(args), isHelp))
 	verb := flags.Arg(0)
 	want := map[string]int{
-		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
+		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
 		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1, "console-password": 0,
 	}
@@ -163,7 +164,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		return usageError(stderr, realizeUsage, "andaru realize")
 	}
 	switch verb {
-	case "activate", "rollback", "confirm":
+	case "activate", "rollback", "confirm", "lists-follow":
 		if !generationID.MatchString(rest[0]) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
@@ -267,7 +268,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		return openvpnControlVerb(ctx, rest[1], rest[2], stderr)
 	}
 	id := 0
-	if verb == "activate" || verb == "rollback" || verb == "confirm" {
+	if verb == "activate" || verb == "rollback" || verb == "confirm" || verb == "lists-follow" {
 		id, _ = strconv.Atoi(rest[0])
 	}
 	verbs, err := build(*stateDir, *busSocket)
@@ -296,6 +297,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		err = verbs.FillAliases(ctx)
 	case "lists":
 		err = verbs.FillLists(ctx)
+	case "lists-follow":
+		err = verbs.FollowLists(ctx, id)
 	case "addons-release-hold":
 		err = verbs.ReleaseAddonsHold(ctx)
 	case "addon-ctl":
@@ -322,8 +325,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "rule-counters-save":
 		err = verbs.SaveCounters(ctx)
 	}
-	// A verb on a generation may change its state even when it fails, so the bus hears of each one.
-	if id != 0 && *busSocket != "" {
+	// A verb on a generation may change its state even when it fails, so the bus hears of each one. lists-follow changes none,
+	// and the engine, which runs it and tries again at each event, would hear itself.
+	if id != 0 && verb != "lists-follow" && *busSocket != "" {
 		if tellErr := tellApply(ctx, *busSocket, id); tellErr != nil {
 			fmt.Fprintln(stderr, "event bus not told of the apply:", tellErr)
 		}

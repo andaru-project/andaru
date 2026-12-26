@@ -46,14 +46,16 @@ const (
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.
 type UpdateState struct {
-	Running       bool   `json:"running,omitempty"`
-	Trigger       string `json:"trigger,omitempty"`
-	ForceParse    bool   `json:"forceParse,omitempty"`
-	ForceDownload string `json:"forceDownload,omitempty"`
+	Running       bool
+	Trigger       string
+	ForceParse    bool
+	ForceDownload string
 	// Started and Finished are Unix seconds. Finished and Result are there once it ended.
-	Started  int64  `json:"started,omitempty"`
-	Finished int64  `json:"finished,omitempty"`
-	Result   string `json:"result,omitempty"`
+	Started  int64
+	Finished int64
+	Result   string
+	// PendingApply says that the settings file holds a change that no Update has put into effect yet.
+	PendingApply bool
 }
 
 // The results of an Update.
@@ -70,21 +72,30 @@ func (c Client) SettingsChanged(ctx context.Context) error {
 	return c.call(ctx, "SettingsChanged", nil, nil)
 }
 
-// StartUpdate asks for an Update of the IP lists with the settings as they are, and returns once it is admitted. Without
-// download it parses again what an earlier one downloaded, and downloads only what it has not got yet. With it, it downloads
-// every feed again but one that has its list and is on hold or of a list that is never updated.
-//
-// Core's trigger "apply" is the other choice. It leaves a list as it is that an earlier Update built, also when its script
-// changed since. No Update but one that downloads sees that a list's source changed.
-func (c Client) StartUpdate(ctx context.Context, download bool) error {
-	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "ip", "forceDownload": map[bool]string{false: "none", true: "scheduled"}[download]}, nil)
+// The feeds that an Update downloads although nothing says that they changed.
+const (
+	DownloadNone      = "none"
+	DownloadScheduled = "scheduled" // those that the schedule downloads: no feed on hold or in a list that is never updated
+	DownloadFeeds     = "feeds"     // every feed
+	DownloadAll       = "all"       // every feed, and the country data
+)
+
+// Downloads are the choices that StartUpdate has.
+var Downloads = []string{DownloadNone, DownloadScheduled, DownloadFeeds, DownloadAll}
+
+// StartUpdate asks for an Update with the settings as they are, and returns once it is admitted. It has everything follow
+// the settings but a feed's changed source, which only a check or a download sees. parse has it read each feed's last
+// download again too.
+func (c Client) StartUpdate(ctx context.Context, parse bool, download string) error {
+	return c.call(ctx, "StartUpdate", map[string]any{"trigger": "manual", "scope": "both", "forceParse": parse, "forceDownload": download}, nil)
 }
 
 // Update is the last Update, or the one that runs.
 func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	var answer struct {
-		Running *bool
-		Update  *struct {
+		Running      *bool
+		PendingApply bool
+		Update       *struct {
 			Trigger, ForceDownload, Result string
 			ForceParse                     bool
 			StartedAt, FinishedAt          int64
@@ -97,7 +108,7 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	if err != nil {
 		return UpdateState{}, err
 	}
-	u := UpdateState{Running: *answer.Running}
+	u := UpdateState{Running: *answer.Running, PendingApply: answer.PendingApply}
 	if a := answer.Update; a != nil {
 		u.Trigger, u.ForceParse, u.ForceDownload, u.Started, u.Finished, u.Result = a.Trigger, a.ForceParse, a.ForceDownload, a.StartedAt, a.FinishedAt, a.Result
 	}
@@ -139,8 +150,8 @@ func (c Client) Catalog(ctx context.Context, locale string) (*Catalog, error) {
 }
 
 // SyncScripts makes the scripts that Core keeps the administrator's: it saves each that differs and deletes the others.
-// Before the first change it calls change, whose error ends it. Core's own scripts stay, and stand for one of the same name.
-func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func() error) error {
+// Core's own scripts stay, and stand for one of the same name.
+func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 	var kept struct {
 		Scripts []struct {
 			Name    string
@@ -149,16 +160,6 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 	}
 	if err := c.call(ctx, "ListListScripts", nil, &kept); err != nil {
 		return err
-	}
-	changed := false
-	write := func(method string, params map[string]any) error {
-		if !changed {
-			if err := change(); err != nil {
-				return err
-			}
-			changed = true
-		}
-		return c.call(ctx, method, params, nil)
 	}
 	want := map[string]string{}
 	for _, s := range scripts {
@@ -171,7 +172,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 			delete(want, s.Name)
 			continue
 		case !ok:
-			if err := write("DeleteListScript", map[string]any{"name": s.Name}); err != nil && !errors.Is(err, notFound) {
+			if err := c.call(ctx, "DeleteListScript", map[string]any{"name": s.Name}, nil); err != nil && !errors.Is(err, notFound) {
 				return err
 			}
 			continue
@@ -184,7 +185,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 		}
 	}
 	for _, name := range sortedKeys(want) {
-		if err := write("SaveListScript", map[string]any{"name": name, "content": want[name]}); err != nil {
+		if err := c.call(ctx, "SaveListScript", map[string]any{"name": name, "content": want[name]}, nil); err != nil {
 			return err
 		}
 	}

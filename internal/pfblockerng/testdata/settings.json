@@ -34,7 +34,6 @@
       "values": {
         "ipinfoToken": "ipinfo-token",
         "maxmindAccount": "123456",
-        "maxmindCsvDisabled": false,
         "maxmindKey": "maxmind_key",
         "maxmindLocale": "en"
       }
@@ -338,5 +337,5 @@
       }
     }
   },
-  "revision": 148443878817261
+  "revision": 3849596021688480
 }

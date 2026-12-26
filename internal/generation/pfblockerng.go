@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,4 +102,58 @@ func PfBlockerNGNotRunning(ctx context.Context, root string, run func(ctx contex
 		}
 	}
 	return down, nil
+}
+
+// keepToken is target with the token that the box's settings file has beside target's very settings: an apply that changes
+// nothing of them leaves the file, and so Core, alone.
+func keepToken(held, target []placed) []placed {
+	i := slices.IndexFunc(target, func(f placed) bool { return f.path == pfblockerng.SettingsFile })
+	on, ok := find(held, pfblockerng.SettingsFile)
+	if i < 0 || !ok {
+		return target
+	}
+	next := target[i]
+	var err error
+	if next.data, err = pfblockerng.WithToken(next.data); err != nil {
+		return target
+	}
+	next.sha256 = ""
+	if placedDigest(next) != placedDigest(on) {
+		return target
+	}
+	target = slices.Clone(target)
+	target[i] = next
+	return target
+}
+
+// FollowLists writes the pending token into the settings file of generation id, by which Core puts the settings into effect
+// in an Update. It does nothing unless the generation runs and none awaits its confirmation: the lists never follow settings
+// that are taken back, whose sets no rollback restores. The generation's own file has no token, so a rollback, a boot and each
+// apply that changes the settings place it without one.
+func (r Realizer) FollowLists(ctx context.Context, id int) error {
+	unlock, err := r.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	p, err := readPointers(r.dir())
+	if err != nil || p.Pending != nil || !is(p.Live, id) {
+		return err
+	}
+	g, err := read(r.dir(), id, p)
+	if err != nil {
+		return err
+	}
+	set, err := r.files(g)
+	if err != nil {
+		return err
+	}
+	f, ok := find(set, pfblockerng.SettingsFile)
+	if !ok {
+		return nil
+	}
+	if f.data, err = pfblockerng.WithToken(f.data); err != nil {
+		return err
+	}
+	return r.place(nil, []placed{f})
 }

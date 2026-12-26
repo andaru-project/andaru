@@ -73,12 +73,17 @@ the API, so Core can change it without a change of saved configurations.
    the rendered file has the values. It is readable by Core alone and treated as the add-ons' secret files are.
 4. **`andaru realize` sends `SettingsChanged`** once the file is placed, in an apply and in a rollback. The engine cannot
    be the one: the timer that rolls back an unconfirmed apply runs without it.
-5. **Then an Update has to run.** With a settings file, Core holds no mark that a change waits. The engine keeps the
-   revision that the last successful Update applied, and asks for an [Update](#updates) at the next quarter hour while it
-   differs. The page shows the wait, with an "Update now" button.
-6. **The engine asks for no Update until the apply is confirmed,** and the button waits too. The sets' files are in no
-   generation, so an Update before that would leave the new content under the old rules after a rollback. An Update that
-   Core's own schedule starts in that window can still do so. The revisions then differ, and step 5 puts it right.
+5. **Then an Update has to run.** Core keeps track of that: the settings file carries a `pendingToken`, and a change waits
+   while the file holds another token than the one Core last applied. Core starts an `apply` Update for it at the next
+   quarter hour at which no scheduled download is due. The page shows the wait (`GetUpdate`'s `pendingApply`), with an "Update now" button.
+6. **The token is written only when the apply is confirmed** (owner, 2026-12-25), and the button waits too. The sets' files
+   are in no generation, so an Update before that would leave the new content under the old rules after a rollback. The
+   generation's own file has no token: a rollback, a boot and an apply that changes the settings place it without one (an
+   apply that does not leaves the file, and so Core, alone), and once nothing awaits a
+   confirmation, `andaru realize lists-follow N` writes it. After a rollback that is the token Core already applied, so
+   nothing waits. An Update that Core's own schedule starts before the confirmation can still use the new settings. If it
+   builds anything, Core forgets the applied token: after a rollback the earlier settings then wait again, and an `apply`
+   Update puts the lists right by itself.
 
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
 apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
@@ -111,11 +116,11 @@ those of a point in time run one after another in it.
   run.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
-- **The revision does not follow the hooks.** The engine asks for an Update while the lists are not made from the revision
-  that is placed, and a hook changes nothing of them: Core reads the rows and the files at each Update, and a changed file
+- **The revision does not follow the hooks,** and neither does the token that is made from it. A hook changes nothing of the
+  lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
-  An apply that changes only a hook therefore asks for no Update, unless one runs or ends around the time of the apply: one
-  more may follow it then.
+  An apply that changes only a hook therefore starts no Update, unless one that Core's schedule starts before the token is
+  back builds something: the token then waits again, and an `apply` Update follows.
 - **An Update around an apply:** Core reads the rows at an Update's start and each file when it runs it, so an Update that
   runs during an apply or a rollback can run a new text by the old rows. One that Core's schedule starts while an apply
   waits for its confirmation runs the new hooks, and a rollback does not take back what they did.
@@ -162,7 +167,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
-| `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
+| `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
 | `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
@@ -192,15 +197,18 @@ deleted. No script runs on a list's own entries or its countries.
 - **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
+- **The script of a feed that is on has to exist.** `--check-settings` gets the names of the scripts there are (`--list-scripts`), pfBlockerNG's
+  own and the administrator's, and refuses a feed that is on, in a list that is on, and names another one.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the feed stays as it was: its
   failure says that the script failed, and only the log says why. What a script does with a download is not tried.
-- **Every script is in the settings' revision,** also one that no feed names: a script may load another one.
+- **Every script is in the settings' revision,** also one that no feed names, as a script may load another one: a changed script makes another token.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
 stored secrets by field, as a dynamic DNS entry has them. Core signs in with a set over http and https only, so the user
-and password of an `ftp` feed go into the feed's own `credentials`. It signs in to no `rsync` server: such a feed takes no
-credentials.
+and password of an `ftp` feed go into the feed's own `credentials`. Core can sign in to an `rsync` server too
+([pfBlockerNG#5865](https://github.com/pfBlockerNG/pfBlockerNG/issues/5865)), which Andaru does not offer yet: such a feed
+takes no credentials.
 
 **The settings of all IP lists** (`pfblockerng.ipSettings`):
 
@@ -246,8 +254,9 @@ Without this object each of these fields has Core's own default, and the lists c
   the /24 of dMax and pMax as well; typed ones keep their rows when a feed gets that /24. pMax counts
   across lists and blocks the /24; deduplication may leave it in one of them. dMax counts across lists too, but leaves a
   /24 of an excluded country alone, as Max does; pMax does not look at countries. Max acts first, then dMax, then pMax.
-  dMax blocks nothing without country data, and Max then blocks also in excluded countries; IP › Reputation says so while
-  no access is saved and after the data failed. All were tried with Core.
+  dMax blocks nothing without country data, and Max then blocks no whole /24 while a country is excluded
+  ([pfBlockerNG#5864](https://github.com/pfBlockerNG/pfBlockerNG/issues/5864)); IP › Reputation says so while
+  no access is saved and after the data failed.
 - **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
   connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
   address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
@@ -301,14 +310,16 @@ country may be in several lists.
   first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
   day, also while scheduled Updates are off. A list then follows it, also one that is never updated.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
-  should not be, but for the /24s of excluded countries under Max (gaps). A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
+  should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
 - **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
-  check last worked, while an access is saved, as Core counts a check that asked nothing too, and why the last one did not. Core records no time for the first download.
+  check last worked, while an access is saved, and why the last one did not.
+- **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
+  because MaxMind requires current data. It says since when and, for a refused key, to correct it. The data stays in use.
 - **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
-  address that a later one holds too, and Max, dMax and pMax count
-  them. No script runs on them. Kill States ends its connections too, which was read in Core and not tried. The limit of all lists does not touch
-  a country, but the list's own does (gaps).
+  address that a later one holds too. Max, dMax and pMax leave a country's networks out
+  ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)). No script runs on them. Kill States ends its connections too, which was read in Core and not tried. Neither the limit of all lists nor the
+  list's own touches a country.
 - **Size,** measured with made-up data of the United States' size, 175,000 IPv4 and 132,000 IPv6 networks: the first Update
   took 7 s with the download, later ones 1 to 5 s. Core used 219 MB at most, the Outpost 61 MB, and `nft` loaded both
   sets in 2 s with 198 MB. The two files hold 5 MB of the 64 MiB that a load of the filter reads,
@@ -319,80 +330,45 @@ country may be in several lists.
 ### Updates
 
 Core reads its settings when `andaru realize` sends `SettingsChanged`, in an apply and in a rollback. It is not restarted for
-them, so an Update that runs goes on. Only when Core or the Outpost does not run are both restarted, which ends one. Its lists change in an Update only, and the engine asks for that
-(`internal/engine/pfblockerng.go`).
+them, so an Update that runs goes on. Only when Core or the Outpost does not run are both restarted, which ends one. Its
+lists change in an Update only.
 
-- **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
-  while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
-  nothing waits, or the engine waits to try again after a failure, it downloads every feed again, but one that keeps its list (below).
-- **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core: an `apply` Update
-  builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when a feed's script
-  changed. A `manual` one for the IP lists runs the scripts again, without a download.
-- **A changed source needs a forced download** (`forceDownload: scheduled`), as no other Update of the engine's follows it. The
-  engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
-  the content may come from another source since. A header's name and value are part of the source. Another value of a
-  secret counts as another source where the secret is part of the address or of a header (`{field}`), and not where it
-  only signs in. It asks again for the download while its Update fails as a whole, or Core
-  does not run it: such an Update may not have reached a feed whose source changed, and Core keeps no failure of a feed it
-  did not reach. One whose download failed is marked by Core, which downloads it again in any later Update, unless it keeps
-  its list (below).
-- **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
-  (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
-  starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. An Update of Core's schedule asks
-  it too, and so does one asked for without a download (tried with Core); an apply's Update does not,
-  as it makes only what the apply changed. Core does not try it again while scheduled Updates are off (tried), and its
-  schedule passes over a list that is never updated. Core counts a feed's failed downloads by the local calendar day:
-  once they reach `maxFailures`, an Update of its schedule drops the mark without asking, which ends the retries. One
-  asked for without a download does not look at the count and still asks the marked feed once more (tried), and one that
-  downloads every feed asks it again, unless it keeps its list (below). `maxFailures` 0 sets no limit. While scheduled Updates are off, the engine asks again itself: an Update
-  after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
-  and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
-  are not yet what the settings say. Such an Update downloads the feed of a list that is never updated only while it has
-  no list yet. A feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
-  next ask downloads every feed, also when the Update that got the new source did not download (tried). Not for a list
-  that is never updated: any Update asked for gets its feed while it has no list yet, and none of the engine's does once it has one. Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
-  at most that many times for the same settings, as Core would download the feed no more that day, and then stops until
-  the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
-  notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
-  the day, so after a day's end it does not start again by itself. A feed of a list that is never updated
-  is downloaded only while it has no list yet, by any Update that is asked for and by an apply's, not by a scheduled one. Once it has one,
-  none of the engine's Updates and none of Core's own downloads it again, also when its source changed or its last download
-  failed: only Core's forced download of all feeds does (`forceDownload: feeds`,
-  [pfBlockerNG#5857](https://github.com/pfBlockerNG/pfBlockerNG/issues/5857)), which the engine does not ask for yet. A list or a feed that is off has no source, as Core drops its
-  content.
-- **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
-  feed once, and then again only in a forced download of all feeds. With a script, its old download is read again. When
-  the feed is turned on again, the new source comes with
-  an "Update now" that downloads (tried), or once Core's own schedule finds the download changed.
+- **Core puts a confirmed change into effect itself.** Within a minute after the confirmation the engine
+  (`internal/engine/pfblockerng.go`) sends it the list scripts, has the token written ([Settings](#settings)), and sends
+  `SettingsChanged`, again until Core took it, and once after its own start. In that order, as the token has Core start an Update that runs the scripts. While an Update runs it
+  waits for its end. Core then starts an `apply` Update at the next quarter hour, also while scheduled Updates are off,
+  and again at each quarter hour while it fails. Scheduled downloads that are due at a quarter hour, of a feed or of the
+  country data, go first: the change then waits for the next one (tried). The engine keeps no state of its own: a settings file without a token is
+  one that is not followed yet.
+- **What such an Update does:** it builds new lists, takes changed entries, actions, formats and scripts, reads a feed again
+  from its last download where that is enough, and downloads the feeds that have no list yet.
+- **A changed source alone never causes a download** (owner, 2026-12-25). The feed keeps the entries it has until its next
+  scheduled check, or until a forced download.
+- **A feed on `hold`, and one of a list that is never updated,** is downloaded once. After that only a forced download of all
+  feeds gets it again, also when its source changed.
+- **"Update now"** (`POST /api/v1/pfblockerng/update`, `andaru ctl pfblockerng update`) is a `manual` Update of the IP and DNS
+  lists. It builds the lists at once, and downloads the feeds that are new or whose last download failed. Two options
+  force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it leaves
+  changed domains and AS numbers in a list's own entries to the next Update without it), and `forceDownload` downloads again
+  whether due or not: `none` (the default), `scheduled` (all but those that have their list and are on hold or never
+  updated), `feeds` (all) or `all` (the country data too). The Update page offers neither option yet.
+- **A feed whose download failed** is tried again by Core at a quarter hour, up to `maxFailures` times a day and only while
+  scheduled Updates are on. "Update now" tries it at once.
 - **One feed that fails does not make the Update fail,** also not when it is the only one: Core's result is `success` (tried).
   The list keeps what it had.
-- **After an Update of the engine's own that does not count,** it waits longer each time: until the next quarter hour, then
-  30 minutes, 1, 2, 4 and 8 hours, and from then on a day. Providers shut out a box that asks too often. Other settings,
-  "Update now" and an Update that counts start anew.
-- **Which revision an Update applied:** Core's API does not say. The engine keeps which settings file was there when it
-  asked. If the same one is there when the Update has ended with success, that is what the lists are made from. If another
-  was placed meanwhile, as by a rollback, it is unknown, and the engine asks again, without a longer wait if the Update
-  ended with success. It tells the files apart by their times
-  and compares these with no clock. Only the waits after a failure use the clock: one that is set back by less than a day can lengthen a
-  wait by that time, and one set back by more ends it. The engine keeps all this in
-  `pfblockerng-state.json` in its state folder, so it outlasts a restart.
-- **Core's own Updates** by its schedule go on beside this. They change nothing of what was applied, also when they fail, and
-  do not count for a change that waits. Only if the settings file changed around one, what the lists are made from is
-  unknown.
-- **While another Update runs (`conflict`), or Core does not answer,** the Update is asked for as soon as that is over.
-- **When Core refuses the scripts or the Update,** the next try is at the next quarter hour. After three quarter hours in a
-  row at which it refused or did not answer, a notification says so.
-- **When Core knows of no Update at all,** its state was deleted, and everything waits again.
-- **The scripts** go to Core before each Update that the engine asks for, and are compared at each quarter hour at which it may ask
-  (`ListListScripts`, `ReadListScript`). One that is missing, differs or is too many is put right, and an Update follows.
+- **The engine looks at Core once a minute,** and every 5 seconds while an Update runs, for the status and the notifications.
+  When Core refuses, or does not answer, for half an hour, a notification says so. The engine tries again at each look.
+- **An Update by Core's schedule** can start at any time, also while an apply awaits its confirmation. It uses the settings
+  that are placed then.
 - **A list's file that does not read** gets an Update at once, which writes it again: after an apply that it refused, and
-  while the sets are empty because of it. Once for each such apply and for each time the sets are empty. A file that is too
+  while the sets are empty because of it. Once for each such apply and for each time the sets are empty, and
+  once more after a start of the engine, which keeps no record of it. A file that is too
   large, or whose lock is taken, gets none. Afterwards the sets are loaded without waiting for the next try, and the
   administrator applies again. It cannot help when pfBlockerNG is off and a damaged file of earlier is there when
   it is turned on: no Core runs then.
 - **`GET /api/v1/pfblockerng/status`** (`andaru ctl pfblockerng`) shows whether both programs run, the last Update, whether a
   change waits and until when, each feed's last successful check and that of the country data, and the lists, feeds and
-  countries that failed, with the reason, since when, and whether a feed has its old source's entries (`oldSource`).
+  countries that failed, with the reason and since when.
 
 ### Temporary unlocks
 
@@ -732,7 +708,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names the list, its
   family, the feed and the first reason (Core may keep a script's failure beside a later download's), and one for each
   failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
-  Core's `GetUpdateFailures` once it has started, also while an Update runs, and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
+  Core's `GetUpdateFailures` at each look, at most a minute apart, since country data gets old with no Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
   AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for an
   IP list has a text, and codes that mean the same to a person share one (`failures` in
@@ -747,19 +723,11 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| An `apply` Update leaves a list as it is when a feed's script changed | The engine asks for a `manual` one | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
-| A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone ([pfBlockerNG#5861](https://github.com/pfBlockerNG/pfBlockerNG/issues/5861)) | A list with countries and a limit of its own blocks much less than its countries | None |
-| Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it ([pfBlockerNG#5864](https://github.com/pfBlockerNG/pfBlockerNG/issues/5864)) | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
-| Max, dMax and pMax count a country's networks as listed addresses ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)) | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
-| `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` Update downloaded ([pfBlockerNG#5863](https://github.com/pfBlockerNG/pfBlockerNG/issues/5863)) | IP › GeoIP shows no time until the first daily check | None |
-| `GetSchedule` counts a daily check without a MaxMind access as successful, though it asked nothing ([pfBlockerNG#5863](https://github.com/pfBlockerNG/pfBlockerNG/issues/5863)) | After the access is saved again, IP › GeoIP shows the time of that check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script or a hook ([pfBlockerNG#5714](https://github.com/pfBlockerNG/pfBlockerNG/issues/5714)) | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
-| `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist ([pfBlockerNG#4549](https://github.com/pfBlockerNG/pfBlockerNG/issues/4549)) | Andaru checks both itself, as Core finds out only at the download | None |
-| Core signs in to no `rsync` server ([pfBlockerNG#5865](https://github.com/pfBlockerNG/pfBlockerNG/issues/5865)), and uses no chosen source address for one ([pfBlockerNG#5329](https://github.com/pfBlockerNG/pfBlockerNG/issues/5329)) | Andaru refuses credentials for such a feed | None |
 | Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |

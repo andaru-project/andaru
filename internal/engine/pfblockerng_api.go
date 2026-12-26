@@ -24,6 +24,7 @@ const (
 	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
 	pfbCountriesUnread    msg.Key = "api.pfblockerng.countriesUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
+	pfbUpdateInvalid      msg.Key = "api.pfblockerng.updateInvalid"
 )
 
 const (
@@ -44,8 +45,9 @@ type pfbStatus struct {
 	// Updating says that an Update runs: Update is that one, else the last one that ended.
 	Updating bool       `json:"updating"`
 	Update   *pfbUpdate `json:"update"`
-	// Waiting says that the lists are not made from the running configuration yet, and ApplyPending that an apply awaits
-	// its confirmation, before which nothing is asked for. NextUpdate is when the engine asks, where that is known.
+	// Waiting says that the lists are not made from the running configuration yet, as far as is known, and ApplyPending that
+	// an apply awaits its confirmation, before which no change is put into effect. NextUpdate is when Core starts the Update
+	// that does it.
 	Waiting      bool       `json:"waiting"`
 	ApplyPending bool       `json:"applyPending"`
 	NextUpdate   *time.Time `json:"nextUpdate"`
@@ -84,8 +86,6 @@ type pfbFailureView struct {
 	Countries []string   `json:"countries,omitempty"`
 	Since     *time.Time `json:"since"`
 	Reason    *msg.Error `json:"reason"`
-	// OldSource says that what the feed has is from before its source was changed.
-	OldSource bool `json:"oldSource"`
 }
 
 type pfbFeedView struct {
@@ -122,18 +122,18 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	// From here on an error is Core's not answering.
 	out.Enabled, out.Core, out.Outpost = true, err == nil, !slices.Contains(down, generation.OutpostUnit)
 	out.ApplyPending = seen.live.pending
-	out.Waiting = u.state.Applied != seen.file.revision
-	// No time is promised while Core takes no Update, one is due already or one runs.
-	if now := u.now(); out.Waiting && !out.ApplyPending && err == nil && u.state.Refused == 0 && !u.due && !seen.update.Running {
-		next := now.UTC().Truncate(pfbEvery).Add(pfbEvery)
-		if at := u.retry(seen.file, now).UTC(); at.After(next) {
-			next = at
-		}
-		out.NextUpdate = &next
+	var last pfblockerng.UpdateState
+	switch {
+	case err == nil:
+		last = seen.update
+	case u.ended != nil:
+		last = *u.ended
 	}
-	last := seen.update
-	if err != nil {
-		last = u.state.Last
+	// Core knows of a change once it was told of the file's token.
+	out.Waiting = !u.follows(seen.file) || last.PendingApply
+	if err == nil && last.PendingApply && !out.ApplyPending && !last.Running {
+		next := u.now().UTC().Truncate(pfbQuarter).Add(pfbQuarter)
+		out.NextUpdate = &next
 	}
 	if started := unixTime(last.Started); started != nil {
 		out.Updating = last.Running
@@ -164,7 +164,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	}
 	if failed := u.failed.Load(); failed != nil {
 		for _, f := range *failed {
-			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, f.Countries, unixTime(f.Since), f.Reason, f.OldSource})
+			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, f.Countries, unixTime(f.Since), f.Reason})
 		}
 	}
 	return out, nil
@@ -263,12 +263,29 @@ func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog
 	return pfblockerng.ReadCatalog(a.bundle)
 }
 
+// pfbForce is what an Update does besides following the settings, as Core names it: nothing when the request does not say.
+type pfbForce struct {
+	ForceParse    bool   `json:"forceParse"`
+	ForceDownload string `json:"forceDownload"`
+}
+
+func readPfbForce(w http.ResponseWriter, r *http.Request) (pfbForce, bool) {
+	force := pfbForce{ForceDownload: pfblockerng.DownloadNone}
+	raw, err := readRequestBody(w, r, 1<<10)
+	if err != nil || len(raw) > 0 && !strictJSON(raw, &force, "forceParse", "forceDownload") || !slices.Contains(pfblockerng.Downloads, force.ForceDownload) {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbUpdateInvalid))
+		return force, false
+	}
+	return force, true
+}
+
 func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, r, "POST")
 		return
 	}
-	if !requireNoBody(w, r) {
+	asked, ok := readPfbForce(w, r)
+	if !ok {
 		return
 	}
 	actor, ok := actorFromRequest(r)
@@ -281,7 +298,7 @@ func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	if err = a.updates.updateNow(r.Context()); err == nil {
+	if err = a.updates.updateNow(r.Context(), asked.ForceParse, asked.ForceDownload); err == nil {
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})
 		return

@@ -228,6 +228,9 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 			}
 		}
 	}
+	if chain == nil {
+		target = keepToken(held, target)
+	}
 	if err := r.stopPfBlockerNG(ctx, held, target); err != nil {
 		return err
 	}

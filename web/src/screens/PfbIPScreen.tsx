@@ -48,7 +48,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
       {!live ? <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : <Linked text={(place) => t('pfb.lists.state.notApplied', { place })} to="/changes" place={t('nav.changes')} />}</Text>
         : first ? <Text size="sm">{t('pfb.lists.state.first')}</Text> : (
           <>
-            {status.waiting && <Text size="sm">{t('pfb.lists.state.waits')}</Text>}
+            {status.waiting && <Text size="sm">{t(status.applyPending ? 'pfb.lists.state.confirm' : 'pfb.lists.state.waits')}</Text>}
             {checked ? <Text size="sm" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>
               : !status.waiting && failures.length === 0 && <Text size="sm">{t('pfb.lists.state.inEffect')}</Text>}
           </>
@@ -61,7 +61,6 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
           <Text size="xs">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
-          {f.oldSource && <Text size="xs" c="dimmed">{t('pfb.failures.oldSource')}</Text>}
         </Stack>
       ))}
     </Stack>

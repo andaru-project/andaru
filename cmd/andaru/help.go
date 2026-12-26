@@ -67,7 +67,7 @@ Options:
                        exact HTTPS management origin; repeat for each origin
 `
 
-const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
+const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm|lists-follow N
        andaru realize [OPTIONS] rollback N deadline|requested
        andaru realize [OPTIONS] boot|leases|prefixes|aliases|lists
        andaru realize [OPTIONS] factory-reset|factory-reset-cleanup
@@ -108,6 +108,8 @@ Verbs:
   aliases              Load the fetched URL and host-name alias lists into nft
   lists                Load the packet filter with pfBlockerNG's lists again,
                        after a boot or a rollback loaded it with them empty
+  lists-follow N       Have pfBlockerNG put generation N's settings into effect,
+                       once N is confirmed
   addons-release-hold  Release the boot add-on hold once settings are ready
   addon-stage S D      Pull and verify the container image of add-on S's
                        manifest D (pinned, or the catalog's entry)
@@ -263,7 +265,7 @@ Commands:
 `},
 	{"pfblockerng", "Show pfBlockerNG's state, update lists, add unlocks",
 		`usage: andaru ctl pfblockerng
-       andaru ctl pfblockerng update
+       andaru ctl pfblockerng update [--force-parse] [--force-download WHAT]
        andaru ctl pfblockerng unlocks
        andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
        andaru ctl pfblockerng lock ADDRESS
@@ -271,13 +273,11 @@ Commands:
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
 last successful check and that of the country data, and the lists, feeds and
-countries that failed, with why and since when. While scheduled Updates are
-off, a feed whose new source failed and that still has its old source's
-entries counts as a change that waits: the engine asks again for it, waiting
-longer each time, up to a day. With maxFailures above 0 it asks at most that
-many times for the same settings, then stops until the next change or
-"update"; from then on only the failure says that the feed has its old
-source's entries.
+countries that failed, with why and since when.
+A change waits until it is confirmed; pfBlockerNG then puts it into effect in
+an Update at the next quarter hour at which no scheduled download is due. A
+feed whose source changed keeps its entries until its next scheduled check,
+or until a forced download.
 The lists are the configuration collection pfblockerng/ipLists. The hooks,
 pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
@@ -293,9 +293,16 @@ administrator's own responsibility.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
-          the next quarter hour; when no change waits, or the engine
-          waits to try again after a failure, download every feed again,
-          but one that has its list and is on hold or never updated.
+          a quarter hour. It downloads what is new or failed before.
+          --force-parse reads every feed's last download again. Alone, it
+          does not look up changed domains and AS numbers in a list's own
+          entries: they wait for the next Update without it.
+          --force-download also downloads again, whether due or not:
+          none       nothing, which is the default
+          scheduled  every feed, but one that has its list and is on hold or
+                     never updated
+          feeds      every feed
+          all        every feed, and the country data
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no list is on
           (PFBLOCKERNG_OFF)

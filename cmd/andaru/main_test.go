@@ -289,6 +289,11 @@ func (f *fakeVerbs) FillLists(context.Context) error {
 	return f.err
 }
 
+func (f *fakeVerbs) FollowLists(_ context.Context, id int) error {
+	f.calls = append(f.calls, fmt.Sprintf("lists-follow %d", id))
+	return f.err
+}
+
 func (f *fakeVerbs) ReleaseAddonsHold(context.Context) error {
 	f.calls = append(f.calls, "addons-release-hold")
 	return f.err
@@ -343,6 +348,7 @@ func TestRealizeExitCodes(t *testing.T) {
 		{[]string{"leases"}, errors.New("Kea not answering"), "leases", 1},
 		{[]string{"aliases"}, nil, "aliases", 0},
 		{[]string{"lists"}, nil, "lists", 0},
+		{[]string{"lists-follow", "7"}, nil, "lists-follow 7", 0},
 		{[]string{"addons-release-hold"}, nil, "addons-release-hold", 0},
 		{[]string{"addons-release-hold"}, errors.New("busy"), "addons-release-hold", 1},
 		{[]string{"addon-ctl", "restart", "tailscale"}, nil, "addon-ctl restart tailscale", 0},
@@ -360,6 +366,18 @@ func TestRealizeExitCodes(t *testing.T) {
 		})
 		if code != row.code || !slices.Equal(verbs.calls, []string{row.call}) || dir != "/srv/state" || (row.err != nil && !errors.Is(row.err, generation.ErrWrongState)) != (diagnostics.Len() > 0) {
 			t.Fatalf("%q: exit=%d calls=%q dir=%q stderr=%q", row.args, code, verbs.calls, dir, diagnostics.String())
+		}
+	}
+	// The engine tries lists-follow again at each event of an apply, so that verb makes none.
+	for _, row := range []struct {
+		args []string
+		told bool
+	}{{[]string{"confirm", "7"}, true}, {[]string{"lists-follow", "7"}, false}} {
+		var diagnostics bytes.Buffer
+		args := append([]string{"--bus-socket", filepath.Join(t.TempDir(), "missing.sock")}, row.args...)
+		realizeCommand(context.Background(), args, nil, &diagnostics, func(string, string) (realizeVerbs, error) { return &fakeVerbs{}, nil })
+		if strings.Contains(diagnostics.String(), "event bus not told") != row.told {
+			t.Fatalf("%q: %s", row.args, diagnostics.String())
 		}
 	}
 	code := realizeCommand(context.Background(), []string{"boot"}, nil, io.Discard, func(string, string) (realizeVerbs, error) { return nil, errors.New("not root") })
@@ -779,6 +797,8 @@ func TestCtlPfBlockerNG(t *testing.T) {
 		case "GET /api/v1/pfblockerng/status":
 			_, _ = io.WriteString(w, `{"enabled":false,"lists":[]}`)
 		case "POST /api/v1/pfblockerng/update":
+			body, _ := io.ReadAll(r.Body)
+			asked = append(asked, string(body))
 			w.WriteHeader(202)
 			_, _ = io.WriteString(w, `{"ok":true}`)
 		case "GET /api/v1/pfblockerng/unlocks":
@@ -794,7 +814,7 @@ func TestCtlPfBlockerNG(t *testing.T) {
 	for args, want := range map[string]struct {
 		code int
 		out  string
-	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " stop": {2, ""},
+	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " update --force-download": {2, ""}, " update --force-download everything": {2, ""}, " update --force-parse=x": {2, ""}, " update --force-parse now": {2, ""}, " stop": {2, ""},
 		" unlocks": {0, `{"enabled":true,"queued":false,"unlocks":[]}`}, " unlocks all": {2, ""}, " lock": {2, ""}, " lock 2001:db8::1 5m": {2, ""},
 		" unlock": {2, ""}, " unlock example.com": {2, ""}, " unlock 192.0.2.1 5m now": {2, ""}} {
 		var out, diag bytes.Buffer
@@ -803,12 +823,14 @@ func TestCtlPfBlockerNG(t *testing.T) {
 		}
 	}
 	for _, c := range [][2]string{
+		{"update", `{"forceParse":false,"forceDownload":"none"}`}, {"update --force-parse --force-download all", `{"forceParse":true,"forceDownload":"all"}`},
+		{"update --force-download feeds", `{"forceParse":false,"forceDownload":"feeds"}`},
 		{"unlock 192.0.2.1", `POST{"address":"192.0.2.1","duration":"5m"}`}, {"unlock 2001:DB8::1 24h", `POST{"address":"2001:db8::1","duration":"24h"}`},
 		{"lock 2001:DB8::1", "DELETE"},
 	} {
 		asked = nil
 		var out, diag bytes.Buffer
-		if code := run(context.Background(), append([]string{"ctl", "--socket", path, "pfblockerng"}, strings.Fields(c[0])...), strings.NewReader(""), &out, &diag); code != 0 || strings.TrimSpace(out.String()) != `{"queued":true}` || len(asked) != 1 || asked[0] != c[1] {
+		if code := run(context.Background(), append([]string{"ctl", "--socket", path, "pfblockerng"}, strings.Fields(c[0])...), strings.NewReader(""), &out, &diag); code != 0 || strings.TrimSpace(out.String()) != map[bool]string{true: `{"ok":true}`, false: `{"queued":true}`}[strings.HasPrefix(c[0], "update")] || len(asked) != 1 || asked[0] != c[1] {
 			t.Errorf("%s: exit %d, %q, %s, asked %q", c[0], code, out.String(), diag.String(), asked)
 		}
 	}
