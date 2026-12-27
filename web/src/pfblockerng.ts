@@ -273,11 +273,18 @@ const ruleDraft = (r: PfbListRule | undefined, on: boolean): PfbRuleDraft => ({
   on, zones: r?.zones ?? [], addresses: r?.addresses ?? [], not: Boolean(r?.not), ports: r?.ports ?? [],
 });
 
+// everyOf is how often a feed updates, or a new one of kind. Never is none for a Custom Source, whose names change.
+function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
+  const every = feed?.update?.every;
+  if ((feed?.kind ?? kind) !== 'custom') return every ?? 'daily';
+  return every && every !== 'never' ? every : 'weekly';
+}
+
 // feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.
 export function feedDraftOf(feed: PfbFeed | undefined, family: PfbFamily, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
   return {
     id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
-    state: feed?.state ?? 'enabled', every: feed?.update?.every ?? ((feed?.kind ?? kind) === 'custom' ? 'weekly' : 'daily'), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
+    state: feed?.state ?? 'enabled', every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
     downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
     userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
     script: feed?.script ?? '', shipped: false, text: feed?.text ?? '',

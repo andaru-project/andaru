@@ -1,6 +1,6 @@
-import { Alert, Anchor, Badge, Button, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Badge, Button, Collapse, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { engineText, locale, t } from '../i18n';
 import {
@@ -53,6 +53,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
   const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   const saved = async () => { onSaved(); await resource.reload(); };
+  const statusFailed = statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.feeds.statusUnavailable')} mb="sm">{status.error}</Alert>;
 
   return (
     <Stack>
@@ -61,7 +62,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
           <Title order={2}>{t('pfb.feeds.title')}</Title>
           <Text c="dimmed">{t(canWrite ? 'pfb.feeds.intro' : 'pfb.feeds.introView')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading || catalog.loading} onClick={() => { void resource.reload(); void catalog.reload(); void status.reload(); }}>{t('common.refresh')}</Button>
+        <Button size="xs" variant="default" loading={resource.loading || catalog.loading || status.loading} onClick={() => { void resource.reload(); void catalog.reload(); void status.reload(); }}>{t('common.refresh')}</Button>
       </Group>
       <Tabs value={tab} onChange={(value) => setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4')} keepMounted={false}>
         <Tabs.List>
@@ -70,7 +71,8 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
         </Tabs.List>
         {(['ipv4', 'ipv6'] as const).map((family) => (
           <Tabs.Panel key={family} value={family} pt="md">
-            <Loaded resource={resource} what={t('pfb.ip.what')}>
+            {statusFailed}
+            <Loaded resource={resource} what={t('pfb.feeds.yoursWhat')}>
               {(data) => (
                 <Stack gap="lg">
                   <SavedFeeds api={api} catalog={catalog.data} family={family} data={data} status={status.data} canWrite={canWrite} onEdit={setEditing} onChanged={() => void saved()} onSessionLost={onSessionLost} />
@@ -111,7 +113,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
           onSaved={() => { setEditing(undefined); void saved(); }} />
       )}
       {editing && 'feed' in editing && resource.data && (
-        <PfbFeedEditor api={api} feed={editing.feed} saved={editing.saved} feeds={resource.data.feeds} lists={resource.data.lists.items} catalog={catalog.data} scripts={resource.data.scripts} credentials={resource.data.credentials} readOnly={!canWrite}
+        <PfbFeedEditor api={api} feed={editing.feed} saved={editing.saved} feeds={resource.data.feeds} lists={resource.data.lists.items} catalog={catalog} scripts={resource.data.scripts} credentials={resource.data.credentials} readOnly={!canWrite}
           onClose={() => setEditing(undefined)} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} onAdded={() => void saved()}
           onSaved={() => { setEditing(undefined); void saved(); }} />
       )}
@@ -144,13 +146,13 @@ function Info({ info }: { info?: PfbCatalogInfo[] }) {
 const inLists = (lists: Array<SavedObject<PfbIPList>>, id: string) => lists.filter((l) => l.value.entries?.some((e) => e.ref === id));
 
 // ListLinks names the lists that have a feed, each of which it opens.
-function ListLinks({ id, lists, onEdit }: { id: string; lists: Array<SavedObject<PfbIPList>>; onEdit(e: Editing): void }) {
+function ListLinks({ id, lists, canWrite, onEdit }: { id: string; lists: Array<SavedObject<PfbIPList>>; canWrite: boolean; onEdit(e: Editing): void }) {
   return inLists(lists, id).map((l) => {
     const on = l.value.entries?.some((e) => e.ref === id && e.enabled);
     return (
       <Group key={l.value.id} gap={4} wrap="wrap">
         <Button size="compact-xs" variant="light" color={l.value.enabled && on ? 'blue' : 'gray'} ff="monospace" onClick={() => onEdit({ list: { saved: l, family: l.value.family } })}
-          aria-label={t('pfb.feeds.openFound', { list: l.value.name })}>{l.value.name}</Button>
+          aria-label={t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: l.value.name })}>{l.value.name}</Button>
         {!l.value.enabled ? <Text size="xs" c="dimmed">{t('pfb.feeds.listOff')}</Text> : !on && <Text size="xs" c="dimmed">{t('pfb.feeds.feedOff')}</Text>}
       </Group>
     );
@@ -166,7 +168,8 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
-  const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : catalogVariant(catalog, family, f.id) ? 'catalog' : catalog ? 'own' : undefined);
+  const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');
+  const usedIn = (id?: string) => (id ? inLists(data.lists.items, id).map((l) => l.value.name) : []);
 
   async function remove({ value, version }: SavedObject<PfbFeed>) {
     setBusy(true);
@@ -204,7 +207,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
               {feeds.map((item) => {
                 const f = item.value;
                 const k = kind(f);
-                const used = inLists(data.lists.items, f.id).length > 0;
+                const used = usedIn(f.id).length > 0;
                 const failed = status?.failures?.find((x) => x?.kind === 'feed' && x.id === f.id);
                 const checked = feedCheck(status, f.id);
                 return (
@@ -212,26 +215,30 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>
-                        {k && <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>}
+                        <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>
                       </Group>
                       {f.description && <Text size="xs" c="dimmed">{f.description}</Text>}
                     </Table.Td>
                     <Table.Td data-label={t('pfb.feeds.column.updates')}>
                       <Text size="sm">{f.kind === 'custom' && !holdsNames(f.text ?? '') ? t('pfb.feeds.noLookups') : f.state === 'hold' ? t('pfb.feedState.hold') : everyLabel(f.update?.every) || '—'}</Text>
                       {failed && (
-                        <Group gap={4} wrap="wrap">
-                          <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
+                        <Stack gap={0}>
+                          <Group gap={4} wrap="wrap">
+                            <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
+                            {failed.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(failed.since, timeZone) })}</Text>}
+                            <Anchor component={Link} to="/pfblockerng/update" size="xs">{t('page.pfblockerng.update')}</Anchor>
+                          </Group>
                           <Text size="xs">{failed.reason ? engineText(failed.reason) : t('pfb.failures.noReason')}</Text>
-                        </Group>
+                        </Stack>
                       )}
                       {checked && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>}
                     </Table.Td>
-                    <Table.Td data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
+                    <Table.Td data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
                     <Table.Td>
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: f.name })} onClick={() => onEdit({ feed: f, saved: item })}>{t('common.edit')}</Button>
-                          <Button size="compact-xs" variant="subtle" color="red" disabled={used} title={used ? t('pfb.feeds.inUse') : undefined} aria-label={t('common.deleteNamed', { name: f.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
+                          <Button size="compact-xs" variant="subtle" color="red" aria-label={t('common.deleteNamed', { name: f.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
                         </Group>
                       ) : <Button size="compact-xs" variant="default" aria-label={t('pfb.scripts.view', { name: f.name })} onClick={() => onEdit({ feed: f, saved: item })}>{t('common.view')}</Button>}
                     </Table.Td>
@@ -242,7 +249,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
           </Table>
         </ScrollArea>
       )}
-      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.feed.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void remove(deleting!)} />
+      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.feed.delete')} kept={usedIn(deleting?.value.id).length > 0 ? t('pfb.feeds.inUse', { lists: names(usedIn(deleting?.value.id)) }) : undefined} onCancel={() => setDeleting(undefined)} onConfirm={() => void remove(deleting!)} />
     </Stack>
   );
 }
@@ -254,6 +261,8 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
   const [filter, setFilter] = useState('');
   // The variant chosen of each feed, by group and feed; one that is there is shown first.
   const [chosen, setChosen] = useState(new Map<string, number>());
+  // The groups that the providers stopped are closed until asked for, or while the filter finds something in them.
+  const [opened, setOpened] = useState<string[]>([]);
   const groups = catalog[family];
   const lists = data.lists.items.map((i) => i.value);
   const saved = data.feeds.map((f) => f.value);
@@ -285,13 +294,14 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
         // A list of the group's name with one of its feeds is opened in its place.
         const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name && i.value.entries?.some((e) => g.feeds.some((f) => f.variants.some((v) => v.id === e.ref))));
         const notes = g.info?.filter((i) => !i.warning) ?? [];
+        const open = !g.discontinued || words.length > 0 || opened.includes(g.name);
         return (
           <Paper key={g.name} withBorder p="md" component="section" aria-labelledby={`pfb-group-${family}-${g.name}`}>
             <Stack gap="xs">
               <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
                 <Stack gap={2} flex="1 1 18rem" miw={0} maw={720}>
                   <Group gap="xs" wrap="wrap">
-                    <Title order={3} size="h5" ff="monospace" id={`pfb-group-${family}-${g.name}`}>{g.name}</Title>
+                    <Title order={4} size="h5" ff="monospace" id={`pfb-group-${family}-${g.name}`}>{g.name}</Title>
                     {g.discontinued && <Badge variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
                   </Group>
                   {g.description && <Text size="sm" c="dimmed">{g.description}</Text>}
@@ -311,24 +321,26 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
                 </Stack>
                 {own ? (
                   <Button size="xs" variant="default" onClick={() => onEdit({ list: { saved: own, family } })}>{t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: own.value.name })}</Button>
-                ) : canWrite && (
-                  <Stack gap={2} align="flex-end">
-                    <Button size="xs" disabled={free.length === 0} onClick={add}>{t('pfb.feeds.addGroup')}</Button>
-                    {free.length === 0 && <Text size="xs" c="dimmed">{t(without.length > 0 ? 'pfb.feeds.nothing.credentials' : 'pfb.feeds.nothing.discontinued')}</Text>}
-                  </Stack>
-                )}
+                ) : canWrite && (free.length > 0 ? <Button size="xs" onClick={add}>{t('pfb.feeds.addGroup')}</Button>
+                  : <Text size="xs" c="dimmed">{t(without.length > 0 ? 'pfb.feeds.nothing.credentials' : 'pfb.feeds.nothing.discontinued')}</Text>)}
               </Group>
-              <ScrollArea>
-                <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.table', { group: g.name })}>
-                  <Table.Thead><Table.Tr><Table.Th>{t('pfb.feeds.column.feed')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
-                  <Table.Tbody>
-                    {feeds.map(({ f, i }) => (
-                      <FeedRow key={`${f.provider}/${i}`} catalog={catalog} group={g} feed={i} variant={variantOf(g, i)} family={family} data={data} canWrite={canWrite}
-                        onChoose={(n) => setChosen((m) => new Map(m).set(`${g.name}/${i}`, n))} onEdit={onEdit} onProvide={onProvide} onCredentials={onCredentials} />
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </ScrollArea>
+              {g.discontinued && words.length === 0 && (
+                <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open} aria-controls={`pfb-group-feeds-${family}-${g.name}`} aria-label={t('pfb.feeds.table', { group: g.name })}
+                  leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setOpened((all) => (open ? all.filter((n) => n !== g.name) : [...all, g.name]))}>{t('pfb.list.feeds')}</Button></div>
+              )}
+              <Collapse id={`pfb-group-feeds-${family}-${g.name}`} expanded={open}>
+                <ScrollArea>
+                  <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.table', { group: g.name })}>
+                    <Table.Thead><Table.Tr><Table.Th>{t('pfb.feeds.column.feed')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+                    <Table.Tbody>
+                      {feeds.map(({ f, i }) => (
+                        <FeedRow key={`${f.provider}/${i}`} catalog={catalog} group={g} feed={i} variant={variantOf(g, i)} family={family} data={data} canWrite={canWrite}
+                          onChoose={(n) => setChosen((m) => new Map(m).set(`${g.name}/${i}`, n))} onEdit={onEdit} onProvide={onProvide} onCredentials={onCredentials} />
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </ScrollArea>
+              </Collapse>
             </Stack>
           </Paper>
         );
@@ -346,7 +358,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   const feeds = data.feeds.map((f) => f.value);
   // The feeds that are there of this one: its variants, and versions of one's own of them.
   const there = data.feeds.filter((x) => f.variants.some((v) => v.id === x.value.id || v.id === x.value.catalogFeed));
-  const saved = there.find((x) => x.value.id === variant.id);
+  const saved = there.some((x) => x.value.id === variant.id);
   const set = variant.credential ? catalog.credentials[variant.credential] : undefined;
   const provider = set?.label ?? '';
   const signs = storedCredentials(variant.credential, data.credentials);
@@ -388,7 +400,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
             {there.map((x) => (
               <Stack key={x.value.id} gap={2}>
                 {(there.length > 1 || x.value.name !== variant.name) && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
-                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}
+                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}
               </Stack>
             ))}
           </Stack>
@@ -397,17 +409,25 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
       {canWrite && (
         <Table.Td>
           <Group gap="xs" wrap="wrap">
-            {saved ? <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: saved.value.name })} onClick={() => onEdit({ feed: saved.value, saved })}>{t('common.edit')}</Button> : (
+            {there.map((x) => (
+              <Button key={x.value.id} size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: x.value.name })} onClick={() => onEdit({ feed: x.value, saved: x })}>
+                {there.length > 1 || x.value.name !== variant.name ? t('common.editNamed', { name: x.value.name }) : t('common.edit')}
+              </Button>
+            ))}
+            {!saved && (held ? (
+              // The row says which credentials or fields are missing.
+              <Text size="xs" c="dimmed">{t(held.why === 'discontinued' ? 'pfb.feeds.held.discontinued' : 'pfb.feeds.held.credentials')}</Text>
+            ) : (
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target>
-                  <Button size="compact-xs" variant="default" disabled={Boolean(held)} aria-label={t('pfb.feeds.addNamed', { name: variant.name })}>{t('pfb.feeds.add')}</Button>
+                  <Button size="compact-xs" variant="default" aria-label={t('pfb.feeds.addNamed', { name: variant.name })}>{t('pfb.feeds.add')}</Button>
                 </Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item onClick={toNewList}>{t('pfb.feeds.toNewList')}</Menu.Item>
-                  <Menu.Item onClick={() => onEdit({ feed: feedOfCatalog(group, variant, family, feeds, data.credentials) })}>{t('pfb.feeds.toLists')}</Menu.Item>
+                  {lists.some((l) => l.family === family) && <Menu.Item onClick={() => onEdit({ feed: feedOfCatalog(group, variant, family, feeds, data.credentials) })}>{t('pfb.feeds.toLists')}</Menu.Item>}
                 </Menu.Dropdown>
               </Menu>
-            )}
+            ))}
             {held?.why === 'credentials' && (
               <Button size="compact-xs" variant="light" onClick={() => onProvide(variant.credential!)} aria-label={t('pfb.feeds.addCredentialsFor', { provider })}>{t('pfb.feeds.addCredentials')}</Button>
             )}

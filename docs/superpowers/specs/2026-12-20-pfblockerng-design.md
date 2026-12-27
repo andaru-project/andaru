@@ -610,7 +610,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   own, or a Custom Source), how often it updates, its last check or why it failed, and the lists that have it, each of which
   it opens. A feed is edited once for all its lists, in an editor that chooses them too, or from the editor of a list, which
   names the other lists that the change acts on. Of a feed of the catalog, the address, the credentials and the script are
-  shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. A person adds a known feed
+  shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
+  is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
+  catalog once it reads. A feed that lists have is not deleted: the dialog names them. A person adds a known feed
   to lists that are there or to a new one, or a group as a list: the editor opens, filled in and not saved, and one
   all-or-nothing change saves the list and the feeds that are not there yet. A feed whose name is taken gets the first of
   `_2`, `_3` and so on that is free. A feed that its provider stopped, or whose credentials are not saved yet or lack a field

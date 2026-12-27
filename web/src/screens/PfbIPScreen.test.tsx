@@ -348,7 +348,7 @@ describe('PfbIPScreen', () => {
     await pick(/^drop/);
     // One that signs in with credentials that are not saved cannot be chosen.
     fireEvent.click(within(drawer).getByRole('combobox', { name: 'Choose a feed' }));
-    expect(await screen.findByRole('option', { name: 'QFeeds, Q-Feeds (needs credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
+    expect(await screen.findByRole('option', { name: 'QFeeds, Q-Feeds (needs credentials: add them on pfBlockerNG › Feeds › Credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
     fireEvent.click(await screen.findByRole('option', { name: /ISC_Block/ }));
     fireEvent.click(within(drawer).getByRole('switch', { name: 'drop enabled' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
@@ -366,15 +366,80 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const drawer = within(await screen.findByRole('dialog'));
-    const number = drawer.getByRole('textbox', { name: 'Add an AS number' });
+    fireEvent.click(drawer.getByRole('button', { name: 'AS numbers' }));
+    const number = await drawer.findByRole('textbox', { name: 'Add an AS number' });
     for (const text of ['as64496', '64496', 'example']) {
       fireEvent.change(number, { target: { value: text } });
       fireEvent.click(drawer.getByRole('button', { name: 'Add number' }));
     }
     expect(drawer.getByText('Enter an AS number, such as AS64496.')).toBeInTheDocument();
+    fireEvent.change(number, { target: { value: '' } });
     fireEvent.click(drawer.getByRole('button', { name: 'Remove drop' }));
     fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body).toMatchObject({ entries: [{ kind: 'asn', ref: 'AS64496', enabled: true }] }));
+  });
+
+  it('saves an AS number that was typed and not added, and refuses one that is none', async () => {
+    let body: { entries?: PfbEntry[] } | undefined;
+    routes({ 'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.click(drawer.getByRole('button', { name: 'AS numbers' }));
+    const typed = await drawer.findByRole('textbox', { name: 'Add an AS number' });
+    fireEvent.change(typed, { target: { value: 'example' } });
+    // Folded away, a number that is none still opens its part, and takes the focus.
+    fireEvent.click(drawer.getByRole('button', { name: 'AS numbers' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByText('Enter an AS number, such as AS64496.')).toBeInTheDocument();
+    // The part was away, so its input is another one now.
+    const shown = drawer.getByRole('textbox', { name: 'Add an AS number' });
+    expect(shown).toHaveValue('example');
+    await waitFor(() => expect(shown).toHaveFocus());
+    expect(body).toBeUndefined();
+    fireEvent.change(shown, { target: { value: '64500' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body?.entries).toEqual([...entries('feed', 'id-drop'), ...entries('asn', 'AS64500')]));
+  });
+
+  it('leaves the countries one by one open or closed as the person has them', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, entries: entries('country', 'DE', 'FR') }) });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    const each = drawer.getByText('Turn countries on or off one by one').closest('details')!;
+    expect(each.open).toBe(false);
+    each.open = true;
+    fireEvent.click(drawer.getByRole('switch', { name: 'Germany enabled' }));
+    fireEvent.click(drawer.getByRole('switch', { name: 'Germany enabled' }));
+    expect(each.open).toBe(true);
+    each.open = false;
+    fireEvent.click(drawer.getByRole('switch', { name: 'Germany enabled', hidden: true }));
+    expect(each.open).toBe(false);
+  });
+
+  it('shows a feed from a list as one of the catalog to a viewer', async () => {
+    const feeds = { ...empty, items: [{ value: { ...dropFeed, id: 'id-isc', name: 'isc' }, version: '1' }] };
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, entries: entries('feed', 'id-isc') }), '/api/v1/config/pfblockerng/ipFeeds': feeds });
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('button', { name: 'View list 1, Drop' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'View isc' }));
+    expect(await screen.findByText('A feed of the catalog')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Source' })).toHaveValue('https://isc.sans.edu/block.txt');
+  });
+
+  it('says in a list that the catalog cannot be read, and reads it again', async () => {
+    let broken = true;
+    routes({ '/api/v1/pfblockerng/catalog': () => (broken ? jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'No catalog.' } }) : jsonResponse(200, catalog)) });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText('The catalog of known feeds is unavailable')).toBeInTheDocument();
+    broken = false;
+    fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(drawer.queryByText('The catalog of known feeds is unavailable')).toBeNull());
+    fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
+    expect(await screen.findByRole('option', { name: /ISC_Block/ })).toBeInTheDocument();
   });
 
   it('edits a feed from a list, and names the other lists that the change acts on', async () => {
@@ -408,7 +473,8 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
     const drawer = await screen.findByRole('dialog');
     fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
-    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Add an AS number' }), { target: { value: 'AS64496' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'AS numbers' }));
+    fireEvent.change(await within(drawer).findByRole('textbox', { name: 'Add an AS number' }), { target: { value: 'AS64496' } });
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add number' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -504,8 +570,11 @@ describe('PfbIPScreen', () => {
     });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    expect(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' })).toBeDisabled();
-    expect(screen.getByText('drop (IPv4)')).toBeInTheDocument();
+    // The button answers with the reason, which a hint on a button that is off would keep from touch and keyboard.
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' }));
+    const ask = await screen.findByRole('dialog');
+    expect(ask).toHaveTextContent('drop (IPv4)');
+    expect(within(ask).queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add credentials' })).toBeNull();
     expect(screen.getByRole('link', { name: 'pfBlockerNG › Feeds › Credentials' })).toHaveAttribute('href', '/pfblockerng/feeds?tab=credentials');
   });
@@ -811,6 +880,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
     const drawer = within(await screen.findByRole('dialog'));
     fireEvent.change(drawer.getByRole('textbox', { name: /^Name/ }), { target: { value: 'Abroad' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Countries' }));
     fireEvent.click(await drawer.findByRole('checkbox', { name: 'All countries of Europe' }));
     expect(drawer.getByRole('checkbox', { name: 'All countries of Europe' })).toBeChecked();
     expect(drawer.getByText('2 countries chosen: France and Germany.')).toBeInTheDocument();

@@ -121,6 +121,8 @@ describe('pfblockerng', () => {
     vi.stubGlobal('crypto', { randomUUID: () => 'id-new' });
     expect(feedPayload({ ...feedDraftOf(undefined, 'ipv6'), name: 'x', source: ' https://example.com/6.txt ' })).toEqual({ id: 'id-new', name: 'x', family: 'ipv6', kind: 'download', state: 'enabled', update: { every: 'daily' }, source: 'https://example.com/6.txt', format: 'auto' });
     expect(feedDraftOf(undefined, 'ipv6', 'custom')).toMatchObject({ id: 'id-new', kind: 'custom', every: 'weekly' });
+    // Never is no frequency of a Custom Source, also when one arrives with it.
+    expect(feedDraftOf({ id: 'id-c', name: 'c', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'never' } }, 'ipv4').every).toBe('weekly');
   });
 
   it('checks a list and a feed before saving', () => {

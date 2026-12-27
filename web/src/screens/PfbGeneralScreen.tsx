@@ -56,7 +56,7 @@ export function PfbGeneralScreen({ api, session, onSaved, onSessionLost }: PfbGe
     <Stack>
       <div>
         <Title order={2}>{t('pfb.general.title')}</Title>
-        <Text c="dimmed"><Linked text={(place) => t('pfb.general.intro', { place })} to="/pfblockerng/ip" place={t('page.pfblockerng.ip')} /></Text>
+        <Text c="dimmed"><Linked text={(place) => t('pfb.general.intro', { place })} to="/pfblockerng/feeds" place={t('page.pfblockerng.feeds')} /></Text>
       </div>
       <Loaded resource={resource} what={t('pfb.general.what')}>
         {(loaded) => <GeneralForm api={api} loaded={loaded} readSeq={readSeq} canWrite={session.capabilities.includes('configuration.write')} onSessionLost={onSessionLost}

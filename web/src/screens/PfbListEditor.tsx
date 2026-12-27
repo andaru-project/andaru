@@ -1,5 +1,5 @@
 import { AccordionChevron, Alert, Badge, Button, Collapse, Drawer, Fieldset, Group, MultiSelect, NativeSelect, SegmentedControl, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { feedOfCatalog, heldBack } from '../pfbCatalog';
@@ -63,7 +63,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const [added, setAdded] = useState(initial?.added ?? []);
   const [savedHere, setSavedHere] = useState<PfbFeed[]>([]);
   const [editingFeed, setEditingFeed] = useState<{ feed: PfbFeed | { family: PfbFamily; kind: PfbFeed['kind'] }; saved?: SavedObject<PfbFeed> }>();
-  const catalog = useResource(useCallback(() => (readOnly ? Promise.resolve(undefined) : api.pfbCatalog()), [api, readOnly]), onSessionLost);
+  const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
   const [number, setNumber] = useState('');
   const [numberError, setNumberError] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
@@ -89,12 +89,17 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     onRemove: () => { setEntries((all) => all.filter((_, j) => j !== i)); setErrors((e) => dropRowErrors(e, i, 'entries')); },
   }]));
   const countries = entryFields('country');
-  const addNumber = () => {
+  // Open at first when one of them is off; from then on as the person has it.
+  const [countriesOpen] = useState(() => countries.some((c) => !c.entry.enabled));
+  // withNumber is the list with the AS number that is typed, or undefined when it is none, which its field then says.
+  const withNumber = (): PfbListDraft | undefined => {
     const ref = asNumber(number);
-    if (!ref) { setNumberError(t('pfb.list.asn.check')); return; }
+    if (!ref) { setNumberError(t('pfb.list.asn.check')); return undefined; }
     setNumberError('');
     setNumber('');
-    if (!draft.entries.some((e) => e.ref === ref)) setEntries((all) => [...all, { kind: 'asn', ref, enabled: true }]);
+    const next: PfbListDraft = held(ref) ? draft : { ...draft, entries: [...draft.entries, { kind: 'asn', ref, enabled: true }] };
+    setDraft(next);
+    return next;
   };
   // What can still be put in the list: the feeds that are there, and those of the catalog that are not yet. One that cannot
   // download without credentials is shown, and says so.
@@ -102,7 +107,10 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const catalogOptions = (catalog.data?.[draft.family] ?? []).flatMap((group) => group.feeds.flatMap((feed) => feed.variants.flatMap((variant) => {
     const back = heldBack(feed, variant, credentials);
     if (held(variant.id) || back?.why === 'discontinued' || familyFeeds.some((f) => f.id === variant.id)) return [];
-    return [{ value: variant.id, label: t(back ? 'pfb.list.pick.needsCredentials' : 'pfb.list.pick.catalog', { feed: variant.name, provider: feed.provider }), disabled: Boolean(back), group, variant }];
+    const of = { feed: variant.name, provider: feed.provider };
+    const label = back?.why === 'fields' ? t('pfb.list.pick.needsField', { ...of, credentials: back.credentials, fields: back.fields.join(', '), place: t('pfb.page.feedsCredentials') })
+      : back ? t('pfb.list.pick.needsCredentials', { ...of, place: t('pfb.page.feedsCredentials') }) : t('pfb.list.pick.catalog', of);
+    return [{ value: variant.id, label, disabled: Boolean(back), group, variant }];
   })));
   const pick = (id: string | null) => {
     if (!id) return;
@@ -116,8 +124,10 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const found = checkList(draft);
-    if (found.size > 0) {
+    // A number that was typed and not added yet is meant for the list.
+    const list = number.trim() ? withNumber() : draft;
+    const found = checkList(list ?? draft);
+    if (!list || found.size > 0) {
       refuse(found);
       setFailure('');
       return;
@@ -127,12 +137,12 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     setFailure('');
     const adding = added.filter((f) => held(f.id) && !familyFeeds.some((x) => x.id === f.id));
     try {
-      await api.savePfbList(listPayload(draft), saved, adding);
+      await api.savePfbList(listPayload(list), saved, adding);
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
-      const fields = listErrors(error, index, draft.entries, adding);
+      const fields = listErrors(error, index, list.entries, adding);
       refuse(fields);
       setFailure(saveFailure(error, fields, t('pfb.list.what')));
     } finally {
@@ -160,8 +170,11 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
-          {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
-          {initial && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.added.title')}><Stack gap={4}>{initial.notice.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>}
+          {!saved && !readOnly && (
+            <Alert role="status" color="blue" title={t(initial ? 'pfb.list.added.title' : 'pfb.list.new.title')}>
+              <Stack gap={4}>{[...(initial?.notice ?? []), t('pfb.list.new.text')].map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack>
+            </Alert>
+          )}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
@@ -212,7 +225,12 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                             { group: t('pfb.feeds.yours'), items: familyFeeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: f.name })) },
                             { group: t('pfb.feeds.known'), items: catalogOptions.map(({ value, label, disabled }) => ({ value, label, disabled })) },
                           ].filter((g) => g.items.length > 0)} />
-                        {catalog.error && <Text size="xs" c="dimmed">{t('pfb.feeds.catalogMissing')}</Text>}
+                        {catalog.error && (
+                          <Group gap="xs">
+                            <Text size="xs" className="error-text" role="alert">{t('pfb.feeds.catalogMissing')}</Text>
+                            <Button size="compact-xs" variant="default" loading={catalog.loading} onClick={() => void catalog.reload()}>{t('pfb.countries.retry')}</Button>
+                          </Group>
+                        )}
                         <Group gap="xs">
                           <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: draft.family, kind: 'download' } })}>{t('pfb.feed.add')}</Button>
                           <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: draft.family, kind: 'custom' } })}>{t('pfb.feed.addCustom')}</Button>
@@ -220,31 +238,27 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                       </>
                     )}
                   </Stack>
-                  <Stack gap="xs">
-                    <Text size="sm" fw={600}>{t('pfb.list.countries')}</Text>
+                  <Part title={t('pfb.list.countries')} folds={!readOnly && countries.length === 0} show={countries.some((c) => c.error)}>
                     {countries.length > 0 && !countryAccess && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title')}>{t('pfb.countries.noAccess.list', { place: t('pfb.page.geoip') })}</Alert>}
                     <CountryPicker api={api} label={t('pfb.list.countries')} value={countries.map((c) => c.entry.ref)} readOnly={readOnly} error={countries.map((c) => c.error).filter(Boolean).join(' ') || undefined} onSessionLost={onSessionLost}
                       onChange={(codes) => { setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('entries')))); setEntries((all) => [
                         ...all.filter((e) => e.kind !== 'country' || codes.includes(e.ref)), ...codes.filter((c) => !all.some((e) => e.ref === c)).map((ref): PfbEntry => ({ kind: 'country', ref, enabled: true })),
                       ]); }} />
                     {countries.length > 0 && (
-                      <details className="feed-notes" open={countries.some((c) => !c.entry.enabled) || undefined}>
+                      <details className="feed-notes" open={countriesOpen}>
                         <summary>{t('pfb.list.countries.each')}</summary>
-                        <Stack gap={4} mt="xs">{countries.map(({ entry, onToggle }) => <EntryRow key={entry.ref} enabled={entry.enabled} readOnly={readOnly} name={countryName(entry.ref)} onToggle={onToggle} />)}</Stack>
+                        <Stack gap={4} mt="xs">{countries.map(({ entry, onToggle }) => <EntryRow key={entry.ref} enabled={entry.enabled} readOnly={readOnly} name={countryName(entry.ref)} words onToggle={onToggle} />)}</Stack>
                       </details>
                     )}
-                  </Stack>
-                  <Stack gap="xs" role="group" aria-label={t('pfb.list.asns')}>
-                    <Text size="sm" fw={600}>{t('pfb.list.asns')}</Text>
+                  </Part>
+                  <Part title={t('pfb.list.asns')} folds={!readOnly && !draft.entries.some((e) => e.kind === 'asn')} show={Boolean(numberError)}>
                     {entryFields('asn').map(({ entry, ...row }) => <EntryRow key={entry.ref} {...row} enabled={entry.enabled} readOnly={readOnly} name={entry.ref} />)}
                     {readOnly ? !draft.entries.some((e) => e.kind === 'asn') && <Text size="sm" c="dimmed">{t('pfb.list.asns.none')}</Text> : (
-                      <Group gap="xs" align="flex-end" wrap="wrap">
-                        <TextInput className="grow" label={t('pfb.list.asn')} description={t('pfb.list.asnHelp', { place: t('pfb.page.ipGeneral') })} classNames={mono} placeholder={exampleASN} maxLength={16} value={number} error={numberError || undefined}
-                          onChange={(e) => { setNumber(e.currentTarget.value); setNumberError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); /* not the form's save */ addNumber(); } }} />
-                        <Button size="xs" variant="light" onClick={addNumber}>{t('pfb.list.asn.add')}</Button>
-                      </Group>
+                      <TextInput label={t('pfb.list.asn')} description={t('pfb.list.asnHelp', { place: t('pfb.page.ipGeneral') })} classNames={mono} placeholder={exampleASN} maxLength={16} value={number} error={numberError || undefined}
+                          onChange={(e) => { setNumber(e.currentTarget.value); setNumberError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); /* not the form's save */ withNumber(); } }}
+                        inputContainer={(input) => <Group gap="xs" wrap="wrap"><div className="grow">{input}</div><Button size="xs" variant="light" onClick={withNumber}>{t('pfb.list.asn.add')}</Button></Group>} />
                     )}
-                  </Stack>
+                  </Part>
                 </Stack>
               </Fieldset>
 
@@ -277,7 +291,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
         </Stack>
       </form>
       {editingFeed && (
-        <PfbFeedEditor api={api} feed={editingFeed.feed} saved={editingFeed.saved} feeds={feeds} lists={lists} fromList={{ id: saved?.value.id }} catalog={catalog.data} scripts={scripts} credentials={credentials} readOnly={readOnly}
+        <PfbFeedEditor api={api} feed={editingFeed.feed} saved={editingFeed.saved} feeds={feeds} lists={lists} fromList={{ id: saved?.value.id }} catalog={catalog} scripts={scripts} credentials={credentials} readOnly={readOnly}
           onClose={() => setEditingFeed(undefined)} onConflict={onConflict} onAdded={onAdded} onSessionLost={onSessionLost}
           onSaved={(feed, from) => { setSavedHere((all) => [...all.filter((f) => f.id !== feed.id), feed]); setEntries((all) => placeFeed(all, feed.id, from)); setEditingFeed(undefined); onAdded(); }} />
       )}
@@ -323,14 +337,31 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
   );
 }
 
-// EntryRow is an entry of a list: its switch, and what can be done with it.
-function EntryRow({ name, note, enabled, readOnly, error, onToggle, onEdit, onRemove }: { name: string; note?: string; enabled: boolean; readOnly: boolean; error?: string; onToggle(): void; onEdit?(): void; onRemove?(): void }) {
+// Part is a part of a list's entries under its title. One that folds, as the list had nothing in it when the form opened, is
+// closed until it is asked for, or show says that something in it needs attention, which takes the focus: so it opens at once.
+function Part({ title, folds, show = false, children }: { title: string; folds: boolean; show?: boolean; children: ReactNode }) {
+  const [folded] = useState(folds);
+  const [open, setOpen] = useState(!folds);
+  if (show && !open) setOpen(true);
+  const id = useId();
+  return (
+    <Stack gap="xs">
+      {folded ? (
+        <div><Button variant="subtle" color="gray" size="compact-sm" px={0} aria-expanded={open} aria-controls={id} leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{title}</Button></div>
+      ) : <Text size="sm" fw={600}>{title}</Text>}
+      <Collapse id={id} expanded={open} transitionDuration={0}><Stack gap="xs">{children}</Stack></Collapse>
+    </Stack>
+  );
+}
+
+// EntryRow is an entry of a list: its switch, and what can be done with it. words says that its name is no identifier.
+function EntryRow({ name, note, words, enabled, readOnly, error, onToggle, onEdit, onRemove }: { name: string; note?: string; words?: boolean; enabled: boolean; readOnly: boolean; error?: string; onToggle(): void; onEdit?(): void; onRemove?(): void }) {
   return (
     <Stack gap={0}>
       <Group gap="xs" justify="space-between" wrap="nowrap">
         <Group gap="xs" wrap="wrap" miw={0}>
           {readOnly ? <Text size="xs" c="dimmed">{t(enabled ? 'common.on' : 'common.off')}</Text> : <Switch checked={enabled} aria-label={t('pfb.list.entry.enable', { name })} aria-invalid={error ? true : undefined} onChange={onToggle} />}
-          <Text size="sm" ff="monospace" c={enabled ? undefined : 'dimmed'} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
+          <Text size="sm" ff={words ? undefined : 'monospace'} c={enabled ? undefined : 'dimmed'} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
           {note && <Badge size="xs" variant="light" color="gray">{note}</Badge>}
         </Group>
         <Group gap={4} wrap="nowrap">

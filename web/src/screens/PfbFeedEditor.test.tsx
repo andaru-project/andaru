@@ -15,7 +15,11 @@ const isc: PfbFeed = { id: 'id-isc', name: 'ISC_Block', family: 'ipv4', kind: 'd
 const drop: PfbFeed = { ...isc, id: 'id-drop', name: 'drop', source: 'https://example.com/drop.txt' };
 const list = (id: string, name: string, ...refs: string[]): PfbIPList => ({ id, name, enabled: true, family: 'ipv4', action: 'deny', inbound: {}, entries: refs.map((ref) => ({ kind: 'feed', ref, enabled: true })) });
 const lists = [list('ipl_1', 'One', 'id-drop', 'id-isc'), list('ipl_2', 'Two', 'id-isc'), list('ipl_3', 'Three')].map(item);
-const catalog = { ipv4: [{ name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [{ provider: 'ISC', variants: [{ id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' }] }] }], ipv6: [], credentials: {} } as unknown as PfbCatalog;
+const known = { ipv4: [{ name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [{ provider: 'ISC', variants: [{ id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' }] }] }], ipv6: [], credentials: {} } as unknown as PfbCatalog;
+
+// The catalog as the page has it: read, still being read, or not readable.
+const read = (data?: PfbCatalog, error = '') => ({ data, error, loading: !data && !error, reload: vi.fn(() => Promise.resolve()) });
+const catalog = read(known);
 
 type Props = Partial<ComponentProps<typeof PfbFeedEditor>>;
 
@@ -74,6 +78,63 @@ describe('PfbFeedEditor', () => {
     expect(operations[1].value.entries).toEqual([{ kind: 'feed', ref: 'id-drop', enabled: true }, { kind: 'feed', ref: 'id-new', enabled: true }]);
   });
 
+  // A saved feed of which only the catalog can tell whether it is one of its own.
+  it.each([['is being read', read()], ['cannot be read', read(undefined, 'No catalog.')]])('fixes what a feed may take from the catalog while that %s, and keeps the rest open', async (_, missing) => {
+    const operations = saves();
+    const { editor, onSaved } = await renderEditor({ catalog: missing });
+    expect(editor.getByText(/The catalog of known feeds is not read/)).toBeInTheDocument();
+    expect(editor.getByRole('textbox', { name: 'Source' })).toHaveAttribute('readonly');
+    expect(editor.queryByRole('switch', { name: /Sign in/ })).toBeNull();
+    expect(editor.queryByRole('combobox', { name: /^(Format|Script|Credentials)/ })).toBeNull();
+    expect(editor.queryByRole('button', { name: 'Make my own version' })).toBeNull();
+    if (missing.error) {
+      expect(editor.getByText(/No catalog\./)).toBeInTheDocument();
+      fireEvent.click(editor.getByRole('button', { name: 'Try again' }));
+      expect(missing.reload).toHaveBeenCalled();
+    }
+    fireEvent.change(editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ description: 'mine', source: drop.source });
+  });
+
+  it('needs no catalog for a Custom Source, a version of one\'s own and a new feed', async () => {
+    const version: PfbFeed = { ...drop, catalogFeed: 'id-isc' };
+    const { editor } = await renderEditor({ catalog: read(), feed: version, saved: item(version) });
+    expect(editor.getByRole('textbox', { name: 'Source' })).not.toHaveAttribute('readonly');
+    expect(editor.queryByText(/The catalog of known feeds is not read/)).toBeNull();
+  });
+
+  it('takes what the catalog has once it arrives, and keeps the other edits', async () => {
+    const operations = saves();
+    const late = { ...isc, source: 'https://old.example/block.txt', script: 'ip_pre_old.star' };
+    const api = new ApiClient('');
+    api.setCSRFToken('csrf');
+    const onSaved = vi.fn();
+    function Page() {
+      const [state, setState] = useState(read());
+      return (
+        <>
+          <button onClick={() => setState(catalog)}>arrive</button>
+          <PfbFeedEditor api={api} feed={late} saved={item(late)} feeds={[item(late)]} lists={[]} catalog={state} scripts={[]} credentials={[]} onConflict={vi.fn()} onSaved={onSaved} onAdded={vi.fn()} onClose={vi.fn()} onSessionLost={vi.fn()} />
+        </>
+      );
+    }
+    render(<Page />);
+    const editor = within(screen.getByRole('dialog'));
+    await waitFor(() => expect(editor.getByRole('textbox', { name: /^Name\s*\*?$/ })).toHaveFocus());
+    expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://old.example/block.txt');
+    fireEvent.change(editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });
+    fireEvent.change(editor.getByRole('combobox', { name: 'State' }), { target: { value: 'hold' } });
+    fireEvent.click(screen.getByRole('button', { name: 'arrive', hidden: true }));
+    expect(editor.getByText('A feed of the catalog')).toBeInTheDocument();
+    expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://isc.sans.edu/block.txt');
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ description: 'mine', state: 'hold', source: 'https://isc.sans.edu/block.txt' });
+    expect(operations[0].value).not.toHaveProperty('script');
+  });
+
   it('asks how often a Custom Source is looked up only while it holds a domain name, and never offers Never', async () => {
     const operations = saves(refusal('/operations/0/value/text', 'Line 2 is an AS number.'));
     vi.stubGlobal('crypto', { randomUUID: () => 'id-new' });
@@ -90,6 +151,15 @@ describe('PfbFeedEditor', () => {
     expect(await editor.findByText('Line 2 is an AS number.')).toBeInTheDocument();
     await waitFor(() => expect(text).toHaveFocus());
     expect(operations.map((o) => o.value)).toEqual([{ id: 'id-new', name: 'mine', family: 'ipv4', kind: 'custom', text: '192.0.2.1\nexample.com', update: { every: '4h' } }]);
+  });
+
+  it('hides the schedule of a feed on hold, which no Update downloads again', async () => {
+    const { editor } = await renderEditor();
+    const state = editor.getByRole('combobox', { name: 'State' });
+    expect(editor.getByRole('combobox', { name: 'Update' })).toBeInTheDocument();
+    fireEvent.change(state, { target: { value: 'hold' } });
+    expect(editor.queryByRole('combobox', { name: 'Update' })).toBeNull();
+    expect(state).toHaveAccessibleDescription(/Updates do not download it again/);
   });
 
   it('says that a local file is in no backup, and offers no sign-in for it', async () => {
@@ -189,7 +259,7 @@ describe('PfbFeedEditor', () => {
     api.setCSRFToken('csrf');
     function Page() {
       const [read, setRead] = useState(false);
-      return <PfbFeedEditor api={api} feed={drop} saved={item(drop)} feeds={[item(drop)]} lists={[]} scripts={[]} credentials={read ? [item({ id: 'fcr_2', name: 'Elsewhere', secrets: {} })] : []}
+      return <PfbFeedEditor api={api} feed={drop} saved={item(drop)} feeds={[item(drop)]} lists={[]} catalog={catalog} scripts={[]} credentials={read ? [item({ id: 'fcr_2', name: 'Elsewhere', secrets: {} })] : []}
         onConflict={() => setRead(true)} onSaved={vi.fn()} onAdded={vi.fn()} onClose={vi.fn()} onSessionLost={vi.fn()} />;
     }
     render(<Page />);

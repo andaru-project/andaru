@@ -3845,7 +3845,7 @@ export interface CatalogArgs {
   "pfb.credentials.fieldValueNamed": { label: string | number };
   "pfb.credentials.fields": Record<never, never>;
   "pfb.credentials.fieldsHelp": { example: string | number };
-  "pfb.credentials.inUse": Record<never, never>;
+  "pfb.credentials.inUse": { feeds: string | number };
   "pfb.credentials.intro": Record<never, never>;
   "pfb.credentials.introEdit": Record<never, never>;
   "pfb.credentials.none": Record<never, never>;
@@ -3885,6 +3885,7 @@ export interface CatalogArgs {
   "pfb.failures.wholeList": Record<never, never>;
   "pfb.feed.add": Record<never, never>;
   "pfb.feed.addCustom": Record<never, never>;
+  "pfb.feed.addCustomFamily": { family: string | number };
   "pfb.feed.addFamily": { family: string | number };
   "pfb.feed.addHeader": Record<never, never>;
   "pfb.feed.alsoIn": { lists: string | number };
@@ -3908,9 +3909,11 @@ export interface CatalogArgs {
   "pfb.feed.headerValue": { number: string | number };
   "pfb.feed.headerValuePlaceholder": { example: string | number };
   "pfb.feed.headers": Record<never, never>;
+  "pfb.feed.headersFull": { count: number };
   "pfb.feed.listOff": { list: string | number };
   "pfb.feed.lists": Record<never, never>;
   "pfb.feed.listsHelp": Record<never, never>;
+  "pfb.feed.listsNone": { family: string | number };
   "pfb.feed.listsVersion": Record<never, never>;
   "pfb.feed.local": Record<never, never>;
   "pfb.feed.lookups": Record<never, never>;
@@ -3930,6 +3933,7 @@ export interface CatalogArgs {
   "pfb.feed.script.fileHelp": Record<never, never>;
   "pfb.feed.script.none": Record<never, never>;
   "pfb.feed.script.shipped": Record<never, never>;
+  "pfb.feed.scriptCustomHelp": Record<never, never>;
   "pfb.feed.scriptHelp": Record<never, never>;
   "pfb.feed.signIn": Record<never, never>;
   "pfb.feed.signInHelp": Record<never, never>;
@@ -3940,6 +3944,8 @@ export interface CatalogArgs {
   "pfb.feed.state": Record<never, never>;
   "pfb.feed.text": Record<never, never>;
   "pfb.feed.textHelp": { family: string | number };
+  "pfb.feed.unsure.text": Record<never, never>;
+  "pfb.feed.unsure.title": Record<never, never>;
   "pfb.feed.userField": Record<never, never>;
   "pfb.feed.version": { name: string | number };
   "pfb.feed.what": Record<never, never>;
@@ -3962,15 +3968,18 @@ export interface CatalogArgs {
   "pfb.feeds.feedOff": Record<never, never>;
   "pfb.feeds.filter": Record<never, never>;
   "pfb.feeds.filterPlaceholder": Record<never, never>;
+  "pfb.feeds.held.credentials": Record<never, never>;
+  "pfb.feeds.held.discontinued": Record<never, never>;
   "pfb.feeds.held.fields": { credentials: string | number; fields: string | number };
   "pfb.feeds.help": Record<never, never>;
   "pfb.feeds.inNone": Record<never, never>;
-  "pfb.feeds.inUse": Record<never, never>;
+  "pfb.feeds.inUse": { lists: string | number };
   "pfb.feeds.intro": Record<never, never>;
   "pfb.feeds.introView": Record<never, never>;
   "pfb.feeds.kind.catalog": Record<never, never>;
   "pfb.feeds.kind.custom": Record<never, never>;
   "pfb.feeds.kind.own": Record<never, never>;
+  "pfb.feeds.kind.unknown": Record<never, never>;
   "pfb.feeds.kind.version": Record<never, never>;
   "pfb.feeds.known": Record<never, never>;
   "pfb.feeds.listOff": Record<never, never>;
@@ -3982,7 +3991,6 @@ export interface CatalogArgs {
   "pfb.feeds.noneText": Record<never, never>;
   "pfb.feeds.nothing.credentials": Record<never, never>;
   "pfb.feeds.nothing.discontinued": Record<never, never>;
-  "pfb.feeds.openFound": { list: string | number };
   "pfb.feeds.openList": { name: string | number };
   "pfb.feeds.providers.intro": Record<never, never>;
   "pfb.feeds.providers.introView": Record<never, never>;
@@ -3997,6 +4005,7 @@ export interface CatalogArgs {
   "pfb.feeds.seeCredentials": Record<never, never>;
   "pfb.feeds.showing": { count: number; shown: string | number };
   "pfb.feeds.signsIn": { credentials: string | number; provider: string | number };
+  "pfb.feeds.statusUnavailable": Record<never, never>;
   "pfb.feeds.suggested": Record<never, never>;
   "pfb.feeds.tab.credentials": Record<never, never>;
   "pfb.feeds.table": { group: string | number };
@@ -4012,6 +4021,7 @@ export interface CatalogArgs {
   "pfb.feeds.yoursHelp": Record<never, never>;
   "pfb.feeds.yoursNone": Record<never, never>;
   "pfb.feeds.yoursNoneView": Record<never, never>;
+  "pfb.feeds.yoursWhat": Record<never, never>;
   "pfb.format.auto": Record<never, never>;
   "pfb.format.auto.help": Record<never, never>;
   "pfb.format.regex": Record<never, never>;
@@ -4151,7 +4161,8 @@ export interface CatalogArgs {
   "pfb.list.permit.title": Record<never, never>;
   "pfb.list.pick": Record<never, never>;
   "pfb.list.pick.catalog": { feed: string | number; provider: string | number };
-  "pfb.list.pick.needsCredentials": { feed: string | number; provider: string | number };
+  "pfb.list.pick.needsCredentials": { feed: string | number; place: string | number; provider: string | number };
+  "pfb.list.pick.needsField": { credentials: string | number; feed: string | number; fields: string | number; place: string | number; provider: string | number };
   "pfb.list.pick.none": Record<never, never>;
   "pfb.list.pickHelp": Record<never, never>;
   "pfb.list.place.text": Record<never, never>;
@@ -4260,7 +4271,7 @@ export interface CatalogArgs {
   "pfb.script.nameHelp": Record<never, never>;
   "pfb.script.notSaved": Record<never, never>;
   "pfb.script.what": Record<never, never>;
-  "pfb.scripts.inUse": Record<never, never>;
+  "pfb.scripts.inUse": { feeds: string | number };
   "pfb.scripts.intro": Record<never, never>;
   "pfb.scripts.none": Record<never, never>;
   "pfb.scripts.title": Record<never, never>;

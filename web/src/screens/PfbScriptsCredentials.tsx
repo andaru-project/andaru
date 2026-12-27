@@ -217,14 +217,15 @@ function useDelete(onChanged: () => void, onSessionLost: () => void) {
   return { error, setError, busy, remove };
 }
 
-export function DeleteModal({ name, busy, title, onCancel, onConfirm }: { name?: string; busy: boolean; title: string; onCancel(): void; onConfirm(): void }) {
+// DeleteModal asks before a deletion, or with kept says why there is none.
+export function DeleteModal({ name, busy, title, kept, onCancel, onConfirm }: { name?: string; busy: boolean; title: string; kept?: string; onCancel(): void; onConfirm(): void }) {
   return (
     <Modal opened={name !== undefined} onClose={() => { if (!busy) onCancel(); }} title={title} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <Stack>
-        <Text>{t('pfb.delete.confirm', { name: name ?? '' })}</Text>
+        <Text>{kept ?? t('pfb.delete.confirm', { name: name ?? '' })}</Text>
         <Group justify="flex-end">
-          <Button variant="default" disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button color="red" loading={busy} onClick={onConfirm}>{title}</Button>
+          <Button variant="default" disabled={busy} onClick={onCancel}>{t(kept ? 'common.close' : 'common.cancel')}</Button>
+          {!kept && <Button color="red" loading={busy} onClick={onConfirm}>{title}</Button>}
         </Group>
       </Stack>
     </Modal>
@@ -243,6 +244,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
   const [editing, setEditing] = useState<SavedObject<PfbScript> | 'new'>();
   const [deleting, setDeleting] = useState<SavedObject<PfbScript>>();
   const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
+  const usedBy = (item?: SavedObject<PfbScript>) => feedNames(feeds, (f) => f.script !== undefined && f.script === item?.value.id);
   return (
     <Stack gap="xs" component="section" aria-labelledby="pfb-scripts">
       <Group justify="space-between" align="flex-end">
@@ -257,7 +259,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
             <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
-                const used = feedNames(feeds, (f) => f.script === item.value.id);
+                const used = usedBy(item);
                 return (
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
@@ -266,7 +268,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
-                          <Button size="compact-xs" variant="subtle" color="red" disabled={used.length > 0} title={used.length > 0 ? t('pfb.scripts.inUse') : undefined}
+                          <Button size="compact-xs" variant="subtle" color="red"
                             aria-label={t('common.deleteNamed', { name: item.value.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
                         </Group>
                       ) : <Button size="compact-xs" variant="default" aria-label={t('pfb.scripts.view', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.view')}</Button>}
@@ -282,7 +284,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
         <ScriptModal api={api} readOnly={!canWrite} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
           onClose={() => setEditing(undefined)} onConflict={onChanged} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
-      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.script.delete')} onCancel={() => setDeleting(undefined)}
+      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.script.delete')} kept={usedBy(deleting).length > 0 ? t('pfb.scripts.inUse', { feeds: usedBy(deleting).join(', ') }) : undefined} onCancel={() => setDeleting(undefined)}
         onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbScript(d.value.id, d.version), t('pfb.script.what')).then(() => setDeleting(undefined)); }} />
     </Stack>
   );
@@ -292,6 +294,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
   const [editing, setEditing] = useState<SavedObject<PfbCredentials> | 'new'>();
   const [deleting, setDeleting] = useState<SavedObject<PfbCredentials>>();
   const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
+  const usedBy = (item?: SavedObject<PfbCredentials>) => feedNames(feeds, (f) => f.credential !== undefined && f.credential === item?.value.id);
   return (
     <Stack gap="xs" component="section" aria-labelledby="pfb-credentials">
       <Group justify="space-between" align="flex-end">
@@ -306,7 +309,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.credentials.fields')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
-                const used = feedNames(feeds, (f) => f.credential === item.value.id);
+                const used = usedBy(item);
                 const secrets = Object.entries(item.value.secrets ?? {});
                 return (
                   <Table.Tr key={item.value.id}>
@@ -319,7 +322,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
                       <Table.Td>
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
-                          <Button size="compact-xs" variant="subtle" color="red" disabled={used.length > 0} title={used.length > 0 ? t('pfb.credentials.inUse') : undefined}
+                          <Button size="compact-xs" variant="subtle" color="red"
                             aria-label={t('common.deleteNamed', { name: item.value.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
                         </Group>
                       </Table.Td>
@@ -335,7 +338,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
         <CredentialsModal api={api} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
           onClose={() => setEditing(undefined)} onConflict={onChanged} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
-      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.credentials.delete')} onCancel={() => setDeleting(undefined)}
+      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.credentials.delete')} kept={usedBy(deleting).length > 0 ? t('pfb.credentials.inUse', { feeds: usedBy(deleting).join(', ') }) : undefined} onCancel={() => setDeleting(undefined)}
         onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbCredentials(d.value.id, d.version), t('pfb.credentials.what')).then(() => setDeleting(undefined)); }} />
     </Stack>
   );
