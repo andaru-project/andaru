@@ -113,16 +113,12 @@ describe('PfbFeedEditor', () => {
     expect(operations.map((o) => [o.op, o.id, o.expectedVersion])).toEqual([['replace', 'id-drop', '2'], ['replace', 'ipl_3', '2']]);
   });
 
-  it('puts the feed in a list that was added while it was open', async () => {
-    const operations = saves();
-    const { editor, readAgain, onSaved } = await renderReread({}, { lists: [...lists, { value: list('ipl_4', 'Four', 'id-other'), version: '7' }] });
+  it('offers the lists as they were when it opened, not one added since that has the feed already', async () => {
+    const { editor, readAgain } = await renderReread({}, { lists: [...lists, { value: list('ipl_4', 'Four', 'id-drop'), version: '7' }] });
     readAgain();
     fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Four' }));
-    save(editor);
-    await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(operations.map((o) => [o.id, o.expectedVersion])).toEqual([['id-drop', '2'], ['ipl_4', '7']]);
-    expect(operations[1].value.entries).toHaveLength(2);
+    expect(await screen.findByRole('option', { name: 'Three' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Four' })).toBeNull();
   });
 
   it('takes what the catalog has now when that changes while it is open, but not in a version of one\'s own', async () => {

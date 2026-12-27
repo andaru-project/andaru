@@ -462,13 +462,17 @@ describe('PfbIPScreen', () => {
     expect(within(screen.getByRole('dialog', { name: 'Edit Drop' })).getAllByRole('switch', { name: 'drop enabled' })).toHaveLength(1);
   });
 
-  it('edits a feed again as it was saved, while the page still has the older answer', async () => {
+  it('edits a feed again as it was saved while the page has an older answer, and as the server has it once that is newer', async () => {
     const bodies: Array<{ operations: Array<{ expectedVersion?: string; value: PfbFeed }> }> = [];
-    // The feeds are read again as they were before the save, by an answer that was on its way.
-    routes({ 'POST /api/v1/config/changes': (init: RequestInit) => {
-      bodies.push(JSON.parse(String(init.body)));
-      return jsonResponse(200, { savedVersion: '9', items: [{ collection: 'pfblockerng.ipFeeds', id: 'id-drop', version: '9' }] });
-    } });
+    // After the first save the feeds are read as they were before it; after the second, as somebody else has saved them since.
+    // The configuration's version is another one than the feed's.
+    routes({
+      '/api/v1/config/pfblockerng/ipFeeds': () => jsonResponse(200, { ...empty, items: [bodies.length < 2 ? { value: dropFeed, version: '1' } : { value: { ...dropFeed, name: 'theirs' }, version: '15' }] }),
+      'POST /api/v1/config/changes': (init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return jsonResponse(200, { savedVersion: '20', items: [{ collection: 'pfblockerng.ipFeeds', id: 'id-drop', version: String(8 + bodies.length) }] });
+      },
+    });
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const change = async (name: string, to: string) => {
@@ -480,7 +484,8 @@ describe('PfbIPScreen', () => {
     };
     await change('drop', 'renamed');
     await change('renamed', 'again');
-    expect(bodies.map((b) => [b.operations[0].expectedVersion, b.operations[0].value.name])).toEqual([['1', 'renamed'], ['9', 'again']]);
+    await change('theirs', 'last');
+    expect(bodies.map((b) => [b.operations[0].expectedVersion, b.operations[0].value.name])).toEqual([['1', 'renamed'], ['9', 'again'], ['15', 'last']]);
   });
 
   it('reads the feeds again when somebody else has added the feed of the catalog, so that the next save takes theirs', async () => {

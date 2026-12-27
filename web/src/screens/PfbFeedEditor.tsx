@@ -63,9 +63,9 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     setDraft((d) => ({ ...d, source, format, signIn, credential, userField, passwordField, headers, script }));
   }
   // The lists as they were when the editor opened, with their versions of then, so that a save never overwrites what somebody
-  // else has changed since; and those added since.
+  // else has changed since.
   const [opened] = useState(lists);
-  const familyLists = [...opened, ...lists.filter((l) => !opened.some((o) => o.value.id === l.value.id))].filter((l) => l.value.family === draft.family);
+  const familyLists = opened.filter((l) => l.value.family === draft.family);
   const holding = (id: string) => familyLists.filter((l) => l.value.entries?.some((e) => e.ref === id)).map((l) => l.value.id);
   const [had] = useState(() => holding(draft.id));
   const [chosen, setChosen] = useState(had);
