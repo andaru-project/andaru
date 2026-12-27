@@ -440,10 +440,12 @@ export function listErrors(error: unknown, index: number, entries: PfbEntry[], a
 
 const feedField = /^(name|description|state|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text)(?:\/|$)/;
 
-// feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow.
-export const feedErrors = (error: unknown) => fieldErrors(error, (path) => {
+// feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
+// a field that is not shown is the form's.
+export const feedErrors = (error: unknown, shown: (field: string) => boolean = () => true) => fieldErrors(error, (path) => {
   const [, op, rest] = /^\/operations\/(\d+)\/value\/?(.*)$/.exec(path) ?? [];
-  return op === undefined ? '' : op === '0' ? feedField.exec(rest)?.[1] ?? '' : 'lists';
+  const field = op === undefined ? '' : op === '0' ? feedField.exec(rest)?.[1] ?? '' : 'lists';
+  return shown(field) ? field : '';
 });
 
 // --- Secrets that are written only: a value typed sets one, a blank one keeps what is stored.

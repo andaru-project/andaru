@@ -119,7 +119,8 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
-      const fields = feedErrors(error);
+      // A locked feed shows no headers and no field names, and its format only while its kind is not known.
+      const fields = feedErrors(error, (field) => !locked || !(/^(headers|userField|passwordField)/.test(field) || (field === 'format' && !unsure)));
       refuse(fields);
       setFailure(saveFailure(error, fields, t('pfb.feed.what')));
     } finally {
@@ -300,8 +301,9 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
                       </Group>
                       {feed.headers.map((h, i) => {
                         // The engine counts only the headers sent: those with a name or a value.
-                        const sent = feed.headers.slice(0, i).filter((x) => x.name.trim() || x.value).length;
-                        const at = (part: 'name' | 'value') => err(`headers/${sent}/${part}`);
+                        const isSent = (x: typeof h) => Boolean(x.name.trim() || x.value);
+                        const sent = feed.headers.slice(0, i).filter(isSent).length;
+                        const at = (part: 'name' | 'value') => (isSent(h) ? err(`headers/${sent}/${part}`) : undefined);
                         return (
                           <Group key={h.key} align="flex-start" gap="xs" wrap="wrap">
                             <TextInput className="grow" classNames={mono} aria-label={t('pfb.feed.headerName', { number: i + 1 })} placeholder={t('pfb.feed.headerNamePlaceholder')} value={h.name}

@@ -204,6 +204,31 @@ describe('PfbFeedEditor', () => {
     await waitFor(() => expect(value).toHaveFocus());
   });
 
+  it('marks no header row that was not sent', async () => {
+    const operations = saves(refusal('/operations/0/value/headers/0/name', 'No such name.'));
+    const feed = { ...drop, credential: 'fcr_1', headers: [{ name: '', value: '' }, { name: 'X Key', value: 'k {key}' }] };
+    const { editor } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    save(editor);
+    expect(await editor.findAllByText('No such name.')).toHaveLength(1);
+    expect(operations[0].value.headers).toEqual([{ name: 'X Key', value: 'k {key}' }]);
+    expect(editor.getByRole('textbox', { name: 'Name of header 1' })).not.toHaveAttribute('aria-invalid', 'true');
+    expect(editor.getByRole('textbox', { name: 'Name of header 2' })).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it.each([
+    ['a feed of the catalog', catalog],
+    ['a feed whose catalog is not read', read(undefined, 'No catalog.')],
+  ])('shows a refusal without an input on the page as the form\'s own, for %s', async (_, state) => {
+    saves(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [
+      { path: '/operations/0/value/headers/0/name', message: 'No such name.' }, { path: '/operations/0/value/passwordField', message: 'No such field.' }, { path: '/operations/0/value/name', message: 'Taken.' },
+    ] } }));
+    const feed = { ...isc, credential: 'fcr_1', headers: [{ name: 'X-Key', value: 'k {key}' }] };
+    const { editor } = await renderEditor({ feed, saved: item(feed), catalog: state, credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    save(editor);
+    expect(await editor.findByRole('alert', { name: 'The feed was not saved' })).toHaveTextContent('No such name. No such field.');
+    expect(editor.getByText('Taken.')).toBeInTheDocument();
+  });
+
   it('opens and focuses a refused field of a folded part', async () => {
     saves(refusal('/operations/0/value/downloadFrom', 'Not an address of this firewall.'));
     const { editor } = await renderEditor();
