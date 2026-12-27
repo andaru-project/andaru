@@ -15,10 +15,10 @@ const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
 const status: PfbStatus = {
   enabled: true, core: true, outpost: false, updating: false,
   update: { trigger: 'manual', startedAt: '2026-12-21T08:00:00Z', finishedAt: '2026-12-21T08:01:00Z', result: 'success' },
-  waiting: true, applyPending: false, nextUpdate: '2026-12-21T08:15:00Z', nextScheduled: '2026-12-22T00:00:00Z', lists: [],
+  waiting: true, applyPending: false, nextUpdate: '2026-12-21T08:15:00Z', nextScheduled: '2026-12-22T00:00:00Z', lists: [], feeds: [],
   failures: [
-    { id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T07:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } },
-    { id: '', name: '', family: '', feed: '', since: null, reason: null },
+    { kind: 'feed', id: 'id-drop', name: 'drop', family: 'ipv4', since: '2026-12-21T07:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } },
+    { kind: 'shared', id: '', name: '', family: '', since: null, reason: null },
   ],
 };
 
@@ -44,27 +44,21 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
     expect(screen.getByText(/The Update that changes that starts on the quarter hour, at 2026-12-21 08:15:00 \+00:00\./)).toBeInTheDocument();
-    expect(screen.getByText('Scheduled Updates next look for lists that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
+    expect(screen.getByText('Scheduled Updates next look for feeds that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates are on, counted from Sunday at 00:00.')).toBeInTheDocument();
     expect(screen.getByText(/As saved: a change to it takes effect once applied/)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
-    expect(rows[0].textContent).toContain('Drop (IPv4)');
+    expect(rows[0].textContent).toContain('Feed drop (IPv4)');
     expect(rows[0].textContent).toContain('The name of the server did not resolve.');
     expect(rows[1].textContent).toContain('Data that all lists use');
     expect(rows[1].textContent).toContain('No reason is known.');
   });
 
-  it('names the countries of a list that failed', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], feed: '', countries: ['DE', 'BR'] }] } });
+  it('names the countries and AS numbers that failed', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }] } });
     renderUpdate();
-    expect(await screen.findByText('Brazil and Germany')).toBeInTheDocument();
-  });
-
-  it('shows a dash for the feed of a failure that belongs to no list', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], id: '', name: '', family: '', feed: '' }] } });
-    renderUpdate();
-    const row = (await screen.findByText('Data that all lists use')).closest('tr')!;
-    expect(row.querySelector('[data-label="Feed or countries"]')!.textContent).toBe('—');
+    expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
+    expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
   });
 
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {
@@ -111,7 +105,7 @@ describe('PfbUpdateScreen', () => {
   });
 
   it('names the combined list of a failure by its class', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], id: '', name: 'deny', feed: '' }] } });
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'combined', id: '', name: 'deny' }] } });
     renderUpdate();
     const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
     expect(rows[0].textContent).toContain('All pfBlockerNG deny lists (IPv4)');

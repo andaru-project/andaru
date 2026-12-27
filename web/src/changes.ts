@@ -166,6 +166,7 @@ const namedCollections = [
   'aliases.ports',
   'nat.portForwards',
   'nat.oneToOne',
+  'pfblockerng.ipFeeds',
   'pfblockerng.scripts',
   'pfblockerng.hooks',
   'pfblockerng.credentials',
@@ -211,20 +212,20 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
-  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'feeds.credential', 'feeds.script']),
+  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'entries.ref']),
+  'pfblockerng.ipFeeds': new Set(['catalogFeed', 'credential', 'script']),
   'pfblockerng.hooks': new Set(['']),
   'pfblockerng.ipSettings': new Set(),
 };
 
-// Countries by their codes, which the browser names.
-const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'countries', 'pfblockerng.ipSettings': 'reputation.excludedCountries' };
+// Countries by their codes, which the browser names. An AS number, which a list's entry can be too, stays as it is.
+const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'entries.ref', 'pfblockerng.ipSettings': 'reputation.excludedCountries' };
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
 export function resolveReferences(value: unknown, names: Map<string, string>, collection: string, path = ''): unknown {
   const allowed = referencePaths[collection];
   if (!allowed) return value;
-  if (typeof value === 'string' && countryPaths[collection] === path) return countryName(value);
-  if (typeof value === 'string') return allowed.has(path) ? names.get(value) ?? value : value;
+  if (typeof value === 'string') return (allowed.has(path) ? names.get(value) : undefined) ?? (countryPaths[collection] === path ? countryName(value) : value);
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));
   }

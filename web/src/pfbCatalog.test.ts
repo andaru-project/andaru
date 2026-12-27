@@ -1,109 +1,76 @@
 import { describe, expect, it } from 'vitest';
-import { feedDraft, foundIn, groupDraft, heldBack, sameSource, storedCredentials, type PfbCatalogGroup } from './pfbCatalog';
-import { listPayload, type PfbCredentials, type PfbIPList } from './pfblockerng';
+import { catalogVariant, feedOfCatalog, followCatalog, freeName, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogGroup } from './pfbCatalog';
+import { feedDraftOf, feedPayload, listPayload, type PfbCredentials, type PfbFeed, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
-const isc = { name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', pastSources: ['https://isc.sans.edu/api/sources/attacks/1000/1?text'] };
-const qfeeds = { name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds' };
-const bambenek = { name: 'BBC_C2', source: 'https://faf.example.com/c2.txt', credential: 'bambenek', userField: 'username', passwordField: 'password' };
-const honeypot = { name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list_of_ips.php?rss=1', script: 'ip_pre_pfB_ProjectHoneyPot.star' };
+const isc = { id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' };
+const qfeeds = { id: 'id-qfeeds', name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds' };
+const bambenek = { id: 'id-c2', name: 'BBC_C2', source: 'https://faf.example.com/c2.txt', credential: 'bambenek', userField: 'username', passwordField: 'password' };
+const honeypot = { id: 'id-honey', name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list_of_ips.php?rss=1', script: 'ip_pre_pfB_ProjectHoneyPot.star' };
 
 const group: PfbCatalogGroup = {
   name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [
     { provider: 'Internet Storm Center', variants: [isc] },
-    { provider: 'Gone', discontinued: true, variants: [{ name: 'Gone', source: 'https://gone.example/list.txt' }] },
+    { provider: 'Gone', discontinued: true, variants: [{ id: 'id-gone', name: 'Gone', source: 'https://gone.example/list.txt' }] },
     { provider: 'Q-Feeds', variants: [qfeeds] },
-    { provider: 'Abuse', variants: [{ name: 'Abuse', source: 'https://abuse.example/a.txt' }, { name: 'Abuse_med', source: 'https://abuse.example/med.txt' }] },
   ],
 };
 
-const list = (over: Partial<PfbIPList>): PfbIPList => ({ id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, ...over });
+const list = (over: Partial<PfbIPList>): PfbIPList => ({ id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, ...over });
+const own = (over: Partial<PfbFeed>): PfbFeed => ({ id: 'id-own', name: 'own', family: 'ipv4', kind: 'download', source: 'https://example.com/own.txt', ...over });
 const field = { secret: 'pfb_credential_1', isSet: true, version: '1' };
 const creds = (name: string, ...fields: string[]): SavedObject<PfbCredentials> => ({ version: '1', value: { id: `fcr_${name}`, name, secrets: Object.fromEntries(fields.map((f) => [f, field])) } });
 
 describe('pfBlockerNG catalog', () => {
-  it('finds a feed by its source as pfSense does', () => {
-    expect(sameSource('https://isc.sans.edu/block.txt', isc)).toBe('same');
-    expect(sameSource(' https://isc.sans.edu/block.txt ', isc)).toBe('same');
-    // An address the feed had before is the feed; http and https apart are the feed, said so.
-    expect(sameSource('https://isc.sans.edu/api/sources/attacks/1000/1?text', isc)).toBe('same');
-    expect(sameSource('http://isc.sans.edu/block.txt', isc)).toBe('scheme');
-    expect(sameSource('https://isc.sans.edu/block.txt?x', isc)).toBe('');
-    // Credentials: the field, a value typed in its place, and a sign-in in the address.
-    expect(sameSource(qfeeds.source, qfeeds)).toBe('same');
-    expect(sameSource('https://api.qfeeds.com/api?feed_type=malware_ip&api_token=s3cret', qfeeds)).toBe('same');
-    expect(sameSource('https://user:pw@api.qfeeds.com/api?feed_type=malware_ip&api_token=s3cret', qfeeds)).toBe('same');
-    expect(sameSource('https://api.qfeeds.com/api?feed_type=other&api_token=s3cret', qfeeds)).toBe('');
-    // The source is text, not a pattern.
-    expect(sameSource('https://iscXsans.edu/block.txt', isc)).toBe('');
+  it('knows a feed by its ID and family alone', () => {
+    const catalog = { ipv4: [group], ipv6: [], credentials: {} } as unknown as PfbCatalog;
+    expect(catalogVariant(catalog, 'ipv4', 'id-isc')?.variant).toBe(isc);
+    expect(catalogVariant(catalog, 'ipv6', 'id-isc')).toBeUndefined();
+    expect(catalogVariant(undefined, 'ipv4', 'id-isc')).toBeUndefined();
   });
 
-  it('names the lists of the family that have a variant', () => {
-    const lists = [
-      list({ feeds: [{ name: 'a', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'disabled' }] }),
-      list({ id: 'ipl_6', family: 'ipv6', feeds: [{ name: 'a', source: 'https://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }] }),
-    ];
-    expect(foundIn(isc, lists, 'ipv4')).toEqual([{ list: lists[0], feed: 0, scheme: true }]);
-    expect(foundIn(isc, lists, 'ipv6').map((f) => f.list.id)).toEqual(['ipl_6']);
+  it('holds back a feed the provider stopped, and one without the saved credentials or fields it signs in with', () => {
+    expect(heldBack(group.feeds[0], isc, [])).toBeUndefined();
+    expect(heldBack(group.feeds[1], group.feeds[1].variants[0], [])).toEqual({ why: 'discontinued' });
+    expect(heldBack(group.feeds[2], qfeeds, [])).toEqual({ why: 'credentials' });
+    expect(heldBack(group.feeds[2], qfeeds, [creds('qfeeds', 'api_token')])).toBeUndefined();
+    expect(heldBack(group.feeds[2], qfeeds, [creds('qfeeds', 'key')])).toEqual({ why: 'fields', credentials: 'qfeeds', fields: ['api_token'] });
+    expect(heldBack({ provider: 'Bambenek', variants: [bambenek] }, bambenek, [creds('bambenek', 'username')])).toEqual({ why: 'fields', credentials: 'bambenek', fields: ['password'] });
   });
 
-  it('holds back a feed a list has, by its source or its name, one the provider stopped, and one without saved credentials', () => {
-    const lists = [list({ feeds: [{ name: 'a', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }, { name: 'QFeeds_Malware_IP', source: 'https://other.example/q.txt', format: 'auto', state: 'enabled' }] })];
-    expect(heldBack(group.feeds[0], isc, 'ipv4', lists, [])).toEqual({ why: 'found', list: 'Mine' });
-    expect(heldBack(group.feeds[1], group.feeds[1].variants[0], 'ipv4', [], [])).toEqual({ why: 'discontinued' });
-    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', lists, [creds('qfeeds')])).toEqual({ why: 'taken', list: 'Mine' });
-    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [])).toEqual({ why: 'credentials' });
-    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [creds('qfeeds', 'api_token')])).toBeUndefined();
-    // Saved under the provider's name without a field the feed signs in with, they could not sign in either.
-    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [creds('qfeeds', 'key')])).toEqual({ why: 'fields', credentials: 'qfeeds', fields: ['api_token'] });
-    expect(heldBack({ provider: 'Bambenek', variants: [bambenek] }, bambenek, 'ipv4', [], [creds('bambenek', 'username')])).toEqual({ why: 'fields', credentials: 'bambenek', fields: ['password'] });
-    expect(heldBack(group.feeds[0], isc, 'ipv6', lists, [])).toBeUndefined();
-  });
-
-  it('makes a whole group a list of the feeds that can join it, and names those left out', () => {
-    const { draft, left } = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[i === 3 ? 1 : 0], [], []);
-    const p = listPayload(draft);
-    expect(p).toMatchObject({ name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: '1h' } });
-    expect(p.outbound).toBeUndefined();
-    expect(p.feeds).toEqual([
-      { name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' },
-      { name: 'Abuse_med', source: 'https://abuse.example/med.txt', format: 'auto', state: 'enabled' },
-    ]);
-    expect(left).toEqual({ credentials: ['QFeeds_Malware_IP'], taken: [] });
-    // With the provider's credentials saved under its name, the feed signs in with them.
-    const signed = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [], [creds('other'), creds('qfeeds', 'api_token')]);
-    expect(listPayload(signed.draft).feeds?.[1]).toEqual({ name: 'QFeeds_Malware_IP', source: qfeeds.source, format: 'auto', state: 'enabled', credential: 'fcr_qfeeds' });
-    // A feed a list has stays out; a list name that is taken in the family is left to the person.
-    const taken = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [list({ name: 'PRI1', feeds: [{ name: 'Abuse', source: 'https://elsewhere.example/a.txt', format: 'auto', state: 'enabled' }] })], [creds('qfeeds', 'api_token')]);
-    expect(taken.draft.name).toBe('');
-    expect(taken.left.taken).toEqual(['Abuse']);
-    expect(groupDraft(group, 'ipv6', (i) => group.feeds[i].variants[0], [list({ name: 'PRI1' })], []).draft.name).toBe('PRI1');
-    // Nothing that can join: no feeds.
-    const gone: PfbCatalogGroup = { ...group, discontinued: true, feeds: [{ ...group.feeds[0], discontinued: true }] };
-    expect(groupDraft(gone, 'ipv4', () => isc, [], []).draft.feeds).toEqual([]);
-  });
-
-  it('lets a Permit group out, and gives each feed the script it needs', () => {
-    const dns: PfbCatalogGroup = { name: 'AWS_4', description: '', action: 'permit', every: 'weekly', feeds: [{ provider: 'AWS', variants: [honeypot] }] };
-    const p = listPayload(groupDraft(dns, 'ipv4', () => honeypot, [], []).draft);
-    expect(p).toMatchObject({ action: 'permit', outbound: {}, update: { every: 'weekly' }, feeds: [{ script: honeypot.script }] });
-    expect(p.inbound).toBeUndefined();
-    // Each feed has its own script, or none.
-    const two: PfbCatalogGroup = { ...dns, feeds: [{ provider: 'A', variants: [honeypot] }, { provider: 'B', variants: [isc] }] };
-    expect(listPayload(groupDraft(two, 'ipv4', (i) => two.feeds[i].variants[0], [], []).draft).feeds?.map((f) => f.script)).toEqual([honeypot.script, undefined]);
+  it('makes a feed of the catalog with its ID, source, script and credentials, and a name that is free', () => {
+    const written = (feed: PfbFeed) => feedPayload(feedDraftOf(feed, 'ipv4'));
+    expect(written(feedOfCatalog(group, honeypot, 'ipv4', [], []))).toEqual({
+      id: 'id-honey', name: 'HoneyPot_IPs', family: 'ipv4', kind: 'download', state: 'enabled', update: { every: '1h' }, source: honeypot.source, format: 'auto', script: honeypot.script,
+    });
+    expect(written(feedOfCatalog(group, bambenek, 'ipv4', [], [creds('bambenek')]))).toMatchObject({ credential: 'fcr_bambenek', userField: 'username', passwordField: 'password' });
+    expect(feedOfCatalog(group, isc, 'ipv4', [own({ name: 'ISC_Block' })], []).name).toBe('ISC_Block_2');
     // An unknown frequency is the editor's own default.
-    expect(groupDraft({ ...dns, every: 'fortnightly' }, 'ipv4', () => honeypot, [], []).draft.every).toBe('daily');
+    expect(feedOfCatalog({ ...group, every: 'fortnightly' }, isc, 'ipv4', [], []).update).toEqual({ every: 'daily' });
   });
 
-  it('adds one feed with the script it needs to a new list or to a list, whose feeds keep theirs', () => {
-    const fresh = listPayload(feedDraft(group, 'ipv4', bambenek, undefined, [], [creds('bambenek')]));
-    expect(fresh).toMatchObject({ name: 'PRI1', action: 'deny', update: { every: '1h' } });
-    expect(fresh.feeds).toEqual([{ name: 'BBC_C2', source: bambenek.source, format: 'auto', state: 'enabled', credential: 'fcr_bambenek', userField: 'username', passwordField: 'password' }]);
-    const mine = list({ entries: '192.0.2.1\n', feeds: [{ name: 'own', source: 'https://example.com/own.txt', format: 'auto', state: 'enabled', script: 'lsc_1' }] });
-    const added = listPayload(feedDraft(group, 'ipv4', honeypot, mine, [mine], []));
-    expect(added).toMatchObject({ name: 'Mine', entries: '192.0.2.1\n' });
-    expect(added.feeds?.map((f) => [f.name, f.script])).toEqual([['own', 'lsc_1'], ['HoneyPot_IPs', honeypot.script]]);
-    expect(listPayload(feedDraft(group, 'ipv4', isc, mine, [mine], [])).feeds?.[1]).not.toHaveProperty('script');
+  it('shows a saved feed as the catalog has it now, with what is the person\'s own kept', () => {
+    const saved = own({ id: 'id-isc', name: 'Storm', state: 'hold', update: { every: '4h' }, source: 'https://old.example/', script: 'old.star', credential: 'fcr_old' });
+    expect(feedPayload(feedDraftOf(followCatalog(saved, isc, []), 'ipv4'))).toEqual({ id: 'id-isc', name: 'Storm', family: 'ipv4', kind: 'download', state: 'hold', update: { every: '4h' }, source: isc.source, format: 'auto' });
+  });
+
+  it('finds a free name in the family', () => {
+    const feeds = [own({ name: 'a' }), own({ name: 'a_2' }), own({ name: 'b', family: 'ipv6' })];
+    expect(freeName('a', 'ipv4', feeds)).toBe('a_3');
+    expect(freeName('b', 'ipv4', feeds)).toBe('b');
+  });
+
+  it('makes feeds of a group a new list, and adds only those that are not there yet', () => {
+    const { draft, added } = groupDraft(group, 'ipv4', [isc, honeypot], [], [own({ id: 'id-isc', name: 'Storm' })], []);
+    expect(listPayload(draft)).toEqual({ name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, entries: [{ kind: 'feed', ref: 'id-isc', enabled: true }, { kind: 'feed', ref: 'id-honey', enabled: true }] });
+    expect(added.map((f) => f.id)).toEqual(['id-honey']);
+    // A name that is taken in the family is left to the person.
+    expect(groupDraft(group, 'ipv4', [isc], [list({ name: 'PRI1' })], [], []).draft.name).toBe('');
+    expect(groupDraft(group, 'ipv6', [isc], [list({ name: 'PRI1' })], [], []).draft.name).toBe('PRI1');
+    // A Permit group lets out.
+    const permit = listPayload(groupDraft({ ...group, action: 'permit' }, 'ipv4', [isc], [], [], []).draft);
+    expect(permit).toMatchObject({ action: 'permit', outbound: {} });
+    expect(permit.inbound).toBeUndefined();
   });
 
   it('knows a provider\'s saved credentials by the catalog\'s name of them', () => {

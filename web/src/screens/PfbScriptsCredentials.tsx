@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { familyName, pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbIPList, type PfbScript } from '../pfblockerng';
+import { familyName, pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbFeed, type PfbScript } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SavedObject } from '../types';
 
@@ -191,7 +191,7 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
 interface SectionProps<T> {
   api: ApiClient;
   items: Array<SavedObject<T>>;
-  lists: PfbIPList[];
+  feeds: Array<SavedObject<PfbFeed>>;
   canWrite: boolean;
   onChanged(): void;
   onSessionLost(): void;
@@ -231,15 +231,15 @@ export function DeleteModal({ name, busy, title, onCancel, onConfirm }: { name?:
   );
 }
 
-// A list is named with its family, as names repeat across families.
-const listNames = (lists: PfbIPList[], uses: (l: PfbIPList) => boolean) => lists.filter(uses).map((l) => t('pfb.scripts.usedBy.list', { list: l.name, family: familyName[l.family] ?? '' }));
+// A feed is named with its family, as names repeat across families.
+const feedNames = (feeds: Array<SavedObject<PfbFeed>>, uses: (f: PfbFeed) => boolean) => feeds.map((f) => f.value).filter(uses).map((f) => t('pfb.scripts.usedBy.feed', { feed: f.name, family: familyName[f.family] ?? '' }));
 
-// UsedBy names the lists that use a script or credentials.
+// UsedBy names the feeds that use a script or credentials.
 function UsedBy({ names }: { names: string[] }) {
   return names.length > 0 ? <Group gap={4}>{names.map((n, i) => <Badge key={`${n}-${i}`} variant="default" tt="none">{n}</Badge>)}</Group> : <Text size="sm" c="dimmed">{t('pfb.scripts.unused')}</Text>;
 }
 
-export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessionLost }: SectionProps<PfbScript>) {
+export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessionLost }: SectionProps<PfbScript>) {
   const [editing, setEditing] = useState<SavedObject<PfbScript> | 'new'>();
   const [deleting, setDeleting] = useState<SavedObject<PfbScript>>();
   const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
@@ -257,7 +257,7 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
             <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
-                const used = listNames(lists, (l) => Boolean(l.feeds?.some((f) => f.script === item.value.id)));
+                const used = feedNames(feeds, (f) => f.script === item.value.id);
                 return (
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
@@ -288,7 +288,7 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
   );
 }
 
-export function CredentialsSection({ api, items, lists, canWrite, onChanged, onSessionLost }: SectionProps<PfbCredentials>) {
+export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onSessionLost }: SectionProps<PfbCredentials>) {
   const [editing, setEditing] = useState<SavedObject<PfbCredentials> | 'new'>();
   const [deleting, setDeleting] = useState<SavedObject<PfbCredentials>>();
   const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
@@ -306,7 +306,7 @@ export function CredentialsSection({ api, items, lists, canWrite, onChanged, onS
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.credentials.fields')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
-                const used = listNames(lists, (l) => (l.feeds ?? []).some((f) => f.credential === item.value.id));
+                const used = feedNames(feeds, (f) => f.credential === item.value.id);
                 const secrets = Object.entries(item.value.secrets ?? {});
                 return (
                   <Table.Tr key={item.value.id}>

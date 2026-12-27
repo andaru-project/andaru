@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
+import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -191,6 +191,12 @@ export function reportError(error: unknown, onSessionLost: () => void, setMessag
 export function readSegment(segment: Segment): Segment {
   return segment.link ? segment : { ...segment, link: '', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'none' } } };
 }
+
+// The value goes without its ID, which the operation has.
+const pfbListOperation = (list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIPList>): ConfigBatchOperation => {
+  const value = { ...list, id: undefined };
+  return saved ? { op: 'replace', collection: 'pfblockerng.ipLists', id: saved.value.id, expectedVersion: saved.version, value } : { op: 'create', collection: 'pfblockerng.ipLists', value };
+};
 
 function operationID() {
   return crypto.randomUUID();
@@ -689,9 +695,26 @@ export class ApiClient {
     return this.request<OrderedList<PfbIPList>>('/api/v1/config/pfblockerng/ipLists');
   }
 
-  // A new list goes to the end of the order.
-  savePfbList(list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIPList>) {
-    return this.save('/api/v1/config/pfblockerng/ipLists', list, saved);
+  // A new list goes to the end of the order. Feeds added with it are saved first, all or nothing.
+  savePfbList(list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIPList>, added: PfbFeed[] = []): Promise<unknown> {
+    if (added.length === 0) return this.save('/api/v1/config/pfblockerng/ipLists', list, saved);
+    return this.applyConfigChanges([...added.map((feed): ConfigBatchOperation => ({ op: 'create', collection: 'pfblockerng.ipFeeds', value: { ...feed } })), pfbListOperation(list, saved)]);
+  }
+
+  pfbFeeds() {
+    return this.request<SavedList<PfbFeed>>('/api/v1/config/pfblockerng/ipFeeds');
+  }
+
+  // savePfbFeed saves a feed with the lists that take or leave it, all or nothing.
+  savePfbFeed({ id, ...feed }: PfbFeed, saved: SavedObject<PfbFeed> | undefined, lists: Array<SavedObject<PfbIPList>>) {
+    return this.applyConfigChanges([
+      saved ? { op: 'replace', collection: 'pfblockerng.ipFeeds', id, expectedVersion: saved.version, value: feed } : { op: 'create', collection: 'pfblockerng.ipFeeds', value: { id, ...feed } },
+      ...lists.map((l) => pfbListOperation(l.value, l)),
+    ]);
+  }
+
+  deletePfbFeed(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/ipFeeds/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
   }
 
   deletePfbList(id: string, version: string) {

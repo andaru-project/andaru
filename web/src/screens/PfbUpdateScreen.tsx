@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from '../api';
 import { engineText, t } from '../i18n';
-import { failedPart, familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
+import { countryNames, someNames } from '../pfbCountries';
+import { familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -14,25 +15,29 @@ interface PfbUpdateScreenProps { api: ApiClient; session: Session; onSessionLost
 const triggers = ['scheduled', 'retry', 'manual', 'apply'] as const;
 const triggerLabel = (trigger: string) => ((triggers as readonly string[]).includes(trigger) ? t(`pfb.update.trigger.${trigger as typeof triggers[number]}`) : t('pfb.update.trigger.other'));
 
-// What a failure is about: a list of the administrator's, the set of all lists of a class, or what all lists share.
+// What a failure is about: a list, a feed, countries, AS numbers, the set of all lists of a class, or what all lists share.
 function failureSubject(f: PfbFailure): string {
   const family = f.family === 'ipv4' || f.family === 'ipv6' ? familyName[f.family] : '';
-  if (f.id) return f.family ? t('pfb.failure.list', { list: f.name, family }) : f.name;
-  // A combined list is named by its class.
-  if (f.name) return t('pfb.failure.combined', { name: pfbClasses.includes(f.name as PfbClass) ? t(`aliases.list.combined.${f.name as PfbClass}`) : f.name, family });
-  return t('pfb.failure.shared');
+  switch (f.kind) {
+    case 'list': return t('pfb.failure.list', { list: f.name, family });
+    case 'feed': return t('pfb.failure.feed', { feed: f.name, family });
+    case 'country': return t('pfb.failure.countries', { countries: countryNames(f.refs ?? [], 3), family });
+    case 'asn': return t('pfb.failure.asns', { numbers: someNames(f.refs ?? [], 3), family });
+    // A combined list is named by its class.
+    case 'combined': return t('pfb.failure.combined', { name: pfbClasses.includes(f.name as PfbClass) ? t(`aliases.list.combined.${f.name as PfbClass}`) : f.name, family });
+    default: return t('pfb.failure.shared');
+  }
 }
 
 function FailuresTable({ failures, timeZone }: { failures: PfbFailure[]; timeZone: string }) {
   return (
     <ScrollArea>
       <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.failures.title')}>
-        <Table.Thead><Table.Tr><Table.Th>{t('pfb.failures.column.list')}</Table.Th><Table.Th>{t('pfb.failures.column.feed')}</Table.Th><Table.Th>{t('pfb.failures.column.since')}</Table.Th><Table.Th>{t('pfb.failures.column.reason')}</Table.Th></Table.Tr></Table.Thead>
+        <Table.Thead><Table.Tr><Table.Th>{t('pfb.failures.column.what')}</Table.Th><Table.Th>{t('pfb.failures.column.since')}</Table.Th><Table.Th>{t('pfb.failures.column.reason')}</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>
           {failures.map((f, i) => (
-            <Table.Tr key={`${f.id}/${f.name}/${f.family}/${f.feed}/${i}`}>
-              <Table.Td data-label={t('pfb.failures.column.list')}><Text size="sm" fw={600}>{failureSubject(f)}</Text></Table.Td>
-              <Table.Td data-label={t('pfb.failures.column.feed')}><Text size="sm" ff={f.feed ? 'monospace' : undefined} c={f.feed || f.countries?.length ? undefined : 'dimmed'}>{failedPart(f) || '—'}</Text></Table.Td>
+            <Table.Tr key={`${f.kind}/${f.id}/${f.name}/${f.family}/${i}`}>
+              <Table.Td data-label={t('pfb.failures.column.what')}><Text size="sm" fw={600}>{failureSubject(f)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
                 <Text size="sm">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
