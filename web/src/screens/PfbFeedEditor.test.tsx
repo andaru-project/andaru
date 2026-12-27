@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
@@ -36,7 +36,7 @@ async function renderEditor(props: Props = {}) {
 
 // The operations of the change that the editor saves.
 function saves(answer: () => Response = () => jsonResponse(200, { savedVersion: '9', results: [] }), extra: Record<string, unknown> = {}) {
-  const operations: Array<{ op: string; id?: string; value: Record<string, unknown> }> = [];
+  const operations: Array<{ op: string; id?: string; expectedVersion?: string; value: Record<string, unknown> }> = [];
   fetchRoutes({ 'POST /api/v1/config/changes': (init: RequestInit) => { operations.push(...JSON.parse(String(init.body)).operations); return answer(); }, ...extra } as Parameters<typeof fetchRoutes>[0]);
   return operations;
 }
@@ -72,10 +72,85 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByRole('textbox', { name: /^Name/ })).toHaveValue('ISC_Block_2');
     fireEvent.change(editor.getByRole('textbox', { name: 'Source' }), { target: { value: 'https://mirror.example/block.txt' } });
     save(editor);
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'id-new' }), 'id-isc'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ value: expect.objectContaining({ id: 'id-new' }), version: '9' }, 'id-isc'));
     expect(operations.map((o) => [o.op, o.id])).toEqual([['create', undefined], ['replace', 'ipl_1'], ['replace', 'ipl_2']]);
     expect(operations[0].value).toMatchObject({ id: 'id-new', catalogFeed: 'id-isc', source: 'https://mirror.example/block.txt' });
     expect(operations[1].value.entries).toEqual([{ kind: 'feed', ref: 'id-drop', enabled: true }, { kind: 'feed', ref: 'id-new', enabled: true }]);
+  });
+
+  // The editor on a page whose lists and catalog are read again while it is open.
+  async function renderReread(first: Props, then: Props) {
+    const done = { onSaved: vi.fn(), onConflict: vi.fn(), onAdded: vi.fn(), onClose: vi.fn(), onSessionLost: vi.fn() };
+    const api = new ApiClient('');
+    api.setCSRFToken('csrf');
+    function Page() {
+      const [props, setProps] = useState(first);
+      return (
+        <>
+          <button onClick={() => setProps({ ...first, ...then })}>read again</button>
+          <PfbFeedEditor api={api} feed={drop} saved={item(drop)} feeds={[drop, isc].map(item)} lists={lists} catalog={catalog} scripts={[]} credentials={[]} {...done} {...props} />
+        </>
+      );
+    }
+    render(<Page />);
+    const editor = within(screen.getByRole('dialog'));
+    await waitFor(() => expect(editor.getByRole('textbox', { name: /^Name\s*\*?$/ })).toHaveFocus());
+    return { ...done, editor, readAgain: () => fireEvent.click(screen.getByRole('button', { name: 'read again', hidden: true })) };
+  }
+
+  it('saves the lists chosen as they were when it opened, and leaves alone what somebody else changed since', async () => {
+    const operations = saves(() => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.', current: { kind: 'object', collection: 'pfblockerng.ipLists', id: 'ipl_3', version: '7' } } }));
+    // Somebody else takes the feed out of One, puts it in Two, changes Three, and adds Four with the feed in it.
+    const now = [list('ipl_1', 'One', 'id-isc'), list('ipl_2', 'Two', 'id-isc', 'id-drop'), list('ipl_3', 'Three', 'id-other'), list('ipl_4', 'Four', 'id-drop')].map((value) => ({ value, version: '7' }));
+    const { editor, readAgain, onConflict } = await renderReread({}, { lists: now });
+    fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Three' }));
+    readAgain();
+    save(editor);
+    const alert = await editor.findByRole('alert', { name: 'The feed was not saved' });
+    expect(alert).toHaveTextContent('This list was changed by someone else');
+    expect(onConflict).toHaveBeenCalled();
+    expect(operations.map((o) => [o.op, o.id, o.expectedVersion])).toEqual([['replace', 'id-drop', '2'], ['replace', 'ipl_3', '2']]);
+  });
+
+  it('puts the feed in a list that was added while it was open', async () => {
+    const operations = saves();
+    const { editor, readAgain, onSaved } = await renderReread({}, { lists: [...lists, { value: list('ipl_4', 'Four', 'id-other'), version: '7' }] });
+    readAgain();
+    fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Four' }));
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations.map((o) => [o.id, o.expectedVersion])).toEqual([['id-drop', '2'], ['ipl_4', '7']]);
+    expect(operations[1].value.entries).toHaveLength(2);
+  });
+
+  it('takes what the catalog has now when that changes while it is open, but not in a version of one\'s own', async () => {
+    const variant = { id: 'id-isc', name: 'ISC_Block', source: 'https://new.example/block.txt', script: 'ip_pre_new.star' };
+    const newer = read({ ipv4: [{ name: 'PRI1', description: '', action: 'deny', feeds: [{ provider: 'ISC', variants: [variant] }] }], ipv6: [], credentials: {} });
+    const operations = saves();
+    const first = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
+    fireEvent.change(first.editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });
+    first.readAgain();
+    expect(first.editor.getByRole('textbox', { name: 'Source' })).toHaveValue(variant.source);
+    save(first.editor);
+    await waitFor(() => expect(first.onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ description: 'mine', source: variant.source, script: variant.script });
+    cleanup();
+    const second = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
+    fireEvent.click(second.editor.getByRole('button', { name: 'Make my own version' }));
+    second.readAgain();
+    expect(second.editor.getByRole('textbox', { name: 'Source' })).toHaveValue(isc.source);
+  });
+
+  it('makes no version of one\'s own while a save runs', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchRoutes({ 'POST /api/v1/config/changes': () => new Promise<Response>((resolve) => { answer = resolve; }) } as unknown as Parameters<typeof fetchRoutes>[0]);
+    const { editor, onSaved } = await renderEditor({ feed: isc, saved: item(isc) });
+    save(editor);
+    expect(editor.getByRole('button', { name: 'Make my own version' })).toBeDisabled();
+    answer(jsonResponse(200, { savedVersion: '9', items: [] }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
   // A saved feed of which only the catalog can tell whether it is one of its own.
@@ -153,7 +228,7 @@ describe('PfbFeedEditor', () => {
     expect(operations.map((o) => o.value)).toEqual([{ id: 'id-new', name: 'mine', family: 'ipv4', kind: 'custom', text: '192.0.2.1\nexample.com', update: { every: '4h' } }]);
   });
 
-  it('hides the schedule of a feed on hold, which no Update downloads again', async () => {
+  it('hides the schedule of a feed on hold, and says that Updates do not download it', async () => {
     const { editor } = await renderEditor();
     const state = editor.getByRole('combobox', { name: 'State' });
     expect(editor.getByRole('combobox', { name: 'Update' })).toBeInTheDocument();
@@ -213,6 +288,20 @@ describe('PfbFeedEditor', () => {
     expect(operations[0].value.headers).toEqual([{ name: 'X Key', value: 'k {key}' }]);
     expect(editor.getByRole('textbox', { name: 'Name of header 1' })).not.toHaveAttribute('aria-invalid', 'true');
     expect(editor.getByRole('textbox', { name: 'Name of header 2' })).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('moves no refusal of a header to another one when rows go', async () => {
+    saves(refusal('/operations/0/value/headers/1/value', 'No field token.'));
+    const feed = { ...drop, credential: 'fcr_1', headers: ['A', 'B', 'C'].map((name) => ({ name, value: '{key}' })) };
+    const { editor } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    save(editor);
+    expect(await editor.findByText('No field token.')).toBeInTheDocument();
+    // A row that is empty is not sent: the others keep their places.
+    fireEvent.click(editor.getByRole('button', { name: 'Add header' }));
+    expect(editor.getByRole('textbox', { name: 'Value of header 2' })).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(editor.getByRole('button', { name: 'Remove header 2' }));
+    expect(editor.getByRole('textbox', { name: 'Value of header 2' })).not.toHaveAttribute('aria-invalid', 'true');
+    expect(editor.queryByText('No field token.')).toBeNull();
   });
 
   it.each([

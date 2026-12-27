@@ -61,7 +61,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     || (draft.action === 'deny' && !draft.killStates && ![draft.inbound, draft.outbound].some((r) => r.on && narrows(r)))));
   // Feeds of the catalog to add with the list, and feeds saved here, before the page has read them again.
   const [added, setAdded] = useState(initial?.added ?? []);
-  const [savedHere, setSavedHere] = useState<PfbFeed[]>([]);
+  const [savedHere, setSavedHere] = useState<Array<SavedObject<PfbFeed>>>([]);
   const [editingFeed, setEditingFeed] = useState<{ feed: PfbFeed | { family: PfbFamily; kind: PfbFeed['kind'] }; saved?: SavedObject<PfbFeed> }>();
   const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
   const [number, setNumber] = useState('');
@@ -80,8 +80,10 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     setFocusTick((n) => n + 1);
   };
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
-  // Of a feed saved here and read again since, the read is the newer.
-  const familyFeeds = [...savedHere.filter((f) => !feeds.some((x) => x.value.id === f.id)), ...feeds.map((f) => f.value)].filter((f) => f.family === draft.family);
+  // Of a feed saved here, the page may still have an answer from before: the newer version is the feed.
+  const newer = savedHere.filter((f) => !feeds.some((x) => x.value.id === f.value.id && Number(x.version) >= Number(f.version)));
+  const savedFeeds = [...newer, ...feeds.filter((f) => !newer.some((x) => x.value.id === f.value.id))];
+  const familyFeeds = savedFeeds.map((f) => f.value).filter((f) => f.family === draft.family);
   const feedOf = (id: string) => familyFeeds.find((f) => f.id === id) ?? added.find((f) => f.id === id);
   const setEntries = (change: (entries: PfbEntry[]) => PfbEntry[]) => setDraft((d) => ({ ...d, entries: change(d.entries) }));
   const entryFields = (kind: 'feed' | 'country' | 'asn') => draft.entries.flatMap((entry, i) => (entry.kind !== kind ? [] : [{
@@ -115,7 +117,11 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const pick = (id: string | null) => {
     if (!id) return;
     const of = catalogOptions.find((o) => o.value === id);
-    if (of) setAdded((all) => [...all.filter((f) => f.id !== id), feedOfCatalog(of.group, of.variant, draft.family, [...familyFeeds, ...all], credentials)]);
+    if (of) {
+      // One that was taken out of the list again is not added, and leaves its name free.
+      const kept = added.filter((f) => held(f.id));
+      setAdded([...kept, feedOfCatalog(of.group, of.variant, draft.family, [...familyFeeds, ...kept], credentials)]);
+    }
     setEntries((all) => placeFeed(all, id));
   };
   const alias = draft.action === 'alias';
@@ -141,7 +147,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
+      // Also when somebody else has added the feed of the catalog meanwhile: the next save takes theirs.
+      if (error instanceof ApiError && (error.status === 412 || error.status === 404 || error.details.some((d) => /^\/operations\/\d+\/value\/id$/.test(d.path ?? '')))) onConflict();
       const fields = listErrors(error, index, list.entries, adding);
       refuse(fields);
       setFailure(saveFailure(error, fields, t('pfb.list.what')));
@@ -211,7 +218,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                     <Text size="sm" fw={600}>{t('pfb.list.feeds')}</Text>
                     {entryFields('feed').map(({ entry, ...row }) => {
                       const feed = feedOf(entry.ref);
-                      const item = feeds.find((f) => f.value.id === entry.ref);
+                      const item = savedFeeds.find((f) => f.value.id === entry.ref);
                       return (
                         <EntryRow key={entry.ref} {...row} enabled={entry.enabled} readOnly={readOnly} name={feed?.name ?? t('pfb.list.unknownFeed')} note={feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined}
                           onEdit={item && (() => setEditingFeed({ feed: item.value, saved: item }))} />
@@ -291,9 +298,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
         </Stack>
       </form>
       {editingFeed && (
-        <PfbFeedEditor api={api} feed={editingFeed.feed} saved={editingFeed.saved} feeds={feeds} lists={lists} fromList={{ id: saved?.value.id }} catalog={catalog} scripts={scripts} credentials={credentials} readOnly={readOnly}
+        <PfbFeedEditor api={api} feed={editingFeed.feed} saved={editingFeed.saved} feeds={savedFeeds} lists={lists} fromList={{ id: saved?.value.id }} catalog={catalog} scripts={scripts} credentials={credentials} readOnly={readOnly}
           onClose={() => setEditingFeed(undefined)} onConflict={onConflict} onAdded={onAdded} onSessionLost={onSessionLost}
-          onSaved={(feed, from) => { setSavedHere((all) => [...all.filter((f) => f.id !== feed.id), feed]); setEntries((all) => placeFeed(all, feed.id, from)); setEditingFeed(undefined); onAdded(); }} />
+          onSaved={(feed, from) => { setSavedHere((all) => [...all.filter((f) => f.value.id !== feed.value.id), feed]); setEntries((all) => placeFeed(all, feed.value.id, from)); setEditingFeed(undefined); onAdded(); }} />
       )}
     </Drawer>
   );

@@ -22,15 +22,9 @@ export interface PfbCatalogGroup { name: string; description: string; info?: Pfb
 export interface PfbCatalogCredentials { label: string; register?: string; fields: Array<{ id: string; label: string }> }
 export interface PfbCatalog { ipv4: PfbCatalogGroup[]; ipv6: PfbCatalogGroup[]; credentials: Record<string, PfbCatalogCredentials> }
 
-// catalogVariant is the variant with an ID, with its feed and group.
+// catalogVariant is the variant with an ID.
 export function catalogVariant(catalog: PfbCatalog | undefined, family: PfbFamily, id: string) {
-  for (const group of catalog?.[family] ?? []) {
-    for (const feed of group.feeds) {
-      const variant = feed.variants.find((v) => v.id === id);
-      if (variant) return { group, feed, variant };
-    }
-  }
-  return undefined;
+  return catalog?.[family]?.flatMap((group) => group.feeds.flatMap((feed) => feed.variants)).find((v) => v.id === id);
 }
 
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
@@ -53,19 +47,22 @@ export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, credentials
   return fields.length > 0 ? { why: 'fields', credentials: stored.value.name, fields } : undefined;
 }
 
-// followCatalog is a feed with what the catalog has for it: its source, how it signs in, and its script.
+// followCatalog is a feed with what the catalog has for it: its source, how it signs in, and its script. A source that is to
+// hold a person's own key is no source before it does: a feed that has one keeps it, with how it signs in.
 export function followCatalog(feed: PfbFeed, v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
+  const script = v.script || undefined;
+  if (feed.source && v.source.includes('_API_KEY_')) return { ...feed, script };
   const credential = storedCredentials(v.credential, credentials)?.value.id;
   return {
-    ...feed, source: v.source, script: v.script || undefined, credential,
+    ...feed, source: v.source, script, credential,
     userField: credential && v.userField, passwordField: credential && v.passwordField, headers: credential ? v.headers : undefined,
   };
 }
 
-// freeName is name, or the first of name_2, name_3 and so on that no feed of the family has.
+// freeName is name, or the first of name_2, name_3 and so on that no feed of the family has, no longer than a name may be.
 export function freeName(name: string, family: PfbFamily, feeds: PfbFeed[]): string {
   let free = name;
-  for (let n = 2; feeds.some((f) => f.family === family && f.name === free); n++) free = `${name}_${n}`;
+  for (let n = 2; feeds.some((f) => f.family === family && f.name === free); n++) free = `${name.slice(0, 127 - String(n).length)}_${n}`;
   return free;
 }
 

@@ -3,6 +3,7 @@ import type { ApiClient } from './api';
 import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { countryName } from './pfbCountries';
+import { familyName } from './pfblockerng';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply, type Snapshot } from './types';
 
@@ -172,10 +173,10 @@ const namedCollections = [
   'pfblockerng.credentials',
 ];
 
-function collectionItems(declaration: Declaration, path: string): Array<{ id?: unknown; name?: unknown }> {
+function collectionItems(declaration: Declaration, path: string): Array<{ id?: unknown; name?: unknown; family?: unknown }> {
   let node: unknown = declaration;
   for (const key of path.split('.')) node = node && typeof node === 'object' ? (node as Declaration)[key] : undefined;
-  return Array.isArray(node) ? (node as Array<{ id?: unknown; name?: unknown }>) : [];
+  return Array.isArray(node) ? (node as Array<{ id?: unknown; name?: unknown; family?: unknown }>) : [];
 }
 
 // referenceNames maps internal object IDs from live and saved declarations to human-readable names for diff display.
@@ -186,7 +187,9 @@ export function referenceNames(live: Declaration, head: Declaration): Map<string
     for (const path of namedCollections) {
       for (const item of collectionItems(source, path)) {
         if (item && typeof item === 'object' && typeof item.id === 'string' && item.id && item.id !== firewallZone && typeof item.name === 'string' && item.name) {
-          names.set(item.id, item.name);
+          // As its lists, a feed of pfBlockerNG may share its name with one of the other family.
+          const family = path === 'pfblockerng.ipFeeds' && (item.family === 'ipv4' || item.family === 'ipv6') ? familyName[item.family] : undefined;
+          names.set(item.id, family ? t('pfb.feed.named', { name: item.name, family }) : item.name);
         }
       }
     }

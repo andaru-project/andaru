@@ -4,7 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogVariant, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, holdsNames, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn,
+  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -39,7 +39,7 @@ interface PfbFeedEditorProps {
   onClose(): void;
   onConflict(): void;
   // from is the ID of the feed of the catalog that feed is a version of, when it was made here.
-  onSaved(feed: PfbFeed, from?: string): void;
+  onSaved(feed: SavedObject<PfbFeed>, from?: string): void;
   // Scripts or credentials were added from the editor: the page reads them again.
   onAdded(): void;
   onSessionLost(): void;
@@ -49,20 +49,26 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const known = 'id' in feed ? catalogVariant(catalog.data, feed.family, feed.id) : undefined;
   // Only the catalog can tell a feed of its own from another one, but for a Custom Source and a version of one's own.
   const unsure = Boolean(saved && saved.value.kind !== 'custom' && !saved.value.catalogFeed && !catalog.data);
-  const start = () => ('id' in feed ? feedDraftOf(known ? followCatalog(feed, known.variant, credentials) : feed, feed.family) : feedDraftOf(undefined, feed.family, feed.kind));
+  const start = () => ('id' in feed ? feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family) : feedDraftOf(undefined, feed.family, feed.kind));
   const [draft, setDraft] = useState<PfbFeedDraft>(start);
-  // The catalog came after the editor opened: what follows it was fixed until now, and the other edits stay.
-  const [waited, setWaited] = useState(unsure);
-  if (waited && !unsure) {
-    setWaited(false);
+  // The feed of the catalog that this one was made a version of here: lists chosen take the version in its place.
+  const [from, setFrom] = useState('');
+  // The catalog came, or has something else for the feed, after the editor opened: what follows it is taken anew, and the
+  // other edits stay.
+  const follows = unsure ? 'unsure' : JSON.stringify(known);
+  const [followed, setFollowed] = useState(follows);
+  if (follows !== followed && !from) {
+    setFollowed(follows);
     const { source, format, signIn, credential, userField, passwordField, headers, script } = start();
     setDraft((d) => ({ ...d, source, format, signIn, credential, userField, passwordField, headers, script }));
   }
-  // The feed of the catalog that this one was made a version of here: lists chosen take the version in its place.
-  const [from, setFrom] = useState('');
-  const familyLists = lists.filter((l) => l.value.family === draft.family);
+  // The lists as they were when the editor opened, with their versions of then, so that a save never overwrites what somebody
+  // else has changed since; and those added since.
+  const [opened] = useState(lists);
+  const familyLists = [...opened, ...lists.filter((l) => !opened.some((o) => o.value.id === l.value.id))].filter((l) => l.value.family === draft.family);
   const holding = (id: string) => familyLists.filter((l) => l.value.entries?.some((e) => e.ref === id)).map((l) => l.value.id);
-  const [chosen, setChosen] = useState(() => holding(draft.id));
+  const [had] = useState(() => holding(draft.id));
+  const [chosen, setChosen] = useState(had);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,8 +89,9 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const inMore = (found: Map<string, string>) => found.has('downloadFrom') || (custom && found.has('script'));
   const change = (values: Partial<PfbFeedDraft>) => {
     setDraft((d) => ({ ...d, ...values }));
-    // A refusal of a script is not one of the script chosen in its place.
+    // A refusal of a script is not one of the script chosen in its place, and one of a header is of its place among those sent.
     if (values.script !== undefined) setErrors((e) => new Map([...e].filter(([key]) => key !== 'script')));
+    if (values.headers && values.headers.filter(isSentHeader).length !== draft.headers.filter(isSentHeader).length) setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('headers'))));
   };
   const refuse = (found: Map<string, string>) => {
     setErrors(found);
@@ -107,22 +114,23 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     setErrors(new Map());
     setFailure('');
     const written = feedPayload(draft);
-    const had = holding(draft.id);
     const changed = fromList ? [] : familyLists.flatMap((l) => {
       const entries = l.value.entries ?? [];
-      if (chosen.includes(l.value.id) === had.includes(l.value.id)) return [];
+      // A version made here is in no list yet, and leaves those not chosen to the feed it is made of.
+      if (chosen.includes(l.value.id) === (!from && had.includes(l.value.id))) return [];
       return [{ ...l, value: { ...l.value, entries: chosen.includes(l.value.id) ? placeFeed(entries, draft.id, from) : entries.filter((e) => e.ref !== draft.id) } }];
     });
     try {
-      await api.savePfbFeed(written, from ? undefined : saved, changed);
-      onSaved(written, from || undefined);
+      const result = await api.savePfbFeed(written, from ? undefined : saved, changed);
+      const version = result.items?.find((i) => i.collection === 'pfblockerng.ipFeeds' && i.id === written.id)?.version;
+      onSaved({ value: written, version: version ?? result.savedVersion }, from || undefined);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       // A locked feed shows no headers and no field names, and its format only while its kind is not known.
       const fields = feedErrors(error, (field) => !locked || !(/^(headers|userField|passwordField)/.test(field) || (field === 'format' && !unsure)));
       refuse(fields);
-      setFailure(saveFailure(error, fields, t('pfb.feed.what')));
+      setFailure(saveFailure(error, fields, t(error instanceof ApiError && error.collection === 'pfblockerng.ipLists' ? 'pfb.list.what' : 'pfb.feed.what')));
     } finally {
       setBusy(false);
     }
@@ -132,7 +140,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     setFrom(draft.id);
     change({ id: crypto.randomUUID(), catalogFeed: draft.id, name: freeName(draft.name, draft.family, feeds.map((f) => f.value)) });
   };
-  const origin = draft.catalogFeed && (catalogVariant(catalog.data, draft.family, draft.catalogFeed)?.variant.name ?? feeds.find((f) => f.value.id === draft.catalogFeed)?.value.name);
+  const origin = draft.catalogFeed && (catalogVariant(catalog.data, draft.family, draft.catalogFeed)?.name ?? feeds.find((f) => f.value.id === draft.catalogFeed)?.value.name);
   const lookedUp = custom && holdsNames(draft.text);
   // On hold, a feed's schedule downloads nothing.
   const updates = (custom ? lookedUp : draft.state !== 'hold') || Boolean(err('update') || err('update/at'));
@@ -157,7 +165,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
             <Alert role="status" color="blue" title={t('pfb.feed.catalog.title')}>
               <Stack gap="xs" align="flex-start">
                 {t('pfb.feed.catalog.text')}
-                {!readOnly && <Button size="xs" variant="default" onClick={ownVersion}>{t('pfb.feed.ownVersion')}</Button>}
+                {!readOnly && <Button size="xs" variant="default" disabled={busy} onClick={ownVersion}>{t('pfb.feed.ownVersion')}</Button>}
               </Stack>
             </Alert>
           )}
@@ -300,10 +308,8 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
                           : <Text size="xs" c="dimmed">{t('pfb.feed.headersFull', { count: maxHeaders })}</Text>)}
                       </Group>
                       {feed.headers.map((h, i) => {
-                        // The engine counts only the headers sent: those with a name or a value.
-                        const isSent = (x: typeof h) => Boolean(x.name.trim() || x.value);
-                        const sent = feed.headers.slice(0, i).filter(isSent).length;
-                        const at = (part: 'name' | 'value') => (isSent(h) ? err(`headers/${sent}/${part}`) : undefined);
+                        const sent = feed.headers.slice(0, i).filter(isSentHeader).length;
+                        const at = (part: 'name' | 'value') => (isSentHeader(h) ? err(`headers/${sent}/${part}`) : undefined);
                         return (
                           <Group key={h.key} align="flex-start" gap="xs" wrap="wrap">
                             <TextInput className="grow" classNames={mono} aria-label={t('pfb.feed.headerName', { number: i + 1 })} placeholder={t('pfb.feed.headerNamePlaceholder')} value={h.name}

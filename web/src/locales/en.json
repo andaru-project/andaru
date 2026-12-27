@@ -5901,6 +5901,7 @@
   "pfb.feed.lookups": "Domain name lookups",
   "pfb.feed.lookupsHelp": "How often the domain names above are looked up again. Addresses and networks need no update.",
   "pfb.feed.nameHelp": "Letters, digits and underscores. Each IPv4 feed needs its own name, and each IPv6 feed too.",
+  "pfb.feed.named": "{name} (pfBlockerNG {family} feed)",
   "pfb.feed.never": "Downloaded once, then not again, not even when its source changes. Only a forced download of all feeds gets it again. If the first download fails, start an Update to try it again.",
   "pfb.feed.notSaved": "The feed was not saved",
   "pfb.feed.ownTime": "A time of its own",

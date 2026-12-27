@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbFeed, PfbIPList, PfbStatus } from '../pfblockerng';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
+import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbFeedsScreen } from './PfbFeedsScreen';
 
@@ -65,7 +66,8 @@ const section = (name: string) => screen.getByRole('region', { name });
 const rowOf = (table: HTMLElement, name: string) => within(table).getByText(name).closest('tr')!;
 
 describe('PfbFeedsScreen', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => { vi.unstubAllGlobals(); setTimeZone('local'); });
 
   it('shows the groups, which feeds are there by their ID, and which are discontinued', async () => {
     const fetched = routes();
@@ -113,7 +115,7 @@ describe('PfbFeedsScreen', () => {
     const status = { feeds: [{ id: 'id-isc', checkedAt: '2026-12-21T08:00:00Z' }], failures: [{ kind: 'feed', id: 'id-own', name: 'own', family: 'ipv4', since: '2026-12-20T08:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } }] } as unknown as PfbStatus;
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Off', enabled: false }, { ...isc, id: 'ipl_3', name: 'Without', entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }),
-      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold' }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc' },
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold' }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', state: 'flex' },
         { id: 'id-names', name: 'names', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'weekly' } }, { id: 'id-typed', name: 'typed', family: 'ipv4', kind: 'custom', text: '192.0.2.1' }, { ...feed, id: 'id-six', name: 'six', family: 'ipv6' }),
       '/api/v1/pfblockerng/status': status,
     });
@@ -121,11 +123,11 @@ describe('PfbFeedsScreen', () => {
     const table = await screen.findByRole('table', { name: 'Your feeds' });
     await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('iscCatalog'));
     expect(within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('p')!.textContent)).toEqual(['isc', 'names', 'own', 'typed', 'version']);
-    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21'));
+    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
     expect(rowOf(table, 'isc').textContent).toContain('MineOffList offWithoutFeed off');
     expect(rowOf(table, 'own').textContent).toMatch(/ownOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
-    expect(rowOf(table, 'version').textContent).toContain('Own version');
+    expect(rowOf(table, 'version').textContent).toContain('Own versionDailyFlex');
     expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');
     expect(rowOf(table, 'typed').textContent).toContain('typedCustom SourceNothing to update');
     // The known feed names its own version beside it, and each can be edited.

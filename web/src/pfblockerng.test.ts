@@ -148,7 +148,7 @@ describe('pfblockerng', () => {
     const entries: PfbEntry[] = [{ kind: 'country', ref: 'BR', enabled: true }, { kind: 'feed', ref: 'id-drop', enabled: true }];
     const fields = listErrors(refusal('/operations/0/value/source', '/operations/1/value/name'), 0, entries, [feed]);
     expect([...fields.keys()]).toEqual(['entries/1', 'name']);
-    expect([...feedErrors(refusal('/operations/0/value/headers/0/value', '/operations/0/value/update/at', '/operations/1/value/entries/0')).keys()]).toEqual(['headers/0/value', 'update/at', 'lists']);
+    expect([...feedErrors(refusal('/operations/0/value/headers/0/value', '/operations/0/value/update/at', '/operations/1/value/entries/0'), () => true).keys()]).toEqual(['headers/0/value', 'update/at', 'lists']);
   });
 
   it('keeps a list\'s own limit and Kill States off, and maps their refusals and those of suppressed addresses', () => {
@@ -191,6 +191,7 @@ describe('pfblockerng', () => {
     const of = (...refs: string[]): PfbIPList => ({ ...list, entries: refs.map((ref) => ({ kind: 'feed', ref, enabled: true })) });
     expect(latestCheck(status, of('id-drop', 'id-b', 'id-c'))).toBe('2026-12-21T10:00:00Z');
     expect(latestCheck(status, of('id-c'))).toBe('');
+    expect(latestCheck(status, { ...list, entries: [{ kind: 'feed', ref: 'id-drop', enabled: true }, { kind: 'feed', ref: 'id-b', enabled: false }] })).toBe('2026-12-20T10:00:00Z');
     expect(latestCheck({ feeds: null } as unknown as PfbStatus, list)).toBe('');
     expect(latestCheck(undefined, list)).toBe('');
     expect(feedCheck(status, 'id-drop')).toBe('2026-12-20T10:00:00Z');

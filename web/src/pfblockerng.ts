@@ -175,9 +175,9 @@ export const localFeeds = 'file:///var/lib/pfblockerng/feeds/';
 // A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
 
-// latestCheck is the last time a feed of the list was checked with success, as the status says, or ''.
+// latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
 export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): string {
-  const refs = (list.entries ?? []).map((e) => e.ref);
+  const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
   return (status?.feeds ?? []).filter((f) => refs.includes(f?.id)).map((f) => f.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
 }
 
@@ -346,6 +346,9 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
 // range or AS number. Core judges the text.
 export const holdsNames = (text: string) => text.split('\n').map((line) => line.split('#')[0].trim()).some((v) => /\p{L}/u.test(v) && !v.includes(':') && !/^AS\d+$/i.test(v));
 
+// isSentHeader says whether a header row is saved: one with a name or a value. The engine's refusals count those only.
+export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.name.trim() || h.value);
+
 // feedPayload is the feed to write, with its ID. What does not apply to its kind or format is left out.
 export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description } : {}), family: d.family, kind: d.kind };
@@ -353,7 +356,7 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const script = d.script ? { script: d.script } : {};
   if (d.kind === 'custom') return { ...base, ...(holdsNames(d.text) ? { update } : {}), ...script, text: d.text };
   const signs = signsIn(d) && d.signIn && d.credential !== '';
-  const headers = d.headers.filter((h) => h.name.trim() || h.value);
+  const headers = d.headers.filter(isSentHeader);
   return {
     ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state, update, source: d.source.trim(), format: d.format,
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
@@ -442,7 +445,7 @@ const feedField = /^(name|description|state|update\/at|update|downloadFrom|sourc
 
 // feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
 // a field that is not shown is the form's.
-export const feedErrors = (error: unknown, shown: (field: string) => boolean = () => true) => fieldErrors(error, (path) => {
+export const feedErrors = (error: unknown, shown: (field: string) => boolean) => fieldErrors(error, (path) => {
   const [, op, rest] = /^\/operations\/(\d+)\/value\/?(.*)$/.exec(path) ?? [];
   const field = op === undefined ? '' : op === '0' ? feedField.exec(rest)?.[1] ?? '' : 'lists';
   return shown(field) ? field : '';

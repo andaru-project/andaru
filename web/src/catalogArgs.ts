@@ -3919,6 +3919,7 @@ export interface CatalogArgs {
   "pfb.feed.lookups": Record<never, never>;
   "pfb.feed.lookupsHelp": Record<never, never>;
   "pfb.feed.nameHelp": Record<never, never>;
+  "pfb.feed.named": { family: string | number; name: string | number };
   "pfb.feed.never": Record<never, never>;
   "pfb.feed.notSaved": Record<never, never>;
   "pfb.feed.ownTime": Record<never, never>;

@@ -462,6 +462,54 @@ describe('PfbIPScreen', () => {
     expect(within(screen.getByRole('dialog', { name: 'Edit Drop' })).getAllByRole('switch', { name: 'drop enabled' })).toHaveLength(1);
   });
 
+  it('edits a feed again as it was saved, while the page still has the older answer', async () => {
+    const bodies: Array<{ operations: Array<{ expectedVersion?: string; value: PfbFeed }> }> = [];
+    // The feeds are read again as they were before the save, by an answer that was on its way.
+    routes({ 'POST /api/v1/config/changes': (init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return jsonResponse(200, { savedVersion: '9', items: [{ collection: 'pfblockerng.ipFeeds', id: 'id-drop', version: '9' }] });
+    } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const change = async (name: string, to: string) => {
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit Drop' })).getByRole('button', { name: `Edit ${name}` }));
+      const editor = within(await screen.findByRole('dialog', { name: `Edit ${name}` }));
+      fireEvent.change(editor.getByRole('textbox', { name: /^Name/ }), { target: { value: to } });
+      fireEvent.click(editor.getByRole('button', { name: 'Save feed' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: `Edit ${name}` })).toBeNull());
+    };
+    await change('drop', 'renamed');
+    await change('renamed', 'again');
+    expect(bodies.map((b) => [b.operations[0].expectedVersion, b.operations[0].value.name])).toEqual([['1', 'renamed'], ['9', 'again']]);
+  });
+
+  it('reads the feeds again when somebody else has added the feed of the catalog, so that the next save takes theirs', async () => {
+    let theirs = false;
+    const bodies: Array<{ entries?: PfbEntry[] }> = [];
+    const isc: PfbFeed = { ...dropFeed, id: 'id-isc', name: 'theirs' };
+    routes({
+      '/api/v1/config/pfblockerng/ipFeeds': () => jsonResponse(200, { ...empty, items: [dropFeed, typed, sixFeed, ...(theirs ? [isc] : [])].map((value) => ({ value, version: '1' })) }),
+      'POST /api/v1/config/changes': () => {
+        theirs = true;
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/operations/0/value/id', message: 'Object already exists.', key: 'config.changes.objectExists' }] } });
+      },
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Edit Drop' }));
+    const pick = async () => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name: /ISC_Block/ })); };
+    // Taken out and chosen again, its name is still the catalog's.
+    await pick();
+    fireEvent.click(drawer.getByRole('button', { name: 'Remove ISC_Block' }));
+    await pick();
+    expect(drawer.getByRole('switch', { name: 'ISC_Block enabled' })).toBeInTheDocument();
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByRole('switch', { name: 'theirs enabled' })).toBeInTheDocument();
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bodies.map((b) => b.entries)).toEqual([entries('feed', 'id-drop', 'id-isc')]));
+  });
+
   it('closes the editor of a list it added, and shows the list', async () => {
     const local: PfbIPList = { ...fresh, id: 'ipl_5', name: 'Local' };
     let added = false;

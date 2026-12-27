@@ -123,7 +123,7 @@ import type {
 } from './types';
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; key?: string; params?: Record<string, EngineParam>; details?: ErrorDetail[]; findings?: Finding[] };
+  error?: { code?: string; message?: string; key?: string; params?: Record<string, EngineParam>; details?: ErrorDetail[]; findings?: Finding[]; current?: { collection?: string } };
 }
 
 // ManagementDhcp is the DHCP server an install or a factory reset gives the management LAN: off, or one range.
@@ -141,6 +141,8 @@ export class ApiError extends Error {
     public readonly details: ErrorDetail[] = [],
     // findings explain a refused apply (422 APPLY_REFUSED) in the preview's vocabulary.
     public readonly findings: Finding[] = [],
+    // collection is that of the object that somebody else changed meanwhile (412).
+    public readonly collection?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -268,7 +270,7 @@ export class ApiClient {
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
     const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
     if (response.status === 401) this.clearSession();
-    return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized));
+    return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
   }
 
   private async send(

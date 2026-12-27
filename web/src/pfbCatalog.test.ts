@@ -24,7 +24,7 @@ const creds = (name: string, ...fields: string[]): SavedObject<PfbCredentials> =
 describe('pfBlockerNG catalog', () => {
   it('knows a feed by its ID and family alone', () => {
     const catalog = { ipv4: [group], ipv6: [], credentials: {} } as unknown as PfbCatalog;
-    expect(catalogVariant(catalog, 'ipv4', 'id-isc')?.variant).toBe(isc);
+    expect(catalogVariant(catalog, 'ipv4', 'id-isc')).toBe(isc);
     expect(catalogVariant(catalog, 'ipv6', 'id-isc')).toBeUndefined();
     expect(catalogVariant(undefined, 'ipv4', 'id-isc')).toBeUndefined();
   });
@@ -54,10 +54,19 @@ describe('pfBlockerNG catalog', () => {
     expect(feedPayload(feedDraftOf(followCatalog(saved, isc, []), 'ipv4'))).toEqual({ id: 'id-isc', name: 'Storm', family: 'ipv4', kind: 'download', state: 'hold', update: { every: '4h' }, source: isc.source, format: 'auto' });
   });
 
+  it('keeps the address and sign-in of a saved feed whose key is part of the address', () => {
+    const keyed = { id: 'id-shun', name: 'Shun', source: 'https://shun.example/?api_key=_API_KEY_&format=csv', script: 'ip_pre_shun.star' };
+    const mine = own({ id: 'id-shun', source: 'https://shun.example/?api_key={key}&format=csv', credential: 'fcr_mine', userField: 'user', headers: [{ name: 'X-Key', value: '{key}' }], script: 'old.star' });
+    expect(followCatalog(mine, keyed, [])).toEqual({ ...mine, script: 'ip_pre_shun.star' });
+    expect(feedOfCatalog(group, keyed, 'ipv4', [], []).source).toBe(keyed.source);
+  });
+
   it('finds a free name in the family', () => {
     const feeds = [own({ name: 'a' }), own({ name: 'a_2' }), own({ name: 'b', family: 'ipv6' })];
     expect(freeName('a', 'ipv4', feeds)).toBe('a_3');
     expect(freeName('b', 'ipv4', feeds)).toBe('b');
+    // As long as a name may be, it gives way to its number.
+    expect(freeName('n'.repeat(128), 'ipv4', [own({ name: 'n'.repeat(128) })])).toBe(`${'n'.repeat(126)}_2`);
   });
 
   it('makes feeds of a group a new list, and adds only those that are not there yet', () => {

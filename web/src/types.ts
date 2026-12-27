@@ -1608,6 +1608,8 @@ export interface ConfigBatchOperation {
 
 export interface ConfigChangesResult {
   savedVersion: string;
+  // The objects written, with their versions now.
+  items?: Array<{ collection: string; id: string; version?: string }>;
   created?: Record<string, string>;
 }
 
