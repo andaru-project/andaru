@@ -75,7 +75,7 @@ func (c Client) SettingsChanged(ctx context.Context) error {
 // The feeds that an Update downloads although nothing says that they changed.
 const (
 	DownloadNone      = "none"
-	DownloadScheduled = "scheduled" // those that the schedule downloads: no feed on hold or in a list that is never updated
+	DownloadScheduled = "scheduled" // those that the schedule downloads: no feed on hold, off or never updated
 	DownloadFeeds     = "feeds"     // every feed
 	DownloadAll       = "all"       // every feed, and the country data
 )

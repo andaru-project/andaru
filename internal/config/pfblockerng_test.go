@@ -359,6 +359,19 @@ func TestPfBlockerNGSetsInRules(t *testing.T) {
 	refusedAt(t, d, "/aliases/addresses/0/members/0")
 }
 
+// A Custom Source's domain names are looked up again by a frequency of its own, which cannot be never.
+func TestPfBlockerNGCustomSourceFrequency(t *testing.T) {
+	for every, ok := range map[string]bool{"1h": true, "weekly": true, "never": false} {
+		d := fixtureMap(t)
+		d["pfblockerng"] = map[string]any{"ipFeeds": []any{pfbCustomMap(map[string]any{"text": "host.example\n", "update": map[string]any{"every": every}})}}
+		if ok {
+			accepted(t, d)
+		} else {
+			refusedAt(t, d, "/pfblockerng/ipFeeds/0/update/every")
+		}
+	}
+}
+
 func TestPfBlockerNGChanges(t *testing.T) {
 	s := seededState(t)
 	value := func(v map[string]any) string {
@@ -472,6 +485,61 @@ func TestPfBlockerNGFeedIDs(t *testing.T) {
 	}
 }
 
+// A feed that is refused although the batch does not touch it, by Andaru or by Core, is named beside the reason, which keeps its
+// own key and parameters. The place is the operation's, not one in the saved declaration.
+func TestPfBlockerNGRefusesAnotherFeed(t *testing.T) {
+	reason := msg.New(pfblockerngCredentialField).With(map[string]any{"field": "token"})
+	op := func(op, id, version string, value map[string]any) Operation {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := Operation{Op: op, Collection: "pfblockerng.ipLists", ID: id, Value: raw}
+		if version != "" {
+			v := Version(version)
+			o.ExpectedVersion = &v
+		}
+		return o
+	}
+	s := seededState(t)
+	list := pfbListMap(nil)
+	delete(list, "id")
+	feed, err := json.Marshal(pfbFeedMap(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := Changes{Operations: []Operation{{Op: "create", Collection: "pfblockerng.ipFeeds", Value: feed}, op("create", "", "", list)}}
+	p, err := prepareChanges(&s, batch, "8", fixedTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = p.State
+	saved := s.Config.PfBlockerNG.IPLists[0].ID
+	version := string(versionOf(&s, objectKey{"pfblockerng.ipLists", saved}).Version)
+	refuses := func(*declaration, secretDocument) []FieldError {
+		return []FieldError{fieldError("/pfblockerng/ipFeeds/0/source", reason)}
+	}
+	for what, c := range map[string]struct {
+		op   Operation
+		path string
+	}{
+		"create":  {op("create", "", "", with(pfbListMap(map[string]any{"name": "Second"}), map[string]any{"id": nil})), "/operations/0"},
+		"replace": {op("replace", saved, version, with(pfbListMap(map[string]any{"name": "Renamed"}), map[string]any{"id": nil})), "/operations/0/id"},
+	} {
+		_, err := prepareChanges(&s, Changes{Operations: []Operation{c.op}, checkLists: refuses}, "9", fixedTime)
+		var f *Fault
+		if !errors.As(err, &f) || len(f.Details) != 2 {
+			t.Fatalf("%s: %s", what, faultText(err))
+		}
+		if d := f.Details[0]; d.Key != string(pfblockerngFeedRefused) || d.Params["feed"] != "Example" || d.Path != c.path {
+			t.Errorf("%s: the feed is not named: %+v", what, d)
+		}
+		if d := f.Details[1]; d.Key != string(reason.Key) || d.Params["field"] != "token" || d.Path != c.path {
+			t.Errorf("%s: the reason is gone: %+v", what, d)
+		}
+	}
+}
+
 // Hooks are a list of their own: they run in its order, which the administrator sets.
 func TestPfBlockerNGHooks(t *testing.T) {
 	s := seededState(t)
@@ -563,6 +631,15 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 }
 
 // Core judges a batch that changes what it gets, and only such a batch; its refusal lands on the operation's field.
+// Core judges the section also while no list is on, with its secrets, and again when one of them changes.
+func TestPfBlockerNGSecretsWhileOff(t *testing.T) {
+	p := accepted(t, pfbFixture(t, pfbListMap(map[string]any{"enabled": false}))).PfBlockerNG
+	p.IPSettings = &pfbIPSettings{IPinfoToken: &secretReference{Secret: "it"}}
+	if len(p.realizedSecrets()) != 0 || len(p.coreSecrets()) != 1 || !pfBlockerNGChanged(&p, &p, map[string]bool{"core\x00it": true}) {
+		t.Fatalf("%+v %+v", p.realizedSecrets(), p.coreSecrets())
+	}
+}
+
 func TestPfBlockerNGJudged(t *testing.T) {
 	s := seededState(t)
 	asked := 0

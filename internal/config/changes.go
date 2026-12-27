@@ -1587,6 +1587,7 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 	for _, detail := range details {
 		path := detail.Path
 		i := -1
+		var refused []FieldError
 		key, tail := owner(d, detail.Path)
 		op, ok := origins[key]
 		if ok {
@@ -1719,6 +1720,7 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			} else if key.ID != "" {
 				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
+				keep := false
 				switch x := index[key].(type) {
 				case *pfbIPList:
 					if detail.Key == string(pfblockerngFeedUnknown) {
@@ -1727,9 +1729,17 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				case *pfbFeed:
 					if detail.Key == string(pfblockerngCredentialUnknown) || detail.Key == string(pfblockerngScriptUnknown) {
 						m = msg.New(pfblockerngUsedByFeed).With(map[string]any{"feed": x.Name})
+					} else { // the feed's name goes before the reason, which stays
+						refused = append(refused, fieldError("", msg.New(pfblockerngFeedRefused).With(map[string]any{"feed": x.Name})))
+						keep = true
+						if i < 0 { // nothing but creates
+							path = input.path(0, "", false)
+						}
 					}
 				}
-				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+				if !keep {
+					detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+				}
 			}
 		}
 		if i < 0 {
@@ -1739,11 +1749,13 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			f.Details = nil
 			bestOp = i
 		}
-		detail.Path = path
-		// The rows of a list say one thing once: their details often land on the same path.
-		said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
-		if i == bestOp && len(f.Details) < 100 && !said {
-			f.Details = append(f.Details, detail)
+		for _, detail := range append(refused, detail) {
+			detail.Path = path
+			// The rows of a list say one thing once: their details often land on the same path.
+			said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
+			if i == bestOp && len(f.Details) < 100 && !said {
+				f.Details = append(f.Details, detail)
+			}
 		}
 	}
 	return f

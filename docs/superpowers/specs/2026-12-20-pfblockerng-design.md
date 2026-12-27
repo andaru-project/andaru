@@ -65,7 +65,7 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 A typed section of the configuration, in Andaru's terms, is rendered to Core's document. Core's own form stays out of
 the API, so Core can change it without a change of saved configurations.
 
-1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document. Its
+1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document, also while no list is on. Its
    `sets` list is what the renderer declares. Andaru never works out a set's name itself. The current settings are always
    passed, as `{}` when none are in force, or when a newer Core no longer reads those that are. A restored backup and a
    configuration from another box are judged by the preflight alone. Their shape is not that of the settings file, which wraps the values and
@@ -119,7 +119,10 @@ those of a point in time run one after another in it.
   run.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
-- **The revision does not follow the hooks,** and neither does the token that is made from it. A hook changes nothing of the
+- **The revision, which is the token too, follows only what the lists are made from:** the lists and entries that are on,
+  the feeds these refer to with their credentials and scripts, and the settings. A feed that no list has, a list that is
+  off and an unused set of credentials are in the document, and start no Update.
+- **The revision does not follow the hooks either.** A hook changes nothing of the
   lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
   An apply that changes only a hook therefore starts no Update, unless one that Core's schedule starts before the token is
@@ -223,7 +226,7 @@ deleted. No script runs on a list's countries and AS numbers.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the feed stays as it was: its
   failure says that the script failed, and only the log says why. What a script does with a download is not tried.
-- **Every script is in the settings' revision,** also one that no feed names, as a script may load another one: a changed script makes another token.
+- **Every script is in the settings' revision** while a feed in use names one of the administrator's own, as a script may load another one: a changed script makes another token.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
 stored secrets by field, as a dynamic DNS entry has them. Core signs in with a set over http and https only, so the user
@@ -752,7 +755,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
+| `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its ID | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script or a hook ([pfBlockerNG#5714](https://github.com/pfBlockerNG/pfBlockerNG/issues/5714)) | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |

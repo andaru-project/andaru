@@ -200,15 +200,14 @@ func Suppressed(address string) (network netip.Prefix, ok bool) {
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
-	if err != nil || !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
+	if err != nil || !s.on() {
 		return nil, err
 	}
-	if s.IPSettings == nil {
-		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
-		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
-			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
-	}
 	return s, nil
+}
+
+func (s *Settings) on() bool {
+	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled })
 }
 
 func section(declaration json.RawMessage) (*Settings, error) {
@@ -218,7 +217,46 @@ func section(declaration json.RawMessage) (*Settings, error) {
 	if err := json.Unmarshal(declaration, &d); err != nil {
 		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
 	}
-	return &d.PfBlockerNG, nil
+	s := &d.PfBlockerNG
+	if s.IPSettings == nil {
+		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
+		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
+			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+	}
+	return s, nil
+}
+
+// inUse is what an Update makes the lists from: the lists and entries that are on, the feeds that these refer to, and the
+// credentials and scripts of those feeds. A script may load any other, so with one of the administrator's own all are in use.
+func (s *Settings) inUse() *Settings {
+	used := *s
+	used.IPLists, used.IPFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil
+	refs := map[string]bool{}
+	for _, l := range s.IPLists {
+		if !l.Enabled {
+			continue
+		}
+		l.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e Entry) bool { return !e.Enabled })
+		for _, e := range l.Entries {
+			refs[e.Ref] = true
+		}
+		used.IPLists = append(used.IPLists, l)
+	}
+	for _, f := range s.IPFeeds {
+		if refs[f.ID] {
+			f.CatalogFeed = ""
+			used.IPFeeds = append(used.IPFeeds, f)
+		}
+	}
+	for _, c := range s.Credentials {
+		if used.uses(c.ID) {
+			used.Credentials = append(used.Credentials, c)
+		}
+	}
+	if !slices.ContainsFunc(used.IPFeeds, func(f Feed) bool { return s.script(f.Script) != f.Script }) {
+		used.Scripts = nil
+	}
+	return &used
 }
 
 // script is the file name of the script that ref names.
@@ -263,19 +301,17 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		Values map[string]any `json:"values"`
 	}
 	const redacted = "<redacted>"
-	hidden := s.document(func(string) string { return redacted })
+	hide := func(string) string { return redacted }
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
-	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
-	// script, as one that a feed names may load any other. It does not follow the hooks: it is the pending token too, by which
-	// Core starts an Update (WithToken), and a hook changes nothing of the lists. Core reads the rows and the hooks' files
-	// at each Update.
+	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It is the pending
+	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
+	// a feed that no list has and the hooks, Core reads at each Update.
+	used := s.inUse()
 	scripts := map[string]string{}
-	for _, own := range s.Scripts {
+	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	lists := maps.Clone(hidden)
-	delete(lists, "hooks")
-	sum := sha256.Sum256([]byte(encode([]any{lists, s.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide), used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -284,7 +320,7 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		}
 		return encode(map[string]any{"format": 1, "revision": revision, "projections": wrapped})
 	}
-	return file(s.document(values(secrets))), file(hidden)
+	return file(s.document(values(secrets))), file(s.document(hide))
 }
 
 // FileState is what a settings file says of itself.
@@ -501,12 +537,20 @@ var coreSet = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // setID is Core's ID of the set of credentials ref: its name where Core takes it, as a feed of the catalog asks for its set by
 // the name that the catalog has for it.
 func (s *Settings) setID(ref string) string {
-	for _, c := range s.Credentials {
-		if c.ID == ref && coreSet.MatchString(c.Name) {
-			return c.Name
-		}
+	if c := s.set(ref); coreSet.MatchString(c.Name) {
+		return c.Name
 	}
 	return ref
+}
+
+// set is the set of credentials ref, empty when there is none.
+func (s *Settings) set(ref string) Credentials {
+	for _, c := range s.Credentials {
+		if c.ID == ref {
+			return c
+		}
+	}
+	return Credentials{}
 }
 
 // feed is a feed for Core. It states every field, also one that a Custom Source has no use for, at Core's default.
@@ -530,17 +574,14 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Source) {
 		return out
 	}
-	for _, c := range s.Credentials {
-		if c.ID == f.Credential {
-			field := func(name string) string {
-				if name == "" {
-					return ""
-				}
-				return value(c.Secrets[name].Secret)
-			}
-			out["credentials"] = url.UserPassword(field(f.UserField), field(f.PasswordField)).String()
+	held := s.set(f.Credential).Secrets
+	field := func(name string) string {
+		if name == "" {
+			return ""
 		}
+		return value(held[name].Secret)
 	}
+	out["credentials"] = url.UserPassword(field(f.UserField), field(f.PasswordField)).String()
 	out["credential"], out["basicUser"], out["basicPassword"] = "", "", ""
 	return out
 }

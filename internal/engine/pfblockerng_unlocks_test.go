@@ -25,8 +25,8 @@ func unlockBench(t *testing.T) (*pfbBench, func(method, path, body string) *http
 	b.core.DenyTables = []string{"pfB_Deny_Aggregated_v4", "pfB_Own_v4", "pfB_Ads_v4", "pfB_Six_v6"}
 	b.core.Resources = map[string]pfbtest.Resource{
 		"ip-set/Ads/ipv4":        {Members: "192.0.2.1\n198.51.100.0/24\n"},
-		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n192.0.2.9\n", Kept: []string{"Own_custom_v4"}},
-		"ip-aggregate/deny/ipv4": {Members: "192.0.2.1\n192.0.2.9\n198.51.100.0/24\n", Kept: []string{"Own_custom_v4"}},
+		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n192.0.2.9\n", Kept: []string{"Own source"}},
+		"ip-aggregate/deny/ipv4": {Members: "192.0.2.1\n192.0.2.9\n198.51.100.0/24\n", Kept: []string{"Own source"}},
 		"ip-set/Six/ipv6":        {Members: "2001:db8::/48\n"},
 	}
 	a := &pfbAPI{updates: b.pfbUpdates}
@@ -122,7 +122,7 @@ func TestPfbUnlockRefused(t *testing.T) {
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
 	// Ads has a Custom Source too, but the one that holds the address may be that of the list that is off.
 	ads := b.core.Resources["ip-set/Ads/ipv4"]
-	b.core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.9\n", Kept: []string{"Ads_custom_v4"}}
+	b.core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.9\n", Kept: []string{"Ads source"}}
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
 	b.run.settings.IPLists[1].Enabled = true
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Ads, Own.")

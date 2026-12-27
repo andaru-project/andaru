@@ -9931,7 +9931,16 @@
               "credential": false,
               "userField": false,
               "passwordField": false,
-              "headers": false
+              "headers": false,
+              "update": {
+                "properties": {
+                  "every": {
+                    "not": {
+                      "const": "never"
+                    }
+                  }
+                }
+              }
             },
             "required": [
               "text"

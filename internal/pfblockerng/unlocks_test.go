@@ -54,10 +54,10 @@ func TestClientHolders(t *testing.T) {
 	c := pfblockerng.Client{Socket: core.Socket}
 	core.Resources = map[string]pfbtest.Resource{
 		"ip-set/Ads/ipv4":        {Members: "192.0.2.1\n198.51.100.0/24\n"},
-		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n", Kept: []string{"Own_custom_v4"}},
+		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n", Kept: []string{"Own source"}},
 		"ip-set/Open/ipv4":       {Members: "203.0.113.9\n", Unlocked: []string{"192.0.2.1"}},
 		"ip-set/Six_v4/ipv6":     {Members: "2001:db8::/48\n"},
-		"ip-aggregate/deny/ipv4": {Members: "192.0.2.0/31\n", Kept: []string{"Own_custom_v4"}},
+		"ip-aggregate/deny/ipv4": {Members: "192.0.2.0/31\n", Kept: []string{"Own source"}},
 	}
 	tables := []string{"pfB_Ads_v4", "pfB_Own_v4", "pfB_Open_v4", "pfB_Six_v4_v6", "pfB_Deny_Aggregated_v4", "pfB_NeverMade_v4", "crowdsec_v4", "pfB_x"}
 	for i := range 20 { // more than Core describes at once

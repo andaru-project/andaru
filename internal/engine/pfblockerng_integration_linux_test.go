@@ -30,7 +30,7 @@ func TestLivePfb(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	change, err := config.ObjectChange("create", "pfblockerng.ipLists", "", nil, []byte(`{"name":"Mine","enabled":true,"family":"ipv4","action":"alias"}`))
+	change, err := config.ObjectChange("create", "pfblockerng.ipLists", "", nil, []byte(`{"name":"Mine","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"asn","ref":"AS64500","enabled":true}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestPfBlockerNGLists(t *testing.T) {
 		t.Fatalf("lists: %d %s", w.Code, w.Body)
 	}
 	// An alias list is found with its family, as one of the other may have its name.
-	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias"}`, ""); w.Code != http.StatusCreated {
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias","entries":[{"kind":"asn","ref":"AS64500","enabled":true}]}`, ""); w.Code != http.StatusCreated {
 		t.Fatalf("alias list: %d %s", w.Code, w.Body)
 	}
 	if w = configCall(h, http.MethodGet, "/api/v1/config/aliases/search?type=addresses&q=mine&lists=true", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"family":"ipv6"`) {

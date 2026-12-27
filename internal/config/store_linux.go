@@ -74,7 +74,7 @@ func (s *Store) SetManagementOrigins(origins []string) {
 func (s *Store) checkPfBlockerNG(ctx context.Context, d *declaration, secrets secretDocument) []FieldError {
 	raw, err := json.Marshal(map[string]any{"pfblockerng": d.PfBlockerNG})
 	values := map[string]secret.SecretValue{}
-	for _, h := range d.PfBlockerNG.realizedSecrets() {
+	for _, h := range d.PfBlockerNG.coreSecrets() {
 		values[h.ref.Secret] = coreValue(secrets, h.ref.Secret)
 	}
 	var report *pfblockerng.Report

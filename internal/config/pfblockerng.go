@@ -34,6 +34,7 @@ const (
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 	pfblockerngSuppressedAddress  msg.Key = "config.pfblockerng.suppressedAddress"
+	pfblockerngFeedRefused        msg.Key = "config.pfblockerng.feedRefused"
 	pfblockerngUsedByFeed         msg.Key = "config.pfblockerng.usedByFeed"
 	pfblockerngUsedByList         msg.Key = "config.pfblockerng.usedByList"
 )
@@ -235,11 +236,16 @@ func (p *pfbSettings) realized() bool {
 	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
 }
 
-// realizedSecrets are the secrets that Core's settings file holds: those of the settings and of each set a feed names.
+// realizedSecrets are the secrets that Core's settings file holds while Core runs.
 func (p *pfbSettings) realizedSecrets() []heldSecret {
 	if !p.realized() {
 		return nil
 	}
+	return p.coreSecrets()
+}
+
+// coreSecrets are the secrets of what Core judges: those of the settings and of each set a feed names.
+func (p *pfbSettings) coreSecrets() []heldSecret {
 	var out []heldSecret
 	for i := range p.Credentials {
 		c := &p.Credentials[i]
@@ -516,7 +522,7 @@ func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) boo
 	a, errA := canonical(*before)
 	b, errB := canonical(*after)
 	return errA != nil || errB != nil || !bytes.Equal(a, b) ||
-		slices.ContainsFunc(after.realizedSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
+		slices.ContainsFunc(after.coreSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
 }
 
 func normalizePfBlockerNG(s *pfbSettings) {

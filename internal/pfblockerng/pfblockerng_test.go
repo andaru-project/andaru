@@ -115,6 +115,58 @@ func TestRevision(t *testing.T) {
 	}
 }
 
+// The revision is the pending token, by which Core starts an Update: it follows the lists that are on, their entries that are on,
+// and the feeds and credentials of those, and nothing that no list is made from. The document holds the rest too.
+func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
+	file := func(change func(*Settings)) (revision uint64, document string) {
+		t.Helper()
+		s := read(t)
+		change(s)
+		content, _ := s.File(secrets)
+		f, err := ReadFile([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		document, _, _ = strings.Cut(content, `"revision"`)
+		return f.Revision, document
+	}
+	was, document := file(func(*Settings) {})
+	unused := Feed{ID: feedID(7), Name: "unused", Family: "ipv4", Kind: "download", Source: "https://x.example/", Format: "auto", State: "enabled"}
+	for what, c := range map[string]struct {
+		change  func(*Settings)
+		follows bool
+		hidden  bool // the document does not have it either
+	}{
+		"a new feed that no list has":      {change: func(s *Settings) { s.IPFeeds = append(s.IPFeeds, unused) }},
+		"a feed that only an off list has": {change: func(s *Settings) { s.IPFeeds[4].Source = "rsync://z.example/b" }},
+		"a feed whose entry is off":        {change: func(s *Settings) { s.IPFeeds[3].Source = "ftp://z.example/b" }},
+		"what a feed is a variant of":      {change: func(s *Settings) { s.IPFeeds[0].CatalogFeed = feedID(98) }},
+		"a list that is off":               {change: func(s *Settings) { s.IPLists[2].Action = "deny" }},
+		"a new list that is off": {change: func(s *Settings) {
+			s.IPLists = append(s.IPLists, IPList{ID: "ipl_4", Name: "New", Family: "ipv4", Action: "alias"})
+		}},
+		"an unused set of credentials": {change: func(s *Settings) { s.Credentials = s.Credentials[1:] }, hidden: true},
+		"a set that an unused feed has": {change: func(s *Settings) {
+			unused := unused
+			unused.Credential, unused.PasswordField = "fcr_1", "user"
+			s.IPFeeds = append(s.IPFeeds, unused)
+		}},
+		"a feed that a list has": {change: func(s *Settings) { s.IPFeeds[0].Source = "https://x.example/b" }, follows: true},
+		"a list turned off":      {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
+		"a list turned on":       {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
+		"an entry turned off":    {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
+		"an entry turned on":     {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
+	} {
+		now, changed := file(c.change)
+		if (now != was) != c.follows {
+			t.Errorf("%s: the revision follows it is %v", what, now != was)
+		}
+		if !c.hidden && changed == document {
+			t.Errorf("%s: the document does not have it", what)
+		}
+	}
+}
+
 // Without a list that is on there is no document, and without settings of its own Core's defaults are stated.
 func TestRead(t *testing.T) {
 	for _, d := range []string{`{}`, `{"pfblockerng":{"credentials":[]}}`, `{"pfblockerng":{"ipLists":[{"enabled":false}]}}`} {
@@ -218,7 +270,8 @@ func TestPaths(t *testing.T) {
 		"feeds/ipv4.groups[0].entries[2].ref":                 p + "/ipLists/0/entries/2/ref",
 		"feeds/ipv4.groups[0].entries[1].name":                p + "/ipLists/0/entries/1",
 		"feeds/ipv4.feeds[1].url":                             p + "/ipFeeds/2/source",
-		"feeds/ipv4.feeds[1].headers[0].value":                p + "/ipFeeds/2/headers/0",
+		"feeds/ipv4.feeds[1].headers[0].value":                p + "/ipFeeds/2/headers/0/value",
+		"feeds/ipv4.feeds[1].headers[0].name":                 p + "/ipFeeds/2/headers/0/name",
 		"feeds/ipv4.feeds[0].minute":                          p + "/ipFeeds/0/update/at/minute",
 		"feeds/ipv6.feeds[0].updateFrequency":                 p + "/ipFeeds/1/update/every",
 		"feeds/ipv4.feeds[4].text":                            p + "/ipFeeds/5/text",
@@ -465,7 +518,8 @@ func TestCheckHooksCutShort(t *testing.T) {
 [ -e "$0.batch" ] && rm "$0"
 touch "$0.batch"
 exit 1`)
-	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(withHooks, `"enabled":true,"family"`, `"enabled":false,"family"`, 1)), nil)
+	_, hooks, _ := strings.Cut(withHooks, `"hooks":`)
+	r, err := c.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"hooks":`+hooks), nil) // without a list, Core judges the hooks alone
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/hooks/0/content" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -555,6 +609,49 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
+// Core judges the feeds and the lists also while no list is on, and names no set then.
+func TestCheckWhileOff(t *testing.T) {
+	const feeds = `"ipFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"typed","family":"ipv4","kind":"custom","text":"AS64500"}]`
+	const list = `"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","action":"deny","entries":[]}]`
+	refuses, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.feeds[0].text","message":"x","code":"typed_as_number","params":{"line":1,"value":"AS64500"}}]}'; exit 1`)
+	for _, section := range []string{feeds, feeds + "," + list} {
+		r, err := refuses.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+section+`}}`), nil)
+		if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipFeeds/0/text" || r.Problems[0].Message.Key != typedAsNumber {
+			t.Errorf("%s: %+v %v", section, r, err)
+		}
+	}
+	takes, root := fake(t, `echo '{"sets":[]}'`)
+	if r, err := takes.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+list+`}}`), nil); r != nil || err != nil {
+		t.Errorf("a good list: %+v %v", r, err)
+	}
+	if document, err := os.ReadFile(filepath.Join(root, "document")); err != nil || !strings.Contains(string(document), `"suppressionCidrV6": 32`) {
+		t.Errorf("not judged with Core's defaults: %v\n%s", err, document)
+	}
+	if r, err := (Checker{Program: "/nowhere/pfb-core"}).Check(t.Context(), json.RawMessage(`{"pfblockerng":{"credentials":[{"id":"crd_1","name":"a","secrets":{}}]}}`), nil); r != nil || err != nil {
+		t.Errorf("neither a feed nor a list: %+v %v", r, err)
+	}
+}
+
+// Core names a header it refuses, and the feed's credentials as the place: the header's own input is that place here.
+func TestCheckHeaders(t *testing.T) {
+	const feed = `{"pfblockerng":{"ipFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"a","family":"ipv4","kind":"download","source":"https://x.example/","format":"auto","state":"enabled","credential":"crd_1",
+		"headers":[{"name":"X-A","value":"a"},{"name":"Host","value":"b"},{"name":"x-a","value":"c"},{"name":"X B","value":"d"},{"name":"X-C","value":"e"}]}]}}`
+	for problem, want := range map[string]string{
+		`"code":"reserved_header","params":{"header":"Host"}`:     "/headers/1/name",
+		`"code":"repeated_header","params":{"header":"x-a"}`:      "/headers/2/name",
+		`"code":"invalid_header_name"`:                            "/headers/3/name",
+		`"code":"invalid_header_value","params":{"header":"X-C"}`: "/headers/4/value",
+		`"code":"reserved_header","params":{"header":"Gone"}`:     "/credential",
+		`"code":"authorization_and_basic"`:                        "/credential",
+	} {
+		c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.feeds[0].credential","message":"x",`+problem+`}]}'; exit 1`)
+		r, err := c.Check(t.Context(), json.RawMessage(feed), nil)
+		if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipFeeds/0"+want {
+			t.Errorf("%s: %+v %v", problem, r, err)
+		}
+	}
+}
+
 // Each code of Core's check that a saved configuration can end with has its text: a code that loses it fails here.
 func TestCheckEveryCode(t *testing.T) {
 	codes := []struct {
@@ -598,9 +695,10 @@ func TestCheckCountries(t *testing.T) {
 	if err := os.WriteFile(table, []byte(`[[1,"DE","Germany","Europe"],[2,"GB","United Kingdom","Europe"]]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Off, so Core is not asked: a code is refused all the same.
+	// Off: a code is refused all the same.
 	d := json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","entries":[{"kind":"country","ref":"DE"},{"kind":"asn","ref":"AS1"},{"kind":"country","ref":"UK"}]}],"ipSettings":{"reputation":{"excludedCountries":["GB","ZZ"]}}}}`)
-	c := Checker{Program: "/nowhere/pfb-core", Countries: table}
+	c, _ := fake(t, "echo '{}'")
+	c.Countries = table
 	r, err := c.Check(t.Context(), d, nil)
 	if err != nil || r == nil {
 		t.Fatal(r, err)
