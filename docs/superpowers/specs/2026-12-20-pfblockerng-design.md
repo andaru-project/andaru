@@ -120,8 +120,9 @@ those of a point in time run one after another in it.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
 - **The revision, which is the token too, follows only what the lists are made from:** the lists and entries that are on,
-  the feeds these refer to with their credentials and scripts, and the settings. A feed that no list has, a list that is
-  off and an unused set of credentials are in the document, and start no Update.
+  the feeds these refer to with their credentials and scripts, and the settings. A feed that no list has, with the
+  credentials that only it uses, and a list that is off are in the document, and start no Update. Credentials that no feed
+  names are not in the document.
 - **The revision does not follow the hooks either.** A hook changes nothing of the
   lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
@@ -186,6 +187,7 @@ feed by its name or its address:
 
 - **A feed of the catalog** has the catalog's UUID as its ID. Core takes its address, its credentials and its script from the
   catalog. Andaru stores them as they were when the feed was saved, and the editor shows them as the catalog has them now.
+  Where the catalog's address holds `_API_KEY_` in the place of a key, the stored address and credentials stay.
 - **A version of one's own** of such a feed has an ID of its own, with the catalog's in `catalogFeed`. It follows the catalog
   no longer.
 - **A feed of the administrator's own** has a random UUID. The page makes it, so that one save can hold the feed and the
@@ -199,7 +201,7 @@ feed by its name or its address:
 | `update` | `updateFrequency`, `ownTime` and its slot | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
 | `source`, `format` | `url`, `format` | `auto`, `regex` or `rsync` |
-| `script` | `preScript` | What changes the download before it is read: the ID of a script of the administrator's own or the file name of one that pfBlockerNG ships |
+| `script` | `preScript` | What changes the download before it is read: the ID of a script of the administrator's own, whose file name is refused, or the file name of one that pfBlockerNG ships |
 | `credential`, `userField`, `passwordField`, `headers` | `credential`, `basicUser`, `basicPassword`, `headers` | How it uses a set of credentials. `{field}` in the source or in a header's value stands for one of the set's values. Core knows a set by its name, as the catalog's feeds ask for theirs by the name that the catalog has for it |
 | `text` | `text` | Of a Custom Source only: its content |
 
@@ -325,8 +327,8 @@ country may be in several lists.
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
   as Chromium has no names for them. A save refuses a code that the table lacks (`UK`), as Core takes any and finds no
   data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code, as
-  Go has no names: up to five countries that fail alike, and the number of more.
-- **Core gets an entry for each,** with the name `country_<code>` for its logs, and makes the addresses of a country once for
+  Go has no names: five countries at most that fail alike, and only the number of them when there are more.
+- **Core gets an entry for each,** with the name `country_<code>` for its logs (and `_` after it while a feed has that name), and makes the addresses of a country once for
   all lists. A failure names the countries, and one line takes all countries of a family that fail alike.
 - **The data** comes from MaxMind's GeoLite2, with the account ID and license key on IP › GeoIP. Core downloads it in the
   first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
@@ -613,7 +615,8 @@ everything where they know it, and its documentation fits both. The look is Anda
   shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
   is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
   catalog once it reads. A feed that lists have is not deleted: the dialog names them. A person adds a known feed
-  to lists that are there or to a new one, or a group as a list: the editor opens, filled in and not saved, and one
+  to lists that are there or to a new one, or a group as a list (while a list of the group's name has one of its feeds, the
+  page opens that list instead): the editor opens, filled in and not saved, and one
   all-or-nothing change saves the list and the feeds that are not there yet. A feed whose name is taken gets the first of
   `_2`, `_3` and so on that is free. A feed that its provider stopped, or whose credentials are not saved yet or lack a field
   it uses, cannot be added; a group's list leaves such feeds
