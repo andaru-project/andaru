@@ -28,11 +28,14 @@ type pfbBench struct {
 	refuse error
 }
 
+const pfbTestFeed = "00000000-0000-4000-8000-000000000001"
+
 // newPfbBench runs revision 7, confirmed and not followed yet.
 func newPfbBench(t *testing.T) *pfbBench {
 	b := &pfbBench{t: t, core: pfbtest.New(t), clock: time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC)}
 	b.run.settings = &pfblockerng.Settings{IPSettings: &pfblockerng.IPSettings{}, IPLists: []pfblockerng.IPList{{ID: "pfl_1", Name: "Abuse", Family: "ipv4", Enabled: true,
-		Feeds: []pfblockerng.Feed{{Name: "a", Format: "auto", Source: "https://a.example/1"}}}}}
+		Entries: []pfblockerng.Entry{{Kind: "feed", Ref: pfbTestFeed, Enabled: true}}}},
+		IPFeeds: []pfblockerng.Feed{{ID: pfbTestFeed, Name: "a", Family: "ipv4", Kind: "download", Format: "auto", Source: "https://a.example/1"}}}
 	b.core.Started = func() { b.core.Update["startedAt"] = b.clock.Unix() }
 	b.restart()
 	b.save(7)
@@ -505,7 +508,7 @@ func TestPfbUpdateMendsAFile(t *testing.T) {
 
 // fails is Core's failure of the list's feed.
 func fails(code string) []map[string]any {
-	return []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": code, "message": "hunter2", "since": 100}}
+	return []map[string]any{{"resource": "feed/ipv4:" + pfbTestFeed + "", "stage": "download", "code": code, "message": "hunter2", "since": 100}}
 }
 
 // shown is what the notifications are told of the failures.
@@ -525,7 +528,7 @@ func (b *pfbBench) shown() string {
 	return strings.Join(out, "\n")
 }
 
-const pfbTimedOut = "Abuse (IPv4), feed a: The server gave no complete answer. It could not be reached, its certificate is not valid, or the connection ended early."
+const pfbTimedOut = "Feed a (IPv4): The server gave no complete answer. It could not be reached, its certificate is not valid, or the connection ended early."
 
 // The failures are read at each look: Updates leave them, and country data gets old between two.
 func TestPfbFailures(t *testing.T) {

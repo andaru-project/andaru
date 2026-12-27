@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,20 +19,28 @@ import (
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
-// declaration has each kind of list and feed, with a list in between that is of the other family.
-const declaration = `{"links":[],"pfblockerng":{"ipLists":[
-	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
-	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9",
-	 "entries":"198.51.100.0/24\n","suppressionLimit":20,"countries":["BR","DE"],"feeds":[
-		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
-		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
-		{"name":"ftp","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"},
-		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"enabled"}]},
-	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n","countries":["BR","XK"]},
-	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},"killStates":false,
-	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
+// feedID is the n-th feed's ID.
+func feedID(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
+
+// declaration has each kind of list, feed and entry, with a list and feeds in between that are of the other family, and a feed that
+// two lists have.
+const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
+	{"id":"00000000-0000-4000-8000-000000000001","name":"basic","family":"ipv4","kind":"download","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token",
+	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9"},
+	{"id":"00000000-0000-4000-8000-000000000002","name":"names","family":"ipv6","kind":"custom","text":"2001:db8::/32\nhost.example\n","update":{"every":"1h"}},
+	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"flex","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
+	{"id":"00000000-0000-4000-8000-000000000004","name":"ftp","family":"ipv4","kind":"download","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token","update":{"every":"12h"}},
+	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","update":{"every":"weekly"}},
+	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
+	"ipLists":[
+	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"suppressionLimit":20,
+	 "entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true},{"kind":"country","ref":"BR","enabled":true},{"kind":"feed","ref":"00000000-0000-4000-8000-000000000006","enabled":true},
+		{"kind":"feed","ref":"00000000-0000-4000-8000-000000000003","enabled":true},{"kind":"feed","ref":"00000000-0000-4000-8000-000000000004","enabled":false},{"kind":"asn","ref":"AS64500","enabled":true},{"kind":"country","ref":"DE","enabled":false}]},
+	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000002","enabled":true},{"kind":"country","ref":"BR","enabled":true}]},
+	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"killStates":false,
+	 "entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000005","enabled":true},{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
-		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
+		{"id":"fcr_2","name":"my account","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
 		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
@@ -99,7 +108,7 @@ func TestRevision(t *testing.T) {
 	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
 		t.Error("the revision depends on more than the configuration")
 	}
-	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "an entry": {"198.51.100.0", "198.51.101.0"}} {
+	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom Source": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)
 		}
@@ -204,42 +213,43 @@ func TestPaths(t *testing.T) {
 	s := read(t)
 	const p = "/pfblockerng"
 	for field, want := range map[string]string{
-		"feeds/ipv4.groups[1].name":                         p + "/ipLists/2/name",
-		"feeds/ipv6.groups[0].customList":                   p + "/ipLists/1/entries",
-		"feeds/ipv4.groups[0].feeds[2].url":                 p + "/ipLists/0/feeds/2/source",
-		"feeds/ipv4.groups[0].feeds[1].headers[0].value":    p + "/ipLists/0/feeds/1/headers/0",
-		"feeds/ipv4.groups[0].feeds":                        p + "/ipLists/0/feeds",
-		"feeds/ipv4.groups[7].name":                         p,
-		"feeds/ipv4.groups":                                 p,
-		"schedule.groups[1].minute":                         p + "/ipLists/2/update/at",
-		"schedule.minute":                                   p + "/ipSettings/updateAt/minute",
-		"ingest.feedHostAllowlist[0].cidr":                  p + "/ipSettings/allowedHosts/0",
-		"ingest.proxyUrl":                                   p + "/ipSettings/proxy/url",
-		"extras.ipinfoToken":                                p + "/ipSettings/ipinfoToken",
-		"credentials.sets[0].values[0].value":               p + "/credentials/1/secrets/token",
-		"credentials.sets[4].values[0].value":               p,
-		"policy/ip.dMax":                                    p + "/ipSettings/reputation/dMax",
-		"policy/ip.dMaxLimit":                               p + "/ipSettings/reputation/dMaxLimit",
-		"policy/ip.countryWhitelist[1].code":                p + "/ipSettings/reputation/excludedCountries/1",
-		"extras.maxmindAccount":                             p + "/ipSettings/maxmind/account",
-		"extras.maxmindKey":                                 p + "/ipSettings/maxmind/licenseKey",
-		"feeds/ipv4.groups[0].feeds[4].url":                 p + "/ipLists/0/countries/0",
-		"feeds/ipv4.groups[0].feeds[5].header":              p + "/ipLists/0/countries/1",
-		"feeds/ipv4.groups[0].feeds[6].header":              p + "/ipLists/0/countries",
-		"feeds/ipv6.groups[0].feeds[0]":                     p + "/ipLists/1/countries/0",
-		"policy/ip.dedup":                                   p,
-		"policy/ip.max":                                     p + "/ipSettings/reputation/max",
-		"policy/ip.maxLimit":                                p + "/ipSettings/reputation/maxLimit",
-		"policy/ip.killStates":                              p + "/ipSettings/killStates",
-		"policy/ip.pMaxLimit":                               p + "/ipSettings/reputation/pMaxLimit",
-		"ingest.suppressionCidrV6":                          p + "/ipSettings/suppressionLimitV6",
-		"ingest.suppression":                                p + "/ipSettings/suppression",
-		"ingest.suppressionCidrV4":                          p + "/ipSettings/suppressionLimitV4",
-		"feeds/ipv4.groups[0].suppressionCidr":              p + "/ipLists/0/suppressionLimit",
-		"feeds/ipv4.groups[1].statesRemoval":                p + "/ipLists/2/killStates",
-		"something":                                         p,
-		"":                                                  p,
-		"feeds/ipv4.groups[99999999999999999999].feeds[0].": p,
+		"feeds/ipv4.groups[1].name":                           p + "/ipLists/2/name",
+		"feeds/ipv6.groups[0].entries":                        p + "/ipLists/1/entries",
+		"feeds/ipv4.groups[0].entries[2].ref":                 p + "/ipLists/0/entries/2/ref",
+		"feeds/ipv4.groups[0].entries[1].name":                p + "/ipLists/0/entries/1",
+		"feeds/ipv4.feeds[1].url":                             p + "/ipFeeds/2/source",
+		"feeds/ipv4.feeds[1].headers[0].value":                p + "/ipFeeds/2/headers/0",
+		"feeds/ipv4.feeds[0].minute":                          p + "/ipFeeds/0/update/at/minute",
+		"feeds/ipv6.feeds[0].updateFrequency":                 p + "/ipFeeds/1/update/every",
+		"feeds/ipv4.feeds[4].text":                            p + "/ipFeeds/5/text",
+		"feeds/ipv4.feeds[5].text":                            p,
+		"feeds/ipv4.feeds":                                    p,
+		"feeds/ipv4.groups[7].name":                           p,
+		"feeds/ipv4.groups":                                   p,
+		"schedule.minute":                                     p + "/ipSettings/updateAt/minute",
+		"ingest.feedHostAllowlist[0].cidr":                    p + "/ipSettings/allowedHosts/0",
+		"ingest.proxyUrl":                                     p + "/ipSettings/proxy/url",
+		"extras.ipinfoToken":                                  p + "/ipSettings/ipinfoToken",
+		"credentials.sets[0].values[0].value":                 p + "/credentials/1/secrets/token",
+		"credentials.sets[4].values[0].value":                 p,
+		"policy/ip.dMax":                                      p + "/ipSettings/reputation/dMax",
+		"policy/ip.dMaxLimit":                                 p + "/ipSettings/reputation/dMaxLimit",
+		"policy/ip.countryWhitelist[1].code":                  p + "/ipSettings/reputation/excludedCountries/1",
+		"extras.maxmindAccount":                               p + "/ipSettings/maxmind/account",
+		"extras.maxmindKey":                                   p + "/ipSettings/maxmind/licenseKey",
+		"policy/ip.dedup":                                     p,
+		"policy/ip.max":                                       p + "/ipSettings/reputation/max",
+		"policy/ip.maxLimit":                                  p + "/ipSettings/reputation/maxLimit",
+		"policy/ip.killStates":                                p + "/ipSettings/killStates",
+		"policy/ip.pMaxLimit":                                 p + "/ipSettings/reputation/pMaxLimit",
+		"ingest.suppressionCidrV6":                            p + "/ipSettings/suppressionLimitV6",
+		"ingest.suppression":                                  p + "/ipSettings/suppression",
+		"ingest.suppressionCidrV4":                            p + "/ipSettings/suppressionLimitV4",
+		"feeds/ipv4.groups[0].suppressionCidr":                p + "/ipLists/0/suppressionLimit",
+		"feeds/ipv4.groups[1].statesRemoval":                  p + "/ipLists/2/killStates",
+		"something":                                           p,
+		"":                                                    p,
+		"feeds/ipv4.groups[99999999999999999999].entries[0].": p,
 	} {
 		if got := s.path(field); got != want {
 			t.Errorf("%s: %s, not %s", field, got, want)
@@ -266,8 +276,9 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 	return c, root
 }
 
-const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
-	"entries":"192.0.2.1","feeds":[{"name":"a","script":"lsc_1","source":"https://x.example/","format":"auto","state":"enabled","credential":"crd_1","userField":"key"}]}],
+const withScripts = `{"pfblockerng":{"ipFeeds":[{"id":"00000000-0000-4000-8000-000000000011","name":"a","family":"ipv4","kind":"download","script":"lsc_1","source":"https://x.example/","format":"auto","state":"enabled",
+	"credential":"crd_1","userField":"key","update":{"every":"daily"}}],
+	"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000011","enabled":true}]}],
 	"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"1"}}}],
 	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
 		{"id":"lsc_2","name":"ip_pre_other.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
@@ -296,7 +307,7 @@ func TestScripts(t *testing.T) {
 	}
 }
 
-const withHooks = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"entries":"192.0.2.1"}],
+const withHooks = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"asn","ref":"AS64500","enabled":true}]}],
 	"hooks":[{"id":"hok_2","name":"hook_post_b.star","description":"after","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":false},
 		{"id":"hok_1","name":"hook_pre_a.star","content":"load('hook_post_b.star', b='hook')\n# this is not for a list\ndef hook(ctx):\n    http.get('https://x.example/')\n","timeout":5,"enabled":true}]}}`
 
@@ -513,30 +524,32 @@ func TestCheckSets(t *testing.T) {
 }
 
 func TestCheckRefuses(t *testing.T) {
-	c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
-		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},
-		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"without its param","code":"repeated_header"},
-		{"field":"feeds/ipv4.groups[0].feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
-		{"field":"feeds/ipv4.groups[0].feeds[2].header","message":"x","code":"reserved_value","params":{"value":"x"}},
-		{"field":"feeds/ipv4.groups[0].feeds[3].preScript","message":"x","code":"pattern_mismatch","params":{"pattern":"x"}},
-		{"field":"feeds/ipv4.groups[0].feeds[1].preScript","message":"x","code":"unknown_list_script","params":{"script":"ip_pre_s3cret-token.star"}},
+	c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
+		{"field":"feeds/ipv4.feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},
+		{"field":"feeds/ipv4.feeds[1].credential","message":"without its param","code":"repeated_header"},
+		{"field":"feeds/ipv4.feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
+		{"field":"feeds/ipv4.feeds[2].name","message":"x","code":"reserved_value","params":{"value":"x"}},
+		{"field":"feeds/ipv4.feeds[3].preScript","message":"x","code":"pattern_mismatch","params":{"pattern":"x"}},
+		{"field":"feeds/ipv4.feeds[1].preScript","message":"x","code":"unknown_list_script","params":{"script":"ip_pre_s3cret-token.star"}},
 		{"field":"extras.maxmindKey","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
-		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}}],"faults":["broken"],"sets":[]}'; exit 1`)
+		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}},
+		{"field":"feeds/ipv4.feeds[4].text","message":"x","code":"typed_line","params":{"line":3,"value":"s3cret-token!"}},
+		{"field":"feeds/ipv4.feeds[4].text","message":"without its params","code":"typed_line"}],"faults":["broken"],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 10 || len(r.Sets) != 0 {
+	if err != nil || len(r.Problems) != 12 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng/ipLists/0/feeds/1/credential", headerReserved}, {"/pfblockerng/ipLists/0/feeds/1/credential", refused},
-		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipLists/0/feeds/3/script", characters}, {"/pfblockerng/ipLists/0/feeds/1/script", scriptMissing}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}} {
+	}{{"/pfblockerng/ipFeeds/0/source", refused}, {"/pfblockerng/ipFeeds/2/credential", headerReserved}, {"/pfblockerng/ipFeeds/2/credential", refused},
+		{"/pfblockerng/ipFeeds/3/source", characters}, {"/pfblockerng/ipFeeds/3/name", nameReserved}, {"/pfblockerng/ipFeeds/4/script", characters}, {"/pfblockerng/ipFeeds/2/script", scriptMissing}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng/ipFeeds/5/text", typedLine}, {"/pfblockerng/ipFeeds/5/text", refused}, {"/pfblockerng", refused}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
 	}
-	for i, want := range map[int]string{0: "no *** here", 1: "***", 6: "ip_pre_***.star", 8: `"***" is reserved`} {
-		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want && p["script"] != want {
+	for i, want := range map[int]string{0: "no *** here", 1: "***", 6: "ip_pre_***.star", 8: `"***" is reserved`, 9: "***!"} {
+		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want && p["script"] != want && p["value"] != want {
 			t.Errorf("%d: %v", i, p)
 		}
 	}
@@ -545,8 +558,8 @@ func TestCheckRefuses(t *testing.T) {
 // Each code of Core's check that a saved configuration can end with has its text: a code that loses it fails here.
 func TestCheckEveryCode(t *testing.T) {
 	codes := []struct {
-		code, field, header string
-		key                 msg.Key
+		code, field, param string // param is that of the code, if it has one
+		key                msg.Key
 	}{
 		{"api_key_placeholder", "url", "", keyPlaceholder}, {"authorization_and_basic", "url", "", basicAndAuthorization},
 		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
@@ -554,16 +567,18 @@ func TestCheckEveryCode(t *testing.T) {
 		{"credential_fields_missing", "credential", "", failedCredentials},
 		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
 		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
-		{"url_required", "url", "", sourceRequired}, {"reserved_value", "header", "", nameReserved},
+		{"url_required", "url", "", sourceRequired}, {"reserved_value", "name", "", nameReserved}, {"lookup_frequency", "updateFrequency", "", lookupFrequency},
 		{"invalid_header_value", "url", "X-A", headerValue}, {"repeated_header", "url", "X-A", headerTwice}, {"reserved_header", "url", "X-A", headerReserved},
+		{"unknown_credential_set", "credential", "qfeeds", unknownCredentials}, {"typed_line", "text", "what", typedLine},
+		{"typed_other_family", "text", "2001:db8::1", typedOtherFamily}, {"typed_as_number", "text", "AS1", typedAsNumber},
 	}
 	var errs []string
 	for _, c := range codes {
 		params := "{}"
-		if c.header != "" {
-			params = `{"header":"` + c.header + `"}`
+		if c.param != "" {
+			params = `{"line":2,"header":"` + c.param + `","set":"` + c.param + `","value":"` + c.param + `"}`
 		}
-		errs = append(errs, `{"field":"feeds/ipv4.groups[0].feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
+		errs = append(errs, `{"field":"feeds/ipv4.feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
 	}
 	c, _ := fake(t, `echo '{"fieldErrors":[`+strings.Join(errs, ",")+`],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
@@ -571,7 +586,7 @@ func TestCheckEveryCode(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range codes {
-		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
+		if p := r.Problems[i]; p.Message.Key != want.key || want.param != "" && !slices.Contains(slices.Collect(maps.Values(p.Message.Params)), any(want.param)) {
 			t.Errorf("%s: %+v", want.code, p.Message)
 		}
 	}
@@ -584,7 +599,7 @@ func TestCheckCountries(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Off, so Core is not asked: a code is refused all the same.
-	d := json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","countries":["DE","UK"]}],"ipSettings":{"reputation":{"excludedCountries":["GB","ZZ"]}}}}`)
+	d := json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","entries":[{"kind":"country","ref":"DE"},{"kind":"asn","ref":"AS1"},{"kind":"country","ref":"UK"}]}],"ipSettings":{"reputation":{"excludedCountries":["GB","ZZ"]}}}}`)
 	c := Checker{Program: "/nowhere/pfb-core", Countries: table}
 	r, err := c.Check(t.Context(), d, nil)
 	if err != nil || r == nil {
@@ -594,7 +609,7 @@ func TestCheckCountries(t *testing.T) {
 	for _, p := range r.Problems {
 		got += fmt.Sprintln(p.Path, p.Message.Key, p.Message.Params["code"])
 	}
-	if want := "/pfblockerng/ipLists/0/countries/1 pfblockerng.countryUnknown UK\n/pfblockerng/ipSettings/reputation/excludedCountries/1 pfblockerng.countryUnknown ZZ\n"; got != want {
+	if want := "/pfblockerng/ipLists/0/entries/2/ref pfblockerng.countryUnknown UK\n/pfblockerng/ipSettings/reputation/excludedCountries/1 pfblockerng.countryUnknown ZZ\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	// A list that is on, beside what Core says.
@@ -685,6 +700,33 @@ func TestRealCore(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	c.File = "/nowhere/settings.json"
+	// A feed of the catalog, whose set of credentials has the catalog's name for it, a variant of it, a feed of the
+	// administrator's own, a Custom Source with a domain name, a country and an AS number, and a list that has some of them too.
+	catalog, err := ReadCatalog(filepath.Join(filepath.Dir(program), "../share/feeds.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var qfeeds string
+	for _, g := range catalog.IPv4 {
+		for _, f := range g.Feeds {
+			if v := f.Variants[0]; v.Credential == "qfeeds" && qfeeds == "" {
+				qfeeds = v.ID
+			}
+		}
+	}
+	entry := func(kind, ref string) string { return `{"kind":"` + kind + `","ref":"` + ref + `","enabled":true}` }
+	shared := `{"pfblockerng":{"ipFeeds":[
+		{"id":"` + qfeeds + `","name":"QFeeds","family":"ipv4","source":"https://x.example/{api_token}","credential":"fcr_1"},
+		{"id":"` + feedID(1) + `","name":"Variant","family":"ipv4","catalogFeed":"` + qfeeds + `","source":"https://y.example/{api_token}","credential":"fcr_1"},
+		{"id":"` + feedID(2) + `","name":"Own","family":"ipv4","source":"https://z.example/","update":{"every":"1h"}},
+		{"id":"` + feedID(3) + `","name":"Typed","family":"ipv4","kind":"custom","text":"192.0.2.1 # mine\nhost.example\n","update":{"every":"1h"}}],
+		"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv4","action":"alias","entries":[` + strings.Join([]string{entry("feed", qfeeds),
+		entry("feed", feedID(1)), entry("feed", feedID(2)), entry("feed", feedID(3)), entry("country", "NL"), entry("asn", "AS64500")}, ",") + `]},
+		{"id":"ipl_2","name":"Two","enabled":true,"family":"ipv4","action":"alias","entries":[` + entry("feed", feedID(2)) + `,` + entry("country", "NL") + `]}],
+		"credentials":[{"id":"fcr_1","name":"qfeeds","secrets":{"api_token":{"secret":"ft"}}}]}}`
+	if r, err = c.Check(t.Context(), json.RawMessage(shared), secrets); err != nil || len(r.Problems) != 0 || !slices.Equal(r.Sets, []Set{{"pfB_One_v4", 4, "ipl_1"}, {"pfB_Two_v4", 4, "ipl_2"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
 	r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
 		t.Fatalf("%+v %v", r, err)
@@ -762,13 +804,62 @@ func TestRealCore(t *testing.T) {
 			t.Fatalf("%+v %v", u, err)
 		}
 	}
+	// What Core names what failed by. The feed's host is one that it refuses to ask, and there is no data of countries or AS numbers.
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(2) + `","name":"Own","family":"ipv6","source":"http://127.0.0.1/","update":{"every":"1h"}}],
+		"ipLists":[{"id":"ipl_1","name":"One","enabled":true,"family":"ipv6","action":"alias","entries":[` + entry("feed", feedID(2)) + `,` + entry("country", "NL") + `,` + entry("asn", "AS64500") + `]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := s.File(secrets)
+	files := map[string]string{}
+	for _, name := range []string{"settings", "geoip", "db", "resources"} {
+		files[name] = filepath.Join(dir, name)
+	}
+	if err := os.WriteFile(files["settings"], []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	updates := Client{Socket: filepath.Join(dir, "u")}
+	core = exec.CommandContext(t.Context(), program, "--socket", updates.Socket, "--state-dir", filepath.Join(dir, "state2"), "--allow-uid", strconv.Itoa(os.Getuid()),
+		"--settings-file", files["settings"], "--resource-dir", files["resources"], "--db-dir", files["db"], "--geoip-dir", files["geoip"], "--asn-table", filepath.Join(files["geoip"], "asn.txt"),
+		"--update-cmd", "/bin/true", "--update-loop")
+	core.Stderr = t.Output()
+	if err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Wait() })
+	for updates.Version(ctx) != nil {
+		if ctx.Err() != nil {
+			t.Fatal("Core does not answer")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := updates.StartUpdate(t.Context(), false, DownloadNone); err != nil {
+		t.Fatal(err)
+	}
+	u, err := updates.Update(t.Context())
+	for ; err == nil && u.Running && ctx.Err() == nil; u, err = updates.Update(t.Context()) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	failures, err := updates.Failures(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]msg.Key{}
+	for _, f := range s.Failed(failures) {
+		got[f.Kind+" "+f.Family+" "+f.ID+strings.Join(f.Refs, ",")] = f.Reason.Key
+	}
+	if want := map[string]msg.Key{"feed ipv6 " + feedID(2): failedDownload, "country ipv6 NL": failedCountryNone, "asn ipv6 AS64500": failedASNData}; !maps.Equal(got, want) {
+		t.Errorf("failed: %v, of %+v", got, failures)
+	}
 	// Each thing that a saved configuration can still have wrong, and its text's key.
 	declare := func(list, feed, settings string) string {
-		return `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"` + list + `","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"feeds":[{"name":"a","format":"auto","state":"enabled",` + feed + `}]}],
+		return `{"pfblockerng":{"ipFeeds":[{"id":"` + feedID(1) + `","name":"a","family":"ipv4",` + feed + `}],
+			"ipLists":[{"id":"ipl_1","name":"` + list + `","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"feed","ref":"` + feedID(1) + `","enabled":true}]}],
 			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"ft"},"user":{"secret":"fu"},"empty":{"secret":"none"}}}],
 			"ipSettings":{"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}` + settings + `}}}`
 	}
 	const good = `"source":"https://x.example/"`
+	custom := func(text string) string { return `"kind":"custom","text":"` + text + `"` }
 	header := func(name, value string) string {
 		return good + `,"credential":"crd_1","headers":[{"name":"` + name + `","value":"` + value + `"}]`
 	}
@@ -776,24 +867,30 @@ func TestRealCore(t *testing.T) {
 		declaration, path string
 		key               msg.Key
 	}{
-		{declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, ""), "/ipLists/0/feeds/0/script", scriptMissing},
-		{declare("Mine", good+`,"credential":"crd_1","userField":"user","passwordField":"empty"`, ""), "/ipLists/0/feeds/0/credential", failedCredentials},
+		{declare("Mine", good+`,"script":"ip_pre_pfB_none.star"`, ""), "/ipFeeds/0/script", scriptMissing},
+		{declare("Mine", good+`,"credential":"crd_1","userField":"user","passwordField":"empty"`, ""), "/ipFeeds/0/credential", failedCredentials},
 		{declare("DNSBLIP", good, ""), "/ipLists/0/name", nameReserved},
-		{declare("Mine", good+`},{"name":"pfB_Top","format":"auto","state":"enabled",`+good, ""), "/ipLists/0/feeds/1/name", nameReserved},
-		{declare("Mine", `"source":""`, ""), "/ipLists/0/feeds/0/source", sourceRequired},
-		{declare("Mine", `"source":"/etc/passwd"`, ""), "/ipLists/0/feeds/0/source", localSource},
-		{declare("Mine", `"source":"https://u:p@x.example/"`, ""), "/ipLists/0/feeds/0/source", credentialsInSource},
-		{declare("Mine", `"source":"https://x.example/_API_KEY_"`, ""), "/ipLists/0/feeds/0/source", keyPlaceholder},
-		{declare("Mine", `"source":"https://x.example/<a>"`, ""), "/ipLists/0/feeds/0/source", characters},
-		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipLists/0/feeds/0/credential", fieldInHost},
-		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipLists/0/feeds/0/credential", headersNeedHTTP},
-		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipLists/0/feeds/0/credential", schemeRequired},
-		{declare("Mine", header("X Y", "z"), ""), "/ipLists/0/feeds/0/credential", headerName},
-		{declare("Mine", header("Host", "z"), ""), "/ipLists/0/feeds/0/credential", headerReserved},
-		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipLists/0/feeds/0/credential", headerTwice},
-		{declare("Mine", header(`X","value":"y"},{"name":"X`, "z"), ""), "/ipLists/0/feeds/0/headers/1", twice},
-		{declare("Mine", header("X", `z\u0001`), ""), "/ipLists/0/feeds/0/credential", headerValue},
-		{declare("Mine", header("Authorization", "z")+`,"userField":"user"`, ""), "/ipLists/0/feeds/0/credential", basicAndAuthorization},
+		{declare("Mine", good+`},{"id":"`+feedID(2)+`","name":"pfB_Top","family":"ipv4",`+good, ""), "/ipFeeds/1/name", nameReserved},
+		{declare("Mine", `"source":""`, ""), "/ipFeeds/0/source", sourceRequired},
+		{declare("Mine", `"source":"/etc/passwd"`, ""), "/ipFeeds/0/source", localSource},
+		{declare("Mine", `"source":"https://u:p@x.example/"`, ""), "/ipFeeds/0/source", credentialsInSource},
+		{declare("Mine", `"source":"https://x.example/_API_KEY_"`, ""), "/ipFeeds/0/source", keyPlaceholder},
+		{declare("Mine", `"source":"https://x.example/<a>"`, ""), "/ipFeeds/0/source", characters},
+		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipFeeds/0/credential", fieldInHost},
+		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipFeeds/0/credential", headersNeedHTTP},
+		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipFeeds/0/credential", schemeRequired},
+		{declare("Mine", header("X Y", "z"), ""), "/ipFeeds/0/credential", headerName},
+		{declare("Mine", header("Host", "z"), ""), "/ipFeeds/0/credential", headerReserved},
+		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipFeeds/0/credential", headerTwice},
+		{declare("Mine", header(`X","value":"y"},{"name":"X`, "z"), ""), "/ipFeeds/0/headers/1", twice},
+		{declare("Mine", header("X", `z\u0001`), ""), "/ipFeeds/0/credential", headerValue},
+		{declare("Mine", header("Authorization", "z")+`,"userField":"user"`, ""), "/ipFeeds/0/credential", basicAndAuthorization},
+		{declare("Mine", custom("192.0.2.1 # mine\\nno such\\n"), ""), "/ipFeeds/0/text", typedLine},
+		{declare("Mine", custom("2001:db8::1"), ""), "/ipFeeds/0/text", typedOtherFamily},
+		{declare("Mine", custom("AS64500"), ""), "/ipFeeds/0/text", typedAsNumber},
+		{declare("Mine", custom("host.example"), ""), "/ipFeeds/0/update/every", lookupFrequency},
+		// Core asks for the set of a feed of its catalog by the name that the catalog has for it.
+		{strings.ReplaceAll(declare("Mine", good, ""), feedID(1), qfeeds), "/ipFeeds/0/credential", unknownCredentials},
 		{declare("Mine", good, `,"allowedHosts":["10.0.0.0/8","10.0.0.0/8"]`), "/ipSettings/allowedHosts/1", twice},
 		{declare("Mine", good, `,"proxy":{"url":"http://x"}`), "/ipSettings/proxy/url", proxyURL},
 		{declare("Mine", good, `,"maxmind":{"account":"1","licenseKey":{"secret":"ft"}}`), "/ipSettings/maxmind/licenseKey", licenseKey},
@@ -805,35 +902,36 @@ func TestRealCore(t *testing.T) {
 	}
 }
 
-// Each country of a list is a feed of it that the administrator never sees, after the feeds and under a name that no other
-// list has.
-func TestCountries(t *testing.T) {
-	content, _ := read(t).File(secrets)
-	type groups struct {
-		Values struct {
-			Groups []struct {
-				Name  string
-				Feeds []map[string]any
-			}
+// The feeds are apart from the lists, whose entries name them. A country and an AS number have a name in Core's logs, which is no
+// feed's, and a set of credentials has its own name where Core takes it.
+func TestDocument(t *testing.T) {
+	d := strings.Replace(declaration, `"name":"typed"`, `"name":"country_BR"`, 1)
+	d = strings.Replace(d, `"name":"my account"`, `"name":"qfeeds"`, 1)
+	s, err := Read(json.RawMessage(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := s.document(func(string) string { return "" })
+	rows := func(projection, list, field string) (out []any) {
+		for _, row := range doc[projection][list].([]any) {
+			out = append(out, row.(map[string]any)[field])
 		}
+		return out
 	}
-	var out struct {
-		Projections map[string]json.RawMessage
+	if got := rows("feeds/ipv4", "feeds", "id"); !reflect.DeepEqual(got, []any{feedID(1), feedID(3), feedID(4), feedID(5), feedID(6)}) {
+		t.Errorf("the IPv4 feeds: %v", got)
 	}
-	var v4 groups
-	if err := json.Unmarshal([]byte(content), &out); err != nil {
-		t.Fatal(err)
+	var names []any
+	for _, e := range doc["feeds/ipv4"]["groups"].([]any)[0].(map[string]any)["entries"].([]any) {
+		names = append(names, e.(map[string]any)["name"])
 	}
-	if err := json.Unmarshal(out.Projections["feeds/ipv4"], &v4); err != nil {
-		t.Fatal(err)
+	if want := []any{"", "country_BR_", "", "", "", "asn_AS64500", "country_DE"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("the entries' names: %q", names)
 	}
-	feeds := v4.Values.Groups[0].Feeds
-	want := map[string]any{"header": "Abuse_country_DE", "state": "enabled", "format": "geoip", "url": "DE", "credentials": "", "credential": "", "basicUser": "", "basicPassword": "", "headers": []any{},
-		"preScript": "", "postScript": ""}
-	if len(feeds) != 6 || feeds[3]["header"] != "sync" || !reflect.DeepEqual(feeds[5], want) {
-		t.Fatalf("%v", feeds)
+	if got := rows("credentials", "sets", "id"); !reflect.DeepEqual(got, []any{"qfeeds"}) {
+		t.Errorf("the sets: %v", got)
 	}
-	if len(v4.Values.Groups[1].Feeds) != 1 {
-		t.Errorf("a list without countries: %v", v4.Values.Groups[1].Feeds)
+	if got := rows("feeds/ipv4", "feeds", "credential"); !reflect.DeepEqual(got, []any{"qfeeds", "qfeeds", "", "", ""}) {
+		t.Errorf("the feeds' sets: %v", got)
 	}
 }

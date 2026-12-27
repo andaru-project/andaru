@@ -30,7 +30,7 @@ func TestLivePfb(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	change, err := config.ObjectChange("create", "pfblockerng.ipLists", "", nil, []byte(`{"name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"never"},"entries":"192.0.2.1"}`))
+	change, err := config.ObjectChange("create", "pfblockerng.ipLists", "", nil, []byte(`{"name":"Mine","enabled":true,"family":"ipv4","action":"alias"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,11 @@ func TestPfBlockerNGLists(t *testing.T) {
 		t.Fatalf("credentials: %d %s", w.Code, w.Body)
 	}
 	creds := valueID(t, apiObject(t, w))
-	list := `{"name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"daily"},"feeds":[{"name":"f","source":"https://x.example/{key}","format":"auto","state":"enabled","credential":"` + creds + `"}]}`
+	feed := `{"name":"f","family":"ipv4","kind":"download","source":"https://x.example/{key}","format":"auto","state":"enabled","update":{"every":"daily"},"credential":"` + creds + `"}`
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipFeeds", feed, ""); w.Code != http.StatusCreated {
+		t.Fatalf("feed: %d %s", w.Code, w.Body)
+	}
+	list := `{"name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"entries":[{"kind":"feed","ref":"` + valueID(t, apiObject(t, w)) + `","enabled":true}]}`
 	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", list, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"/name"`) || !strings.Contains(w.Body.String(), "reserved") {
 		t.Fatalf("refused: %d %s", w.Code, w.Body)
 	}
@@ -97,7 +101,7 @@ func TestPfBlockerNGLists(t *testing.T) {
 		t.Fatalf("lists: %d %s", w.Code, w.Body)
 	}
 	// An alias list is found with its family, as one of the other may have its name.
-	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32"}`, ""); w.Code != http.StatusCreated {
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias"}`, ""); w.Code != http.StatusCreated {
 		t.Fatalf("alias list: %d %s", w.Code, w.Body)
 	}
 	if w = configCall(h, http.MethodGet, "/api/v1/config/aliases/search?type=addresses&q=mine&lists=true", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"family":"ipv6"`) {

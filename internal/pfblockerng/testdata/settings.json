@@ -40,177 +40,285 @@
     },
     "feeds/dnsbl": {
       "values": {
+        "feeds": [],
         "groups": []
       }
     },
     "feeds/ipv4": {
       "values": {
+        "feeds": [
+          {
+            "basicPassword": "token",
+            "basicUser": "user",
+            "bindAddress": "192.0.2.9",
+            "bindAddressV6": "",
+            "catalogFeed": "",
+            "credential": "fcr_2",
+            "credentials": "",
+            "format": "auto",
+            "headers": [],
+            "hour": 4,
+            "id": "00000000-0000-4000-8000-000000000001",
+            "minute": 45,
+            "name": "basic",
+            "ownTime": true,
+            "postScript": "",
+            "preScript": "",
+            "state": "enabled",
+            "text": "",
+            "typed": false,
+            "updateFrequency": "EveryDay",
+            "url": "https://x.example/{token}",
+            "weekday": 3
+          },
+          {
+            "basicPassword": "",
+            "basicUser": "",
+            "bindAddress": "",
+            "bindAddressV6": "",
+            "catalogFeed": "",
+            "credential": "fcr_2",
+            "credentials": "",
+            "format": "regex",
+            "headers": [
+              {
+                "name": "X-Key",
+                "value": "k {token}"
+              }
+            ],
+            "hour": 0,
+            "id": "00000000-0000-4000-8000-000000000003",
+            "minute": 0,
+            "name": "header",
+            "ownTime": false,
+            "postScript": "",
+            "preScript": "ip_pre_pfB_AWS_EU.star",
+            "state": "flex",
+            "text": "",
+            "typed": false,
+            "updateFrequency": "Never",
+            "url": "https://y.example/a",
+            "weekday": 7
+          },
+          {
+            "basicPassword": "",
+            "basicUser": "",
+            "bindAddress": "",
+            "bindAddressV6": "",
+            "catalogFeed": "",
+            "credential": "",
+            "credentials": "some%2Fone:s3cret-token",
+            "format": "auto",
+            "headers": [],
+            "hour": 0,
+            "id": "00000000-0000-4000-8000-000000000004",
+            "minute": 0,
+            "name": "ftp",
+            "ownTime": false,
+            "postScript": "",
+            "preScript": "",
+            "state": "hold",
+            "text": "",
+            "typed": false,
+            "updateFrequency": "12hours",
+            "url": "ftp://z.example/a",
+            "weekday": 7
+          },
+          {
+            "basicPassword": "",
+            "basicUser": "",
+            "bindAddress": "",
+            "bindAddressV6": "",
+            "catalogFeed": "00000000-0000-4000-8000-000000000099",
+            "credential": "",
+            "credentials": "",
+            "format": "rsync",
+            "headers": [],
+            "hour": 0,
+            "id": "00000000-0000-4000-8000-000000000005",
+            "minute": 0,
+            "name": "sync",
+            "ownTime": false,
+            "postScript": "",
+            "preScript": "",
+            "state": "enabled",
+            "text": "",
+            "typed": false,
+            "updateFrequency": "Weekly",
+            "url": "rsync://z.example/a",
+            "weekday": 7
+          },
+          {
+            "basicPassword": "",
+            "basicUser": "",
+            "bindAddress": "",
+            "bindAddressV6": "",
+            "catalogFeed": "",
+            "credential": "",
+            "credentials": "",
+            "format": "auto",
+            "headers": [],
+            "hour": 0,
+            "id": "00000000-0000-4000-8000-000000000006",
+            "minute": 0,
+            "name": "typed",
+            "ownTime": false,
+            "postScript": "",
+            "preScript": "",
+            "state": "enabled",
+            "text": "198.51.100.0/24\n",
+            "typed": true,
+            "updateFrequency": "Never",
+            "url": "",
+            "weekday": 7
+          }
+        ],
         "groups": [
           {
             "action": "Alias_Deny",
-            "bindAddress": "192.0.2.9",
-            "customList": "198.51.100.0/24\n",
-            "feeds": [
+            "entries": [
               {
-                "basicPassword": "token",
-                "basicUser": "user",
-                "credential": "fcr_2",
-                "credentials": "",
-                "format": "auto",
-                "header": "basic",
-                "headers": [],
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "https://x.example/{token}"
+                "ref": "00000000-0000-4000-8000-000000000001"
               },
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "fcr_2",
-                "credentials": "",
-                "format": "regex",
-                "header": "header",
-                "headers": [
-                  {
-                    "name": "X-Key",
-                    "value": "k {token}"
-                  }
-                ],
-                "postScript": "",
-                "preScript": "ip_pre_pfB_AWS_EU.star",
-                "state": "flex",
-                "url": "https://y.example/a"
-              },
-              {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "some%2Fone:s3cret-token",
-                "format": "auto",
-                "header": "ftp",
-                "headers": [],
+                "enabled": true,
+                "kind": "country",
+                "name": "country_BR",
                 "postScript": "",
                 "preScript": "",
-                "state": "hold",
-                "url": "ftp://z.example/a"
+                "ref": "BR"
               },
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "rsync",
-                "header": "sync",
-                "headers": [],
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "rsync://z.example/a"
+                "ref": "00000000-0000-4000-8000-000000000006"
               },
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "geoip",
-                "header": "Abuse_country_BR",
-                "headers": [],
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "BR"
+                "ref": "00000000-0000-4000-8000-000000000003"
               },
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "geoip",
-                "header": "Abuse_country_DE",
-                "headers": [],
+                "enabled": false,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "DE"
+                "ref": "00000000-0000-4000-8000-000000000004"
+              },
+              {
+                "enabled": true,
+                "kind": "asn",
+                "name": "asn_AS64500",
+                "postScript": "",
+                "preScript": "",
+                "ref": "AS64500"
+              },
+              {
+                "enabled": false,
+                "kind": "country",
+                "name": "country_DE",
+                "postScript": "",
+                "preScript": "",
+                "ref": "DE"
               }
             ],
             "listClass": "deny",
             "name": "Abuse",
             "statesRemoval": true,
-            "suppressionCidr": 20,
-            "updateFrequency": "EveryDay",
-            "whoisConvert": false
+            "suppressionCidr": 20
           },
           {
             "action": "Disabled",
-            "bindAddress": "",
-            "customList": "",
-            "feeds": [
+            "entries": [
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "asn",
-                "header": "as",
-                "headers": [],
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "AS64500"
+                "ref": "00000000-0000-4000-8000-000000000005"
+              },
+              {
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
+                "postScript": "",
+                "preScript": "",
+                "ref": "00000000-0000-4000-8000-000000000001"
               }
             ],
             "listClass": "permit",
             "name": "Off",
             "statesRemoval": false,
-            "suppressionCidr": 0,
-            "updateFrequency": "12hours",
-            "whoisConvert": false
+            "suppressionCidr": 0
           }
         ]
       }
     },
     "feeds/ipv6": {
       "values": {
+        "feeds": [
+          {
+            "basicPassword": "",
+            "basicUser": "",
+            "bindAddress": "",
+            "bindAddressV6": "",
+            "catalogFeed": "",
+            "credential": "",
+            "credentials": "",
+            "format": "auto",
+            "headers": [],
+            "hour": 0,
+            "id": "00000000-0000-4000-8000-000000000002",
+            "minute": 0,
+            "name": "names",
+            "ownTime": false,
+            "postScript": "",
+            "preScript": "",
+            "state": "enabled",
+            "text": "2001:db8::/32\nhost.example\n",
+            "typed": true,
+            "updateFrequency": "01hour",
+            "url": "",
+            "weekday": 7
+          }
+        ],
         "groups": [
           {
             "action": "Alias_Native",
-            "bindAddress": "",
-            "customList": "2001:db8::/32\n",
-            "feeds": [
+            "entries": [
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "geoip",
-                "header": "Abuse_country_BR",
-                "headers": [],
+                "enabled": true,
+                "kind": "feed",
+                "name": "",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "BR"
+                "ref": "00000000-0000-4000-8000-000000000002"
               },
               {
-                "basicPassword": "",
-                "basicUser": "",
-                "credential": "",
-                "credentials": "",
-                "format": "geoip",
-                "header": "Abuse_country_XK",
-                "headers": [],
+                "enabled": true,
+                "kind": "country",
+                "name": "country_BR",
                 "postScript": "",
                 "preScript": "",
-                "state": "enabled",
-                "url": "XK"
+                "ref": "BR"
               }
             ],
             "listClass": "native",
             "name": "Abuse",
-            "statesRemoval": true,
-            "updateFrequency": "Never",
-            "whoisConvert": false
+            "statesRemoval": true
           }
         ]
       }
@@ -309,22 +417,6 @@
         "categoryFrequency": "Never",
         "categoryProviders": [],
         "categoryUpdates": false,
-        "groups": [
-          {
-            "hour": 4,
-            "id": "ipv4/Abuse",
-            "minute": 45,
-            "override": true,
-            "weekday": 3
-          },
-          {
-            "hour": 0,
-            "id": "ipv4/Off",
-            "minute": 0,
-            "override": true,
-            "weekday": 7
-          }
-        ],
         "hour": 2,
         "minute": 15,
         "scheduledUpdates": true,
@@ -337,5 +429,5 @@
       }
     }
   },
-  "revision": 3849596021688480
+  "revision": 1791045721170979
 }

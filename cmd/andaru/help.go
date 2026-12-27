@@ -272,16 +272,16 @@ Commands:
 `, `
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
-last successful check and that of the country data, and the lists, feeds and
-countries that failed, with why and since when.
+last successful check and that of the country data, and the lists, feeds,
+countries and AS numbers that failed, with why and since when.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
 due. A feed whose source or script changed keeps its entries until its next
 scheduled check, or until a forced download. A changed script is also used
-when --force-parse is given. A feed on hold or in a list that is never
-updated has no scheduled check: only --force-download feeds or all gets it
-again.
-The lists are the configuration collection pfblockerng/ipLists. The hooks,
+when --force-parse is given. A feed on hold, or that is never updated, has
+no scheduled check: only --force-download feeds or all gets it again.
+The lists are the configuration collection pfblockerng/ipLists, and the feeds
+that they hold are pfblockerng/ipFeeds. The hooks,
 pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
 it applies them (hook_post_*.star). They run only while a list is on: pre
@@ -318,8 +318,8 @@ Commands:
   unlock  Let one blocked address through for a while, 5m if no duration is
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address
-          (NOT_BLOCKED), when a list's own entries hold it, also as part
-          of a network (OWN_ENTRIES), and when the lists have just changed
+          (NOT_BLOCKED), when a Custom Source holds it, also as part
+          of a network (CUSTOM_SOURCE), and when the lists have just changed
           (LISTS_CHANGE: see whether it is unlocked, and try again in a
           few minutes)
   lock    End an unlock before its time: the address is blocked again.
@@ -351,8 +351,8 @@ Commands:
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns,
-  pfblockerng/ipLists, pfblockerng/scripts, pfblockerng/hooks,
-  pfblockerng/credentials
+  pfblockerng/ipLists, pfblockerng/ipFeeds, pfblockerng/scripts,
+  pfblockerng/hooks, pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
   oidc, pfblockerng/ipSettings
 Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,

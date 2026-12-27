@@ -115,17 +115,17 @@ func TestPfbUnlockRefused(t *testing.T) {
 
 	// An own entry holds it: Core refuses, and the message names the list, not the combined one.
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Own.")
-	// Ads holds it and has no own entries, and neither has a list that is on with the combined one's: Core is changing them.
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Own.")
+	// Ads holds it and has no Custom Source, and neither has a list that is on with the combined one's: Core is changing them.
 	refused(`{"address":"198.51.100.4","duration":"5m"}`, 409, "LISTS_CHANGE", "198.51.100.4")
 	b.run.settings.IPLists[1].Enabled = false
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
-	// Ads has own entries too, but the one that holds the address may be that of the list that is off.
+	// Ads has a Custom Source too, but the one that holds the address may be that of the list that is off.
 	ads := b.core.Resources["ip-set/Ads/ipv4"]
 	b.core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.9\n", Kept: []string{"Ads_custom_v4"}}
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
 	b.run.settings.IPLists[1].Enabled = true
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Ads, Own.")
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Ads, Own.")
 	b.core.Resources["ip-set/Ads/ipv4"] = ads
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
@@ -133,7 +133,7 @@ func TestPfbUnlockRefused(t *testing.T) {
 	// Core never refuses the unlock of another address for what it holds, also while that waits: the list is named.
 	b.core.Queued = true
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Own.")
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Own.")
 	// Core refuses to lock too, whether or not something waits.
 	b.core.Queued = false
 	if w := call("DELETE", pfbUnlockPath+"192.0.2.1", ""); w.Code != 409 || !strings.Contains(w.Body.String(), `"LISTS_CHANGE"`) {

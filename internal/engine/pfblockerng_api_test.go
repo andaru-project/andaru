@@ -40,7 +40,7 @@ func TestPfbAPI(t *testing.T) {
 			t.Fatalf("update: %d %s", w.Code, w.Body)
 		}
 	}
-	const lists = `"lists":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feeds":[{"name":"a","checkedAt":null}]}],"failures":[]}`
+	const lists = `"lists":[{"id":"pfl_1","name":"Abuse","family":"ipv4"}],"feeds":[{"id":"` + pfbTestFeed + `","checkedAt":null}],"failures":[]}`
 	const ended = `"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"}`
 	b.run.settings.IPLists = append(b.run.settings.IPLists, pfblockerng.IPList{Name: "Off", Family: "ipv4"})
 	b.core.NextDue = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Unix()
@@ -60,7 +60,7 @@ func TestPfbAPI(t *testing.T) {
 	refused(409, "UPDATE_RUNS")
 	b.core.Pending = false
 	b.ends(pfblockerng.Succeeded)
-	b.core.Checked["ipv4:a_v4"] = b.clock.Unix()
+	b.core.Checked["ipv4:"+pfbTestFeed] = b.clock.Unix()
 	b.core.Refuse["GetSchedule"] = "internal" // no time is known then, which is not that there was no check
 	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
 	b.core.Pending = true
@@ -74,12 +74,12 @@ func TestPfbAPI(t *testing.T) {
 		strings.Replace(lists, "null", `"2026-12-20T10:06:05Z"`, 1))
 
 	// A failure of a feed, and one of the whole list, which names no feed.
-	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": "http_status", "params": map[string]any{"status": 404}, "message": "hunter2", "since": b.clock.Unix()},
-		{"resource": "ip-set/Abuse/ipv4", "stage": "apply", "code": "list_name_taken", "message": "hunter2", "since": b.clock.Unix()}}
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:" + pfbTestFeed, "stage": "download", "code": "http_status", "params": map[string]any{"status": 404}, "message": "hunter2", "since": b.clock.Unix()},
+		{"resource": "ip-set/Abuse/ipv4", "stage": "apply", "code": "set_id_taken", "message": "hunter2", "since": b.clock.Unix()}}
 	b.restart()
 	a.updates = b.pfbUpdates
-	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}}},`+
-		`{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a list of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"}}]`) {
+	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"kind":"feed","id":"`+pfbTestFeed+`","name":"a","family":"ipv4","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}}},`+
+		`{"kind":"list","id":"pfl_1","name":"Abuse","family":"ipv4","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a list of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"}}]`) {
 		t.Fatalf("status: %s", w.Body)
 	}
 	b.core.Failures = nil
@@ -109,7 +109,7 @@ func TestPfbAPI(t *testing.T) {
 	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
 	b.set = pfbFile{}
 	refused(409, "PFBLOCKERNG_OFF")
-	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,"lists":[],"failures":[]}`)
+	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,"lists":[],"feeds":[],"failures":[]}`)
 	broken = errors.New("no systemd")
 	for _, c := range []struct {
 		method, path, body string
@@ -217,17 +217,18 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 	}
 }
 
-// A list's countries are no feeds to the administrator: they are shown where they fail only, by their codes.
+// Countries are no feeds: they are shown where they fail only, by their codes.
 func TestPfbStatusOfCountries(t *testing.T) {
 	b := newPfbBench(t)
-	b.run.settings.IPLists[0].Countries = []string{"BR", "DE"}
-	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:Abuse_country_BR_v4", "stage": "download", "code": "feed_fetch_failed", "message": "hunter2", "since": 100},
-		{"resource": "feed/ipv4:Abuse_country_DE_v4", "stage": "download", "code": "feed_fetch_failed", "message": "hunter2", "since": 100}}
+	l := &b.run.settings.IPLists[0]
+	l.Entries = append(l.Entries, pfblockerng.Entry{Kind: "country", Ref: "BR", Enabled: true}, pfblockerng.Entry{Kind: "country", Ref: "DE", Enabled: true})
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:country-BR", "stage": "parse", "code": "country_not_in_data", "message": "hunter2", "since": 100},
+		{"resource": "feed/ipv4:country-DE", "stage": "parse", "code": "country_not_in_data", "message": "hunter2", "since": 100}}
 	s, err := b.status(t.Context(), nil)
-	if err != nil || len(s.Lists) != 1 || len(s.Lists[0].Feeds) != 1 || s.Lists[0].Feeds[0].Name != "a" {
-		t.Fatalf("%+v %v", s.Lists, err)
+	if err != nil || len(s.Feeds) != 1 || s.Feeds[0].ID != pfbTestFeed {
+		t.Fatalf("%+v %v", s.Feeds, err)
 	}
-	if len(s.Failures) != 1 || s.Failures[0].ID != "pfl_1" || s.Failures[0].Feed != "" || !slices.Equal(s.Failures[0].Countries, []string{"BR", "DE"}) || s.Failures[0].Reason.Key != "pfblockerng.failed.countryNoData" {
+	if len(s.Failures) != 1 || s.Failures[0].Kind != "country" || !slices.Equal(s.Failures[0].Refs, []string{"BR", "DE"}) || s.Failures[0].Reason.Key != "pfblockerng.failed.countryNoData" {
 		t.Fatalf("%+v", s.Failures)
 	}
 }

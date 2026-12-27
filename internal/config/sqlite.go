@@ -105,9 +105,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS system_creation_identity ON system_changes(obj
 const oidcDDL = `CREATE TABLE IF NOT EXISTS oidc_changes(collection TEXT NOT NULL CHECK(collection IN ('oidc')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS oidc_creation_identity ON oidc_changes(object_id) WHERE created=1;`
 
-// pfblockerngDDL holds the versions of pfBlockerNG's lists, scripts, hooks, credentials and settings, added beside the others as metricsDDL was.
-const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipLists','pfblockerng.scripts','pfblockerng.hooks','pfblockerng.credentials','pfblockerng.ipSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
-CREATE UNIQUE INDEX IF NOT EXISTS pfblockerng_creation_identity ON pfblockerng_changes(object_id) WHERE created=1;`
+// pfblockerngDDL holds the versions of pfBlockerNG's feeds, lists, scripts, hooks, credentials and settings, added beside the others as
+// metricsDDL was. A feed of the catalog has the catalog's ID each time it is added, as an add-on has.
+const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipFeeds','pfblockerng.ipLists','pfblockerng.scripts','pfblockerng.hooks','pfblockerng.credentials','pfblockerng.ipSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE UNIQUE INDEX IF NOT EXISTS pfblockerng_creation_identity ON pfblockerng_changes(object_id) WHERE created=1 AND collection<>'pfblockerng.ipFeeds';`
 
 // openvpnDDL holds the versions of the OpenVPN instances, added beside the others as ipsecDDL was.
 const openvpnDDL = `CREATE TABLE IF NOT EXISTS vpn_openvpn_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.openvpn')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
@@ -201,7 +202,7 @@ func changeTable(collection string) string {
 		return "oidc_changes"
 	}
 	switch collection {
-	case "pfblockerng.ipLists", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings":
+	case "pfblockerng.ipFeeds", "pfblockerng.ipLists", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings":
 		return "pfblockerng_changes"
 	}
 	if collection == "dhcp6" {

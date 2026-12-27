@@ -49,7 +49,12 @@ const (
 	proxyURL              msg.Key = "pfblockerng.check.proxy"
 	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
 	sourceRequired        msg.Key = "pfblockerng.check.sourceRequired"
+	lookupFrequency       msg.Key = "pfblockerng.check.lookupFrequency"
 	twice                 msg.Key = "pfblockerng.check.twice"
+	typedAsNumber         msg.Key = "pfblockerng.check.typedAsNumber"
+	typedLine             msg.Key = "pfblockerng.check.typedLine"
+	typedOtherFamily      msg.Key = "pfblockerng.check.typedOtherFamily"
+	unknownCredentials    msg.Key = "pfblockerng.check.unknownCredentials"
 )
 
 // checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
@@ -66,6 +71,7 @@ var checks = map[string]*msg.Error{
 	"invalid_header_name":       msg.New(headerName),
 	"invalid_proxy_url":         msg.New(proxyURL),
 	"local_path":                msg.New(localSource),
+	"lookup_frequency":          msg.New(lookupFrequency),
 	"pattern_mismatch":          msg.New(characters),
 	"reserved_group_name":       msg.New(nameReserved),
 	"url_required":              msg.New(sourceRequired),
@@ -205,6 +211,10 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		name, named := e.Params["header"].(string)
 		name = redact.Text(name, forms)
 		script, missing := e.Params["script"].(string)
+		set, unknown := e.Params["set"].(string)
+		line, _ := e.Params["line"].(float64)
+		value, _ := e.Params["value"].(string)
+		typed := map[string]any{"line": int(line), "value": redact.Text(value, forms)} // of a line of a Custom Source
 		m := checks[e.Code]
 		switch {
 		case strings.HasSuffix(path, "/maxmind/licenseKey"):
@@ -219,6 +229,14 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 			m = msg.New(headerReserved).With(map[string]any{"header": name})
 		case e.Code == "unknown_list_script" && missing:
 			m = msg.New(scriptMissing).With(map[string]any{"script": redact.Text(script, forms)})
+		case e.Code == "unknown_credential_set" && unknown:
+			m = msg.New(unknownCredentials).With(map[string]any{"set": redact.Text(set, forms)})
+		case e.Code == "typed_line" && line > 0:
+			m = msg.New(typedLine).With(typed)
+		case e.Code == "typed_other_family" && line > 0:
+			m = msg.New(typedOtherFamily).With(typed)
+		case e.Code == "typed_as_number" && line > 0:
+			m = msg.New(typedAsNumber).With(typed)
 		case m == nil:
 			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
 		}
@@ -265,14 +283,19 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 // unknownCountries are the codes that the table of countries lacks: Core takes any code, and finds no data for it in each
 // Update. A table that does not read refuses none.
 func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Problem) {
-	codes := map[string][]string{}
+	codes := map[string]string{} // by their paths
 	for i, l := range s.IPLists {
-		codes[fmt.Sprintf("/pfblockerng/ipLists/%d/countries", i)] = l.Countries
+		for j, e := range l.Entries {
+			if e.Kind == "country" {
+				codes[fmt.Sprintf("/pfblockerng/ipLists/%d/entries/%d/ref", i, j)] = e.Ref
+			}
+		}
 	}
 	if s.IPSettings != nil {
-		codes["/pfblockerng/ipSettings/reputation/excludedCountries"] = s.IPSettings.Reputation.ExcludedCountries
+		for i, code := range s.IPSettings.Reputation.ExcludedCountries {
+			codes[fmt.Sprintf("/pfblockerng/ipSettings/reputation/excludedCountries/%d", i)] = code
+		}
 	}
-	maps.DeleteFunc(codes, func(_ string, in []string) bool { return len(in) == 0 })
 	if len(codes) == 0 {
 		return nil
 	}
@@ -281,11 +304,9 @@ func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Probl
 		slog.WarnContext(ctx, "the countries of pfBlockerNG's lists were not checked", "error", err)
 		return nil
 	}
-	for _, path := range slices.Sorted(maps.Keys(codes)) {
-		for i, code := range codes[path] {
-			if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == code }) {
-				out = append(out, Problem{fmt.Sprintf("%s/%d", path, i), msg.New(countryUnknown).With(map[string]any{"code": code})})
-			}
+	for _, path := range sortedKeys(codes) {
+		if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == codes[path] }) {
+			out = append(out, Problem{path, msg.New(countryUnknown).With(map[string]any{"code": codes[path]})})
 		}
 	}
 	return out
@@ -482,12 +503,15 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
+// groupFields, entryFields and feedFields are Andaru's paths of the fields of a list, of an entry of it and of a feed in Core's
+// document.
 var (
-	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
-	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
-		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "suppressionCidr": "/suppressionLimit",
+		"statesRemoval": "/killStates"}
+	entryFields = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled"}
+	feedFields  = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "text": "/text", "format": "/format", "url": "/source",
+		"credentials": "/credential", "credential": "/credential", "basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script",
+		"updateFrequency": "/update/every", "weekday": "/update/at/weekday", "hour": "/update/at/hour", "minute": "/update/at/minute", "bindAddress": "/downloadFrom"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
@@ -498,53 +522,39 @@ var (
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
-	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
-	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
-	coreValue    = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
-	coreSetting  = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
+	coreItem    = regexp.MustCompile(`^feeds/(ipv[46])\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
+	coreValue   = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
+	coreSetting = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
 )
 
 // path is where the declaration has a field of Core's document; the section when it is nowhere in it.
 func (s *Settings) path(field string) string {
 	const section = "/pfblockerng"
-	// nth is the index in all lists of the n-th that is one of those.
-	nth := func(n string, of func(l *IPList) bool) int {
-		left, _ := strconv.Atoi(n)
-		for i := range s.IPLists {
-			if of(&s.IPLists[i]) {
-				if left == 0 {
-					return i
-				}
-				left--
+	if m := coreItem.FindStringSubmatch(field); m != nil {
+		// The document has the feeds and the lists of each family apart.
+		kind, families, fields := "ipFeeds", []string{}, feedFields
+		for _, f := range s.IPFeeds {
+			families = append(families, f.Family)
+		}
+		if m[2] == "groups" {
+			kind, families, fields = "ipLists", nil, groupFields
+			for _, l := range s.IPLists {
+				families = append(families, l.Family)
 			}
 		}
-		return -1
-	}
-	if m := coreGroup.FindStringSubmatch(field); m != nil {
-		i := nth(m[2], func(l *IPList) bool { return l.Family == m[1] })
-		if i < 0 {
-			return section
-		}
-		out := fmt.Sprintf("%s/ipLists/%d%s", section, i, groupFields[m[3]])
-		// The countries' feeds follow the administrator's.
-		if n, err := strconv.Atoi(m[4]); m[3] == "feeds" && err == nil && n >= len(s.IPLists[i].Feeds) {
-			out = fmt.Sprintf("%s/ipLists/%d/countries", section, i)
-			if n -= len(s.IPLists[i].Feeds); n < len(s.IPLists[i].Countries) {
-				out += "/" + strconv.Itoa(n)
+		left, err := strconv.Atoi(m[3])
+		for i, family := range families {
+			if family != m[1] || err != nil {
+				continue
+			}
+			if left--; left >= 0 {
+				continue
+			}
+			out := fmt.Sprintf("%s/%s/%d%s", section, kind, i, fields[m[4]])
+			if m[5] != "" {
+				out += "/" + m[5] + entryFields[m[6]] // a header has no field that is an entry's
 			}
 			return out
-		}
-		if m[3] == "feeds" && m[4] != "" {
-			out += "/" + m[4] + feedFields[m[5]]
-			if m[5] == "headers" && m[6] != "" {
-				out += "/" + m[6]
-			}
-		}
-		return out
-	}
-	if m := coreSchedule.FindStringSubmatch(field); m != nil {
-		if i := nth(m[1], func(l *IPList) bool { return l.Update.At != nil }); i >= 0 {
-			return fmt.Sprintf("%s/ipLists/%d/update/at", section, i)
 		}
 		return section
 	}

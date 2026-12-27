@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -31,10 +32,10 @@ const catalogSample = `{
   },
   "ipv4": {
     "PRI1": {"info": [{"i18n": "pri1.info"}, {"i18n": "mistakes", "warning": true}], "description": {"i18n": "pri1"}, "action": "block", "cron": "01hour", "feeds": [
-      {"feed": "Abuse Feodo Tracker", "website": "https://feodotracker.abuse.ch/", "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt", "header": "Abuse_Feodo_C2",
-       "alternate": [{"url": "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "header": "Abuse_Feodo_C2_med", "info": [{"i18n": "medium"}]}]},
+      {"id": "00000000-0000-4000-8000-000000000001", "feed": "Abuse Feodo Tracker", "website": "https://feodotracker.abuse.ch/", "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt", "header": "Abuse_Feodo_C2",
+       "alternate": [{"id": "00000000-0000-4000-8000-000000000002", "url": "https://feodotracker.abuse.ch/downloads/ipblocklist.txt", "header": "Abuse_Feodo_C2_med", "info": [{"i18n": "medium"}]}]},
       {"status": "discontinued", "feed": "Abuse Ransomware Tracker", "url": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt", "header": "Abuse_IPBL", "credential": "gone"},
-      {"feed": "Internet Storm Center", "website": "https://isc.sans.edu/", "url": "https://isc.sans.edu/block.txt", "past_urls": ["https://isc.sans.edu/api/sources/attacks/1000/1?text"], "header": "ISC_Block"},
+      {"feed": "Internet Storm Center", "website": "https://isc.sans.edu/", "url": "https://isc.sans.edu/block.txt", "header": "ISC_Block"},
       {"feed": "Q-Feeds", "url": "https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}", "credential": "qfeeds", "header": "QFeeds_Malware_IP"},
       {"feed": "Odd website", "website": "javascript:alert(1)", "url": "http://example.com/plain.txt", "header": "Plain"}
     ]},
@@ -89,10 +90,12 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "website": "https://feodotracker.abuse.ch/",
      "variants": [
       {
+       "id": "00000000-0000-4000-8000-000000000001",
        "name": "Abuse_Feodo_C2",
        "source": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"
       },
       {
+       "id": "00000000-0000-4000-8000-000000000002",
        "name": "Abuse_Feodo_C2_med",
        "info": [
         {
@@ -110,6 +113,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "discontinued": true,
      "variants": [
       {
+       "id": "",
        "name": "Abuse_IPBL",
        "source": "https://ransomwaretracker.abuse.ch/downloads/RW_IPBL.txt",
        "credential": "gone"
@@ -121,11 +125,9 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "website": "https://isc.sans.edu/",
      "variants": [
       {
+       "id": "",
        "name": "ISC_Block",
-       "source": "https://isc.sans.edu/block.txt",
-       "pastSources": [
-        "https://isc.sans.edu/api/sources/attacks/1000/1?text"
-       ]
+       "source": "https://isc.sans.edu/block.txt"
       }
      ]
     },
@@ -133,6 +135,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "provider": "Q-Feeds",
      "variants": [
       {
+       "id": "",
        "name": "QFeeds_Malware_IP",
        "source": "https://api.qfeeds.com/api?feed_type=malware_ip\u0026api_token={api_token}",
        "credential": "qfeeds"
@@ -143,6 +146,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "provider": "Odd website",
      "variants": [
       {
+       "id": "",
        "name": "Plain",
        "source": "http://example.com/plain.txt"
       }
@@ -162,6 +166,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "provider": "Bambenek Consulting",
      "variants": [
       {
+       "id": "",
        "name": "BBC_C2",
        "source": "https://faf.bambenekconsulting.com/feeds/dga/c2-ipmasterlist-high.txt",
        "credential": "bambenek",
@@ -183,6 +188,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "provider": "Project HoneyPot",
      "variants": [
       {
+       "id": "",
        "name": "HoneyPot_IPs",
        "source": "https://www.projecthoneypot.org/list_of_ips.php?rss=1",
        "script": "ip_pre_pfB_ProjectHoneyPot.star"
@@ -207,6 +213,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "discontinued": true,
      "variants": [
       {
+       "id": "",
        "name": "Ejrv_VPNv6",
        "source": "https://example.com/vpn-ipv6.txt"
       }
@@ -226,6 +233,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
      "provider": "Public DNS",
      "variants": [
       {
+       "id": "",
        "name": "Public_DNS6",
        "source": "https://public-dns.info/nameservers.txt",
        "credential": "qfeeds",
@@ -330,6 +338,8 @@ func TestShippedCatalog(t *testing.T) {
 			t.Errorf("%s: no English for %q", of, key.I18n)
 		}
 	}
+	// The form of a feed's ID in the configuration.
+	uuid, seen := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`), map[string]bool{}
 	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
 		// Every group updates at an interval Andaru knows: a lost one would draft a daily list.
 		if g.Every == "" {
@@ -341,9 +351,10 @@ func TestShippedCatalog(t *testing.T) {
 		}
 		for _, f := range g.Feeds {
 			for _, v := range f.Variants {
-				if f.Provider == "" || v.Name == "" || v.Source == "" {
-					t.Errorf("%s: a feed without a provider, name or source: %+v", g.Name, v)
+				if f.Provider == "" || v.Name == "" || v.Source == "" || !uuid.MatchString(v.ID) || seen[v.ID] {
+					t.Errorf("%s: a feed without a provider, name, source or ID of its own: %+v", g.Name, v)
 				}
+				seen[v.ID] = true
 				for _, i := range v.Info {
 					text(v.Name, i.Text)
 				}

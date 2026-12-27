@@ -373,6 +373,9 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 	}
 	if p := &s.Config.PfBlockerNG; len(p.Credentials) > 0 || p.IPSettings != nil {
 		section := map[string]any{}
+		if len(p.IPFeeds) > 0 {
+			section["ipFeeds"] = p.IPFeeds
+		}
 		if len(p.IPLists) > 0 {
 			section["ipLists"] = p.IPLists
 		}

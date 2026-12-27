@@ -44,11 +44,11 @@ var (
 	errPfbListsChange = errors.New("Core is changing its lists")
 )
 
-// errPfbOwnEntries are the names of the lists of which one holds the address for its own entries, which Core never opens.
-// Core says of a set only that it has own entries, not which.
+// errPfbOwnEntries are the names of the lists of which one holds the address for a Custom Source, which Core never opens.
+// Core says of a set only that it has a Custom Source, not which addresses are in it.
 type errPfbOwnEntries []string
 
-func (errPfbOwnEntries) Error() string { return "a list's own entries hold the address" }
+func (errPfbOwnEntries) Error() string { return "a Custom Source holds the address" }
 
 type pfbUnlocksView struct {
 	// Enabled says that the running configuration has a list that is on. Nothing is unlocked without one.
@@ -327,7 +327,7 @@ func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action aud
 		writeMessage(w, r, http.StatusConflict, "LISTS_CHANGE", msg.New(pfbUnlockListsChange).With(named))
 	case isOwn:
 		named["lists"] = strings.Join(own, ", ")
-		writeMessage(w, r, http.StatusConflict, "OWN_ENTRIES", msg.New(pfbUnlockOwnEntries).With(named))
+		writeMessage(w, r, http.StatusConflict, "CUSTOM_SOURCE", msg.New(pfbUnlockOwnEntries).With(named))
 	default:
 		slog.ErrorContext(r.Context(), "change pfBlockerNG's unlocks", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))

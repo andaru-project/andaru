@@ -1609,6 +1609,13 @@
         "pfblockerng": {
           "type": "object",
           "properties": {
+            "ipFeeds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbFeedStored"
+              },
+              "maxItems": 2000
+            },
             "ipLists": {
               "type": "array",
               "items": {
@@ -1905,6 +1912,13 @@
         "pfblockerng": {
           "type": "object",
           "properties": {
+            "ipFeeds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbFeedStored"
+              },
+              "maxItems": 2000
+            },
             "ipLists": {
               "type": "array",
               "items": {
@@ -2956,6 +2970,86 @@
                   "op",
                   "collection",
                   "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipFeeds"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbFeedWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipFeeds"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbFeedWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipFeeds"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
                 ],
                 "additionalProperties": false
               },
@@ -4580,6 +4674,9 @@
         },
         {
           "$ref": "#/$defs/ddnsView"
+        },
+        {
+          "$ref": "#/$defs/pfbFeedStored"
         },
         {
           "$ref": "#/$defs/pfbListStored"
@@ -9424,6 +9521,85 @@
       "type": "string",
       "pattern": "^ipl_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "pfbFeedID": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "feed",
+            "country",
+            "asn"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "enabled"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "feed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "country"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^[A-Z]{2}$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "asn"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "pattern": "^AS[1-9][0-9]{0,9}$"
+              }
+            }
+          }
+        }
+      ]
+    },
     "pfbScriptID": {
       "type": "string",
       "pattern": "^lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -9610,82 +9786,192 @@
       },
       "additionalProperties": false
     },
-    "pfbFeed": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9_]+$"
+    "pfbFeedFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
         },
-        "source": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "format": {
-          "enum": [
-            "auto",
-            "regex",
-            "whois",
-            "asn",
-            "rsync"
-          ]
-        },
-        "state": {
-          "enum": [
-            "enabled",
-            "disabled",
-            "hold",
-            "flex"
-          ]
-        },
-        "credential": {
-          "$ref": "#/$defs/pfbCredentialsRef"
-        },
-        "userField": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_]{1,64}$"
-        },
-        "passwordField": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_]{1,64}$"
-        },
-        "headers": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbFeedID"
+            },
+            "name": {
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_]+$"
+            },
+            "family": {
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "download",
+                "custom"
+              ]
+            },
+            "catalogFeed": {
+              "$ref": "#/$defs/pfbFeedID"
+            },
+            "state": {
+              "enum": [
+                "enabled",
+                "hold",
+                "flex"
+              ]
+            },
+            "update": {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "enum": [
+                    "never",
+                    "1h",
+                    "2h",
+                    "3h",
+                    "4h",
+                    "6h",
+                    "8h",
+                    "12h",
+                    "daily",
+                    "weekly"
+                  ]
+                },
+                "at": {
+                  "$ref": "#/$defs/pfbSlot"
+                }
               },
-              "value": {
-                "type": "string",
-                "maxLength": 1024
+              "required": [
+                "every"
+              ],
+              "additionalProperties": false
+            },
+            "downloadFrom": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "source": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "format": {
+              "enum": [
+                "auto",
+                "regex",
+                "rsync"
+              ]
+            },
+            "credential": {
+              "$ref": "#/$defs/pfbCredentialsRef"
+            },
+            "userField": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_]{1,64}$"
+            },
+            "passwordField": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_]{1,64}$"
+            },
+            "headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 16
+            },
+            "script": {
+              "$ref": "#/$defs/pfbPreScriptRef"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 262144
+            }
+          },
+          "required": [
+            "family",
+            "kind"
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "custom"
               }
+            }
+          },
+          "then": {
+            "properties": {
+              "catalogFeed": false,
+              "state": false,
+              "downloadFrom": false,
+              "source": false,
+              "format": false,
+              "credential": false,
+              "userField": false,
+              "passwordField": false,
+              "headers": false
             },
             "required": [
-              "name",
-              "value"
-            ],
-            "additionalProperties": false
+              "text"
+            ]
           },
-          "maxItems": 16
-        },
-        "script": {
-          "$ref": "#/$defs/pfbPreScriptRef"
+          "else": {
+            "properties": {
+              "text": false
+            },
+            "required": [
+              "source",
+              "format",
+              "state",
+              "update"
+            ]
+          }
         }
-      },
-      "required": [
-        "name",
-        "source",
-        "format",
-        "state"
+      ]
+    },
+    "pfbFeedStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbFeedFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
       ],
-      "additionalProperties": false
+      "unevaluatedProperties": false
+    },
+    "pfbFeedWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbFeedFields"
+        }
+      ],
+      "unevaluatedProperties": false
     },
     "pfbCountries": {
       "type": "array",
@@ -9741,52 +10027,12 @@
             "outbound": {
               "$ref": "#/$defs/pfbListRule"
             },
-            "update": {
-              "type": "object",
-              "properties": {
-                "every": {
-                  "enum": [
-                    "never",
-                    "1h",
-                    "2h",
-                    "3h",
-                    "4h",
-                    "6h",
-                    "8h",
-                    "12h",
-                    "daily",
-                    "weekly"
-                  ]
-                },
-                "at": {
-                  "$ref": "#/$defs/pfbSlot"
-                }
-              },
-              "required": [
-                "every"
-              ],
-              "additionalProperties": false
-            },
-            "downloadFrom": {
-              "type": "string",
-              "maxLength": 64
-            },
             "entries": {
-              "type": "string",
-              "maxLength": 262144
-            },
-            "resolveEntries": {
-              "type": "boolean"
-            },
-            "feeds": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/pfbFeed"
+                "$ref": "#/$defs/pfbEntry"
               },
-              "maxItems": 500
-            },
-            "countries": {
-              "$ref": "#/$defs/pfbCountries"
+              "maxItems": 1000
             },
             "suppressionLimit": {
               "type": "integer",
@@ -9800,8 +10046,7 @@
           "required": [
             "enabled",
             "family",
-            "action",
-            "update"
+            "action"
           ]
         }
       ]

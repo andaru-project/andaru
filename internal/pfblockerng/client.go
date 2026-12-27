@@ -118,7 +118,7 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 // CountryData is what Schedule gives the last check for new country data as.
 const CountryData = "extra:dcc"
 
-// Schedule is when Core downloads by itself next, 0 when it will not, and when each feed, by FeedID, and the country data,
+// Schedule is when Core downloads by itself next, 0 when it will not, and when each feed, by CoreID, and the country data,
 // by CountryData, were last checked with success. Both are Unix seconds.
 func (c Client) Schedule(ctx context.Context) (next int64, checked map[string]int64, err error) {
 	var answer struct {
@@ -131,10 +131,8 @@ func (c Client) Schedule(ctx context.Context) (next int64, checked map[string]in
 	return next, answer.LastSuccessfulCheck, err
 }
 
-// FeedID is Core's ID of a list's feed.
-func (l *IPList) FeedID(feed string) string {
-	return l.Family + ":" + feed + "_v" + l.Family[len("ipv"):]
-}
+// CoreID is Core's name of the feed in its state.
+func (f *Feed) CoreID() string { return f.Family + ":" + f.ID }
 
 // Catalog is the catalog of known feeds that Core uses, with its texts in locale, such as pt-BR, where it has them, else in
 // English.
