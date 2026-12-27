@@ -110,9 +110,9 @@ var noFailure = []string{"member_refused", "rows_left_out", "regex_feed_heavy"}
 
 // Failure is what Core's Updates left failed. Its reason holds none of Core's words, nor of a server's.
 type Failure struct {
-	resource, code string
-	since          int64
-	reason         *msg.Error
+	resource string
+	since    int64
+	reason   *msg.Error
 }
 
 // Failures are what the Updates so far left failed, and country data that is old, which comes with time.
@@ -130,7 +130,7 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var out []Failure
 	for _, f := range answer.Failures {
 		if !slices.Contains(noFailure, f.Code) {
-			out = append(out, Failure{f.Resource, f.Code, f.Since, reason(f.Resource, f.Code, f.Since, f.Params)})
+			out = append(out, Failure{f.Resource, f.Since, reason(f.Resource, f.Code, f.Since, f.Params)})
 		}
 	}
 	return out, nil

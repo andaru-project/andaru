@@ -244,7 +244,6 @@ func (s *Settings) inUse() *Settings {
 	}
 	for _, f := range s.IPFeeds {
 		if refs[f.ID] {
-			f.CatalogFeed = ""
 			used.IPFeeds = append(used.IPFeeds, f)
 		}
 	}

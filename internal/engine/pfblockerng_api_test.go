@@ -222,6 +222,10 @@ func TestPfbStatusOfCountries(t *testing.T) {
 	b := newPfbBench(t)
 	l := &b.run.settings.IPLists[0]
 	l.Entries = append(l.Entries, pfblockerng.Entry{Kind: "country", Ref: "BR", Enabled: true}, pfblockerng.Entry{Kind: "country", Ref: "DE", Enabled: true})
+	// Nor is a feed shown that no list which is on uses.
+	b.run.settings.IPFeeds = append(b.run.settings.IPFeeds, pfblockerng.Feed{ID: "unused"}, pfblockerng.Feed{ID: "entry-off"}, pfblockerng.Feed{ID: "list-off"})
+	l.Entries = append(l.Entries, pfblockerng.Entry{Kind: "feed", Ref: "entry-off"})
+	b.run.settings.IPLists = append(b.run.settings.IPLists, pfblockerng.IPList{ID: "off", Entries: []pfblockerng.Entry{{Kind: "feed", Ref: "list-off", Enabled: true}}})
 	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:country-BR", "stage": "parse", "code": "country_not_in_data", "message": "hunter2", "since": 100},
 		{"resource": "feed/ipv4:country-DE", "stage": "parse", "code": "country_not_in_data", "message": "hunter2", "since": 100}}
 	s, err := b.status(t.Context(), nil)

@@ -85,6 +85,10 @@ const (
 	// for all it does. maxReport bounds what the check prints.
 	checkLimit = 10 * time.Second
 	maxReport  = 4 << 20
+	// maxErrors bounds what Core says of a failure, and maxEcho each text of its report, which may be the requester's own. More
+	// is read of a failure, so that a secret which the limit cuts is found whole.
+	maxErrors = 4 << 10
+	maxEcho   = 256
 )
 
 // Checker runs Core's check of a settings document. The zero value runs the installed program.
@@ -141,22 +145,29 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	for _, ref := range s.Refs() {
 		used = append(used, secrets[ref.Secret])
 	}
-	forms := redact.Forms(used)
+	forms := redact.DataForms(used)
+	// What Core says may be the requester's own text, who reads the answer: only a whole form of a secret is hidden.
+	say := func(text string, limit int) string {
+		if text = redact.Data(text, forms); len(text) > limit {
+			text = strings.ToValidUTF8(text[:limit], "") + redact.Ellipsis
+		}
+		return text
+	}
 	failed := func(err error) (*Report, error) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, msg.New(checkTimedOut)
 		}
-		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
+		return nil, msg.Wrap(checkFailed, errors.New(say(err.Error(), maxErrors)))
 	}
 	r := &Report{}
-	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, forms); err != nil {
+	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, say); err != nil {
 		return failed(err)
 	}
 	var hooks []Script
 	for _, h := range s.Hooks {
 		hooks = append(hooks, Script{Name: h.Name, Content: h.Content + hookShim})
 	}
-	problems, err := c.scripts(ctx, hooks, hookScripts, forms)
+	problems, err := c.scripts(ctx, hooks, hookScripts, say)
 	if err != nil {
 		return failed(err)
 	}
@@ -201,7 +212,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	for _, e := range answer.FieldErrors {
 		path := s.path(e.Field)
 		name, named := e.Params["header"].(string)
-		name = redact.Text(name, forms)
+		name = say(name, maxEcho)
 		script, missing := e.Params["script"].(string)
 		set, unknown := e.Params["set"].(string)
 		line, _ := e.Params["line"].(float64)
@@ -209,9 +220,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		if name, ok := e.Params["header"].(string); ok || e.Code == "invalid_header_name" {
 			path = s.header(path, e.Code, name)
 		}
-		of := map[string]any{"line": int(line), "value": redact.Text(value, forms)} // a line of a Custom Source
-		typed := map[string]*msg.Error{"typed_line": msg.New(typedLine).With(of), "typed_other_family": msg.New(typedOtherFamily).With(of),
-			"typed_as_number": msg.New(typedAsNumber).With(of)}
+		of := map[string]any{"line": int(line), "value": say(value, maxEcho)} // a line of a Custom Source
 		m := checks[e.Code]
 		switch {
 		case strings.HasSuffix(path, "/maxmind/licenseKey"):
@@ -225,18 +234,22 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		case e.Code == "reserved_header" && named:
 			m = msg.New(headerReserved).With(map[string]any{"header": name})
 		case e.Code == "unknown_list_script" && missing:
-			m = msg.New(scriptMissing).With(map[string]any{"script": redact.Text(script, forms)})
+			m = msg.New(scriptMissing).With(map[string]any{"script": say(script, maxEcho)})
 		case e.Code == "unknown_credential_set" && unknown:
-			m = msg.New(unknownCredentials).With(map[string]any{"set": redact.Text(set, forms)})
-		case typed[e.Code] != nil && line > 0:
-			m = typed[e.Code]
+			m = msg.New(unknownCredentials).With(map[string]any{"set": say(set, maxEcho)})
+		case e.Code == "typed_line" && line > 0:
+			m = msg.New(typedLine).With(of)
+		case e.Code == "typed_other_family" && line > 0:
+			m = msg.New(typedOtherFamily).With(of)
+		case e.Code == "typed_as_number" && line > 0:
+			m = msg.New(typedAsNumber).With(of)
 		case m == nil:
-			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
+			m = msg.Wrap(refused, errors.New(say(e.Message, maxEcho)))
 		}
 		r.Problems = append(r.Problems, Problem{path, m})
 	}
 	for _, fault := range answer.Faults {
-		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
+		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(say(fault, maxEcho)))})
 	}
 	if len(r.Problems) > 0 {
 		return r, nil
@@ -356,7 +369,7 @@ const hookShim = "\nhttp = None\n"
 
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
 // for one, and would find a mistake at the download only, or for a hook in the log only.
-func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, forms []string) ([]Problem, error) {
+func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, say func(string, int) string) ([]Problem, error) {
 	var out []Problem
 	if len(scripts) == 0 {
 		return nil, nil
@@ -398,7 +411,7 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 				detail = err.Error()
 			}
 			detail = strings.ReplaceAll(detail, dir+"/", "")
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))})
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(say(detail, maxErrors)))})
 		} else if err != nil && len(out) == 0 { // out of time: what was found by then says more
 			return nil, err
 		}
@@ -450,7 +463,7 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 		ins, outs = append(ins, in), append(outs, out)
 	}
 	cmd := exec.CommandContext(ctx, c.Program, args...)
-	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 4 << 10}
+	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 16 * maxErrors}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, ins
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
@@ -474,11 +487,7 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 	case stdout.over:
 		return nil, errors.New("the report is too long")
 	case err != nil && stderr.kept.Len() > 0:
-		text := strings.TrimSpace(stderr.kept.String())
-		if stderr.over {
-			text += redact.Ellipsis // a secret that the limit cut is found by it
-		}
-		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, text)
+		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.kept.String()))
 	}
 	return stdout.kept.Bytes(), err
 }

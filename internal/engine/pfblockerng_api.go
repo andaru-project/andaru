@@ -150,14 +150,20 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	if seen.live.settings == nil {
 		return out, nil
 	}
+	used := map[string]bool{}
 	for _, l := range seen.live.settings.IPLists {
-		if l.Enabled {
-			out.Lists = append(out.Lists, pfbListView{l.ID, l.Name, l.Family})
+		if !l.Enabled {
+			continue
+		}
+		out.Lists = append(out.Lists, pfbListView{l.ID, l.Name, l.Family})
+		for _, e := range l.Entries {
+			used[e.Ref] = used[e.Ref] || e.Enabled
 		}
 	}
 	for i := range seen.live.settings.IPFeeds {
-		f := &seen.live.settings.IPFeeds[i]
-		out.Feeds = append(out.Feeds, pfbFeedView{f.ID, unixTime(checked[f.CoreID()])})
+		if f := &seen.live.settings.IPFeeds[i]; used[f.ID] {
+			out.Feeds = append(out.Feeds, pfbFeedView{f.ID, unixTime(checked[f.CoreID()])})
+		}
 	}
 	if failed := u.failed.Load(); failed != nil {
 		for _, f := range *failed {

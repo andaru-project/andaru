@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -140,7 +141,6 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		"a new feed that no list has":      {change: func(s *Settings) { s.IPFeeds = append(s.IPFeeds, unused) }},
 		"a feed that only an off list has": {change: func(s *Settings) { s.IPFeeds[4].Source = "rsync://z.example/b" }},
 		"a feed whose entry is off":        {change: func(s *Settings) { s.IPFeeds[3].Source = "ftp://z.example/b" }},
-		"what a feed is a variant of":      {change: func(s *Settings) { s.IPFeeds[0].CatalogFeed = feedID(98) }},
 		"a list that is off":               {change: func(s *Settings) { s.IPLists[2].Action = "deny" }},
 		"a new list that is off": {change: func(s *Settings) {
 			s.IPLists = append(s.IPLists, IPList{ID: "ipl_4", Name: "New", Family: "ipv4", Action: "alias"})
@@ -151,11 +151,13 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 			unused.Credential, unused.PasswordField = "fcr_1", "user"
 			s.IPFeeds = append(s.IPFeeds, unused)
 		}},
-		"a feed that a list has": {change: func(s *Settings) { s.IPFeeds[0].Source = "https://x.example/b" }, follows: true},
-		"a list turned off":      {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
-		"a list turned on":       {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
-		"an entry turned off":    {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
-		"an entry turned on":     {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
+		// Core takes the kept copy of the catalog's feed for a new version of it, in an Update.
+		"what a feed is a variant of": {change: func(s *Settings) { s.IPFeeds[0].CatalogFeed = feedID(98) }, follows: true},
+		"a feed that a list has":      {change: func(s *Settings) { s.IPFeeds[0].Source = "https://x.example/b" }, follows: true},
+		"a list turned off":           {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
+		"a list turned on":            {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
+		"an entry turned off":         {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
+		"an entry turned on":          {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
 	} {
 		now, changed := file(c.change)
 		if (now != was) != c.follows {
@@ -358,6 +360,15 @@ func TestScripts(t *testing.T) {
 	if now, _ := revision(strings.Replace(withScripts, "splitlines", "split", 1)); now == was {
 		t.Error("the revision does not follow a script")
 	}
+	if now, _ := revision(strings.Replace(withScripts, "return t(text, family)", "return []", 1)); now == was {
+		t.Error("the revision does not follow a script that no feed names, which one may load")
+	}
+	// Without a feed that runs one of them, no script makes a list.
+	shipped := strings.Replace(withScripts, `"script":"lsc_1"`, `"script":"ip_pre_pfB_AWS_EU.star"`, 1)
+	was, _ = revision(shipped)
+	if now, _ := revision(strings.Replace(shipped, "splitlines", "split", 1)); now != was {
+		t.Error("the revision follows a script that no feed runs")
+	}
 }
 
 const withHooks = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","entries":[{"kind":"asn","ref":"AS64500","enabled":true}]}],
@@ -528,7 +539,7 @@ exit 1`)
 // What Core or a script prints is kept up to a limit, and a secret that the limit cuts is not shown.
 func TestCheckPrintsTooMuch(t *testing.T) {
 	const fill = `i=0; while [ $i -lt 100 ]; do printf '%s' 0123456789012345678901234567890123456789; i=$((i+1)); done`
-	c, _ := fake(t, `(`+fill+`; printf '%086d' 0; echo s3cret-token; `+fill+`) >&2; exit 3`)
+	c, _ := fake(t, `(`+fill+`; printf '%070d' 0; echo s3cret-token; `+fill+`) >&2; exit 3`)
 	_, err := c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, `"scripts":`, `"none":`, 1)), map[string]secret.SecretValue{"k": "s3cret-token"})
 	if err == nil || len(err.Error()) > 4300 || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "0***") {
 		t.Errorf("%d bytes: %v", len(err.Error()), err)
@@ -605,6 +616,35 @@ func TestCheckRefuses(t *testing.T) {
 	for i, want := range map[int]string{0: "no *** here", 1: "***", 6: "ip_pre_***.star", 8: `"***" is reserved`, 9: "***!"} {
 		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want && p["script"] != want && p["value"] != want {
 			t.Errorf("%d: %v", i, p)
+		}
+	}
+}
+
+// What Core refuses is the requester's own text, who reads the answer: a stored secret is hidden in it, and the start of one is
+// not, as that would tell a guess from a wrong one a character at a time. A long text is cut.
+func TestCheckTellsNoStartOfASecret(t *testing.T) {
+	guess, long := "s3cret-tok…", strings.Repeat("é", 4000)
+	for _, text := range []string{guess, long} {
+		c, _ := fake(t, `[ "$1" = --star-script ] && { echo "`+guess+`" >&2; exit 1; }
+echo '{"fieldErrors":[{"field":"feeds/ipv4.feeds[0].text","message":"`+text+`","code":"from_the_future"},
+{"field":"feeds/ipv4.feeds[0].text","message":"x","code":"typed_line","params":{"line":1,"value":"`+text+`"}},
+{"field":"feeds/ipv4.feeds[0].credential","message":"x","code":"reserved_header","params":{"header":"`+text+`"}},
+{"field":"feeds/ipv4.feeds[0].preScript","message":"x","code":"unknown_list_script","params":{"script":"`+text+`"}},
+{"field":"feeds/ipv4.feeds[0].credential","message":"x","code":"unknown_credential_set","params":{"set":"`+text+`"}}],"faults":["`+text+`"]}'; exit 1`)
+		r, err := c.Check(t.Context(), json.RawMessage(withScripts), map[string]secret.SecretValue{"k": "s3cret-token"})
+		if err != nil || len(r.Problems) != 8 { // the two scripts, five fields and the fault
+			t.Fatalf("%+v %v", r, err)
+		}
+		for i, p := range r.Problems {
+			said := ""
+			for _, v := range p.Message.Params {
+				if v, ok := v.(string); ok {
+					said += v
+				}
+			}
+			if want := text; i < 2 && !strings.Contains(said, guess) || i >= 2 && want == guess && said != guess || len(said) > 300 || !utf8.ValidString(said) {
+				t.Errorf("%d: %q", i, said)
+			}
 		}
 	}
 }
@@ -877,7 +917,8 @@ func TestRealCore(t *testing.T) {
 	if err := core.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = core.Wait() }) // t.Context has ended it
+	first := core
+	t.Cleanup(func() { _ = first.Wait() }) // t.Context has ended it
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	for client.Version(ctx) != nil {

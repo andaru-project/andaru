@@ -85,7 +85,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbListMap(map[string]any{
 			"inbound":          map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
 			"suppressionLimit": 32, "killStates": true,
-			"entries": []any{pfbEntryMap("asn", "AS64500"), pfbEntryMap("feed", pfbFeed4), map[string]any{"kind": "country", "ref": "NL", "enabled": false}},
+			"entries": []any{pfbEntryMap("asn", "AS4294967295"), pfbEntryMap("feed", pfbFeed4), map[string]any{"kind": "country", "ref": "NL", "enabled": false}},
 		}),
 		// The other family may use the same name, for the list and for a feed, and one feed may be in several lists.
 		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "killStates": false,
@@ -121,7 +121,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
 		t.Fatalf("%+v", got)
 	}
-	if e := got.IPLists[0].Entries; len(e) != 3 || e[0] != (pfbEntry{"asn", "AS64500", true}) || e[2] != (pfbEntry{"country", "NL", false}) {
+	if e := got.IPLists[0].Entries; len(e) != 3 || e[0] != (pfbEntry{"asn", "AS4294967295", true}) || e[2] != (pfbEntry{"country", "NL", false}) {
 		t.Fatalf("the entries are in another order: %v", e)
 	}
 	if strings.Join(got.IPSettings.Reputation.ExcludedCountries, ",") != "DE,NL" {
@@ -167,6 +167,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a country twice":          {entries(pfbEntryMap("country", "DE"), pfbEntryMap("country", "DE")), p + "/entries/1/ref"},
 		"a country in small":       {entries(pfbEntryMap("country", "br")), p + "/entries/0/ref"},
 		"a continent":              {entries(pfbEntryMap("country", "Europe")), p + "/entries/0/ref"},
+		"an AS number too high":    {entries(pfbEntryMap("asn", "AS4294967296")), p + "/entries/0/ref"},
 		"an AS number without AS":  {entries(pfbEntryMap("asn", "64500")), p + "/entries/0/ref"},
 		"a feed by its name":       {entries(pfbEntryMap("feed", "Example")), p + "/entries/0/ref"},
 		"a feed that is not there": {entries(pfbEntryMap("feed", "00000000-0000-4000-8000-0000000000ff")), p + "/entries/0/ref"},
@@ -183,6 +184,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"own script":              {map[string]any{"script": "mine.star"}, "/script"},
 		"shell script":            {map[string]any{"script": "ip_pre_mine.sh"}, "/script"},
 		"missing script":          {map[string]any{"script": "lsc_00000000-0000-4000-8000-0000000000ff"}, "/script"},
+		"own script by its name":  {map[string]any{"script": "ip_pre_mine.star"}, "/script"},
 		"script after the parse":  {map[string]any{"script": "ip_post_mine.star"}, "/script"},
 		"download address":        {map[string]any{"downloadFrom": "wan"}, "/downloadFrom"},
 		"download from 0.0.0.0":   {map[string]any{"downloadFrom": "0.0.0.0"}, "/downloadFrom"},
@@ -569,10 +571,10 @@ func TestPfBlockerNGHooks(t *testing.T) {
 
 // With no list on nothing runs, so nothing waits for an apply; a description never does.
 func TestPfBlockerNGRealized(t *testing.T) {
-	content, hookContent := "a", "a"
+	content, hookContent, source := "a", "a", "https://x.example/a"
 	view := func(enabled bool, description, updated string) json.RawMessage {
 		raw, _ := json.Marshal(map[string]any{"pfblockerng": map[string]any{
-			"ipFeeds":     []any{pfbFeedMap(map[string]any{"description": description})},
+			"ipFeeds":     []any{pfbFeedMap(map[string]any{"description": description, "source": source})},
 			"ipLists":     []any{pfbListMap(map[string]any{"enabled": enabled, "description": description})},
 			"scripts":     []any{map[string]any{"id": pfbPre, "name": "ip_pre_a.star", "description": description, "content": content}},
 			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
@@ -595,6 +597,10 @@ func TestPfBlockerNGRealized(t *testing.T) {
 	was = realized(view(true, "", ""))
 	if hookContent = "b"; bytes.Equal(was, realized(view(true, "", ""))) {
 		t.Fatal("a hook's change waits for no apply")
+	}
+	was = realized(view(true, "", ""))
+	if source = "https://x.example/b"; bytes.Equal(was, realized(view(true, "", ""))) {
+		t.Fatal("a feed's change waits for no apply")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -32,6 +33,8 @@ const (
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
+	pfblockerngScriptByID         msg.Key = "config.pfblockerng.scriptByID"
+	pfblockerngASNRange           msg.Key = "config.pfblockerng.asnRange"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 	pfblockerngSuppressedAddress  msg.Key = "config.pfblockerng.suppressedAddress"
 	pfblockerngFeedRefused        msg.Key = "config.pfblockerng.feedRefused"
@@ -336,7 +339,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 	scripts := map[string]bool{}
 	for i, s := range s.Scripts {
 		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
-		scripts[s.ID] = true
+		scripts[s.ID], scripts[s.Name] = true, true
 		if strings.HasPrefix(strings.ToLower(s.Name), "ip_pre_pfb_") { // Core refuses to save it
 			bad(fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(pfblockerngScriptReserved))
 		}
@@ -368,7 +371,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			bad(p+"/contents", msg.New(pfblockerngContentsAliasOnly))
 		}
 		if l.Enabled && !slices.ContainsFunc(l.Entries, func(e pfbEntry) bool { return e.Enabled }) {
-			bad(p+"/entries", msg.New(pfblockerngListEmpty))
+			bad(p+"/entries", msg.New(pfblockerngListEmpty).With(map[string]any{"list": l.Name}))
 		}
 		held := map[string]bool{}
 		for j, e := range l.Entries {
@@ -376,6 +379,8 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			switch f := feeds[e.Ref]; {
 			case held[e.Ref]:
 				bad(ep, msg.New(pfblockerngEntryTwice))
+			case e.Kind == "asn" && !validASN(e.Ref):
+				bad(ep, msg.New(pfblockerngASNRange))
 			case e.Kind == "feed" && f == nil:
 				bad(ep, msg.New(pfblockerngFeedUnknown))
 			case e.Kind == "feed" && f.Family != l.Family:
@@ -443,7 +448,10 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 	} else if a.IsValid() && a.Unmap().IsUnspecified() {
 		bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
 	}
-	if f.Script != "" && !strings.HasSuffix(f.Script, ".star") && !scripts[f.Script] { // the latter is pfBlockerNG's own, for Core's check
+	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
+	case own && scripts[f.Script]:
+		bad(p+"/script", msg.New(pfblockerngScriptByID).With(map[string]any{"script": f.Script}))
+	case f.Script != "" && !own && !scripts[f.Script]:
 		bad(p+"/script", msg.New(pfblockerngScriptUnknown))
 	}
 	if f.Credential != "" && sets[f.Credential] == nil {
@@ -484,6 +492,12 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 			bad(p+path, msg.New(pfblockerngCredentialField).With(map[string]any{"field": field}))
 		}
 	}
+}
+
+// validASN reports whether ref, AS and a number, is within the 32 bits of an AS number.
+func validASN(ref string) bool {
+	_, err := strconv.ParseUint(strings.TrimPrefix(ref, "AS"), 10, 32)
+	return err == nil
 }
 
 // firstMissing is have, the first field named so far that c lacks, or else name.
