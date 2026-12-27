@@ -3939,7 +3939,7 @@ export interface CatalogArgs {
   "pfb.feed.source.rsync": Record<never, never>;
   "pfb.feed.state": Record<never, never>;
   "pfb.feed.text": Record<never, never>;
-  "pfb.feed.textHelp": Record<never, never>;
+  "pfb.feed.textHelp": { family: string | number };
   "pfb.feed.userField": Record<never, never>;
   "pfb.feed.version": { name: string | number };
   "pfb.feed.what": Record<never, never>;

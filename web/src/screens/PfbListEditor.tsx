@@ -238,7 +238,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                     <Text size="sm" fw={600}>{t('pfb.list.asns')}</Text>
                     {entryFields('asn').map(({ entry, ...row }) => <EntryRow key={entry.ref} {...row} enabled={entry.enabled} readOnly={readOnly} name={entry.ref} />)}
                     {readOnly ? !draft.entries.some((e) => e.kind === 'asn') && <Text size="sm" c="dimmed">{t('pfb.list.asns.none')}</Text> : (
-                      <Group gap="xs" align="flex-start" wrap="wrap">
+                      <Group gap="xs" align="flex-end" wrap="wrap">
                         <TextInput className="grow" label={t('pfb.list.asn')} description={t('pfb.list.asnHelp', { place: t('pfb.page.ipGeneral') })} classNames={mono} placeholder={exampleASN} maxLength={16} value={number} error={numberError || undefined}
                           onChange={(e) => { setNumber(e.currentTarget.value); setNumberError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); /* not the form's save */ addNumber(); } }} />
                         <Button size="xs" variant="light" onClick={addNumber}>{t('pfb.list.asn.add')}</Button>

@@ -144,7 +144,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
                 onChange={(e) => change({ name: e.currentTarget.value })} />
               <TextInput label={t('common.description')} maxLength={4096} value={draft.description} error={err('description')} onChange={(e) => change({ description: e.currentTarget.value })} />
               {custom ? (
-                <Textarea label={t('pfb.feed.text')} description={t('pfb.feed.textHelp')} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
+                <Textarea label={t('pfb.feed.text')} description={t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
                   placeholder={draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
               ) : (
                 <SourceFields readOnly={readOnly} locked={locked} feed={draft} errors={errors} credentials={ownCredentials} onChange={change} onNewCredentials={() => setAdding('credentials')} />

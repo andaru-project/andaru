@@ -344,10 +344,10 @@ describe('PfbIPScreen', () => {
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('Empty until its first Update')).toBeInTheDocument();
     fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
-    const pick = async (name: RegExp) => { fireEvent.click(within(drawer).getByRole('combobox', { name: 'Add a feed' })); fireEvent.click(await screen.findByRole('option', { name })); };
+    const pick = async (name: RegExp) => { fireEvent.click(within(drawer).getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name })); };
     await pick(/^drop/);
     // One that signs in with credentials that are not saved cannot be chosen.
-    fireEvent.click(within(drawer).getByRole('combobox', { name: 'Add a feed' }));
+    fireEvent.click(within(drawer).getByRole('combobox', { name: 'Choose a feed' }));
     expect(await screen.findByRole('option', { name: 'QFeeds, Q-Feeds (needs credentials)' })).toHaveAttribute('data-combobox-disabled', 'true');
     fireEvent.click(await screen.findByRole('option', { name: /ISC_Block/ }));
     fireEvent.click(within(drawer).getByRole('switch', { name: 'drop enabled' }));
