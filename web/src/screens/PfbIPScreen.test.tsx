@@ -1148,7 +1148,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const drawer = within(await screen.findByRole('dialog'));
     fireEvent.click(drawer.getByRole('radio', { name: 'Exempt' }));
-    expect(drawer.getByText(/^Takes the addresses in this list out of your Deny lists/)).toHaveTextContent('typed in a Custom Source of those lists stay blocked.');
+    expect(drawer.getByText(/^Takes the addresses in this list out of your Deny lists/)).toHaveTextContent('typed in a Custom Source of those lists stay blocked, unless the source also holds a domain name.');
     expect(drawer.getByText(/^Networks wider than \/8 are skipped in feeds/)).toBeInTheDocument();
     expect(drawer.queryByRole('switch', { name: /^(Inbound|Outbound|Kill States)/ })).toBeNull();
     expect(drawer.queryByRole('combobox', { name: /^(CIDR limit|Combined list)/ })).toBeNull();
