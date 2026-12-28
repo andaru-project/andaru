@@ -326,6 +326,11 @@ func TestPfBlockerNGExempt(t *testing.T) {
 		refusedKey(t, pfbFixture(t, exempt(map[string]any{field: c.value})), "/pfblockerng/ipLists/0"+c.path, c.key)
 	}
 	refusedAt(t, pfbFixture(t, exempt(map[string]any{"entries": []any{}})), "/pfblockerng/ipLists/0/entries")
+	// An IPv6 one has a limit refused for its action alone.
+	_, e := decodeMap(t, pfbFixture(t, exempt(map[string]any{"family": "ipv6", "entries": []any{pfbEntryMap("feed", pfbFeed6)}, "cidrLimit": 16})))
+	if ve, _ := e.(validationError); len(ve) != 1 || ve[0].Path != "/pfblockerng/ipLists/0/cidrLimit" || ve[0].Key != string(pfblockerngExemptSetting) {
+		t.Errorf("%v: %+v", e, ve)
+	}
 }
 
 // pfBlockerNG runs for an Exempt list alone too: its secrets are realized, and its changes wait for an apply.

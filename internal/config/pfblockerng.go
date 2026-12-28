@@ -391,7 +391,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			}
 			held[e.Ref] = true
 		}
-		if l.CIDRLimit != 0 && l.Family != "ipv4" {
+		if l.CIDRLimit != 0 && l.Family != "ipv4" && !exempt {
 			bad(p+"/cidrLimit", msg.New(pfblockerngLimitIPv4Only))
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.

@@ -33,6 +33,7 @@ describe('UnlocksSection', () => {
     });
     show();
     expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
+    expect(screen.getByText(/create or edit a list with the action Exempt/)).toBeInTheDocument();
     expect(screen.getByLabelText('For')).toHaveDisplayValue('5 minutes');
     fireEvent.change(screen.getByLabelText('Blocked address'), { target: { value: ' 192.0.2.1 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
@@ -121,7 +122,7 @@ describe('UnlocksSection', () => {
     show(false);
     expect(await screen.findByText('192.0.2.1')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.queryByText(/for good/)).toBeNull();
+    expect(screen.queryByText(/the action Exempt/)).toBeNull();
     expect(screen.queryByLabelText('Blocked address')).toBeNull();
   });
 

@@ -167,7 +167,9 @@ describe('pfblockerng', () => {
     const payload = listPayload(d);
     expect(payload).toMatchObject({ action: 'exempt', enabled: true });
     expect(Object.keys(payload).filter((k) => ['inbound', 'outbound', 'contents', 'cidrLimit', 'killStates'].includes(k))).toEqual([]);
-    expect(checkList({ ...d, inbound: { ...d.inbound, on: false } }).size).toBe(0);
+    const off = { ...d, inbound: { ...d.inbound, on: false }, outbound: { ...d.outbound, on: false } };
+    expect(checkList(off).size).toBe(0);
+    expect(checkList({ ...off, action: 'deny' }).size).toBe(1);
     expect(directions({ action: 'exempt' })).toBe('No rule');
   });
 

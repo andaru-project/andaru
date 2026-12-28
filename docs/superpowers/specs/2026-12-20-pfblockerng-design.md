@@ -285,7 +285,9 @@ Without this object each of these fields has Core's own default, and the lists c
     rule names cannot be made Exempt, just as it cannot be turned off.
   - No CIDR limit applies. Core skips a network wider than /8 (IPv4) or /32 (IPv6), and refuses a typed one (`typed_exempt_size`).
     The filter takes private and reserved addresses out of its downloaded feeds and of what its domain names resolve to.
-  - It counts from the next Update on, as any change of a list.
+  - What it takes out changes with the next Update, as the contents of any list do. A Deny list made Exempt loses its rule
+    at the apply itself, as one that is turned off does: what it alone blocked passes from the apply on, and another Deny list gets
+    the addresses it shared with it at the next Update.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A Custom Source is a feed for it. They count for
   the /24 of dMax and pMax as well; typed ones keep their rows when a feed gets that /24. pMax counts
@@ -491,7 +493,7 @@ the script.
 | Permit | Accept, in the same direction. Inbound only what goes on to a host behind the firewall, never the firewall's own services |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
-| Exempt | No rule and no set: its addresses are not in the sets of the Deny lists |
+| Exempt | No rule and no set: its addresses are not in the sets of the Deny lists, but for those typed in a Custom Source of such a list (above) |
 | CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
 
 - **An inbound Permit list does not open the firewall's own services,** unlike on pfSense (owner, 2026-12-20), whatever the
@@ -514,7 +516,7 @@ the script.
   keeps them, and a new list given a deleted one's name starts from nothing. Its refusals
   count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
   ID and count in the set's counter alone.
-- **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
+- **Each list with a rule has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
   from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
 - **A rule's `addresses` and `ports` are compared with the packet after NAT,** as those of own rules are: an inbound rule
   for a forwarded port names the internal address and port. Source NAT comes later, so an outbound rule names the sender's own

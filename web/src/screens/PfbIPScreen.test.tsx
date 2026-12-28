@@ -1155,10 +1155,22 @@ describe('PfbIPScreen', () => {
     expect(drawer.queryByRole('button', { name: /options$/ })).toBeNull();
     fireEvent.click(drawer.getByRole('radio', { name: 'Deny' }));
     expect(drawer.getByRole('switch', { name: /^Inbound/ })).toBeChecked();
+    expect(drawer.queryByText(/^Networks wider than/)).toBeNull();
     fireEvent.click(drawer.getByRole('radio', { name: 'Exempt' }));
     fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body).toMatchObject({ name: 'Drop', action: 'exempt' }));
     expect(Object.keys(body).sort()).toEqual(['action', 'enabled', 'entries', 'family', 'name']);
+  });
+
+  it('says the widest network of an IPv6 Exempt list, and stacks the actions on a phone', async () => {
+    const wide = window.matchMedia('');
+    vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 36em)' }));
+    routes();
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?family=ipv6&list=ipl_3');
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.click(drawer.getByRole('radio', { name: 'Exempt' }));
+    expect(drawer.getByText(/^Networks wider than \/32 are skipped in feeds/)).toBeInTheDocument();
+    expect(drawer.getByRole('radiogroup', { name: 'Action' })).toHaveAttribute('data-orientation', 'vertical');
   });
 
   it('turns a saved Exempt list that becomes Permit to inbound traffic', async () => {
