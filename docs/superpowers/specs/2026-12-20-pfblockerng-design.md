@@ -170,11 +170,11 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `description` | None | For the administrator |
 | `enabled` | `action`: `Disabled` | A list that is on needs an entry that is on |
 | `family` | The projection | `ipv4`, `ipv6` |
-| `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule. A `deny` whose rule is narrowed is `Alias_Deny` for Core, see below |
+| `action` | `action`, `listClass` | `deny`, `permit`, `match`, `alias`, which has no rule, or `exempt`, which has neither a rule nor a set (below). A `deny` whose rule is narrowed is `Alias_Deny` for Core, see below |
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
-| `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
-| `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
-| `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
+| `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` or `exempt` |
+| `cidrLimit` | `cidrLimit` | Of an IPv4 list only, with any action but `exempt`: the widest network its feeds may bring, 1 to 32, in place of `cidrLimitV4` (below). Left out: that one |
+| `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below). An `exempt` list takes no `false` |
 | `entries` | `entries` | In order, each with a `kind` (`feed`, `country`, `asn`), a `ref` (the ID of a feed of the list's family, a two-letter code, or a number such as `AS64496`) and `enabled` |
 
 The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
@@ -248,8 +248,7 @@ takes no credentials.
 | `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
 | `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |
 | `maxmind`: `account`, `licenseKey` | `extras`: `maxmindAccount`, `maxmindKey`. Both or neither; the key is a stored secret |
-| `suppression`, `suppressionLimitV4`, `suppressionLimitV6` | `ingest`: `suppression`, `suppressionCidrV4` (1 to 17), `suppressionCidrV6` (1 to 64). Left out: no limit |
-| `suppressed`: `address`, `description` | `policy/ip`: `suppressionV4`, `suppressionV6`, each address as the network it is in (`cidr`). One list for both families, an address or a network of IPv4 /8 to /32 or IPv6 /32 to /128 |
+| `reservedFilter`, `cidrLimitV4`, `cidrLimitV6` | `ingest`: the same names, limits 1 to 17 and 1 to 64. Left out: no limit |
 | `reputation`: `max`, `maxLimit`, `dMax`, `dMaxLimit`, `pMax`, `pMaxLimit`, `excludedCountries` | `policy/ip`: the same names, limits 1 to 50; `countryWhitelist`. Left out: all off, no country excluded |
 | `killStates` | `policy/ip.killStates` |
 
@@ -264,15 +263,26 @@ Without this object each of these fields has Core's own default, and the lists c
   Andaru either (tried with Core), and `countryWhitelistAction` is `ignore`, which leaves the excluded countries alone.
 - **Not offered yet:** ET IQRisk, which needs an ET feed with its `iprepdata` and the categories to block or match
   (`etBlock`, `etMatch`).
-- **Suppression** works on what feeds bring, and leaves an address or a network typed in a Custom Source as it is. While it is on,
+- **The filter for private and reserved addresses** (`reservedFilter`) works on what feeds bring, and leaves an address or a network typed in a Custom Source as it is. While it is on,
   Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
   ones (a wider public network that holds some stays whole), and a
   feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
-  `2a03:1234:5678::`). The `suppressed` addresses it takes out only of lists that block: Deny lists, also an
-  `Alias_Deny` one, and Alias lists whose combined list is Deny. There it also opens them in a /24 that Reputation made,
-  but never what was typed. The domain names of a Custom Source lose their private and reserved addresses, as a feed does.
-  No limit narrows a country, an AS number or a Custom Source. A limit set while suppression is off does nothing. A
-  list's own limit (`suppressionLimit`) acts on any IPv4 list.
+  `2a03:1234:5678::`). The domain names of a Custom Source lose their private and reserved addresses, as a feed does.
+  No limit narrows a country, an AS number or a Custom Source. A limit set while the filter is off does nothing. A
+  list's own limit (`cidrLimit`) acts on any IPv4 list but an Exempt one.
+- **An Exempt list keeps addresses out of the lists that block** (`Exempt` for Core, `listClass` `none`,
+  [pfBlockerNG#6162](https://github.com/pfBlockerNG/pfBlockerNG/issues/6162)). It replaces the suppressed addresses. Its
+  entries are of any kind, and its feeds are downloaded, scheduled and reported as those of any list.
+  - It takes its addresses out of the Deny lists of its family, also an `Alias_Deny` one, out of the Alias lists whose
+    combined list is Deny, and out of the combined Deny list, a /24 that Reputation made included. The lists of the other kinds
+    keep them. It does so also while the filter is off.
+  - Only the addresses, networks and ranges typed in a Custom Source of such a list stay blocked. Countries are opened: Andaru sends
+    them as entries of a list, and Core keeps only its own GeoIP lists (`feeds/geoip`) closed, which Andaru does not use
+    (tried with Core, `TestRealCoreExempt`).
+  - It has no set, so there is no rule, no alias, no entries and no hits of it, and nothing waits for one. A list that a
+    rule names cannot be made Exempt, just as it cannot be turned off.
+  - No CIDR limit applies. Core skips a network wider than /8 (IPv4) or /32 (IPv6), and refuses a typed one (`typed_exempt_size`).
+  - It counts from the next Update on, as any change of a list.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A Custom Source is a feed for it. They count for
   the /24 of dMax and pMax as well; typed ones keep their rows when a feed gets that /24. pMax counts
@@ -283,7 +293,7 @@ Without this object each of these fields has Core's own default, and the lists c
   no access is saved and after the data failed.
 - **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
   connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
-  address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Custom Source of
+  address of the box's own networks, a private or reserved address, one of an Exempt list, or one typed in a Custom Source of
   a Permit list, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
   includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
@@ -301,7 +311,7 @@ Without this object each of these fields has Core's own default, and the lists c
   stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
-- **Refused on Core's answer:** what it refuses, and a list that it names no set for, as its name is that of a combined one
+- **Refused on Core's answer:** what it refuses, and a list, but an Exempt one, that it names no set for, as its name is that of a combined one
   (`Deny_Aggregated`). Each code of Core's check that a saved configuration can still end with has a text of Andaru's, in
   Andaru's words for the fields (`checks` in `internal/pfblockerng/check.go`); another code keeps Core's English as the
   detail of a text that says Core refused the setting.
@@ -341,7 +351,7 @@ country may be in several lists.
   check last worked, while an access is saved, and why the last one did not.
 - **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
   because MaxMind requires current data. It says since when and, for a refused key, to correct it. The data stays in use.
-- **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
+- **Like a feed** (tried with Core): the addresses of Exempt lists are taken out where the list blocks, an earlier Deny list keeps an
   address that a later one holds too. Max, dMax and pMax leave a country's networks out
   ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)). No script runs on them. Kill States ends its connections too, which was read in Core and not tried. Neither the limit of all lists nor the
   list's own touches a country.
@@ -366,7 +376,7 @@ lists change in an Update only.
   country data ([pfBlockerNG#6095](https://github.com/pfBlockerNG/pfBlockerNG/issues/6095)). The engine keeps no state of its own: a settings file without a token is
   one that is not followed yet.
 - **What such an Update does:** it builds new lists, takes changed entries and actions, reads a feed again from its last
-  download when its format, a limit or the suppression changed, and downloads the feeds that have no download yet.
+  download when its format, a limit or the filter changed, and downloads the feeds that have no download yet.
 - **A changed source alone never causes a download** (owner, 2026-12-25). The feed keeps the entries it has until its next
   scheduled check, or until a forced download. When another parser would now read the earlier
   download, as when the format changed with the source, all changed settings of the feed wait.
@@ -416,7 +426,7 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
   as unlocked that stays blocked. The Custom Source of an earlier list blocks an address too, whatever a feed of a later one holds.
 - **While the lists change,** Core may refuse an unlock with no Custom Source to name, for example when a list was switched
-  off and its Update is still to come. It may also refuse for the row of another address, whose unlock an Update ended
+  off or made Exempt and its Update is still to come. It may also refuse for the row of another address, whose unlock an Update ended
   since the engine's read, or after it made the change. So the engine reads the unlocks again, and tries once more unless
   they show what was asked for. After a second refusal the answer says that the lists have just changed and that this may
   not have worked for the address, and does not blame a Custom Source.
@@ -478,6 +488,7 @@ the script.
 | Permit | Accept, in the same direction. Inbound only what goes on to a host behind the firewall, never the firewall's own services |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
+| Exempt | No rule and no set: its addresses are not in the sets of the Deny lists |
 | CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
 
 - **An inbound Permit list does not open the firewall's own services,** unlike on pfSense (owner, 2026-12-20), whatever the
@@ -641,7 +652,7 @@ everything where they know it, and its documentation fits both. The look is Anda
     that is a link, not a plain file, over 64 MiB or unreadable is unknown, shown as such and never as 0.
   - **Hits** of a Deny or Permit list are its rule's, kept across loads and boots as an own rule's are. A Match list
     counts in its set's counter only, which a load starts again: the page says "since the rules were last loaded". An
-    Alias list has no rule. There are no hits per feed: a set holds a list's feeds together.
+    Alias list has no rule, and an Exempt list has neither entries nor hits. There are no hits per feed: a set holds a list's feeds together.
 - **Firewall › Rules** shows the lists' rules of the saved settings, read only, as one block before the own rules and
   one after, as their place sets: Match first, then Permit, then Deny, each in Core's order (the resource of the set,
   `ip-set/<name>/<family>`). Each row says the action, for each direction the zones, addresses and ports, what the firewall
@@ -650,8 +661,8 @@ everything where they know it, and its documentation fits both. The look is Anda
   renderer puts them. Lists that are off are not there, and the page is as before without lists. The traffic simulator says, while a list is on, that it does not know
   the lists' addresses.
 - **Temporary unlocks** are the first section of IP › General, apart from the form of the settings, as they act at once. It
-  shows each address with the lists that blocked it and the time left. A lasting exemption is a suppressed address,
-  on the same page.
+  shows each address with the lists that blocked it and the time left. A lasting exemption is an address
+  in an Exempt list.
 - **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
 
 ## DNS
@@ -786,7 +797,7 @@ Each is a pull request that leaves `main` working.
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
 | 4 | In four pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; the hooks in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
-| 6 | In three pull requests: 6a suppression, reputation without countries and Kill States; 6b GeoIP, with the countries of reputation; 6c temporary unlocks | Countries, exceptions |
+| 6 | In three pull requests: 6a the address filter, reputation without countries and Kill States; 6b GeoIP, with the countries of reputation; 6c temporary unlocks | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
 | 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
