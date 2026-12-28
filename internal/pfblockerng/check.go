@@ -49,7 +49,12 @@ const (
 	proxyURL              msg.Key = "pfblockerng.check.proxy"
 	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
 	sourceRequired        msg.Key = "pfblockerng.check.sourceRequired"
+	lookupFrequency       msg.Key = "pfblockerng.check.lookupFrequency"
 	twice                 msg.Key = "pfblockerng.check.twice"
+	typedAsNumber         msg.Key = "pfblockerng.check.typedAsNumber"
+	typedLine             msg.Key = "pfblockerng.check.typedLine"
+	typedOtherFamily      msg.Key = "pfblockerng.check.typedOtherFamily"
+	unknownCredentials    msg.Key = "pfblockerng.check.unknownCredentials"
 )
 
 // checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
@@ -66,6 +71,7 @@ var checks = map[string]*msg.Error{
 	"invalid_header_name":       msg.New(headerName),
 	"invalid_proxy_url":         msg.New(proxyURL),
 	"local_path":                msg.New(localSource),
+	"lookup_frequency":          msg.New(lookupFrequency),
 	"pattern_mismatch":          msg.New(characters),
 	"reserved_group_name":       msg.New(nameReserved),
 	"url_required":              msg.New(sourceRequired),
@@ -79,6 +85,10 @@ const (
 	// for all it does. maxReport bounds what the check prints.
 	checkLimit = 10 * time.Second
 	maxReport  = 4 << 20
+	// maxErrors bounds what Core says of a failure, and maxEcho each text of its report, which may be the requester's own. More
+	// is read of a failure, so that a secret which the limit cuts is found whole.
+	maxErrors = 4 << 10
+	maxEcho   = 256
 )
 
 // Checker runs Core's check of a settings document. The zero value runs the installed program.
@@ -111,24 +121,16 @@ type Problem struct {
 }
 
 // Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
-// when the declaration has no list that is on and nothing is wrong with the rest. An error is a check that could not be made, as a *msg.Error.
+// when the declaration has no list that is on and nothing is wrong with what it has. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
-	s, err := Read(declaration)
+	s, err := section(declaration)
 	if err != nil {
 		return nil, err
 	}
-	on := s != nil
-	if !on {
-		if s, err = section(declaration); err != nil {
-			return nil, err
-		}
-	}
 	countries := c.unknownCountries(ctx, s)
-	if !on {
-		if len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
-			return nil, nil
-		}
-		s.IPSettings = &IPSettings{} // Core is not asked of them
+	judged := len(s.IPFeeds)+len(s.IPLists) > 0 // by Core, which has nothing to say of the settings alone
+	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
+		return nil, nil
 	}
 	if c.Program == "" {
 		c.Program = coreProgram
@@ -143,27 +145,34 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	for _, ref := range s.Refs() {
 		used = append(used, secrets[ref.Secret])
 	}
-	forms := redact.Forms(used)
+	forms := redact.DataForms(used)
+	// What Core says may be the requester's own text, who reads the answer: only a whole form of a secret is hidden.
+	say := func(text string, limit int) string {
+		if text = redact.Data(text, forms); len(text) > limit {
+			text = strings.ToValidUTF8(text[:limit], "") + redact.Ellipsis
+		}
+		return text
+	}
 	failed := func(err error) (*Report, error) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, msg.New(checkTimedOut)
 		}
-		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
+		return nil, msg.Wrap(checkFailed, errors.New(say(err.Error(), maxErrors)))
 	}
 	r := &Report{}
-	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, forms); err != nil {
+	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, say); err != nil {
 		return failed(err)
 	}
 	var hooks []Script
 	for _, h := range s.Hooks {
 		hooks = append(hooks, Script{Name: h.Name, Content: h.Content + hookShim})
 	}
-	problems, err := c.scripts(ctx, hooks, hookScripts, forms)
+	problems, err := c.scripts(ctx, hooks, hookScripts, say)
 	if err != nil {
 		return failed(err)
 	}
 	r.Problems = append(append(r.Problems, problems...), countries...)
-	if !on {
+	if !judged {
 		if len(r.Problems) == 0 {
 			return nil, nil
 		}
@@ -203,8 +212,15 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	for _, e := range answer.FieldErrors {
 		path := s.path(e.Field)
 		name, named := e.Params["header"].(string)
-		name = redact.Text(name, forms)
+		name = say(name, maxEcho)
 		script, missing := e.Params["script"].(string)
+		set, unknown := e.Params["set"].(string)
+		line, _ := e.Params["line"].(float64)
+		value, _ := e.Params["value"].(string)
+		if name, ok := e.Params["header"].(string); ok || e.Code == "invalid_header_name" {
+			path = s.header(path, e.Code, name)
+		}
+		of := map[string]any{"line": int(line), "value": say(value, maxEcho)} // a line of a Custom Source
 		m := checks[e.Code]
 		switch {
 		case strings.HasSuffix(path, "/maxmind/licenseKey"):
@@ -218,17 +234,28 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		case e.Code == "reserved_header" && named:
 			m = msg.New(headerReserved).With(map[string]any{"header": name})
 		case e.Code == "unknown_list_script" && missing:
-			m = msg.New(scriptMissing).With(map[string]any{"script": redact.Text(script, forms)})
+			m = msg.New(scriptMissing).With(map[string]any{"script": say(script, maxEcho)})
+		case e.Code == "unknown_credential_set" && unknown:
+			m = msg.New(unknownCredentials).With(map[string]any{"set": say(set, maxEcho)})
+		case e.Code == "typed_line" && line > 0:
+			m = msg.New(typedLine).With(of)
+		case e.Code == "typed_other_family" && line > 0:
+			m = msg.New(typedOtherFamily).With(of)
+		case e.Code == "typed_as_number" && line > 0:
+			m = msg.New(typedAsNumber).With(of)
 		case m == nil:
-			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
+			m = msg.Wrap(refused, errors.New(say(e.Message, maxEcho)))
 		}
 		r.Problems = append(r.Problems, Problem{path, m})
 	}
 	for _, fault := range answer.Faults {
-		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
+		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(say(fault, maxEcho)))})
 	}
 	if len(r.Problems) > 0 {
 		return r, nil
+	}
+	if !s.on() {
+		return nil, nil
 	}
 	for _, set := range answer.Sets {
 		out := Set{Name: set.Name, Family: 4}
@@ -265,14 +292,17 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 // unknownCountries are the codes that the table of countries lacks: Core takes any code, and finds no data for it in each
 // Update. A table that does not read refuses none.
 func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Problem) {
-	codes := map[string][]string{}
+	codes := map[string]string{} // by their paths
 	for i, l := range s.IPLists {
-		codes[fmt.Sprintf("/pfblockerng/ipLists/%d/countries", i)] = l.Countries
+		for j, e := range l.Entries {
+			if e.Kind == "country" {
+				codes[fmt.Sprintf("/pfblockerng/ipLists/%d/entries/%d/ref", i, j)] = e.Ref
+			}
+		}
 	}
-	if s.IPSettings != nil {
-		codes["/pfblockerng/ipSettings/reputation/excludedCountries"] = s.IPSettings.Reputation.ExcludedCountries
+	for i, code := range s.IPSettings.Reputation.ExcludedCountries {
+		codes[fmt.Sprintf("/pfblockerng/ipSettings/reputation/excludedCountries/%d", i)] = code
 	}
-	maps.DeleteFunc(codes, func(_ string, in []string) bool { return len(in) == 0 })
 	if len(codes) == 0 {
 		return nil
 	}
@@ -281,11 +311,9 @@ func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Probl
 		slog.WarnContext(ctx, "the countries of pfBlockerNG's lists were not checked", "error", err)
 		return nil
 	}
-	for _, path := range slices.Sorted(maps.Keys(codes)) {
-		for i, code := range codes[path] {
-			if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == code }) {
-				out = append(out, Problem{fmt.Sprintf("%s/%d", path, i), msg.New(countryUnknown).With(map[string]any{"code": code})})
-			}
+	for _, path := range sortedKeys(codes) {
+		if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == codes[path] }) {
+			out = append(out, Problem{path, msg.New(countryUnknown).With(map[string]any{"code": codes[path]})})
 		}
 	}
 	return out
@@ -341,7 +369,7 @@ const hookShim = "\nhttp = None\n"
 
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
 // for one, and would find a mistake at the download only, or for a hook in the log only.
-func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, forms []string) ([]Problem, error) {
+func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, say func(string, int) string) ([]Problem, error) {
 	var out []Problem
 	if len(scripts) == 0 {
 		return nil, nil
@@ -383,7 +411,7 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 				detail = err.Error()
 			}
 			detail = strings.ReplaceAll(detail, dir+"/", "")
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))})
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(say(detail, maxErrors)))})
 		} else if err != nil && len(out) == 0 { // out of time: what was found by then says more
 			return nil, err
 		}
@@ -435,7 +463,7 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 		ins, outs = append(ins, in), append(outs, out)
 	}
 	cmd := exec.CommandContext(ctx, c.Program, args...)
-	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 4 << 10}
+	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 16 * maxErrors}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, ins
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
@@ -459,11 +487,7 @@ func (c Checker) run(ctx context.Context, stdin string, more []string, args ...s
 	case stdout.over:
 		return nil, errors.New("the report is too long")
 	case err != nil && stderr.kept.Len() > 0:
-		text := strings.TrimSpace(stderr.kept.String())
-		if stderr.over {
-			text += redact.Ellipsis // a secret that the limit cut is found by it
-		}
-		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, text)
+		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.kept.String()))
 	}
 	return stdout.kept.Bytes(), err
 }
@@ -482,12 +506,16 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
+// groupFields, entryFields, feedFields and headerFields are Andaru's paths of the fields of a list, of an entry of it, of a feed
+// and of a header of it in Core's document.
 var (
-	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
-	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
-		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script"}
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "suppressionCidr": "/suppressionLimit",
+		"statesRemoval": "/killStates"}
+	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled"}
+	headerFields = map[string]string{"name": "/name", "value": "/value"}
+	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "text": "/text", "format": "/format", "url": "/source",
+		"credentials": "/credential", "credential": "/credential", "basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script",
+		"updateFrequency": "/update/every", "weekday": "/update/at/weekday", "hour": "/update/at/hour", "minute": "/update/at/minute", "bindAddress": "/downloadFrom"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
@@ -498,53 +526,39 @@ var (
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
-	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
-	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
-	coreValue    = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
-	coreSetting  = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
+	coreItem    = regexp.MustCompile(`^feeds/(ipv[46])\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
+	coreValue   = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
+	coreSetting = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
 )
 
 // path is where the declaration has a field of Core's document; the section when it is nowhere in it.
 func (s *Settings) path(field string) string {
 	const section = "/pfblockerng"
-	// nth is the index in all lists of the n-th that is one of those.
-	nth := func(n string, of func(l *IPList) bool) int {
-		left, _ := strconv.Atoi(n)
-		for i := range s.IPLists {
-			if of(&s.IPLists[i]) {
-				if left == 0 {
-					return i
-				}
-				left--
+	if m := coreItem.FindStringSubmatch(field); m != nil {
+		// The document has the feeds and the lists of each family apart.
+		kind, families, fields, itemFields := "ipFeeds", []string{}, feedFields, headerFields
+		for _, f := range s.IPFeeds {
+			families = append(families, f.Family)
+		}
+		if m[2] == "groups" {
+			kind, families, fields, itemFields = "ipLists", nil, groupFields, entryFields
+			for _, l := range s.IPLists {
+				families = append(families, l.Family)
 			}
 		}
-		return -1
-	}
-	if m := coreGroup.FindStringSubmatch(field); m != nil {
-		i := nth(m[2], func(l *IPList) bool { return l.Family == m[1] })
-		if i < 0 {
-			return section
-		}
-		out := fmt.Sprintf("%s/ipLists/%d%s", section, i, groupFields[m[3]])
-		// The countries' feeds follow the administrator's.
-		if n, err := strconv.Atoi(m[4]); m[3] == "feeds" && err == nil && n >= len(s.IPLists[i].Feeds) {
-			out = fmt.Sprintf("%s/ipLists/%d/countries", section, i)
-			if n -= len(s.IPLists[i].Feeds); n < len(s.IPLists[i].Countries) {
-				out += "/" + strconv.Itoa(n)
+		left, err := strconv.Atoi(m[3])
+		for i, family := range families {
+			if family != m[1] || err != nil {
+				continue
+			}
+			if left--; left >= 0 {
+				continue
+			}
+			out := fmt.Sprintf("%s/%s/%d%s", section, kind, i, fields[m[4]])
+			if m[5] != "" {
+				out += "/" + m[5] + itemFields[m[6]]
 			}
 			return out
-		}
-		if m[3] == "feeds" && m[4] != "" {
-			out += "/" + m[4] + feedFields[m[5]]
-			if m[5] == "headers" && m[6] != "" {
-				out += "/" + m[6]
-			}
-		}
-		return out
-	}
-	if m := coreSchedule.FindStringSubmatch(field); m != nil {
-		if i := nth(m[1], func(l *IPList) bool { return l.Update.At != nil }); i >= 0 {
-			return fmt.Sprintf("%s/ipLists/%d/update/at", section, i)
 		}
 		return section
 	}
@@ -573,6 +587,32 @@ func (s *Settings) path(field string) string {
 		return out
 	}
 	return section
+}
+
+// headerToken is RFC 9110's token, which Core has the name of a header be.
+var headerToken = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+
+// header is where the feed whose credentials are at path has the header that Core refuses with code: Core says its name, except
+// of one that is no name, and gives the credentials as the place. path itself when the feed has no such header.
+func (s *Settings) header(path, code, name string) string {
+	var i int
+	if _, err := fmt.Sscanf(path, "/pfblockerng/ipFeeds/%d/credential", &i); err != nil {
+		return path
+	}
+	seen := map[string]bool{}
+	for j, h := range s.IPFeeds[i].Headers {
+		at := fmt.Sprintf("/pfblockerng/ipFeeds/%d/headers/%d", i, j)
+		same := strings.ToLower(h.Name)
+		switch {
+		case code == "invalid_header_name" && !headerToken.MatchString(h.Name), code == "reserved_header" && h.Name == name,
+			code == "repeated_header" && h.Name == name && seen[same]:
+			return at + "/name"
+		case code == "invalid_header_value" && h.Name == name:
+			return at + "/value"
+		}
+		seen[same] = true
+	}
+	return path
 }
 
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

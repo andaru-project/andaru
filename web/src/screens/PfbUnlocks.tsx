@@ -11,7 +11,7 @@ import { Loaded } from './Loaded';
 const firstRows = 20;
 
 // The refusals that are about the address, which its field shows.
-const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'OWN_ENTRIES'];
+const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'CUSTOM_SOURCE'];
 
 function TimeLeft({ end }: { end: number }) {
   return <Text size="sm" className="tabular">{useCountdown(end)}</Text>;

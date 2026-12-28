@@ -65,7 +65,7 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 A typed section of the configuration, in Andaru's terms, is rendered to Core's document. Core's own form stays out of
 the API, so Core can change it without a change of saved configurations.
 
-1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document. Its
+1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document, also while no list is on. Its
    `sets` list is what the renderer declares. Andaru never works out a set's name itself. The current settings are always
    passed, as `{}` when none are in force, or when a newer Core no longer reads those that are. A restored backup and a
    configuration from another box are judged by the preflight alone. Their shape is not that of the settings file, which wraps the values and
@@ -119,7 +119,11 @@ those of a point in time run one after another in it.
   run.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
-- **The revision does not follow the hooks,** and neither does the token that is made from it. A hook changes nothing of the
+- **The revision, which is the token too, follows only what the lists are made from:** the lists and entries that are on,
+  the feeds these refer to with their credentials and scripts, and the settings. A feed that no list has, with the
+  credentials that only it uses, and a list that is off are in the document, and start no Update. Credentials that no feed
+  names are not in the document.
+- **The revision does not follow the hooks either.** A hook changes nothing of the
   lists: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
   An apply that changes only a hook therefore starts no Update, unless one that Core's schedule starts before the token is
@@ -154,9 +158,9 @@ file has to be one that everybody may read.
 
 ### The configuration of the IP lists
 
-The section `pfblockerng` of the saved configuration holds four collections and one object. Each has the API, the rights,
-the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/scripts`, `…/hooks`,
-`…/credentials` and `…/ipSettings`.
+The section `pfblockerng` of the saved configuration holds five collections and one object. Each has the API, the rights,
+the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/ipFeeds`, `…/scripts`,
+`…/hooks`, `…/credentials` and `…/ipSettings`.
 
 **A list** (`pfblockerng.ipLists`) is one group of Core's, in `feeds/ipv4` or `feeds/ipv6`:
 
@@ -164,34 +168,53 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | --- | --- | --- |
 | `name` | `name` | 1 to 24 of `0-9A-Za-z_`, once for each family, as the set's name holds it. `DNSBLIP` and the names of the continents are Core's own |
 | `description` | None | For the administrator |
-| `enabled` | `action`: `Disabled` | A list that is on needs a feed that is on, a country, or entries |
+| `enabled` | `action`: `Disabled` | A list that is on needs an entry that is on |
 | `family` | The projection | `ipv4`, `ipv6` |
 | `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule. A `deny` whose rule is narrowed is `Alias_Deny` for Core, see below |
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
-| `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
-| `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
 | `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
-| `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
-| `feeds` | `feeds` | See below |
-| `countries` | `feeds`: one for each, `format` `geoip` | Two-letter codes, see [Countries](#countries) |
+| `entries` | `entries` | In order, each with a `kind` (`feed`, `country`, `asn`), a `ref` (the ID of a feed of the list's family, a two-letter code, or a number such as `AS64496`) and `enabled` |
 
 The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
 `zones` (the interfaces; none means every uplink), `addresses` and `not` (the other side: address aliases and literals),
 and `ports` (port aliases and literals, which hold the protocol, as in a firewall rule).
 
-A feed has a `name` (Core's `header`, once for each family, and not `<list>_custom`, which is the feed that Core makes of a
-list's `entries`), a `source` (`url`: a URL, a domain or an AS number), a
-`format` (`auto`, `regex`, `whois`, `asn`, `rsync`), a `state` (`enabled`, `disabled`, `hold`, `flex`), a `script`
-(Core's `preScript`: what changes its download before it is read, the ID of a script of the administrator's own or the
-file name of one that pfBlockerNG ships), and how it uses a set of credentials: `credential`, `userField`, `passwordField` and `headers`. `{field}` in the source or in a header's
-value stands for one of the set's values.
+**A feed** (`pfblockerng.ipFeeds`) is there once, for any number of lists of its `family`
+([pfBlockerNG#6119](https://github.com/pfBlockerNG/pfBlockerNG/issues/6119)). Its ID says what it is; nothing recognizes a
+feed by its name or its address:
+
+- **A feed of the catalog** has the catalog's UUID as its ID. Core takes its address, its credentials and its script from the
+  catalog. Andaru stores them as they were when the feed was saved, and the editor shows them as the catalog has them now.
+  Where the catalog's address holds `_API_KEY_` in the place of a key, the stored address and credentials stay.
+- **A version of one's own** of such a feed has an ID of its own, with the catalog's in `catalogFeed`. It follows the catalog
+  no longer.
+- **A feed of the administrator's own** has a random UUID. The page makes it, so that one save can hold the feed and the
+  lists that take it.
+
+| Field | Core's | Notes |
+| --- | --- | --- |
+| `name` | `name` | 1 to 128 of `0-9A-Za-z_`, once for each family |
+| `kind` | `typed` | `download`, or `custom` for a Custom Source |
+| `state` | `state` | `enabled`, `hold`, `flex`. Whether a list uses a feed is said by the list's entry |
+| `update` | `updateFrequency`, `ownTime` and its slot | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
+| `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |
+| `source`, `format` | `url`, `format` | `auto`, `regex` or `rsync` |
+| `script` | `preScript` | What changes the download before it is read: the ID of a script of the administrator's own, whose file name is refused, or the file name of one that pfBlockerNG ships |
+| `credential`, `userField`, `passwordField`, `headers` | `credential`, `basicUser`, `basicPassword`, `headers` | How it uses a set of credentials. `{field}` in the source or in a header's value stands for one of the set's values. Core knows a set by its name, as the catalog's feeds ask for theirs by the name that the catalog has for it |
+| `text` | `text` | Of a Custom Source only: its content |
+
+**A Custom Source** is a feed whose content is typed
+([pfBlockerNG#6130](https://github.com/pfBlockerNG/pfBlockerNG/issues/6130)): addresses, networks, ranges and domain names of its
+family, mixed, one on each line, with comments after `#`. An AS number in it is refused, and the message points to the
+entry of a list for it. It has an `update` only while it holds a domain name, which is then looked up that often; `never` is
+refused.
 
 **A script** (`pfblockerng.scripts`) is a list script of the administrator's own, in Starlark: a `name`, which is its file
 name (`ip_pre_….star`), a `description` and its `content`. Up to 32 of at
 most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a feed names cannot be
-deleted. No script runs on a list's own entries or its countries.
+deleted. No script runs on a list's countries and AS numbers.
 
 - **Andaru has no `postScript`.** Core reads the download into the list first and then runs such a script on a copy of
   the download, which it drops afterwards: a Starlark one cannot add to the list (tried in slice 4b-1). It can only empty
@@ -205,7 +228,7 @@ deleted. No script runs on a list's own entries or its countries.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the feed stays as it was: its
   failure says that the script failed, and only the log says why. What a script does with a download is not tried.
-- **Every script is in the settings' revision,** also one that no feed names, as a script may load another one: a changed script makes another token.
+- **Every script is in the settings' revision** while a feed in use names one of the administrator's own, as a script may load another one: a changed script makes another token.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
 stored secrets by field, as a dynamic DNS entry has them. Core signs in with a set over http and https only, so the user
@@ -241,19 +264,17 @@ Without this object each of these fields has Core's own default, and the lists c
   Andaru either (tried with Core), and `countryWhitelistAction` is `ignore`, which leaves the excluded countries alone.
 - **Not offered yet:** ET IQRisk, which needs an ET feed with its `iprepdata` and the categories to block or match
   (`etBlock`, `etMatch`).
-- **Suppression** works on what feeds bring, and leaves an address or a network typed in a list's own entries as it is,
-  except in a list that blocks and looks up its own entries (`resolveEntries`). While it is on,
+- **Suppression** works on what feeds bring, and leaves an address or a network typed in a Custom Source as it is. While it is on,
   Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
   ones (a wider public network that holds some stays whole), and a
   feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
   `2a03:1234:5678::`). The `suppressed` addresses it takes out only of lists that block: Deny lists, also an
   `Alias_Deny` one, and Alias lists whose combined list is Deny. There it also opens them in a /24 that Reputation made,
-  also in the list's own entries, but never what was typed. Own entries that are looked up (`resolveEntries`) lose private, reserved and
-  `suppressed` addresses in those lists, as a feed's do, but no limit narrows them
-  ([pfBlockerNG#5828](https://github.com/pfBlockerNG/pfBlockerNG/pull/5828)). A limit set while suppression is off does nothing. A
+  but never what was typed. The domain names of a Custom Source lose their private and reserved addresses, as a feed does.
+  No limit narrows a country, an AS number or a Custom Source. A limit set while suppression is off does nothing. A
   list's own limit (`suppressionLimit`) acts on any IPv4 list.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
-  neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. They count for
+  neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A Custom Source is a feed for it. They count for
   the /24 of dMax and pMax as well; typed ones keep their rows when a feed gets that /24. pMax counts
   across lists and blocks the /24; deduplication may leave it in one of them. dMax counts across lists too, but leaves a
   /24 of an excluded country alone, as Max does; pMax does not look at countries. Max acts first, then dMax, then pMax.
@@ -262,16 +283,16 @@ Without this object each of these fields has Core's own default, and the lists c
   no access is saved and after the data failed.
 - **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
   connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
-  address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
-  own entries, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
+  address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Custom Source of
+  a Permit list, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
   includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
   it: Core logs the revision and a preview shows it, and a weak password could be guessed from it.
 - **Deduplication and CIDR aggregation are always on** and no setting (owner, 2026-12-20): `dedup` and `aggregate` are
-  written as true. nftables keeps a set as ranges anyway. A list's own entries stay in it, also when an earlier list holds
-  them (pfBlockerNG#5828).
+  written as true. nftables keeps a set as ranges anyway. A Custom Source stays in its list, also when an earlier list holds
+  its addresses (pfBlockerNG#5828).
 - **The lists have an order,** which the administrator sets: Core keeps an address that several Deny lists hold in the
   first of them.
 - **A Deny list with a narrowed rule goes to Core as `Alias_Deny`** with the class `deny`: one with zones, addresses, `not`
@@ -294,11 +315,11 @@ Without this object each of these fields has Core's own default, and the lists c
 
 ### Countries
 
-A country is an input of a list, beside its feeds and its own entries, and never a list of its own: Andaru does not use
+A country is an entry of a list, beside its feeds and AS numbers, and never a feed or a list of its own: Andaru does not use
 pfSense's nine lists of continents (Core's `feeds/geoip` stays off). A list may hold countries of several continents, and a
 country may be in several lists.
 
-- **A country is its two-letter code** (`DE`, and `XK` for Kosovo), in `countries` and in `reputation.excludedCountries`.
+- **A country is its two-letter code** (`DE`, and `XK` for Kosovo), as the `ref` of an entry and in `reputation.excludedCountries`.
   Nothing of MaxMind's is stored, so another provider ([#291](https://github.com/andaru-project/andaru/issues/291)) can
   take its place. Continents are not stored either: the page only sorts by them.
 - **The table of codes and continents** is Core's (`go/pfb_core/geoip/countries.json`), copied into the
@@ -306,12 +327,13 @@ country may be in several lists.
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
   as Chromium has no names for them. A save refuses a code that the table lacks (`UK`), as Core takes any and finds no
   data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code, as
-  Go has no names: up to five countries of a list that fail alike, and the number of more.
-- **Core gets a feed for each,** `<list>_country_<code>`, after the administrator's feeds. Those names are taken, and nobody
-  sees them: a failure names the countries, and one line takes all countries of a list that fail alike.
+  Go has no names: five countries at most that fail alike, and only the number of them when there are more.
+- **Core gets an entry for each,** with the name `country_<code>` for its logs (and `_` after it while a feed has that name), and makes the addresses of a country once for
+  all lists. A failure names the countries, and one line takes all countries of a family that fail alike.
 - **The data** comes from MaxMind's GeoLite2, with the account ID and license key on IP › GeoIP. Core downloads it in the
   first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
-  day, also while scheduled Updates are off. A list then follows it, also one that is never updated.
+  day, also while scheduled Updates are off. Every list then follows it: a country has no frequency, no Hold and no Never
+  ([pfBlockerNG#6124](https://github.com/pfBlockerNG/pfBlockerNG/issues/6124)). AS numbers follow IPinfo's data the same way.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
   should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
@@ -351,12 +373,12 @@ lists change in an Update only.
 - **A changed list script waits for the feed's next scheduled check too,** whether one was chosen, replaced,
   removed or edited. The feed is then processed with it, also when its source has nothing new. A forced parse or download
   uses it at once ([pfBlockerNG#6095](https://github.com/pfBlockerNG/pfBlockerNG/issues/6095)).
-- **A feed on `hold`, and one of a list that is never updated,** is downloaded once. After that only a forced download of all
+- **A feed on `hold`, and one that is never updated,** is downloaded once. After that only a forced download of all
   feeds gets it again, also when its source changed, and only that or a forced parse uses a changed script.
 - **"Update now"** (`POST /api/v1/pfblockerng/update`, `andaru ctl pfblockerng update`) is a `manual` Update of the IP and DNS
   lists. It builds the lists at once, and downloads the feeds that are new or whose last download failed. Two options
   force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it leaves
-  changed domains and AS numbers in a list's own entries to the next Update without it), and `forceDownload` downloads again
+  the changed domain names of a Custom Source to the next Update without it), and `forceDownload` downloads again
   whether due or not: `none` (the default), `scheduled` (all but those that have their list and are on hold or never
   updated), `feeds` (all) or `all` (the country data too). The Update page offers neither option yet.
 - **A feed whose download failed** is tried again by Core at a quarter hour, up to `maxFailures` times a day and only while
@@ -390,14 +412,14 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   that holds the address. So Core's rows say which lists an unlock covers, and the engine has to keep no list of them. It
   finds the list of a row by the name of its set (`IPList.Table`).
 - **In a wide network, a country or a /24 of Reputation's** only the address is opened: Core splits the network.
-- **A list's own entries are not opened,** typed or looked up. Core refuses a row for such a set. The
+- **A Custom Source is not opened,** typed or looked up. Core refuses a row for such a set. The
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
-  as unlocked that stays blocked. The own entries of an earlier list block an address too, whatever a feed of a later one holds.
-- **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
+  as unlocked that stays blocked. The Custom Source of an earlier list blocks an address too, whatever a feed of a later one holds.
+- **While the lists change,** Core may refuse an unlock with no Custom Source to name, for example when a list was switched
   off and its Update is still to come. It may also refuse for the row of another address, whose unlock an Update ended
   since the engine's read, or after it made the change. So the engine reads the unlocks again, and tries once more unless
   they show what was asked for. After a second refusal the answer says that the lists have just changed and that this may
-  not have worked for the address, and does not blame the address's own lists.
+  not have worked for the address, and does not blame a Custom Source.
 - **An address that becomes an own entry during its unlock** is blocked again by the next Update. Core ends the unlock
   once an own entry holds the address in every list that has it
   ([pfBlockerNG#5811](https://github.com/pfBlockerNG/pfBlockerNG/issues/5811)); while a feed of another list still does, the page
@@ -586,13 +608,20 @@ everything where they know it, and its documentation fits both. The look is Anda
   they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. Without either catalog the answer is a
   503, and the rest of the page works without it; the image's build runs pfBlockerNG's own test of the
   bundle, which reads it as Core does, and reads the catalog with Andaru's code, so one that either cannot read fails
-  there. A feed is found in a list by its source, as pfSense finds it: a past address of the
-  feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
-  stands for its field. A person adds a feed to a new or an existing list, or a group as a list: the list opens in the
-  editor, filled in and not saved. A feed that a list has (by its source, or by its name, which is unique in a family),
-  that its provider stopped, or whose credentials are not saved yet or lack a field it uses cannot be added; a group's list leaves such feeds
-  out and names them, but for the discontinued ones, and a group with none left cannot be added. Each feed added comes with
-  the script that the catalog names for it, if any, and a group's list updates as the group says. Credentials are
+  there. Above the catalog, the page shows the feeds that are there: what each is (of the catalog, a version of one's own, one's
+  own, or a Custom Source), how often it updates, its last check or why it failed, and the lists that have it, each of which
+  it opens. A feed is edited once for all its lists, in an editor that chooses them too, or from the editor of a list, which
+  names the other lists that the change acts on. Of a feed of the catalog, the address, the credentials and the script are
+  shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
+  is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
+  catalog once it reads. A feed that lists have is not deleted: the dialog names them. A person adds a known feed
+  to lists that are there or to a new one, or a group as a list (while a list of the group's name has one of its feeds, the
+  page opens that list instead): the editor opens, filled in and not saved, and one
+  all-or-nothing change saves the list and the feeds that are not there yet. A feed whose name is taken gets the first of
+  `_2`, `_3` and so on that is free. A feed that its provider stopped, or whose credentials are not saved yet or lack a field
+  it uses, cannot be added; a group's list leaves such feeds
+  out and names them, but for the discontinued ones, and a group with none left cannot be added. Each feed added updates as its
+  group says. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
   that need an account and where one registers.
 - **The catalog's texts** are pfBlockerNG's: what a group is, what there is to know of a group or a feed, and the names of
@@ -600,7 +629,8 @@ everything where they know it, and its documentation fits both. The look is Anda
   pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out; what else there is to know of a group
   is folded. The names of providers, feeds and groups are names, never translated. Andaru has no texts of its own about them.
 - **Countries** are chosen in a list's editor: a search, and the continents with their countries, each continent as a whole or
-  opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has.
+  opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has. AS numbers are typed there one by one, and each feed, country and AS
+  number can be switched off without leaving the list.
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
@@ -712,8 +742,8 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
 - A program that does not run for 30 s although a list is on, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
-- **Lists and feeds that fail** are one notification, with a line for each list or feed that names the list, its
-  family, the feed and the first reason (Core may keep a script's failure beside a later download's), and one for each
+- **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its
+  family and the first reason (Core may keep a script's failure beside a later download's), and one for each
   failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
   Core's `GetUpdateFailures` at each look, at most a minute apart, since country data gets old with no Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
@@ -730,7 +760,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
+| `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its ID | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script or a hook ([pfBlockerNG#5714](https://github.com/pfBlockerNG/pfBlockerNG/issues/5714)) | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |

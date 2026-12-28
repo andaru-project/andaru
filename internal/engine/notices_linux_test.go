@@ -463,20 +463,20 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 		t.Fatalf("said before it is known: %v", said)
 	}
 	b.pfbUnread = false
-	partial := msg.New("pfblockerng.failed.resolveSome")
-	b.pfbFailed = []pfblockerng.ListFailure{{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: partial}, {ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
-		{Name: "deny", Family: "ipv4", Reason: partial}, {Name: "match", Family: "ipv6", Reason: partial}, {Name: "native", Family: "ipv4", Reason: partial},
-		{Name: "permit", Family: "ipv6", Reason: partial}, {Reason: partial},
+	partial := msg.New("pfblockerng.failed.resolve")
+	b.pfbFailed = []pfblockerng.ListFailure{{Kind: "feed", ID: "a", Name: "Bad", Family: "ipv4", Since: 1, Reason: partial}, {Kind: "list", ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
+		{Kind: "combined", Name: "deny", Family: "ipv4", Reason: partial}, {Kind: "combined", Name: "match", Family: "ipv6", Reason: partial}, {Kind: "combined", Name: "native", Family: "ipv4", Reason: partial},
+		{Kind: "combined", Name: "permit", Family: "ipv6", Reason: partial}, {Kind: "shared", Reason: partial},
 		// A feed with two failures has one line, with the first reason.
-		{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
+		{Kind: "feed", ID: "a", Name: "Bad", Family: "ipv4", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
 	r := b.run(false)[pfbListsKey]
 	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Link != "/pfblockerng/update" || r.Subject.In("en") != "Some of pfBlockerNG's lists could not be updated" ||
 		r.Detail.In("en") != "A list or feed that failed stays in use with the entries it had, unless its line says otherwise. One that never worked has none yet." {
 		t.Fatalf("%+v", r)
 	}
-	for i, start := range []string{"Bad (IPv4), feed a: Some of", "Bad (IPv6): Some of", "All deny lists together (IPv4): Some of",
-		"All match lists together (IPv6): Some of", "All lists combined as Other, together (IPv4): Some of", "All permit lists together (IPv6): Some of",
-		"Data that all lists use: Some of"} {
+	for i, start := range []string{"Feed Bad (IPv4): A domain", "Bad (IPv6): A domain", "All deny lists together (IPv4): A domain",
+		"All match lists together (IPv6): A domain", "All lists combined as Other, together (IPv4): A domain", "All permit lists together (IPv6): A domain",
+		"Data that all lists use: A domain"} {
 		if !strings.HasPrefix(r.Lines[i].In("en"), start) {
 			t.Errorf("%s", r.Lines[i].In("en"))
 		}
@@ -488,7 +488,7 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 	// The cut counts lines, not failures.
 	feed := func(n int) pfblockerng.ListFailure {
 		f := b.pfbFailed[0]
-		f.Feed = fmt.Sprint("f", n)
+		f.ID = fmt.Sprint("f", n)
 		return f
 	}
 	for i := 0; len(b.pfbFailed) < notify.LinesMax+1; i++ {
@@ -553,21 +553,23 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 	}
 }
 
-// The countries of a list are named by their codes, or counted when they are many, apart from the list's other failures.
+// Countries and AS numbers are named, or counted when they are many, for each reason.
 func TestPfbListLinesOfCountries(t *testing.T) {
+	reason := msg.New("pfblockerng.failed.unreadable")
 	lines := pfbListLines([]pfblockerng.ListFailure{
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"BR", "DE"}, Reason: msg.New("pfblockerng.failed.unreadable")},
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"FR"}, Reason: msg.New("pfblockerng.failed.unreadable")},
-		{ID: "ipl_1", Name: "World", Family: "ipv4", Reason: msg.New("pfblockerng.failed.unreadable")},
-		{ID: "ipl_3", Name: "Five", Family: "ipv4", Countries: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: msg.New("pfblockerng.failed.unreadable")},
-		{ID: "ipl_2", Name: "Many", Family: "ipv6", Countries: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: msg.New("pfblockerng.failed.unreadable")},
+		{Kind: "country", Family: "ipv4", Refs: []string{"BR", "DE"}, Reason: reason},
+		{Kind: "country", Family: "ipv4", Refs: []string{"FR"}, Reason: reason},
+		{Kind: "country", Family: "ipv6", Refs: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: reason},
+		{Kind: "country", Family: "ipv6", Refs: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: reason},
+		{Kind: "asn", Family: "ipv4", Refs: []string{"AS64500", "AS64501"}, Reason: reason},
+		{Kind: "asn", Family: "ipv4", Refs: []string{"AS1", "AS2", "AS3", "AS4", "AS5", "AS6"}, Reason: reason},
 	})
 	var got []string
 	for _, line := range lines {
 		text, _, _ := strings.Cut(line.Error(), ":")
 		got = append(got, text)
 	}
-	if want := []string{"World (IPv4), countries BR, DE", "World (IPv4), countries FR", "World (IPv4)", "Five (IPv4), countries BR, DE, FR, JP, NL", "Many (IPv6), 6 countries"}; !slices.Equal(got, want) {
+	if want := []string{"Countries BR, DE (IPv4)", "Countries FR (IPv4)", "Countries BR, DE, FR, JP, NL (IPv6)", "6 countries (IPv6)", "AS numbers AS64500, AS64501 (IPv4)", "6 AS numbers (IPv4)"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

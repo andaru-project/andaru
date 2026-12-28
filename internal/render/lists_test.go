@@ -213,10 +213,10 @@ const wanZone = "zon_00000001-0000-4000-8000-000000000001"
 func TestListOptions(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[
 		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
-		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]},"update":{"every":"never"}},
-		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]},"update":{"every":"never"}},
-		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"never"}},
-		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"}}],
+		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]}},
+		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
+		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias"},
+		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{}}],
 		"ipSettings":{"place":"ownFirst","combined":["deny"]}}`,
 		pfblockerng.Set{Name: "pfB_Deny_Aggregated_v4", Family: 4, List: "combined:deny"}, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"},
 		pfblockerng.Set{Name: "pfB_Permit_v6", Family: 6, List: "ipl_2"}, pfblockerng.Set{Name: "pfB_Mine_v4", Family: 4, List: "ipl_3"})
@@ -239,8 +239,8 @@ func TestListOptions(t *testing.T) {
 }
 
 func TestListsSettingsFile(t *testing.T) {
-	const section = `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"},
-		"feeds":[{"name":"f","source":"https://x.example/{k}","format":"auto","state":"enabled","credential":"fcr_1"}]}],"credentials":[{"id":"fcr_1","secrets":{"k":{"secret":"FEED"}}}]}`
+	const section = `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{},
+		"entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true}]}],"ipFeeds":[{"id":"00000000-0000-4000-8000-000000000001","name":"f","family":"ipv4","kind":"download","source":"https://x.example/{k}","format":"auto","state":"enabled","update":{"every":"daily"},"credential":"fcr_1"}],"credentials":[{"id":"fcr_1","secrets":{"k":{"secret":"FEED"}}}]}`
 	set := pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"}
 	in := listsFixture(t, "filter-two-zones", section, set)
 	result := render(t, in)
@@ -288,7 +288,7 @@ func TestListsSettingsFile(t *testing.T) {
 
 // A section with no list that is on renders what no section does.
 func TestListsOff(t *testing.T) {
-	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"}}]}`)
+	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{}}]}`)
 	if in.Lists != nil || !reflect.DeepEqual(render(t, in), render(t, fixture(t, "filter-two-zones"))) {
 		t.Fatal("lists that are off changed the render")
 	}

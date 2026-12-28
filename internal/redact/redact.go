@@ -128,6 +128,9 @@ func jsonQuote(v string, html bool) string {
 // of its text could learn a secret a character at a time.
 func Text(s string, forms []string) string { return scrub(s, forms, true) }
 
+// Data is Text for data (DataForms) that whoever wrote it may read back: a cut form stays.
+func Data(s string, forms []string) string { return scrub(s, forms, false) }
+
 func scrub(s string, forms []string, cuts bool) string {
 	var hide []bool
 	mark := func(from, to int) {

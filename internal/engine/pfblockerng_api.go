@@ -54,8 +54,10 @@ type pfbStatus struct {
 	// NextScheduled is when Core looks next for feeds that are due.
 	NextScheduled *time.Time `json:"nextScheduled"`
 	// CountriesCheckedAt is the last daily check for new country data that succeeded, as far as Core knows.
-	CountriesCheckedAt *time.Time    `json:"countriesCheckedAt"`
-	Lists              []pfbListView `json:"lists"`
+	CountriesCheckedAt *time.Time `json:"countriesCheckedAt"`
+	// Lists are the lists of the running configuration that are on, and Feeds its feeds.
+	Lists []pfbListView `json:"lists"`
+	Feeds []pfbFeedView `json:"feeds"`
 	// Failures are the lists, feeds and countries that failed in the last Update that tried them, and what the lists share.
 	Failures []pfbFailureView `json:"failures"`
 }
@@ -68,28 +70,25 @@ type pfbUpdate struct {
 }
 
 type pfbListView struct {
-	ID     string        `json:"id"`
-	Name   string        `json:"name"`
-	Family string        `json:"family"`
-	Feeds  []pfbFeedView `json:"feeds"`
-}
-
-// pfbFailureView is a failure of the list with an ID, or, without one, of the combined list of the class Name. Without a
-// Name it is of what the lists share.
-type pfbFailureView struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Family string `json:"family"`
-	// Feed is "" for the list as a whole or its own entries.
-	Feed string `json:"feed"`
-	// Countries are the codes of the list's countries that failed, when it is they.
-	Countries []string   `json:"countries,omitempty"`
-	Since     *time.Time `json:"since"`
-	Reason    *msg.Error `json:"reason"`
+}
+
+// pfbFailureView is a pfblockerng.ListFailure.
+type pfbFailureView struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Family string `json:"family"`
+	// Refs are the country codes or AS numbers that failed, when it is they.
+	Refs   []string   `json:"refs,omitempty"`
+	Since  *time.Time `json:"since"`
+	Reason *msg.Error `json:"reason"`
 }
 
 type pfbFeedView struct {
-	Name string `json:"name"`
+	ID string `json:"id"`
 	// CheckedAt is the last check of the feed that succeeded, as far as Core knows.
 	CheckedAt *time.Time `json:"checkedAt"`
 }
@@ -111,7 +110,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 		return pfbStatus{}, err
 	}
 	defer u.unlock()
-	out := pfbStatus{Lists: []pfbListView{}, Failures: []pfbFailureView{}}
+	out := pfbStatus{Lists: []pfbListView{}, Feeds: []pfbFeedView{}, Failures: []pfbFailureView{}}
 	seen, err := u.look(ctx)
 	if errors.Is(err, errPfbOff) {
 		return out, nil
@@ -151,20 +150,24 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	if seen.live.settings == nil {
 		return out, nil
 	}
-	for i := range seen.live.settings.IPLists {
-		l := &seen.live.settings.IPLists[i]
+	used := map[string]bool{}
+	for _, l := range seen.live.settings.IPLists {
 		if !l.Enabled {
 			continue
 		}
-		view := pfbListView{ID: l.ID, Name: l.Name, Family: l.Family, Feeds: []pfbFeedView{}}
-		for _, f := range l.Feeds {
-			view.Feeds = append(view.Feeds, pfbFeedView{Name: f.Name, CheckedAt: unixTime(checked[l.FeedID(f.Name)])})
+		out.Lists = append(out.Lists, pfbListView{l.ID, l.Name, l.Family})
+		for _, e := range l.Entries {
+			used[e.Ref] = used[e.Ref] || e.Enabled
 		}
-		out.Lists = append(out.Lists, view)
+	}
+	for i := range seen.live.settings.IPFeeds {
+		if f := &seen.live.settings.IPFeeds[i]; used[f.ID] {
+			out.Feeds = append(out.Feeds, pfbFeedView{f.ID, unixTime(checked[f.CoreID()])})
+		}
 	}
 	if failed := u.failed.Load(); failed != nil {
 		for _, f := range *failed {
-			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, f.Countries, unixTime(f.Since), f.Reason})
+			out.Failures = append(out.Failures, pfbFailureView{f.Kind, f.ID, f.Name, f.Family, f.Refs, unixTime(f.Since), f.Reason})
 		}
 	}
 	return out, nil

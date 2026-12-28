@@ -4,6 +4,7 @@ package pfblockerng
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"maps"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 
 // Settings is the section pfblockerng of a saved declaration, as internal/config validated it.
 type Settings struct {
+	IPFeeds     []Feed        `json:"ipFeeds"`
 	IPLists     []IPList      `json:"ipLists"`
 	Scripts     []Script      `json:"scripts"`
 	Hooks       []Hook        `json:"hooks"`
@@ -29,23 +32,26 @@ type Settings struct {
 }
 
 type IPList struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Enabled        bool      `json:"enabled"`
-	Family         string    `json:"family"` // ipv4 or ipv6, as Core names its projections
-	Action         string    `json:"action"`
-	Contents       string    `json:"contents"`
-	Inbound        *ListRule `json:"inbound"`
-	Outbound       *ListRule `json:"outbound"`
-	Update         Update    `json:"update"`
-	DownloadFrom   string    `json:"downloadFrom"`
-	Entries        string    `json:"entries"`
-	ResolveEntries bool      `json:"resolveEntries"`
-	Feeds          []Feed    `json:"feeds"`
-	Countries      []string  `json:"countries"` // two-letter codes
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Enabled  bool      `json:"enabled"`
+	Family   string    `json:"family"` // ipv4 or ipv6, as Core names its projections
+	Action   string    `json:"action"`
+	Contents string    `json:"contents"`
+	Inbound  *ListRule `json:"inbound"`
+	Outbound *ListRule `json:"outbound"`
+	Entries  []Entry   `json:"entries"`
 	// SuppressionLimit is an IPv4 list's own widest network; 0 is the settings'.
 	SuppressionLimit int   `json:"suppressionLimit"`
 	KillStates       *bool `json:"killStates"` // nil is true
+}
+
+// Entry is one source of a list's addresses. Its kinds and what each refers to are Core's: the ID of a feed, the code of a
+// country, or an AS number such as AS64500.
+type Entry struct {
+	Kind    string `json:"kind"` // feed, country or asn
+	Ref     string `json:"ref"`
+	Enabled bool   `json:"enabled"`
 }
 
 // ListRule is the administrator's part of a direction's rule, which Core does not know.
@@ -66,16 +72,25 @@ type Slot struct {
 	Minute  int `json:"minute"`
 }
 
+// Feed is a feed, which any list of its family may refer to. Core takes the source and the script of one whose ID its catalog
+// has from there.
 type Feed struct {
+	ID            string   `json:"id"`
 	Name          string   `json:"name"`
+	Family        string   `json:"family"`
+	Kind          string   `json:"kind"`        // download, or custom, whose content is Text
+	CatalogFeed   string   `json:"catalogFeed"` // the one that this is a variant of
+	State         string   `json:"state"`
+	Update        *Update  `json:"update"` // nil is never
+	DownloadFrom  string   `json:"downloadFrom"`
 	Source        string   `json:"source"`
 	Format        string   `json:"format"`
-	State         string   `json:"state"`
 	Credential    string   `json:"credential"`
 	UserField     string   `json:"userField"`
 	PasswordField string   `json:"passwordField"`
 	Headers       []Header `json:"headers"`
 	Script        string   `json:"script"` // the ID of one of Scripts or the name of one of Core's own
+	Text          string   `json:"text"`
 }
 
 type Header struct {
@@ -112,6 +127,7 @@ func (h Hook) when() string {
 
 type Credentials struct {
 	ID      string            `json:"id"`
+	Name    string            `json:"name"`
 	Secrets map[string]Secret `json:"secrets"`
 }
 
@@ -184,15 +200,14 @@ func Suppressed(address string) (network netip.Prefix, ok bool) {
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
-	if err != nil || !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
+	if err != nil || !s.on() {
 		return nil, err
 	}
-	if s.IPSettings == nil {
-		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
-		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
-			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
-	}
 	return s, nil
+}
+
+func (s *Settings) on() bool {
+	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled })
 }
 
 func section(declaration json.RawMessage) (*Settings, error) {
@@ -202,7 +217,45 @@ func section(declaration json.RawMessage) (*Settings, error) {
 	if err := json.Unmarshal(declaration, &d); err != nil {
 		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
 	}
-	return &d.PfBlockerNG, nil
+	s := &d.PfBlockerNG
+	if s.IPSettings == nil {
+		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
+		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
+			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+	}
+	return s, nil
+}
+
+// inUse is what an Update makes the lists from: the lists and entries that are on, the feeds that these refer to, and the
+// credentials and scripts of those feeds. A script may load any other, so with one of the administrator's own all are in use.
+func (s *Settings) inUse() *Settings {
+	used := *s
+	used.IPLists, used.IPFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil
+	refs := map[string]bool{}
+	for _, l := range s.IPLists {
+		if !l.Enabled {
+			continue
+		}
+		l.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e Entry) bool { return !e.Enabled })
+		for _, e := range l.Entries {
+			refs[e.Ref] = true
+		}
+		used.IPLists = append(used.IPLists, l)
+	}
+	for _, f := range s.IPFeeds {
+		if refs[f.ID] {
+			used.IPFeeds = append(used.IPFeeds, f)
+		}
+	}
+	for _, c := range s.Credentials {
+		if used.uses(c.ID) {
+			used.Credentials = append(used.Credentials, c)
+		}
+	}
+	if !slices.ContainsFunc(used.IPFeeds, func(f Feed) bool { return s.script(f.Script) != f.Script }) {
+		used.Scripts = nil
+	}
+	return &used
 }
 
 // script is the file name of the script that ref names.
@@ -238,9 +291,7 @@ func (s *Settings) Refs() map[string]Secret {
 }
 
 func (s *Settings) uses(credential string) bool {
-	return slices.ContainsFunc(s.IPLists, func(l IPList) bool {
-		return slices.ContainsFunc(l.Feeds, func(f Feed) bool { return f.Credential == credential })
-	})
+	return slices.ContainsFunc(s.IPFeeds, func(f Feed) bool { return f.Credential == credential })
 }
 
 // File is the content of the file that Core reads its settings from, and the content as it may be shown.
@@ -249,19 +300,17 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		Values map[string]any `json:"values"`
 	}
 	const redacted = "<redacted>"
-	hidden := s.document(func(string) string { return redacted })
+	hide := func(string) string { return redacted }
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
-	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
-	// script, as one that a feed names may load any other. It does not follow the hooks: it is the pending token too, by which
-	// Core starts an Update (WithToken), and a hook changes nothing of the lists. Core reads the rows and the hooks' files
-	// at each Update.
+	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It is the pending
+	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
+	// a feed that no list has and the hooks, Core reads at each Update.
+	used := s.inUse()
 	scripts := map[string]string{}
-	for _, own := range s.Scripts {
+	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	lists := maps.Clone(hidden)
-	delete(lists, "hooks")
-	sum := sha256.Sum256([]byte(encode([]any{lists, s.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide), used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -270,7 +319,7 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		}
 		return encode(map[string]any{"format": 1, "revision": revision, "projections": wrapped})
 	}
-	return file(s.document(values(secrets))), file(hidden)
+	return file(s.document(values(secrets))), file(s.document(hide))
 }
 
 // FileState is what a settings file says of itself.
@@ -372,31 +421,17 @@ func (s Slot) fields() map[string]any {
 // IP lists, also one at Core's default, which could change, and that the other parts of Core are off. value gives a secret.
 func (s *Settings) document(value func(name string) string) map[string]map[string]any {
 	ip := s.IPSettings
-	groups := map[string][]any{"ipv4": {}, "ipv6": {}}
-	schedules := []any{}
+	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}}, map[string][]any{"ipv4": {}, "ipv6": {}}
+	for _, f := range s.IPFeeds {
+		feeds[f.Family] = append(feeds[f.Family], s.feed(f, value))
+	}
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
-		feeds := []any{}
-		for _, f := range l.Feeds {
-			feeds = append(feeds, s.feed(f, value))
-		}
-		for _, code := range l.Countries { // after the feeds, as path counts on
-			feeds = append(feeds, s.feed(Feed{Name: CountryFeed(l.Name, code), State: "enabled", Format: "geoip", Source: code}, value))
-		}
-		g := map[string]any{
-			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "customList": l.Entries,
-			"whoisConvert": l.ResolveEntries, "statesRemoval": l.KillStates == nil || *l.KillStates, "feeds": feeds,
-		}
+		g := map[string]any{"name": l.Name, "action": l.action(), "listClass": l.class(), "statesRemoval": l.KillStates == nil || *l.KillStates, "entries": s.entries(l)}
 		if l.Family == "ipv4" {
 			g["suppressionCidr"] = l.SuppressionLimit
 		}
 		groups[l.Family] = append(groups[l.Family], g)
-		if l.Update.At != nil {
-			slot := l.Update.At.fields()
-			slot["id"], slot["override"] = l.Family+"/"+l.Name, true
-			schedules = append(schedules, slot)
-		}
 	}
 	sets := []any{}
 	for _, c := range s.Credentials {
@@ -407,7 +442,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		for _, name := range sortedKeys(c.Secrets) {
 			fields = append(fields, map[string]any{"name": name, "value": value(c.Secrets[name].Secret)})
 		}
-		sets = append(sets, map[string]any{"id": c.ID, "values": fields})
+		sets = append(sets, map[string]any{"id": s.setID(c.ID), "values": fields})
 	}
 	proxyURL, proxyUser, proxyPassword, ipinfo, account, licenseKey := "", "", "", "", "", ""
 	if p := ip.Proxy; p != nil {
@@ -423,7 +458,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
 	schedule := ip.UpdateAt.fields()
-	schedule["scheduledUpdates"], schedule["groups"] = ip.ScheduledUpdates, schedules
+	schedule["scheduledUpdates"] = ip.ScheduledUpdates
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
 	suppressed := map[bool][]string{} // by whether IPv4
 	for _, e := range ip.Suppressed {
@@ -437,9 +472,9 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled, "credentialSets": []any{}})
 	}
 	return map[string]map[string]any{
-		"feeds/ipv4":  {"groups": groups["ipv4"]},
-		"feeds/ipv6":  {"groups": groups["ipv6"]},
-		"feeds/dnsbl": {"groups": []any{}},
+		"feeds/ipv4":  {"feeds": feeds["ipv4"], "groups": groups["ipv4"]},
+		"feeds/ipv6":  {"feeds": feeds["ipv6"], "groups": groups["ipv6"]},
+		"feeds/dnsbl": {"feeds": []any{}, "groups": []any{}},
 		"credentials": {"sets": sets},
 		"schedule":    schedule,
 		"ingest": {
@@ -476,32 +511,76 @@ func HoldsSignIn(source string) bool {
 	return !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")
 }
 
-// CountryFeed is the name of the feed that holds a country's addresses in the list. The administrator never sees it.
-func CountryFeed(list, code string) string { return list + "_country_" + code }
+// entries are a list's entries for Core, which gives a country and an AS number a name in its logs that no feed of the list has.
+func (s *Settings) entries(l *IPList) []any {
+	taken := map[string]bool{}
+	for _, f := range s.IPFeeds {
+		taken[f.Name] = true
+	}
+	out := []any{}
+	for _, e := range l.Entries {
+		name := ""
+		if e.Kind != "feed" {
+			for name = e.Kind + "_" + e.Ref; taken[name]; {
+				name += "_"
+			}
+		}
+		out = append(out, map[string]any{"kind": e.Kind, "ref": e.Ref, "enabled": e.Enabled, "name": name, "preScript": "", "postScript": ""})
+	}
+	return out
+}
 
-// feed is a feed of a group.
+// coreSet is what Core takes as the ID of a set of credentials.
+var coreSet = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// setID is Core's ID of the set of credentials ref: its name where Core takes it, as a feed of the catalog asks for its set by
+// the name that the catalog has for it.
+func (s *Settings) setID(ref string) string {
+	if c := s.set(ref); coreSet.MatchString(c.Name) {
+		return c.Name
+	}
+	return ref
+}
+
+// set is the set of credentials ref, empty when there is none.
+func (s *Settings) set(ref string) Credentials {
+	for _, c := range s.Credentials {
+		if c.ID == ref {
+			return c
+		}
+	}
+	return Credentials{}
+}
+
+// feed is a feed for Core. It states every field, also one that a Custom Source has no use for, at Core's default.
 func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	headers := []any{}
 	for _, h := range f.Headers {
 		headers = append(headers, map[string]any{"name": h.Name, "value": h.Value})
 	}
-	out := map[string]any{"header": f.Name, "state": f.State, "format": f.Format, "url": f.Source, "credentials": "",
-		"credential": f.Credential, "basicUser": f.UserField, "basicPassword": f.PasswordField, "headers": headers,
-		"preScript": s.script(f.Script), "postScript": ""}
+	update, slot := Update{Every: "never"}, Slot{Weekday: 7}
+	if f.Update != nil {
+		update = *f.Update
+	}
+	if update.At != nil {
+		slot = *update.At
+	}
+	out := slot.fields()
+	maps.Copy(out, map[string]any{"id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, "enabled"), "typed": f.Kind == "custom", "text": f.Text,
+		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
+		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
+		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})
 	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Source) {
 		return out
 	}
-	for _, c := range s.Credentials {
-		if c.ID == f.Credential {
-			field := func(name string) string {
-				if name == "" {
-					return ""
-				}
-				return value(c.Secrets[name].Secret)
-			}
-			out["credentials"] = url.UserPassword(field(f.UserField), field(f.PasswordField)).String()
+	held := s.set(f.Credential).Secrets
+	field := func(name string) string {
+		if name == "" {
+			return ""
 		}
+		return value(held[name].Secret)
 	}
+	out["credentials"] = url.UserPassword(field(f.UserField), field(f.PasswordField)).String()
 	out["credential"], out["basicUser"], out["basicPassword"] = "", "", ""
 	return out
 }

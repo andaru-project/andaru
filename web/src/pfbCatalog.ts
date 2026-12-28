@@ -1,4 +1,4 @@
-import { listDraftOf, newFeedDraft, newHeaderDraft, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeedDraft, type PfbIPList, type PfbListDraft, pfbEvery } from './pfblockerng';
+import { listDraftOf, type PfbCredentials, type PfbEntry, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, pfbEvery } from './pfblockerng';
 import type { SavedObject } from './types';
 
 // pfBlockerNG's catalog of known feeds, as GET /api/v1/pfblockerng/catalog serves it, with its texts in the page's
@@ -6,10 +6,11 @@ import type { SavedObject } from './types';
 
 export interface PfbCatalogInfo { text: string; warning?: boolean }
 export interface PfbCatalogVariant {
+  // The ID of the feed made of it.
+  id: string;
   name: string;
   source: string;
   info?: PfbCatalogInfo[];
-  pastSources?: string[];
   script?: string;
   credential?: string;
   userField?: string;
@@ -21,30 +22,9 @@ export interface PfbCatalogGroup { name: string; description: string; info?: Pfb
 export interface PfbCatalogCredentials { label: string; register?: string; fields: Array<{ id: string; label: string }> }
 export interface PfbCatalog { ipv4: PfbCatalogGroup[]; ipv6: PfbCatalogGroup[]; credentials: Record<string, PfbCatalogCredentials> }
 
-// The part of a source after its scheme, with the place of each value of credentials open: {field}, or pfBlockerNG's older
-// _API_KEY_. Where the source has a value, as typed before credentials were chosen, the feed is the same.
-function sourcePattern(source: string): RegExp {
-  const escaped = source.replace(/^https?:\/\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{\w+\\\}|_API_KEY_/g, '.+');
-  return new RegExp(`^(https?://)(?:[^/?#]*@)?${escaped}$`);
-}
-
-// sameSource says how a list's feed's source is the variant's, as pfBlockerNG's Feeds page on pfSense compares them: the
-// same, or the same but for http and https; a past address of the variant is the variant.
-export function sameSource(source: string, v: PfbCatalogVariant): 'same' | 'scheme' | '' {
-  const given = source.trim();
-  if (v.pastSources?.includes(given)) return 'same';
-  const scheme = sourcePattern(v.source).exec(given)?.[1];
-  return !scheme ? '' : v.source.startsWith(scheme) ? 'same' : 'scheme';
-}
-
-// Where a variant is in the lists of a family: the list, its feed, and whether it differs in http and https.
-export interface PfbFound { list: PfbIPList; feed: number; scheme: boolean }
-
-export function foundIn(v: PfbCatalogVariant, lists: PfbIPList[], family: PfbFamily): PfbFound[] {
-  return lists.filter((l) => l.family === family).flatMap((list) => (list.feeds ?? []).flatMap((f, feed) => {
-    const same = sameSource(f.source ?? '', v);
-    return same ? [{ list, feed, scheme: same === 'scheme' }] : [];
-  }));
+// catalogVariant is the variant with an ID.
+export function catalogVariant(catalog: PfbCatalog | undefined, family: PfbFamily, id: string) {
+  return catalog?.[family]?.flatMap((group) => group.feeds.flatMap((feed) => feed.variants)).find((v) => v.id === id);
 }
 
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
@@ -54,17 +34,12 @@ export const storedCredentials = (id: string | undefined, credentials: Array<Sav
 const signInFields = (v: PfbCatalogVariant) => [v.source, ...(v.headers ?? []).map((h) => h.value)].flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))
   .concat(v.userField ?? [], v.passwordField ?? []).filter(Boolean);
 
-// Why a variant of feed cannot join a list of family: the provider stopped it, a list has it (by its source, or by its
-// name, which is unique in a family), or its credentials are not saved yet, or saved without a field it signs in with,
-// so that it could not download.
-export type PfbHeld = { why: 'discontinued' | 'credentials' } | { why: 'found' | 'taken'; list: string } | { why: 'fields'; credentials: string; fields: string[] };
+// Why a variant of feed cannot be added: the provider stopped it, or its credentials are not saved yet, or saved without a
+// field it signs in with, so that it could not download.
+export type PfbHeld = { why: 'discontinued' | 'credentials' } | { why: 'fields'; credentials: string; fields: string[] };
 
-export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, family: PfbFamily, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>): PfbHeld | undefined {
+export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbHeld | undefined {
   if (feed.discontinued) return { why: 'discontinued' };
-  const found = foundIn(v, lists, family)[0];
-  if (found) return { why: 'found', list: found.list.name };
-  const taken = lists.find((l) => l.family === family && l.feeds?.some((f) => f.name === v.name));
-  if (taken) return { why: 'taken', list: taken.name };
   if (!v.credential) return undefined;
   const stored = storedCredentials(v.credential, credentials);
   if (!stored) return { why: 'credentials' };
@@ -72,43 +47,44 @@ export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, family: Pfb
   return fields.length > 0 ? { why: 'fields', credentials: stored.value.name, fields } : undefined;
 }
 
-// catalogFeedDraft is a list's feed made of a variant, with the script it needs, signed in with the credentials saved for its
-// provider.
-function catalogFeedDraft(v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbFeedDraft {
+// followCatalog is a feed with what the catalog has for it: its source, how it signs in, and its script. A source that is to
+// hold a person's own key is no source before it does: a feed that has one keeps it, with how it signs in.
+export function followCatalog(feed: PfbFeed, v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
+  const script = v.script || undefined;
+  if (feed.source && v.source.includes('_API_KEY_')) return { ...feed, script };
+  const credential = storedCredentials(v.credential, credentials)?.value.id;
   return {
-    ...newFeedDraft(), name: v.name, source: v.source, signIn: Boolean(v.credential), credential: storedCredentials(v.credential, credentials)?.value.id ?? '',
-    userField: v.userField ?? '', passwordField: v.passwordField ?? '',
-    headers: (v.headers ?? []).map((h) => ({ ...newHeaderDraft(), name: h.name, value: h.value })),
-    script: v.script ?? '',
+    ...feed, source: v.source, script, credential,
+    userField: credential && v.userField, passwordField: credential && v.passwordField, headers: credential ? v.headers : undefined,
   };
 }
 
-// A new list of the group's, named as the group when that name is free in the family. A Deny list blocks what arrives;
-// the catalog's Permit lists are destinations, such as DNS servers, so theirs lets out.
-function catalogList(group: PfbCatalogGroup, family: PfbFamily, lists: PfbIPList[]): PfbListDraft {
+// freeName is name, or the first of name_2, name_3 and so on that no feed of the family has, no longer than a name may be.
+export function freeName(name: string, family: PfbFamily, feeds: PfbFeed[]): string {
+  let free = name;
+  for (let n = 2; feeds.some((f) => f.family === family && f.name === free); n++) free = `${name.slice(0, 127 - String(n).length)}_${n}`;
+  return free;
+}
+
+// feedOfCatalog is the feed made of a variant, updated as often as its group says.
+export function feedOfCatalog(group: PfbCatalogGroup, v: PfbCatalogVariant, family: PfbFamily, feeds: PfbFeed[], credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
+  const every = pfbEvery.includes(group.every as PfbEvery) ? group.every as PfbEvery : 'daily';
+  return followCatalog({ id: v.id, name: freeName(v.name, family, feeds), family, kind: 'download', state: 'enabled', update: { every }, format: 'auto' }, v, credentials);
+}
+
+// groupDraft is a new list of variants of the group, with the feeds to add with it, those that are not there yet. The list
+// has the group's name when that is free in the family. A Deny list blocks what arrives; the catalog's Permit lists are
+// destinations, such as DNS servers, so theirs lets out.
+export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, variants: PfbCatalogVariant[], lists: PfbIPList[], feeds: PfbFeed[], credentials: Array<SavedObject<PfbCredentials>>): { draft: PfbListDraft; added: PfbFeed[] } {
   const d = listDraftOf(undefined, family);
   const taken = lists.some((l) => l.family === family && l.name === group.name);
-  const every = pfbEvery.includes(group.every as PfbEvery) ? group.every as PfbEvery : 'daily';
-  return { ...d, name: taken ? '' : group.name, action: group.action, every, inbound: { ...d.inbound, on: group.action === 'deny' }, outbound: { ...d.outbound, on: group.action === 'permit' } };
-}
-
-// groupDraft is a new list of the group's feeds as chosen, but those held back, which left names by why: a discontinued
-// feed goes without saying.
-export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, chosen: (feed: number) => PfbCatalogVariant, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>) {
-  const left = { credentials: [] as string[], taken: [] as string[] };
-  const variants = group.feeds.flatMap((f, i) => {
-    const v = chosen(i);
-    const held = heldBack(f, v, family, lists, credentials);
-    if (held?.why === 'credentials' || held?.why === 'fields') left.credentials.push(v.name);
-    if (held?.why === 'found' || held?.why === 'taken') left.taken.push(v.name);
-    return held ? [] : [v];
-  });
-  const draft: PfbListDraft = { ...catalogList(group, family, lists), feeds: variants.map((v) => catalogFeedDraft(v, credentials)) };
-  return { draft, left };
-}
-
-// feedDraft is list with the variant added, or a new list of the group with it.
-export function feedDraft(group: PfbCatalogGroup, family: PfbFamily, v: PfbCatalogVariant, list: PfbIPList | undefined, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>): PfbListDraft {
-  const d = list ? listDraftOf(list, family) : catalogList(group, family, lists);
-  return { ...d, feeds: [...d.feeds, catalogFeedDraft(v, credentials)] };
+  const added: PfbFeed[] = [];
+  for (const v of variants) {
+    if (!feeds.some((f) => f.id === v.id)) added.push(feedOfCatalog(group, v, family, [...feeds, ...added], credentials));
+  }
+  const draft: PfbListDraft = {
+    ...d, name: taken ? '' : group.name, action: group.action, inbound: { ...d.inbound, on: group.action === 'deny' }, outbound: { ...d.outbound, on: group.action === 'permit' },
+    entries: variants.map((v): PfbEntry => ({ kind: 'feed', ref: v.id, enabled: true })),
+  };
+  return { draft, added };
 }

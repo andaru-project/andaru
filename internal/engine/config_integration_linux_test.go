@@ -185,6 +185,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/pfblockerng/status": {"get", "head"}, "/api/v1/pfblockerng/update": {"post"}, "/api/v1/pfblockerng/catalog": {"get", "head"}, "/api/v1/pfblockerng/countries": {"get", "head"},
 		"/api/v1/pfblockerng/unlocks": {"get", "head", "post"}, "/api/v1/pfblockerng/unlocks/{address}": {"delete"},
 		"/api/v1/status/ddns": {"get", "head"}, "/api/v1/ddns/{id}/update": {"post"},
+		"/api/v1/config/pfblockerng/ipFeeds": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipFeeds/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/ipLists": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipLists/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/scripts": {"get", "head", "post"}, "/api/v1/config/pfblockerng/scripts/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks": {"get", "head", "post"}, "/api/v1/config/pfblockerng/hooks/{id}": {"get", "head", "put", "delete"},

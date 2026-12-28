@@ -1,7 +1,6 @@
 import { fieldErrors } from './api';
 import type { EngineMessage } from './i18n';
 import { locale, t } from './i18n';
-import { countryNames } from './pfbCountries';
 import { newSecretName } from './secrets';
 import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './types';
 
@@ -11,8 +10,8 @@ export type PfbFamily = 'ipv4' | 'ipv6';
 export type PfbAction = 'deny' | 'permit' | 'match' | 'alias';
 export type PfbClass = 'deny' | 'permit' | 'match' | 'native';
 export type PfbEvery = 'never' | '1h' | '2h' | '3h' | '4h' | '6h' | '8h' | '12h' | 'daily' | 'weekly';
-export type PfbFormat = 'auto' | 'regex' | 'whois' | 'asn' | 'rsync';
-export type PfbFeedState = 'enabled' | 'disabled' | 'hold' | 'flex';
+export type PfbFormat = 'auto' | 'regex' | 'rsync';
+export type PfbFeedState = 'enabled' | 'hold' | 'flex';
 export type PfbPlace = 'listsFirst' | 'ownBeforeDeny' | 'ownFirst';
 
 // A quarter hour of the week; weekday 1 is Monday.
@@ -21,18 +20,32 @@ export interface PfbSlot { weekday: number; hour: number; minute: number }
 // The rule of one direction: none of its parts narrows nothing.
 export interface PfbListRule { zones?: string[]; addresses?: string[]; not?: boolean; ports?: string[] }
 
+// A feed is there once, for any number of lists. One of pfBlockerNG's catalog has the catalog's ID, and one made from such
+// a feed names it in catalogFeed. A Custom Source (custom) has its content in text, and downloads nothing.
 export interface PfbFeed {
+  id: string;
   name: string;
-  source: string;
-  format: PfbFormat;
-  state: PfbFeedState;
+  description?: string;
+  family: PfbFamily;
+  kind: 'download' | 'custom';
+  catalogFeed?: string;
+  state?: PfbFeedState;
+  // How often it is downloaded, or how often the domain names of a Custom Source are looked up.
+  update?: { every: PfbEvery; at?: PfbSlot };
+  downloadFrom?: string;
+  source?: string;
+  format?: PfbFormat;
   credential?: string;
   userField?: string;
   passwordField?: string;
   headers?: Array<{ name: string; value: string }>;
   // The ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships.
   script?: string;
+  text?: string;
 }
+
+// ref is the ID of a feed, the two-letter code of a country, or an AS number such as AS64500.
+export interface PfbEntry { kind: 'feed' | 'country' | 'asn'; ref: string; enabled: boolean }
 
 export interface PfbIPList {
   id: string;
@@ -44,13 +57,7 @@ export interface PfbIPList {
   contents?: PfbClass;
   inbound?: PfbListRule;
   outbound?: PfbListRule;
-  update: { every: PfbEvery; at?: PfbSlot };
-  downloadFrom?: string;
-  entries?: string;
-  resolveEntries?: boolean;
-  feeds?: PfbFeed[];
-  // Two-letter codes.
-  countries?: string[];
+  entries?: PfbEntry[];
   // An IPv4 list's own widest network from a feed, over the settings' limit.
   suppressionLimit?: number;
   // Left out: on.
@@ -119,31 +126,38 @@ export interface PfbStatus {
   nextUpdate: string | null;
   nextScheduled: string | null;
   countriesCheckedAt?: string | null;
-  lists: Array<{ id: string; feeds: Array<{ name: string; checkedAt: string | null }> }>;
+  // The lists that are on, and the feeds.
+  lists: Array<{ id: string }>;
+  feeds: Array<{ id: string; checkedAt: string | null }>;
   failures: PfbFailure[];
 }
 
 export interface PfbFailure {
+  kind: 'list' | 'combined' | 'feed' | 'country' | 'asn' | 'shared';
   id: string;
   name: string;
   family: PfbFamily | '';
-  feed: string;
-  // The list's countries that failed, when it is they.
-  countries?: string[];
+  // The country codes or AS numbers that failed, when it is they.
+  refs?: string[];
   since: string | null;
   reason: EngineMessage | null;
 }
 
-// failedPart is what failed of a list, as the pages name it: one of its feeds, some of its countries, or the list itself.
-export function failedPart(f: PfbFailure): string {
-  if (f.countries?.length) return countryNames(f.countries, 3);
-  // What all lists share has no list to name.
-  return f.feed || (f.id || f.name ? t('pfb.failures.wholeList') : '');
+// listFailures are the failures of a list and of what it holds, with those of its countries and AS numbers alone.
+export function listFailures(status: PfbStatus | undefined, list: PfbIPList): PfbFailure[] {
+  const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
+  return (status?.failures ?? []).flatMap((f) => {
+    if (f?.kind === 'list') return f.id === list.id ? [f] : [];
+    if (f?.kind === 'feed') return refs.includes(f.id) ? [f] : [];
+    if ((f?.kind !== 'country' && f?.kind !== 'asn') || f.family !== list.family) return [];
+    const own = (f.refs ?? []).filter((ref) => refs.includes(ref));
+    return own.length > 0 ? [{ ...f, refs: own }] : [];
+  });
 }
 
 // countryDataFailure is why the country data could not be renewed, for the page that holds its access: the engine gives
 // it no list, and a text of its own.
-export const countryDataFailure = (status: PfbStatus | undefined) => status?.failures?.find((f) => !f.id && !f.name && f.reason?.key?.startsWith('pfblockerng.failed.country'));
+export const countryDataFailure = (status: PfbStatus | undefined) => status?.failures?.find((f) => f?.kind === 'shared' && f.reason?.key?.startsWith('pfblockerng.failed.country'));
 
 export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
 
@@ -151,21 +165,24 @@ export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6
 export const pfbActions: PfbAction[] = ['deny', 'permit', 'match', 'alias'];
 export const pfbClasses: PfbClass[] = ['deny', 'permit', 'match', 'native'];
 export const pfbEvery: PfbEvery[] = ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'];
-export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'whois', 'asn', 'rsync'];
-export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex', 'disabled'];
+export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'rsync'];
+export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex'];
 export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst'];
 
 // The one folder local feeds may be read from.
 export const localFeeds = 'file:///var/lib/pfblockerng/feeds/';
 
-// A feed Core signs in to: whois, asn and rsync take no credentials, nor does a local file.
+// A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
 
-// latestCheck is the last time a feed of the list was checked with success, as the status says, or ''.
-export function latestCheck(status: PfbStatus | undefined, id: string): string {
-  const feeds = status?.lists?.find((l) => l?.id === id)?.feeds ?? [];
-  return feeds.map((f) => f?.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
+// latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
+export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): string {
+  const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
+  return (status?.feeds ?? []).filter((f) => refs.includes(f?.id)).map((f) => f.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
 }
+
+// feedCheck is the last time a feed was checked with success, or ''.
+export const feedCheck = (status: PfbStatus | undefined, id: string) => status?.feeds?.find((f) => f?.id === id)?.checkedAt ?? '';
 
 // What the firewall holds of a list now: whether its set is in the loaded rules, its entries (null when not known), and
 // what its rules matched (null for an alias list, which has none). Deny and Permit rules keep their totals over each
@@ -221,24 +238,18 @@ export function combinedEntries(counters: FirewallCounters | undefined, c: PfbCl
     .sort((a, b) => a.family.localeCompare(b.family));
 }
 
-// --- The list editor's draft.
+// --- The drafts of the list editor and the feed editor.
 
 export interface PfbRuleDraft { on: boolean; zones: string[]; addresses: string[]; not: boolean; ports: string[] }
 export interface PfbHeaderDraft { key: number; name: string; value: string }
-export interface PfbFeedDraft {
-  key: number;
-  name: string;
-  source: string;
-  format: PfbFormat;
-  state: PfbFeedState;
+export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'update'>> {
+  every: PfbEvery;
+  ownTime: boolean;
+  at: PfbSlot;
   // Sign-in is on: credentials are chosen, or are still to be.
   signIn: boolean;
-  credential: string;
-  userField: string;
-  passwordField: string;
   headers: PfbHeaderDraft[];
-  script: string;
-  // One that pfBlockerNG ships was chosen: its file name is typed.
+  // A script that pfBlockerNG ships was chosen: its file name is typed.
   shipped: boolean;
 }
 export interface PfbListDraft {
@@ -250,14 +261,7 @@ export interface PfbListDraft {
   contents: PfbClass;
   inbound: PfbRuleDraft;
   outbound: PfbRuleDraft;
-  every: PfbEvery;
-  ownTime: boolean;
-  at: PfbSlot;
-  downloadFrom: string;
-  entries: string;
-  resolveEntries: boolean;
-  feeds: PfbFeedDraft[];
-  countries: string[];
+  entries: PfbEntry[];
   suppressionLimit: number;
   killStates: boolean;
 }
@@ -269,8 +273,22 @@ const ruleDraft = (r: PfbListRule | undefined, on: boolean): PfbRuleDraft => ({
   on, zones: r?.zones ?? [], addresses: r?.addresses ?? [], not: Boolean(r?.not), ports: r?.ports ?? [],
 });
 
-export function newFeedDraft(): PfbFeedDraft {
-  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', signIn: false, credential: '', userField: '', passwordField: '', headers: [], script: '', shipped: false };
+// everyOf is how often a feed updates, or a new one of kind. Never is none for a Custom Source, whose names change.
+function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
+  const every = feed?.update?.every;
+  if ((feed?.kind ?? kind) !== 'custom') return every ?? 'daily';
+  return every && every !== 'never' ? every : 'weekly';
+}
+
+// feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.
+export function feedDraftOf(feed: PfbFeed | undefined, family: PfbFamily, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
+  return {
+    id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
+    state: feed?.state ?? 'enabled', every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
+    downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
+    userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
+    script: feed?.script ?? '', shipped: false, text: feed?.text ?? '',
+  };
 }
 
 export function newHeaderDraft(): PfbHeaderDraft {
@@ -289,20 +307,9 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     contents: list?.contents ?? 'native',
     inbound: ruleDraft(list?.inbound, list ? Boolean(list.inbound) : true),
     outbound: ruleDraft(list?.outbound, list ? Boolean(list.outbound) && !alias : false),
-    every: list?.update?.every ?? 'daily',
-    ownTime: Boolean(list?.update?.at),
-    at: list?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
-    downloadFrom: list?.downloadFrom ?? '',
-    entries: list?.entries ?? '',
-    resolveEntries: Boolean(list?.resolveEntries),
+    entries: list?.entries ?? [],
     suppressionLimit: list?.suppressionLimit ?? 0,
     killStates: list?.killStates ?? true,
-    countries: list?.countries ?? [],
-    feeds: (list?.feeds ?? []).map((f) => ({
-      key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', signIn: Boolean(f.credential), credential: f.credential ?? '',
-      userField: f.userField ?? '', passwordField: f.passwordField ?? '', headers: (f.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
-      script: f.script ?? '', shipped: false,
-    })),
   };
 }
 
@@ -315,8 +322,8 @@ function rulePayload(r: PfbRuleDraft): PfbListRule {
   };
 }
 
-// listPayload is the list to write. What does not apply to its action or a feed's format is left out, but for an IPv4
-// list's limit and Kill States, which are kept whatever the action.
+// listPayload is the list to write. What does not apply to its action is left out, but for an IPv4 list's limit and
+// Kill States, which are kept whatever the action.
 export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const alias = d.action === 'alias';
   return {
@@ -328,29 +335,47 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(alias && d.contents !== 'native' ? { contents: d.contents } : {}),
     ...(!alias && d.inbound.on ? { inbound: rulePayload(d.inbound) } : {}),
     ...(!alias && d.outbound.on ? { outbound: rulePayload(d.outbound) } : {}),
-    update: { every: d.every, ...(d.ownTime ? { at: d.at } : {}) },
-    ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
-    ...(d.entries.trim() ? { entries: d.entries } : {}),
-    ...(d.resolveEntries ? { resolveEntries: true } : {}),
+    ...(d.entries.length > 0 ? { entries: d.entries } : {}),
     // Kept whatever the action, as the other lists' settings are.
     ...(d.family === 'ipv4' && d.suppressionLimit > 0 ? { suppressionLimit: d.suppressionLimit } : {}),
     ...(!d.killStates ? { killStates: false } : {}),
-    ...(d.countries.length > 0 ? { countries: d.countries } : {}),
-    ...(d.feeds.length > 0 ? {
-      feeds: d.feeds.map((f) => {
-        const signs = signsIn(f) && f.signIn && f.credential !== '';
-        const headers = f.headers.filter((h) => h.name.trim() || h.value);
-        return {
-          name: f.name.trim(), source: f.source.trim(), format: f.format, state: f.state,
-          ...(signs ? { credential: f.credential } : {}),
-          ...(signs && f.userField ? { userField: f.userField } : {}),
-          ...(signs && f.passwordField ? { passwordField: f.passwordField } : {}),
-          ...(signs && headers.length > 0 ? { headers: headers.map((h) => ({ name: h.name.trim(), value: h.value })) } : {}),
-          ...(f.script ? { script: f.script } : {}),
-        };
-      }),
-    } : {}),
   };
+}
+
+// holdsNames says whether a Custom Source's text holds a domain name, which is looked up: a word that is no address, network,
+// range or AS number. Core judges the text.
+export const holdsNames = (text: string) => text.split('\n').map((line) => line.split('#')[0].trim()).some((v) => /\p{L}/u.test(v) && !v.includes(':') && !/^AS\d+$/i.test(v));
+
+// isSentHeader says whether a header row is saved: one with a name or a value. The engine's refusals count those only.
+export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.name.trim() || h.value);
+
+// feedPayload is the feed to write, with its ID. What does not apply to its kind or format is left out.
+export function feedPayload(d: PfbFeedDraft): PfbFeed {
+  const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description } : {}), family: d.family, kind: d.kind };
+  const update = { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) };
+  const script = d.script ? { script: d.script } : {};
+  if (d.kind === 'custom') return { ...base, ...(holdsNames(d.text) ? { update } : {}), ...script, text: d.text };
+  const signs = signsIn(d) && d.signIn && d.credential !== '';
+  const headers = d.headers.filter(isSentHeader);
+  return {
+    ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state, update, source: d.source.trim(), format: d.format,
+    ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
+    ...(signs ? { credential: d.credential } : {}),
+    ...(signs && d.userField ? { userField: d.userField } : {}),
+    ...(signs && d.passwordField ? { passwordField: d.passwordField } : {}),
+    ...(signs && headers.length > 0 ? { headers: headers.map((h) => ({ name: h.name.trim(), value: h.value })) } : {}),
+    ...script,
+  };
+}
+
+// placeFeed is a list's entries with the feed id in them: in the place of the feed it takes over from, else at the end.
+export const placeFeed = (entries: PfbEntry[], id: string, from = ''): PfbEntry[] => (entries.some((e) => e.ref === from)
+  ? entries.map((e) => (e.ref === from ? { ...e, ref: id } : e)) : entries.some((e) => e.ref === id) ? entries : [...entries, { kind: 'feed', ref: id, enabled: true }]);
+
+// asNumber is an AS number as typed, with or without AS, in the form a list holds, or '' for none.
+export function asNumber(typed: string): string {
+  const digits = /^(?:AS)?([1-9]\d{0,9})$/i.exec(typed.trim())?.[1];
+  return digits && Number(digits) <= 4294967295 ? `AS${digits}` : '';
 }
 
 const listName = /^[A-Za-z0-9_]{1,24}$/;
@@ -361,19 +386,24 @@ export function checkList(d: PfbListDraft): Map<string, string> {
   const found = new Map<string, string>();
   if (!listName.test(d.name.trim())) found.set('name', t('pfb.list.check.name'));
   if (d.action !== 'alias' && !d.inbound.on && !d.outbound.on) found.set('action', t('pfb.list.check.direction'));
-  d.feeds.forEach((f, i) => {
-    if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
-    if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
-    if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
-    if (f.shipped && !f.script) found.set(`feeds/${i}/script`, t('pfb.list.check.script'));
-  });
-  if (d.enabled && !d.entries.trim() && d.countries.length === 0 && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
+  if (d.enabled && !d.entries.some((e) => e.enabled)) found.set('entries', t('pfb.list.check.empty'));
   return found;
 }
 
-// dropRowErrors is the refusals once row index of a collection (feeds, suppressed) is removed: its own go, and those of
+// checkFeed does the same for a feed.
+export function checkFeed(d: PfbFeedDraft): Map<string, string> {
+  const found = new Map<string, string>();
+  if (!feedName.test(d.name.trim())) found.set('name', t('pfb.feed.check.name'));
+  if (d.kind === 'custom' && !d.text.trim()) found.set('text', t('pfb.feed.check.text'));
+  if (d.kind === 'download' && !d.source.trim()) found.set('source', t('pfb.feed.check.source'));
+  if (d.kind === 'download' && signsIn(d) && d.signIn && !d.credential) found.set('credential', t('pfb.feed.check.credential'));
+  if (d.shipped && !d.script) found.set('script', t('pfb.feed.check.script'));
+  return found;
+}
+
+// dropRowErrors is the refusals once row index of a collection (entries, suppressed) is removed: its own go, and those of
 // the rows after it move up with them.
-export function dropRowErrors(errors: Map<string, string>, index: number, collection = 'feeds'): Map<string, string> {
+export function dropRowErrors(errors: Map<string, string>, index: number, collection: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const [key, text] of errors) {
     const [name, row, ...rest] = key.split('/');
@@ -384,7 +414,7 @@ export function dropRowErrors(errors: Map<string, string>, index: number, collec
   return out;
 }
 
-const listField = /^(name|description|enabled|family|action|contents|suppressionLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script)|feeds|countries)(?:\/|$)/;
+const listField = /^(name|description|enabled|family|action|contents|suppressionLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|entries\/\d+|entries)(?:\/|$)/;
 
 // pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
 // (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and
@@ -398,7 +428,28 @@ export function pfbErrors(error: unknown, collection: string, index: number, fie
   });
 }
 
-export const listErrors = (error: unknown, index: number) => pfbErrors(error, 'ipLists', index, listField);
+// listErrors are the refusals of a list, saved by itself or after the feeds added with it, whose refusals are those of their
+// entries.
+export function listErrors(error: unknown, index: number, entries: PfbEntry[], added: PfbFeed[]) {
+  if (added.length === 0) return pfbErrors(error, 'ipLists', index, listField);
+  return fieldErrors(error, (path) => {
+    const [, op, rest] = /^\/operations\/(\d+)\/value\/?(.*)$/.exec(path) ?? [];
+    if (op === undefined) return '';
+    if (Number(op) === added.length) return listField.exec(rest)?.[1] ?? '';
+    const at = entries.findIndex((e) => e.ref === added[Number(op)]?.id);
+    return at < 0 ? '' : `entries/${at}`;
+  });
+}
+
+const feedField = /^(name|description|state|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text)(?:\/|$)/;
+
+// feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
+// a field that is not shown is the form's.
+export const feedErrors = (error: unknown, shown: (field: string) => boolean) => fieldErrors(error, (path) => {
+  const [, op, rest] = /^\/operations\/(\d+)\/value\/?(.*)$/.exec(path) ?? [];
+  const field = op === undefined ? '' : op === '0' ? feedField.exec(rest)?.[1] ?? '' : 'lists';
+  return shown(field) ? field : '';
+});
 
 // --- Secrets that are written only: a value typed sets one, a blank one keeps what is stored.
 

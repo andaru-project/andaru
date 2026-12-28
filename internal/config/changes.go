@@ -298,7 +298,7 @@ func initialState() savedState {
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists", "pfblockerng.hooks"}
 	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng.ipSettings"}
-	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.scripts", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
+	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.ipFeeds", "pfblockerng.scripts", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
 func validCollection(s string) bool { return slices.Contains(collections, s) }
@@ -328,7 +328,11 @@ func newID(collection string) (string, error) {
 	b[6] = (b[6] & 15) | 64
 	b[8] = (b[8] & 63) | 128
 	prefix := idPrefixes[collection]
-	return fmt.Sprintf("%s_%x-%x-%x-%x-%x", prefix, b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+	uuid := fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	if prefix == "" { // a feed of pfBlockerNG, which has the ID that Core knows it by
+		return uuid, nil
+	}
+	return prefix + "_" + uuid, nil
 }
 func rank(code string) int {
 	switch code {
@@ -442,6 +446,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.DDNS {
 		m[objectKey{"ddns", d.DDNS[i].ID}] = &d.DDNS[i]
+	}
+	for i := range d.PfBlockerNG.IPFeeds {
+		m[objectKey{"pfblockerng.ipFeeds", d.PfBlockerNG.IPFeeds[i].ID}] = &d.PfBlockerNG.IPFeeds[i]
 	}
 	for i := range d.PfBlockerNG.IPLists {
 		m[objectKey{"pfblockerng.ipLists", d.PfBlockerNG.IPLists[i].ID}] = &d.PfBlockerNG.IPLists[i]
@@ -654,7 +661,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		if target == nil {
 			continue
 		}
-		if _, exists := value["id"]; exists && op.Op == "create" && op.Collection != "addons" {
+		if _, exists := value["id"]; exists && op.Op == "create" && op.Collection != "addons" && op.Collection != "pfblockerng.ipFeeds" {
 			// Before the schema, which would refuse every field beside an invalid id: unevaluatedProperties.
 			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned)), i)
 			continue
@@ -702,11 +709,17 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			if e != nil {
 				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed))
 			}
-			if assigned := input.assigned[i]; assigned != "" {
-				if _, exists := before[objectKey{op.Collection, assigned}]; exists {
+			assigned := input.assigned[i]
+			if op.Collection == "pfblockerng.ipFeeds" { // one of the catalog keeps its ID; any other create names none
+				assigned, _ = value["id"].(string)
+			}
+			if assigned != "" {
+				key := objectKey{op.Collection, assigned}
+				if _, exists := before[key]; exists || duplicates[key] {
 					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesObjectExists)), i)
 					continue
 				}
+				duplicates[key] = true
 				id = assigned
 			}
 			keys[i] = objectKey{op.Collection, id}
@@ -929,6 +942,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, e
 	}
 	if d.DDNS, e = rewrite(d.DDNS, "ddns", writes, deleted, createKeys, func(x ddnsEntry) string { return x.ID }); e != nil {
+		return empty, e
+	}
+	if d.PfBlockerNG.IPFeeds, e = rewrite(d.PfBlockerNG.IPFeeds, "pfblockerng.ipFeeds", writes, deleted, createKeys, func(x pfbFeed) string { return x.ID }); e != nil {
 		return empty, e
 	}
 	if d.PfBlockerNG.Scripts, e = rewrite(d.PfBlockerNG.Scripts, "pfblockerng.scripts", writes, deleted, createKeys, func(x pfbScript) string { return x.ID }); e != nil {
@@ -1370,14 +1386,16 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 				resolveAll(m, "ports")
 			}
 		}
-		if feeds, ok := v["feeds"].([]any); ok {
-			for _, f := range feeds {
-				if m, ok := f.(map[string]any); ok {
-					resolve(m, "credential")
-					resolve(m, "script")
+		if entries, ok := v["entries"].([]any); ok {
+			for _, e := range entries {
+				if m, ok := e.(map[string]any); ok {
+					resolve(m, "ref")
 				}
 			}
 		}
+	case "pfblockerng.ipFeeds":
+		resolve(v, "credential")
+		resolve(v, "script")
 	case "nat.portForwards":
 		resolveAll(v, "ingressZones")
 		resolveAll(v, "from")
@@ -1505,6 +1523,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.VPN.OpenVPN[n].ID
 	case col == "ddns" && n < len(d.DDNS):
 		id = d.DDNS[n].ID
+	case col == "pfblockerng.ipFeeds" && n < len(d.PfBlockerNG.IPFeeds):
+		id = d.PfBlockerNG.IPFeeds[n].ID
 	case col == "pfblockerng.ipLists" && n < len(d.PfBlockerNG.IPLists):
 		id = d.PfBlockerNG.IPLists[n].ID
 	case col == "pfblockerng.scripts" && n < len(d.PfBlockerNG.Scripts):
@@ -1551,6 +1571,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			return x.Name
 		case *ddnsEntry:
 			return x.Name
+		case *pfbFeed:
+			return x.Family + " " + x.Name
 		case *pfbIPList:
 			return x.Family + " " + x.Name
 		case *pfbScript:
@@ -1565,6 +1587,7 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 	for _, detail := range details {
 		path := detail.Path
 		i := -1
+		var refused []FieldError
 		key, tail := owner(d, detail.Path)
 		op, ok := origins[key]
 		if ok {
@@ -1697,7 +1720,26 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			} else if key.ID != "" {
 				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
-				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+				keep := false
+				switch x := index[key].(type) {
+				case *pfbIPList:
+					if detail.Key == string(pfblockerngFeedUnknown) {
+						m = msg.New(pfblockerngUsedByList).With(map[string]any{"list": x.Name})
+					}
+				case *pfbFeed:
+					if detail.Key == string(pfblockerngCredentialUnknown) || detail.Key == string(pfblockerngScriptUnknown) {
+						m = msg.New(pfblockerngUsedByFeed).With(map[string]any{"feed": x.Name})
+					} else { // the feed's name goes before the reason, which stays
+						refused = append(refused, fieldError("", msg.New(pfblockerngFeedRefused).With(map[string]any{"feed": x.Name})))
+						keep = true
+						if i < 0 { // nothing but creates
+							path = input.path(0, "", false)
+						}
+					}
+				}
+				if !keep {
+					detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+				}
 			}
 		}
 		if i < 0 {
@@ -1707,11 +1749,13 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			f.Details = nil
 			bestOp = i
 		}
-		detail.Path = path
-		// The rows of a list say one thing once: their details often land on the same path.
-		said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
-		if i == bestOp && len(f.Details) < 100 && !said {
-			f.Details = append(f.Details, detail)
+		for _, detail := range append(refused, detail) {
+			detail.Path = path
+			// The rows of a list say one thing once: their details often land on the same path.
+			said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
+			if i == bestOp && len(f.Details) < 100 && !said {
+				f.Details = append(f.Details, detail)
+			}
 		}
 	}
 	return f

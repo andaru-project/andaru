@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -23,18 +24,27 @@ const (
 	pfblockerngCredentialUnknown  msg.Key = "config.pfblockerng.credentialUnknown"
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
 	pfblockerngDownloadFromNone   msg.Key = "config.pfblockerng.downloadFromNone"
+	pfblockerngEntryTwice         msg.Key = "config.pfblockerng.entryTwice"
+	pfblockerngFeedFamily         msg.Key = "config.pfblockerng.feedFamily"
+	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
+	pfblockerngScriptByID         msg.Key = "config.pfblockerng.scriptByID"
+	pfblockerngASNRange           msg.Key = "config.pfblockerng.asnRange"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 	pfblockerngSuppressedAddress  msg.Key = "config.pfblockerng.suppressedAddress"
+	pfblockerngFeedRefused        msg.Key = "config.pfblockerng.feedRefused"
+	pfblockerngUsedByFeed         msg.Key = "config.pfblockerng.usedByFeed"
+	pfblockerngUsedByList         msg.Key = "config.pfblockerng.usedByList"
 )
 
 // pfbSettings is what Andaru holds of pfBlockerNG's settings; internal/render makes Core's document of it.
 type pfbSettings struct {
+	IPFeeds []pfbFeed `json:"ipFeeds,omitempty"`
 	// IPLists are in order: Core keeps an address that several lists of a class hold in the first of them.
 	IPLists []pfbIPList `json:"ipLists,omitempty"`
 	Scripts []pfbScript `json:"scripts,omitempty"`
@@ -44,7 +54,7 @@ type pfbSettings struct {
 	IPSettings  *pfbIPSettings   `json:"ipSettings,omitempty"`
 }
 
-// pfbIPList is one IP list: its feeds and entries, and what the rules of its set do.
+// pfbIPList is one IP list: what its addresses come from, and what the rules of its set do.
 type pfbIPList struct {
 	identity
 	Enabled bool   `json:"enabled"`
@@ -55,18 +65,19 @@ type pfbIPList struct {
 	// Inbound and Outbound are the rule of each direction; nil is none.
 	Inbound  *pfbListRule `json:"inbound,omitempty"`
 	Outbound *pfbListRule `json:"outbound,omitempty"`
-	Update   pfbUpdate    `json:"update"`
-	// DownloadFrom is the box's address that downloads leave from.
-	DownloadFrom   string    `json:"downloadFrom,omitempty"`
-	Entries        string    `json:"entries,omitempty"`
-	ResolveEntries bool      `json:"resolveEntries,omitempty"`
-	Feeds          []pfbFeed `json:"feeds,omitempty"`
-	// Countries are the two-letter codes of the countries whose addresses the list holds, sorted.
-	Countries []string `json:"countries,omitempty"`
+	Entries  []pfbEntry   `json:"entries,omitempty"`
 	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is the settings' limit.
 	SuppressionLimit int `json:"suppressionLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
 	KillStates *bool `json:"killStates,omitempty"`
+}
+
+// pfbEntry is one source of a list's addresses: Ref is the ID of a feed, the two-letter code of a country or an AS number
+// such as AS64500, as Kind says.
+type pfbEntry struct {
+	Kind    string `json:"kind"`
+	Ref     string `json:"ref"`
+	Enabled bool   `json:"enabled"`
 }
 
 // pfbListRule is the rule of one direction: the zones it arrives from or leaves to (none: the uplinks), and the other
@@ -80,7 +91,7 @@ type pfbListRule struct {
 
 type pfbUpdate struct {
 	Every string `json:"every"`
-	// At is when the list's updates count from; nil is the settings' time.
+	// At is when the feed's updates count from; nil is the settings' time.
 	At *pfbSlot `json:"at,omitempty"`
 }
 
@@ -91,11 +102,21 @@ type pfbSlot struct {
 	Minute  int `json:"minute"`
 }
 
+// pfbFeed is a feed, which any list of its family may refer to. A feed of Core's catalog has the catalog's ID, and Core takes
+// its source and script from there. Any other has a random one, and a variant of a catalog feed names it in CatalogFeed.
 type pfbFeed struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
-	Format string `json:"format"`
-	State  string `json:"state"`
+	identity
+	Family string `json:"family"`
+	// Kind is download, or custom: a Custom Source, whose content is Text.
+	Kind        string `json:"kind"`
+	CatalogFeed string `json:"catalogFeed,omitempty"`
+	State       string `json:"state,omitempty"`
+	// Update is how often it is downloaded, or how often the domain names in Text are looked up; nil is never.
+	Update *pfbUpdate `json:"update,omitempty"`
+	// DownloadFrom is the box's address that downloads leave from.
+	DownloadFrom string `json:"downloadFrom,omitempty"`
+	Source       string `json:"source,omitempty"`
+	Format       string `json:"format,omitempty"`
 	// Credential names a set of credentials. UserField and PasswordField are its fields that the download signs in with, and
 	// {field} in Source or a header's value stands for one.
 	Credential    string      `json:"credential,omitempty"`
@@ -105,6 +126,8 @@ type pfbFeed struct {
 	// Script reads the feed's format as it is downloaded. It is the ID of one of Scripts, or the file name of one that
 	// pfBlockerNG ships.
 	Script string `json:"script,omitempty"`
+	// Text is what a Custom Source holds: addresses, networks and domain names, one on each line.
+	Text string `json:"text,omitempty"`
 }
 
 type pfbHeader struct {
@@ -216,17 +239,20 @@ func (p *pfbSettings) realized() bool {
 	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
 }
 
-// realizedSecrets are the secrets that Core's settings file holds: those of the settings and of each set a feed names.
+// realizedSecrets are the secrets that Core's settings file holds while Core runs.
 func (p *pfbSettings) realizedSecrets() []heldSecret {
 	if !p.realized() {
 		return nil
 	}
+	return p.coreSecrets()
+}
+
+// coreSecrets are the secrets of what Core judges: those of the settings and of each set a feed names.
+func (p *pfbSettings) coreSecrets() []heldSecret {
 	var out []heldSecret
 	for i := range p.Credentials {
 		c := &p.Credentials[i]
-		if slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool {
-			return slices.ContainsFunc(l.Feeds, func(f pfbFeed) bool { return f.Credential == c.ID })
-		}) {
+		if slices.ContainsFunc(p.IPFeeds, func(f pfbFeed) bool { return f.Credential == c.ID }) {
 			for _, s := range c.secrets() {
 				out = append(out, heldSecret{path: fmt.Sprintf("/pfblockerng/credentials/%d%s", i, s.path), ref: s.ref})
 			}
@@ -313,7 +339,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 	scripts := map[string]bool{}
 	for i, s := range s.Scripts {
 		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
-		scripts[s.ID] = true
+		scripts[s.ID], scripts[s.Name] = true, true
 		if strings.HasPrefix(strings.ToLower(s.Name), "ip_pre_pfb_") { // Core refuses to save it
 			bad(fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(pfblockerngScriptReserved))
 		}
@@ -323,13 +349,15 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		unique(fmt.Sprintf("/pfblockerng/hooks/%d", i), h.identity, h.Name)
 	}
 	clear(seen)
-	feeds := map[string]bool{}
-	for _, l := range s.IPLists {
-		feeds[l.Family+" "+l.Name+"_custom"] = true // the feed that Core makes of the list's entries
-		for _, code := range l.Countries {
-			feeds[l.Family+" "+pfblockerng.CountryFeed(l.Name, code)] = true
-		}
+	feeds := map[string]*pfbFeed{}
+	for i := range s.IPFeeds {
+		f := &s.IPFeeds[i]
+		p := fmt.Sprintf("/pfblockerng/ipFeeds/%d", i)
+		unique(p, f.identity, f.Family+" "+f.Name)
+		feeds[f.ID] = f
+		validatePfbFeed(p, f, scripts, sets, bad)
 	}
+	clear(seen)
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
 		p := fmt.Sprintf("/pfblockerng/ipLists/%d", i)
@@ -342,16 +370,26 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		case l.Action != "alias" && l.Contents != "":
 			bad(p+"/contents", msg.New(pfblockerngContentsAliasOnly))
 		}
-		if l.Enabled && strings.TrimSpace(l.Entries) == "" && len(l.Countries) == 0 && !slices.ContainsFunc(l.Feeds, func(f pfbFeed) bool { return f.State != "disabled" }) {
-			bad(p+"/feeds", msg.New(pfblockerngListEmpty))
+		if l.Enabled && !slices.ContainsFunc(l.Entries, func(e pfbEntry) bool { return e.Enabled }) {
+			bad(p+"/entries", msg.New(pfblockerngListEmpty).With(map[string]any{"list": l.Name}))
+		}
+		held := map[string]bool{}
+		for j, e := range l.Entries {
+			ep := fmt.Sprintf("%s/entries/%d/ref", p, j)
+			switch f := feeds[e.Ref]; {
+			case held[e.Ref]:
+				bad(ep, msg.New(pfblockerngEntryTwice))
+			case e.Kind == "asn" && !validASN(e.Ref):
+				bad(ep, msg.New(pfblockerngASNRange))
+			case e.Kind == "feed" && f == nil:
+				bad(ep, msg.New(pfblockerngFeedUnknown))
+			case e.Kind == "feed" && f.Family != l.Family:
+				bad(ep, msg.New(pfblockerngFeedFamily).With(map[string]any{"feed": f.Name}))
+			}
+			held[e.Ref] = true
 		}
 		if l.SuppressionLimit != 0 && l.Family != "ipv4" {
 			bad(p+"/suppressionLimit", msg.New(pfblockerngLimitIPv4Only))
-		}
-		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
-			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
-		} else if a.IsValid() && a.Unmap().IsUnspecified() {
-			bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}
@@ -377,54 +415,6 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				bad(path, m)
 			})
 		}
-		for j, f := range l.Feeds {
-			fp := fmt.Sprintf("%s/feeds/%d", p, j)
-			if feeds[l.Family+" "+f.Name] {
-				bad(fp+"/name", msg.New(fieldNameTaken))
-			}
-			feeds[l.Family+" "+f.Name] = true
-			if f.Script != "" && !strings.HasSuffix(f.Script, ".star") && !scripts[f.Script] { // the latter is pfBlockerNG's own, for Core's check
-				bad(fp+"/script", msg.New(pfblockerngScriptUnknown))
-			}
-			if f.Credential != "" && sets[f.Credential] == nil {
-				bad(fp+"/credential", msg.New(pfblockerngCredentialUnknown))
-				continue
-			}
-			named := map[string]string{"/userField": f.UserField, "/passwordField": f.PasswordField}
-			for _, m := range pfbPlaceholder.FindAllStringSubmatch(f.Source, -1) {
-				named["/source"] = firstMissing(sets[f.Credential], named["/source"], m[1])
-			}
-			for k, h := range f.Headers {
-				hp := fmt.Sprintf("/headers/%d/value", k)
-				for _, m := range pfbPlaceholder.FindAllStringSubmatch(h.Value, -1) {
-					named[hp] = firstMissing(sets[f.Credential], named[hp], m[1])
-				}
-			}
-			switch {
-			case f.Credential == "" && (f.UserField != "" || f.PasswordField != "" || len(f.Headers) > 0):
-				bad(fp+"/credential", msg.New(pfblockerngCredentialRequired))
-				continue
-			case f.Credential == "":
-				continue // a brace in a source of a feed without credentials is only a brace
-			case f.Format == "whois" || f.Format == "asn" || f.Format == "rsync": // Core signs in to no rsync server
-				bad(fp+"/credential", msg.New(pfblockerngCredentialNotTaken))
-				continue
-			}
-			if f.UserField+f.PasswordField != "" && pfblockerng.HoldsSignIn(f.Source) {
-				if len(f.Headers) > 0 {
-					bad(fp+"/headers", msg.New(pfblockerngHeadersNotTaken))
-				}
-				if m := pfbPlaceholder.FindStringSubmatch(f.Source); m != nil {
-					bad(fp+"/source", msg.New(pfblockerngPlaceholder).With(map[string]any{"field": m[1]}))
-					continue
-				}
-			}
-			for _, path := range slices.Sorted(maps.Keys(named)) {
-				if field := named[path]; field != "" && sets[f.Credential].Secrets[field] == nil {
-					bad(fp+path, msg.New(pfblockerngCredentialField).With(map[string]any{"field": field}))
-				}
-			}
-		}
 	}
 	if s.IPSettings != nil {
 		for j, h := range s.IPSettings.AllowedHosts {
@@ -449,6 +439,65 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			}
 		}
 	}
+}
+
+// validatePfbFeed checks a feed's own fields against the scripts and the sets of credentials that there are.
+func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[string]*pfbCredentials, bad func(string, *msg.Error)) {
+	if a, err := netip.ParseAddr(f.DownloadFrom); f.DownloadFrom != "" && (err != nil || a.Zone() != "") {
+		bad(p+"/downloadFrom", msg.New(policyAddressExpected))
+	} else if a.IsValid() && a.Unmap().IsUnspecified() {
+		bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
+	}
+	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
+	case own && scripts[f.Script]:
+		bad(p+"/script", msg.New(pfblockerngScriptByID).With(map[string]any{"script": f.Script}))
+	case f.Script != "" && !own && !scripts[f.Script]:
+		bad(p+"/script", msg.New(pfblockerngScriptUnknown))
+	}
+	if f.Credential != "" && sets[f.Credential] == nil {
+		bad(p+"/credential", msg.New(pfblockerngCredentialUnknown))
+		return
+	}
+	named := map[string]string{"/userField": f.UserField, "/passwordField": f.PasswordField}
+	for _, m := range pfbPlaceholder.FindAllStringSubmatch(f.Source, -1) {
+		named["/source"] = firstMissing(sets[f.Credential], named["/source"], m[1])
+	}
+	for k, h := range f.Headers {
+		hp := fmt.Sprintf("/headers/%d/value", k)
+		for _, m := range pfbPlaceholder.FindAllStringSubmatch(h.Value, -1) {
+			named[hp] = firstMissing(sets[f.Credential], named[hp], m[1])
+		}
+	}
+	switch {
+	case f.Credential == "" && (f.UserField != "" || f.PasswordField != "" || len(f.Headers) > 0):
+		bad(p+"/credential", msg.New(pfblockerngCredentialRequired))
+		return
+	case f.Credential == "":
+		return // a brace in a source of a feed without credentials is only a brace
+	case f.Format == "rsync": // Core signs in to no rsync server
+		bad(p+"/credential", msg.New(pfblockerngCredentialNotTaken))
+		return
+	}
+	if f.UserField+f.PasswordField != "" && pfblockerng.HoldsSignIn(f.Source) {
+		if len(f.Headers) > 0 {
+			bad(p+"/headers", msg.New(pfblockerngHeadersNotTaken))
+		}
+		if m := pfbPlaceholder.FindStringSubmatch(f.Source); m != nil {
+			bad(p+"/source", msg.New(pfblockerngPlaceholder).With(map[string]any{"field": m[1]}))
+			return
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(named)) {
+		if field := named[path]; field != "" && sets[f.Credential].Secrets[field] == nil {
+			bad(p+path, msg.New(pfblockerngCredentialField).With(map[string]any{"field": field}))
+		}
+	}
+}
+
+// validASN reports whether ref, AS and a number, is within the 32 bits of an AS number.
+func validASN(ref string) bool {
+	_, err := strconv.ParseUint(strings.TrimPrefix(ref, "AS"), 10, 32)
+	return err == nil
 }
 
 // firstMissing is have, the first field named so far that c lacks, or else name.
@@ -487,10 +536,13 @@ func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) boo
 	a, errA := canonical(*before)
 	b, errB := canonical(*after)
 	return errA != nil || errB != nil || !bytes.Equal(a, b) ||
-		slices.ContainsFunc(after.realizedSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
+		slices.ContainsFunc(after.coreSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
 }
 
 func normalizePfBlockerNG(s *pfbSettings) {
+	if len(s.IPFeeds) == 0 {
+		s.IPFeeds = nil
+	}
 	if len(s.IPLists) == 0 {
 		s.IPLists = nil
 	}
@@ -502,6 +554,12 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	}
 	if len(s.Hooks) == 0 {
 		s.Hooks = nil
+	}
+	slices.SortFunc(s.IPFeeds, func(a, b pfbFeed) int { return strings.Compare(a.ID, b.ID) })
+	for i := range s.IPFeeds {
+		if a, err := netip.ParseAddr(s.IPFeeds[i].DownloadFrom); err == nil {
+			s.IPFeeds[i].DownloadFrom = a.String()
+		}
 	}
 	slices.SortFunc(s.Scripts, func(a, b pfbScript) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(s.Credentials, func(a, b pfbCredentials) int { return strings.Compare(a.ID, b.ID) })
@@ -521,10 +579,6 @@ func normalizePfBlockerNG(s *pfbSettings) {
 				slices.Sort(r.Addresses)
 			}
 		}
-		if a, err := netip.ParseAddr(l.DownloadFrom); err == nil {
-			l.DownloadFrom = a.String()
-		}
-		slices.Sort(l.Countries)
 	}
 	if s.IPSettings != nil {
 		slices.Sort(s.IPSettings.Combined)

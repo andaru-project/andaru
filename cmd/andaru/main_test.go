@@ -604,10 +604,12 @@ func TestConfigNATLists(t *testing.T) {
 }
 
 func TestConfigPfBlockerNG(t *testing.T) {
+	const feed = "00000001-0000-4000-8000-000000000001"
 	list, creds := "ipl_00000001-0000-4000-8000-000000000001", "fcr_00000001-0000-4000-8000-000000000001"
 	for args, want := range map[string]ctlRequest{
 		"config list pfblockerng/ipLists":                   {method: "GET", path: "/api/v1/config/pfblockerng/ipLists", kind: "collection"},
 		"config get pfblockerng/ipLists " + list:            {method: "GET", path: "/api/v1/config/pfblockerng/ipLists/" + list, kind: "object"},
+		"config get pfblockerng/ipFeeds " + feed:            {method: "GET", path: "/api/v1/config/pfblockerng/ipFeeds/" + feed, kind: "object"},
 		"config create pfblockerng/credentials":             {method: "POST", path: "/api/v1/config/pfblockerng/credentials", kind: "object"},
 		"config create pfblockerng/scripts":                 {method: "POST", path: "/api/v1/config/pfblockerng/scripts", kind: "object"},
 		"config create pfblockerng/hooks":                   {method: "POST", path: "/api/v1/config/pfblockerng/hooks", kind: "object"},
@@ -626,7 +628,7 @@ func TestConfigPfBlockerNG(t *testing.T) {
 	if _, err := ctlOperation([]string{"config", "order", "pfblockerng/ipLists", "--version", "7", creds}, io.Discard); err == nil {
 		t.Fatal("the ID of credentials ordered the lists")
 	}
-	for _, v := range []config.ChangedView{{Collection: "pfblockerng.ipLists", ID: list, Deleted: true}, {Collection: "pfblockerng.credentials", ID: creds, Deleted: true}, {Collection: "pfblockerng.scripts", ID: "lsc_00000001-0000-4000-8000-000000000001", Deleted: true}, {Collection: "pfblockerng.hooks", ID: "hok_00000001-0000-4000-8000-000000000001", Deleted: true}, {Collection: "pfblockerng.hooks", ID: "pfblockerng.hooks", Version: "2"},
+	for _, v := range []config.ChangedView{{Collection: "pfblockerng.ipLists", ID: list, Deleted: true}, {Collection: "pfblockerng.ipFeeds", ID: feed, Deleted: true}, {Collection: "pfblockerng.credentials", ID: creds, Deleted: true}, {Collection: "pfblockerng.scripts", ID: "lsc_00000001-0000-4000-8000-000000000001", Deleted: true}, {Collection: "pfblockerng.hooks", ID: "hok_00000001-0000-4000-8000-000000000001", Deleted: true}, {Collection: "pfblockerng.hooks", ID: "pfblockerng.hooks", Version: "2"},
 		{Collection: "pfblockerng.ipSettings", ID: "pfblockerng.ipSettings", Deleted: true}, {Collection: "pfblockerng.ipLists", ID: "pfblockerng.ipLists", Version: "4"}} {
 		if !validChanged(v) {
 			t.Fatalf("refused %+v", v)

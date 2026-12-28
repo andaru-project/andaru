@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
-import type { PfbIPList } from '../pfblockerng';
+import type { PfbFeed, PfbIPList, PfbStatus } from '../pfblockerng';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
+import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbFeedsScreen } from './PfbFeedsScreen';
 
@@ -20,15 +21,15 @@ const catalog = {
     {
       name: 'PRI1', description: { i18n: 'group.pri1' }, info: [{ text: { i18n: 'info.false' }, warning: true }, { text: { i18n: 'info.hourly' } }],
       action: 'deny', every: '1h', feeds: [
-        { provider: 'Internet Storm Center', website: 'https://isc.sans.edu/', variants: [{ name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', pastSources: ['https://isc.sans.edu/old.txt'] }] },
-        { provider: 'Gone', discontinued: true, variants: [{ name: 'Gone', source: 'https://gone.example/list.txt' }] },
-        { provider: 'Q-Feeds', variants: [{ name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds', info: [{ text: { i18n: 'info.daily' } }] }] },
-        { provider: 'CINS Army', variants: [{ name: 'CINS_army', source: 'https://cinsscore.com/list/ci-badguys.txt' }] },
+        { provider: 'Internet Storm Center', website: 'https://isc.sans.edu/', variants: [{ id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' }] },
+        { provider: 'Gone', discontinued: true, variants: [{ id: 'id-gone', name: 'Gone', source: 'https://gone.example/list.txt' }] },
+        { provider: 'Q-Feeds', variants: [{ id: 'id-q', name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds', info: [{ text: { i18n: 'info.daily' } }] }] },
+        { provider: 'CINS Army', variants: [{ id: 'id-cins', name: 'CINS_army', source: 'https://cinsscore.com/list/ci-badguys.txt' }] },
       ],
     },
-    { name: 'VPN_4', description: { i18n: 'group.vpn' }, action: 'deny', discontinued: true, feeds: [{ provider: 'Ejrv', discontinued: true, variants: [{ name: 'Ejrv_VPN', source: 'https://ejrv.example/vpn.txt' }] }] },
-    { name: 'HoneyPot', description: { i18n: 'group.honeypot' }, action: 'deny', feeds: [{ provider: 'Project Honey Pot', variants: [{ name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' }] }] },
-    { name: 'NEW_GROUP', description: { i18n: 'group.new' }, action: 'permit', feeds: [{ provider: 'Somebody', variants: [{ name: 'Some', source: 'https://some.example/a.txt' }] }] },
+    { name: 'VPN_4', description: { i18n: 'group.vpn' }, action: 'deny', discontinued: true, feeds: [{ provider: 'Ejrv', discontinued: true, variants: [{ id: 'id-ejrv', name: 'Ejrv_VPN', source: 'https://ejrv.example/vpn.txt' }] }] },
+    { name: 'HoneyPot', description: { i18n: 'group.honeypot' }, action: 'deny', feeds: [{ provider: 'Project Honey Pot', variants: [{ id: 'id-honey', name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' }] }] },
+    { name: 'NEW_GROUP', description: { i18n: 'group.new' }, action: 'permit', feeds: [{ provider: 'Somebody', variants: [{ id: 'id-some', name: 'Some', source: 'https://some.example/a.txt' }] }] },
   ],
   ipv6: [],
   credentials: { qfeeds: { label: { i18n: 'cred.qfeeds' }, register: 'https://qfeeds.com/register', fields: [{ id: 'api_token', label: { i18n: 'cred.token' } }] } },
@@ -39,7 +40,10 @@ const catalog = {
   } },
 };
 
-const isc: PfbIPList = { id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }] };
+const feed: PfbFeed = { id: 'id-isc', name: 'isc', family: 'ipv4', kind: 'download', state: 'enabled', update: { every: 'daily' }, source: 'https://isc.sans.edu/block.txt', format: 'auto' };
+const saved = (...feeds: PfbFeed[]) => ({ ...empty, items: feeds.map((value) => ({ value, version: '3' })) });
+const has = (...refs: string[]): PfbIPList['entries'] => refs.map((ref) => ({ kind: 'feed', ref, enabled: true }));
+const isc: PfbIPList = { id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, entries: has('id-isc') };
 
 function renderFeeds(caps = allCaps, path = '/pfblockerng/feeds') {
   const api = new ApiClient('');
@@ -50,9 +54,11 @@ function renderFeeds(caps = allCaps, path = '/pfblockerng/feeds') {
 const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config': snapshot,
   '/api/v1/config/pfblockerng/ipLists': ordered(isc),
+  '/api/v1/config/pfblockerng/ipFeeds': saved(feed),
   '/api/v1/config/pfblockerng/scripts': empty,
   '/api/v1/config/pfblockerng/credentials': empty,
   '/api/v1/pfblockerng/catalog': catalog,
+  '/api/v1/pfblockerng/status': { feeds: [], failures: [] },
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
 
@@ -60,9 +66,10 @@ const section = (name: string) => screen.getByRole('region', { name });
 const rowOf = (table: HTMLElement, name: string) => within(table).getByText(name).closest('tr')!;
 
 describe('PfbFeedsScreen', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => { vi.unstubAllGlobals(); setTimeZone('local'); });
 
-  it('shows the groups, which feeds a list has by any of their sources, and which are discontinued', async () => {
+  it('shows the groups, which feeds are there by their ID, and which are discontinued', async () => {
     const fetched = routes();
     renderFeeds();
     const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
@@ -75,18 +82,26 @@ describe('PfbFeedsScreen', () => {
     expect(within(section('NEW_GROUP')).getByText('Permit')).toBeInTheDocument();
     const found = rowOf(pri1, 'ISC_Block');
     expect(within(found).getByRole('button', { name: 'Open list Mine' })).toBeInTheDocument();
-    expect(found.textContent).toContain('Uses the other scheme, http or https');
     expect(within(found).getByRole('link', { name: 'Internet Storm Center' })).toHaveAttribute('href', 'https://isc.sans.edu/');
-    // A feed a list has cannot be added again.
-    expect(within(found).getByRole('button', { name: 'Add ISC_Block' })).toBeDisabled();
-    expect(found.textContent).toContain('Already in list Mine');
-    const gone = within(pri1).getByRole('button', { name: 'Add Gone' }).closest('tr')!;
-    expect(gone.textContent).toContain('Discontinued');
-    expect(within(gone).getByRole('button', { name: 'Add Gone' })).toBeDisabled();
+    // A feed that is there is edited, under the name it was given, and not added again.
+    expect(within(found).queryByRole('button', { name: 'Add ISC_Block' })).toBeNull();
+    expect(within(found).getByRole('button', { name: 'Edit isc' })).toBeInTheDocument();
+    // One that cannot be added says why, in words that anybody gets.
+    const gone = within(pri1).getByText('Cannot be added: discontinued').closest('tr')!;
+    expect(gone.textContent).toContain('GoneDiscontinued');
+    expect(within(gone).queryByRole('button', { name: 'Add Gone' })).toBeNull();
     expect(rowOf(screen.getByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs').textContent).toContain('Needs script ip_pre_pfB_ProjectHoneyPot.star');
     // A group the provider stopped, and one with nothing that can be added, cannot be added.
-    expect(within(section('VPN_4')).getByRole('button', { name: 'Add as list' })).toBeDisabled();
+    expect(within(section('VPN_4')).queryByRole('button', { name: 'Add as list' })).toBeNull();
     expect(section('VPN_4').textContent).toContain('Nothing to add: its feeds are discontinued');
+    // Its feeds are closed until asked for, or while the filter finds one.
+    expect(screen.queryByRole('table', { name: 'Feeds of VPN_4' })).toBeNull();
+    fireEvent.click(within(section('VPN_4')).getByRole('button', { name: 'Feeds of VPN_4', expanded: false }));
+    expect(await screen.findByRole('table', { name: 'Feeds of VPN_4' })).toBeInTheDocument();
+    fireEvent.click(within(section('VPN_4')).getByRole('button', { name: 'Feeds of VPN_4', expanded: true }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Feeds of VPN_4' })).toBeNull());
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'ejrv' } });
+    expect(await screen.findByRole('table', { name: 'Feeds of VPN_4' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'cins' } });
     expect(section('PRI1').textContent).toContain('Showing 1 of 4 feeds');
     expect(within(section('PRI1')).getByRole('button', { name: 'Add as list' })).toBeEnabled();
@@ -94,6 +109,75 @@ describe('PfbFeedsScreen', () => {
     expect(screen.queryByRole('table', { name: 'Feeds of PRI1' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
     expect(await screen.findByText('No IPv6 feeds in the catalog')).toBeInTheDocument();
+  });
+
+  it('shows every feed that is there: what it is, how it updates, its state and its lists', async () => {
+    const status = { feeds: [{ id: 'id-isc', checkedAt: '2026-12-21T08:00:00Z' }], failures: [{ kind: 'feed', id: 'id-own', name: 'own', family: 'ipv4', since: '2026-12-20T08:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } }] } as unknown as PfbStatus;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Off', enabled: false }, { ...isc, id: 'ipl_3', name: 'Without', entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }),
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold' }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', state: 'flex' },
+        { id: 'id-names', name: 'names', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'weekly' } }, { id: 'id-typed', name: 'typed', family: 'ipv4', kind: 'custom', text: '192.0.2.1' }, { ...feed, id: 'id-six', name: 'six', family: 'ipv6' }),
+      '/api/v1/pfblockerng/status': status,
+    });
+    renderFeeds();
+    const table = await screen.findByRole('table', { name: 'Your feeds' });
+    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('iscCatalog'));
+    expect(within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('p')!.textContent)).toEqual(['isc', 'names', 'own', 'typed', 'version']);
+    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
+    expect(rowOf(table, 'isc').textContent).toContain('MineOffList offWithoutFeed off');
+    expect(rowOf(table, 'own').textContent).toMatch(/ownOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
+    expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
+    expect(rowOf(table, 'version').textContent).toContain('Own versionDailyFlex');
+    expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');
+    expect(rowOf(table, 'typed').textContent).toContain('typedCustom SourceNothing to update');
+    // The known feed names its own version beside it, and each can be edited.
+    const known = rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'ISC_Block');
+    expect(within(known).getByRole('button', { name: 'Edit isc' })).toHaveTextContent('Edit isc');
+    expect(within(known).getByRole('button', { name: 'Edit version' })).toHaveTextContent('Edit version');
+    // One that lists have is not deleted: the dialog says which, without a way to delete.
+    fireEvent.click(within(rowOf(table, 'isc')).getByRole('button', { name: 'Delete isc' }));
+    const ask = await screen.findByRole('dialog', { name: 'Delete feed' });
+    expect(ask).toHaveTextContent('Lists have this feed: Mine, Off, and Without. Remove it from those lists first.');
+    expect(within(ask).queryByRole('button', { name: 'Delete feed' })).toBeNull();
+  });
+
+  it('shows the feeds without their state when the state cannot be read, says so, and reads it again', async () => {
+    let answer: (response: Response) => void = () => {};
+    let again = false;
+    routes({ '/api/v1/pfblockerng/status': () => (again ? new Promise<Response>((resolve) => { answer = resolve; }) : jsonResponse(500, { error: { code: 'INTERNAL', message: 'No state.' } })) });
+    renderFeeds();
+    expect(await screen.findByRole('table', { name: 'Your feeds' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert', { name: 'The state of the feeds is unavailable' })).toHaveTextContent('No state.');
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    again = true;
+    fireEvent.click(refresh);
+    // The feeds and the catalog are there again; the button still waits for the state.
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    expect(refresh).toBeDisabled();
+    answer(jsonResponse(200, { feeds: [], failures: [] }));
+    await waitFor(() => expect(refresh).toBeEnabled());
+    expect(screen.queryByRole('alert', { name: 'The state of the feeds is unavailable' })).toBeNull();
+  });
+
+  it('does not offer lists that are not there', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, id: 'ipl_6', name: 'Six', family: 'ipv6', entries: [] }) });
+    renderFeeds();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add CINS_army' }));
+    expect(await screen.findByRole('menuitem', { name: 'To a new list' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'To existing lists' })).toBeNull();
+  });
+
+  it('deletes a feed that no list has, once asked', async () => {
+    const fetched = routes({ '/api/v1/config/pfblockerng/ipLists': ordered(), 'DELETE /api/v1/config/pfblockerng/ipFeeds/id-isc': () => new Response(null, { status: 204 }) });
+    renderFeeds();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete isc' }));
+    const deletes = () => fetched.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+    const ask = await screen.findByRole('dialog', { name: 'Delete feed' });
+    expect(deletes()).toHaveLength(0);
+    fireEvent.click(within(ask).getByRole('button', { name: 'Delete feed' }));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    expect(new Headers(deletes()[0][1]?.headers).get('If-Match')).toBe('"id-isc.3"');
   });
 
   it('adds a feed that needs an account only once its credentials are saved, named as the catalog has them', async () => {
@@ -108,7 +192,8 @@ describe('PfbFeedsScreen', () => {
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
     expect(row.textContent).toContain('Community data refreshes daily.');
     expect(within(row).getByRole('link', { name: 'Register with Q-Feeds' })).toHaveAttribute('href', 'https://qfeeds.com/register');
-    expect(within(row).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeDisabled();
+    expect(within(row).queryByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeNull();
+    expect(row.textContent).toContain('Cannot be added until its credentials are complete');
     fireEvent.click(within(row).getByRole('button', { name: 'Add credentials for Q-Feeds' }));
     const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
     expect(modal.textContent).toContain('The fields Q-Feeds asks for');
@@ -121,65 +206,50 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(within(rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeEnabled());
   });
 
-  it('says that a list\'s feed of a provider uses no saved credentials', async () => {
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'q', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token=x', format: 'auto', state: 'enabled' }] }) });
+  it('says of a feed\'s chosen variant what it needs, and why a group cannot be added', async () => {
+    const variant = (id: string, name: string, credential?: string) => ({ id, name, source: `https://bambenek.example/${name}`, credential });
+    routes({ '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('id-a', 'BBC_C2'), variant('id-b', 'BBC_C2_Agr', 'qfeeds')] }] }] } });
     renderFeeds();
-    const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
-    expect(row.textContent).toContain('The feed in list Mine uses no saved credentials for Q-Feeds');
-    expect(row.textContent).not.toContain('Signs in');
-  });
-
-  it('says of a feed\'s chosen variant what it needs, not of another that a list has, and why a group cannot be added', async () => {
-    const variant = (name: string) => ({ name, source: `https://bambenek.example/${name}?key={key}`, credential: 'qfeeds' });
-    routes({
-      '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('BBC_C2'), variant('BBC_C2_Agr')] }] }] },
-      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'c2', source: 'https://bambenek.example/BBC_C2?key=x', format: 'auto', state: 'enabled' }] }),
-    });
-    renderFeeds();
-    const pri3 = await screen.findByRole('table', { name: 'Feeds of PRI3' });
-    const row = within(pri3).getAllByRole('row')[1];
-    expect(row.textContent).toContain('The feed in list Mine uses no saved credentials for Q-Feeds');
-    expect(section('PRI3').textContent).toContain('Nothing to add: lists have its feeds, or feeds of the same names');
+    const row = within(await screen.findByRole('table', { name: 'Feeds of PRI3' })).getAllByRole('row')[1];
+    expect(within(section('PRI3')).getByRole('button', { name: 'Add as list' })).toBeEnabled();
     fireEvent.change(within(row).getByRole('combobox', { name: 'Feed of Bambenek' }), { target: { value: '1' } });
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
-    expect(within(section('PRI3')).getByRole('button', { name: 'Add as list' })).toBeDisabled();
+    expect(within(section('PRI3')).queryByRole('button', { name: 'Add as list' })).toBeNull();
     expect(section('PRI3').textContent).toContain('Nothing to add until credentials are saved');
   });
 
-  it('adds a group as a new list of the feeds that can join it, and names those left out', async () => {
-    let body: unknown;
-    routes({ 'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: { ...isc, id: 'ipl_2', name: 'PRI1' }, version: '1' }); } });
+  it('adds a group as a new list, with the feeds that are not there yet, and names those left out', async () => {
+    let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
+    routes({ 'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); } });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
     fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('PRI1');
-    const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
-    expect(notice.textContent).toContain('Left out until their credentials are saved: QFeeds_Malware_IP.');
-    expect(notice.textContent).toContain('Left out, as a list has them already: ISC_Block.');
+    expect(within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent).toContain('Left out until their credentials are saved: QFeeds_Malware_IP.');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
-    await waitFor(() => expect(body).toMatchObject({ name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', update: { every: '1h' } }));
-    expect((body as { feeds: unknown[] }).feeds).toEqual([expect.objectContaining({ name: 'CINS_army', state: 'enabled' })]);
+    await waitFor(() => expect(body.operations).toHaveLength(2));
+    // The feed that is there is used as it is; only the other is made.
+    expect(body.operations![0]).toMatchObject({ op: 'create', collection: 'pfblockerng.ipFeeds', value: { id: 'id-cins', name: 'CINS_army', update: { every: '1h' } } });
+    expect(body.operations![1]).toMatchObject({ op: 'create', collection: 'pfblockerng.ipLists', value: { name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', entries: has('id-isc', 'id-cins') } });
   });
 
-  it('adds a feed with the script it needs to a list, with what the list held kept, unsaved until saved', async () => {
-    let body: { feeds?: unknown[] } = {};
-    routes({ 'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: isc, version: '3' }); } });
+  it('adds a known feed to lists that are there, in one save', async () => {
+    let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
+    routes({ 'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); } });
     renderFeeds();
     fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mine' }));
-    const drawer = await screen.findByRole('dialog');
-    const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
-    expect(notice.textContent).toContain('HoneyPot_IPs is added to this list.');
-    expect(notice.textContent).not.toContain('catalog');
-    // The feed that was there has no script, the new one the catalog's.
-    expect(within(drawer).getAllByRole('combobox', { name: /^Script/ }).map((s) => (s as HTMLSelectElement).value)).toEqual(['', 'shipped']);
-    expect(within(drawer).getByRole('textbox', { name: /File name of the script/ })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(body.feeds).toEqual([
-      { name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' },
-      { name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', format: 'auto', state: 'enabled', script: 'ip_pre_pfB_ProjectHoneyPot.star' },
-    ]));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'To existing lists' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Add IPv4 feed' });
+    expect(within(drawer).getByText('A feed of the catalog')).toBeInTheDocument();
+    expect(within(drawer).getByRole('textbox', { name: 'Script' })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
+    await waitFor(() => expect(within(drawer).getByRole('textbox', { name: /^Name/ })).toHaveFocus());
+    fireEvent.click(within(drawer).getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Mine' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save feed' }));
+    await waitFor(() => expect(body.operations).toHaveLength(2));
+    expect(body.operations![0]).toMatchObject({ op: 'create', value: { id: 'id-honey', name: 'HoneyPot_IPs', script: 'ip_pre_pfB_ProjectHoneyPot.star' } });
+    expect(body.operations![1]).toMatchObject({ op: 'replace', id: 'ipl_1', value: { entries: has('id-isc', 'id-honey') } });
   });
 
   it('holds back a feed whose credentials lack a field it signs in with, and points to them', async () => {
@@ -187,7 +257,7 @@ describe('PfbFeedsScreen', () => {
     routes({ '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'qfeeds', secrets: { key } }, version: '1' }] } });
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
-    expect(within(row).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeDisabled();
+    expect(within(row).queryByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeNull();
     expect(row.textContent).toContain('Credentials qfeeds have no field api_token: add it to them to use this feed');
     expect(row.textContent).not.toContain('Signs in');
     fireEvent.click(within(row).getByRole('button', { name: 'See credentials' }));
@@ -195,7 +265,7 @@ describe('PfbFeedsScreen', () => {
   });
 
   it('adds a group as a new list beside a list of its name that has none of its feeds', async () => {
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'PRI1', feeds: [], entries: '192.0.2.1\n' }) });
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'PRI1', entries: [] }) });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
     expect(within(section('PRI1')).queryByRole('button', { name: 'Open list PRI1' })).toBeNull();
@@ -215,22 +285,17 @@ describe('PfbFeedsScreen', () => {
     expect(within(section('PRI1')).getByRole('button', { name: 'Add CINS_army' })).toBeEnabled();
   });
 
-  it('holds back a feed whose name a list has', async () => {
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'CINS_army', source: 'https://mine.example/cins.txt', format: 'auto', state: 'enabled' }] }) });
-    renderFeeds();
-    const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'CINS_army');
-    expect(within(row).getByRole('button', { name: 'Add CINS_army' })).toBeDisabled();
-    expect(row.textContent).toContain('List Mine has a feed named CINS_army');
-  });
-
   it('shows a viewer the catalog and the lists, and offers no change', async () => {
     routes();
     renderFeeds(['configuration.read']);
-    const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
     expect(screen.queryByRole('button', { name: 'Add as list' })).toBeNull();
-    expect(within(pri1).queryByRole('button', { name: /^Add / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Add|Edit|Delete) / })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'View isc' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'View list Mine' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Open list Mine' })).toBeNull();
     expect(screen.queryByText(/Adding a feed or a group/)).toBeNull();
-    expect(screen.getByText("Known feeds from pfBlockerNG's catalog, in groups, and the lists that have them.")).toBeInTheDocument();
+    expect(screen.getByText("The feeds of the IP lists, and pfBlockerNG's catalog of known feeds.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
     expect(screen.queryByText(/add its credentials/)).toBeNull();
@@ -247,6 +312,7 @@ describe('PfbFeedsScreen', () => {
     routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The catalog of known feeds cannot be read. Lists can still be added by hand.' } }) });
     renderFeeds();
     expect(await screen.findByText(/The catalog of known feeds cannot be read/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Your feeds' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect(await screen.findByRole('button', { name: 'Add credentials' })).toBeInTheDocument();
     expect(screen.getByRole('alert', { name: 'The catalog of known feeds is unavailable' })).toBeInTheDocument();
@@ -276,15 +342,20 @@ describe('PfbFeedsScreen', () => {
     const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
     const lost = { ...key, secret: 'pfb_credential_2', isSet: false, unresolved: true };
     routes({
-      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, name: 'Drop', feeds: [{ ...isc.feeds![0], credential: 'fcr_1' }] }),
+      '/api/v1/config/pfblockerng/ipLists': ordered(isc),
+      '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, credential: 'fcr_1' }),
       '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key, token: lost } }, version: '4' }] },
       'PUT /api/v1/config/pfblockerng/credentials/fcr_1': () => new Promise<Response>(() => {}),
     });
     const fetch = vi.mocked(globalThis.fetch);
     renderFeeds();
     fireEvent.click(await screen.findByRole('tab', { name: 'Credentials' }));
-    expect(await screen.findByRole('button', { name: 'Delete Vendor' })).toBeDisabled();
-    expect(screen.getByText('Drop (IPv4)')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Vendor' }));
+    const ask = await screen.findByRole('dialog', { name: 'Delete credentials' });
+    expect(ask).toHaveTextContent('isc (IPv4)');
+    expect(within(ask).queryByRole('button', { name: 'Delete credentials' })).toBeNull();
+    fireEvent.click(within(ask).getAllByRole('button', { name: 'Close' })[1]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));

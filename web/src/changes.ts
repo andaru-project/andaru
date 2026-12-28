@@ -3,6 +3,7 @@ import type { ApiClient } from './api';
 import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { countryName } from './pfbCountries';
+import { familyName } from './pfblockerng';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply, type Snapshot } from './types';
 
@@ -166,15 +167,16 @@ const namedCollections = [
   'aliases.ports',
   'nat.portForwards',
   'nat.oneToOne',
+  'pfblockerng.ipFeeds',
   'pfblockerng.scripts',
   'pfblockerng.hooks',
   'pfblockerng.credentials',
 ];
 
-function collectionItems(declaration: Declaration, path: string): Array<{ id?: unknown; name?: unknown }> {
+function collectionItems(declaration: Declaration, path: string): Array<{ id?: unknown; name?: unknown; family?: unknown }> {
   let node: unknown = declaration;
   for (const key of path.split('.')) node = node && typeof node === 'object' ? (node as Declaration)[key] : undefined;
-  return Array.isArray(node) ? (node as Array<{ id?: unknown; name?: unknown }>) : [];
+  return Array.isArray(node) ? (node as Array<{ id?: unknown; name?: unknown; family?: unknown }>) : [];
 }
 
 // referenceNames maps internal object IDs from live and saved declarations to human-readable names for diff display.
@@ -185,7 +187,9 @@ export function referenceNames(live: Declaration, head: Declaration): Map<string
     for (const path of namedCollections) {
       for (const item of collectionItems(source, path)) {
         if (item && typeof item === 'object' && typeof item.id === 'string' && item.id && item.id !== firewallZone && typeof item.name === 'string' && item.name) {
-          names.set(item.id, item.name);
+          // As its lists, a feed of pfBlockerNG may share its name with one of the other family.
+          const family = path === 'pfblockerng.ipFeeds' && (item.family === 'ipv4' || item.family === 'ipv6') ? familyName[item.family] : undefined;
+          names.set(item.id, family ? t('pfb.feed.named', { name: item.name, family }) : item.name);
         }
       }
     }
@@ -211,20 +215,20 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
-  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'feeds.credential', 'feeds.script']),
+  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'entries.ref']),
+  'pfblockerng.ipFeeds': new Set(['catalogFeed', 'credential', 'script']),
   'pfblockerng.hooks': new Set(['']),
   'pfblockerng.ipSettings': new Set(),
 };
 
-// Countries by their codes, which the browser names.
-const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'countries', 'pfblockerng.ipSettings': 'reputation.excludedCountries' };
+// Countries by their codes, which the browser names. An AS number, which a list's entry can be too, stays as it is.
+const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'entries.ref', 'pfblockerng.ipSettings': 'reputation.excludedCountries' };
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
 export function resolveReferences(value: unknown, names: Map<string, string>, collection: string, path = ''): unknown {
   const allowed = referencePaths[collection];
   if (!allowed) return value;
-  if (typeof value === 'string' && countryPaths[collection] === path) return countryName(value);
-  if (typeof value === 'string') return allowed.has(path) ? names.get(value) ?? value : value;
+  if (typeof value === 'string') return (allowed.has(path) ? names.get(value) : undefined) ?? (countryPaths[collection] === path ? countryName(value) : value);
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));
   }

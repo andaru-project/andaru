@@ -9,9 +9,9 @@ import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
-  countryDataFailure, failedPart, hasCountryAccess,
-  actionColor, limitOptions, combinedEntries, dropRowErrors, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
-  type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
+  countryDataFailure, hasCountryAccess, listFailures,
+  actionColor, limitOptions, combinedEntries, dropRowErrors, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
+  type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, Session, Snapshot } from '../types';
@@ -24,6 +24,7 @@ import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { CounterFigures } from './FirewallCounters';
 import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
 import { CountryPicker } from './PfbCountries';
+import { countryNames, someNames } from '../pfbCountries';
 import { UnlocksSection } from './PfbUnlocks';
 import { newRowKey } from '../dhcpEdit';
 
@@ -31,6 +32,13 @@ interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; 
 
 type Tab = 'general' | 'geoip' | 'reputation' | PfbFamily;
 const tabs: Tab[] = ['general', 'geoip', 'reputation', 'ipv4', 'ipv6'];
+
+// failedPart is what failed of a list: a feed or some of its countries or AS numbers, or the list itself.
+function failedPart(f: PfbFailure): string {
+  if (f.kind === 'feed') return t('pfb.lists.state.feed', { feed: f.name });
+  if (f.kind === 'country') return countryNames(f.refs ?? [], 3);
+  return f.kind === 'asn' ? someNames(f.refs ?? [], 3) : t('pfb.failures.wholeList');
+}
 
 // What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
 // Core's check time is the only one it shows.
@@ -40,8 +48,8 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   if (!status) return <Text size="sm" c="dimmed">{t('pfb.lists.state.unknown')}</Text>;
   const live = (status.lists ?? []).some((l) => l?.id === list.id);
   if (!list.enabled) return <Text size="sm" c="dimmed">{t(live ? 'pfb.lists.state.offPending' : 'pfb.lists.state.off')}</Text>;
-  const failures = (status.failures ?? []).filter((f) => f?.id === list.id);
-  const checked = latestCheck(status, list.id);
+  const failures = listFailures(status, list);
+  const checked = latestCheck(status, list);
   const first = !status.update && !checked; // a running Update proves nothing either way
   return (
     <Stack gap={2}>
@@ -54,10 +62,10 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
           </>
         )}
       {failures.map((f, i) => (
-        <Stack key={`${f.feed}/${i}`} gap={0}>
+        <Stack key={`${f.kind}/${f.id}/${i}`} gap={0}>
           <Group gap={4} wrap="wrap">
             <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
-            <Text size="xs" c="dimmed">{f.feed ? t('pfb.lists.state.feed', { feed: f.feed }) : failedPart(f)}</Text>
+            <Text size="xs" c="dimmed">{failedPart(f)}</Text>
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
           <Text size="xs">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
@@ -83,14 +91,14 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
   );
 }
 
-// contents says what a list is made of: feeds, countries, entries of its own.
+// contents says what a list is made of: feeds, countries and AS numbers, those that are off left out.
 function contents(list: PfbIPList): string {
-  const feeds = (list.feeds ?? []).length;
-  const countries = (list.countries ?? []).length;
+  const count = (kind: string) => (list.entries ?? []).filter((e) => e.kind === kind && e.enabled).length;
+  const [feeds, countries, asns] = ['feed', 'country', 'asn'].map(count);
   return [
-    feeds > 0 || countries === 0 ? t('pfb.lists.feeds', { count: feeds }) : '',
+    feeds > 0 || countries + asns === 0 ? t('pfb.lists.feeds', { count: feeds }) : '',
     countries > 0 ? t('pfb.lists.countries', { count: countries }) : '',
-    list.entries?.trim() ? t('pfb.lists.ownEntries') : '',
+    asns > 0 ? t('pfb.lists.asns', { count: asns }) : '',
   ].filter(Boolean).join(' · ');
 }
 
@@ -102,7 +110,6 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: list.id, disabled: !unlocked || busy });
   const title = t('pfb.lists.row.title', { position, name: list.name });
   const action = pfbActions.includes(list.action) ? list.action : 'alias';
-  const every = list.update?.every;
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!list.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       <Table.Td data-label={t('pfb.lists.column.position')} data-column="position">
@@ -122,10 +129,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         <Badge variant="light" color={actionColor[action]}>{t(`pfb.action.${action}`)}</Badge>
         <Text size="xs" c="dimmed">{directions(list)}</Text>
       </Table.Td>
-      <Table.Td data-label={t('pfb.lists.column.updates')}>
-        <Text size="sm">{every && pfbEvery.includes(every) ? t(`pfb.every.${every}`) : '—'}</Text>
-        <Text size="xs" c="dimmed">{contents(list)}</Text>
-      </Table.Td>
+      <Table.Td data-label={t('pfb.list.entries')}><Text size="sm">{contents(list)}</Text></Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
       {counters && <Table.Td data-label={t('pfb.lists.column.firewall')}><InFirewall list={list} counters={counters} /></Table.Td>}
       <Table.Td className="rule-actions">
@@ -152,8 +156,8 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
     const seq = ++readSeq.current;
-    const [lists, scripts, credentials, saved, snapshot] = await Promise.all([api.pfbLists(), api.pfbScripts(), api.pfbCredentials(), api.pfbSettings(), api.config()]);
-    return { lists, scripts: scripts.items, credentials: credentials.items, settings: { saved, seq } satisfies LoadedSettings, snapshot };
+    const [lists, feeds, scripts, credentials, saved, snapshot] = await Promise.all([api.pfbLists(), api.pfbFeeds(), api.pfbScripts(), api.pfbCredentials(), api.pfbSettings(), api.config()]);
+    return { lists, feeds: feeds.items, scripts: scripts.items, credentials: credentials.items, settings: { saved, seq } satisfies LoadedSettings, snapshot };
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);
@@ -195,7 +199,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
               <Stack gap="lg">
                 <UnlocksSection ref={unlocks} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />
                 <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
-                <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
+                <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} feeds={data.feeds} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
             )}
@@ -232,6 +236,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
 
 interface ListsData {
   lists: OrderedList<PfbIPList>;
+  feeds: Array<SavedObject<PfbFeed>>;
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
   settings: LoadedSettings;
@@ -316,7 +321,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
             <SortableContext items={order} strategy={verticalListSortingStrategy}>
               <ScrollArea>
                 <Table className="data-table rules" verticalSpacing="xs" aria-label={t('pfb.lists.table', { family: familyName[family] })}>
-                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th>{counters && <Table.Th>{t('pfb.lists.column.firewall')}</Table.Th>}<Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.list.entries')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th>{counters && <Table.Th>{t('pfb.lists.column.firewall')}</Table.Th>}<Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (
                       <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone} counters={counters}
@@ -335,7 +340,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          scripts={data.scripts} credentials={data.credentials} place={place} countryAccess={hasCountryAccess(data.settings.saved?.value)} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          lists={all} feeds={data.feeds} scripts={data.scripts} credentials={data.credentials} place={place} countryAccess={hasCountryAccess(data.settings.saved?.value)} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
           onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}

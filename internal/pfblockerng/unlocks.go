@@ -40,7 +40,7 @@ func (c Client) Unlocks(ctx context.Context) (Unlocks, error) {
 var ErrUncertain = errors.New("Core may have made the change")
 
 // SetUnlocks makes unlocks the only ones, and says whether that waits. It is Conflict when a set does
-// not hold the address of a new one, or holds it for the list's own entries, which Core never opens. Core may have made the
+// not hold the address of a new one, or holds it for a Custom Source, which Core never opens. Core may have made the
 // rest of the change then.
 func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, err error) {
 	var answer struct{ Queued bool }
@@ -51,8 +51,8 @@ func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, 
 	return answer.Queued, err
 }
 
-// Holder is a set that holds an address, also one that lets it through for now. Own says that the set is a list's and has entries of a
-// list's own, whether or not the address is among them.
+// Holder is a set that holds an address, also one that lets it through for now. Own says that the set is a list's and has
+// Custom Sources, whether or not the address is in one.
 type Holder struct {
 	Table string
 	Own   bool

@@ -65,13 +65,13 @@ type CatalogFeed struct {
 	Variants     []CatalogVariant `json:"variants"`
 }
 
-// CatalogVariant is what a list's feed is made of: its name, its source, and how it signs in.
+// CatalogVariant is what a feed is made of: its name, its source, and how it signs in.
 type CatalogVariant struct {
+	// ID is the ID of the feed that is made of it.
+	ID     string        `json:"id"`
 	Name   string        `json:"name"`
 	Info   []catalogInfo `json:"info,omitempty"`
 	Source string        `json:"source"`
-	// PastSources are addresses the feed had before: a list's feed with one of them is this feed.
-	PastSources []string `json:"pastSources,omitempty"`
 	// Script is the file name of a script pfBlockerNG ships, which the feed needs to be read.
 	Script string `json:"script,omitempty"`
 	// Credential names one of the catalog's Credentials; the fields sign in, or are {field} in Source or a header.
@@ -116,12 +116,12 @@ var catalogAction = map[string]string{"block": "deny", "deny": "deny", "permit":
 
 // rawFeed is a feed of the catalog, or an alternative of one.
 type rawFeed struct {
+	ID         string
 	Status     string
 	Info       []rawInfo
 	Feed       string
 	Website    string
 	URL        string
-	PastURLs   []string `json:"past_urls"`
 	Header     string
 	Script     string
 	Credential string
@@ -268,7 +268,7 @@ func infos(raw []rawInfo) (out []catalogInfo) {
 }
 
 func catalogVariant(f rawFeed) CatalogVariant {
-	v := CatalogVariant{Name: f.Header, Info: infos(f.Info), Source: f.URL, PastSources: f.PastURLs, Script: f.Script, Credential: f.Credential}
+	v := CatalogVariant{ID: f.ID, Name: f.Header, Info: infos(f.Info), Source: f.URL, Script: f.Script, Credential: f.Credential}
 	if len(f.Basic) == 2 {
 		v.UserField, v.PasswordField = f.Basic[0], f.Basic[1]
 	}

@@ -715,6 +715,7 @@ func realized(value json.RawMessage) []byte {
 	}
 	if raw, ok := d["pfblockerng"]; ok {
 		var p struct {
+			IPFeeds     []map[string]any `json:"ipFeeds,omitempty"`
 			IPLists     []map[string]any `json:"ipLists,omitempty"`
 			Scripts     []map[string]any `json:"scripts,omitempty"`
 			Hooks       []map[string]any `json:"hooks,omitempty"`
@@ -733,7 +734,7 @@ func realized(value json.RawMessage) []byte {
 					delete(o, "description")
 				}
 			}
-			for _, o := range slices.Concat(p.IPLists, p.Scripts, p.Hooks, p.Credentials) {
+			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
 			}
 			references := []any{p.IPSettings["ipinfoToken"]}
@@ -744,7 +745,6 @@ func realized(value json.RawMessage) []byte {
 				references = append(references, proxy["password"])
 			}
 			for _, c := range p.Credentials {
-				delete(c, "name")
 				secrets, _ := c["secrets"].(map[string]any)
 				references = slices.AppendSeq(references, maps.Values(secrets))
 			}

@@ -55,7 +55,7 @@ describe('UnlocksSection', () => {
   });
 
   it('shows a refusal of the address at its field, keeps what was typed, and any other failure above the table', async () => {
-    let answer = failure(409, 'OWN_ENTRIES', 'It is in the own entries of: List2.');
+    let answer = failure(409, 'CUSTOM_SOURCE', 'It is in a Custom Source of: List2.');
     const fetch = fetchRoutes({ [path]: view([]), [`POST ${path}`]: () => answer() });
     show();
     const field = await screen.findByLabelText('Blocked address');
@@ -67,11 +67,11 @@ describe('UnlocksSection', () => {
     fireEvent.change(screen.getByLabelText('For'), { target: { value: '24h' } });
     expect(screen.queryByText('Enter the address to unlock.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
-    expect(await screen.findByText('It is in the own entries of: List2.')).toBeInTheDocument();
-    expect(field).toHaveAccessibleDescription('It is in the own entries of: List2.');
+    expect(await screen.findByText('It is in a Custom Source of: List2.')).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription('It is in a Custom Source of: List2.');
     expect(field).toHaveValue('192.0.2.9');
     expect(screen.getByLabelText('For')).toHaveDisplayValue('24 hours');
-    expect(screen.getByRole('alert')).toHaveTextContent(/^It is in the own entries of: List2\.$/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/^It is in a Custom Source of: List2\.$/);
     answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));

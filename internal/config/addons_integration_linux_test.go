@@ -355,6 +355,28 @@ func TestAddonWebUIRejectsManagementHost(t *testing.T) {
 	}
 }
 
+// A feed of pfBlockerNG's catalog keeps the catalog's ID, so it can be added again after it was deleted.
+func TestPfBlockerNGFeedAddedAgain(t *testing.T) {
+	store := openAddonTestStore(t)
+	actor := authz.Actor{Kind: "system", ID: "root"}
+	create := Operation{Op: "create", Collection: "pfblockerng.ipFeeds", Value: json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000004","name":"Example","family":"ipv4",
+		"kind":"download","source":"https://lists.example.com/a.txt","format":"auto","state":"enabled","update":{"every":"daily"}}`)}
+	added, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err == nil {
+		t.Fatal("one ID was added twice")
+	}
+	remove := Operation{Op: "delete", Collection: create.Collection, ID: "00000000-0000-4000-8000-000000000004", ExpectedVersion: &added.SavedVersion}
+	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{remove}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err != nil {
+		t.Fatalf("add it again: %v", err)
+	}
+}
+
 func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 	ctx := t.Context()
 	dir := filepath.Join(t.TempDir(), "state")
