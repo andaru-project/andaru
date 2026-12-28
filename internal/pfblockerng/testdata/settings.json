@@ -176,6 +176,7 @@
         "groups": [
           {
             "action": "Alias_Deny",
+            "cidrLimit": 20,
             "entries": [
               {
                 "enabled": true,
@@ -236,11 +237,11 @@
             ],
             "listClass": "deny",
             "name": "Abuse",
-            "statesRemoval": true,
-            "suppressionCidr": 20
+            "statesRemoval": true
           },
           {
             "action": "Disabled",
+            "cidrLimit": 0,
             "entries": [
               {
                 "enabled": true,
@@ -261,8 +262,7 @@
             ],
             "listClass": "permit",
             "name": "Off",
-            "statesRemoval": false,
-            "suppressionCidr": 0
+            "statesRemoval": false
           }
         ]
       }
@@ -330,6 +330,8 @@
     },
     "ingest": {
       "values": {
+        "cidrLimitV4": 16,
+        "cidrLimitV6": 48,
         "dnsblIp": false,
         "feedHostAllowlist": [
           {
@@ -344,12 +346,10 @@
         "proxyUrl": "http://p.example:3128",
         "proxyUser": "u",
         "requireConverterScripts": true,
+        "reservedFilter": true,
         "scheduledWorkDisabled": false,
         "selfAddresses": [],
-        "skipFeedLimit": 3,
-        "suppression": true,
-        "suppressionCidrV4": 16,
-        "suppressionCidrV6": 48
+        "skipFeedLimit": 3
       }
     },
     "maintenance": {
@@ -393,23 +393,7 @@
         "max": true,
         "maxLimit": 5,
         "pMax": false,
-        "pMaxLimit": 50,
-        "suppressionV4": [
-          {
-            "cidr": "192.0.2.7/32"
-          },
-          {
-            "cidr": "10.0.0.0/8"
-          }
-        ],
-        "suppressionV6": [
-          {
-            "cidr": "2001:db8::/48"
-          },
-          {
-            "cidr": "2001:db8:1::5/128"
-          }
-        ]
+        "pMaxLimit": 50
       }
     },
     "schedule": {
@@ -429,5 +413,5 @@
       }
     }
   },
-  "revision": 2073640970372081
+  "revision": 1644141268894573
 }

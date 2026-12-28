@@ -57,7 +57,7 @@ func pfbCustomMap(fields map[string]any) map[string]any {
 
 func pfbSettingsMap(fields map[string]any) map[string]any {
 	return with(map[string]any{"place": "listsFirst", "scheduledUpdates": true,
-		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true, "suppression": true}, fields)
+		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true, "reservedFilter": true}, fields)
 }
 
 // pfbFixture is a configuration with lists, a feed of each family, two scripts, two hooks, and the credentials {user, token}.
@@ -83,14 +83,14 @@ func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 func TestPfBlockerNGAccepted(t *testing.T) {
 	d := pfbFixture(t,
 		pfbListMap(map[string]any{
-			"inbound":          map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
-			"suppressionLimit": 32, "killStates": true,
+			"inbound":   map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
+			"cidrLimit": 32, "killStates": true,
 			"entries": []any{pfbEntryMap("asn", "AS4294967295"), pfbEntryMap("feed", pfbFeed4), map[string]any{"kind": "country", "ref": "NL", "enabled": false}},
 		}),
 		// The other family may use the same name, for the list and for a feed, and one feed may be in several lists.
 		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "killStates": false,
 			"entries": []any{pfbEntryMap("country", "XK"), pfbEntryMap("feed", pfbFeed6)}}),
-		pfbListMap(map[string]any{"id": "ipl_00000000-0000-4000-8000-000000000003", "name": "Again", "suppressionLimit": 0}))
+		pfbListMap(map[string]any{"id": "ipl_00000000-0000-4000-8000-000000000003", "name": "Again", "cidrLimit": 0}))
 	id := func(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
 	section := d["pfblockerng"].(map[string]any)
 	section["ipFeeds"] = append(section["ipFeeds"].([]any),
@@ -105,13 +105,9 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbCustomMap(map[string]any{"id": id(17), "name": "g", "text": "host.example # mine\n", "update": map[string]any{"every": "1h"}, "script": pfbPre}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
-		"ipinfoToken": map[string]any{"secret": "it"}, "suppressionLimitV4": 17, "suppressionLimitV6": 64, "killStates": true,
+		"ipinfoToken": map[string]any{"secret": "it"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
-		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}},
-		// In each family an address alone and a network, the IPv4 one written with its host bits; the IPv6 address
-		// lies in the IPv6 network, and is no duplicate of it.
-		"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": "Our office"}, map[string]any{"address": "10.1.0.0/8"},
-			map[string]any{"address": "2001:db8::/32"}, map[string]any{"address": "2001:db8::1"}}})
+		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}}})
 	got := accepted(t, d).PfBlockerNG
 	// Kill States is on for a list unless it says no.
 	if got.IPLists[0].KillStates != nil || got.IPLists[1].KillStates == nil || *got.IPLists[1].KillStates {
@@ -256,7 +252,6 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"maxFailures": 7})
 	refusedAt(t, d, "/pfblockerng/ipSettings/maxFailures")
 	const settings = "/pfblockerng/ipSettings"
-	entry := func(address string) map[string]any { return map[string]any{"address": address} }
 	reputation := func(change map[string]any) map[string]any {
 		r := map[string]any{"max": false, "maxLimit": 5, "dMax": false, "dMaxLimit": 5, "pMax": false, "pMaxLimit": 50}
 		for k, v := range change {
@@ -268,31 +263,19 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		}
 		return map[string]any{"reputation": r}
 	}
-	rows := make([]any, 4097)
-	for i := range rows {
-		rows[i] = entry(fmt.Sprintf("10.%d.%d.0/24", i/256, i%256))
-	}
 	for name, c := range map[string]struct {
 		fields map[string]any
 		path   string
 		key    msg.Key // the message's key, where it is checked
 	}{
-		"no suppression switch":     {map[string]any{"suppression": nil}, settings, ""},
-		"IPv4 wider than /8":        {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address", pfblockerngSuppressedAddress},
-		"IPv4-mapped IPv6":          {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address", ""},
-		"IPv6 wider than /32":       {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address", ""},
-		"a name":                    {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address", ""},
-		"a zone":                    {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address", ""},
-		"the same network twice":    {map[string]any{"suppressed": []any{entry("192.0.2.0/24"), entry("192.0.2.9/24")}}, settings + "/suppressed/1/address", fieldPrefixDuplicate},
-		"a control character":       {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": "a\nb"}}}, settings + "/suppressed/0/description", ""},
-		"Core's field names":        {map[string]any{"suppressed": []any{map[string]any{"cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
-		"IPv4 limit above 17":       {map[string]any{"suppressionLimitV4": 18}, settings + "/suppressionLimitV4", ""},
-		"IPv6 limit above 64":       {map[string]any{"suppressionLimitV6": 65}, settings + "/suppressionLimitV6", ""},
+		"no filter switch":          {map[string]any{"reservedFilter": nil}, settings, ""},
+		"IPv4 limit above 17":       {map[string]any{"cidrLimitV4": 18}, settings + "/cidrLimitV4", ""},
+		"IPv6 limit above 64":       {map[string]any{"cidrLimitV6": 65}, settings + "/cidrLimitV6", ""},
 		"a reputation limit of 0":   {reputation(map[string]any{"maxLimit": 0}), settings + "/reputation/maxLimit", ""},
 		"a reputation limit of 51":  {reputation(map[string]any{"pMaxLimit": 51}), settings + "/reputation/pMaxLimit", ""},
 		"a mode without its limit":  {reputation(map[string]any{"dMaxLimit": nil}), settings + "/reputation", ""},
-		"a negative IPv4 limit":     {map[string]any{"suppressionLimitV4": -1}, settings + "/suppressionLimitV4", ""},
-		"a negative IPv6 limit":     {map[string]any{"suppressionLimitV6": -1}, settings + "/suppressionLimitV6", ""},
+		"a negative IPv4 limit":     {map[string]any{"cidrLimitV4": -1}, settings + "/cidrLimitV4", ""},
+		"a negative IPv6 limit":     {map[string]any{"cidrLimitV6": -1}, settings + "/cidrLimitV6", ""},
 		"a Max limit of 51":         {reputation(map[string]any{"maxLimit": 51}), settings + "/reputation/maxLimit", ""},
 		"a pMax limit of 0":         {reputation(map[string]any{"pMaxLimit": 0}), settings + "/reputation/pMaxLimit", ""},
 		"no max":                    {reputation(map[string]any{"max": nil}), settings + "/reputation", ""},
@@ -307,9 +290,6 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a key without an account":  {map[string]any{"maxmind": map[string]any{"licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind", ""},
 		"an account without a key":  {map[string]any{"maxmind": map[string]any{"account": "1"}}, settings + "/maxmind", ""},
 		"an account that is a name": {map[string]any{"maxmind": map[string]any{"account": "me@x.example", "licenseKey": map[string]any{"secret": "mk"}}}, settings + "/maxmind/account", ""},
-		"a key beside an address":   {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
-		"a description too long":    {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": strings.Repeat("a", 4097)}}}, settings + "/suppressed/0/description", ""},
-		"4097 addresses":            {map[string]any{"suppressed": rows}, settings + "/suppressed", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
@@ -317,9 +297,60 @@ func TestPfBlockerNGRefused(t *testing.T) {
 			refusedKey(t, d, c.path, c.key)
 		})
 	}
-	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"suppressionLimit": 33})), "/pfblockerng/ipLists/0/suppressionLimit")
-	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"suppressionLimit": -1})), "/pfblockerng/ipLists/0/suppressionLimit")
-	refusedKey(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "suppressionLimit": 16})), "/pfblockerng/ipLists/0/suppressionLimit", pfblockerngLimitIPv4Only)
+	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"cidrLimit": 33})), "/pfblockerng/ipLists/0/cidrLimit")
+	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"cidrLimit": -1})), "/pfblockerng/ipLists/0/cidrLimit")
+	refusedKey(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "cidrLimit": 16})), "/pfblockerng/ipLists/0/cidrLimit", pfblockerngLimitIPv4Only)
+}
+
+// An Exempt list has entries alone: no rule, no combined list, no Kill States and no limit. A setting at its default is none.
+func TestPfBlockerNGExempt(t *testing.T) {
+	exempt := func(fields map[string]any) map[string]any {
+		return pfbListMap(with(map[string]any{"action": "exempt", "inbound": nil, "outbound": nil}, fields))
+	}
+	got := accepted(t, pfbFixture(t, exempt(map[string]any{"entries": []any{pfbEntryMap("feed", pfbFeed4), pfbEntryMap("country", "NL"), pfbEntryMap("asn", "AS64500")}}),
+		exempt(map[string]any{"id": pfbList2, "family": "ipv6", "entries": []any{pfbEntryMap("feed", pfbFeed6)}, "killStates": true, "cidrLimit": 0}))).PfBlockerNG
+	if len(got.IPLists) != 2 || got.IPLists[1].Action != "exempt" || got.IPLists[1].KillStates != nil {
+		t.Fatalf("%+v", got.IPLists)
+	}
+	for field, c := range map[string]struct {
+		value any
+		path  string
+		key   msg.Key
+	}{
+		"inbound":    {map[string]any{}, "/action", pfblockerngExemptRule},
+		"outbound":   {map[string]any{}, "/action", pfblockerngExemptRule},
+		"contents":   {"deny", "/contents", pfblockerngContentsAliasOnly},
+		"killStates": {false, "/killStates", pfblockerngExemptSetting},
+		"cidrLimit":  {16, "/cidrLimit", pfblockerngExemptSetting},
+	} {
+		refusedKey(t, pfbFixture(t, exempt(map[string]any{field: c.value})), "/pfblockerng/ipLists/0"+c.path, c.key)
+	}
+	refusedAt(t, pfbFixture(t, exempt(map[string]any{"entries": []any{}})), "/pfblockerng/ipLists/0/entries")
+}
+
+// An alias list that a rule names is not made Exempt, as it is not turned off or deleted.
+func TestPfBlockerNGExemptInUse(t *testing.T) {
+	list := pfbListMap(map[string]any{"action": "alias", "inbound": nil, "outbound": nil, "entries": []any{pfbEntryMap("country", "NL")}})
+	delete(list, "id")
+	s := seededState(t)
+	id, s, err := acmeCreate(t, &s, "pfblockerng.ipLists", list, "8")
+	if err != nil {
+		t.Fatal(faultText(err))
+	}
+	mustRun(t, &s, `{"operations":[{"op":"create","collection":"rules","value":{"name":"r","enabled":true,"action":"drop","log":false,"ports":[],"from":{"zones":[],"addresses":["`+id+`"]},"to":{"zones":[],"addresses":[]}}}]}`)
+	version := string(versionOf(&s, objectKey{"pfblockerng.ipLists", id}).Version)
+	replace := func(fields map[string]any) string {
+		raw, err := json.Marshal(with(list, fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return `{"operations":[{"op":"replace","collection":"pfblockerng.ipLists","id":"` + id + `","expectedVersion":"` + version + `","value":` + string(raw) + `}]}`
+	}
+	_, off := run(t, &s, replace(map[string]any{"enabled": false}))
+	_, exempt := run(t, &s, replace(map[string]any{"enabled": true, "action": "exempt"}))
+	if off == nil || exempt == nil || faultText(off) != faultText(exempt) {
+		t.Fatalf("off: %s\nExempt: %s", faultText(off), faultText(exempt))
+	}
 }
 
 // refusedKey is refusedAt that also checks the message's key, unless key is empty.
@@ -580,8 +611,7 @@ func TestPfBlockerNGRealized(t *testing.T) {
 			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account", "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
 			"ipSettings": map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated},
-				"maxmind":    map[string]any{"account": "1", "licenseKey": map[string]any{"secret": "z", "version": "3", "updatedAt": updated}},
-				"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": description}}}}})
+				"maxmind": map[string]any{"account": "1", "licenseKey": map[string]any{"secret": "z", "version": "3", "updatedAt": updated}}}}})
 		return raw
 	}
 	if !bytes.Equal(realized(view(true, "a", "2026-01-01")), realized(view(true, "b", "2026-02-02"))) {
@@ -611,6 +641,7 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 		{identity: identity{ID: "six", Name: "Six"}, Enabled: true, Family: "ipv6", Action: "alias"},
 		{identity: identity{ID: "off", Name: "Off"}, Family: "ipv4", Action: "alias"},
 		{identity: identity{ID: "deny", Name: "Deny"}, Enabled: true, Family: "ipv4", Action: "deny"},
+		{identity: identity{ID: "exempt", Name: "Exempt"}, Enabled: true, Family: "ipv4", Action: "exempt"},
 	}}
 	if both := s.searchable(""); len(both) != 2 || both[0].ID != "four" || !both[0].dynamic() {
 		t.Fatalf("%+v", both)

@@ -5,7 +5,7 @@ import { t } from '../i18n';
 import { feedOfCatalog, heldBack } from '../pfbCatalog';
 import { countryName } from '../pfbCountries';
 import {
-  asNumber, checkList, limitOptions, narrows, familyName, listDraftOf, listErrors, listPayload, pfbActions, pfbClasses, dropRowErrors, placeFeed,
+  asNumber, checkList, limitOptions, narrows, familyName, listDraftOf, listErrors, listPayload, hasRule, pfbActions, pfbClasses, dropRowErrors, placeFeed,
   type PfbAction, type PfbClass, type PfbCredentials, type PfbEntry, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbPlace, type PfbRuleDraft, type PfbScript,
 } from '../pfblockerng';
 import { ruleLists } from '../dynamicAlias';
@@ -57,7 +57,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   // A Deny list with Kill States off opens More options to show it, unless a narrowed rule hides the switch there.
-  const [more, setMore] = useState(() => Boolean(draft.suppressionLimit
+  const [more, setMore] = useState(() => Boolean(draft.cidrLimit
     || (draft.action === 'deny' && !draft.killStates && ![draft.inbound, draft.outbound].some((r) => r.on && narrows(r)))));
   // Feeds of the catalog to add with the list, and feeds saved here, before the page has read them again.
   const [added, setAdded] = useState(initial?.added ?? []);
@@ -72,7 +72,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const inMore = (found: Map<string, string>) => ['suppressionLimit', 'killStates'].some((key) => found.has(key));
+  const inMore = (found: Map<string, string>) => ['cidrLimit', 'killStates'].some((key) => found.has(key));
   // A refusal under More options opens that part in the same render, so its field can take the focus.
   const refuse = (found: Map<string, string>) => {
     setErrors(found);
@@ -88,7 +88,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   const setEntries = (change: (entries: PfbEntry[]) => PfbEntry[]) => setDraft((d) => ({ ...d, entries: change(d.entries) }));
   const entryFields = (kind: 'feed' | 'country' | 'asn') => draft.entries.flatMap((entry, i) => (entry.kind !== kind ? [] : [{
     entry, error: err(`entries/${i}`), onToggle: () => setEntries((all) => all.map((e, j) => (j === i ? { ...e, enabled: !e.enabled } : e))),
-    onRemove: () => { setEntries((all) => all.filter((_, j) => j !== i)); setErrors((e) => dropRowErrors(e, i, 'entries')); },
+    onRemove: () => { setEntries((all) => all.filter((_, j) => j !== i)); setErrors((e) => dropRowErrors(e, i)); },
   }]));
   const countries = entryFields('country');
   // Open at first when one of them is off; from then on as the person has it.
@@ -125,6 +125,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     setEntries((all) => placeFeed(all, id));
   };
   const alias = draft.action === 'alias';
+  const exempt = draft.action === 'exempt';
   const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && narrows(r));
 
   async function submit(event: FormEvent) {
@@ -191,8 +192,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
               <Fieldset legend={t('pfb.list.action')}>
                 <Stack gap="sm">
                   <SegmentedControl fullWidth aria-label={t('pfb.list.action')} value={draft.action} data={pfbActions.map((a) => ({ value: a, label: t(`pfb.action.${a}`) }))}
-                    onChange={(value) => patch({ action: value as PfbAction, ...(value === 'alias' ? {} : !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
+                    onChange={(value) => patch({ action: value as PfbAction, ...(!hasRule(value) ? {} : !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
                   <Text size="sm" c="dimmed">{alias ? t('pfb.action.alias.help', { place: t('pfb.page.rules') }) : t(`pfb.action.${draft.action as Exclude<PfbAction, 'alias'>}.help`)}</Text>
+                  {exempt && <Text size="sm" c="dimmed">{t('pfb.list.exempt.limits', { widest: draft.family === 'ipv4' ? '/8' : '/32' })}</Text>}
                   {fieldAlert('action')}
                   {draft.action === 'permit' && draft.inbound.on && <Alert color="yellow" role="status" title={t('pfb.list.permit.title')}>{t('pfb.list.permit.text', { place: t('pfb.page.rules') })}</Alert>}
                   {draft.action === 'deny' && place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.list.place.text')}</Alert>}
@@ -202,7 +204,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                         value={draft.contents} error={err('contents')} onChange={(e) => patch({ contents: e.currentTarget.value as PfbClass })} />
                     </>
                   )}
-                  {!alias && (
+                  {hasRule(draft.action) && (
                     <>
                       {direction('inbound')}
                       {direction('outbound')}
@@ -269,14 +271,14 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                 </Stack>
               </Fieldset>
 
-              {(draft.family === 'ipv4' || draft.action === 'deny') && <div>
+              {!exempt && (draft.family === 'ipv4' || draft.action === 'deny') && <div>
                 {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} aria-controls="pfb-list-more" leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
                 <Collapse id="pfb-list-more" expanded={readOnly || more} transitionDuration={inMore(errors) ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
                     {draft.family === 'ipv4' && (
-                      <NativeSelect label={t('pfb.list.suppressionLimit')} description={t('pfb.list.suppressionLimitHelp', { place: t('pfb.page.ipGeneral') })} w="fit-content"
-                        data={limitOptions(t('pfb.list.suppressionLimit.global'), 32)} value={String(draft.suppressionLimit)} error={err('suppressionLimit')}
-                        onChange={(e) => patch({ suppressionLimit: Number(e.currentTarget.value) })} />
+                      <NativeSelect label={t('pfb.list.cidrLimit')} description={t('pfb.list.cidrLimitHelp', { place: t('pfb.page.ipGeneral') })} w="fit-content"
+                        data={limitOptions(t('pfb.list.cidrLimit.global'), 32)} value={String(draft.cidrLimit)} error={err('cidrLimit')}
+                        onChange={(e) => patch({ cidrLimit: Number(e.currentTarget.value) })} />
                     )}
                     {draft.action === 'deny' && (narrowed ? <Text size="sm" c="dimmed">{t('pfb.list.killStates.narrowed')}</Text> : (
                       <Toggle readOnly={readOnly} label={t('pfb.list.killStates')} description={t('pfb.list.killStatesHelp', { place: t('pfb.page.ipGeneral') })} checked={draft.killStates} error={err('killStates')}

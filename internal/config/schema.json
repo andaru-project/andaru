@@ -10019,7 +10019,8 @@
                 "deny",
                 "permit",
                 "match",
-                "alias"
+                "alias",
+                "exempt"
               ]
             },
             "contents": {
@@ -10043,7 +10044,7 @@
               },
               "maxItems": 1000
             },
-            "suppressionLimit": {
+            "cidrLimit": {
               "type": "integer",
               "minimum": 0,
               "maximum": 32
@@ -10247,36 +10248,15 @@
           },
           "maxItems": 1000
         },
-        "suppression": {
+        "reservedFilter": {
           "type": "boolean"
         },
-        "suppressed": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "address": {
-                "type": "string",
-                "maxLength": 64
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 4096
-              }
-            },
-            "required": [
-              "address"
-            ],
-            "additionalProperties": false
-          },
-          "maxItems": 4096
-        },
-        "suppressionLimitV4": {
+        "cidrLimitV4": {
           "type": "integer",
           "minimum": 0,
           "maximum": 17
         },
-        "suppressionLimitV6": {
+        "cidrLimitV6": {
           "type": "integer",
           "minimum": 0,
           "maximum": 64
@@ -10332,7 +10312,7 @@
         "updateAt",
         "checkText",
         "blockPrivateHosts",
-        "suppression"
+        "reservedFilter"
       ]
     },
     "pfbIPSettingsStored": {

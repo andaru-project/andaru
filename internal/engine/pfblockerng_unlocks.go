@@ -113,7 +113,7 @@ func (u *pfbUpdates) unlocks(ctx context.Context) (pfbUnlocksView, error) {
 }
 
 // listsByTable are the lists of the running configuration that are on, by the names of their sets. The combined list is
-// none of them.
+// none of them, and an Exempt list has no set.
 func (u *pfbUpdates) listsByTable(ctx context.Context) (map[string]*pfblockerng.IPList, error) {
 	live, err := u.live(ctx)
 	if err != nil || live.settings == nil {
@@ -121,7 +121,7 @@ func (u *pfbUpdates) listsByTable(ctx context.Context) (map[string]*pfblockerng.
 	}
 	out := map[string]*pfblockerng.IPList{}
 	for i := range live.settings.IPLists {
-		if l := &live.settings.IPLists[i]; l.Enabled {
+		if l := &live.settings.IPLists[i]; l.Enabled && l.Action != "exempt" {
 			out[l.Table()] = l
 		}
 	}
@@ -159,7 +159,7 @@ func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.
 			continue
 		}
 		l := lists[h.Table]
-		if l == nil { // switched off, with its Update still to come: the entry may be this one's
+		if l == nil { // switched off or made Exempt, with its Update still to come: the entry may be this one's
 			return false, errPfbListsChange
 		}
 		own = append(own, l.Name)

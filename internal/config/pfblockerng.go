@@ -25,6 +25,8 @@ const (
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
 	pfblockerngDownloadFromNone   msg.Key = "config.pfblockerng.downloadFromNone"
 	pfblockerngEntryTwice         msg.Key = "config.pfblockerng.entryTwice"
+	pfblockerngExemptRule         msg.Key = "config.pfblockerng.exemptRule"
+	pfblockerngExemptSetting      msg.Key = "config.pfblockerng.exemptSetting"
 	pfblockerngFeedFamily         msg.Key = "config.pfblockerng.feedFamily"
 	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
@@ -36,7 +38,6 @@ const (
 	pfblockerngScriptByID         msg.Key = "config.pfblockerng.scriptByID"
 	pfblockerngASNRange           msg.Key = "config.pfblockerng.asnRange"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
-	pfblockerngSuppressedAddress  msg.Key = "config.pfblockerng.suppressedAddress"
 	pfblockerngFeedRefused        msg.Key = "config.pfblockerng.feedRefused"
 	pfblockerngUsedByFeed         msg.Key = "config.pfblockerng.usedByFeed"
 	pfblockerngUsedByList         msg.Key = "config.pfblockerng.usedByList"
@@ -54,7 +55,8 @@ type pfbSettings struct {
 	IPSettings  *pfbIPSettings   `json:"ipSettings,omitempty"`
 }
 
-// pfbIPList is one IP list: what its addresses come from, and what the rules of its set do.
+// pfbIPList is one IP list: what its addresses come from, and what the rules of its set do. The lists with the action exempt
+// have no set: what they hold is left out of the Deny lists.
 type pfbIPList struct {
 	identity
 	Enabled bool   `json:"enabled"`
@@ -66,8 +68,8 @@ type pfbIPList struct {
 	Inbound  *pfbListRule `json:"inbound,omitempty"`
 	Outbound *pfbListRule `json:"outbound,omitempty"`
 	Entries  []pfbEntry   `json:"entries,omitempty"`
-	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is the settings' limit.
-	SuppressionLimit int `json:"suppressionLimit,omitempty"`
+	// CIDRLimit is an IPv4 list's own widest network, over the settings' limit; 0 is the settings' limit.
+	CIDRLimit int `json:"cidrLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
 	KillStates *bool `json:"killStates,omitempty"`
 }
@@ -180,20 +182,13 @@ type pfbIPSettings struct {
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
 	MaxMind           *pfbMaxMind      `json:"maxmind,omitempty"`
-	// Suppression keeps private and reserved addresses out of every list's feeds, and Suppressed out of those of lists
-	// that block, and holds feeds to the limits: a wider network becomes the address it was written with. 0 is no limit.
-	Suppression        bool            `json:"suppression"`
-	Suppressed         []pfbSuppressed `json:"suppressed,omitempty"`
-	SuppressionLimitV4 int             `json:"suppressionLimitV4,omitempty"`
-	SuppressionLimitV6 int             `json:"suppressionLimitV6,omitempty"`
-	Reputation         *pfbReputation  `json:"reputation,omitempty"`
-	KillStates         bool            `json:"killStates,omitempty"`
-}
-
-// pfbSuppressed is an address or network that no Deny list's feed blocks.
-type pfbSuppressed struct {
-	Address     string `json:"address"`
-	Description string `json:"description,omitempty"`
+	// ReservedFilter keeps private and reserved addresses out of every list's feeds, and holds feeds to the limits: a wider
+	// network becomes the address it was written with. 0 is no limit.
+	ReservedFilter bool           `json:"reservedFilter"`
+	CIDRLimitV4    int            `json:"cidrLimitV4,omitempty"`
+	CIDRLimitV6    int            `json:"cidrLimitV6,omitempty"`
+	Reputation     *pfbReputation `json:"reputation,omitempty"`
+	KillStates     bool           `json:"killStates,omitempty"`
 }
 
 // pfbReputation blocks a whole /24 of IPv4 addresses of which the Deny lists hold more than a limit: Max in each feed,
@@ -362,10 +357,16 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		l := &s.IPLists[i]
 		p := fmt.Sprintf("/pfblockerng/ipLists/%d", i)
 		unique(p, l.identity, l.Family+" "+l.Name)
-		switch {
+		switch exempt := l.Action == "exempt"; { // which has no set, so neither a rule nor a setting of one
+		case exempt && (l.Inbound != nil || l.Outbound != nil):
+			bad(p+"/action", msg.New(pfblockerngExemptRule))
+		case exempt && l.CIDRLimit != 0:
+			bad(p+"/cidrLimit", msg.New(pfblockerngExemptSetting))
+		case exempt && l.KillStates != nil && !*l.KillStates:
+			bad(p+"/killStates", msg.New(pfblockerngExemptSetting))
 		case l.Action == "alias" && (l.Inbound != nil || l.Outbound != nil):
 			bad(p+"/action", msg.New(pfblockerngAliasRule))
-		case l.Action != "alias" && l.Inbound == nil && l.Outbound == nil:
+		case l.Action != "alias" && !exempt && l.Inbound == nil && l.Outbound == nil:
 			bad(p+"/action", msg.New(pfblockerngDirectionRequired))
 		case l.Action != "alias" && l.Contents != "":
 			bad(p+"/contents", msg.New(pfblockerngContentsAliasOnly))
@@ -388,8 +389,8 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			}
 			held[e.Ref] = true
 		}
-		if l.SuppressionLimit != 0 && l.Family != "ipv4" {
-			bad(p+"/suppressionLimit", msg.New(pfblockerngLimitIPv4Only))
+		if l.CIDRLimit != 0 && l.Family != "ipv4" {
+			bad(p+"/cidrLimit", msg.New(pfblockerngLimitIPv4Only))
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}
@@ -421,21 +422,6 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			_, e1 := netip.ParsePrefix(h)
 			if a, e2 := netip.ParseAddr(h); e1 != nil && (e2 != nil || a.Zone() != "") {
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
-			}
-		}
-		suppressed := map[netip.Prefix]bool{}
-		for j, e := range s.IPSettings.Suppressed {
-			p := fmt.Sprintf("/pfblockerng/ipSettings/suppressed/%d", j)
-			network, ok := pfblockerng.Suppressed(e.Address)
-			switch {
-			case !ok:
-				bad(p+"/address", msg.New(pfblockerngSuppressedAddress))
-			case suppressed[network]:
-				bad(p+"/address", msg.New(fieldPrefixDuplicate))
-			}
-			suppressed[network] = true
-			if invalidText(e.Description, false) {
-				bad(p+"/description", msg.New(fieldControlCharacters))
 			}
 		}
 	}
