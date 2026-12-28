@@ -357,7 +357,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		l := &s.IPLists[i]
 		p := fmt.Sprintf("/pfblockerng/ipLists/%d", i)
 		unique(p, l.identity, l.Family+" "+l.Name)
-		switch exempt := l.Action == "exempt"; { // which has no set, so neither a rule nor a setting of one
+		exempt := l.Action == "exempt" // which has no set, so neither a rule nor a setting of one
+		hasRule := !exempt && l.Action != "alias"
+		switch {
 		case exempt && (l.Inbound != nil || l.Outbound != nil):
 			bad(p+"/action", msg.New(pfblockerngExemptRule))
 		case exempt && l.CIDRLimit != 0:
@@ -366,7 +368,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			bad(p+"/killStates", msg.New(pfblockerngExemptSetting))
 		case l.Action == "alias" && (l.Inbound != nil || l.Outbound != nil):
 			bad(p+"/action", msg.New(pfblockerngAliasRule))
-		case l.Action != "alias" && !exempt && l.Inbound == nil && l.Outbound == nil:
+		case hasRule && l.Inbound == nil && l.Outbound == nil:
 			bad(p+"/action", msg.New(pfblockerngDirectionRequired))
 		case l.Action != "alias" && l.Contents != "":
 			bad(p+"/contents", msg.New(pfblockerngContentsAliasOnly))

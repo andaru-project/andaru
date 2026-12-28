@@ -50,7 +50,7 @@ describe('UnlocksSection', () => {
     show();
     expect(await screen.findByText('23:59:59')).toBeInTheDocument();
     expect(screen.getByText('List1, List2, List3, List4, List5 and 2 more')).toBeInTheDocument();
-    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A list that is off or gone')).toBeInTheDocument();
+    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getByText('0:00')).toBeInTheDocument();
   });
 
@@ -239,7 +239,7 @@ describe('UnlocksSection', () => {
     unmount();
     answer = () => jsonResponse(200, { enabled: true, queued: false, unlocks: [null, { expiresAt: '' }, { ...one, lists: [{ id: 'ipl_1' }, null] }] });
     show();
-    expect(await screen.findByText('A list that is off or gone')).toBeInTheDocument();
+    expect(await screen.findByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 });

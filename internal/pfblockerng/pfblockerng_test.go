@@ -169,6 +169,12 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 			t.Errorf("%s: the document does not have it", what)
 		}
 	}
+	// Also of a list that has no set: what it holds changes the others.
+	exempt := func(s *Settings) { s.IPLists[1].Action = "exempt" }
+	before, _ := file(exempt)
+	if after, _ := file(func(s *Settings) { exempt(s); s.IPLists[1].Entries[1].Ref = "DE" }); after == before {
+		t.Error("the revision does not follow an entry of an Exempt list")
+	}
 }
 
 // Without a list that is on there is no document, and without settings of its own Core's defaults are stated.
@@ -763,6 +769,9 @@ func TestCheckEveryCode(t *testing.T) {
 	for i, want := range codes {
 		if p := r.Problems[i]; p.Message.Key != want.key || want.param != "" && !slices.Contains(slices.Collect(maps.Values(p.Message.Params)), any(want.param)) {
 			t.Errorf("%s: %+v", want.code, p.Message)
+		}
+		if want.code == "typed_exempt_size" && !maps.Equal(r.Problems[i].Message.Params, map[string]any{"line": 2, "value": "10.0.0.0/7", "min": 8, "max": 32}) {
+			t.Errorf("%s: %+v", want.code, r.Problems[i].Message.Params)
 		}
 	}
 }

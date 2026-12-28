@@ -266,7 +266,7 @@ Without this object each of these fields has Core's own default, and the lists c
 - **The filter for private and reserved addresses** (`reservedFilter`) works on what feeds bring, and leaves an address or a network typed in a Custom Source as it is. While it is on,
   Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
   ones (a wider public network that holds some stays whole), and a
-  feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
+  feed's network wider than the limit becomes a single address, the one it was written with (`2a03:1234:5678::/20` becomes
   `2a03:1234:5678::`). The domain names of a Custom Source lose their private and reserved addresses, as a feed does.
   No limit narrows a country, an AS number or a Custom Source. A limit set while the filter is off does nothing. A
   list's own limit (`cidrLimit`) acts on any IPv4 list but an Exempt one.
@@ -276,12 +276,15 @@ Without this object each of these fields has Core's own default, and the lists c
   - It takes its addresses out of the Deny lists of its family, also an `Alias_Deny` one, out of the Alias lists whose
     combined list is Deny, and out of the combined Deny list, a /24 that Reputation made included. The lists of the other kinds
     keep them. It does so also while the filter is off.
-  - Only the addresses, networks and ranges typed in a Custom Source of such a list stay blocked. Countries are opened: Andaru sends
+  - The addresses, networks and ranges typed in a Custom Source of such a list stay blocked, also in a /24 that Reputation
+    made. A Custom Source with a domain name is opened whole, what is typed beside the name included, as Core takes all of it for looked up
+    (tried with Core). Countries are opened: Andaru sends
     them as entries of a list, and Core keeps only its own GeoIP lists (`feeds/geoip`) closed, which Andaru does not use
     (tried with Core, `TestRealCoreExempt`).
   - It has no set, so there is no rule, no alias, no entries and no hits of it, and nothing waits for one. A list that a
     rule names cannot be made Exempt, just as it cannot be turned off.
   - No CIDR limit applies. Core skips a network wider than /8 (IPv4) or /32 (IPv6), and refuses a typed one (`typed_exempt_size`).
+    The filter takes private and reserved addresses out of its downloaded feeds and of what its domain names resolve to.
   - It counts from the next Update on, as any change of a list.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A Custom Source is a feed for it. They count for

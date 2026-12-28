@@ -286,10 +286,9 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 		r.Sets = append(r.Sets, out)
 	}
-	// Core names no set for a list whose name is that of a combined one's set, and says nothing else of it. An
-	// Exempt list has none.
+	// Core names no set for a list whose name is that of a combined one's set, and says nothing else of it.
 	for i, l := range s.IPLists {
-		if l.Enabled && l.Action != "exempt" && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
+		if l.HasSet() && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
 			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/name", i), msg.New(nameReserved)})
 		}
 	}

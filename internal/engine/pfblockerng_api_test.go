@@ -237,6 +237,16 @@ func TestPfbStatusOfCountries(t *testing.T) {
 	}
 }
 
+// An Exempt list has no set, and is in effect as any other: the status has it, and when its feeds were checked.
+func TestPfbStatusOfAnExemptList(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPLists[0].Action = "exempt"
+	s, err := b.status(t.Context(), nil)
+	if err != nil || len(s.Lists) != 1 || s.Lists[0].ID != "pfl_1" || len(s.Feeds) != 1 || s.Feeds[0].ID != pfbTestFeed {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
 func TestPfbCountries(t *testing.T) {
 	a := &pfbAPI{countries: filepath.Join(t.TempDir(), "countries.json")}
 	call := func(method string) *httptest.ResponseRecorder {

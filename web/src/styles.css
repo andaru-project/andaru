@@ -1279,16 +1279,16 @@ path.traffic-sent {
   border: 0;
 }
 
-/* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width
-   and the five actions fit beside each other. */
+/* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width.
+   The actions at the foot reach the edges through that padding, not through the wider one of other drawers. */
 @media (max-width: 36em) {
   .pfb-editor .mantine-Drawer-body,
   .pfb-editor .mantine-Fieldset-root {
     padding-inline: var(--mantine-spacing-xs);
   }
 
-  .pfb-editor .mantine-SegmentedControl-label {
-    padding-inline: 0.25rem;
+  .pfb-editor .drawer-actions {
+    margin-inline: calc(var(--mantine-spacing-xs) * -1);
   }
 }
 

@@ -328,6 +328,21 @@ func TestPfBlockerNGExempt(t *testing.T) {
 	refusedAt(t, pfbFixture(t, exempt(map[string]any{"entries": []any{}})), "/pfblockerng/ipLists/0/entries")
 }
 
+// pfBlockerNG runs for an Exempt list alone too: its secrets are realized, and its changes wait for an apply.
+func TestPfBlockerNGRunsForAnExemptList(t *testing.T) {
+	p := accepted(t, pfbFixture(t, pfbListMap(map[string]any{"action": "exempt", "inbound": nil, "outbound": nil, "entries": []any{pfbEntryMap("country", "NL")}}))).PfBlockerNG
+	if !p.realized() {
+		t.Error("pfBlockerNG does not run")
+	}
+	raw, err := json.Marshal(map[string]any{"pfblockerng": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))) {
+		t.Error("the list waits for no apply")
+	}
+}
+
 // An alias list that a rule names is not made Exempt, as it is not turned off or deleted.
 func TestPfBlockerNGExemptInUse(t *testing.T) {
 	list := pfbListMap(map[string]any{"action": "alias", "inbound": nil, "outbound": nil, "entries": []any{pfbEntryMap("country", "NL")}})

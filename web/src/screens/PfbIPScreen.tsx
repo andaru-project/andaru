@@ -79,7 +79,10 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
 function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCounters }) {
   const f = listFigures(counters, list);
   if (!f) return null;
-  if (!f.held) return <Text size="sm" c="dimmed">{t(!list.enabled ? 'pfb.lists.firewall.off' : list.action === 'exempt' ? 'pfb.lists.firewall.exempt' : 'pfb.lists.firewall.notHeld')}</Text>;
+  if (!f.held) {
+    if (!list.enabled) return <Text size="sm" c="dimmed">{t('pfb.lists.firewall.off')}</Text>;
+    return <Text size="sm" c="dimmed">{t(list.action === 'exempt' ? 'pfb.lists.firewall.exempt' : 'pfb.lists.firewall.notHeld')}</Text>;
+  }
   return (
     <Stack gap={2}>
       <Text size="sm" className="tabular">{entriesText(f.entries)}</Text>

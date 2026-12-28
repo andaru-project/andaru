@@ -808,8 +808,8 @@ describe('PfbIPScreen', () => {
     const onSaved = vi.fn();
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    expect(await screen.findByRole('region', { name: 'Private and Reserved Address Filter' })).toHaveTextContent('add a list with the action Exempt');
-    expect(screen.getByText(/Deny lists with a narrowed rule and Alias lists are never included/)).toHaveTextContent('an address of an Exempt list');
+    expect(await screen.findByRole('region', { name: 'Private and reserved address filter' })).toHaveTextContent('add a list with the action Exempt');
+    expect(screen.getByText(/Deny lists with a narrowed rule and Alias lists are never included/)).toHaveTextContent('an address in an Exempt list');
     fireEvent.change(screen.getByRole('combobox', { name: 'IPv4 CIDR limit' }), { target: { value: '16' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'IPv6 CIDR limit' }), { target: { value: '32' } });
     fireEvent.click(screen.getByRole('switch', { name: /^Leave out private and reserved addresses/ }));
@@ -1148,8 +1148,8 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const drawer = within(await screen.findByRole('dialog'));
     fireEvent.click(drawer.getByRole('radio', { name: 'Exempt' }));
-    expect(drawer.getByText(/^Keeps the addresses in the list out of your Deny lists/)).toHaveTextContent('An address typed in a Custom Source of such a list stays blocked.');
-    expect(drawer.getByText(/^Networks wider than \/8 are not used/)).toBeInTheDocument();
+    expect(drawer.getByText(/^Takes the addresses in this list out of your Deny lists/)).toHaveTextContent('typed in a Custom Source of those lists stay blocked.');
+    expect(drawer.getByText(/^Networks wider than \/8 are skipped in feeds/)).toBeInTheDocument();
     expect(drawer.queryByRole('switch', { name: /^(Inbound|Outbound|Kill States)/ })).toBeNull();
     expect(drawer.queryByRole('combobox', { name: /^(CIDR limit|Combined list)/ })).toBeNull();
     expect(drawer.queryByRole('button', { name: /options$/ })).toBeNull();

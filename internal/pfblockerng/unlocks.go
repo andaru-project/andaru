@@ -79,6 +79,9 @@ func resource(table string) string {
 // Table is the name of the list's set in Core and in the packet filter.
 func (l *IPList) Table() string { return "pfB_" + l.Name + "_v" + l.Family[len("ipv"):] }
 
+// HasSet says whether the list is on and has a set of its own, which an Exempt list has not.
+func (l *IPList) HasSet() bool { return l.Enabled && l.Action != "exempt" }
+
 // maxResources is how many resources Core describes in an answer.
 const maxResources = 16
 

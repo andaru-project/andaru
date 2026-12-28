@@ -1,4 +1,5 @@
 import { AccordionChevron, Alert, Badge, Button, Collapse, Drawer, Fieldset, Group, MultiSelect, NativeSelect, SegmentedControl, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -126,6 +127,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
   };
   const alias = draft.action === 'alias';
   const exempt = draft.action === 'exempt';
+  // As in styles.css: the actions stand one under the other where a row of them would cut their names.
+  const phone = useMediaQuery('(max-width: 36em)', false, { getInitialValueInEffect: false });
   const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && narrows(r));
 
   async function submit(event: FormEvent) {
@@ -191,8 +194,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
 
               <Fieldset legend={t('pfb.list.action')}>
                 <Stack gap="sm">
-                  <SegmentedControl fullWidth aria-label={t('pfb.list.action')} value={draft.action} data={pfbActions.map((a) => ({ value: a, label: t(`pfb.action.${a}`) }))}
-                    onChange={(value) => patch({ action: value as PfbAction, ...(!hasRule(value) ? {} : !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
+                  <SegmentedControl fullWidth orientation={phone ? 'vertical' : 'horizontal'} aria-label={t('pfb.list.action')} value={draft.action} data={pfbActions.map((a) => ({ value: a, label: t(`pfb.action.${a}`) }))}
+                    onChange={(value) => patch({ action: value as PfbAction, ...(hasRule(value) && !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
                   <Text size="sm" c="dimmed">{alias ? t('pfb.action.alias.help', { place: t('pfb.page.rules') }) : t(`pfb.action.${draft.action as Exclude<PfbAction, 'alias'>}.help`)}</Text>
                   {exempt && <Text size="sm" c="dimmed">{t('pfb.list.exempt.limits', { widest: draft.family === 'ipv4' ? '/8' : '/32' })}</Text>}
                   {fieldAlert('action')}

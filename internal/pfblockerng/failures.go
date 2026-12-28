@@ -234,7 +234,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		if !l.Enabled {
 			continue
 		}
-		if l.Action != "exempt" { // which has no set, but may have had one
+		if l.HasSet() { // one that is Exempt now may have had a set
 			lists["ip-set/"+l.Name+"/"+l.Family] = ListFailure{Kind: FailedList, ID: l.ID, Name: l.Name, Family: l.Family}
 		}
 		for _, e := range l.Entries {
