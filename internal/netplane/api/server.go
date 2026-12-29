@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,7 +49,6 @@ const (
 	diagnosticsKindAndTargetRequired msg.Key = "netplane.diagnostics.kindAndTargetRequired"
 	diagnosticsKindUnknown           msg.Key = "netplane.diagnostics.kindUnknown"
 	diagnosticsKindUnsupported       msg.Key = "netplane.diagnostics.kindUnsupported"
-	diagnosticsNotSaved              msg.Key = "netplane.diagnostics.notSaved"
 )
 
 //go:embed openapi.json
@@ -77,19 +75,18 @@ type Options struct {
 
 // DeviceDetail aggregates a device with all its associated observed entities.
 type DeviceDetail struct {
-	Device            model.Device             `json:"device"`
-	Links             []model.Link             `json:"links"`
-	LagGroups         []model.LagGroup         `json:"lag_groups"`
-	Segments          []model.Segment          `json:"segments"`
-	Zones             []model.Zone             `json:"zones"`
-	Gateways          []model.GatewayStatus    `json:"gateways"`
-	Routes            []model.Route            `json:"routes"`
-	VPNs              []model.VpnTunnel        `json:"vpns"`
-	Firewall          *model.FirewallState     `json:"firewall,omitempty"`
-	Radios            []model.WirelessRadio    `json:"radios"`
-	WirelessUplinks   []model.WirelessUplink   `json:"wireless_uplinks"`
-	Clients           []model.Client           `json:"clients"`
-	RecentDiagnostics []model.DiagnosticResult `json:"recent_diagnostics"`
+	Device          model.Device           `json:"device"`
+	Links           []model.Link           `json:"links"`
+	LagGroups       []model.LagGroup       `json:"lag_groups"`
+	Segments        []model.Segment        `json:"segments"`
+	Zones           []model.Zone           `json:"zones"`
+	Gateways        []model.GatewayStatus  `json:"gateways"`
+	Routes          []model.Route          `json:"routes"`
+	VPNs            []model.VpnTunnel      `json:"vpns"`
+	Firewall        *model.FirewallState   `json:"firewall,omitempty"`
+	Radios          []model.WirelessRadio  `json:"radios"`
+	WirelessUplinks []model.WirelessUplink `json:"wireless_uplinks"`
+	Clients         []model.Client         `json:"clients"`
 }
 
 // Server serves the netplane REST API, SSE stream, OpenAPI contract, and embedded SPA.
@@ -173,7 +170,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/clients", s.handleClients)
 	s.mux.HandleFunc("GET /api/v1/targets", s.handleListTargets)
 	s.mux.HandleFunc("POST /api/v1/targets/{id}/poll", s.handlePollTarget)
-	s.mux.HandleFunc("GET /api/v1/diagnostics", s.handleListDiagnostics)
 	s.mux.HandleFunc("POST /api/v1/diagnostics", s.handleRunDiagnostic)
 	s.mux.HandleFunc("GET /api/v1/events/stream", s.handleEventStream)
 	s.mux.HandleFunc("/", s.handleSPA)
@@ -273,24 +269,20 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 
 	onDev := func(devID string) bool { return devID == id }
 	detail := DeviceDetail{
-		Device:            *found,
-		Links:             filter(state.Links, func(l model.Link) bool { return onDev(l.DeviceID) }),
-		LagGroups:         filter(state.LagGroups, func(g model.LagGroup) bool { return onDev(g.DeviceID) }),
-		Segments:          filter(state.Segments, func(g model.Segment) bool { return onDev(g.DeviceID) }),
-		Zones:             filter(state.Zones, func(z model.Zone) bool { return onDev(z.DeviceID) }),
-		Gateways:          filter(state.Gateways, func(g model.GatewayStatus) bool { return onDev(g.DeviceID) }),
-		Routes:            filter(state.Routes, func(rt model.Route) bool { return onDev(rt.DeviceID) }),
-		VPNs:              filter(state.VPNs, func(v model.VpnTunnel) bool { return onDev(v.DeviceID) }),
-		Radios:            filter(state.Radios, func(r model.WirelessRadio) bool { return onDev(r.DeviceID) }),
-		WirelessUplinks:   filter(state.WirelessUplinks, func(u model.WirelessUplink) bool { return onDev(u.DeviceID) }),
-		Clients:           filter(state.Clients, func(c model.Client) bool { return onDev(c.AttachedDeviceID) }),
-		RecentDiagnostics: []model.DiagnosticResult{},
+		Device:          *found,
+		Links:           filter(state.Links, func(l model.Link) bool { return onDev(l.DeviceID) }),
+		LagGroups:       filter(state.LagGroups, func(g model.LagGroup) bool { return onDev(g.DeviceID) }),
+		Segments:        filter(state.Segments, func(g model.Segment) bool { return onDev(g.DeviceID) }),
+		Zones:           filter(state.Zones, func(z model.Zone) bool { return onDev(z.DeviceID) }),
+		Gateways:        filter(state.Gateways, func(g model.GatewayStatus) bool { return onDev(g.DeviceID) }),
+		Routes:          filter(state.Routes, func(rt model.Route) bool { return onDev(rt.DeviceID) }),
+		VPNs:            filter(state.VPNs, func(v model.VpnTunnel) bool { return onDev(v.DeviceID) }),
+		Radios:          filter(state.Radios, func(r model.WirelessRadio) bool { return onDev(r.DeviceID) }),
+		WirelessUplinks: filter(state.WirelessUplinks, func(u model.WirelessUplink) bool { return onDev(u.DeviceID) }),
+		Clients:         filter(state.Clients, func(c model.Client) bool { return onDev(c.AttachedDeviceID) }),
 	}
 	if i := slices.IndexFunc(state.Firewalls, func(f model.FirewallState) bool { return onDev(f.DeviceID) }); i >= 0 {
 		detail.Firewall = &state.Firewalls[i]
-	}
-	if runs, err := s.opts.Store.ListDiagnosticRuns(r.Context(), id, 10); err == nil {
-		detail.RecentDiagnostics = runs
 	}
 
 	writeJSON(w, http.StatusOK, detail)
@@ -419,28 +411,13 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
-		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Wrap(apiPollFailed, err))
+		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, s.opts.Poller.Status()[id])
 }
 
-func (s *Server) handleListDiagnostics(w http.ResponseWriter, r *http.Request) {
-	deviceID := r.URL.Query().Get("device_id")
-	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
-			limit = n
-		}
-	}
-	runs, err := s.opts.Store.ListDiagnosticRuns(r.Context(), deviceID, limit)
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": runs})
-}
-
+// handleRunDiagnostic returns the result to the caller and keeps no copy of it.
 func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	var req model.DiagnosticRequest
 	// Bound the body read in time, not only in size. The deadline is cleared only once the whole
@@ -476,7 +453,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 			writeKeyed(w, http.StatusInternalServerError, "DIAG_ERROR", msg.Wrap(apiDiagnosticFailed, err))
 			return
 		}
-		s.saveAndWriteDiagnostic(w, r, res)
+		writeJSON(w, http.StatusOK, res)
 		return
 	}
 
@@ -523,7 +500,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusServiceUnavailable, "DIAG_BUSY", msg.Wrap(apiDiagnosticBusy, err))
 		return
 	case err != nil:
-		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Keep(apiDiagnosticFailed, err))
 		return
 	}
 	if res.ID == "" {
@@ -535,21 +512,17 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if res.DurationMs == 0 {
 		res.DurationMs = time.Since(started).Milliseconds()
 	}
-	s.saveAndWriteDiagnostic(w, r, res)
+	// Encoded before the status is sent: a device's output can hold a number JSON cannot carry (a time that overflows).
+	raw, err := json.Marshal(res)
+	if err != nil {
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
+		return
+	}
+	writeRawJSON(w, raw)
 }
 
 // bodyReadTimeout bounds how long a client may take to send a request body.
 var bodyReadTimeout = 10 * time.Second
-
-// saveAndWriteDiagnostic persists a finished run and returns it; the run is not repeated
-// when the history write fails, so the caller sees the failure instead of an unsaved ID.
-func (s *Server) saveAndWriteDiagnostic(w http.ResponseWriter, r *http.Request, res *model.DiagnosticResult) {
-	if err := s.opts.Store.SaveDiagnosticRun(r.Context(), *res); err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.New(diagnosticsNotSaved).With(map[string]any{"error": err.Error()}))
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
 
 // sameIP compares two addresses by value (2001:db8::1 equals 2001:0db8:0::1), falling back
 // to a case-insensitive text match for anything that does not parse.

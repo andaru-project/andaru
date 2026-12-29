@@ -72,15 +72,3 @@ CREATE TABLE IF NOT EXISTS topology_snapshots (
     generated_at INTEGER NOT NULL,
     graph_json   TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS diagnostic_runs (
-    id          TEXT PRIMARY KEY,
-    kind        TEXT NOT NULL,
-    device_id   TEXT NOT NULL,
-    target      TEXT NOT NULL,
-    ok          INTEGER NOT NULL,
-    started_at  INTEGER NOT NULL,
-    duration_ms INTEGER NOT NULL,
-    result_json TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_diagnostic_runs_dev ON diagnostic_runs(device_id, started_at DESC);

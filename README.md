@@ -31,8 +31,10 @@ integration.
 ## Why Andaru?
 
 - **Immutable Linux base.** Built on Fedora CoreOS for `x86_64` and `aarch64`, signed
-  with cosign, and updated atomically. Rolling back an OS update is a single reboot, and
-  a factory reset deploys a fresh installation instead of scrubbing a live filesystem.
+  with cosign, and updated atomically. An update that starts and does not run
+  well is undone by itself, with the state from before it, once the box has an image that
+  passed its check; rolling back by hand is a single reboot, and a factory reset deploys a
+  fresh installation instead of scrubbing a live filesystem.
 - **Tight pfBlockerNG integration.** pfBlockerNG ships inside the appliance image under
   dedicated sandboxed users, managed through Andaru's own UI, API, configuration history,
   and backups — not as a bolt-on package.

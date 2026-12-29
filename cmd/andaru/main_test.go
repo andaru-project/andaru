@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/config"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 func replySocket(t *testing.T, handler http.Handler) string {
@@ -319,6 +321,8 @@ func (f *fakeVerbs) HandleAddonEvent(_ context.Context, ev generation.AddonEvent
 	return f.err
 }
 
+func (f *fakeVerbs) Health(context.Context) ([]update.Fault, map[string]string) { return nil, nil }
+
 func (f *fakeVerbs) SaveCounters(context.Context) error {
 	f.calls = append(f.calls, "rule-counters-save")
 	return f.err
@@ -327,6 +331,36 @@ func (f *fakeVerbs) SaveCounters(context.Context) error {
 func (f *fakeVerbs) ACMEHTTP01(_ context.Context, ifaces []string) error {
 	f.calls = append(f.calls, strings.TrimSpace("acme-http01 "+strings.Join(ifaces, " ")))
 	return f.err
+}
+
+// What each verb does while an update is on trial. A new verb has to say: one that changes the installed image takes the
+// update lock (update.Lock), which refuses then.
+func TestRealizeVerbsDuringATrial(t *testing.T) {
+	const (
+		refuses = "takes the update lock" // TestEveryOperationRefusesDuringATrial, and internal/reset's refusals
+		reads   = "changes nothing"
+		asked   = "the engine runs it for a request, which it refuses"
+		goesOn  = "the box's own work, which goes on and is lost if the box goes back"
+		trial   = "is the check, or writes nothing during one"
+	)
+	during := map[string]string{
+		"update-check": refuses, "update-stage": refuses, "update-rollback": refuses, "update-reboot": refuses, "factory-reset": refuses, "factory-reset-cleanup": refuses,
+		"wg-status": reads, "ipsec-status": reads, "openvpn-status": reads, "upnp-status": reads, "rule-counters": reads, "addon-log": reads, "upnp-ready": reads,
+		"activate": asked, "confirm": asked, "set-hostname": asked, "addon-stage": asked, "addon-ctl": asked, "ipsec-ctl": asked, "upnp-ctl": asked, "openvpn-ctl": asked,
+		"rollback": goesOn, "boot": goesOn, "leases": goesOn, "prefixes": goesOn, "aliases": goesOn, "lists": goesOn, "lists-follow": goesOn, "addons-release-hold": goesOn,
+		"addon-unstage": goesOn, "addon-bus-tokens": goesOn, "addon-event": goesOn, "addon-catalog-fetch": goesOn, "cert-sync": goesOn, "rule-counters-save": goesOn,
+		"acme-http01-open": goesOn, "acme-http01-close": goesOn, "console-password": goesOn,
+		"update-trial": trial, "update-baseline": trial,
+	}
+	for verb := range realizeArgs {
+		if during[verb] == "" {
+			t.Errorf("what does realize %s do during a trial?", verb)
+		}
+		delete(during, verb)
+	}
+	if len(during) != 0 {
+		t.Errorf("no such verbs: %v", during)
+	}
 }
 
 func TestRealizeExitCodes(t *testing.T) {
@@ -650,6 +684,53 @@ func TestConfigDHCPv6(t *testing.T) {
 	}
 	if !validChanged(config.ChangedView{Collection: "dhcp6", ID: id, Deleted: true}) {
 		t.Fatal("a DHCPv6 result was refused")
+	}
+}
+
+// The answer to a batch may name any collection of the store.
+func TestChangesOfEveryCollectionAreAccepted(t *testing.T) {
+	for _, collection := range config.Collections() {
+		id, err := config.NewID(collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const uuid = "00000001-0000-4000-8000-000000000001"
+		id = id[:len(id)-len(uuid)] + uuid // only the prefix matters, and a new ID is random
+		value := `{"id":"` + id + `","name":"x"}`
+		switch {
+		case collection.Singleton():
+			id, value = string(collection), `{}`
+		case collection == config.CollectionAddons:
+			id = "org.example.addon"
+			value = `{"id":"` + id + `","enabled":true}`
+		}
+		items := []config.ChangedView{{Collection: collection, ID: id, Version: "4", Value: json.RawMessage(value)}, {Collection: collection, ID: id, Deleted: true}}
+		if collection.Ordered() {
+			items = append(items, config.ChangedView{Collection: collection, ID: string(collection), Version: "4"})
+		}
+		for _, item := range items {
+			if !validChanged(item) {
+				t.Errorf("refused %s %s, deleted %v", item.Collection, item.ID, item.Deleted)
+			}
+		}
+		if validChanged(config.ChangedView{Collection: collection, ID: "x", Version: "4", Value: json.RawMessage(value)}) {
+			t.Errorf("accepted %s under a wrong ID", collection)
+		}
+	}
+	addon := json.RawMessage(`{"id":"org.example.addon","enabled":true}`)
+	for name, item := range map[string]config.ChangedView{
+		"an unknown collection":          {Collection: "unknown", ID: "zon_00000001-0000-4000-8000-000000000001", Deleted: true},
+		"an add-on under no add-on's ID": {Collection: config.CollectionAddons, ID: "x", Deleted: true},
+		"an add-on at version 0":         {Collection: config.CollectionAddons, ID: "org.example.addon", Version: "0", Value: addon},
+		"a singleton at version 0":       {Collection: config.CollectionLogs, ID: "logs", Version: "0", Value: json.RawMessage(`{}`)},
+		"a singleton that is no object":  {Collection: config.CollectionLogs, ID: "logs", Version: "4", Value: json.RawMessage(`[]`)},
+		"an order of an unordered list":  {Collection: config.CollectionZones, ID: "zones", Version: "4"},
+		"a saved object without a value": {Collection: config.CollectionZones, ID: "zon_00000001-0000-4000-8000-000000000001", Version: "4"},
+		"another add-on's value":         {Collection: config.CollectionAddons, ID: "org.example.other", Version: "4", Value: addon},
+	} {
+		if validChanged(item) {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }
 

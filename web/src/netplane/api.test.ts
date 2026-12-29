@@ -20,7 +20,7 @@ it('keeps the token in a SameSite=Strict cookie scoped to the app, Secure on htt
   pinAppRoot();
   vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, protocol: 'https:' });
   const cookies = vi.spyOn(Document.prototype, 'cookie', 'set');
-  fetchRoutes({ '/api/hassio_ingress/tok_1/api/v1/diagnostics': { items: [] } });
+  fetchRoutes({ '/api/hassio_ingress/tok_1/api/v1/targets': { items: [] } });
 
   await signIn('  s3cret/+ \n');
   expect(cookies).toHaveBeenLastCalledWith('netplane_token=s3cret%2F%2B; path=/api/hassio_ingress/tok_1/; SameSite=Strict; Secure');
@@ -34,17 +34,17 @@ it('keeps the token in a SameSite=Strict cookie scoped to the app, Secure on htt
 
 it('takes the server for one without a token only on a plain success without the cookie', async () => {
   for (const [answer, free] of [[{ items: [] }, true], [jsonResponse(502, {}), false], [unauthorized(), false], [new TypeError('Failed to fetch'), false]] as const) {
-    fetchRoutes({ '/api/v1/diagnostics': answer });
+    fetchRoutes({ '/api/v1/targets': answer });
     expect(await answersWithoutToken()).toBe(free);
   }
   const redirected = jsonResponse(200, {});
   Object.defineProperty(redirected, 'redirected', { value: true });
-  fetchRoutes({ '/api/v1/diagnostics': redirected });
+  fetchRoutes({ '/api/v1/targets': redirected });
   expect(await answersWithoutToken()).toBe(false); // a proxy's login page
 });
 
 it('keeps no token on an answer that neither accepts nor refuses it, and asks for one that is empty', async () => {
-  fetchRoutes({ '/api/v1/diagnostics': jsonResponse(502, {}) });
+  fetchRoutes({ '/api/v1/targets': jsonResponse(502, {}) });
   await expect(signIn('secret')).rejects.toThrow('could not check this token');
   expect(document.cookie).not.toContain('netplane_token=');
   await expect(signIn('  \n')).rejects.toThrow('Enter the API token.');
@@ -52,19 +52,19 @@ it('keeps no token on an answer that neither accepts nor refuses it, and asks fo
 });
 
 it('keeps no token it could not check, and says the server is unreachable', async () => {
-  fetchRoutes({ '/api/v1/diagnostics': new TypeError('Failed to fetch') });
+  fetchRoutes({ '/api/v1/targets': new TypeError('Failed to fetch') });
   await expect(signIn('secret')).rejects.toThrow('Could not reach the Netplane server.');
   expect(document.cookie).not.toContain('netplane_token=');
 });
 
 it.each([500, 421])('counts a %i on the access check as access: only a 401 asks for the token', async (status) => {
-  fetchRoutes({ '/api/v1/diagnostics': () => jsonResponse(status, { error: { code: 'X', message: 'x' } }) });
+  fetchRoutes({ '/api/v1/targets': () => jsonResponse(status, { error: { code: 'X', message: 'x' } }) });
   await expect(hasAccess()).resolves.toBe(true);
 });
 
 it('gives up on an access check that never answers', async () => {
   const timeout = vi.spyOn(AbortSignal, 'timeout');
-  const fetchMock = fetchRoutes({ '/api/v1/diagnostics': { items: [] } });
+  const fetchMock = fetchRoutes({ '/api/v1/targets': { items: [] } });
   await hasAccess();
   expect(fetchMock.mock.calls[0][1]?.signal).toBe(timeout.mock.results[0].value);
 });
@@ -75,7 +75,7 @@ it('ignores a 401 to a request sent before the latest sign-in, or with another t
   let answer!: (response: Response) => void;
   fetchRoutes({
     '/api/v1/state': () => new Promise<Response>((resolve) => { answer = resolve; }),
-    '/api/v1/diagnostics': { items: [] },
+    '/api/v1/targets': { items: [] },
   });
 
   // Sent before signing in again.

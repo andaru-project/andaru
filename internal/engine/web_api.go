@@ -471,7 +471,7 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			return
 		}
 		principal, selector, secret, _, _, ok := h.cookiePrincipal(w, r, source)
-		if !ok || !h.validateCSRF(w, r, selector, secret) {
+		if !ok || !h.validateCSRF(w, r, selector, secret) || refusedInTrial(w, r, h.coordinator.onTrial) {
 			return
 		}
 		if !jsonContentType(r.Header.Get("Content-Type")) {
@@ -655,7 +655,7 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 	}
 	actor := requestActor{Actor: principal.Actor, Source: source, AccountID: principal.Account.ID, Capabilities: slices.Clone(principal.Capabilities)}
 	if !hasCapability(actor, route.Capability) && !ownPasswordChange(actor, r.Method, r.URL.Path) {
-		h.deny(w, r, actor)
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(webCapabilityMissing))
 		return
 	}
 	if route.Path == fleetEventsPath {
@@ -696,18 +696,6 @@ func (h *webAPI) whileAllowed(r *http.Request, capability authz.Capability) (ctx
 		}
 	})
 	return ctx, func() { cancel(); checks.Wait() }
-}
-
-// deny records and answers a request the actor lacks the capability for.
-func (h *webAPI) deny(w http.ResponseWriter, r *http.Request, actor requestActor) {
-	if _, err := h.coordinator.audits.Append(r.Context(), audit.Event{
-		Actor: actor.Actor, Source: actor.Source, Action: audit.ActionPermissionDenied, Result: audit.ResultDenied,
-		Category: audit.CategoryGeneral, Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonPermissionDenied},
-	}); err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable))
-		return
-	}
-	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webCapabilityMissing))
 }
 
 func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ string) (identity.Principal, string, string, authz.Snapshot, uint64, bool) {

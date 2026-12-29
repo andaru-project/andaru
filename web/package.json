@@ -16,7 +16,6 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "theme": "vitest run src/theme.test.ts -u",
-    "pretypecheck": "npm run catalog:types",
     "typecheck": "tsc --noEmit",
     "catalog:types": "node scripts/catalog-types.mjs"
   },

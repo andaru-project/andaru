@@ -117,6 +117,8 @@ func TestCtlConfigurationRoundTrip(t *testing.T) {
 		t.Fatalf("preview ignored the requested version: %s", first)
 	}
 	call(fmt.Sprintf(`{"operations":[{"op":"replace","collection":"zones","id":%q,"expectedVersion":%q,"value":{"name":"batch-name"}}]}`, zid, edited.Version), "config", "changes")
+	// The command takes the store's own answer for a collection that only a batch reaches (#731).
+	call(`{"operations":[{"op":"create","collection":"acme.accounts","value":{"name":"ca","directoryUrl":"https://ca.example/directory","email":"a@b.example"}}]}`, "config", "changes")
 	call("", "versions", "list", "--limit", "2")
 	old := call("", "versions", "get", "1")
 	if !bytes.Contains(old, []byte(`"name":"lan"`)) {

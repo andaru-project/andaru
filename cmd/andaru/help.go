@@ -89,6 +89,7 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm|lists-fol
        andaru realize [OPTIONS] acme-http01-close
        andaru realize [OPTIONS] update-check|update-stage
        andaru realize [OPTIONS] update-rollback|update-reboot
+       andaru realize [OPTIONS] update-trial|update-baseline
        andaru realize [OPTIONS] set-hostname NAME
        andaru realize [OPTIONS] console-password < HASH
 `
@@ -156,6 +157,10 @@ Verbs:
   update-stage         Download and stage the next signed appliance image
   update-rollback      Queue rollback to the previous appliance image
   update-reboot        Reboot the appliance into the staged deployment
+  update-trial         Watch an image that has not run well on this box yet, for
+                       up to 10 minutes, and note that it has once it is healthy
+  update-baseline      Write down what fails now, which the check of a later
+                       update leaves out
   set-hostname NAME    Set the static appliance hostname via hostnamectl
   console-password     Give the console account admin the password whose hash
                        is on standard input: the web interface admin's

@@ -12,8 +12,8 @@ var ErrLocked = errors.New("another software update operation is already running
 
 var lockMu sync.Mutex
 
-// Lock is Linux only.
-func Lock(_ string) (func(), error) {
+// lock is Linux only.
+func lock(_ string) (func(), error) {
 	if !lockMu.TryLock() {
 		return nil, ErrLocked
 	}

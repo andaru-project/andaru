@@ -41,6 +41,7 @@ var plainTextFields = map[string]string{
 	"internal/identity.ExternalIdentity.Subject":          "a person's identifier at their sign-in provider",
 	"internal/netplane/driver/opnsense.pingJob.LastError": "decoded from OPNsense",
 	"internal/netplane/model.ServiceStatus.Summary":       "a device's service description",
+	"internal/update.Trial.Detail":                        "what cp, btrfs or ostree said, for the {detail} of a message",
 }
 
 const module = "github.com/andaru-project/andaru/"

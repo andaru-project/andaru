@@ -84,6 +84,11 @@ To add a device:
 4. Choose how often to read it, and save. This takes effect at once; there are no changes
    to apply.
 
+A device's address must be on one of your own networks or behind a VPN. Andaru does not
+connect to an address that it reaches through the WAN, even a private one, or only through
+a VPN that carries all your internet traffic. If you change a device's address,
+its saved credentials go to the new one, so check the address before you save.
+
 **Last poll** says whether Andaru could read each device and, if not, why. An RTLPlayground
 switch that refuses its password still counts as read, because its metrics need no password:
 check the password if the switch's neighbors and forwarding table are missing. It is read no more

@@ -563,7 +563,7 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	// The route takes certificates.manage, for the keys it stores; the instance is configuration.
 	if !hasCapability(actor, authz.ConfigurationWrite) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(openvpnImportForbidden))
+		denyPermission(w, r, a.audits, actor, msg.New(openvpnImportForbidden))
 		return
 	}
 	p, m := parseOVPN(req.Profile)

@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something is refused with 409 UPDATE_TRIAL (engine.update.trial). Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "GNU AGPLv3",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -131,7 +131,7 @@
         "summary": "Finish a sign-in: the redirect URI the provider sends the browser back to",
         "x-andaru-web-auth-route": true,
         "responses": {
-          "303": {"description": "To / with __Host-andaru_session set, or to /?signIn= and one of failed, expired, unavailable, noAccess and standby. Deletes __Host-andaru_oidc."}
+          "303": {"description": "To / with __Host-andaru_session set, or to /?signIn= and one of failed, expired, unavailable, noAccess, standby and trial. Deletes __Host-andaru_oidc."}
         }
       }
     },
@@ -12612,33 +12612,9 @@
       }
     },
     "/api/v1/fleet/diagnostics": {
-      "get": {
-        "operationId": "listFleetDiagnostics",
-        "summary": "List fleet diagnostic runs",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "head": {
-        "operationId": "headListFleetDiagnostics",
-        "summary": "Check list fleet diagnostic runs",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
       "post": {
         "operationId": "runFleetDiagnostic",
-        "summary": "Run a fleet diagnostic probe",
+        "summary": "Run a fleet diagnostic probe and return its result, which is not saved",
         "responses": {
           "200": {
             "description": "Diagnostic completed"

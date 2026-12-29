@@ -207,7 +207,7 @@ func buildClient(cfg driver.TargetConfig) (*http.Client, string) {
 	if strings.HasPrefix(ep, "unix://") {
 		sockPath := strings.TrimPrefix(ep, "unix://")
 		client.Transport.(*http.Transport).DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
+			d := net.Dialer{Control: cfg.DialControl}
 			return d.DialContext(ctx, "unix", sockPath)
 		}
 		return client, "http://andaru.local"

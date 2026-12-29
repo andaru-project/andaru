@@ -18,7 +18,11 @@
 #     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
-#     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
+#     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration, a change
+#     made on the update included (update.sh);
+#   - while an update is on trial, a change is refused; what fails on the box is noted for the trial of the next one;
+#   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it
+#     (#712);
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
 #     chosen, on the box installed, updated and reset (var.sh);
 #   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
@@ -94,12 +98,16 @@ blob() {
 	mv "$2" "$1/blobs/sha256/$3"
 	echo "{\"digest\": \"sha256:$3\", \"size\": $4}"
 }
-# add_layer LAYOUT: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so another
-# digest, which it prints.
+# add_layer LAYOUT [DROP-IN]: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so
+# another digest, which it prints. The engine's unit gets the text DROP-IN.
 add_layer() {
 	tmp=$1/new
 	mkdir -p "$tmp/usr/share/andaru"
 	echo "The install gate's update" >"$tmp/usr/share/andaru/gate-update"
+	if [ -n "${2:-}" ]; then
+		mkdir -p "$tmp/usr/lib/systemd/system/andaru-engine.service.d"
+		echo "$2" >"$tmp/usr/lib/systemd/system/andaru-engine.service.d/gate.conf"
+	fi
 	tar -C "$tmp" --owner=0 --group=0 --mode=u=rwX,go=rX -cf "$tmp/layer" usr
 	diff=sha256:$(sha256sum "$tmp/layer" | cut -d ' ' -f 1)
 	gzip -n "$tmp/layer"
@@ -289,6 +297,14 @@ generate() {
 	check "generates one of the PKI's $1" 201 '.value.id' POST "/api/v1/pki/$1/generate" "$2"
 	jq -r .value.id "$work/body"
 }
+# apply WHAT CHANGES: saves the batch CHANGES, applies it and confirms it.
+apply() {
+	check "$1 saves" 200 '.savedVersion' POST /api/v1/config/changes "$2"
+	# The apply fails when one of the services it checks does not run (internal/generation/metrics.go, notRunning).
+	check "$1 applies" 200 '.state == "awaiting_confirmation"' POST /api/v1/applies \
+		"$(jq -c '{savedVersion, confirmTimeoutSeconds: 300}' "$work/body")"
+	check "$1 is confirmed" 200 '.state == "confirmed"' POST "/api/v1/applies/$(jq -r .id "$work/body")/confirmation"
+}
 # services: applies and confirms services.jq's configuration, and waits for what the apply does not check to run.
 services() {
 	sign_in "$password"
@@ -303,11 +319,7 @@ services() {
 	check "the management segment is the only one" 200 '.items | length == 1' GET /api/v1/config/segments
 	changes=$(jq -c --arg wan_mac "$WAN_MAC" --arg ca "$ca" --arg cert "$cert" --arg tls_crypt "$tls_crypt" \
 		--arg psk "$(openssl rand -hex 16)" --arg rule "$rule" --arg refused "$REFUSED" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
-	check "the services' configuration saves" 200 '.savedVersion' POST /api/v1/config/changes "$changes"
-	# The apply fails when one of the services it checks does not run (internal/generation/metrics.go, notRunning).
-	check "the services' configuration applies" 200 '.state == "awaiting_confirmation"' POST /api/v1/applies \
-		"$(jq -c '{savedVersion, confirmTimeoutSeconds: 300}' "$work/body")"
-	check "the services' configuration is confirmed" 200 '.state == "confirmed"' POST "/api/v1/applies/$(jq -r .id "$work/body")/confirmation"
+	apply "the services' configuration" "$changes"
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
@@ -330,10 +342,10 @@ services() {
 		sleep 2
 	done
 }
-# update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s another operation
-# runs, and checks the answer as check does.
+# update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 900 s while another operation
+# runs or an update is on trial, which ends within 11 minutes, and checks the answer as check does.
 update() {
-	end=$(($(date +%s) + 300))
+	end=$(($(date +%s) + 900))
 	while got=$(api POST "/api/v1/system/update/$1") && [ "$got" = 409 ]; do
 		[ "$(date +%s)" -lt "$end" ] || break
 		sleep 5
@@ -350,18 +362,23 @@ same_box() {
 	sign_in "$password"
 	check "the configuration confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
 }
-# rebooted DIGEST: reboots the box through the web API, and checks that it is the same box on the image DIGEST.
+# rebooted DIGEST [SECONDS]: reboots the box through the web API, and checks that it is the same box on the image DIGEST;
+# with SECONDS, once it has restarted by itself within that time.
 rebooted() {
 	mark=$(wc -c <"$console")
 	update reboot 202 .
 	expect 'BdsDxe: starting' 300 # the firmware: the login screen shows the fingerprint too, before the reboot
 	mark=$(wc -c <"$console")
+	if [ -n "${2:-}" ]; then
+		expect 'BdsDxe: starting' "$2"
+		mark=$(wc -c <"$console")
+	fi
 	same_box
 	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
 	update check 200 ".booted.digest == \"$1\" and .staged == null"
 }
-# serve_update: makes an update from the image on the ISO, signs it with a new key ($work/update.pub), and serves it
-# under the name the box tracks. Sets the digests installed and new, and repo, the repository the box tracks.
+# serve_update: makes an update from the image on the ISO, $work/image, signs it with a new key ($work/update.pub), and
+# serves it under the name the box tracks. Sets the digests installed and new, and repo, the repository the box tracks.
 serve_update() {
 	mkdir "$work/image"
 	xorriso -osirrox on -indev "$iso" -extract /andaru.oci "$work/andaru.oci" 2>/dev/null || fail "cannot read the image on $iso"
@@ -386,10 +403,13 @@ CONF
 	skopeo generate-sigstore-key --output-prefix "$work/update" --passphrase-file "$work/passphrase" >/dev/null
 	mkdir "$work/registries.d"
 	printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$REGISTRY" >"$work/registries.d/gate.yaml"
+	push_update
+}
+# push_update: signs the image in $work/image and gives it the name the box tracks in the gate's registry.
+push_update() {
 	skopeo --insecure-policy --registries.d "$work/registries.d" copy -q --preserve-digests --dest-tls-verify=false \
 		--sign-by-sigstore-private-key "$work/update.private" --sign-passphrase-file "$work/passphrase" --sign-identity "$tracked" \
 		"oci:$work/image" "docker://$REGISTRY/${repo##*/}:${tracked##*:}" || fail "cannot push the update"
-	rm -r "$work/image"
 }
 # session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
 # CSRF token to sign_in.
@@ -535,6 +555,9 @@ log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens
 check "the services' configuration is live" 200 '.pointers.confirmed == .pointers.live' GET /api/v1/applies
 change=$(jq -er .pointers.live "$work/body")
+# An update is on trial only when there is an image that passed to go back to. Before the first staging, which would fail
+# after its 202 if the check wrote its result just then.
+as_root installed 700 'sh update.sh passed 1' || fail "the installed image has not passed its check: $(echo "$out" | tail -n 20)"
 serve_update
 as_root registry 60 "sh update.sh registry $repo $REGISTRY" || fail "the box's registry settings: $(echo "$out" | tail -n 20)"
 update stage 202 .
@@ -548,15 +571,38 @@ update stage 202 .
 until_check "the update is not staged" ".staged.digest == \"$new\"" /api/v1/system/update
 rebooted "$new"
 root_shell
+as_root updated 700 'sh update.sh passed 2' || fail "the update's trial: $(echo "$out" | tail -n 20)"
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the update: $(echo "$out" | tail -n 20)"
 
+log "a change during a trial"
+as_root trial 300 'sh update.sh trial' || fail "the box is not on trial: $(echo "$out" | tail -n 20)"
+check "a change during a trial is refused" 409 '.error.code == "UPDATE_TRIAL"' POST /api/v1/config/changes '{"operations": []}'
+as_root over 60 'sh update.sh over' || fail "the trial does not end: $(echo "$out" | tail -n 20)"
+
 log "rollback"
+apply "a change after the trial" '{"operations": [{"op": "create", "collection": "aliases.ports", "localId": "later",
+	"value": {"name": "gate-later", "protocol": "tcp", "ports": ["8097"]}}]}'
+change=$(jq -er .id "$work/body")
 update rollback 200 .rollbackQueued
 rebooted "$installed"
 
+log "an update whose engine cannot start"
+broken=$(add_layer "$work/image" '[Service]
+ExecStartPre=+/bin/sh -c "echo after >/var/lib/andaru/gate; touch /var/gate-broken; exit 1"')
+push_update
+rm -r "$work/image"
+root_shell
+as_root before 60 "sh update.sh before $FS" || fail "the box takes no file: $(echo "$out" | tail -n 20)"
+# Not checked for first: after a rollback, bootc goes on naming the update that it knew before as the available one.
+update stage 202 .
+until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/system/update
+rebooted "$installed" 1200
+root_shell
+as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
+as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
+
 if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"
-	root_shell
 	as_root old 60 'touch /var/gate-old /etc/gate-old && logger gate-old' || fail "the box takes no files: $(echo "$out" | tail -n 20)"
 	old_password=$password password=$(openssl rand -hex 16)
 	answer 'root@' 'andaru ctl factory-reset run\r' 60

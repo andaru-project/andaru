@@ -464,7 +464,6 @@ it('mounts the fleet screens under /network/* for status.read without requesting
     },
     '/api/v1/fleet/topology': { generated_at: '2026-11-21T12:00:00Z', root_ids: ['local'], nodes: [], edges: [] },
     '/api/v1/fleet/vlans/flow': { generated_at: '2026-11-21T12:00:00Z', vlans: [], findings: [] },
-    '/api/v1/fleet/diagnostics?limit=30': { items: [] },
   });
   render(
     <MemoryRouter initialEntries={['/network/topology']}>
@@ -498,7 +497,6 @@ it('keeps Devices active and loads /api/v1/fleet/devices/:id on device detail ro
     },
     '/api/v1/fleet/topology': { generated_at: '2026-11-21T12:00:00Z', root_ids: ['sw-core'], nodes: [], edges: [] },
     '/api/v1/fleet/vlans/flow': { generated_at: '2026-11-21T12:00:00Z', vlans: [], findings: [] },
-    '/api/v1/fleet/diagnostics?limit=30': { items: [] },
     '/api/v1/fleet/devices/sw-core': {
       device: { id: 'sw-core', name: 'Core Switch', driver: 'snmp', role: 'switch', online: true, capabilities: [], system_stats: {}, sensors: [], firmware: {}, uptime_sec: 120 },
       links: [],
@@ -547,7 +545,6 @@ it('wires session CSRF token, onSessionLost on 401, and background header on per
     '/api/v1/fleet/topology': { generated_at: '2026-11-21T12:00:00Z', root_ids: [], nodes: [], edges: [] },
     '/api/v1/fleet/vlans/flow': { generated_at: '2026-11-21T12:00:00Z', vlans: [], findings: [] },
     '/api/v1/fleet/targets': { items: [{ id: 'sw-1', name: 'Switch 1', driver: 'snmp', endpoint: '10.0.0.2', enabled: true, poll_interval: 30 }] },
-    '/api/v1/fleet/diagnostics?limit=30': { items: [] },
     'POST /api/v1/fleet/targets/sw-1/poll': { ok: true },
   });
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -582,7 +579,6 @@ it('wires session CSRF token, onSessionLost on 401, and background header on per
     '/api/v1/fleet/topology': () => jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Expired' } }),
     '/api/v1/fleet/vlans/flow': () => jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Expired' } }),
     '/api/v1/fleet/targets': () => jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Expired' } }),
-    '/api/v1/fleet/diagnostics?limit=30': () => jsonResponse(401, { error: { code: 'UNAUTHORIZED', message: 'Expired' } }),
   });
   act(() => { vi.advanceTimersByTime(15_000); });
   await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalled());

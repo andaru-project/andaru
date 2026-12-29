@@ -6,7 +6,6 @@ import {
   api,
   apiUrl,
   type Device,
-  type DiagnosticResult,
   type NetplaneEvent,
   type NetworkState,
   type TargetConfig,
@@ -74,6 +73,12 @@ export function useFleetLookups(
   };
 }
 
+// A request that never reached the server fails with the browser's own text (a TypeError), which is not translated.
+function pollFailure(reason: unknown): string {
+  if (reason instanceof TypeError) return t('netplane.api.unreachable');
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
 export function useFleetData({
   canReadTargets = true,
   canPoll = true,
@@ -85,7 +90,6 @@ export function useFleetData({
   const [topology, setTopology] = useState<TopologyGraph | null>(null);
   const [flow, setFlow] = useState<VLANFlow | null>(null);
   const [targets, setTargets] = useState<TargetConfig[]>([]);
-  const [diagRuns, setDiagRuns] = useState<DiagnosticResult[]>([]);
   const [events, setEvents] = useState<NetplaneEvent[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -94,7 +98,6 @@ export function useFleetData({
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const refreshGen = useRef(0);
-  const diagGen = useRef(0);
   const inFlight = useRef(0);
   const pendingBackground = useRef(false);
 
@@ -102,25 +105,20 @@ export function useFleetData({
     let background = initialBackground;
     while (true) {
       const gen = ++refreshGen.current;
-      const dGen = diagGen.current;
       const opts = background ? { background: true } : undefined;
       inFlight.current++;
       try {
-        const [st, topo, fl, tgts, diags] = await Promise.all([
+        const [st, topo, fl, tgts] = await Promise.all([
           api.getState(opts),
           api.getTopology(opts),
           api.getVLANFlow(opts),
           canReadTargets ? api.listTargets(opts) : Promise.resolve<TargetConfig[]>([]),
-          api.listDiagnostics(undefined, opts),
         ]);
         if (gen === refreshGen.current) {
           setState(st);
           setTopology(topo);
           setFlow(fl);
           setTargets(tgts);
-          if (dGen === diagGen.current) {
-            setDiagRuns(diags);
-          }
           setRefreshNonce((n) => n + 1);
           setErrMsg(null);
         }
@@ -202,7 +200,9 @@ export function useFleetData({
     try {
       const enabled = canPoll ? targets.filter((target) => target.enabled) : [];
       const results = await Promise.allSettled(enabled.map((target) => api.pollTarget(target.id)));
-      const failed = enabled.filter((_, i) => results[i].status === 'rejected').map((target) => target.name || target.id);
+      const failed = results.flatMap((result, i) =>
+        result.status === 'rejected' ? [`${enabled[i].name || enabled[i].id} (${pollFailure(result.reason)})`] : [],
+      );
       // Refresh anyway so targets that did poll show their new state.
       await runRefresh(false);
       setPollErr(failed.length > 0 ? t('netplane.fleet.pollFailedFor', { targets: failed.join(', ') }) : null);
@@ -211,11 +211,6 @@ export function useFleetData({
     }
   }, [canPoll, targets, runRefresh]);
 
-  const handleDiagnosticCompleted = useCallback((res: DiagnosticResult) => {
-    diagGen.current++;
-    setDiagRuns((prev) => [res, ...prev.filter((d) => d.id !== res.id)]);
-  }, []);
-
   const refresh = useCallback(() => void runRefresh(false), [runRefresh]);
 
   return {
@@ -223,7 +218,6 @@ export function useFleetData({
     topology,
     flow,
     targets,
-    diagRuns,
     events,
     sseConnected,
     errMsg,
@@ -232,6 +226,5 @@ export function useFleetData({
     refreshNonce,
     refresh,
     handlePollAll,
-    handleDiagnosticCompleted,
   };
 }

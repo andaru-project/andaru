@@ -138,8 +138,7 @@ func (a *syncAPI) signers(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if !mayExportSecrets(actor, password) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	if !a.backups.security.allowSecretExport(w, r, actor, password) {
 		return
 	}
 	signers, bad := gitsync.ParseSigners(in.AllowedSigners)

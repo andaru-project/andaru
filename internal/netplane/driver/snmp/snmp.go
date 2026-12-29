@@ -659,6 +659,7 @@ func defaultWalkerFactory(ctx context.Context, cfg driver.TargetConfig) (Walker,
 		Timeout:        5 * time.Second,
 		Retries:        1,
 		MaxRepetitions: 25,
+		Control:        cfg.DialControl,
 	}
 
 	if snmpVersion(cfg) == "3" {

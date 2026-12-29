@@ -265,6 +265,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	})
 	applies.addonBus = addonBus
 	coordinator.standby = settingsRepository.standby
+	onTrial := func() bool { return update.OnTrial(update.Root) }
+	coordinator.onTrial, settingsRepository.onTrial = onTrial, onTrial
 	reconcileAccounts := func(ctx context.Context) error { return coordinator.reconcileProviderAccounts(ctx, store) }
 	// The settings and the role as they are, whose accounts a crash, or a change while this node stood by, left behind.
 	catchUpAccounts := func() {
@@ -344,6 +346,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	noticed := make(chan struct{})
 	go func() { defer close(noticed); sources.run(lifetime, active) }()
 	defer func() { cancel(context.Canceled); <-noticed }()
+	noted := make(chan struct{})
+	go func() { defer close(noted); noteFaults(lifetime, runner) }()
+	defer func() { cancel(context.Canceled); <-noted }()
 	fed := make(chan struct{})
 	go func() { defer close(fed); feeds.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-fed }()
@@ -394,8 +399,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	defer func() { cancel(context.Canceled); <-sampled }()
 	var fleetAPI http.Handler
 	fleet, err := openFleetService(lifetime, stateDir, localHostSource{
-		ReadLinks:  host.ReadLinks,
-		ReadConfig: store.Snapshot,
+		ReadLinks:   host.ReadLinks,
+		ReadConfig:  store.Snapshot,
+		ReadRoute:   host.ReadRoute,
+		ReadUplinks: generation.Realizer{StateDir: stateDir, Run: runCommand}.Uplinks,
 	}, slog.Default())
 	if err != nil {
 		slog.Error("fleet service unavailable; continuing without fleet API", "error", err)
@@ -482,6 +489,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 				return runner.Realize(ctx, "openvpn-ctl", 0, "disconnect", ifname, cid)
 			}},
 		stateDir: stateDir,
+		onTrial:  onTrial,
 	})
 	// The installer's seed: finished if its apply was confirmed while the engine was down, else saved and applied on a
 	// fresh box. Its save comes before the API serves anyone, so none of their saves precedes it.

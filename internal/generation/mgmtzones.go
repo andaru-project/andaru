@@ -350,6 +350,32 @@ func (r Realizer) liveFilter() ([]byte, string, error) {
 	return data, comment, err
 }
 
+// uplinkSet is the renderer's set of the interfaces it counts as uplinks, and quotedName one of its elements.
+var (
+	uplinkSet  = regexp.MustCompile(`(?m)^\tset uplinks \{ type ifname;(.*) \}$`)
+	quotedName = regexp.MustCompile(`"([^"]+)"`)
+)
+
+// Uplinks are the interfaces the live filter counts as uplinks, by the names the kernel calls them now. It only reads.
+func (r Realizer) Uplinks(ctx context.Context) ([]string, error) {
+	script, _, err := r.liveFilter()
+	if err != nil {
+		return nil, err
+	}
+	if script, err = r.currentNames(ctx, script); err != nil {
+		return nil, err
+	}
+	set := uplinkSet.FindSubmatch(script)
+	if set == nil {
+		return nil, errors.New("no live filter names the uplinks")
+	}
+	names := []string{}
+	for _, m := range quotedName.FindAllSubmatch(set[1], -1) {
+		names = append(names, string(m[1]))
+	}
+	return names, nil
+}
+
 // ZoneListens are the addresses and ports andaru-web listens on in the management zones: those of the zone file, and
 // while a restart for a change is pending, those it was last told.
 func ZoneListens(root string) []string {
