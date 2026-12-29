@@ -42,7 +42,7 @@ default, or **btrfs**.
 
 | Partition | File system | Holds |
 | --- | --- | --- |
-| root | XFS, 16 GiB | The images. Fedora CoreOS's part of one is 1.6 GB, and a box has two or three |
+| root | XFS, 12 GiB | The images. One takes 1.6 GiB, and a box has two or three. The size is final: the next partition follows, and XFS cannot shrink |
 | `andaru-var` | XFS or btrfs, the rest of the disk | `/var` |
 
 An installation needs a disk sold as 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
@@ -76,7 +76,7 @@ the stateroot from the kernel's `ostree=` argument and mounts that directory (`X
 The bootloader's entry thus still decides on the image and its `/var` in one step. ostree writes a `var.mount` of its
 own, which would hide a unit in `/usr`; one from a generator's early directory goes before both.
 
-**The installer** writes Fedora CoreOS as today, grows the root partition to 16 GiB instead of to the end of the disk,
+**The installer** writes Fedora CoreOS as today, grows the root partition to 12 GiB instead of to the end of the disk,
 makes the second partition with the chosen file system and the installation's directory, and puts the archive and the
 seed there. The Ignition file mounts it for the one boot that has no generator yet. An unattended installation names the
 file system with the kernel argument `andaru.fs=`, and gets XFS without one.

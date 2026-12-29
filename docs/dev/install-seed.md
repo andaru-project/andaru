@@ -78,7 +78,7 @@ installer's expected output, byte for byte, and `internal/config` tests that it 
 
 ## The disk
 
-The installer needs a disk sold as 32 GB (31,000,000,000 bytes). It writes Fedora CoreOS, grows the root partition to 16 GiB, and makes the
+The installer needs a disk sold as 32 GB (31,000,000,000 bytes). It writes Fedora CoreOS, grows the root partition to 12 GiB, and makes the
 partition `andaru-var` on the rest, with XFS or btrfs. At its top is a directory named after the installation (the
 ostree stateroot, `fedora-coreos`), which is that installation's `/var`. The image's `andaru-var-generator` mounts it;
 the one boot before Andaru's image has a `var.mount` from Ignition instead.
