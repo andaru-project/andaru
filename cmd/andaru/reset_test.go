@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -207,21 +208,32 @@ func TestBackupPathAllowed(t *testing.T) {
 	}
 }
 
-// The mounts of a box on btrfs: /var, a subvolume of the add-ons' bound elsewhere, and /etc of the root file system.
-func TestMountedFileSystem(t *testing.T) {
-	const mounts = `36 1 0:33 / / ro - overlay composefs ro
-40 36 252:4 / /sysroot ro,relatime shared:2 - xfs /dev/vda4 rw
-41 36 252:4 /ostree/deploy/andaru/deploy/c.0/etc /etc rw shared:3 - xfs /dev/vda4 rw
-52 36 0:41 /andaru /var rw,noatime shared:21 - btrfs /dev/vda5 rw,subvolid=5
-520 36 0:41 /andaru/lib/andaru/addons /srv/addons rw - btrfs /dev/vda5 rw,subvolid=256
-60 36 8:1 / /mnt/my\040disk rw - vfat /dev/sda1 rw
-61 36 0:50
-`
-	for id, want := range map[uint64][2]string{
-		40: {"252:4", "xfs"}, 41: {"252:4", "xfs"}, 52: {"0:41", "btrfs"}, 520: {"0:41", "btrfs"}, 60: {"8:1", "vfat"}, 5: {}, 61: {},
-	} {
-		if device, kind := mountedFileSystem(mounts, id); device != want[0] || kind != want[1] {
-			t.Errorf("mount %d: %q %q, want %q", id, device, kind, want)
+// Each of the box's own file systems counts, though most hosts have two of them on one device.
+func TestBackupPathOnEachFileSystem(t *testing.T) {
+	old := fileSystemOf
+	t.Cleanup(func() { fileSystemOf = old })
+	usb := t.TempDir()
+	for on, allowed := range map[string]bool{"/": false, "/sysroot": false, "/var": false, "/boot": false, "/mnt/other": true} {
+		fileSystemOf = func(path string) (string, string, error) {
+			if path == usb {
+				path = on
+			}
+			return path, "xfs", nil // the device is named after its mount point
+		}
+		if err := backupPathAllowed(usb + "/b.zip"); (err == nil) != allowed {
+			t.Errorf("on the file system of %s: %v", on, err)
+		}
+	}
+	// A box's own file system that cannot be read allows nothing; one that is not there, as on another host, is passed over.
+	for failure, allowed := range map[error]bool{errors.New("findmnt failed"): false, fs.ErrNotExist: true} {
+		fileSystemOf = func(path string) (string, string, error) {
+			if path == "/sysroot" {
+				return "", "", failure
+			}
+			return path, "xfs", nil
+		}
+		if err := backupPathAllowed(usb + "/b.zip"); (err == nil) != allowed {
+			t.Errorf("with /sysroot: %v: %v", failure, err)
 		}
 	}
 }

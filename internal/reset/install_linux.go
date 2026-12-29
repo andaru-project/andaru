@@ -62,6 +62,7 @@ type Box struct {
 	Root      string // the directory that holds proc, sysroot, boot and run
 	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Free      func(path string) (uint64, error) // the bytes free on path's file system
+	Sync      func(dir string) error            // puts dir's file system on the disk
 }
 
 // NewSeed is the install seed of a reset, but for its LAN, or the management port typed on the console.
@@ -359,7 +360,7 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 		return err
 	}
 	// The stateroot is on the disk before its directory on the partition: it tells a later start that something is left.
-	if err = syncFS(b.deployments()); err != nil {
+	if err = b.sync(b.deployments()); err != nil {
 		return err
 	}
 	if err = b.newVar(ctx, filepath.Join(b.partition(), name), fsType, raw); err != nil {
@@ -401,7 +402,7 @@ func (b Box) newVar(ctx context.Context, dir, fsType string, seed []byte) error 
 	if err := os.WriteFile(filepath.Join(install, "install-seed.json"), seed, 0o600); err != nil {
 		return err
 	}
-	return syncFS(install)
+	return b.sync(install)
 }
 
 func (b Box) mkdir(ctx context.Context, dir string, mode os.FileMode, label string) error {
@@ -534,8 +535,7 @@ func (b Box) writable(ctx context.Context, device string) error {
 }
 
 // deleteOthers deletes every deployment but the running one and those that keep names, then the kernels that no entry
-// of the boot menu names, the other installations' directories on the partition of /var, and their stateroots. These
-// go last: while one is there, OthersLeft says so. Without an entry for the running one it deletes nothing.
+// of the boot menu names, and the other installations. Without an entry for the running one it deletes nothing.
 func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error {
 	me, all, err := b.booted(ctx)
 	if err != nil {
@@ -573,15 +573,21 @@ func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error
 	}); err != nil {
 		return err
 	}
-	own := func(name string) bool { return name == me.Stateroot }
-	if err = deleteDirs(b.partition(), own); err != nil {
+	return b.deleteInstallations(me.Stateroot)
+}
+
+// deleteInstallations deletes every installation but own: their directories on the partition of /var, then, once that
+// is on the disk, their stateroots. A stateroot is what says that something is left (OthersLeft), so after a power cut
+// anywhere a directory with an old installation's data is still found and deleted.
+func (b Box) deleteInstallations(own string) error {
+	keep := func(name string) bool { return name == own }
+	if err := deleteDirs(b.partition(), keep); err != nil {
 		return err
 	}
-	// On the disk before the stateroots go, or a power cut could leave a directory that nothing says is left.
-	if err = syncFS(b.partition()); err != nil {
+	if err := b.sync(b.partition()); err != nil {
 		return err
 	}
-	return deleteDirs(b.deployments(), own)
+	return deleteDirs(b.deployments(), keep)
 }
 
 func deleteDirs(dir string, keep func(name string) bool) error {
@@ -648,7 +654,10 @@ func (b Box) Cleanup(ctx context.Context) error {
 	return nil
 }
 
-func syncFS(dir string) error {
+func (b Box) sync(dir string) error {
+	if b.Sync != nil {
+		return b.Sync(dir)
+	}
 	f, err := os.Open(dir)
 	if err != nil {
 		return err

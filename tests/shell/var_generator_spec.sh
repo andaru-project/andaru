@@ -43,10 +43,11 @@ Options=X-mount.subdir=fedora-coreos'
     When call generate 'ostree=/ostree/boot.0/andaru-2/0123abcd/1'
     The contents of file "$work/early/var.mount" should include 'Options=X-mount.subdir=andaru-2'
   End
-  It 'waits for the partition, rather than leaving /var empty, when the disk has none'
+  It 'names a device that never exists, not the partition of another disk, when the disk has none'
     rm "$work/sys/devices/sda/sda5/uevent"
     When call generate "ostree=$ostree"
-    The contents of file "$work/early/var.mount" should include 'What=/dev/disk/by-partlabel/andaru-var'
+    The contents of file "$work/early/var.mount" should include 'What=/dev/no-andaru-var-on-this-disk
+'
   End
   It 'does nothing where no installation booted'
     When call generate 'console=tty0'

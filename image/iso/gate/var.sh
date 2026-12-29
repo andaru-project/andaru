@@ -17,6 +17,7 @@ stateroot=$(sed -n 's|.*ostree=/ostree/boot\.[01]/\([^/]*\)/.*|\1|p' /proc/cmdli
 set -- $(findmnt -nvro SOURCE,FSROOT,FSTYPE --mountpoint /var)
 check "the directory of /var" "$2" "/$stateroot"
 check "the file system of /var" "$3" "$fs"
+check "the device in the unit of /var" "$(sed -n 's/^What=//p' /run/systemd/generator.early/var.mount)" "$1"
 check "the partition of /var" "$(lsblk -nro PARTLABEL "$1")" andaru-var
 check "the unit of /var" "$(systemctl show -P FragmentPath var.mount)" /run/systemd/generator.early/var.mount
 check "the other installations' /var" "$(mkdir -p /run/gate-var && mount "$1" /run/gate-var && ls -A /run/gate-var && umount /run/gate-var)" "$stateroot"

@@ -115,11 +115,21 @@ Describe 'andaru-install'
 vdb /dev/vdb 128849018880 '
     End
     It 'refuses a disk other than the target with a filesystem labelled boot'
-      When call boot_labels "$(cat "$data/lsblk-stray-boot.json")" sda
-      The output should equal '/dev/sdd3 on /dev/sdd'
+      When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
+      The output should equal '/dev/sdd3 on /dev/sdd (filesystem labelled boot)'
+    End
+    It 'refuses a disk other than the target with a partition named andaru-var'
+      other='.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]'
+      When call other_partitions "$(echo "$stick" | jq "$other")" sda
+      The output should equal '/dev/sde2 on /dev/sde (partition named andaru-var)'
+    End
+    It 'accepts such a partition on the target itself'
+      other='.blockdevices += [{name: "sda5", path: "/dev/sda5", type: "part", pkname: "sda", label: null, partlabel: "andaru-var"}]'
+      When call other_partitions "$(echo "$stick" | jq "$other")" sda
+      The output should equal ''
     End
     It 'accepts a boot label on the target itself'
-      When call boot_labels "$(cat "$data/lsblk-stray-boot.json")" sdd
+      When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sdd
       The output should equal ''
     End
     It 'reads andaru.disk= from the kernel command line'
@@ -428,7 +438,14 @@ enp2s0 52:54:00:aa:bb:02'
       answers sda
       When call questions
       The status should equal 2
-      The contents of file "$work/said" should start with 'Another disk has a filesystem labelled "boot" (/dev/sdd3 on /dev/sdd)'
+      The contents of file "$work/said" should equal 'The installed system could take a partition of another disk for its own: /dev/sdd3 on /dev/sdd (filesystem labelled boot). Remove that disk, or rename what is listed, then install again.'
+    End
+    It 'stops when another disk has a partition named andaru-var'
+      lsblk_json() { jq '.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]' "$data/lsblk-stick.json"; }
+      answers sda
+      When call questions
+      The status should equal 2
+      The contents of file "$work/said" should include '/dev/sde2 on /dev/sde (partition named andaru-var)'
     End
     It 'skips the typed confirmation with andaru.disk='
       echo 'console=tty0 andaru.disk=/dev/sda' >"$CMDLINE"
@@ -466,10 +483,9 @@ enp2s0 52:54:00:aa:bb:02'
     # The log names the directory a partition is mounted at "MNT".
     log() { echo "$*" | sed "s|${mnt:-none}|MNT|g" >>"$work/log"; }
     root_line='{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", partlabel: "root", fstype: "xfs", model: null}'
-    # andaru-var is on the disk once sgdisk made it, and another disk has one too.
+    # andaru-var is on the disk once sgdisk made it.
     lsblk_json() {
-      jq --arg log "$(cat "$work/log" 2>/dev/null)" ".blockdevices += [$root_line,
-        {name: \"sde2\", path: \"/dev/sde2\", type: \"part\", size: 1, ro: false, pkname: \"sde\", label: null, partlabel: \"andaru-var\"}]
+      jq --arg log "$(cat "$work/log" 2>/dev/null)" ".blockdevices += [$root_line]
         | if (\$log | contains(\"change-name\")) then .blockdevices += [{name: \"sda5\", path: \"/dev/sda5\", type: \"part\", size: 1, ro: false, pkname: \"sda\", label: null, partlabel: \"andaru-var\"}] else . end" "$data/lsblk-stick.json"
     }
     sgdisk() { log sgdisk "$@"; }
@@ -549,13 +565,29 @@ umount MNT"
       The output should include 'andaru-install: umount'
       The error should include 'andaru-install: failed: cp'
       The contents of file "$work/log" should end with 'umount MNT'
-      The path "$(stage)/install-seed.json" should not be exist
+      The path "$(stage)/andaru.oci" should not be exist
+    End
+    # The first boot looks for the archive only.
+    It 'leaves no archive without its seed'
+      write_seed() { return 1; }
+      When call write_install
+      The status should equal 1
+      The output should include 'andaru-install: write_seed'
+      The error should include 'andaru-install: failed: write_seed'
+      The path "$(stage)/andaru.oci" should not be exist
     End
     It 'refuses a boot label on a disk plugged in since the disk screen'
       lsblk_json() { jq '.blockdevices += [{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", fstype: "xfs", model: null}, {name: "sde2", path: "/dev/sde2", type: "part", size: 1, ro: false, pkname: "sde", label: "boot", fstype: "ext4", model: null}]' "$data/lsblk-stick.json"; }
       When call write_install
       The status should equal 1
-      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde: a filesystem labelled boot would stop the first boot'
+      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde (filesystem labelled boot): the installed system could take it for its own'
+      The path "$work/log" should not be exist
+    End
+    It 'refuses another andaru-var on a disk plugged in since the disk screen'
+      lsblk_json() { jq '.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]' "$data/lsblk-stick.json"; }
+      When call write_install
+      The status should equal 1
+      The error should include '/dev/sde2 on /dev/sde (partition named andaru-var)'
       The path "$work/log" should not be exist
     End
     It 'refuses a disk replaced since it was chosen'

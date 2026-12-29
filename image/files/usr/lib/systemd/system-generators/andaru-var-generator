@@ -45,14 +45,15 @@ done
 options=''
 [ "$fs" != btrfs ] || options=$(btrfs_options "$compress" "$atime" "$autodefrag")
 what=$(partition)
-# Without the partition the mount waits for it in vain, and the boot stops in emergency mode: never with an empty /var.
+# Without the partition on this disk the mount waits in vain for a device that never exists, and the boot stops in
+# emergency mode: never with an empty /var, nor with that of another disk, which a lookup by name could find.
 cat >"$2/var.mount" <<EOF
 [Unit]
 Description=/var of the installation $stateroot
 Before=local-fs.target
 
 [Mount]
-What=${what:-/dev/disk/by-partlabel/andaru-var}
+What=${what:-/dev/no-andaru-var-on-this-disk}
 Where=/var
 Options=X-mount.subdir=$stateroot$options
 EOF

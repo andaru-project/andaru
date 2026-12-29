@@ -44,7 +44,7 @@ func newDisk(t *testing.T, list ...deployment) *disk {
 	root := t.TempDir()
 	d := &disk{t: t, free: map[string]uint64{"boot": 1 << 30, "sysroot": 1 << 30, "var": 1 << 30}}
 	d.box = Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root, Run: d.run,
-		Free: func(path string) (uint64, error) { return d.free[filepath.Base(path)], nil }}
+		Free: func(path string) (uint64, error) { return d.free[filepath.Base(path)], nil }, Sync: d.sync}
 	for _, dir := range []string{d.box.StateDir, d.box.KeptRoot} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -125,6 +125,12 @@ func (d *disk) run(_ context.Context, name string, args ...string) ([]byte, erro
 		return nil, os.Mkdir(dir, 0o700)
 	}
 	return nil, nil
+}
+
+// sync is one of the commands: a cut there comes after everything before it.
+func (d *disk) sync(dir string) error {
+	_, err := d.run(d.t.Context(), "sync", dir)
+	return err
 }
 
 // tree names what is on the disk: every stateroot, every kernel in /boot, and every directory on the partition of /var.
@@ -228,10 +234,10 @@ func TestInstall(t *testing.T) {
 	}
 	want := []string{
 		"mount -o remount,rw /sysroot", "mount -o remount,rw /boot", "mount /dev/vda5 /run/andaru-var", "rpm-ostree cleanup -p -r",
-		"ostree admin undeploy 3", "ostree admin undeploy 1", "ostree admin undeploy 0", "ostree admin cleanup",
-		"ostree admin stateroot-init andaru",
+		"ostree admin undeploy 3", "ostree admin undeploy 1", "ostree admin undeploy 0", "ostree admin cleanup", "sync /run/andaru-var",
+		"ostree admin stateroot-init andaru", "sync /sysroot/ostree/deploy",
 		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru",
-		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install",
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install", "sync /run/andaru-var/andaru/andaru-install",
 		"ostree admin deploy --stateroot=andaru --no-merge --origin-file=/sysroot/ostree/deploy/" + running.path() + ".origin --karg-append=root=UUID=r --karg-append=rw new",
 	}
 	if !slices.Equal(d.commands, want) {
@@ -280,6 +286,7 @@ func TestInstallOnBtrfs(t *testing.T) {
 		"btrfs subvolume create /run/andaru-var/andaru/lib/andaru",
 		"chcon system_u:object_r:var_lib_t:s0 /run/andaru-var/andaru/lib/andaru",
 		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install",
+		"sync /run/andaru-var/andaru/andaru-install",
 	}
 	if i := slices.Index(d.commands, want[0]); i < 0 || !slices.Equal(d.commands[i:len(d.commands)-1], want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(d.commands, "\n"), strings.Join(want, "\n"))
@@ -306,6 +313,7 @@ func TestEveryCut(t *testing.T) {
 		if err := c.do(whole); err != nil {
 			t.Fatal(name, err)
 		}
+		between := 0
 		for cut := 1; cut <= len(whole.commands); cut++ {
 			at := name + " cut at " + whole.commands[cut-1]
 			d := newDisk(t, c.list...)
@@ -313,6 +321,17 @@ func TestEveryCut(t *testing.T) {
 			err := c.do(d)
 			if last := strings.HasPrefix(whole.commands[cut-1], "auditctl"); (err == nil) != last {
 				t.Errorf("%s: %v", at, err)
+			}
+			// The sync between the two deletions: the partition's directory is gone, and the stateroot still says so.
+			if whole.commands[cut-1] == "sync /run/andaru-var" {
+				between++
+				other := c.list[len(c.list)-1].Stateroot
+				if name == "reset" {
+					other = "andaru"
+				}
+				if tree := d.tree(); slices.Contains(tree, "andaru-var/"+other) || !slices.Contains(tree, "deploy/"+other) {
+					t.Errorf("%s: left %q", at, tree)
+				}
 			}
 			for _, entry := range d.tree() {
 				if left, ok := strings.CutPrefix(entry, "andaru-var/"); ok && !slices.Contains(d.tree(), "deploy/"+left) {
@@ -323,6 +342,9 @@ func TestEveryCut(t *testing.T) {
 			if err = c.do(d); err != nil || !slices.Equal(d.tree(), whole.tree()) {
 				t.Errorf("%s: then %v, left %q", at, err, d.tree())
 			}
+		}
+		if between != 1 {
+			t.Errorf("%s: %d syncs between the two deletions", name, between)
 		}
 	}
 }

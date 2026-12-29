@@ -165,11 +165,14 @@ disks() {
 		| select(.name | test("^(zram|loop)") | not)
 		| "\(.name) \(.path) \(.size) \(.model // "" | gsub("\\s+"; "_"))"'
 }
-# boot_labels LSBLK TARGET prints "PARTITION on DISK" for each filesystem labelled "boot" off TARGET. Fedora CoreOS's
-# coreos-ignition-unique-boot.service sends first boot to the emergency shell if it finds one.
-boot_labels() {
+# other_partitions LSBLK TARGET prints "PARTITION on DISK (WHAT)" for each partition off TARGET that the installed system
+# could take for its own. Fedora CoreOS's coreos-ignition-unique-boot.service sends the first boot to the emergency shell
+# if it finds a second filesystem labelled "boot", and that boot finds andaru-var by its name only.
+other_partitions() {
 	printf '%s\n' "$1" | jq -r --arg target "$2" "$TOP_DISK"'
-		.blockdevices[] | select(.label == "boot" and (.name | top) != $target) | "\(.path) on /dev/\(.name | top)"'
+		.blockdevices[] | select((.name | top) != $target)
+		| (if .label == "boot" then "filesystem labelled boot" elif .partlabel == "andaru-var" then "partition named andaru-var" else empty end) as $what
+		| "\(.path) on /dev/\(.name | top) (\($what))"'
 }
 # spaced LINES: the lines joined by single spaces.
 spaced() {
@@ -302,8 +305,8 @@ EOF
 	read -r DISK_NAME DISK _ <<EOF
 $line
 EOF
-	stray=$(boot_labels "$BLOCK" "$DISK_NAME")
-	[ -z "$stray" ] || fatal "Another disk has a filesystem labelled \"boot\" ($(spaced "$stray")). The installed system would not boot with it attached: remove that disk or relabel the filesystem, then install again."
+	stray=$(other_partitions "$BLOCK" "$DISK_NAME")
+	[ -z "$stray" ] || fatal "The installed system could take a partition of another disk for its own: $(spaced "$stray"). Remove that disk, or rename what is listed, then install again."
 }
 # cmdline_choice NAME DEFAULT CHOICE...: the value of NAME= on the kernel command line, DEFAULT without one. It fails for
 # a value that is none of the choices, which it prints with NAME.
@@ -497,8 +500,8 @@ write_install() {
 	seq=$(disk_seq "$DISK_NAME") && [ "$seq" = "$DISK_SEQ" ] ||
 		{ echo "andaru-install: $DISK was replaced since it was chosen" >&2; return 1; }
 	# A disk plugged in since the disk screen may carry one too.
-	stray=$(boot_labels "$block" "$DISK_NAME")
-	[ -z "$stray" ] || { echo "andaru-install: remove the disk with $(spaced "$stray"): a filesystem labelled boot would stop the first boot" >&2; return 1; }
+	stray=$(other_partitions "$block" "$DISK_NAME")
+	[ -z "$stray" ] || { echo "andaru-install: remove the disk with $(spaced "$stray"): the installed system could take it for its own" >&2; return 1; }
 	serial=$(serial_console)
 	set --
 	# The installed system's own arguments: the generator that mounts /var reads them, and a factory reset keeps them.
@@ -538,16 +541,17 @@ write_var() {
 	fi
 	write_stage "$1/$STATEROOT/andaru-install"
 }
-# write_stage DIR: the archive under a temporary name, synced, then renamed, so a partial copy is never taken for the
-# archive; then the seed, 0600.
+# write_stage DIR: the seed, 0600, and then the archive, which is all that the first boot looks for: with the archive
+# there, both are. Each has a temporary name until it is synced, so a partial copy is never taken for it.
 write_stage() {
 	step install -d -m 0700 "$1" &&
-		step cp "$ISO/andaru.oci" "$1/.andaru.oci.partial" &&
-		step sync "$1/.andaru.oci.partial" &&
-		step mv "$1/.andaru.oci.partial" "$1/andaru.oci" &&
 		step write_seed "$1/.install-seed.json.partial" &&
 		step sync "$1/.install-seed.json.partial" &&
-		step mv "$1/.install-seed.json.partial" "$1/install-seed.json"
+		step mv "$1/.install-seed.json.partial" "$1/install-seed.json" &&
+		step sync "$1" &&
+		step cp "$ISO/andaru.oci" "$1/.andaru.oci.partial" &&
+		step sync "$1/.andaru.oci.partial" &&
+		step mv "$1/.andaru.oci.partial" "$1/andaru.oci"
 }
 write_seed() (
 	umask 077

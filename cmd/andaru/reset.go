@@ -12,11 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -174,32 +171,21 @@ func backupPathAllowed(path string) error {
 	return nil
 }
 
-// fileSystemOf is the device number and the type of the file system that path is on.
-func fileSystemOf(path string) (device, kind string, err error) {
-	var at unix.Statx_t
-	if err = unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_MNT_ID, &at); err != nil {
-		return "", "", fmt.Errorf("%s: %w", path, err)
-	}
-	mounts, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
+// fileSystemOf is the device number and the type of the file system that path is on. The number is that of the mount,
+// the same for every subvolume and bind mount of a btrfs, where stat gives each subvolume its own. Tests replace it.
+var fileSystemOf = func(path string) (device, kind string, err error) {
+	if _, err = os.Stat(path); err != nil { // findmnt succeeds without an answer
 		return "", "", err
 	}
-	if device, kind = mountedFileSystem(string(mounts), at.Mnt_id); device == "" {
-		return "", "", fmt.Errorf("%s: its file system is not known", path)
+	out, err := exec.Command("/usr/bin/findmnt", "-nvro", "MAJ:MIN,FSTYPE", "-T", path).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("find the file system of %s: %w", path, err)
 	}
-	return device, kind, nil
-}
-
-// mountedFileSystem is the device number and the type of the file system of the mount id in mountinfo. That number is
-// the same for every subvolume and bind mount of a btrfs, whose files have other ones.
-func mountedFileSystem(mountinfo string, id uint64) (device, kind string) {
-	for line := range strings.Lines(mountinfo) {
-		mount, source, _ := strings.Cut(line, " - ")
-		if fields, of := strings.Fields(mount), strings.Fields(source); len(fields) > 2 && len(of) > 0 && fields[0] == strconv.FormatUint(id, 10) {
-			return fields[2], of[0]
-		}
+	fields := strings.Fields(string(out))
+	if len(fields) != 2 {
+		return "", "", fmt.Errorf("the file system of %s is not known: %q", path, out)
 	}
-	return "", ""
+	return fields[0], fields[1], nil
 }
 
 // factoryResetVerb is andaru realize factory-reset, the work of the unit that reset.Box.Start starts. It says that it is
