@@ -6,7 +6,7 @@ This guide walks through downloading and verifying an Andaru installer ISO, inst
 
 - **Architecture:** `x86_64` (amd64) or `aarch64` (arm64).
 - **Boot firmware:** UEFI or BIOS.
-- **Storage:** At least **32 GB** on the target disk (the separate data partition layout landing in [#712](https://github.com/andaru-project/andaru/issues/712) allocates a 16 GiB XFS root partition for OS images and the remainder of the disk for `/var`; earlier alpha builds required at least 20 GB).
+- **Storage:** At least **32 GB** on the target disk (the separate data partition layout landing in [#712](https://github.com/andaru-project/andaru/issues/712) allocates a 16 GiB XFS root partition for OS images and the remainder of the disk for `/var`).
 - **Network:** At least one Ethernet interface for management (typically two or more for WAN + LAN, or a VLAN-capable trunk).
 - **Console:** Local display (`tty0`) and/or serial console (`ttyS0` on `x86_64`, `ttyAMA0` on `aarch64`, 115200 8N1). Both are configured automatically by the installer.
 
