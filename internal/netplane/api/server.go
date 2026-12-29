@@ -411,7 +411,7 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
-		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Wrap(apiPollFailed, err))
+		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, s.opts.Poller.Status()[id])
@@ -500,7 +500,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusServiceUnavailable, "DIAG_BUSY", msg.Wrap(apiDiagnosticBusy, err))
 		return
 	case err != nil:
-		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Keep(apiDiagnosticFailed, err))
 		return
 	}
 	if res.ID == "" {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/model"
@@ -22,6 +23,9 @@ type TargetConfig struct {
 	Settings        map[string]any             `json:"settings,omitempty"`
 	SecretRefs      map[string]model.SecretRef `json:"secret_refs,omitempty"`
 	ResolvedSecrets map[string]string          `json:"-"`
+	// DialControl, when set, is the net.Dialer.Control of every connection to the target: it sees the very address
+	// each attempt goes to, and an error stops that attempt before anything is sent.
+	DialControl func(network, address string, c syscall.RawConn) error `json:"-"`
 	// Generation is the poller's (Scheduler.Supersede), which drops the results of polls of an earlier one.
 	Generation uint64 `json:"-"`
 }
