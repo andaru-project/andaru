@@ -2903,6 +2903,9 @@ export interface CatalogArgs {
   "netplane.diagnostics.events.connecting": Record<never, never>;
   "netplane.diagnostics.events.title": Record<never, never>;
   "netplane.diagnostics.events.waiting": Record<never, never>;
+  "netplane.diagnostics.result.duration": { ms: string | number };
+  "netplane.diagnostics.result.fail": Record<never, never>;
+  "netplane.diagnostics.result.ok": Record<never, never>;
   "netplane.diagnostics.run.device": Record<never, never>;
   "netplane.diagnostics.run.device.none": { kind: string | number };
   "netplane.diagnostics.run.device.placeholder": Record<never, never>;
@@ -2917,11 +2920,6 @@ export interface CatalogArgs {
   "netplane.diagnostics.run.target.placeholder": Record<never, never>;
   "netplane.diagnostics.run.title": Record<never, never>;
   "netplane.diagnostics.run.type": Record<never, never>;
-  "netplane.diagnostics.runs.duration": { ms: string | number };
-  "netplane.diagnostics.runs.empty": Record<never, never>;
-  "netplane.diagnostics.runs.fail": Record<never, never>;
-  "netplane.diagnostics.runs.ok": Record<never, never>;
-  "netplane.diagnostics.runs.title": { count: string | number };
   "netplane.diagnostics.title": Record<never, never>;
   "netplane.fleet.apiError": Record<never, never>;
   "netplane.fleet.connecting": Record<never, never>;

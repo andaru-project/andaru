@@ -6,7 +6,6 @@ import {
   api,
   apiUrl,
   type Device,
-  type DiagnosticResult,
   type NetplaneEvent,
   type NetworkState,
   type TargetConfig,
@@ -85,7 +84,6 @@ export function useFleetData({
   const [topology, setTopology] = useState<TopologyGraph | null>(null);
   const [flow, setFlow] = useState<VLANFlow | null>(null);
   const [targets, setTargets] = useState<TargetConfig[]>([]);
-  const [diagRuns, setDiagRuns] = useState<DiagnosticResult[]>([]);
   const [events, setEvents] = useState<NetplaneEvent[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -94,7 +92,6 @@ export function useFleetData({
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const refreshGen = useRef(0);
-  const diagGen = useRef(0);
   const inFlight = useRef(0);
   const pendingBackground = useRef(false);
 
@@ -102,25 +99,20 @@ export function useFleetData({
     let background = initialBackground;
     while (true) {
       const gen = ++refreshGen.current;
-      const dGen = diagGen.current;
       const opts = background ? { background: true } : undefined;
       inFlight.current++;
       try {
-        const [st, topo, fl, tgts, diags] = await Promise.all([
+        const [st, topo, fl, tgts] = await Promise.all([
           api.getState(opts),
           api.getTopology(opts),
           api.getVLANFlow(opts),
           canReadTargets ? api.listTargets(opts) : Promise.resolve<TargetConfig[]>([]),
-          api.listDiagnostics(undefined, opts),
         ]);
         if (gen === refreshGen.current) {
           setState(st);
           setTopology(topo);
           setFlow(fl);
           setTargets(tgts);
-          if (dGen === diagGen.current) {
-            setDiagRuns(diags);
-          }
           setRefreshNonce((n) => n + 1);
           setErrMsg(null);
         }
@@ -211,17 +203,11 @@ export function useFleetData({
     }
   }, [canPoll, targets, runRefresh]);
 
-  const handleDiagnosticCompleted = useCallback((res: DiagnosticResult) => {
-    diagGen.current++;
-    setDiagRuns((prev) => [res, ...prev.filter((d) => d.id !== res.id)]);
-  }, []);
-
   return {
     state,
     topology,
     flow,
     targets,
-    diagRuns,
     events,
     sseConnected,
     errMsg,
@@ -229,6 +215,5 @@ export function useFleetData({
     pollBusy,
     refreshNonce,
     handlePollAll,
-    handleDiagnosticCompleted,
   };
 }

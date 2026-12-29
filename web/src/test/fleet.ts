@@ -24,5 +24,4 @@ export const emptyFleet: Record<string, object> = {
   '/api/v1/topology': emptyTopology,
   '/api/v1/vlans/flow': emptyFlow,
   '/api/v1/targets': { items: [] },
-  '/api/v1/diagnostics': { items: [] },
 };

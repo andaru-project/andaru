@@ -12612,33 +12612,9 @@
       }
     },
     "/api/v1/fleet/diagnostics": {
-      "get": {
-        "operationId": "listFleetDiagnostics",
-        "summary": "List fleet diagnostic runs",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "head": {
-        "operationId": "headListFleetDiagnostics",
-        "summary": "Check list fleet diagnostic runs",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
       "post": {
         "operationId": "runFleetDiagnostic",
-        "summary": "Run a fleet diagnostic probe",
+        "summary": "Run a fleet diagnostic probe and return its result, which is not saved",
         "responses": {
           "200": {
             "description": "Diagnostic completed"
