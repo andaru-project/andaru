@@ -582,11 +582,11 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	}
 	self := actor.Actor.Kind == authz.ActorAccount && actor.AccountID == id
 	if builtinPassword(target) && !actor.Root && !self {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityBuiltinPasswordRootOnly))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityBuiltinPasswordRootOnly))
 		return
 	}
 	if !actor.Root && !self && !hasCapability(actor, authz.UsersManage) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityPasswordNeedsUsersManage))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityPasswordNeedsUsersManage))
 		return
 	}
 	if actor.Root {
@@ -596,7 +596,7 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 		}
 	} else {
 		if actor.Actor.Kind != authz.ActorAccount {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityReauthNeedsBrowserSession))
+			denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityReauthNeedsBrowserSession))
 			return
 		}
 		if request.CurrentPassword == "" {
@@ -675,7 +675,7 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !actor.Root {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityAdminPasswordRootOnly))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityAdminPasswordRootOnly))
 		return
 	}
 	password := []byte(request.NewPassword)
@@ -760,7 +760,7 @@ func (h *identityAPI) listTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hasCapability(actor, authz.TokensManageAll) && actor.AccountID != accountIDs[0] {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityTokensListOwnOnly))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityTokensListOwnOnly))
 		return
 	}
 	page, err := h.identities.ListTokensPage(r.Context(), accountIDs[0], cursor, limit)
@@ -809,7 +809,7 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 	// that holds this one came from root or from a password.
 	if actor.Actor.Kind == authz.ActorAccount && scopeReplacesPassword(*request.Scope) {
 		if !scopeReplacesPassword(actor.Capabilities) { // it cannot issue this scope, whatever its password
-			writeIdentityError(w, r, identity.ErrUnauthorized)
+			denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityForbidden))
 			return
 		}
 		password := []byte(request.Password.SecretValue)
@@ -909,7 +909,7 @@ func (h *identityAPI) revokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hasCapability(actor, authz.TokensManageAll) && actor.AccountID != token.AccountID {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityTokensRevokeOwnOnly))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(identityTokensRevokeOwnOnly))
 		return
 	}
 	operationID, ok := idempotencyKey(w, r)

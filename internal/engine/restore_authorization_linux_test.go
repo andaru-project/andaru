@@ -141,8 +141,8 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 // admin's own session or root (#741); any administrator restores them once the key is saved, or without it.
 func TestRestoringAnSSHKeyTakesTheAdminUser(t *testing.T) {
 	f := newSyncFixture(t)
-	api, _ := f.restoreAPI(t)
-	configuration := newConfigurationHandler(f.store)
+	api, audits := f.restoreAPI(t)
+	configuration := newConfigurationHandlerWithPKI(f.store, nil)
 	session, token := restoreActors(f.admin.ID)
 	save := func(actor *requestActor, body string) string {
 		t.Helper()
@@ -205,6 +205,9 @@ func TestRestoringAnSSHKeyTakesTheAdminUser(t *testing.T) {
 		if w := restore(actor, withoutKey); w.Code != http.StatusOK {
 			t.Fatalf("%s restores settings without a key: %d %s", name, w.Code, w.Body)
 		}
+	}
+	if denied := len(denials(t, audits)); denied != 2 {
+		t.Fatalf("audited %d refusals, want 2", denied)
 	}
 	for name, actor := range map[string]*requestActor{"admin": admin, "root": nil} {
 		if w := restore(actor, withKey); w.Code != http.StatusOK {

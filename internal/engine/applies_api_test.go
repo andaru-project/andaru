@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
@@ -1013,8 +1014,23 @@ func operatorRole(capabilities ...authz.Capability) []authz.Role {
 	return []authz.Role{{ID: "rol_00000001-0000-4000-8000-000000000001", Name: "Operator", Capabilities: capabilities}}
 }
 
+// audited gives the bench a security audit, which holds its refusals.
+func (b *applyBench) audited(t *testing.T) *audit.Store {
+	t.Helper()
+	audits, err := audit.Open(t.Context(), b.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	b.coordinator.audits = audits
+	return audits
+}
+
 // Whoever applies changed roles puts them to work at once, before anyone confirms them: it takes what saving them does.
 func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the audit store requires root")
+	}
 	manager := roleTestSession(authz.ConfigurationApply, authz.UsersManage)
 	token := roleTestSession(authz.Catalog()...)
 	token.Actor, token.SessionSelector = authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}, ""
@@ -1037,6 +1053,7 @@ func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
 	}
 	refused := func(t *testing.T, b *applyBench, status int, key msg.Key) {
 		t.Helper()
+		audits := b.audited(t)
 		calls, stored := len(b.calls), len(b.numbered())
 		for who, principal := range others {
 			if w := b.applyAs(principal); w.Code != status || !strings.Contains(w.Body.String(), string(key)) {
@@ -1045,6 +1062,13 @@ func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
 		}
 		if len(b.calls) != calls || len(b.numbered()) != stored {
 			t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
+		}
+		want := 0
+		if status == http.StatusForbidden {
+			want = len(others)
+		}
+		if denied := len(denials(t, audits)); denied != want {
+			t.Fatalf("answered %d and audited %d refusals, want %d", status, denied, want)
 		}
 	}
 
@@ -1105,6 +1129,9 @@ func adminSession(principal identity.Principal) identity.Principal {
 // An SSH key opens a shell as soon as the apply is live, before anyone confirms it, and no rollback ends that session
 // (#741): applying one that is not live takes admin's own session or root, whoever saved it.
 func TestApplyingANewSSHKeyTakesTheAdminUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("the audit store requires root")
+	}
 	admin := adminSession(roleTestSession(authz.ConfigurationApply))
 	token := adminSession(roleTestSession(authz.Catalog()...))
 	token.Actor, token.SessionSelector = authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}, ""
@@ -1158,6 +1185,7 @@ func TestApplyingANewSSHKeyTakesTheAdminUser(t *testing.T) {
 			b := c.bench(t, c.live)
 			b.declaration = c.saved
 			b.noBootUnit = true // a refused key says so first, not what else keeps the host from applying it
+			audits := b.audited(t)
 			calls, stored := len(b.calls), len(b.numbered())
 			for who, principal := range others {
 				if w := b.applyAs(principal); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(applySSHKeysForbidden)) {
@@ -1166,6 +1194,9 @@ func TestApplyingANewSSHKeyTakesTheAdminUser(t *testing.T) {
 			}
 			if len(b.calls) != calls || len(b.numbered()) != stored {
 				t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
+			}
+			if denied := len(denials(t, audits)); denied != len(others) {
+				t.Fatalf("audited %d refusals, want %d", denied, len(others))
 			}
 			b.noBootUnit = false
 			g := b.decode(b.applyAs(admin), http.StatusOK)
@@ -1182,6 +1213,7 @@ func TestApplyingANewSSHKeyTakesTheAdminUser(t *testing.T) {
 	t.Run("a switch to standby", func(t *testing.T) {
 		b, role := standbyBench(t)
 		b.declaration = withSSH(true, sshKeyA)
+		b.audited(t)
 		to := func(principal identity.Principal) *httptest.ResponseRecorder {
 			r, w := httptest.NewRequest(http.MethodPut, "/api/v1/sync/role", nil), httptest.NewRecorder()
 			if _, err := b.applies.applyStandby(w, r.WithContext(withVerifiedPrincipal(r.Context(), principal, "192.0.2.2")), func() error { return role.setRole(syncRoleStandby) }); err != nil {

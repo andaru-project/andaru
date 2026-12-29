@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,6 +25,7 @@ func NewHTTPClient(cfg TargetConfig, timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
+			DialContext:     (&net.Dialer{Control: cfg.DialControl}).DialContext,
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.BoolSetting("insecure_skip_verify", false)}, //nolint:gosec // user-configurable for local self-signed devices
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {

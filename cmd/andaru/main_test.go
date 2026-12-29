@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/config"
@@ -650,6 +651,53 @@ func TestConfigDHCPv6(t *testing.T) {
 	}
 	if !validChanged(config.ChangedView{Collection: "dhcp6", ID: id, Deleted: true}) {
 		t.Fatal("a DHCPv6 result was refused")
+	}
+}
+
+// The answer to a batch may name any collection of the store.
+func TestChangesOfEveryCollectionAreAccepted(t *testing.T) {
+	for _, collection := range config.Collections() {
+		id, err := config.NewID(collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const uuid = "00000001-0000-4000-8000-000000000001"
+		id = id[:len(id)-len(uuid)] + uuid // only the prefix matters, and a new ID is random
+		value := `{"id":"` + id + `","name":"x"}`
+		switch {
+		case collection.Singleton():
+			id, value = string(collection), `{}`
+		case collection == config.CollectionAddons:
+			id = "org.example.addon"
+			value = `{"id":"` + id + `","enabled":true}`
+		}
+		items := []config.ChangedView{{Collection: collection, ID: id, Version: "4", Value: json.RawMessage(value)}, {Collection: collection, ID: id, Deleted: true}}
+		if collection.Ordered() {
+			items = append(items, config.ChangedView{Collection: collection, ID: string(collection), Version: "4"})
+		}
+		for _, item := range items {
+			if !validChanged(item) {
+				t.Errorf("refused %s %s, deleted %v", item.Collection, item.ID, item.Deleted)
+			}
+		}
+		if validChanged(config.ChangedView{Collection: collection, ID: "x", Version: "4", Value: json.RawMessage(value)}) {
+			t.Errorf("accepted %s under a wrong ID", collection)
+		}
+	}
+	addon := json.RawMessage(`{"id":"org.example.addon","enabled":true}`)
+	for name, item := range map[string]config.ChangedView{
+		"an unknown collection":          {Collection: "unknown", ID: "zon_00000001-0000-4000-8000-000000000001", Deleted: true},
+		"an add-on under no add-on's ID": {Collection: config.CollectionAddons, ID: "x", Deleted: true},
+		"an add-on at version 0":         {Collection: config.CollectionAddons, ID: "org.example.addon", Version: "0", Value: addon},
+		"a singleton at version 0":       {Collection: config.CollectionLogs, ID: "logs", Version: "0", Value: json.RawMessage(`{}`)},
+		"a singleton that is no object":  {Collection: config.CollectionLogs, ID: "logs", Version: "4", Value: json.RawMessage(`[]`)},
+		"an order of an unordered list":  {Collection: config.CollectionZones, ID: "zones", Version: "4"},
+		"a saved object without a value": {Collection: config.CollectionZones, ID: "zon_00000001-0000-4000-8000-000000000001", Version: "4"},
+		"another add-on's value":         {Collection: config.CollectionAddons, ID: "org.example.other", Version: "4", Value: addon},
+	} {
+		if validChanged(item) {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 )
@@ -25,7 +26,14 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	h := newConfigurationHandler(store)
+	stateDir := filepath.Join(privateTestDir(t), "audit")
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	h := newConfigurationHandlerWithPKI(store, &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)})
+	refusals := 0
 	const keyA, keyB = sshKeyA, sshKeyB
 	type caller struct {
 		kind  authz.ActorKind
@@ -55,8 +63,11 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code == http.StatusForbidden && !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeys`) {
-			t.Fatalf("refused otherwise: %s", rec.Body)
+		if rec.Code == http.StatusForbidden {
+			refusals++
+			if !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeys`) {
+				t.Fatalf("refused otherwise: %s", rec.Body)
+			}
 		}
 		return rec
 	}
@@ -130,5 +141,8 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 	// Deleting the management settings removes the keys with them.
 	if code := call(token, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden {
 		t.Errorf("token deletes the settings with their keys: %d", code)
+	}
+	if denied := len(denials(t, audits)); denied != refusals {
+		t.Errorf("audited %d of %d refusals", denied, refusals)
 	}
 }
