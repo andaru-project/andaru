@@ -689,6 +689,10 @@ func TestChangesOfEveryCollectionAreAccepted(t *testing.T) {
 		"an unknown collection":          {Collection: "unknown", ID: "zon_00000001-0000-4000-8000-000000000001", Deleted: true},
 		"an add-on under no add-on's ID": {Collection: config.CollectionAddons, ID: "x", Deleted: true},
 		"an add-on at version 0":         {Collection: config.CollectionAddons, ID: "org.example.addon", Version: "0", Value: addon},
+		"a singleton at version 0":       {Collection: config.CollectionLogs, ID: "logs", Version: "0", Value: json.RawMessage(`{}`)},
+		"a singleton that is no object":  {Collection: config.CollectionLogs, ID: "logs", Version: "4", Value: json.RawMessage(`[]`)},
+		"an order of an unordered list":  {Collection: config.CollectionZones, ID: "zones", Version: "4"},
+		"a saved object without a value": {Collection: config.CollectionZones, ID: "zon_00000001-0000-4000-8000-000000000001", Version: "4"},
 		"another add-on's value":         {Collection: config.CollectionAddons, ID: "org.example.other", Version: "4", Value: addon},
 	} {
 		if validChanged(item) {
