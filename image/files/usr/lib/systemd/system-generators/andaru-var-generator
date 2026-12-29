@@ -1,0 +1,60 @@
+#!/bin/sh
+# Mounts the running installation's directory of the partition andaru-var as /var. The kernel's ostree= argument names
+# the installation (its ostree stateroot), so the boot menu's entry decides on the image and its /var in one step. The
+# unit goes to the early directory, before the var.mount that ostree writes.
+set -euf
+
+CMDLINE=${ANDARU_CMDLINE:-/proc/cmdline}
+MOUNTINFO=${ANDARU_MOUNTINFO:-/proc/self/mountinfo}
+SYS=${ANDARU_SYS:-/sys}
+
+# btrfs_options COMPRESS ATIME AUTODEFRAG: the mount options, each after a comma, of the choices made in the
+# installer; anything else gives the default. image/iso/andaru-install has the same function, and a spec compares them.
+btrfs_options() {
+	case $1 in off) ;; lzo) printf ',compress=lzo' ;; *) printf ',compress=zstd' ;; esac
+	case $2 in on) ;; *) printf ',noatime' ;; esac
+	case $3 in on) printf ',autodefrag' ;; esac
+}
+# partition prints andaru-var on the disk the installation runs from: another disk may carry an Andaru too.
+partition() (
+	root=$(awk '$5 == "/sysroot" { print $3 }' "$MOUNTINFO" | tail -n 1)
+	[ -n "$root" ] || exit 0
+	disk=$(readlink -f "$SYS/dev/block/$root/..") || exit 0
+	set +f
+	for uevent in "$disk"/*/uevent; do
+		if grep -qx PARTNAME=andaru-var "$uevent" 2>/dev/null; then
+			sed -n 's|^DEVNAME=|/dev/|p' "$uevent"
+			exit 0
+		fi
+	done
+)
+
+stateroot='' fs='' compress='' atime='' autodefrag=''
+# shellcheck disable=SC2013 # the kernel command line is one line of words
+for arg in $(cat "$CMDLINE"); do
+	case $arg in
+	ostree=/ostree/boot.*/*/*/*) stateroot=${arg#ostree=/ostree/boot.*/} stateroot=${stateroot%%/*} ;;
+	andaru.fs=*) fs=${arg#*=} ;;
+	andaru.btrfs.compress=*) compress=${arg#*=} ;;
+	andaru.btrfs.atime=*) atime=${arg#*=} ;;
+	andaru.btrfs.autodefrag=*) autodefrag=${arg#*=} ;;
+	esac
+done
+# Not a booted installation, such as a container of the image.
+[ -n "$stateroot" ] || exit 0
+options=''
+[ "$fs" != btrfs ] || options=$(btrfs_options "$compress" "$atime" "$autodefrag")
+what=$(partition)
+# Without the partition the mount waits for it in vain, and the boot stops in emergency mode: never with an empty /var.
+cat >"$2/var.mount" <<EOF
+[Unit]
+Description=/var of the installation $stateroot
+Before=local-fs.target
+
+[Mount]
+What=${what:-/dev/disk/by-partlabel/andaru-var}
+Where=/var
+Options=X-mount.subdir=$stateroot$options
+EOF
+mkdir -p "$2/local-fs.target.requires"
+ln -s ../var.mount "$2/local-fs.target.requires/var.mount"

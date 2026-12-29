@@ -76,6 +76,28 @@ types the range, or leaves it empty for none. The range is typed as `first-last`
 network nor its broadcast address (up to `/30`), and leave out the management address. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
 installer's expected output, byte for byte, and `internal/config` tests that it reads and saves.
 
+## The disk
+
+The installer needs a disk of 32 GB. It writes Fedora CoreOS, grows the root partition to 16 GiB, and makes the
+partition `andaru-var` on the rest, with XFS or btrfs. At its top is a directory named after the installation (the
+ostree stateroot, `fedora-coreos`), which is that installation's `/var`. The image's `andaru-var-generator` mounts it;
+the one boot before Andaru's image has a `var.mount` from Ignition instead.
+
+It asks for the file system after the disk, and for btrfs for its options. These kernel arguments of the install medium
+answer instead, and an unknown value stops the installer:
+
+| Argument | Values, the default first |
+| --- | --- |
+| `andaru.disk=` | A path to the disk. It is erased without the typed confirmation, and the file system is not asked for |
+| `andaru.fs=` | `xfs`, `btrfs` |
+| `andaru.btrfs.compress=` | `zstd`, `lzo`, `off` |
+| `andaru.btrfs.atime=` | `off` (`noatime`), `on` (the kernel's default, `relatime`) |
+| `andaru.btrfs.autodefrag=` | `off`, `on` |
+
+The `andaru.btrfs.` arguments need `andaru.fs=btrfs`. An installation on btrfs gets all four as its own kernel
+arguments: the generator reads them at every boot, and an update and a factory reset keep them. One that is missing or
+unknown there gives the default, as a boot must not fail over it.
+
 ## Version 1
 
 ```json

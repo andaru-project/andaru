@@ -103,7 +103,7 @@
       "name": "vdb",
       "path": "/dev/vdb",
       "type": "disk",
-      "size": 12884901888,
+      "size": 128849018880,
       "ro": false,
       "pkname": null,
       "label": null,

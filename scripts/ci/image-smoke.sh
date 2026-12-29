@@ -151,6 +151,13 @@ done
 for u in systemd-networkd-wait-online.service unbound-keygen.service; do
 	state "$u" masked
 done
+# /var is mounted by the generator, before the var.mount that ostree writes.
+g=/usr/lib/systemd/system-generators/andaru-var-generator
+mkdir /tmp/early
+echo "ostree=/ostree/boot.0/andaru-2/0123abcd/0" >/tmp/cmdline
+ANDARU_CMDLINE=/tmp/cmdline "$g" /tmp/normal /tmp/early /tmp/late || fail "$g failed"
+grep -qx "Options=X-mount.subdir=andaru-2" /tmp/early/var.mount || fail "$g mounts no /var"
+matchpathcon "$g" | grep -q ":systemd_generic_generator_exec_t:" || fail "$g is $(matchpathcon "$g")"
 # All state is in /var/lib/andaru, through which other users pass and which they cannot list: the storage of rootful Podman
 # too, with the labels of its usual place.
 systemd-tmpfiles --create --prefix=/var/lib/andaru || fail "systemd-tmpfiles failed for /var/lib/andaru"

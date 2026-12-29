@@ -1,10 +1,9 @@
 #!/bin/sh
 # Andaru's installer. It runs in the install ISO's live system, on the screen and on the serial console, one session
-# at a time. It asks for the target disk, the management address, the DHCP server on the management LAN and the admin
-# password, installs Fedora CoreOS from
-# the ISO with Andaru's
-# destination config, and leaves Andaru's image archive and the seed (docs/dev/install-seed.md) in the installed
-# /var/andaru-install. The installed box rebases onto the archive offline on its first boot.
+# at a time. It asks for the target disk, the file system of its state, the management address, the DHCP server on the
+# management LAN and the admin password, installs Fedora CoreOS from the ISO with Andaru's destination config, makes the
+# partition andaru-var for /var, and leaves Andaru's image archive and the seed (docs/dev/install-seed.md) in the
+# installed /var/andaru-install. The installed box rebases onto the archive offline on its first boot.
 #
 # Every whiptail call goes through ui(), and every reading of the hardware through a function or a variable, so the
 # specs (tests/shell/installer_spec.sh) can drive each step without a terminal.
@@ -15,9 +14,9 @@ SYS=${ANDARU_SYS:-/sys}
 CMDLINE=${ANDARU_CMDLINE:-/proc/cmdline}
 RUN=${ANDARU_RUN:-/run}
 DEST_IGN=${ANDARU_DEST_IGN:-/usr/local/share/andaru-install/dest.ign}
-MIN_DISK=8000000000    # Fedora CoreOS's minimum
-SMALL_DISK=20000000000 # below this, add-ons will need more room
-STATEROOT_VAR=ostree/deploy/fedora-coreos/var
+MIN_DISK=32000000000
+ROOT_KIB=$((16 * 1024 * 1024)) # the root partition, 16 GiB: the images; the rest of the disk is andaru-var
+STATEROOT=fedora-coreos        # the installation's name, and that of its directory on andaru-var
 TITLE="Andaru installer"
 # A jq prelude: "NAME | top" gives the disk a device sits on.
 # shellcheck disable=SC2016 # jq's variables
@@ -133,7 +132,7 @@ dhcp_range() (
 # --- Disks --------------------------------------------------------------------------------------------------------
 
 lsblk_json() {
-	lsblk -J -l -b -o NAME,PATH,TYPE,SIZE,RO,PKNAME,LABEL,FSTYPE,MODEL
+	lsblk -J -l -b -o NAME,PATH,TYPE,SIZE,RO,PKNAME,LABEL,PARTLABEL,FSTYPE,MODEL
 }
 # boot_source prints the device holding the ISO's filesystem. A loop device is followed to the block device behind it,
 # or to the one holding its file. It is kept only when its file is in RAM (tmpfs, ramfs). Anything it cannot follow
@@ -184,13 +183,13 @@ disk_seq() {
 gb() {
 	awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'
 }
-# cmdline_disk prints andaru.disk= from the kernel command line, if set; the last one wins, as for the kernel's own.
-cmdline_disk() (
+# cmdline NAME prints the value of NAME= on the kernel command line, if set; the last one wins, as for the kernel's own.
+cmdline() (
 	set -f
 	value=''
 	# shellcheck disable=SC2013 # the kernel command line is one line of words
 	for arg in $(cat "$CMDLINE"); do
-		case $arg in andaru.disk=*) value=${arg#andaru.disk=} ;; esac
+		case $arg in "$1="*) value=${arg#*=} ;; esac
 	done
 	printf '%s' "$value"
 )
@@ -198,6 +197,28 @@ cmdline_disk() (
 resolve_disk() {
 	path=$(readlink -f "$1") || return 1
 	printf '%s\n' "$2" | awk -v p="$path" '$2 == p { print; found = 1 } END { exit !found }'
+}
+
+# --- The file system of /var --------------------------------------------------------------------------------------
+
+# btrfs_options COMPRESS ATIME AUTODEFRAG: the mount options, each after a comma, of the choices made in the
+# installer; anything else gives the default. The image's andaru-var-generator has the same function, and a spec
+# compares them.
+btrfs_options() {
+	case $1 in off) ;; lzo) printf ',compress=lzo' ;; *) printf ',compress=zstd' ;; esac
+	case $2 in on) ;; *) printf ',noatime' ;; esac
+	case $3 in on) printf ',autodefrag' ;; esac
+}
+var_options() {
+	[ "$FS" != btrfs ] || btrfs_options "$BTRFS_COMPRESS" "$BTRFS_ATIME" "$BTRFS_AUTODEFRAG"
+}
+# file_system_text says what was chosen.
+file_system_text() {
+	if [ "$FS" = btrfs ]; then
+		echo "btrfs, compression $BTRFS_COMPRESS, access times $BTRFS_ATIME, defragmentation $BTRFS_AUTODEFRAG"
+	else
+		echo XFS
+	fi
 }
 
 # --- NICs ---------------------------------------------------------------------------------------------------------
@@ -242,7 +263,8 @@ seed_json() {
 		adminPasswordHash: $ENV.M_HASH, adminConsoleHash: $ENV.M_CONSOLE_HASH}'
 }
 reset_answers() {
-	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_DHCP='' M_HASH='' M_CONSOLE_HASH=''
+	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' FS=xfs BTRFS_COMPRESS=zstd BTRFS_ATIME=off BTRFS_AUTODEFRAG=off
+	M_NIC='' M_MAC='' M_ADDR='' M_DHCP='' M_HASH='' M_CONSOLE_HASH=''
 }
 
 # --- The questions ------------------------------------------------------------------------------------------------
@@ -257,7 +279,7 @@ choose_disk() {
 	BOOT=$(boot_disk "$BLOCK" "$(boot_source)")
 	[ -n "$BOOT" ] || { fatal "The install medium's disk could not be found."; return; }
 	list=$(disks "$BLOCK" "$BOOT")
-	wanted=$(cmdline_disk)
+	wanted=$(cmdline andaru.disk)
 	if [ -n "$wanted" ]; then
 		line=$(resolve_disk "$wanted" "$list") || {
 			fatal "andaru.disk=$wanted cannot be installed to: it must be a writable disk of at least $(gb "$MIN_DISK"), not the install medium."
@@ -268,9 +290,7 @@ choose_disk() {
 		[ -n "$list" ] || { fatal "No disk can be installed to: each must be writable, at least $(gb "$MIN_DISK"), and not the install medium."; return; }
 		set --
 		while read -r name _ size model; do
-			note=$(gb "$size")
-			[ "$size" -ge "$SMALL_DISK" ] || note="$note, small: add-ons will need more room"
-			set -- "$@" "$name" "$note  $model"
+			set -- "$@" "$name" "$(gb "$size")  $model"
 		done <<EOF
 $list
 EOF
@@ -284,6 +304,51 @@ $line
 EOF
 	stray=$(boot_labels "$BLOCK" "$DISK_NAME")
 	[ -z "$stray" ] || fatal "Another disk has a filesystem labelled \"boot\" ($(spaced "$stray")). The installed system would not boot with it attached: remove that disk or relabel the filesystem, then install again."
+}
+# cmdline_choice NAME DEFAULT CHOICE...: the value of NAME= on the kernel command line, DEFAULT without one. It fails for
+# a value that is none of the choices, which it prints with NAME.
+cmdline_choice() {
+	choice_name=$1 choice=$(cmdline "$1")
+	[ -n "$choice" ] || choice=$2
+	shift 2
+	for known; do
+		[ "$choice" != "$known" ] || { echo "$choice"; return 0; }
+	done
+	echo "$choice_name=$choice is not known: it can be $(echo "$*" | sed 's/ /, /g')."
+	return 1
+}
+# choose_file_system asks for the file system of /var, unless the kernel command line names it or the disk: then it is
+# XFS without andaru.fs=.
+choose_file_system() {
+	given=$(cmdline andaru.fs)
+	FS=$(cmdline_choice andaru.fs xfs xfs btrfs) || { fatal "$FS"; return; }
+	if [ "$given" != btrfs ] && [ -n "$(cmdline andaru.btrfs.compress)$(cmdline andaru.btrfs.atime)$(cmdline andaru.btrfs.autodefrag)" ]; then
+		fatal "The andaru.btrfs. arguments need andaru.fs=btrfs."
+		return
+	fi
+	BTRFS_COMPRESS=$(cmdline_choice andaru.btrfs.compress zstd zstd lzo off) || { fatal "$BTRFS_COMPRESS"; return; }
+	BTRFS_ATIME=$(cmdline_choice andaru.btrfs.atime off on off) || { fatal "$BTRFS_ATIME"; return; }
+	BTRFS_AUTODEFRAG=$(cmdline_choice andaru.btrfs.autodefrag off on off) || { fatal "$BTRFS_AUTODEFRAG"; return; }
+	[ -z "$given$DISK_FROM_CMDLINE" ] || return 0
+	FS=$(pick "The file system of Andaru's data. For small changes, btrfs writes many times more to the disk than XFS, which wears an SSD sooner. Changing it later takes a new installation." \
+		xfs "XFS (recommended)" btrfs "btrfs, with checksums that find damaged data") || return 1
+	[ "$FS" != btrfs ] || btrfs_screen
+}
+# btrfs_screen shows the options of btrfs. Enter goes on with them; choosing one gives it its next value.
+btrfs_screen() {
+	while :; do
+		option=$(pick "The options of btrfs. Continue takes them as they are; selecting one changes it." \
+			"Continue" "" \
+			"Compression" "$BTRFS_COMPRESS" \
+			"Access times" "$BTRFS_ATIME: whether reading a file records when" \
+			"Defragmentation" "$BTRFS_AUTODEFRAG: when on, it writes more to the disk") || return 1
+		case $option in
+		Compression) case $BTRFS_COMPRESS in zstd) BTRFS_COMPRESS=lzo ;; lzo) BTRFS_COMPRESS=off ;; *) BTRFS_COMPRESS=zstd ;; esac ;;
+		"Access times") if [ "$BTRFS_ATIME" = on ]; then BTRFS_ATIME=off; else BTRFS_ATIME=on; fi ;;
+		Defragmentation) if [ "$BTRFS_AUTODEFRAG" = on ]; then BTRFS_AUTODEFRAG=off; else BTRFS_AUTODEFRAG=on; fi ;;
+		*) return 0 ;;
+		esac
+	done
 }
 choose_ports() {
 	LIST=$(nics "$(ip_links)")
@@ -364,6 +429,7 @@ admin_password() {
 }
 summary() {
 	echo "Disk: $DISK (everything on it will be erased)"
+	echo "File system: $(file_system_text)"
 	echo "Management: $M_NIC ($M_MAC), $M_ADDR"
 	if [ -n "$M_DHCP" ]; then echo "DHCP server: ${M_DHCP%%-*} to ${M_DHCP#*-}"; else echo "DHCP server: off"; fi
 	echo "Administrator: admin, on the web interface and the console, with the password given"
@@ -372,7 +438,7 @@ review() {
 	text="$(summary)
 
 Install?"
-	ui --yesno "$text" 13 76 >/dev/null || return 1
+	ui --yesno "$text" 15 76 >/dev/null || return 1
 	[ -z "$DISK_FROM_CMDLINE" ] || return 0
 	typed=$(ui --inputbox "Type $DISK_NAME to erase $DISK and install Andaru" 10 76 "") || return 1
 	[ "$typed" = "$DISK_NAME" ] || { say "That was not $DISK_NAME; nothing was written."; return 1; }
@@ -380,7 +446,7 @@ Install?"
 # questions asks everything. It returns 1 to start over and 2 to stop.
 questions() {
 	reset_answers
-	choose_disk && choose_ports && management_address && dhcp_server && admin_password && review
+	choose_disk && choose_file_system && choose_ports && management_address && dhcp_server && admin_password && review
 }
 
 # --- The write ----------------------------------------------------------------------------------------------------
@@ -395,9 +461,29 @@ step() {
 serial_console() {
 	case $(uname -m) in aarch64) echo ttyAMA0 ;; *) echo ttyS0 ;; esac
 }
-# root_partition DISK prints the partition labelled "root" on DISK only.
-root_partition() {
-	lsblk_json | jq -r --arg disk "$1" '.blockdevices[] | select(.pkname == $disk and .label == "root") | .path'
+# partition DISK COLUMN NAME prints the partition of DISK, and of no other, whose COLUMN (label or partlabel) is NAME. It
+# fails unless there is exactly one.
+partition() {
+	found=$(lsblk_json | jq -r --arg disk "$1" --arg column "$2" --arg name "$3" \
+		'.blockdevices[] | select(.pkname == $disk and .[$column] == $name) | .path')
+	[ -n "$found" ] && [ "$(echo "$found" | wc -l)" -eq 1 ] || {
+		echo "andaru-install: no single $3 partition on /dev/$1" >&2
+		return 1
+	}
+	echo "$found"
+}
+# mounted DEVICE OPTIONS COMMAND: runs COMMAND with the directory that DEVICE is mounted at.
+mounted() {
+	mnt=$(mktemp -d) || { echo "andaru-install: failed: mktemp -d" >&2; return 1; }
+	step mount -o "$2" "$1" "$mnt" || { rmdir "$mnt"; return 1; }
+	"$3" "$mnt"
+	status=$?
+	step umount "$mnt" || {
+		echo "andaru-install: $1 is still mounted at $mnt: run umount $mnt before installing again" >&2
+		return 1
+	}
+	rmdir "$mnt"
+	return "$status"
 }
 grow() {
 	growpart "$1" "$2"
@@ -414,32 +500,47 @@ write_install() {
 	stray=$(boot_labels "$block" "$DISK_NAME")
 	[ -z "$stray" ] || { echo "andaru-install: remove the disk with $(spaced "$stray"): a filesystem labelled boot would stop the first boot" >&2; return 1; }
 	serial=$(serial_console)
-	step coreos-installer install "$DISK" --console tty0 --console "$serial,115200n8" --ignition-file "$DEST_IGN" || return
+	set --
+	# The installed system's own arguments: the generator that mounts /var reads them, and a factory reset keeps them.
+	[ "$FS" != btrfs ] || set -- --append-karg andaru.fs=btrfs --append-karg "andaru.btrfs.compress=$BTRFS_COMPRESS" \
+		--append-karg "andaru.btrfs.atime=$BTRFS_ATIME" --append-karg "andaru.btrfs.autodefrag=$BTRFS_AUTODEFRAG"
+	step coreos-installer install "$DISK" --console tty0 --console "$serial,115200n8" "$@" --ignition-file "$DEST_IGN" || return
 	# Fedora CoreOS's first boot does this while the disk GUID is still the image's; once the root partition is grown,
 	# it would fail and stop that boot (docs/research/offline-install-spike.md).
 	step sgdisk --disk-guid=R --move-second-header "$DISK" || return
 	step udevadm settle || return
-	root=$(root_partition "$DISK_NAME")
-	[ -n "$root" ] && [ "$(echo "$root" | wc -l)" -eq 1 ] || { echo "andaru-install: no single root partition on $DISK" >&2; return 1; }
-	step grow "$DISK" "$(cat "$SYS/class/block/${root##*/}/partition")" || return
-	mnt=$(mktemp -d) || { echo "andaru-install: failed: mktemp -d" >&2; return 1; }
-	step mount "$root" "$mnt" || { rmdir "$mnt"; return 1; }
-	if step xfs_growfs "$mnt" && step test -d "$mnt/$STATEROOT_VAR" && write_var "$mnt/$STATEROOT_VAR/andaru-install"; then
-		status=0
-	else
-		status=1
-	fi
-	step umount "$mnt" || {
-		echo "andaru-install: $root is still mounted at $mnt: run umount $mnt before installing again" >&2
-		return 1
-	}
-	rmdir "$mnt"
+	root=$(partition "$DISK_NAME" label root) || return
+	{ number=$(cat "$SYS/class/block/${root##*/}/partition") && start=$(cat "$SYS/class/block/${root##*/}/start"); } ||
+		{ echo "andaru-install: the kernel does not say where $root is" >&2; return 1; }
+	# The root partition is the last one of the image, and its start is in units of 512 bytes, whatever the disk's are.
+	# andaru-var comes first, so the root partition, here and at the first boot, grows up to it only.
+	step sgdisk "--new=$((number + 1)):$((start / 2 + ROOT_KIB))K:0" "--change-name=$((number + 1)):andaru-var" "$DISK" || return
+	step udevadm settle || return
+	step grow "$DISK" "$number" || return
+	var=$(partition "$DISK_NAME" partlabel andaru-var) || return
+	step "mkfs.$FS" -q -f "$var" || return
+	mounted "$root" rw grow_root && mounted "$var" "rw$(var_options)" write_var || return
 	sync
-	return "$status"
 }
-# write_var DIR: the archive under a temporary name, synced, then renamed, so a partial copy is never taken for the
-# archive; then the seed, 0600.
+grow_root() {
+	step xfs_growfs "$1"
+}
+# write_var TOP makes the installation's directory at the top of andaru-var, with the labels the booted system gives
+# these paths, and puts the archive and the seed there.
 write_var() {
+	step install -d -m 0755 "$1/$STATEROOT" && step chcon system_u:object_r:var_t:s0 "$1" "$1/$STATEROOT" || return
+	if [ "$FS" = btrfs ]; then
+		# A subvolume of its own, which systemd-tmpfiles would not make: the root file system is not btrfs.
+		step install -d -m 0755 "$1/$STATEROOT/lib" &&
+			step btrfs subvolume create "$1/$STATEROOT/lib/andaru" &&
+			step chmod 0711 "$1/$STATEROOT/lib/andaru" &&
+			step chcon system_u:object_r:var_lib_t:s0 "$1/$STATEROOT/lib" "$1/$STATEROOT/lib/andaru" || return
+	fi
+	write_stage "$1/$STATEROOT/andaru-install"
+}
+# write_stage DIR: the archive under a temporary name, synced, then renamed, so a partial copy is never taken for the
+# archive; then the seed, 0600.
+write_stage() {
 	step install -d -m 0700 "$1" &&
 		step cp "$ISO/andaru.oci" "$1/.andaru.oci.partial" &&
 		step sync "$1/.andaru.oci.partial" &&
