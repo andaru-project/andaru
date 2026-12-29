@@ -109,7 +109,7 @@ type FlowControlState struct {
 	Autoneg *bool `json:"autoneg,omitempty"`
 }
 
-// PoEState is what a port does with PoE: one of these, or a device's own word.
+// PoEState is what a port does with PoE: one of these, or a device's own word. UniFi's is the configured mode, such as auto.
 type PoEState string
 
 const (

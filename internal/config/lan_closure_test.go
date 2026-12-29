@@ -430,9 +430,9 @@ func TestKeptCopyWrongTypeNamesNoGoType(t *testing.T) {
 	body := []byte(`{"links": [{"kind": 42}]}`)
 	_, dhcpErr := KeptDHCP(body)
 	_, declarationErr := KeptDeclaration(body, ManagementDHCP{})
-	for _, err := range []error{dhcpErr, declarationErr} {
+	for decoder, err := range map[string]error{"KeptDHCP": dhcpErr, "KeptDeclaration": declarationErr} {
 		if err == nil || !strings.HasSuffix(err.Error(), "links.0.kind of type string") {
-			t.Errorf("error = %v", err)
+			t.Errorf("%s: error = %v", decoder, err)
 		}
 	}
 }

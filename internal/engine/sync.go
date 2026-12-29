@@ -845,7 +845,7 @@ func (c *syncCoordinator) hasRef(ref string) (bool, error) {
 		return false, err
 	}
 	for line := range strings.Lines(string(packed)) {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
+		if _, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref { // the object's ID and the ref's name
 			return true, nil
 		}
 	}

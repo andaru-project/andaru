@@ -1,6 +1,6 @@
 package addon
 
-// The values of the manifest fields that take one of a fixed set.
+// The values of manifest fields that take one of a fixed set. Not all such fields are here yet: manifest.go checks the others.
 
 // Profile is what an add-on's container may do.
 type Profile string

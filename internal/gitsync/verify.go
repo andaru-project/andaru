@@ -392,10 +392,14 @@ func Documents(git func(args ...string) (string, error), commit, node string, jo
 		}
 		meta, p, _ := strings.Cut(entry, "\t")
 		f := strings.Fields(meta)
-		if len(f) != 4 || f[0] != "100644" || f[1] != "blob" {
+		if len(f) != 4 {
 			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
 		}
-		size, err := strconv.ParseInt(f[3], 10, 64)
+		mode, kind, length := f[0], f[1], f[3]
+		if mode != "100644" || kind != "blob" {
+			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
+		}
+		size, err := strconv.ParseInt(length, 10, 64)
 		if err != nil || size > DocumentMax {
 			return nil, msg.New(verifyTooLarge).With(map[string]any{"path": p, "max": DocumentMax})
 		}

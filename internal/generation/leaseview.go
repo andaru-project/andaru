@@ -43,7 +43,7 @@ type Lease6View struct {
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
-// The states Kea stores for a lease.
+// The states of a lease that Kea stores and the view names.
 const (
 	keaLeaseActive   = 0
 	keaLeaseDeclined = 1

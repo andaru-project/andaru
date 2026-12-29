@@ -38,7 +38,7 @@ type HAState struct {
 	VIP      string `json:"vip"`
 }
 
-// SegmentKind is what a Segment is made of: one of these, or a device's own word.
+// SegmentKind is what a Segment is made of: one of these, or a device's own word, such as OpenWrt's protocol (static).
 type SegmentKind string
 
 const (
