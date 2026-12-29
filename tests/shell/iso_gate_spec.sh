@@ -182,7 +182,7 @@ Describe 'image/iso/gate/gate.sh'
     config=$(blob "$dir" "$dir/config")
     jq -nc --argjson c "$config" --argjson l "$layer" '{schemaVersion: 2, config: ({mediaType: "c"} + $c), layers: [{mediaType: "l", annotations: {a: "b"}} + $l]}' >"$dir/manifest"
     jq -nc --argjson m "$(blob "$dir" "$dir/manifest")" '{schemaVersion: 2, manifests: [{mediaType: "m"} + $m]}' >"$dir/index.json"
-    digest=$(add_layer "$dir")
+    digest=$(add_layer "$dir" "$@")
     (cd "$dir/blobs/sha256" && for f in *; do echo "$f  $f"; done | sha256sum -c --quiet) || return
     path() { echo "$dir/blobs/$1" | tr : /; }
     jq -c --arg d "$digest" '[.manifests[] | .digest == $d, .mediaType]' "$dir/index.json"
@@ -201,6 +201,11 @@ Describe 'image/iso/gate/gate.sh'
 one
 usr/share/andaru/gate-update
 same'
+  End
+  It 'gives the engine of an image that must fail a drop-in'
+    When call layered '[Service]'
+    The output should include usr/lib/systemd/system/andaru-engine.service.d/gate.conf
+    The output should end with same
   End
 End
 

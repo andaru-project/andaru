@@ -5,12 +5,22 @@
 #                                     only when asked, until its next boot
 #   update.sh trust REPO              REPO's images must be signed with the gate's key (gate-update.pub, beside this
 #                                     script), in place of Andaru's
-# Both write to /etc, so that they hold after the update. What verifies an image, /etc/containers/policy.json, stays the
-# image's own.
+#   update.sh passed COUNT            waits until the running image has passed its check, the COUNTth to do so, and what
+#                                     its trial needed is gone
+#   update.sh before FS               leaves in the state what the failed update must not change
+#   update.sh undone                  the box came back from an update whose engine did not start: the update ran, and the
+#                                     state is the one from before it
+# The first two write to /etc, so that they hold after the update. What verifies an image,
+# /etc/containers/policy.json, stays the image's own.
 set -eu
 
 cd "$(dirname "$0")"
-repo=$2
+repo=${2:-}
+updates=/var/lib/andaru-update
+# settled: waits until the snapshots that no trial names are deleted.
+settled() {
+	while [ -n "$(find $updates -mindepth 1 -maxdepth 1 \( -name 'snapshot*' -o -name 'gone.*' \))" ]; do sleep 2; done
+}
 case $1 in
 registry)
 	# A check of its own, up to 16 minutes after the boot, holds the lock that staging an update needs. The API refuses
@@ -32,8 +42,33 @@ trust)
 	[ -f "$key" ]
 	cat gate-update.pub >"$key"
 	;;
+passed)
+	until /usr/libexec/andaru-update-state passed; do sleep 2; done
+	settled
+	cat $updates/record.json
+	jq -e --argjson count "$2" '(.passed | length) == $count and .trial == null and .failed == null' $updates/record.json
+	;;
+before)
+	# The box's own check could take the lock, as at registry.
+	systemctl stop andaru-update-check.timer andaru-update-check.service
+	echo before >/var/lib/andaru/gate
+	# On btrfs, what a process of an add-on may make in its storage.
+	if [ "$2" = btrfs ]; then
+		btrfs subvolume create /var/lib/andaru/gate-subvolume
+		echo before >/var/lib/andaru/gate-subvolume/file
+		btrfs property set -ts /var/lib/andaru/gate-subvolume ro true
+	fi
+	;;
+undone)
+	settled
+	cat $updates/record.json
+	jq -e '.trial == null and .failed.why == "checks" and .failed.reverted and any(.failed.checks[]; .check == "engine")' $updates/record.json
+	[ -e /var/gate-broken ]
+	[ "$(cat /var/lib/andaru/gate)" = before ]
+	[ ! -e /var/lib/andaru/gate-subvolume ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
+	;;
 *)
-	echo "usage: update.sh registry REPO ADDRESS | trust REPO" >&2
+	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | before FS | undone" >&2
 	exit 2
 	;;
 esac
