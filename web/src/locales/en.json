@@ -7004,7 +7004,7 @@
   "updates.failed.booted": "Started",
   "updates.failed.found": "What the check last found failing:",
   "updates.failed.leftBadge": "No result",
-  "updates.failed.logs": "System › Logs shows what happened from the time it started.",
+  "updates.failed.logs": "System › Logs shows what this version did, from the time it started.",
   "updates.failed.staysNote": "There is no earlier version to go back to, so it keeps running, and Andaru goes on checking it.",
   "updates.failed.title": "Version that did not pass",
   "updates.failed.undoneNote": "The previous version is running again, with the settings, accounts, and add-on data from before the update.",
