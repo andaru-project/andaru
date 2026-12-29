@@ -121,7 +121,7 @@ apart, a flood on pfBlockerNG's lists will not push Andaru's entries out.
   is off by default, and the size limit is what keeps the flood from the rest of the disk.
 - **Together** the journals are bounded by the space they keep free. Each stops growing, and deletes its own oldest
   files, when less than 15 % of the disk is free, whatever its limit. This is what protects the smallest disk the
-  installer accepts, 32 GB. In the probe a namespace with a 1 GB limit on a 200 MB disk stopped at 122 MB.
+  installer accepts, one sold as 32 GB. In the probe a namespace with a 1 GB limit on a 200 MB disk stopped at 122 MB.
 - **Retention is approximate**, as it is today: journald deletes whole files, and starts a new one after a month or when
   one is full. A quiet log can keep entries past its retention.
 

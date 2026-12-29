@@ -109,16 +109,16 @@ Describe 'andaru-install'
       When call boot_disk "$stick" /dev/sr0
       The output should equal sr0
     End
-    It 'lists writable disks of 32 GB or more, never the boot medium, a read-only disk or zram'
+    It 'lists writable disks that are large enough, never the boot medium, a read-only disk or zram'
       When call disks "$stick" sdb
       The output should equal 'sda /dev/sda 32000000000 QEMU_HARDDISK
 vdb /dev/vdb 128849018880 '
     End
     It 'takes a disk sold as 32 GB, and none that is smaller'
-      sized() { disks "$(echo "$stick" | jq --argjson size "$1" '(.blockdevices[] | select(.name == "sda")).size = $size')" sdb | grep -c '^sda '; }
-      When call sized 31268536320
-      The output should equal 1
-      The value "$(sized 30999999999)" should equal 0
+      sized() { disks "$(echo "$stick" | jq --argjson size "$1" '(.blockdevices[] | select(.name == "sda")).size = $size')" sdb | cut -d' ' -f1 | paste -sd' '; }
+      When call sized 31000000000
+      The output should equal "sda vdb"
+      The value "$(sized 30999999999)" should equal vdb
     End
     It 'refuses a disk other than the target with a file system labeled boot'
       When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
@@ -192,7 +192,7 @@ vdb /dev/vdb 128849018880 '
       When call resolve_disk /dev/sdb "$(disks "$stick" sdb)"
       The status should be failure
     End
-    It 'refuses andaru.disk= naming a disk under 32 GB'
+    It 'refuses andaru.disk= naming a disk that is too small'
       When call resolve_disk /dev/vda "$(disks "$stick" sdb)"
       The status should be failure
     End
