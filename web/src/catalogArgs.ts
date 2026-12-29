@@ -4686,6 +4686,7 @@ export interface CatalogArgs {
   "system.cpuSecurity": Record<never, never>;
   "system.crypto": Record<never, never>;
   "system.description": Record<never, never>;
+  "system.fedora": Record<never, never>;
   "system.hostname": Record<never, never>;
   "system.hostname.change": Record<never, never>;
   "system.hostname.description": Record<never, never>;
