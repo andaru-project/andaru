@@ -2,5 +2,6 @@
 .git
 web/node_modules
 docs
-web/dist*
+web/dist
+web/dist-*
 .worktrees

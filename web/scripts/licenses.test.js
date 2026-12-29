@@ -15,7 +15,7 @@ afterEach(() => rmSync(work, { recursive: true, force: true }));
 
 const run = (bundled) => {
   writeFileSync(join(dist, 'licenses.json'), JSON.stringify(bundled));
-  return execFileSync(process.execPath, [resolve(import.meta.dirname, 'licenses.mjs'), dist], { encoding: 'utf8', stdio: 'pipe' });
+  execFileSync(process.execPath, [resolve(import.meta.dirname, 'licenses.mjs'), dist], { stdio: 'pipe' });
 };
 
 it('writes the license of each bundled package beside the bundle, and takes the list out of what is served', () => {
@@ -27,10 +27,18 @@ it('writes the license of each bundled package beside the bundle, and takes the 
   expect(existsSync(join(dist, 'licenses.json'))).toBe(false);
 });
 
-it('fails for a bundled package without a license text, by its name', () => {
-  expect(() => run([{ name: 'a', version: '1.0.0', text: 'The text' }, { name: 'bare', version: '3.0.0', identifier: 'MIT' }])).toThrow(/no license text: bare@3\.0\.0/);
+it('fails for a bundled package without a license text, by its name, and leaves neither the list nor older licenses', () => {
+  mkdirSync(join(work, 'dist-licenses/gone@1.0.0'), { recursive: true });
+  expect(() => run([{ name: 'a', version: '1.0.0', text: 'The text' }, { name: 'bare', version: '3.0.0', identifier: 'MIT' }])).toThrow(/^Error: no license text: bare@3\.0\.0$/m);
+  expect(existsSync(join(dist, 'licenses.json'))).toBe(false);
+  expect(existsSync(join(work, 'dist-licenses'))).toBe(false);
 });
 
 it('fails when the list names no package', () => {
-  expect(() => run([])).toThrow(/names no package/);
+  expect(() => run([])).toThrow(/^Error: .*names no package$/m);
+});
+
+it('refuses a package whose name or version leads out of the folder', () => {
+  expect(() => run([{ name: 'a', version: '1/../../dist/assets', text: 'The text' }])).toThrow(/^Error: not a package name: a@1\/\.\.\/\.\.\/dist\/assets$/m);
+  expect(existsSync(join(dist, 'assets'))).toBe(false);
 });

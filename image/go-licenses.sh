@@ -22,7 +22,7 @@ copy() { # copy NAME@VERSION FOLDER [FIND OPTION...]
 		fail "$name has no license file"
 	mkdir -p "$out/$name"
 	(cd "$from" && find . "$@" -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' -o -iname 'patents*' \) \
-		! -name '*.go' ! -path '*/testdata/*' ! -path './.github/*' -exec cp --parents -t "$out/$name" {} +)
+		! -name '*.go' ! -path '*/testdata/*' ! -path './.github/*' -exec cp --parents --no-preserve=mode -t "$out/$name" {} +)
 }
 
 mkdir -p "$out"

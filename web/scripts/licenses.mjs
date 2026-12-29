@@ -8,14 +8,17 @@ const out = `${bundle}-licenses`;
 const list = join(bundle, 'licenses.json');
 
 const packages = JSON.parse(readFileSync(list, 'utf8'));
+rmSync(list);
+rmSync(out, { recursive: true, force: true });
 if (packages.length === 0) throw new Error(`${list} names no package`);
 const bare = packages.filter(({ text }) => !text).map(({ name, version }) => `${name}@${version}`);
 if (bare.length > 0) throw new Error(`no license text: ${bare.join(', ')}`);
 
-rmSync(out, { recursive: true, force: true });
 for (const { name, version, text } of packages) {
-  const folder = join(out, `${name}@${version}`);
+  const id = `${name}@${version}`;
+  // Both come from the package itself.
+  if (id.split('/').includes('..')) throw new Error(`not a package name: ${id}`);
+  const folder = join(out, id);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'LICENSE'), `${text}\n`);
 }
-rmSync(list);

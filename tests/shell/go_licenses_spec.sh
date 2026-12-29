@@ -12,6 +12,9 @@ Describe 'the licenses of Go modules'
     echo 'of a/json' >"$work/a/json/LICENSE"
     echo 'of a test' >"$work/a/testdata/LICENSE"
     echo 'package a' >"$work/a/license.go"
+    echo 'notice of a/json' >"$work/a/json/NOTICE"
+    # As the module cache has them.
+    chmod 0555 "$work/a/json"
     echo 'of b' >"$work/b/COPYING"
     # A stand-in go: two programs, of which both link example.org/a and one links example.org/b, which is replaced.
     cat >"$work/bin/go" <<'GO'
@@ -40,7 +43,7 @@ esac
 GO
     chmod +x "$work/bin/go"
   }
-  cleanup() { rm -rf "$work"; }
+  cleanup() { chmod -R u+w "$work" && rm -rf "$work"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
   collect() { WORK="$work" PATH="$work/bin:$PATH" sh "$script" "$work/out" "$@"; }
@@ -51,6 +54,7 @@ GO
     The output should equal "./example.org/a@v1.0.0/LICENSE.md
 ./example.org/a@v1.0.0/NOTICE
 ./example.org/a@v1.0.0/json/LICENSE
+./example.org/a@v1.0.0/json/NOTICE
 ./example.org/b@v2.0.0/COPYING
 ./go@go1.2.3/LICENSE"
   End

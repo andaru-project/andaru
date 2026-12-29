@@ -240,6 +240,10 @@ for f in /usr/lib/pfblockerng/share/dnsbl_psl /usr/lib/pfblockerng/share/feeds.b
 	/usr/bin/rsync; do
 	[ -e "$f" ] || fail "$f, which pfBlockerNG needs, is missing"
 done
+# The licenses that the build collected (#701).
+for d in andaru/go andaru/npm pfblockerng/go; do
+	[ -n "$(ls "/usr/share/licenses/$d")" ] || fail "/usr/share/licenses/$d is empty"
+done
 for p in pfb-core pfb_nft_outpost; do
 	matchpathcon "/usr/lib/pfblockerng/bin/$p" | grep -q ":bin_t:" || fail "$p would run as init_t"
 done
