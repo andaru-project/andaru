@@ -45,7 +45,7 @@ default, or **btrfs**.
 | root | XFS, 16 GiB | The images. Fedora CoreOS's part of one is 1.6 GB, and a box has two or three |
 | `andaru-var` | XFS or btrfs, the rest of the disk | `/var` |
 
-An installation needs a disk of 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
+An installation needs a disk sold as 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
 
 **One directory for the state.** Everything a rollback must put back is in `/var/lib/andaru`:
 

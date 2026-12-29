@@ -157,7 +157,7 @@ func backupPathAllowed(path string) error {
 	if err != nil {
 		return err
 	}
-	lost := kind == "tmpfs" || kind == "ramfs"
+	lost := kind == "tmpfs" || kind == "ramfs" || kind == "devtmpfs"
 	for _, tree := range []string{"/", "/sysroot", "/var", "/boot"} {
 		other, _, err := fileSystemOf(tree)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {

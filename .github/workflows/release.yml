@@ -487,6 +487,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
+      fail-fast: false
       matrix:
         fs: [xfs, btrfs] # of /var, which the installer asks for
     permissions:

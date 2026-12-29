@@ -21,7 +21,7 @@ CI targets native Linux amd64 on Ubuntu 24.04; arm64 is built only by the releas
 
 Andaru ships as its own operating system image, `ghcr.io/andaru-project/andaru`, built on Fedora CoreOS for x86_64 and aarch64. Design: [Andaru as an appliance image](../superpowers/specs/2026-11-18-appliance-image-design.md). The Debian package and the APT repository are no longer built.
 
-There is no installer yet: install media are slice 2 of that design. Until then, the lab route is the install route: install stock Fedora CoreOS with `coreos-installer` and an Ignition config that writes byte-identical copies of the image's `/etc/containers/policy.json`, `/etc/containers/registries.d/andaru.yaml`, `/etc/pki/containers/andaru.pub` and `/etc/pki/containers/andaru-nightly.pub`, then rebases to `ostree-image-signed:docker://ghcr.io/andaru-project/andaru:stable`.
+The install route is the ISO ([its installer](install-seed.md)). A stock Fedora CoreOS that is rebased onto the image by hand does not boot it: only the installer makes the partition `andaru-var`, which holds `/var`.
 
 **Signatures.** Every release image is signed with Andaru's cosign key. The image refuses an update that the key did not sign:
 
@@ -147,7 +147,7 @@ The engine owns `/var/lib/andaru/engine` (`0700`), with `configuration/config.db
 `configuration/secrets.db`, their SQLite sidecars and `engine.lock` protected as
 root-only files (`0600`). Active state must use a **local filesystem** supporting
 WAL/shared memory and no-replace rename, not an NFS/SMB backup mount. It is one of the
-directories of `/var/lib/andaru`, which holds all of the box's state: `engine`, `sync`,
+directories of `/var/lib/andaru`, which holds the state that must stay together: `engine`, `sync`,
 `pfblockerng`, `addons/<slug>` and `containers`, rootful Podman's storage. Outside it are
 `/var/lib/andaru-update`, the record of the updates, and `/var/lib/andaru-kept`, with the
 write-once first LAN, the last successful LAN, and the explicitly stored post-reset

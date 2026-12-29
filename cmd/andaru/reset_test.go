@@ -224,6 +224,12 @@ func TestBackupPathOnEachFileSystem(t *testing.T) {
 			t.Errorf("on the file system of %s: %v", on, err)
 		}
 	}
+	for _, memory := range []string{"tmpfs", "ramfs", "devtmpfs"} {
+		fileSystemOf = func(path string) (string, string, error) { return path, memory, nil }
+		if backupPathAllowed(usb+"/b.zip") == nil {
+			t.Errorf("a backup in memory (%s) was accepted", memory)
+		}
+	}
 	// A box's own file system that cannot be read allows nothing; one that is not there, as on another host, is passed over.
 	for failure, allowed := range map[error]bool{errors.New("findmnt failed"): false, fs.ErrNotExist: true} {
 		fileSystemOf = func(path string) (string, string, error) {

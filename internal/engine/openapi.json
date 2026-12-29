@@ -13537,7 +13537,7 @@
           },
           "fileSystems": {
             "type": "array",
-            "description": "File systems on a device or a ZFS pool, each device and each pool once: as / or /var when it is mounted there, else at its shortest mount point. FUSE mounts are left out",
+            "description": "File systems on a device or a ZFS pool, each device and each pool once: as /, /var or /sysroot when it is mounted there, else at its shortest mount point. FUSE mounts are left out",
             "items": {
               "type": "object",
               "additionalProperties": false,
