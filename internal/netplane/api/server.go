@@ -512,7 +512,13 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if res.DurationMs == 0 {
 		res.DurationMs = time.Since(started).Milliseconds()
 	}
-	writeJSON(w, http.StatusOK, res)
+	// Encoded before the status is sent: a device's output can hold a number JSON cannot carry (a time that overflows).
+	raw, err := json.Marshal(res)
+	if err != nil {
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
+		return
+	}
+	writeRawJSON(w, raw)
 }
 
 // bodyReadTimeout bounds how long a client may take to send a request body.
