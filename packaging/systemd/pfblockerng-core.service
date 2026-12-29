@@ -19,14 +19,14 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
     --settings-file /run/pfblockerng/settings.json \
-    --state-dir /var/lib/pfblockerng/core --resource-dir /var/lib/pfblockerng/core/resources \
-    --db-dir /var/lib/pfblockerng/core/db --geoip-dir /var/lib/pfblockerng/core/geoip \
-    --asn-table /var/lib/pfblockerng/core/geoip/pfblockerng_asn.txt \
+    --state-dir /var/lib/andaru/pfblockerng/core --resource-dir /var/lib/andaru/pfblockerng/core/resources \
+    --db-dir /var/lib/andaru/pfblockerng/core/db --geoip-dir /var/lib/andaru/pfblockerng/core/geoip \
+    --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
     --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
 RuntimeDirectoryMode=0700
-StateDirectory=pfblockerng/core
+StateDirectory=andaru/pfblockerng/core
 StateDirectoryMode=0700
 UMask=0077
 # An Update ends with this unit, but for sets the Outpost is already filling; Core records it as interrupted at its next
@@ -40,7 +40,7 @@ AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
 # Core's API takes shell and Python list scripts too, and keeps them here. Andaru allows Starlark only, which Core runs itself.
-NoExecPaths=/var/lib/pfblockerng/core
+NoExecPaths=/var/lib/andaru/pfblockerng/core
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

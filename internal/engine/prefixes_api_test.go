@@ -50,7 +50,7 @@ func TestPrefixesStatus(t *testing.T) {
 	if w["current"] != nil || w["subnetIds"].(map[string]any)["last"] != "ffff" || w["requested"] != float64(48) {
 		t.Fatalf("%v", w)
 	}
-	writeUnder(t, root, "/var/lib/andaru/delegated-prefixes.json", `{"wans":{"ens18":{"requested":48,"current":{"prefix":"2001:db8:aa00::/56","preferred":"2099-01-01T00:00:00Z","valid":"2099-01-01T00:00:00Z"}}}}`)
+	writeUnder(t, root, "/var/lib/andaru/engine/delegated-prefixes.json", `{"wans":{"ens18":{"requested":48,"current":{"prefix":"2001:db8:aa00::/56","preferred":"2099-01-01T00:00:00Z","valid":"2099-01-01T00:00:00Z"}}}}`)
 	w = get()
 	segments := w["segments"].([]any)
 	if w["subnetIds"].(map[string]any)["last"] != "ff" || w["current"].(map[string]any)["prefix"] != "2001:db8:aa00::/56" {

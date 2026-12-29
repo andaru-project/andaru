@@ -19,7 +19,9 @@ func TestReadUsage(t *testing.T) {
 			"composefs / overlay ro,relatime 0 0",
 			"/dev/vda4 /sysroot xfs ro,relatime 0 0",
 			"/dev/vda4 /etc xfs rw,relatime 0 0",
-			"/dev/vda4 /var xfs rw,relatime 0 0",
+			"/dev/vda4 /home xfs rw,relatime 0 0",
+			"/dev/vda5 /home/admin xfs rw,relatime 0 0",
+			"/dev/vda5 /var xfs rw,relatime 0 0",
 			"/dev/vda3 /boot ext4 ro,relatime 0 0",
 			"tank/data /srv/my\\040data zfs rw 0 0",
 			"tank/data/deep /srv/my\\040data/deep zfs rw 0 0",
@@ -41,9 +43,11 @@ func TestReadUsage(t *testing.T) {
 		"/sys/class/hwmon/hwmon1/temp2_input":        "not a number\n",
 	})
 	sizes := map[string]syscall.Statfs_t{
-		root + "/sysroot":     {Bsize: 4096, Blocks: 1000, Bavail: 400, Bfree: 450},
+		root + "/sysroot":     {Bsize: 4096, Blocks: 700, Bavail: 300, Bfree: 350},
+		root + "/home":        {Bsize: 4096, Blocks: 700, Bavail: 300, Bfree: 350},
+		root + "/home/admin":  {Bsize: 4096, Blocks: 1000, Bavail: 400, Bfree: 450},
 		root + "/var":         {Bsize: 4096, Blocks: 1000, Bavail: 400, Bfree: 450},
-		root + "/etc":         {Bsize: 4096, Blocks: 1000, Bavail: 400, Bfree: 450},
+		root + "/etc":         {Bsize: 4096, Blocks: 700, Bavail: 300, Bfree: 350},
 		root + "/boot":        {Bsize: 1024, Blocks: 500, Bavail: 100},
 		root + "/srv/my data": {Bsize: 4096, Blocks: 2000, Bavail: 1500},
 		root + "/media/cd":    {Bsize: 2048, Blocks: 0},
@@ -78,12 +82,13 @@ func TestReadUsage(t *testing.T) {
 		CPU:    CPUTimes{Total: 1000, Idle: 820},
 		Load:   []float64{0.52, 0.31, 0.10},
 		Memory: Memory{TotalBytes: 8000000 << 10, AvailableBytes: 6000000 << 10, SwapTotalBytes: 2000000 << 10, SwapFreeBytes: 1500000 << 10},
-		// One device counts once, as /var where it is mounted there, and one ZFS pool once, at its shortest mount
+		// One device counts once, as /var or /sysroot where it is mounted there, and one ZFS pool once, at its shortest mount
 		// point; a mount that cannot be sized, or is empty, or is not on a device, or is FUSE, is left out.
 		FileSystems: []FileSystem{
 			{MountPoint: "/boot", Type: "ext4", TotalBytes: 500 * 1024, AvailableBytes: 100 * 1024},
 			{MountPoint: "/frag", Type: "exfat", TotalBytes: 100 * 4096, AvailableBytes: 50 * 4096},
 			{MountPoint: "/srv/my data", Type: "zfs", TotalBytes: 2000 * 4096, AvailableBytes: 1500 * 4096},
+			{MountPoint: "/sysroot", Type: "xfs", TotalBytes: 700 * 4096, AvailableBytes: 300 * 4096},
 			{MountPoint: "/var", Type: "xfs", TotalBytes: 1000 * 4096, AvailableBytes: 400 * 4096},
 		},
 		Connections:  &Connections{Count: 1234, Limit: 262144},

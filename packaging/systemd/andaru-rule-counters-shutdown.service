@@ -1,8 +1,8 @@
 [Unit]
 Description=Andaru firewall rule counters, saved at shutdown
-# A reboot clears the kernel's counters: as the host shuts down, they are added to the totals under /var/lib/andaru,
-# which stays mounted until this unit has stopped.
-RequiresMountsFor=/var/lib/andaru
+# A reboot clears the kernel's counters: as the host shuts down, they are added to the totals under
+# /var/lib/andaru/engine, which stays mounted until this unit has stopped.
+RequiresMountsFor=/var/lib/andaru/engine
 After=andaru-network-boot.service
 
 [Service]

@@ -48,6 +48,11 @@ trap 'rm -f "$dest"' EXIT
 file "$ign" /usr/local/share/andaru-install/dest.ign >"$dest"
 for u in NetworkManager.service NetworkManager-wait-online.service zincati.service; do has "$dest" "$u" '.mask == true' masked; done
 for u in sshd.service sshd.socket; do has "$dest" "$u" '.enabled == false' disabled; done
+has "$dest" var.mount '.enabled == true' enabled
+var=$(unit "$dest" var.mount)
+for line in What=/dev/disk/by-partlabel/andaru-var Where=/var Options=X-mount.subdir=fedora-coreos RequiredBy=local-fs.target; do
+	printf '%s\n' "$var" | grep -qxF "$line" || fail "var.mount lacks $line"
+done
 has "$dest" andaru-install-rebase.service '.enabled == true' enabled
 rebase=$(unit "$dest" andaru-install-rebase.service)
 printf '%s\n' "$rebase" | grep -qF -- "--target-imgref ostree-image-signed:docker://$image:$tag'" ||

@@ -45,7 +45,7 @@ default, or **btrfs**.
 | root | XFS, 16 GiB | The images. Fedora CoreOS's part of one is 1.6 GB, and a box has two or three |
 | `andaru-var` | XFS or btrfs, the rest of the disk | `/var` |
 
-An installation needs a disk of 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
+An installation needs a disk sold as 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
 
 **One directory for the state.** Everything a rollback must put back is in `/var/lib/andaru`:
 
@@ -113,6 +113,23 @@ the root file system is not btrfs. All else, the mount, the way back and the del
 Measured on 2026-12-29 with the tools of Fedora CoreOS 45. The writes are the reason for the default: a database that
 commits once a second writes about 1 GB a day on XFS and 14 GB on btrfs, and a VM on storage that copies on write adds
 its own share to both. The installer says so in a sentence beside the choice.
+
+For btrfs the installer then shows its most used options on one screen, where Enter goes on with the defaults (owner,
+2026-12-29). There are no others, and none for XFS.
+
+| Option | Default | Others | Mount option |
+| --- | --- | --- | --- |
+| Compression | `zstd` | `lzo`, `off` | `compress=` |
+| Record access times | off | on, the kernel's default (`relatime`) | `noatime` when off |
+| Automatic defragmentation, which writes more to the disk | off | on | `autodefrag` when on |
+
+The generator needs them before `/var` is mounted, so they are kernel arguments of the installed box: `andaru.fs=btrfs`,
+`andaru.btrfs.compress=`, `andaru.btrfs.atime=` and `andaru.btrfs.autodefrag=`. An update keeps them as it keeps all
+kernel arguments, and the factory reset carries them over. An unattended installation names them with the same arguments
+beside `andaru.fs=btrfs`; the installer refuses an unknown value, and any of them without it. The generator takes known
+values only and never passes text through to the mount: for anything else it takes the default, as a boot must not fail
+over an option. The archive and the seed are written with the chosen options; the one boot of stock Fedora CoreOS, which
+has no generator, mounts with none.
 
 btrfs is there for snapshots of single add-ons on a running box, which are not part of this design. On XFS such an
 add-on would be stopped for the copy. A file system cannot be changed later without a new installation.

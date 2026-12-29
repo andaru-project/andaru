@@ -69,6 +69,10 @@ label=$("$engine" image inspect --format '{{index .Config.Labels "andaru.pfblock
 label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
 [ "$label" = "$version" ] || fail "version label is '$label', not '$version'"
 
+# Podman reads its storage only where it may mount: a run of its own, privileged.
+storage=$("$engine" run --rm --privileged "$image" podman info --format '{{.Store.GraphRoot}} {{.Store.GraphDriverName}}') || fail "podman info failed"
+[ "$storage" = "/var/lib/andaru/containers/storage overlay" ] || fail "the storage of Podman is $storage"
+
 # shellcheck disable=SC2016 # this script runs inside the image, with VERSION from its environment
 "$engine" run --rm -e VERSION="$version" "$image" sh -eu -c '
 fail() { echo "image-smoke: $*" >&2; exit 1; }
@@ -147,6 +151,25 @@ done
 for u in systemd-networkd-wait-online.service unbound-keygen.service; do
 	state "$u" masked
 done
+# /var is mounted by the generator, before the var.mount that ostree writes.
+g=/usr/lib/systemd/system-generators/andaru-var-generator
+mkdir /tmp/early
+echo "ostree=/ostree/boot.0/andaru-2/0123abcd/0" >/tmp/cmdline
+ANDARU_CMDLINE=/tmp/cmdline "$g" /tmp/normal /tmp/early /tmp/late || fail "$g failed"
+grep -qx "Options=X-mount.subdir=andaru-2" /tmp/early/var.mount || fail "$g mounts no /var"
+matchpathcon "$g" | grep -q ":systemd_generic_generator_exec_t:" || fail "$g is $(matchpathcon "$g")"
+# All state is in /var/lib/andaru, through which other users pass and which they cannot list: the storage of rootful Podman
+# too, with the labels of its usual place.
+systemd-tmpfiles --create --prefix=/var/lib/andaru || fail "systemd-tmpfiles failed for /var/lib/andaru"
+[ "$(stat -c "%a %U %G" /var/lib/andaru)" = "711 root root" ] || fail "/var/lib/andaru is $(stat -c "%a %U %G" /var/lib/andaru)"
+# As Podman makes its storage itself: its database and the files of the containers are for root alone.
+for d in /var/lib/andaru/containers /var/lib/andaru/containers/storage; do
+	[ "$(stat -c "%a %U %G" "$d")" = "700 root root" ] || fail "$d is $(stat -c "%a %U %G" "$d")"
+done
+for f in "" /storage/overlay/x /storage/overlay-images/x; do
+	[ "$(matchpathcon -n "/var/lib/andaru/containers$f")" = "$(matchpathcon -n "/var/lib/containers$f")" ] ||
+		fail "/var/lib/andaru/containers$f is $(matchpathcon -n "/var/lib/andaru/containers$f")"
+done
 for f in /run/andaru-unbound/andaru.conf /run/andaru-leases/leases.conf; do
 	matchpathcon "$f" | grep -q ":named_conf_t:" || fail "$f would not be readable by Unbound: $(matchpathcon "$f")"
 done
@@ -208,9 +231,9 @@ for u in core outpost; do
 	[ "$code" = 1 ] || fail "the command of pfblockerng-$u.service ends with $code: $out"
 done
 systemd-tmpfiles --create --prefix=/run/pfblockerng --prefix=/run/pfblockerng-outpost \
-	--prefix=/var/lib/pfblockerng || fail "systemd-tmpfiles failed for pfBlockerNG"
+	--prefix=/var/lib/andaru/pfblockerng || fail "systemd-tmpfiles failed for pfBlockerNG"
 for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pfb-outpost pfb-core" \
-	"/var/lib/pfblockerng/feeds 755 root root"; do
+	"/var/lib/andaru/pfblockerng/feeds 755 root root"; do
 	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"
 done
 for f in /usr/lib/pfblockerng/share/dnsbl_psl /usr/lib/pfblockerng/share/feeds.bundle /usr/share/licenses/pfblockerng/LICENSE \

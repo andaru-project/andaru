@@ -120,7 +120,7 @@ func TestListsAreFilledWithTheLoad(t *testing.T) {
 func TestListsWithoutTheirFolder(t *testing.T) {
 	b := newBench(t)
 	b.runs(withLists(one, "11"))
-	if strings.Contains(b.net.script, "add element") || b.exists("var/lib/pfblockerng") {
+	if strings.Contains(b.net.script, "add element") || b.exists("var/lib/andaru/pfblockerng") {
 		t.Fatalf("loaded %q", b.net.script)
 	}
 }

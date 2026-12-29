@@ -616,7 +616,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 	}
 
-	stateDir := cmp.Or(r.In.StateDir, "/var/lib/andaru")
+	stateDir := cmp.Or(r.In.StateDir, "/var/lib/andaru/engine")
 	safeModeNext := filepath.Join(stateDir, "safe-mode-next")
 
 	conditions := []string{

@@ -76,6 +76,7 @@ func (s systemdUpdateRunner) RunVerb(ctx context.Context, verb string) error {
 
 type updateAPI struct {
 	stateDir  string
+	updateDir string
 	runner    updateRunner
 	checkIdle func(stateDir string) error
 	now       func() time.Time
@@ -89,12 +90,13 @@ type updateAPI struct {
 	lastErrAt      time.Time
 }
 
-func newUpdateAPI(stateDir string, runner updateRunner) http.Handler {
+func newUpdateAPI(stateDir, updateDir string, runner updateRunner) http.Handler {
 	if runner == nil {
 		runner = newSystemdUpdateRunner(stateDir)
 	}
 	return &updateAPI{
 		stateDir:  stateDir,
+		updateDir: updateDir,
 		runner:    runner,
 		checkIdle: reset.CheckPendingApply,
 		now:       time.Now,
@@ -176,7 +178,7 @@ func (u *updateAPI) expireRebootLocked(now time.Time) {
 }
 
 func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
-	st, err := update.ReadStatus(u.stateDir)
+	st, err := update.ReadStatus(u.updateDir)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "update status unavailable", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable))
@@ -212,7 +214,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 func (u *updateAPI) currentStageProgress(st update.Status, stageStartedAt time.Time, lastProgress *update.Progress) *update.Progress {
 	// Ignore any stale progress.json from an older crashed run predating this stage attempt.
-	if prog, err := update.ReadProgress(u.stateDir); err == nil && prog != nil && !prog.StartedAt.Before(stageStartedAt.Add(-2*time.Second)) {
+	if prog, err := update.ReadProgress(u.updateDir); err == nil && prog != nil && !prog.StartedAt.Before(stageStartedAt.Add(-2*time.Second)) {
 		copyProg := *prog
 		u.mu.Lock()
 		if u.busyOp == update.StateStaging && u.stageStartedAt.Equal(stageStartedAt) && (u.lastProgress == nil || !copyProg.UpdatedAt.Before(u.lastProgress.UpdatedAt)) {
@@ -258,7 +260,7 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 	// An operation started outside the engine, such as the box's own timed check, is not in busyOp. The other verbs
 	// report its lock themselves; staging answers before its verb runs, so one that starts in between still fails it
 	// after the 202.
-	if opState == update.StateStaging && update.Running(u.stateDir) {
+	if opState == update.StateStaging && update.Running(u.updateDir) {
 		u.mu.Unlock()
 		writeRunnerError(w, r, update.ErrLocked)
 		return false
@@ -305,7 +307,7 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 		writeRunnerError(w, r, err)
 		return
 	}
-	st, err := update.ReadStatus(u.stateDir)
+	st, err := update.ReadStatus(u.updateDir)
 	if err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable))
 		return
@@ -323,7 +325,7 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	startedAt := u.stageStartedAt
 	u.mu.Unlock()
 
-	st, err := update.ReadStatus(u.stateDir)
+	st, err := update.ReadStatus(u.updateDir)
 	if err != nil {
 		st = update.Status{Supported: true}
 	}

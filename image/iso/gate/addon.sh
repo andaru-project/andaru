@@ -10,7 +10,7 @@
 set -eu
 
 cd "$(dirname "$0")"
-cache=/var/lib/andaru/addon-catalog
+cache=/var/lib/andaru/engine/addon-catalog
 key=/usr/share/andaru/addon-catalog.pub
 
 case ${1:-} in

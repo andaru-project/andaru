@@ -30,7 +30,7 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 | User | `pfb-core` | `pfb-outpost` |
 | Capability | `CAP_NET_BIND_SERVICE`, from the DNS slice on | `CAP_NET_ADMIN` |
 | Reads | `/run/pfblockerng/settings.json` and `dns_platform.json` beside it | Core's API |
-| Writes | `/var/lib/pfblockerng/core` | `/var/lib/pfblockerng/sets` |
+| Writes | `/var/lib/andaru/pfblockerng/core` | `/var/lib/andaru/pfblockerng/sets` |
 | Reached by | the engine and the Outpost, over a Unix socket | Core, over a Unix socket |
 
 - **Build.** A stage of `image/Containerfile` builds both from one commit of pfBlockerNG, and copies the data Core
@@ -153,7 +153,7 @@ those of a point in time run one after another in it.
   included, as any client there does; Core's API is a Unix socket, which it cannot reach.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
-`/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
+`/var/lib/andaru/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/andaru/pfblockerng/feeds/<name>`, and the
 file has to be one that everybody may read.
 
 ### The configuration of the IP lists
@@ -459,7 +459,7 @@ Outpost's files in the same transaction, as it fills URL aliases. The renderer t
 (`pfB_`, 1 to 24 of `0-9A-Za-z_`, then `_v4` or `_v6`) and CrowdSec's two, and the loader knows the sets by those names in
 the script.
 
-- The load holds the lock `/var/lib/pfblockerng/sets/lock` from before it reads the files until `nft` returns. It takes the
+- The load holds the lock `/var/lib/andaru/pfblockerng/sets/lock` from before it reads the files until `nft` returns. It takes the
   generations' lock first. It waits no longer than the load itself may take. If it has to make the lock's file, the
   Outpost's user can open it.
 - **The folder is not trusted,** as it belongs to the Outpost's user and root loads what is in it. Only a plain file is
@@ -650,7 +650,7 @@ everything where they know it, and its documentation fits both. The look is Anda
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
-  - **Entries** are the lines of the Outpost's file of the set (`/var/lib/pfblockerng/sets`), as the Outpost counts them
+  - **Entries** are the lines of the Outpost's file of the set (`/var/lib/andaru/pfblockerng/sets`), as the Outpost counts them
     itself. Core's own number (`entries` in `GetResources`) is no substitute: it is of the lists Core published last,
     which the firewall may not have taken, and there is none while Core does not run, when the sets stay in force; nothing lists the set's elements. Each read of the counters streams each file once, counting its lines.
     While the lists are empty every set holds 0 and no file is read; a set without a file holds 0; a file

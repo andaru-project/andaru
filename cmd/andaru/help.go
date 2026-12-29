@@ -161,7 +161,8 @@ Verbs:
                        is on standard input: the web interface admin's
 
 Options:
-  --state-dir PATH   absolute private state directory (default ` + defaultStateDir + `)
+  --state-dir PATH   absolute private state directory
+                     (default ` + defaultStateDir + `)
   --bus-socket PATH  the engine's event bus socket, told of each activate,
                      confirm and rollback; without it, the bus is not told
 `

@@ -167,7 +167,7 @@ export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex'];
 export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst'];
 
 // The one folder local feeds may be read from.
-export const localFeeds = 'file:///var/lib/pfblockerng/feeds/';
+export const localFeeds = 'file:///var/lib/andaru/pfblockerng/feeds/';
 
 // A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());

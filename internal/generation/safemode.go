@@ -89,7 +89,7 @@ func (r Realizer) applySafeModeOnBoot() {
 		}
 	}
 	if err := writeAtomic(r.Root+SafeModeBootFile, []byte(marker), 0o644); err != nil {
-		// Leave safe-mode-next in place on failure so ConditionPathExists=!/var/lib/andaru/safe-mode-next still holds.
+		// Leave safe-mode-next in place on failure so ConditionPathExists=!/var/lib/andaru/engine/safe-mode-next still holds.
 		slog.Error("write boot safe-mode flag", "error", err)
 		return
 	}

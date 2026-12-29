@@ -107,7 +107,7 @@ describe('pfblockerng', () => {
 
   it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {
     const d = feedDraftOf(feed, 'ipv4');
-    for (const written of [feedPayload({ ...d, source: 'FILE:///var/lib/pfblockerng/feeds/a.txt' }), feedPayload({ ...d, format: 'rsync' }), feedPayload({ ...d, signIn: false })]) {
+    for (const written of [feedPayload({ ...d, source: 'FILE:///var/lib/andaru/pfblockerng/feeds/a.txt' }), feedPayload({ ...d, format: 'rsync' }), feedPayload({ ...d, signIn: false })]) {
       for (const key of ['credential', 'userField', 'passwordField', 'headers']) expect(written).not.toHaveProperty(key);
     }
   });
@@ -131,7 +131,7 @@ describe('pfblockerng', () => {
     const f = { ...feedDraftOf({ ...feed, credential: undefined }, 'ipv4'), signIn: true };
     // Sign-in on without credentials is refused at them; from a local file it does not count.
     expect([...checkFeed(f).keys()]).toEqual(['credential']);
-    expect(checkFeed({ ...f, source: 'file:///var/lib/pfblockerng/feeds/a.txt' }).size).toBe(0);
+    expect(checkFeed({ ...f, source: 'file:///var/lib/andaru/pfblockerng/feeds/a.txt' }).size).toBe(0);
     expect([...checkFeed({ ...f, signIn: false, name: 'a b', source: ' ' }).keys()]).toEqual(['name', 'source']);
     expect([...checkFeed({ ...f, kind: 'custom', source: '' }).keys()]).toEqual(['text']);
   });

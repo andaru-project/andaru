@@ -109,28 +109,44 @@ Describe 'andaru-install'
       When call boot_disk "$stick" /dev/sr0
       The output should equal sr0
     End
-    It 'lists writable disks of 8 GB or more, never the boot medium, a read-only disk or zram'
+    It 'lists writable disks that are large enough, never the boot medium, a read-only disk or zram'
       When call disks "$stick" sdb
       The output should equal 'sda /dev/sda 32000000000 QEMU_HARDDISK
-vdb /dev/vdb 12884901888 '
+vdb /dev/vdb 128849018880 '
     End
-    It 'refuses a disk other than the target with a filesystem labelled boot'
-      When call boot_labels "$(cat "$data/lsblk-stray-boot.json")" sda
-      The output should equal '/dev/sdd3 on /dev/sdd'
+    It 'takes a disk sold as 32 GB, and none that is smaller'
+      sized() { disks "$(echo "$stick" | jq --argjson size "$1" '(.blockdevices[] | select(.name == "sda")).size = $size')" sdb | cut -d' ' -f1 | paste -sd' '; }
+      When call sized 31000000000
+      The output should equal "sda vdb"
+      The value "$(sized 30999999999)" should equal vdb
+    End
+    It 'refuses a disk other than the target with a file system labeled boot'
+      When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
+      The output should equal '/dev/sdd3 on /dev/sdd (file system labeled boot)'
+    End
+    It 'refuses a disk other than the target with a partition named andaru-var'
+      other='.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]'
+      When call other_partitions "$(echo "$stick" | jq "$other")" sda
+      The output should equal '/dev/sde2 on /dev/sde (partition named andaru-var)'
+    End
+    It 'accepts such a partition on the target itself'
+      other='.blockdevices += [{name: "sda5", path: "/dev/sda5", type: "part", pkname: "sda", label: null, partlabel: "andaru-var"}]'
+      When call other_partitions "$(echo "$stick" | jq "$other")" sda
+      The output should equal ''
     End
     It 'accepts a boot label on the target itself'
-      When call boot_labels "$(cat "$data/lsblk-stray-boot.json")" sdd
+      When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sdd
       The output should equal ''
     End
     It 'reads andaru.disk= from the kernel command line'
       CMDLINE="$data/cmdline"
-      When call cmdline_disk
+      When call cmdline andaru.disk
       The output should equal /dev/disk/by-id/ata-QEMU_HARDDISK_QM00001
     End
     It 'takes the last andaru.disk=, as the kernel does'
       CMDLINE=$(mktemp)
       echo 'andaru.disk=/dev/sda console=tty0 andaru.disk=/dev/vdb' >"$CMDLINE"
-      When call cmdline_disk
+      When call cmdline andaru.disk
       The output should equal /dev/vdb
       rm -f "$CMDLINE"
     End
@@ -176,7 +192,7 @@ vdb /dev/vdb 12884901888 '
       When call resolve_disk /dev/sdb "$(disks "$stick" sdb)"
       The status should be failure
     End
-    It 'refuses andaru.disk= naming a disk under 8 GB'
+    It 'refuses andaru.disk= naming a disk that is too small'
       When call resolve_disk /dev/vda "$(disks "$stick" sdb)"
       The status should be failure
     End
@@ -255,7 +271,7 @@ enp2s0 52:54:00:aa:bb:02'
     }
 
     It 'collects management.json, asking again after a refused address'
-      answers sda enp1s0 192.168.1.0/24 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 192.168.1.0/24 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The contents of file "$work/said" should equal 'That is not a usable IPv4 host address with its prefix length.'
@@ -263,7 +279,7 @@ enp2s0 52:54:00:aa:bb:02'
       The contents of file "$work/hashed" should equal 'install-seed-fixture-2026'
     End
     It 'offers the derived DHCP range, and asks again after a refused one'
-      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.1-192.168.1.99 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 192.168.1.1/24 yes 192.168.1.1-192.168.1.99 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The contents of file "$work/said" should start with 'That is not a range in the management subnet'
@@ -272,26 +288,26 @@ enp2s0 52:54:00:aa:bb:02'
       The contents of file "$work/ui.log" should include 'DHCP server: 192.168.1.100 to 192.168.1.199'
     End
     It 'runs no DHCP server when told no'
-      answers sda enp1s0 192.168.1.1/24 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 192.168.1.1/24 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call questions
       The status should equal 0
       The variable M_DHCP should equal ''
       The contents of file "$work/ui.log" should include 'DHCP server: off'
     End
     It 'offers no DHCP server on a subnet with no room for one'
-      answers sda enp1s0 10.0.0.1/30 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 10.0.0.1/30 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management-dhcp-off.json"'
       The status should be success
       The contents of file "$work/ui.log" should include '--defaultno|--yesno|Run a DHCP server'
     End
     It 'takes an empty range for no DHCP server, on a subnet with no room for one'
-      answers sda enp1s0 10.0.0.1/32 yes '' install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 10.0.0.1/32 yes '' install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call questions
       The status should equal 0
       The variable M_DHCP should equal ''
     End
     It 'asks for the password again when the two differ or the policy refuses it'
-      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The line 1 of contents of file "$work/said" should equal 'The two passwords differ.'
@@ -301,54 +317,112 @@ enp2s0 52:54:00:aa:bb:02'
     End
     It 'stops when the password cannot be hashed'
       hash_password() { cat >/dev/null; return 2; }
-      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
+      answers sda xfs enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
       The contents of file "$work/said" should start with 'The password could not be hashed: see '
     End
     It 'stops when andaru gives no console hash'
       hash_password() { cat >/dev/null; echo "$fixture_hash"; }
-      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
+      answers sda xfs enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
       The contents of file "$work/said" should start with 'The password could not be hashed: see '
     End
     It 'lists every port for management'
-      answers sda '<cancel>'
+      answers sda xfs '<cancel>'
       When call questions
       The status should equal 1
-      The line 2 of contents of file "$work/ui.log" should start with '--menu|The management port'
-      The line 2 of contents of file "$work/ui.log" should include '|enp1s0|'
-      The line 2 of contents of file "$work/ui.log" should include '|enp2s0|'
+      The line 3 of contents of file "$work/ui.log" should start with '--menu|The management port'
+      The line 3 of contents of file "$work/ui.log" should include '|enp1s0|'
+      The line 3 of contents of file "$work/ui.log" should include '|enp2s0|'
     End
-    It 'notes a disk under 20 GB'
+    It 'offers the disks with their sizes'
       answers '<cancel>'
       When call questions
       The status should equal 1
-      The line 1 of contents of file "$work/ui.log" should include '|vdb|12.9 GB, small: add-ons will need more room'
+      The line 1 of contents of file "$work/ui.log" should include '|vdb|128.8 GB'
       The line 1 of contents of file "$work/ui.log" should not include 'sdb'
+    End
+    It 'offers XFS first, says what btrfs costs, and asks no more about XFS'
+      answers sda xfs '<cancel>'
+      When call questions
+      The status should equal 1
+      The line 2 of contents of file "$work/ui.log" should include 'btrfs writes many times more to the disk than XFS'
+      The line 2 of contents of file "$work/ui.log" should include '|xfs|Recommended|btrfs|'
+      The line 3 of contents of file "$work/ui.log" should start with '--menu|The management port'
+      The value "$(file_system_text)" should equal XFS
+      The value "$(var_options)" should equal ''
+    End
+    It 'takes the options of btrfs as they are offered'
+      answers sda btrfs Continue '<cancel>'
+      When call questions
+      The status should equal 1
+      The line 3 of contents of file "$work/ui.log" should include '|10|Continue||Compression|zstd: compress files (zstd, lzo, or off)|Access times|off: '
+      The value "$(var_options)" should equal ',compress=zstd,noatime'
+    End
+    It 'changes an option of btrfs each time it is selected'
+      answers sda btrfs Compression 'Access times' Defragmentation Continue '<cancel>'
+      When call questions
+      The status should equal 1
+      The line 6 of contents of file "$work/ui.log" should include '|Compression|lzo: compress files (zstd, lzo, or off)|Access times|on: record file reads (adds disk writes)|Defragmentation|on: '
+      The value "$(var_options)" should equal ',compress=lzo,autodefrag'
+      The value "$(file_system_text)" should equal 'btrfs, compression lzo, access times on, defragmentation on'
+    End
+    It 'goes through every compression and back'
+      answers sda btrfs Compression Compression Compression 'Access times' 'Access times' Defragmentation Defragmentation Continue '<cancel>'
+      When call questions
+      The status should equal 1
+      The line 5 of contents of file "$work/ui.log" should include '|Compression|off: '
+      The value "$(var_options)" should equal ',compress=zstd,noatime'
+    End
+    Describe 'the file system on the kernel command line'
+      Parameters
+        'andaru.disk=/dev/sda' 1 ''
+        'andaru.disk=/dev/sda andaru.fs=xfs' 1 ''
+        'andaru.fs=btrfs' 1 ',compress=zstd,noatime'
+        'andaru.fs=btrfs andaru.btrfs.compress=off andaru.btrfs.atime=on andaru.btrfs.autodefrag=on' 1 ',autodefrag'
+        'andaru.fs=ext4' 2 'andaru.fs=ext4 is not valid: use one of xfs, btrfs.'
+        'andaru.fs=btrfs andaru.btrfs.compress=zlib' 2 'andaru.btrfs.compress=zlib is not valid: use one of zstd, lzo, off.'
+        'andaru.fs=btrfs andaru.btrfs.atime=yes' 2 'andaru.btrfs.atime=yes is not valid: use one of on, off.'
+        'andaru.fs=btrfs andaru.btrfs.autodefrag=1' 2 'andaru.btrfs.autodefrag=1 is not valid: use one of on, off.'
+        'andaru.fs=xfs andaru.btrfs.compress=lzo' 2 'The andaru.btrfs.* arguments need andaru.fs=btrfs.'
+        'andaru.btrfs.atime=off' 2 'The andaru.btrfs.* arguments need andaru.fs=btrfs.'
+      End
+      It "is taken, or refused, without a question: $1"
+        echo "$1" >"$CMDLINE"
+        case $1 in andaru.disk=*) answers '<cancel>' ;; *) answers sda '<cancel>' ;; esac
+        When call questions
+        The status should equal "$2"
+        if [ "$2" = 1 ]; then
+          The value "$(var_options)" should equal "$3"
+          The contents of file "$work/ui.log" should not include 'file system of'
+        else
+          The contents of file "$work/said" should equal "$3"
+        fi
+      End
     End
     It 'refuses a management port whose MAC another port shares'
       ip_links() { jq '.[2].address = "52:54:00:aa:bb:01"' "$data/ip-link.json"; }
-      answers sda enp1s0
+      answers sda xfs enp1s0
       When call questions
       The status should equal 1
       The contents of file "$work/said" should equal "Another port has enp1s0's MAC address (52:54:00:aa:bb:01), so Andaru could not tell them apart."
     End
     It 'cancels, rather than answering No, on Escape at a yes/no question'
       ui() { case " $* " in *" --yesno "*) return 255 ;; esac; sed -n 1p "$work/answers"; sed -i 1d "$work/answers"; }
-      answers sda enp1s0 192.168.1.1/24
+      answers sda xfs enp1s0 192.168.1.1/24
       When call questions
       The status should equal 1
     End
     It 'does not offer an answer starting with "-" back to whiptail'
-      answers sda enp1s0 --bad 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda xfs enp1s0 --bad 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call questions
       The status should equal 0
       The contents of file "$work/ui.log" should include '--inputbox|Management IPv4 address and prefix length. The rest of the network is set up in the web interface.|12|76||'
     End
     It 'starts over when the typed disk name is wrong'
-      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sdb
+      answers sda xfs enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sdb
       When call questions
       The status should equal 1
       The contents of file "$work/said" should equal 'That was not sda; nothing was written.'
@@ -365,12 +439,19 @@ enp2s0 52:54:00:aa:bb:02'
       The status should equal 2
       The contents of file "$work/said" should start with 'andaru.disk=/dev/sdb cannot be installed to'
     End
-    It 'stops when another disk has a filesystem labelled boot'
+    It 'stops when another disk has a file system labeled boot'
       lsblk_json() { cat "$data/lsblk-stray-boot.json"; }
       answers sda
       When call questions
       The status should equal 2
-      The contents of file "$work/said" should start with 'Another disk has a filesystem labelled "boot" (/dev/sdd3 on /dev/sdd)'
+      The contents of file "$work/said" should equal 'The installed system could take a partition of another disk for its own: /dev/sdd3 on /dev/sdd (file system labeled boot). Remove that disk, or rename what is listed, then install again.'
+    End
+    It 'stops when another disk has a partition named andaru-var'
+      lsblk_json() { jq '.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]' "$data/lsblk-stick.json"; }
+      answers sda
+      When call questions
+      The status should equal 2
+      The contents of file "$work/said" should include '/dev/sde2 on /dev/sde (partition named andaru-var)'
     End
     It 'skips the typed confirmation with andaru.disk='
       echo 'console=tty0 andaru.disk=/dev/sda' >"$CMDLINE"
@@ -385,15 +466,18 @@ enp2s0 52:54:00:aa:bb:02'
   Describe 'the write'
     setup() {
       work=$(mktemp -d)
-      mkdir -p "$work/iso" "$work/sys/class/block/sda4" "$work/sys/block/sda" "$work/root"
+      mkdir -p "$work/iso" "$work/sys/class/block/sda4" "$work/sys/block/sda" "$work/var"
       echo 7 >"$work/sys/block/sda/diskseq"
       echo archive >"$work/iso/andaru.oci"
       echo 4 >"$work/sys/class/block/sda4/partition"
+      echo 1050624 >"$work/sys/class/block/sda4/start"
       ISO=$work/iso SYS=$work/sys
-      # A function cannot carry this name in every POSIX shell.
+      # Functions cannot carry these names in every POSIX shell.
       mkdir "$work/bin"
-      printf '#!/bin/sh\necho "coreos-installer $*" >>"%s/log"\n' "$work" >"$work/bin/coreos-installer"
-      chmod +x "$work/bin/coreos-installer"
+      for name in coreos-installer mkfs.xfs mkfs.btrfs; do
+        printf '#!/bin/sh\necho "%s $*" >>"%s/log"\n' "$name" "$work" >"$work/bin/$name"
+      done
+      chmod +x "$work/bin/"*
       PATH=$work/bin:$PATH
       reset_answers
       DISK=/dev/sda DISK_NAME=sda DISK_LINE='sda /dev/sda 32000000000 QEMU_HARDDISK' DISK_SEQ=7 BOOT=sdb
@@ -402,34 +486,72 @@ enp2s0 52:54:00:aa:bb:02'
     cleanup() { rm -rf "$work"; }
     BeforeEach 'setup'
     AfterEach 'cleanup'
-    log() { echo "$*" >>"$work/log"; }
-    lsblk_json() { jq '.blockdevices += [{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", fstype: "xfs", model: null}]' "$data/lsblk-stick.json"; }
+    # The log names the directory a partition is mounted at "MNT".
+    log() { echo "$*" | sed "s|${mnt:-none}|MNT|g" >>"$work/log"; }
+    root_line='{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", partlabel: "root", fstype: "xfs", model: null}'
+    # andaru-var is on the disk once sgdisk made it; another disk with one was plugged in meanwhile.
+    lsblk_json() {
+      jq --arg log "$(cat "$work/log" 2>/dev/null)" ".blockdevices += [$root_line]
+        | if (\$log | contains(\"change-name\")) then .blockdevices += [{name: \"sda5\", path: \"/dev/sda5\", type: \"part\", size: 1, ro: false, pkname: \"sda\", label: null, partlabel: \"andaru-var\"}, {name: \"sde2\", path: \"/dev/sde2\", type: \"part\", size: 1, ro: false, pkname: \"sde\", label: null, partlabel: \"andaru-var\"}] else . end" "$data/lsblk-stick.json"
+    }
     sgdisk() { log sgdisk "$@"; }
     udevadm() { log udevadm "$@"; }
     growpart() { log growpart "$@"; return "${GROWPART_STATUS:-0}"; }
-    mount() { log mount "$@"; [ -n "${NO_STATEROOT:-}" ] || mkdir -p "$2/$STATEROOT_VAR"; }
-    xfs_growfs() { log xfs_growfs; }
-    umount() { log umount; cp -R "$1/." "$work/root/"; rm -rf "${1:?}/ostree"; }
+    mount() { log mount "$@"; }
+    xfs_growfs() { log xfs_growfs "$@"; }
+    chcon() { log chcon "$@"; }
+    btrfs() { log btrfs "$@"; mkdir "$3"; }
+    umount() { log umount "$@"; [ -z "$(ls "$1")" ] || { cp -a "$1/." "$work/var/"; rm -r "${1:?}/fedora-coreos"; }; }
     uname() { echo x86_64; }
     sync() { :; }
-    stage() { printf '%s\n' "$work/root/$STATEROOT_VAR/andaru-install"; }
+    stage() { printf '%s\n' "$work/var/fedora-coreos/andaru-install"; }
 
-    It 'runs the spike'"'"'s steps in order and leaves the archive and the seed, 0700 and 0600'
+    It 'makes both partitions and leaves the archive and the seed in the directory of the installation, 0700 and 0600'
       When call write_install
       The status should equal 0
       The output should include 'andaru-install: coreos-installer install /dev/sda'
+      # 1050624 units of 512 bytes are 525312 KiB; 16 GiB on is 17302528.
       The contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --ignition-file $DEST_IGN
 sgdisk --disk-guid=R --move-second-header /dev/sda
 udevadm settle
+sgdisk --new=5:17302528K:0 --change-name=5:andaru-var /dev/sda
+udevadm settle
 growpart /dev/sda 4
-mount /dev/sda4 $(sed -n 's/^mount \/dev\/sda4 //p' "$work/log")
-xfs_growfs
-umount"
+mkfs.xfs -q -f /dev/sda5
+mount -o rw /dev/sda4 MNT
+xfs_growfs MNT
+umount MNT
+mount -o rw /dev/sda5 MNT
+chcon system_u:object_r:var_t:s0 MNT MNT/fedora-coreos
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib
+umount MNT"
       The contents of file "$(stage)/andaru.oci" should equal archive
       The contents of file "$(stage)/install-seed.json" should equal "$(seed_json)"
+      The value "$(stat -c %a "$work/var/fedora-coreos")" should equal 755
       The value "$(stat -c %a "$(stage)")" should equal 700
       The value "$(stat -c %a "$(stage)/install-seed.json")" should equal 600
       The path "$(stage)/.andaru.oci.partial" should not be exist
+      The value "$(stat -c %a "$work/var/fedora-coreos/lib")" should equal 755
+      The path "$work/var/fedora-coreos/lib/andaru" should not be exist
+    End
+    It 'writes btrfs with the options chosen, which the installed system keeps, and the state in a subvolume'
+      FS=btrfs BTRFS_COMPRESS=lzo BTRFS_ATIME=on BTRFS_AUTODEFRAG=on
+      When call write_install
+      The status should equal 0
+      The output should include 'andaru-install: mkfs.btrfs'
+      The line 1 of contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --append-karg andaru.fs=btrfs --append-karg andaru.btrfs.compress=lzo --append-karg andaru.btrfs.atime=on --append-karg andaru.btrfs.autodefrag=on --ignition-file $DEST_IGN"
+      The contents of file "$work/log" should end with "mkfs.btrfs -q -f /dev/sda5
+mount -o rw /dev/sda4 MNT
+xfs_growfs MNT
+umount MNT
+mount -o rw,compress=lzo,autodefrag /dev/sda5 MNT
+chcon system_u:object_r:var_t:s0 MNT MNT/fedora-coreos
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib
+btrfs subvolume create MNT/fedora-coreos/lib/andaru
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib/andaru
+umount MNT"
+      The value "$(stat -c %a "$work/var/fedora-coreos/lib/andaru")" should equal 711
+      The contents of file "$(stage)/andaru.oci" should equal archive
     End
     It 'goes on when growpart has nothing to grow'
       GROWPART_STATUS=1
@@ -443,21 +565,38 @@ umount"
       The status should equal 1
       The output should include 'andaru-install: grow /dev/sda 4'
       The error should equal 'andaru-install: failed: grow /dev/sda 4'
-      The contents of file "$work/log" should not include mount
+      The contents of file "$work/log" should not include mkfs
     End
-    It 'fails, and unmounts, when the root has no stateroot'
-      NO_STATEROOT=1
+    It 'fails, and unmounts, when the archive cannot be written'
+      rm "$work/iso/andaru.oci"
       When call write_install
       The status should equal 1
       The output should include 'andaru-install: umount'
-      The error should include 'failed: test -d'
-      The path "$work/root/$STATEROOT_VAR" should not be exist
+      The error should include 'andaru-install: failed: cp'
+      The contents of file "$work/log" should end with 'umount MNT'
+      The path "$(stage)/andaru.oci" should not be exist
+    End
+    # The first boot looks for the archive only.
+    It 'leaves no archive without its seed'
+      write_seed() { return 1; }
+      When call write_install
+      The status should equal 1
+      The output should include 'andaru-install: write_seed'
+      The error should include 'andaru-install: failed: write_seed'
+      The path "$(stage)/andaru.oci" should not be exist
     End
     It 'refuses a boot label on a disk plugged in since the disk screen'
       lsblk_json() { jq '.blockdevices += [{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", fstype: "xfs", model: null}, {name: "sde2", path: "/dev/sde2", type: "part", size: 1, ro: false, pkname: "sde", label: "boot", fstype: "ext4", model: null}]' "$data/lsblk-stick.json"; }
       When call write_install
       The status should equal 1
-      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde: a filesystem labelled boot would stop the first boot'
+      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde (file system labeled boot): the installed system could take it for its own'
+      The path "$work/log" should not be exist
+    End
+    It 'refuses another andaru-var on a disk plugged in since the disk screen'
+      lsblk_json() { jq '.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]' "$data/lsblk-stick.json"; }
+      When call write_install
+      The status should equal 1
+      The error should include '/dev/sde2 on /dev/sde (partition named andaru-var)'
       The path "$work/log" should not be exist
     End
     It 'refuses a disk replaced since it was chosen'
@@ -548,17 +687,18 @@ umount"
   End
   Describe 'the summary'
     It 'names the disk, the port, the address and the DHCP server'
-      DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=192.168.1.100-192.168.1.199
+      reset_answers; DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=192.168.1.100-192.168.1.199
       When call summary
       The output should equal 'Disk: /dev/sda (everything on it will be erased)
+'"File system: XFS"'
 Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24
 DHCP server: 192.168.1.100 to 192.168.1.199
 Administrator: admin, on the web interface and the console, with the password given'
     End
     It 'says when the DHCP server is off'
-      DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=''
+      reset_answers; DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=''
       When call summary
-      The line 3 of output should equal 'DHCP server: off'
+      The line 4 of output should equal 'DHCP server: off'
     End
   End
 

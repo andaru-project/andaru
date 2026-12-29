@@ -5,6 +5,7 @@
 #   branch.sh [--keep]   (as root; needs podman, skopeo, xorriso, socat, procps and what gate.sh needs)
 # --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it, as
 # does powering the VM off. Run only a branch you trust: its scripts and its Containerfile run as root.
+# GATE_FS=btrfs has the gate install on btrfs instead of XFS.
 # With FCOS_BASE set, the image is built on that Fedora CoreOS image, as a release is.
 # It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To run a commit there,
 # with a terminal (-t), so that Ctrl-C and a lost connection end the run:

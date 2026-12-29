@@ -18,6 +18,22 @@ systemd:
       enabled: false
     - name: sshd.socket
       enabled: false
+    # The installation's directory on the partition andaru-var, for this one boot: Andaru's image has a generator for it
+    # (andaru-var-generator), whose unit goes before this one until andaru-install-cleanup.service removes it.
+    - name: var.mount
+      enabled: true
+      contents: |
+        [Unit]
+        Description=/var of the installation
+        Before=local-fs.target
+
+        [Mount]
+        What=/dev/disk/by-partlabel/andaru-var
+        Where=/var
+        Options=X-mount.subdir=fedora-coreos
+
+        [Install]
+        RequiredBy=local-fs.target
     - name: andaru-install-rebase.service
       enabled: true
       contents: |

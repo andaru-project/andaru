@@ -2,7 +2,8 @@
 Description=Andaru confirmed network generation
 DefaultDependencies=no
 # No ConditionPathExists: a missing state directory is the disaster path, not a reason to skip the unit.
-# Its lock and pointers are written under /var/lib/andaru, so the root file system must be writable.
+# Its lock and pointers are written under /var/lib/andaru/engine, on the state's partition.
+RequiresMountsFor=/var/lib/andaru/engine
 After=systemd-remount-fs.service
 # Its /run directories must exist with tmpfiles' SELinux labels before it writes into them.
 After=systemd-tmpfiles-setup.service

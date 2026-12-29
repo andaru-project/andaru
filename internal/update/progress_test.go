@@ -145,8 +145,8 @@ func TestProgressFDFallbackTriggersOnlyOnUnsupportedFlag(t *testing.T) {
 	// Non-flag early failure (even though err.Error() contains "--progress-fd" in command args) MUST NOT retry.
 	plainCalls := 0
 	mgr := Manager{
-		StateDir: dir,
-		Now:      func() time.Time { return now },
+		Dir: dir,
+		Now: func() time.Time { return now },
 		Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if len(args) >= 1 && args[0] == "upgrade" {
 				plainCalls++
@@ -187,8 +187,8 @@ func TestManagerCheckEstimateAndStageProgress(t *testing.T) {
 	var sawProgressMode os.FileMode
 
 	mgr := Manager{
-		StateDir: dir,
-		Now:      func() time.Time { return now },
+		Dir: dir,
+		Now: func() time.Time { return now },
 		Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if len(args) >= 1 && args[0] == "status" {
 				return []byte(statusJSON), nil

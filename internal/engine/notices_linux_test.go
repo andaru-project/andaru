@@ -27,6 +27,7 @@ type noticeBench struct {
 	dir     string
 	waiting bool
 	used    float64
+	system  float64 // of the root file system in use
 	upnp    []*msg.Error
 	openvpn []string
 	// openvpnFail is what the OpenVPN part fails with besides fail: a server it could not read.
@@ -48,7 +49,15 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b := &noticeBench{dir: t.TempDir()}
 	b.notices = newNotices(nil, b.dir, func(context.Context) (bool, error) { return b.waiting, b.fail })
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
-	b.disk = func() (float64, error) { return b.used, b.fail }
+	b.disk = func(path string) (float64, error) {
+		if path == systemDisk {
+			return b.system, b.fail
+		}
+		if path != b.dir {
+			t.Errorf("measured %s", path)
+		}
+		return b.used, b.fail
+	}
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
 	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
 	b.notices.pfbDown = func(context.Context) ([]string, error) { return b.pfbDown, b.fail }
@@ -119,7 +128,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 11 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 12 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -186,6 +195,35 @@ func TestNoticesUpgradeAndDisk(t *testing.T) {
 	}
 }
 
+// The root file system has a notification of its own, with the same steps, whatever the state's says.
+func TestNoticesSystemDisk(t *testing.T) {
+	b := newNoticeBench(t)
+	b.run(true)
+	for _, step := range []struct {
+		used float64
+		want string // as in TestNoticesUpgradeAndDisk
+	}{{0.89, "-"}, {0.90, notify.Warning}, {0.97, notify.Critical}, {0.96, "-"}, {0.94, notify.Warning}, {0.86, "-"}, {0.84, ""}} {
+		b.system = step.used
+		said := b.run(false)
+		r, ok := said[systemDiskKey]
+		if step.want == "-" && ok || step.want != "-" && (!ok || r.Severity != step.want) || said[diskKey].Key != "" {
+			t.Fatalf("at %v: said %+v, want %q", step.used, said, step.want)
+		}
+		if r.Severity != "" && (r.Subject.Key != noticeSystemDiskSubject || r.Detail.Key != noticeSystemDiskDetail) {
+			t.Errorf("at %v: %v: %v", step.used, r.Subject, r.Detail)
+		}
+	}
+	// Raised before a restart, it is kept while it cannot be read, and cleared once there is room.
+	b.fail = errors.New("unreadable")
+	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: systemDiskKey, Severity: notify.Critical}}); said[systemDiskKey].Key != "" {
+		t.Fatalf("said %+v", said)
+	}
+	b.fail, b.system = nil, 0.2
+	if r, ok := b.run(false)[systemDiskKey]; !ok || r.Severity != "" {
+		t.Fatalf("said %+v %v", r, ok)
+	}
+}
+
 func TestNoticesRetryWhatFailedToPublish(t *testing.T) {
 	b := newNoticeBench(t)
 	b.waiting = true
@@ -211,7 +249,7 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters, recovery
 	// the lists and pfBlockerNG are cleared.
-	if said := b.run(false); len(said) != 10 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 11 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -232,7 +270,7 @@ func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 8 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 9 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 }

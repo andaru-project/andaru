@@ -42,7 +42,7 @@ Describe 'pfBlockerNG packaging'
   End
 
   It 'keeps Core from running a program it stores'
-    When call grep -cx 'NoExecPaths=/var/lib/pfblockerng/core' "$core"
+    When call grep -cx 'NoExecPaths=/var/lib/andaru/pfblockerng/core' "$core"
     The output should equal 1
   End
 End

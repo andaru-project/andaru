@@ -59,15 +59,15 @@ func StartingProgress(at time.Time) Progress {
 // ProgressRunner runs a host command that writes JSON-lines progress events to fd 3 (--progress-fd 3).
 type ProgressRunner func(ctx context.Context, onLine func([]byte), name string, args ...string) ([]byte, error)
 
-// ProgressPath returns the live staging progress file path inside stateDir.
-func ProgressPath(stateDir string) string {
-	return filepath.Join(stateDir, "update", "progress.json")
+// ProgressPath returns the live staging progress file path inside dir.
+func ProgressPath(dir string) string {
+	return filepath.Join(dir, "progress.json")
 }
 
-// ReadProgress loads the current staging progress snapshot from stateDir.
+// ReadProgress loads the current staging progress snapshot from dir.
 // Returns (nil, nil) when no progress file exists.
-func ReadProgress(stateDir string) (*Progress, error) {
-	raw, err := os.ReadFile(ProgressPath(stateDir))
+func ReadProgress(dir string) (*Progress, error) {
+	raw, err := os.ReadFile(ProgressPath(dir))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -81,14 +81,14 @@ func ReadProgress(stateDir string) (*Progress, error) {
 	return &p, nil
 }
 
-// WriteProgress persists a progress snapshot atomically inside stateDir/update/progress.json (mode 0600).
-func WriteProgress(stateDir string, p Progress) error {
-	return writeAtomicJSON(ProgressPath(stateDir), p)
+// WriteProgress persists a progress snapshot atomically as progress.json inside dir (mode 0600).
+func WriteProgress(dir string, p Progress) error {
+	return writeAtomicJSON(ProgressPath(dir), p)
 }
 
-// ClearProgress removes any active progress snapshot from stateDir.
-func ClearProgress(stateDir string) {
-	_ = os.Remove(ProgressPath(stateDir))
+// ClearProgress removes any active progress snapshot from dir.
+func ClearProgress(dir string) {
+	_ = os.Remove(ProgressPath(dir))
 }
 
 // DefaultProgressRunner executes name with args, wiring a pipe onto child fd 3 so bootc's

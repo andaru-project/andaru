@@ -53,6 +53,10 @@ func ExitError(code int) error {
 	return nil
 }
 
+// Root holds the lock of every operation on the installed image and what is known of its updates. It is outside the
+// state directory, as a state that is put back must not take the record of the updates with it.
+const Root = "/var/lib/andaru-update"
+
 const (
 	bootcBinary = "/usr/bin/bootc"
 
@@ -95,9 +99,9 @@ type Status struct {
 // CommandRunner runs a host command and returns its combined or standard output.
 type CommandRunner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// Manager executes bootc update operations and persists status into StateDir/update/status.json.
+// Manager executes bootc update operations and persists status into Dir/status.json.
 type Manager struct {
-	StateDir        string
+	Dir             string
 	Run             CommandRunner
 	RunWithProgress ProgressRunner
 	CheckIdle       func(context.Context) error
@@ -130,15 +134,15 @@ func outputTail(out []byte) string {
 	return "…\n" + strings.ToValidUTF8(s, "")
 }
 
-// StatusPath returns the canonical status cache path inside stateDir.
-func StatusPath(stateDir string) string {
-	return filepath.Join(stateDir, "update", "status.json")
+// StatusPath returns the canonical status cache path inside dir.
+func StatusPath(dir string) string {
+	return filepath.Join(dir, "status.json")
 }
 
-// ReadStatus loads the cached update status from stateDir. If no cache exists yet, it returns
+// ReadStatus loads the cached update status from dir. If no cache exists yet, it returns
 // an unchecked baseline so a fresh appliance prompts for or awaits its first check.
-func ReadStatus(stateDir string) (Status, error) {
-	raw, err := os.ReadFile(StatusPath(stateDir))
+func ReadStatus(dir string) (Status, error) {
+	raw, err := os.ReadFile(StatusPath(dir))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Status{Supported: true, State: StateUnchecked}, nil
@@ -152,9 +156,9 @@ func ReadStatus(stateDir string) (Status, error) {
 	return st, nil
 }
 
-// WriteStatus persists status atomically inside stateDir/update/status.json (mode 0600).
-func WriteStatus(stateDir string, st Status) error {
-	return writeAtomicJSON(StatusPath(stateDir), st)
+// WriteStatus persists status atomically as status.json inside dir (mode 0600).
+func WriteStatus(dir string, st Status) error {
+	return writeAtomicJSON(StatusPath(dir), st)
 }
 
 func writeAtomicJSON(targetPath string, value any) error {
@@ -343,14 +347,14 @@ func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time
 	if checkedAt != nil {
 		failed.CheckedAt = checkedAt
 	}
-	_ = WriteStatus(m.StateDir, failed)
+	_ = WriteStatus(m.Dir, failed)
 	return failed
 }
 
 // Running reports whether an update operation of any process holds the update lock. A lock that cannot be
 // opened counts as free: the operation itself then reports why.
-func Running(stateDir string) bool {
-	unlock, err := Lock(stateDir)
+func Running(dir string) bool {
+	unlock, err := Lock(dir)
 	if err != nil {
 		return errors.Is(err, ErrLocked)
 	}
@@ -360,19 +364,19 @@ func Running(stateDir string) bool {
 
 // Check runs `bootc upgrade --check`, reads `bootc status --json`, and persists the result.
 func (m Manager) Check(ctx context.Context) (Status, error) {
-	unlock, err := Lock(m.StateDir)
+	unlock, err := Lock(m.Dir)
 	if err != nil {
 		return Status{}, err
 	}
 	defer unlock()
 
-	prev, _ := ReadStatus(m.StateDir)
+	prev, _ := ReadStatus(m.Dir)
 	now := m.now()
 
 	checkOut, checkErr := m.run(ctx, bootcBinary, "upgrade", "--check")
 	if checkErr != nil && isMissing(checkErr) {
 		st := Status{Supported: false, State: StateUnsupported, CheckedAt: &now}
-		return st, WriteStatus(m.StateDir, st)
+		return st, WriteStatus(m.Dir, st)
 	}
 
 	st, statusErr := m.readLiveBootc(ctx)
@@ -388,13 +392,13 @@ func (m Manager) Check(ctx context.Context) (Status, error) {
 	if checkErr != nil {
 		st.State = StateError
 		st.Error = msg.Keep(checkFailed, checkErr)
-		_ = WriteStatus(m.StateDir, st)
+		_ = WriteStatus(m.Dir, st)
 		return st, checkErr
 	}
 	if st.State == StateAvailable {
 		st.Download = ParseCheckEstimate(checkOut)
 	}
-	return st, WriteStatus(m.StateDir, st)
+	return st, WriteStatus(m.Dir, st)
 }
 
 func (m Manager) runStageWithProgress(ctx context.Context, onLine func([]byte)) ([]byte, error) {
@@ -424,7 +428,7 @@ func (m Manager) runProgressWithFallback(ctx context.Context, runProg ProgressRu
 // Stage verifies the engine is idle, downloads and stages the next signed image via `bootc upgrade`,
 // streams progress snapshots while running, and persists the resulting staged status. It never reboots automatically.
 func (m Manager) Stage(ctx context.Context) (Status, error) {
-	unlock, err := Lock(m.StateDir)
+	unlock, err := Lock(m.Dir)
 	if err != nil {
 		return Status{}, err
 	}
@@ -433,12 +437,12 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 	if err := m.ensureIdle(ctx, "stage update"); err != nil {
 		return Status{}, err
 	}
-	prev, _ := ReadStatus(m.StateDir)
+	prev, _ := ReadStatus(m.Dir)
 
 	startedAt := m.now()
 	cur := StartingProgress(startedAt)
-	_ = WriteProgress(m.StateDir, cur)
-	defer ClearProgress(m.StateDir)
+	_ = WriteProgress(m.Dir, cur)
+	defer ClearProgress(m.Dir)
 
 	lastWrite := startedAt
 	onLine := func(line []byte) {
@@ -452,7 +456,7 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 		cur = next
 		if important || now.Sub(lastWrite) >= progressWriteInterval {
 			lastWrite = now
-			_ = WriteProgress(m.StateDir, cur)
+			_ = WriteProgress(m.Dir, cur)
 		}
 	}
 
@@ -467,13 +471,13 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 	if prev.CheckedAt != nil {
 		st.CheckedAt = prev.CheckedAt
 	}
-	return st, WriteStatus(m.StateDir, st)
+	return st, WriteStatus(m.Dir, st)
 }
 
 // Rollback verifies the engine is idle, queues the previous bootc deployment via `bootc rollback`,
 // and persists the updated status with RebootNeeded set.
 func (m Manager) Rollback(ctx context.Context) (Status, error) {
-	unlock, err := Lock(m.StateDir)
+	unlock, err := Lock(m.Dir)
 	if err != nil {
 		return Status{}, err
 	}
@@ -482,7 +486,7 @@ func (m Manager) Rollback(ctx context.Context) (Status, error) {
 	if err := m.ensureIdle(ctx, "roll back update"); err != nil {
 		return Status{}, err
 	}
-	prev, _ := ReadStatus(m.StateDir)
+	prev, _ := ReadStatus(m.Dir)
 
 	if _, err := m.run(ctx, bootcBinary, "rollback"); err != nil {
 		return m.recordFailure(prev, msg.Keep(rollbackFailed, err), nil), err
@@ -498,12 +502,12 @@ func (m Manager) Rollback(ctx context.Context) (Status, error) {
 	if st.RollbackQueued || st.Staged != nil {
 		st.RebootNeeded = true
 	}
-	return st, WriteStatus(m.StateDir, st)
+	return st, WriteStatus(m.Dir, st)
 }
 
 // Reboot verifies the engine is idle and triggers a clean host reboot via systemctl.
 func (m Manager) Reboot(ctx context.Context) error {
-	unlock, err := Lock(m.StateDir)
+	unlock, err := Lock(m.Dir)
 	if err != nil {
 		return err
 	}

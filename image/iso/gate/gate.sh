@@ -19,11 +19,14 @@
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
+#   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
+#     chosen, on the box installed, updated and reset (var.sh);
 #   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
 #     management LAN and with the new password (#688, reset.sh); not with GATE_KEEP set, as the VM that stays has the
 #     services' configuration.
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo, xorriso, socat and
 #   procps, and Docker Hub, for a registry)
+# GATE_FS names the file system the installer is told to use: xfs, the default, or btrfs, with lzo as its compression.
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
@@ -42,6 +45,7 @@ REFUSED=8099 # the port services.jq's logged rule refuses the LAN client
 DISK=vda # the only disk the installer is offered
 REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
 REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # registry:3
+FS=${GATE_FS:-xfs}
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
 
@@ -114,12 +118,12 @@ add_layer() {
 }
 
 # box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
-# reset.sh, update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
+# reset.sh, update.sh, var.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
 # engine's cache, and gate.pub, the new key that catalog is signed with; then prints them as a gzipped tar in base64.
 box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
-	cp "$here/addon.sh" "$here/denials.sh" "$here/reset.sh" "$here/update.sh" "$dir/"
+	cp "$here/addon.sh" "$here/denials.sh" "$here/reset.sh" "$here/update.sh" "$here/var.sh" "$dir/"
 	cp -R "$here/catalog/gate" "$dir/catalog/"
 	openssl genpkey -algorithm ed25519 -out "$dir.key"
 	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
@@ -136,6 +140,7 @@ box_payload() {
 ${__SOURCED__:+return}
 
 iso=${1:?iso}
+case $FS in xfs | btrfs) ;; *) fail "GATE_FS is $FS, not xfs or btrfs" ;; esac
 [ -f "$iso" ] || fail "no ISO at $iso"
 [ "$(id -u)" -eq 0 ] || fail "must run as root"
 # exec keeps the process ID, so a GATE_PID from anywhere else does not match, and its GATE_WORK is never used or deleted.
@@ -174,7 +179,7 @@ ip link set lan up
 ip tuntap add wan mode tap
 ip addr add "$WAN_CLIENT" dev wan
 ip link set wan up
-qemu-img create -q -f qcow2 "$work/disk.qcow2" 20G
+qemu-img create -q -f qcow2 "$work/disk.qcow2" 31000000000 # the smallest the installer takes
 cp "$OVMF_VARS" "$work/vars.fd"
 
 # boot QEMU-ARGS...: starts the VM; its serial console is appended to the console log and takes input from keys.
@@ -426,10 +431,17 @@ web() {
 
 # The admin password the installer is given: hex, so it is the same keys on the serial line.
 password=$(openssl rand -hex 16)
-log "installing from $iso"
+log "installing from $iso on $FS"
 boot -cdrom "$iso"
 answer 'Press Enter to install' '\r'
 answer 'will be erased' '\r'
+if [ "$FS" = btrfs ]; then
+	answer 'The file system of' '\033[B\r'
+	answer 'btrfs options' '\033[B\r'
+	answer 'Compression +lzo' '\r'
+else
+	answer 'The file system of' '\r'
+fi
 answer 'manage Andaru from' '\r'
 answer 'Management IPv4 address' '\r'
 answer 'Run a DHCP server' '\r'
@@ -477,6 +489,7 @@ same_box
 log "console login"
 payload=$(box_payload "$(dirname "$0")" "$work/payload")
 root_shell
+as_root var 60 "sh var.sh $FS" || fail "the box's /var: $(echo "$out" | tail -n 20)"
 
 log "an add-on's script with SELinux enforcing"
 as_root setup 600 'sh addon.sh setup' || fail "the add-on step's setup failed on the box: $(echo "$out" | tail -n 20)"
@@ -534,6 +547,8 @@ update check 200 ".state == \"available\" and .available.digest == \"$new\""
 update stage 202 .
 until_check "the update is not staged" ".staged.digest == \"$new\"" /api/v1/system/update
 rebooted "$new"
+root_shell
+as_root var 60 "sh var.sh $FS" || fail "the box's /var after the update: $(echo "$out" | tail -n 20)"
 
 log "rollback"
 update rollback 200 .rollbackQueued
@@ -556,6 +571,7 @@ if [ -z "${GATE_KEEP:-}" ]; then
 	[ "$fingerprint" != "$first" ] || fail "the certificate is still the one from before the factory reset"
 	root_shell
 	as_root reset 600 'sh reset.sh' || fail "the box after the factory reset: $(echo "$out" | tail -n 20)"
+	as_root var 60 "sh var.sh $FS" || fail "the box's /var after the factory reset: $(echo "$out" | tail -n 20)"
 	sign_in "$password"
 	check "the management LAN is live and confirmed after the factory reset" 200 \
 		'.pointers.confirmed != null and .pointers.confirmed == .pointers.live' GET /api/v1/applies

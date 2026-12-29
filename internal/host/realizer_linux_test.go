@@ -85,11 +85,11 @@ func TestReadRealizerFacts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "usr/bin/podman"), nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "var/lib/andaru"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "var/lib/andaru/engine"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	const digest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	if err := os.WriteFile(filepath.Join(root, "var/lib/andaru/addons-staged.json"), []byte(`{"images":{"`+digest+`":{"digest":"`+digest+`","imageId":"sha256:abc"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "var/lib/andaru/engine/addons-staged.json"), []byte(`{"images":{"`+digest+`":{"digest":"`+digest+`","imageId":"sha256:abc"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	withPodman, err := readRealizerFacts(etc, run, filepath.Join(root, "pppd"), filepath.Join(root, "*", "pppoe.so"), filepath.Join(root, "ppp"), root)
@@ -101,7 +101,7 @@ func TestReadRealizerFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"passwd": "core:x:1000:1000::/var/home/core:/bin/bash\nandaru-addon-web:x:901:902::/var/lib/andaru-addons/web:/usr/sbin/nologin\nandaru-addon-half:x:903:903::/:/usr/sbin/nologin\n",
+		"passwd": "core:x:1000:1000::/var/home/core:/bin/bash\nandaru-addon-web:x:901:902::/var/lib/andaru/addons/web:/usr/sbin/nologin\nandaru-addon-half:x:903:903::/:/usr/sbin/nologin\n",
 		"subuid": "andaru-addon-web:1000000:65536\nandaru-addon-half:1065536:65536\n",
 		"subgid": "andaru-addon-web:1000000:65536\n",
 	} {

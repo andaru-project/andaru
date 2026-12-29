@@ -27,7 +27,7 @@ func (r Realizer) addonRuntime(slug string) (*os.Root, error) {
 	return openAddonDir(r.Root+strings.TrimSuffix(addonRuntimeDir, "/"), slug)
 }
 
-// addonState opens slug's state directory, /var/lib/andaru-addons/<slug>, creating it and its 0711 parent.
+// addonState opens slug's state directory, /var/lib/andaru/addons/<slug>, creating it and its 0711 parent.
 func (r Realizer) addonState(slug string) (*os.Root, error) {
 	return openAddonDir(r.Root+addon.StateRoot, slug)
 }

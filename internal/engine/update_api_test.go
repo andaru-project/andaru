@@ -32,7 +32,7 @@ func (s stubUpdateRunner) RunVerb(ctx context.Context, verb string) error {
 func TestSystemdUpdateRunnerArgsAvoidUnitClash(t *testing.T) {
 	var calls [][]string
 	r := systemdUpdateRunner{
-		stateDir: "/var/lib/andaru",
+		stateDir: "/var/lib/andaru/engine",
 		exec: func(_ context.Context, name string, args ...string) error {
 			calls = append(calls, append([]string{name}, args...))
 			return nil
@@ -104,7 +104,7 @@ func TestUpdateAPILifecycleAndAuthz(t *testing.T) {
 		return nil
 	}}
 
-	uapi := newUpdateAPI(dir, runner).(*updateAPI)
+	uapi := newUpdateAPI(t.TempDir(), dir, runner).(*updateAPI)
 	h := newHandlerWithServices(
 		func(context.Context) ([]host.LinkStatus, error) { return nil, nil },
 		http.NotFoundHandler(),
@@ -191,7 +191,7 @@ func TestUpdateAPILifecycleAndAuthz(t *testing.T) {
 	// Pending apply refuses stage and reboot with 409 SYSTEM_BUSY before calling runner.
 	called := false
 	busyAPI := &updateAPI{
-		stateDir:  dir,
+		updateDir: dir,
 		runner:    stubUpdateRunner{run: func(context.Context, string) error { called = true; return nil }},
 		checkIdle: func(string) error { return errors.New("apply pending") },
 	}
@@ -236,9 +236,9 @@ func TestUpdateAPIRebootCooldownAndBusyError(t *testing.T) {
 	cur := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	var nextErr error
 	uapi := &updateAPI{
-		stateDir: dir,
-		runner:   stubUpdateRunner{run: func(context.Context, string) error { return nextErr }},
-		now:      func() time.Time { return cur },
+		updateDir: dir,
+		runner:    stubUpdateRunner{run: func(context.Context, string) error { return nextErr }},
+		now:       func() time.Time { return cur },
 	}
 
 	// Lock refusal (update.ErrLocked) inside the reboot unit clears busyOp and maps to 409 UPDATE_IN_PROGRESS.
@@ -317,7 +317,7 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 	dir := t.TempDir()
 	errTime := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	uapi := &updateAPI{
-		stateDir:  dir,
+		updateDir: dir,
 		runner:    stubUpdateRunner{},
 		now:       func() time.Time { return errTime },
 		lastErr:   msg.Wrap(updateFailed, errors.New("registry timeout")),
@@ -355,7 +355,7 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 	dir := t.TempDir()
 	lockHeld := make(chan bool, 1)
-	uapi := newUpdateAPI(dir, stubUpdateRunner{run: func(context.Context, string) error {
+	uapi := newUpdateAPI(t.TempDir(), dir, stubUpdateRunner{run: func(context.Context, string) error {
 		lockHeld <- update.Running(dir)
 		return nil
 	}})
@@ -367,7 +367,7 @@ func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 	}
 
 	var during *httptest.ResponseRecorder
-	check := update.Manager{StateDir: dir, Run: func(context.Context, string, ...string) ([]byte, error) {
+	check := update.Manager{Dir: dir, Run: func(context.Context, string, ...string) ([]byte, error) {
 		if during == nil {
 			during = stage()
 		}
@@ -418,8 +418,8 @@ func TestUpdateAPIStageProgressLifecycle(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	uapi := &updateAPI{
-		stateDir: dir,
-		now:      func() time.Time { return now },
+		updateDir: dir,
+		now:       func() time.Time { return now },
 		runner: stubUpdateRunner{run: func(_ context.Context, verb string) error {
 			if verb != "update-stage" {
 				return nil

@@ -178,8 +178,8 @@ func TestManagerCheckStageRollbackAndIdleFence(t *testing.T) {
 	}
 
 	mgr := Manager{
-		StateDir: dir,
-		Now:      func() time.Time { return now },
+		Dir: dir,
+		Now: func() time.Time { return now },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			if len(args) >= 1 && args[0] == "status" {
@@ -244,9 +244,9 @@ func TestManagerCheckStageRollbackAndIdleFence(t *testing.T) {
 
 	// Missing bootc binary records unsupported without error.
 	noBootc := Manager{
-		StateDir: t.TempDir(),
-		Now:      func() time.Time { return now },
-		Run:      func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound },
+		Dir: t.TempDir(),
+		Now: func() time.Time { return now },
+		Run: func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound },
 	}
 	unsup, err := noBootc.Check(context.Background())
 	if err != nil || unsup.Supported || unsup.State != StateUnsupported {
@@ -258,7 +258,7 @@ func TestManagerCheckStageRollbackAndIdleFence(t *testing.T) {
 // before messages had keys still loads.
 func TestStatusErrorMessage(t *testing.T) {
 	dir := t.TempDir()
-	mgr := Manager{StateDir: dir, Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	mgr := Manager{Dir: dir, Run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if args[0] == "status" {
 			return []byte(sampleAvailableJSON), nil
 		}

@@ -17,7 +17,8 @@ ExecStart=/usr/bin/andaru engine $ANDARU_ENGINE_WEB_ARGS
 RuntimeDirectory=andaru
 RuntimeDirectoryMode=0700
 # andaru-kept is outside the state tree, whose loss it outlasts; the engine records last-lan/ and stores recovery/ there.
-StateDirectory=andaru andaru-kept
+# andaru-update, outside it too, has the updates' lock and what is known of them.
+StateDirectory=andaru/engine andaru-kept andaru-update
 StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
@@ -39,7 +40,7 @@ ReadWritePaths=-/run/andaru-web -/run/andaru-services -/run/andaru-outbound -/ru
 # Add-on script runs' files (internal/addonscript), from tmpfiles.d.
 ReadWritePaths=-/run/andaru-script
 # The settings repository's local repository and restore inbox, from tmpfiles.d.
-ReadWritePaths=-/var/lib/andaru-sync
+ReadWritePaths=-/var/lib/andaru/sync
 # The console's text above its login prompt (tmpfiles.d's /run/issue.d), and agetty's request to draw it again.
 ReadWritePaths=-/run/issue.d -/run/agetty.reload
 AmbientCapabilities=

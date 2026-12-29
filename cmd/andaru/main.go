@@ -18,7 +18,7 @@ import (
 )
 
 const defaultSocket = "/run/andaru/engine.sock"
-const defaultStateDir = "/var/lib/andaru"
+const defaultStateDir = "/var/lib/andaru/engine"
 const responseLimit = 8 * 1024 * 1024
 
 func main() {

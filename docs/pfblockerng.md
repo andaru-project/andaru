@@ -50,7 +50,7 @@ Important details:
 
 - **Shared feeds and catalog:** Feeds are defined once under **pfBlockerNG › Feeds** and can be shared across multiple IP lists. Catalog feeds stay synced with the bundled catalog unless you explicitly fork your own copy.
 - **Custom Sources:** Inline lists of IP addresses, CIDRs, ranges, and domain names (with periodic DNS refresh when domains are present).
-- **Local `file://` feeds:** Supported from `/var/lib/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
+- **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
 - **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
   - Note: Hooks currently do not receive stored credential sets; avoid hardcoding sensitive secrets in hook source code.
 - **Secrets:** Feed API keys, credential sets, MaxMind license keys, and IPinfo tokens are stored in Andaru's secret store and never appear in logs, events, or notifications.
@@ -58,7 +58,7 @@ Important details:
 ## Backups, resets, and memory sizing
 
 - **Backups & Settings Sync:** All pfBlockerNG configuration, Custom Sources, Starlark scripts, and hooks are included. Downloaded list files are excluded and re-downloaded automatically after a restore.
-- **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/pfblockerng` state cleanly with the old stateroot.
+- **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/andaru/pfblockerng` state cleanly with the old stateroot.
 - **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your lists accordingly on memory-constrained hardware.
 
 ## Current status in Andaru

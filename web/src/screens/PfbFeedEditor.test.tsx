@@ -236,7 +236,7 @@ describe('PfbFeedEditor', () => {
   it('says that a local file is in no backup, and offers no sign-in for it', async () => {
     const { editor } = await renderEditor();
     expect(editor.getByRole('switch', { name: /Sign in/ })).toBeInTheDocument();
-    fireEvent.change(editor.getByRole('textbox', { name: 'Source' }), { target: { value: 'file:///var/lib/pfblockerng/feeds/a.txt' } });
+    fireEvent.change(editor.getByRole('textbox', { name: 'Source' }), { target: { value: 'file:///var/lib/andaru/pfblockerng/feeds/a.txt' } });
     expect(editor.getByText(/No backup holds the file of a local feed/)).toBeInTheDocument();
     expect(editor.queryByRole('switch', { name: /Sign in/ })).toBeNull();
   });

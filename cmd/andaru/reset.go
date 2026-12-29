@@ -7,14 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -147,26 +146,55 @@ func askLAN(ctx context.Context, seed *config.InstallSeed, stdout, stderr io.Wri
 	return err
 }
 
-// backupPathAllowed refuses a backup where the reset, or the restart, deletes it: on the file system of /var, which
-// the root directory and /etc share, on that of /boot, or on one in memory.
+// backupPathAllowed refuses a backup where the reset, or the restart, deletes it: on the root file system, on that of
+// /var or of /boot, or on one in memory.
 func backupPathAllowed(path string) error {
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	var at, other unix.Stat_t
-	var in unix.Statfs_t
-	if err = errors.Join(unix.Stat(dir, &at), unix.Statfs(dir, &in)); err != nil {
-		return fmt.Errorf("%s: %w", dir, err)
+	at, kind, err := fileSystemOf(dir)
+	if err != nil {
+		return err
 	}
-	lost := in.Type == unix.TMPFS_MAGIC || in.Type == unix.RAMFS_MAGIC
-	for _, tree := range []string{"/var", "/boot"} {
-		lost = lost || unix.Stat(tree, &other) == nil && other.Dev == at.Dev
+	lost := kind == "tmpfs" || kind == "ramfs" || kind == "devtmpfs"
+	for _, tree := range []string{"/", "/sysroot", "/var", "/boot"} {
+		other, _, err := fileSystemOf(tree)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		lost = lost || other == at
 	}
 	if lost {
 		return fmt.Errorf("a backup in %s would not outlast the reset; name a path on a mounted USB disk, or download the backup in the web interface", dir)
 	}
 	return nil
+}
+
+// fileSystemOf is the device number and the type of the file system that path is on. The number is that of the mount,
+// the same for every subvolume and bind mount of a btrfs, where stat gives each subvolume its own. Tests replace it.
+var fileSystemOf = func(path string) (device, kind string, err error) {
+	if _, err = os.Stat(path); err != nil { // findmnt succeeds without an answer
+		return "", "", err
+	}
+	out, err := exec.Command("/usr/bin/findmnt", "-nvro", "MAJ:MIN,FSTYPE", "-T", path).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("find the file system of %s: %w", path, err)
+	}
+	if device, kind = topMount(string(out)); device == "" {
+		return "", "", fmt.Errorf("the file system of %s is not known: %q", path, out)
+	}
+	return device, kind, nil
+}
+
+// topMount is the last line of findmnt's MAJ:MIN,FSTYPE: mounts stacked on one place, such as a USB disk on its
+// automount, each have one, the visible one last.
+func topMount(out string) (device, kind string) {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[len(lines)-1]); len(fields) == 2 {
+		return fields[0], fields[1]
+	}
+	return "", ""
 }
 
 // factoryResetVerb is andaru realize factory-reset, the work of the unit that reset.Box.Start starts. It says that it is

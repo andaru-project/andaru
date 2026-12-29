@@ -38,6 +38,8 @@ const (
 	noticeDiskFullDetail     msg.Key = "notify.disk.full.detail"
 	noticeDiskFillingSubject msg.Key = "notify.disk.filling.subject"
 	noticeDiskFillingDetail  msg.Key = "notify.disk.filling.detail"
+	noticeSystemDiskSubject  msg.Key = "notify.disk.system.subject"
+	noticeSystemDiskDetail   msg.Key = "notify.disk.system.detail"
 	noticeDDNSSubject        msg.Key = "notify.ddns.subject"
 	noticeDDNSFailing        msg.Key = "notify.ddns.failing"
 	noticeDDNSHeld           msg.Key = "notify.ddns.held"

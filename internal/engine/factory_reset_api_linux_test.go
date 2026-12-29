@@ -82,7 +82,7 @@ func factoryResetFixture(t *testing.T) (*syncFixture, *backupHandler, *audit.Sto
 	f := newSyncFixture(t)
 	api, audits := f.restoreAPI(t)
 	root := t.TempDir()
-	b := &factoryResetBox{t: t, Box: reset.Box{StateDir: f.stateDir, KeptRoot: filepath.Join(root, "kept"), Root: root}}
+	b := &factoryResetBox{t: t, Box: reset.Box{StateDir: f.stateDir, KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root}}
 	b.Run = b.run
 	const link = "/ostree/boot.0/default/k/0"
 	for path, body := range map[string]string{

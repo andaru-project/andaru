@@ -166,6 +166,7 @@ Describe 'image/iso/gate/gate.sh'
     The path "$console.d/denials.sh" should be file
     The path "$console.d/reset.sh" should be file
     The path "$console.d/update.sh" should be file
+    The path "$console.d/var.sh" should be file
   End
   # layered: an OCI layout of one image with one layer, after add_layer; prints whether it printed the image's new
   # digest, its layers' files, and whether the layers' uncompressed digests are the configuration's.
@@ -275,6 +276,12 @@ type=AVC msg=audit(12/08/26 10:00:02.000:5) : avc:  denied  { mac_admin } for  p
     When call check
     The status should be failure
     The stderr should include 'kea-dhcp4'
+  End
+  It "passes on the denial of Fedora CoreOS's generator for /boot, when it is the first to make a directory"
+    found 0 'type=AVC msg=audit(12/29/26 13:59:23.311:226) : avc:  denied  { create } for  pid=1736 comm=mkdir name=local-fs.target.wants scontext=system_u:system_r:coreos_boot_mount_generator_t:s0 tcontext=system_u:object_r:systemd_generator_unit_file_t:s0 tclass=dir permissive=1 '
+    When call check
+    The status should be success
+    The stderr should include 'local-fs.target.wants'
   End
   It "passes on the denials of systemd's generators"
     found 0 'type=AVC msg=audit(12/08/26 10:00:02.000:6) : avc:  denied  { execute } for  pid=3 comm=coreos-sshd-gen name=sshd scontext=system_u:system_r:systemd_generic_generator_t:s0 tcontext=system_u:object_r:sshd_exec_t:s0 tclass=file permissive=1 

@@ -31,6 +31,8 @@ type disk struct {
 	layered  bool
 	free     map[string]uint64
 	fail     string // a command that starts so fails
+	cut      int    // the command of this number fails, from 1
+	mounted  string // what findmnt says of /var
 }
 
 const kernelSize = 3 << 20
@@ -40,9 +42,9 @@ var diskArguments = []string{"root=UUID=r", "rw", "quiet"}
 func newDisk(t *testing.T, list ...deployment) *disk {
 	t.Helper()
 	root := t.TempDir()
-	d := &disk{t: t, free: map[string]uint64{"boot": 1 << 30, "sysroot": 1 << 30}}
-	d.box = Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), Root: root, Run: d.run,
-		Free: func(path string) (uint64, error) { return d.free[filepath.Base(path)], nil }}
+	d := &disk{t: t, free: map[string]uint64{"boot": 1 << 30, "sysroot": 1 << 30, "var": 1 << 30}}
+	d.box = Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root, Run: d.run,
+		Free: func(path string) (uint64, error) { return d.free[filepath.Base(path)], nil }, Sync: d.sync}
 	for _, dir := range []string{d.box.StateDir, d.box.KeptRoot} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -51,6 +53,7 @@ func newDisk(t *testing.T, list ...deployment) *disk {
 	for _, v := range list {
 		d.add(v)
 		if v.Booted {
+			d.mounted = "/dev/vda5 /" + v.Stateroot + " xfs\n"
 			write(t, filepath.Join(root, "proc/cmdline"), "BOOT_IMAGE=(hd0,gpt3)/ostree/x/vmlinuz "+strings.Join(diskArguments, " ")+" "+d.link(v)+"\n")
 		}
 	}
@@ -70,7 +73,7 @@ func (d *disk) add(v deployment) {
 	d.t.Helper()
 	d.list = append(d.list, v)
 	write(d.t, filepath.Join(d.box.at(v), "usr/file"), "x")
-	write(d.t, filepath.Join(d.box.deployments(), v.Stateroot, "var/data"), "x")
+	write(d.t, filepath.Join(d.box.partition(), v.Stateroot, "data"), "x")
 	if v.Staged {
 		return
 	}
@@ -96,10 +99,15 @@ func (d *disk) run(_ context.Context, name string, args ...string) ([]byte, erro
 			d.list[i].Index = i
 		}
 		return json.Marshal(map[string]any{"deployments": d.list})
+	case command == "findmnt -nvro SOURCE,FSROOT,FSTYPE --mountpoint /var":
+		return []byte(d.mounted), nil
 	case command == "bootc status --json":
 		return fmt.Appendf(nil, `{"status":{"booted":{"incompatible":%t}}}`, d.layered), nil
 	}
-	d.commands = append(d.commands, command)
+	d.commands = append(d.commands, strings.ReplaceAll(command, d.box.Root, ""))
+	if d.cut == len(d.commands) {
+		return nil, errors.New("the power is cut")
+	}
 	if n, ok := strings.CutPrefix(command, "ostree admin undeploy "); ok {
 		i, err := strconv.Atoi(n)
 		if err != nil || d.list[i].Booted {
@@ -113,14 +121,23 @@ func (d *disk) run(_ context.Context, name string, args ...string) ([]byte, erro
 	if name, ok := strings.CutPrefix(command, "ostree admin stateroot-init "); ok {
 		return nil, os.MkdirAll(filepath.Join(d.box.deployments(), name, "var"), 0o700)
 	}
+	if dir, ok := strings.CutPrefix(command, "btrfs subvolume create "); ok {
+		return nil, os.Mkdir(dir, 0o700)
+	}
 	return nil, nil
 }
 
-// tree names what is on the disk: every stateroot, and every kernel in /boot.
+// sync is one of the commands: a cut there comes after everything before it.
+func (d *disk) sync(dir string) error {
+	_, err := d.run(d.t.Context(), "sync", dir)
+	return err
+}
+
+// tree names what is on the disk: every stateroot, every kernel in /boot, and every directory on the partition of /var.
 func (d *disk) tree() []string {
 	d.t.Helper()
 	var names []string
-	for _, dir := range []string{d.box.deployments(), d.box.kernels()} {
+	for _, dir := range []string{d.box.deployments(), d.box.kernels(), d.box.partition()} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			d.t.Fatal(err)
@@ -180,6 +197,8 @@ func TestSplitArguments(t *testing.T) {
 		{"root=UUID=a rootflags=prjquota rootfstype=xfs boot=UUID=b", "root=UUID=a rootflags=prjquota rootfstype=xfs boot=UUID=b", ""},
 		{"rd.luks.name=a=luks rd.luks.options=tpm2-device=auto rd.md.uuid=c rd.lvm.lv=v/l rd.dm=0 rd.auto", "rd.luks.name=a=luks rd.luks.options=tpm2-device=auto rd.md.uuid=c rd.lvm.lv=v/l rd.dm=0 rd.auto", ""},
 		{"console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt", "console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt", ""},
+		{"andaru.fs=btrfs andaru.btrfs.compress=lzo andaru.btrfs.atime=on andaru.btrfs.autodefrag=on", "andaru.fs=btrfs andaru.btrfs.compress=lzo andaru.btrfs.atime=on andaru.btrfs.autodefrag=on", ""},
+		{"andaru.disk=/dev/vda andaru.btrfs=x", "", "andaru.disk=/dev/vda andaru.btrfs=x"},
 		{"quiet rd.break rootwait roothash=x selinux=0 systemd.unit=rescue.target rd.luksish=1 consoleblank=0", "", "quiet rd.break rootwait roothash=x selinux=0 systemd.unit=rescue.target rd.luksish=1 consoleblank=0"},
 	} {
 		keep, drop := splitArguments(strings.Fields(c.args))
@@ -201,11 +220,11 @@ func TestDroppedArguments(t *testing.T) {
 func TestInstall(t *testing.T) {
 	d := newDisk(t, deployment{Checksum: "next", Stateroot: "default", Staged: true}, deployment{Checksum: "new", Stateroot: "andaru"}, running, previous)
 	write(t, filepath.Join(d.box.kernels(), "andaru-kcut", "vmlinuz"), "k")
-	write(t, filepath.Join(d.box.deployments(), "andaru/var/andaru-install/install-seed.json"), "of the cut reset")
+	write(t, filepath.Join(d.box.partition(), "andaru/andaru-install/install-seed.json"), "of the cut reset")
 	raw := d.leave(testSeed(t))
 	restarted := false
 	if err := d.box.Install(t.Context(), func() error {
-		restarted = update.Running(d.box.StateDir)
+		restarted = update.Running(d.box.UpdateDir)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -214,18 +233,20 @@ func TestInstall(t *testing.T) {
 		t.Error("not restarted under the update lock")
 	}
 	want := []string{
-		"mount -o remount,rw /sysroot", "mount -o remount,rw /boot", "rpm-ostree cleanup -p -r",
-		"ostree admin undeploy 3", "ostree admin undeploy 1", "ostree admin undeploy 0", "ostree admin cleanup",
-		"ostree admin stateroot-init andaru",
-		"ostree admin deploy --stateroot=andaru --no-merge --origin-file=" + d.box.at(running) + ".origin --karg-append=root=UUID=r --karg-append=rw new",
+		"mount -o remount,rw /sysroot", "mount -o remount,rw /boot", "mount /dev/vda5 /run/andaru-var", "rpm-ostree cleanup -p -r",
+		"ostree admin undeploy 3", "ostree admin undeploy 1", "ostree admin undeploy 0", "ostree admin cleanup", "sync /run/andaru-var",
+		"ostree admin stateroot-init andaru", "sync /sysroot/ostree/deploy",
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru", "chcon system_u:object_r:var_lib_t:s0 /run/andaru-var/andaru/lib",
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install", "sync /run/andaru-var/andaru/andaru-install",
+		"ostree admin deploy --stateroot=andaru --no-merge --origin-file=/sysroot/ostree/deploy/" + running.path() + ".origin --karg-append=root=UUID=r --karg-append=rw new",
 	}
 	if !slices.Equal(d.commands, want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(d.commands, "\n"), strings.Join(want, "\n"))
 	}
-	if got := d.tree(); !slices.Equal(got, []string{"deploy/andaru", "deploy/default", "ostree/default-knew"}) {
+	if got := d.tree(); !slices.Equal(got, []string{"deploy/andaru", "deploy/default", "ostree/default-knew", "andaru-var/andaru", "andaru-var/default"}) {
 		t.Errorf("left %q", got)
 	}
-	seed := filepath.Join(d.box.deployments(), "andaru/var/andaru-install/install-seed.json")
+	seed := filepath.Join(d.box.partition(), "andaru/andaru-install/install-seed.json")
 	got, err := os.ReadFile(seed)
 	if err != nil || string(got) != string(raw) {
 		t.Errorf("seed %s: %v", got, err)
@@ -233,11 +254,98 @@ func TestInstall(t *testing.T) {
 	if info, err := os.Stat(seed); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("seed's mode: %v %v", info, err)
 	}
-	if _, err = os.Stat(filepath.Join(d.box.deployments(), "default/var/data")); err != nil {
+	d.wantModes(map[string]os.FileMode{"andaru": 0o755, "andaru/lib": 0o755, "andaru/andaru-install": 0o700})
+	if _, err = os.Stat(filepath.Join(d.box.partition(), "default/data")); err != nil {
 		t.Errorf("the old installation's data: %v", err)
 	}
 	if _, err = os.Stat(filepath.Join(d.box.StateDir, seedFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the seed stays in the old installation: %v", err)
+	}
+}
+
+func (d *disk) wantModes(modes map[string]os.FileMode) {
+	d.t.Helper()
+	for name, mode := range modes {
+		if info, err := os.Stat(filepath.Join(d.box.partition(), name)); err != nil || info.Mode().Perm() != mode {
+			d.t.Errorf("mode of %s: %v %v, want %o", name, info, err, mode)
+		}
+	}
+}
+
+// On btrfs the state is a subvolume of the new installation, which others can pass through, whatever the unit's umask.
+func TestInstallOnBtrfs(t *testing.T) {
+	d := newDisk(t, running)
+	d.mounted = "/dev/vda5 /default btrfs\n"
+	d.leave(testSeed(t))
+	if err := d.box.Install(t.Context(), func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru",
+		"chcon system_u:object_r:var_lib_t:s0 /run/andaru-var/andaru/lib",
+		"btrfs subvolume create /run/andaru-var/andaru/lib/andaru",
+		"chcon system_u:object_r:var_lib_t:s0 /run/andaru-var/andaru/lib/andaru",
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install",
+		"sync /run/andaru-var/andaru/andaru-install",
+	}
+	if i := slices.Index(d.commands, want[0]); i < 0 || !slices.Equal(d.commands[i:len(d.commands)-1], want) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(d.commands, "\n"), strings.Join(want, "\n"))
+	}
+	d.wantModes(map[string]os.FileMode{"andaru": 0o755, "andaru/lib": 0o755, "andaru/lib/andaru": 0o711, "andaru/andaru-install": 0o700})
+}
+
+// Wherever the power is cut, a directory on the partition is only left beside a stateroot, which says that something
+// is left, and the next reset or cleanup gets to its end.
+func TestEveryCut(t *testing.T) {
+	fresh := deployment{Checksum: "new", Stateroot: "andaru", Booted: true}
+	for name, c := range map[string]struct {
+		list []deployment
+		do   func(d *disk) error
+	}{
+		"reset": {[]deployment{{Checksum: "new", Stateroot: "andaru"}, running, previous}, func(d *disk) error {
+			d.leave(testSeed(t))
+			return d.box.Install(t.Context(), func() error { return nil })
+		}},
+		"cleanup": {[]deployment{fresh, {Checksum: "new", Stateroot: "default"}}, func(d *disk) error { return d.box.Cleanup(t.Context()) }},
+	} {
+		whole := newDisk(t, c.list...)
+		whole.mounted = strings.Replace(whole.mounted, "xfs", "btrfs", 1)
+		if err := c.do(whole); err != nil {
+			t.Fatal(name, err)
+		}
+		between := 0
+		for cut := 1; cut <= len(whole.commands); cut++ {
+			at := name + " cut at " + whole.commands[cut-1]
+			d := newDisk(t, c.list...)
+			d.mounted, d.cut = whole.mounted, cut
+			err := c.do(d)
+			if last := strings.HasPrefix(whole.commands[cut-1], "auditctl"); (err == nil) != last {
+				t.Errorf("%s: %v", at, err)
+			}
+			// The sync between the two deletions: the partition's directory is gone, and the stateroot still says so.
+			if whole.commands[cut-1] == "sync /run/andaru-var" {
+				between++
+				other := c.list[len(c.list)-1].Stateroot
+				if name == "reset" {
+					other = "andaru"
+				}
+				if tree := d.tree(); slices.Contains(tree, "andaru-var/"+other) || !slices.Contains(tree, "deploy/"+other) {
+					t.Errorf("%s: left %q", at, tree)
+				}
+			}
+			for _, entry := range d.tree() {
+				if left, ok := strings.CutPrefix(entry, "andaru-var/"); ok && !slices.Contains(d.tree(), "deploy/"+left) {
+					t.Errorf("%s: %s is left, which nothing says", at, entry)
+				}
+			}
+			d.cut = 0
+			if err = c.do(d); err != nil || !slices.Equal(d.tree(), whole.tree()) {
+				t.Errorf("%s: then %v, left %q", at, err, d.tree())
+			}
+		}
+		if between != 1 {
+			t.Errorf("%s: %d syncs between the two deletions", name, between)
+		}
 	}
 }
 
@@ -265,7 +373,7 @@ func TestInstallRefusals(t *testing.T) {
 		want    msg.Key
 	}{
 		"an update runs": {func(d *disk) {
-			unlock, err := update.Lock(d.box.StateDir)
+			unlock, err := update.Lock(d.box.UpdateDir)
 			if err != nil {
 				d.t.Fatal(err)
 			}
@@ -288,7 +396,13 @@ func TestInstallRefusals(t *testing.T) {
 		"layered packages":             {func(d *disk) { d.layered = true }, layered},
 		"/boot is full":                {func(d *disk) { d.free["boot"] = 0 }, space},
 		"/boot is full but for a byte": {func(d *disk) { d.add(previous); d.free["boot"] = 0; d.shrinkPrevious() }, space},
-		"the root file system is full": {func(d *disk) { d.free["sysroot"] = freeRoot - 1 }, space},
+		"the root file system is full": {func(d *disk) { d.free["sysroot"] = freeRoom - 1 }, space},
+		"/var is full":                 {func(d *disk) { d.free["var"] = freeRoom - 1 }, space},
+		// Such a box has no partition of its own for /var, or not this one's: the root file system must stay.
+		"/var is on no partition":            {func(d *disk) { d.mounted = "/dev/vda4 /ostree/deploy/default/var xfs\n" }, Failed},
+		"/var is another's directory":        {func(d *disk) { d.mounted = "/dev/vda5 /andaru xfs\n" }, Failed},
+		"/var is the top of a file system":   {func(d *disk) { d.mounted = "/dev/vda5 / xfs\n" }, Failed},
+		"which partition /var is is unclear": {func(d *disk) { d.mounted += d.mounted }, Failed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDisk(t, running)
@@ -354,7 +468,7 @@ func TestStart(t *testing.T) {
 				return nil, c.unit(d)
 			}
 			if c.unit == nil {
-				unlock, err := update.Lock(d.box.StateDir)
+				unlock, err := update.Lock(d.box.UpdateDir)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -397,12 +511,13 @@ func TestCleanup(t *testing.T) {
 		"its own images stay":                      {list: []deployment{{Checksum: "next", Stateroot: "andaru", Staged: true}, fresh, updated, old}, deletes: true},
 		"the old installation, from the boot menu": {list: []deployment{{Checksum: "new", Stateroot: "andaru"}, running}},
 		"an update runs": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
-			unlock, err := update.Lock(d.box.StateDir)
+			unlock, err := update.Lock(d.box.UpdateDir)
 			if err != nil {
 				d.t.Fatal(err)
 			}
 			d.t.Cleanup(unlock)
 		}},
+		"/var is another's directory": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) { d.mounted = "/dev/vda5 /default xfs\n" }},
 		"another one runs than ostree says": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
 			write(d.t, filepath.Join(d.box.Root, "proc/cmdline"), "ostree=/ostree/boot.0/default/knew/0")
 		}},

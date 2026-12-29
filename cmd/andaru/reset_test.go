@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ func newResetBench(t *testing.T) *[]config.InstallSeed {
 	root, started := t.TempDir(), &[]config.InstallSeed{}
 	old, oldLinks := resetBox, resetReadLinks
 	t.Cleanup(func() { resetBox, resetReadLinks = old, oldLinks })
-	resetBox = reset.Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), Root: root,
+	resetBox = reset.Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root,
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			switch filepath.Base(name) {
 			case "ostree":
@@ -198,11 +199,60 @@ func TestBackupPathAllowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, allowed := range map[string]bool{
-		"/var/b.zip": false, "/var/lib/../b.zip": false, link + "/b.zip": false, "/dev/shm/b.zip": false, "/no/such/directory/b.zip": false,
+		"/var/b.zip": false, "/var/lib/../b.zip": false, link + "/b.zip": false, "/etc/b.zip": false, "/dev/shm/b.zip": false, "/no/such/directory/b.zip": false,
 		"/proc/b.zip": true, // a file system of its own, as a mounted disk is
 	} {
 		if err := backupPathAllowed(path); (err == nil) != allowed {
 			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
+// Each of the box's own file systems counts, though most hosts have two of them on one device.
+func TestBackupPathOnEachFileSystem(t *testing.T) {
+	old := fileSystemOf
+	t.Cleanup(func() { fileSystemOf = old })
+	usb := t.TempDir()
+	for on, allowed := range map[string]bool{"/": false, "/sysroot": false, "/var": false, "/boot": false, "/mnt/other": true} {
+		fileSystemOf = func(path string) (string, string, error) {
+			if path == usb {
+				path = on
+			}
+			return path, "xfs", nil // the device is named after its mount point
+		}
+		if err := backupPathAllowed(usb + "/b.zip"); (err == nil) != allowed {
+			t.Errorf("on the file system of %s: %v", on, err)
+		}
+	}
+	for _, memory := range []string{"tmpfs", "ramfs", "devtmpfs"} {
+		fileSystemOf = func(path string) (string, string, error) { return path, memory, nil }
+		if backupPathAllowed(usb+"/b.zip") == nil {
+			t.Errorf("a backup in memory (%s) was accepted", memory)
+		}
+	}
+	// A box's own file system that cannot be read allows nothing; one that is not there, as on another host, is passed over.
+	for failure, allowed := range map[error]bool{errors.New("findmnt failed"): false, fs.ErrNotExist: true} {
+		fileSystemOf = func(path string) (string, string, error) {
+			if path == "/sysroot" {
+				return "", "", failure
+			}
+			return path, "xfs", nil
+		}
+		if err := backupPathAllowed(usb + "/b.zip"); (err == nil) != allowed {
+			t.Errorf("with /sysroot: %v: %v", failure, err)
+		}
+	}
+}
+
+func TestTopMount(t *testing.T) {
+	for out, want := range map[string][2]string{
+		"8:1 xfs\n":                {"8:1", "xfs"},
+		"0:50 autofs\n8:17 vfat\n": {"8:17", "vfat"},
+		"":                         {},
+		"8:1\n":                    {},
+	} {
+		if device, kind := topMount(out); device != want[0] || kind != want[1] {
+			t.Errorf("%q: %q %q", out, device, kind)
 		}
 	}
 }

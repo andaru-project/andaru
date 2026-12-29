@@ -1,9 +1,9 @@
 # The install seed
 
 The ISO's installer asks for the management port and its static IPv4 address, whether to run a DHCP server on the
-management LAN and its range, and for the password of `admin`, and writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
+management LAN and its range, and for the password of `admin`, and writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the `/var` of the installation. On the first Andaru
 boot, `andaru realize boot` gives the console account `admin` the seed's console password hash (`chpasswd --encrypted`,
-the hash on standard input), then moves the seed to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the
+the hash on standard input), then moves the seed to `/var/lib/andaru/engine/install-seed.json`, and the engine applies it once as the
 first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): at its start,
 before the API serves anyone, it renames the seed to `install-seed.applied.json` and saves it, then replaces that
 record's content with the version it saved (`{"savedVersion": "1"}`). It applies that version while no apply ran yet,
@@ -75,6 +75,31 @@ kept. A `/30` or smaller subnet has no room for one: the server is then offered 
 types the range, or leaves it empty for none. The range is typed as `first-last`; it must lie in the subnet, in order, hold neither the subnet's
 network nor its broadcast address (up to `/30`), and leave out the management address. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
 installer's expected output, byte for byte, and `internal/config` tests that it reads and saves.
+
+## The disk
+
+The installer needs a disk sold as 32 GB (31,000,000,000 bytes). It writes Fedora CoreOS, grows the root partition to 16 GiB, and makes the
+partition `andaru-var` on the rest, with XFS or btrfs. At its top is a directory named after the installation (the
+ostree stateroot, `fedora-coreos`), which is that installation's `/var`. The image's `andaru-var-generator` mounts it;
+the one boot before Andaru's image has a `var.mount` from Ignition instead.
+
+It refuses while another disk has a filesystem labelled `boot` or a partition named `andaru-var`, as a disk with an older
+Andaru does: the first boot could take them for its own. Remove that disk, or rename what the message lists.
+
+It asks for the file system after the disk, and for btrfs for its options. These kernel arguments of the install medium
+answer instead, and an unknown value stops the installer:
+
+| Argument | Values, the default first |
+| --- | --- |
+| `andaru.disk=` | A path to the disk. It is erased without the typed confirmation, and the file system is not asked for |
+| `andaru.fs=` | `xfs`, `btrfs` |
+| `andaru.btrfs.compress=` | `zstd`, `lzo`, `off` |
+| `andaru.btrfs.atime=` | `off` (`noatime`), `on` (the kernel's default, `relatime`) |
+| `andaru.btrfs.autodefrag=` | `off`, `on` |
+
+The `andaru.btrfs.` arguments need `andaru.fs=btrfs`. An installation on btrfs gets all four as its own kernel
+arguments: the generator reads them at every boot, and an update and a factory reset keep them. One that is missing or
+unknown there gives the default, as a boot must not fail over it.
 
 ## Version 1
 

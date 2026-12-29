@@ -27,8 +27,11 @@ import (
 // noticeSource names the engine's own notifications: they travel on notification/engine.
 const noticeSource = "engine"
 
-// The disk notification rises to a warning and to critical at these shares of the state directory's file system in
-// use, and falls back below the lower mark of each, so a disk that hovers at one mark does not flip it every minute.
+// systemDisk is where the root file system is mounted on a box: its "/" is the image.
+const systemDisk = "/sysroot"
+
+// Each disk notification rises to a warning and to critical at these shares of its file system in use, and falls back
+// below the lower mark of each, so a disk that hovers at one mark does not flip it every minute.
 const (
 	diskWarning  = 0.90
 	diskClear    = 0.85
@@ -37,16 +40,18 @@ const (
 )
 
 const (
-	upgradeKey   = "upgrade"
-	diskKey      = "disk/state"
-	upnpKey      = "upnp/listen"
-	adaptersKey  = "hardware/adapters"
-	recoveryKey  = "management/recovery"
-	listsKey     = "firewall/lists"
-	openvpnKey   = "openvpn/servers"
-	pfbUnitsKey  = "pfblockerng/units"
-	pfbUpdateKey = "pfblockerng/update"
-	pfbListsKey  = "pfblockerng/lists"
+	upgradeKey = "upgrade"
+	diskKey    = "disk/state"
+	// systemDiskKey is for the root file system, which holds the images; /var, with the state, is on another.
+	systemDiskKey = "disk/system"
+	upnpKey       = "upnp/listen"
+	adaptersKey   = "hardware/adapters"
+	recoveryKey   = "management/recovery"
+	listsKey      = "firewall/lists"
+	openvpnKey    = "openvpn/servers"
+	pfbUnitsKey   = "pfblockerng/units"
+	pfbUpdateKey  = "pfblockerng/update"
+	pfbListsKey   = "pfblockerng/lists"
 )
 
 // busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
@@ -65,8 +70,8 @@ const openvpnPatience = 30 * time.Second
 const pfbPatience = 30 * time.Second
 
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
-// confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
-// starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
+// confirmed one, saved settings that wait for upgrade decisions, a filling disk or system partition, and a stopped
+// miniupnpd kept from starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
 // configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
 // not running, its last Update failed, and the lists and feeds it could not update. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
@@ -75,7 +80,7 @@ type notices struct {
 	publish  func(notify.Raise) error
 	stateDir string
 	upgrade  func(context.Context) (bool, error)
-	disk     func() (float64, error)
+	disk     func(path string) (float64, error)
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	// openvpnDown are the units of the placed OpenVPN servers that do not run.
 	openvpnDown func(context.Context) ([]string, error)
@@ -118,7 +123,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		publish:  func(r notify.Raise) error { return notify.Publish(events, noticeSource, r) },
 		stateDir: stateDir,
 		upgrade:  upgrade,
-		disk:     func() (float64, error) { return diskUsed(stateDir) },
+		disk:     diskUsed,
 		upnpWait: func(ctx context.Context) ([]*msg.Error, error) {
 			ctx, cancel := context.WithTimeout(ctx, systemdWait)
 			defer cancel()
@@ -185,7 +190,7 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
-	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
+	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, systemDiskKey: {Key: systemDiskKey}, upnpKey: {Key: upnpKey},
 		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}, listsKey: {Key: listsKey},
 		pfbUnitsKey: {Key: pfbUnitsKey}, pfbUpdateKey: {Key: pfbUpdateKey}, pfbListsKey: {Key: pfbListsKey}}, false, ""
 	for _, a := range active {
@@ -235,9 +240,17 @@ func (n *notices) state(ctx context.Context) {
 			Subject: msg.New(noticeUpgradeSubject), Detail: msg.New(noticeUpgradeDetail),
 			Link: "/system/upgrade", Requires: string(authz.ConfigurationRead)}
 	}
-	if used, err := n.disk(); read("disk use", err, func(k string) bool { return k == diskKey }) {
-		if r, ok := diskNotice(used, n.sent[diskKey].Severity); ok {
-			want[diskKey] = r
+	if used, err := n.disk(n.stateDir); read("disk use", err, func(k string) bool { return k == diskKey }) {
+		switch severity := diskSeverity(used, n.sent[diskKey].Severity); severity {
+		case notify.Critical:
+			want[diskKey] = notify.Raise{Key: diskKey, Severity: severity, Subject: msg.New(noticeDiskFullSubject), Detail: msg.New(noticeDiskFullDetail)}
+		case notify.Warning:
+			want[diskKey] = notify.Raise{Key: diskKey, Severity: severity, Subject: msg.New(noticeDiskFillingSubject), Detail: msg.New(noticeDiskFillingDetail)}
+		}
+	}
+	if used, err := n.disk(systemDisk); read("the system partition's use", err, func(k string) bool { return k == systemDiskKey }) {
+		if severity := diskSeverity(used, n.sent[systemDiskKey].Severity); severity != "" {
+			want[systemDiskKey] = notify.Raise{Key: systemDiskKey, Severity: severity, Subject: msg.New(noticeSystemDiskSubject), Detail: msg.New(noticeSystemDiskDetail)}
 		}
 	}
 	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
@@ -468,15 +481,16 @@ func busNotice(name string) notify.Raise {
 	return r
 }
 
-// diskNotice is the disk notification for used, the share of the file system in use, given the severity it has now.
-func diskNotice(used float64, now string) (notify.Raise, bool) {
+// diskSeverity is the severity of a disk notification for used, the share of the file system in use, given the one it
+// has now; empty for none.
+func diskSeverity(used float64, now string) string {
 	switch {
 	case used >= diskCritical, now == notify.Critical && used >= diskEased:
-		return notify.Raise{Key: diskKey, Severity: notify.Critical, Subject: msg.New(noticeDiskFullSubject), Detail: msg.New(noticeDiskFullDetail)}, true
+		return notify.Critical
 	case used >= diskWarning, now != "" && used >= diskClear:
-		return notify.Raise{Key: diskKey, Severity: notify.Warning, Subject: msg.New(noticeDiskFillingSubject), Detail: msg.New(noticeDiskFillingDetail)}, true
+		return notify.Warning
 	}
-	return notify.Raise{}, false
+	return ""
 }
 
 // diskUsed is the share of dir's file system in use, as df counts it: blocks kept for root count as unavailable.
