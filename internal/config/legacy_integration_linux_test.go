@@ -79,7 +79,7 @@ func TestLegacyStoreReadsAndThenSavesInTheCurrentForm(t *testing.T) {
 	}
 	var changed []string
 	for _, c := range history.Changes {
-		changed = append(changed, c.Collection+" "+c.ID)
+		changed = append(changed, string(c.Collection)+" "+c.ID)
 	}
 	// A rule the upgrade split changed as every rule it became, which is what the version's value shows.
 	want := []string{"aliases.addresses " + adrHost, "aliases.ports " + svcDNS, "rules " + rulA, "rules " + rulB, "rules " + rulC,

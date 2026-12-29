@@ -509,7 +509,7 @@ func vipStillTargeted(old, d *declaration, input Changes) *Fault {
 			continue
 		}
 		for j, op := range input.Operations {
-			if op.Collection == "virtualAddresses" && op.ID == v.ID {
+			if op.Collection == CollectionVirtualAddresses && op.ID == v.ID {
 				f := &Fault{Code: "VALIDATION_FAILED", Details: []FieldError{}}
 				f.Details = []FieldError{fieldError(input.path(j, "/id", false), msg.New(virtualPortForwardTargets).With(map[string]any{"name": d.NAT.PortForwards[i].Name}))}
 				return f

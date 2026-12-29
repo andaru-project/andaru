@@ -118,7 +118,7 @@ type tlsCryptKey struct {
 	KeyRef secretReference `json:"keyRef"`
 }
 
-var pkiCollections = []string{"pki.cas", "pki.certificates", "pki.tlsCryptKeys"}
+var pkiCollections = []Collection{CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys}
 
 var (
 	certificateIDPattern = addon.CertificateIDPattern
@@ -387,7 +387,7 @@ func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[obje
 		a := &d.Addons[i]
 		m, ok := cat.ByID(a.ID)
 		ok = ok && !cat.PinUnavailable(a.ID)
-		if _, w := written[objectKey{"addons", a.ID}]; !a.installed() || w && ok {
+		if _, w := written[objectKey{CollectionAddons, a.ID}]; !a.installed() || w && ok {
 			continue
 		}
 		base := fmt.Sprintf("/addons/%d/settings", i)
@@ -395,8 +395,8 @@ func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[obje
 			m.WalkCertificateRefs(a.Settings, func(path, id string, trust bool) {
 				check(base+path, id)
 				// A trusted certificate or CA the batch replaced must still be its own root.
-				_, wc := written[objectKey{"pki.certificates", id}]
-				if _, wa := written[objectKey{"pki.cas", id}]; (wc || wa) && trust && !trustable[id] {
+				_, wc := written[objectKey{CollectionCertificates, id}]
+				if _, wa := written[objectKey{CollectionCAs, id}]; (wc || wa) && trust && !trustable[id] {
 					bad(base+path, msg.New(addonTrustCertificateNotRoot))
 				}
 			})
@@ -411,13 +411,13 @@ func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[obje
 func checkAllPKIKeys(d *declaration, secrets secretDocument) []FieldError {
 	written := map[objectKey][]byte{}
 	for _, ca := range d.PKI.CAs {
-		written[objectKey{"pki.cas", ca.ID}] = nil
+		written[objectKey{CollectionCAs, ca.ID}] = nil
 	}
 	for _, c := range d.PKI.Certificates {
-		written[objectKey{"pki.certificates", c.ID}] = nil
+		written[objectKey{CollectionCertificates, c.ID}] = nil
 	}
 	for _, k := range d.PKI.TLSCryptKeys {
-		written[objectKey{"pki.tlsCryptKeys", k.ID}] = nil
+		written[objectKey{CollectionTLSCryptKeys, k.ID}] = nil
 	}
 	return checkPKIKeys(d, secrets, written, nil)
 }
@@ -425,7 +425,7 @@ func checkAllPKIKeys(d *declaration, secrets secretDocument) []FieldError {
 // checkPKIKeys checks each PKI key a batch writes or sets: a CA's or certificate's key is the private key of its
 // certificate, and a tls-crypt key is an OpenVPN static key. Unresolved keys, left by a restore, are not known.
 func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool) []FieldError {
-	value := func(collection, id string, ref *secretReference) (secret.SecretValue, bool) {
+	value := func(collection Collection, id string, ref *secretReference) (secret.SecretValue, bool) {
 		if ref == nil || ref.Unresolved {
 			return "", false
 		}
@@ -449,17 +449,17 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 	}
 	for i, ca := range d.PKI.CAs {
-		if v, ok := value("pki.cas", ca.ID, ca.KeyRef); ok {
+		if v, ok := value(CollectionCAs, ca.ID, ca.KeyRef); ok {
 			pair(fmt.Sprintf("/pki/cas/%d", i), ca.CertPEM, v)
 		}
 	}
 	for i, c := range d.PKI.Certificates {
-		if v, ok := value("pki.certificates", c.ID, &c.KeyRef); ok {
+		if v, ok := value(CollectionCertificates, c.ID, &c.KeyRef); ok {
 			pair(fmt.Sprintf("/pki/certificates/%d", i), c.CertPEM, v)
 		}
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
-		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind(v) == pki.TLSCryptInvalid {
+		if v, ok := value(CollectionTLSCryptKeys, k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind(v) == pki.TLSCryptInvalid {
 			out = append(out, fieldError(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid)))
 		}
 	}
@@ -494,7 +494,7 @@ type PKIObject struct {
 }
 
 // PKIObject returns one object of a PKI collection of the saved head.
-func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PKIObject, err error) {
+func (s *Store) PKIObject(ctx context.Context, collection Collection, id string) (result PKIObject, err error) {
 	if !slices.Contains(pkiCollections, collection) {
 		return result, fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 	}
@@ -819,8 +819,8 @@ func crlChanges(state *savedState, caID, certID string, certVersion *Version, at
 			return Changes{}, fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 		}
 		// The certificate the operator confirmed, not one that replaced it since.
-		if v := state.Versions[objectKey{"pki.certificates", certID}].Version; certVersion != nil && v != *certVersion {
-			return Changes{}, &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}, Current: &Current{Kind: "object", Collection: "pki.certificates", ID: certID, Version: v}}
+		if v := state.Versions[objectKey{CollectionCertificates, certID}].Version; certVersion != nil && v != *certVersion {
+			return Changes{}, &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}, Current: &Current{Kind: "object", Collection: CollectionCertificates, ID: certID, Version: v}}
 		}
 		_, cert, err := pki.Inspect([]byte(c.CertPEM))
 		if c.CAID == "" || err != nil {
@@ -885,6 +885,6 @@ func crlChanges(state *savedState, caID, certID string, certVersion *Version, at
 	if raw, err = json.Marshal(value); err != nil {
 		return Changes{}, err
 	}
-	head, version := state.Version, state.Versions[objectKey{"pki.cas", caID}].Version
-	return Changes{ExpectedSavedVersion: &head, Operations: []Operation{{Op: "replace", Collection: "pki.cas", ID: caID, ExpectedVersion: &version, Value: raw}}}, nil
+	head, version := state.Version, state.Versions[objectKey{CollectionCAs, caID}].Version
+	return Changes{ExpectedSavedVersion: &head, Operations: []Operation{{Op: OpReplace, Collection: CollectionCAs, ID: caID, ExpectedVersion: &version, Value: raw}}}, nil
 }

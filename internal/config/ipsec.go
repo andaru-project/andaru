@@ -596,7 +596,7 @@ func checkIPsecSecrets(d *declaration, secrets secretDocument, written map[objec
 	for i := range d.VPN.IPsec {
 		c := &d.VPN.IPsec[i]
 		if written != nil {
-			if _, ok := written[objectKey{"vpn.ipsec", c.ID}]; !ok {
+			if _, ok := written[objectKey{CollectionIPsec, c.ID}]; !ok {
 				continue
 			}
 		}

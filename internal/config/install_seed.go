@@ -234,12 +234,12 @@ func defaultDNS(segment string) *dnsService {
 // WAN zone for the uplink the administrator adds, the default rules, automatic outbound NAT and the DNS resolver; and
 // the DHCP server the seed asks for.
 func (s InstallSeed) Batch() ([]byte, error) {
-	op := func(o, collection, localID string, value any) map[string]any {
+	op := func(o Op, collection Collection, localID string, value any) map[string]any {
 		m := map[string]any{"op": o, "collection": collection, "value": value}
 		if localID != "" {
 			m["localId"] = localID
 		}
-		if o == "replace" {
+		if o == OpReplace {
 			m["expectedVersion"] = "0"
 		}
 		return m
@@ -247,16 +247,16 @@ func (s InstallSeed) Batch() ([]byte, error) {
 	const segmentName = "Management LAN" // the DHCP entry is named after it, as the web interface names one
 	addressing := map[string]any{"ipv4": map[string]any{"mode": "static", "addresses": []string{s.Management.Address}}, "ipv6": map[string]any{"mode": "none"}}
 	ops := []map[string]any{
-		op("create", "zones", "lan_zone", map[string]any{"name": "LAN"}),
-		op("create", "zones", "", map[string]any{"name": "WAN"}),
-		op("create", "links", "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
-		op("create", "segments", "mgmt_seg", map[string]any{"name": segmentName, "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
-		op("replace", "management", "", map[string]any{"segment": "@mgmt_seg"}),
-		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
-		op("replace", "dns", "", defaultDNS("@mgmt_seg")),
+		op(OpCreate, CollectionZones, "lan_zone", map[string]any{"name": "LAN"}),
+		op(OpCreate, CollectionZones, "", map[string]any{"name": "WAN"}),
+		op(OpCreate, CollectionLinks, "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
+		op(OpCreate, CollectionSegments, "mgmt_seg", map[string]any{"name": segmentName, "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
+		op(OpReplace, CollectionManagement, "", map[string]any{"segment": "@mgmt_seg"}),
+		op(OpReplace, CollectionOutboundNAT, "", outbound{Mode: "automatic"}),
+		op(OpReplace, CollectionDNS, "", defaultDNS("@mgmt_seg")),
 	}
 	if s.DHCP.Enabled {
-		ops = append(ops, op("create", "dhcp", "", map[string]any{"name": segmentName, "segment": "@mgmt_seg",
+		ops = append(ops, op(OpCreate, CollectionDHCP, "", map[string]any{"name": segmentName, "segment": "@mgmt_seg",
 			"ranges": []dhcpRange{{First: s.DHCP.First, Last: s.DHCP.Last}}}))
 	}
 	for _, r := range defaultRules("@lan_zone", "LAN") {
@@ -270,7 +270,7 @@ func (s InstallSeed) Batch() ([]byte, error) {
 			return nil, err
 		}
 		delete(value, "id")
-		ops = append(ops, op("create", "rules", "", value))
+		ops = append(ops, op(OpCreate, CollectionRules, "", value))
 	}
 	return json.Marshal(map[string]any{"operations": ops, "expectedSavedVersion": "0"})
 }

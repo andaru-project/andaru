@@ -94,7 +94,7 @@ func keyWrite(name string, key secret.SecretValue) map[string]any {
 	return map[string]any{"secret": name, "set": string(key), "expectedVersion": "0"}
 }
 
-func pkiCreate(t *testing.T, s *savedState, collection string, body []byte, next Version) (string, preparedChange, error) {
+func pkiCreate(t *testing.T, s *savedState, collection Collection, body []byte, next Version) (string, preparedChange, error) {
 	t.Helper()
 	id, err := NewID(collection)
 	if err != nil {
@@ -195,7 +195,7 @@ func TestPKILifecycle(t *testing.T) {
 	if s.Config.Management.Certificate != crtID {
 		t.Fatalf("management %+v", s.Config.Management)
 	}
-	del := func(collection, id string) error {
+	del := func(collection Collection, id string) error {
 		v := s.Versions[objectKey{collection, id}].Version
 		c, _ := ObjectChange("delete", collection, id, &v, nil)
 		_, err := prepareChanges(&s, c, "11", fixedTime)

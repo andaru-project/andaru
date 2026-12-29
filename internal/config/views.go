@@ -35,7 +35,7 @@ type SnapshotView struct {
 	UnusedSecrets []string        `json:"unusedSecrets"`
 }
 type ChangedView struct {
-	Collection string          `json:"collection"`
+	Collection Collection      `json:"collection"`
 	ID         string          `json:"id"`
 	Deleted    bool            `json:"deleted,omitempty"`
 	Value      json.RawMessage `json:"value,omitempty"`
@@ -240,7 +240,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 	}
 	return ObjectView{Value: raw, Version: version}, nil
 }
-func viewSlice[T any](items []T, col string, id func(*T) string, s savedState) ([]json.RawMessage, error) {
+func viewSlice[T any](items []T, col Collection, id func(*T) string, s savedState) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, 0, len(items))
 	for i := range items {
 		item := &items[i]
@@ -254,51 +254,51 @@ func viewSlice[T any](items []T, col string, id func(*T) string, s savedState) (
 }
 
 func publicSnapshot(s savedState) (SnapshotView, error) {
-	links, err := viewSlice(s.Config.Links, "links", func(l *link) string { return l.ID }, s)
+	links, err := viewSlice(s.Config.Links, CollectionLinks, func(l *link) string { return l.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	channels, err := viewSlice(s.Config.Notifications.Channels, "notifications.channels", func(c *channel) string { return c.ID }, s)
+	channels, err := viewSlice(s.Config.Notifications.Channels, CollectionChannels, func(c *channel) string { return c.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	addons, err := viewSlice(s.Config.Addons, "addons", func(a *addonConfig) string { return a.ID }, s)
+	addons, err := viewSlice(s.Config.Addons, CollectionAddons, func(a *addonConfig) string { return a.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	cas, err := viewSlice(s.Config.PKI.CAs, "pki.cas", func(c *pkiCA) string { return c.ID }, s)
+	cas, err := viewSlice(s.Config.PKI.CAs, CollectionCAs, func(c *pkiCA) string { return c.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	certificates, err := viewSlice(s.Config.PKI.Certificates, "pki.certificates", func(c *pkiCertificate) string { return c.ID }, s)
+	certificates, err := viewSlice(s.Config.PKI.Certificates, CollectionCertificates, func(c *pkiCertificate) string { return c.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	tlsCryptKeys, err := viewSlice(s.Config.PKI.TLSCryptKeys, "pki.tlsCryptKeys", func(k *tlsCryptKey) string { return k.ID }, s)
+	tlsCryptKeys, err := viewSlice(s.Config.PKI.TLSCryptKeys, CollectionTLSCryptKeys, func(k *tlsCryptKey) string { return k.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	acmeAccounts, err := viewSlice(s.Config.ACME.Accounts, "acme.accounts", func(a *acmeAccount) string { return a.ID }, s)
+	acmeAccounts, err := viewSlice(s.Config.ACME.Accounts, CollectionACMEAccounts, func(a *acmeAccount) string { return a.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	acmeOrders, err := viewSlice(s.Config.ACME.Orders, "acme.orders", func(o *acmeOrder) string { return o.ID }, s)
+	acmeOrders, err := viewSlice(s.Config.ACME.Orders, CollectionACMEOrders, func(o *acmeOrder) string { return o.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	wireguard, err := viewSlice(s.Config.VPN.WireGuard, "vpn.wireguard", func(w *wireguardInterface) string { return w.ID }, s)
+	wireguard, err := viewSlice(s.Config.VPN.WireGuard, CollectionWireGuard, func(w *wireguardInterface) string { return w.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	ipsec, err := viewSlice(s.Config.VPN.IPsec, "vpn.ipsec", func(c *ipsecConnection) string { return c.ID }, s)
+	ipsec, err := viewSlice(s.Config.VPN.IPsec, CollectionIPsec, func(c *ipsecConnection) string { return c.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	openvpn, err := viewSlice(s.Config.VPN.OpenVPN, "vpn.openvpn", func(o *openvpnInstance) string { return o.ID }, s)
+	openvpn, err := viewSlice(s.Config.VPN.OpenVPN, CollectionOpenVPN, func(o *openvpnInstance) string { return o.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
-	ddnsEntries, err := viewSlice(s.Config.DDNS, "ddns", func(e *ddnsEntry) string { return e.ID }, s)
+	ddnsEntries, err := viewSlice(s.Config.DDNS, CollectionDDNS, func(e *ddnsEntry) string { return e.ID }, s)
 	if err != nil {
 		return SnapshotView{}, err
 	}
@@ -386,12 +386,12 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			section["hooks"] = p.Hooks
 		}
 		if len(p.Credentials) > 0 {
-			if section["credentials"], e = viewSlice(p.Credentials, "pfblockerng.credentials", func(c *pfbCredentials) string { return c.ID }, s); e != nil {
+			if section["credentials"], e = viewSlice(p.Credentials, CollectionPfBlockerNGCredentials, func(c *pfbCredentials) string { return c.ID }, s); e != nil {
 				return SnapshotView{}, e
 			}
 		}
 		if p.IPSettings != nil {
-			v, e := viewObject(p.IPSettings, s.Versions[listKey("pfblockerng.ipSettings")].Version, s.Secrets)
+			v, e := viewObject(p.IPSettings, s.Versions[listKey(CollectionPfBlockerNGSettings)].Version, s.Secrets)
 			if e != nil {
 				return SnapshotView{}, e
 			}
@@ -402,14 +402,14 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 		}
 	}
 	if s.Config.Metrics != nil {
-		v, e := viewObject(s.Config.Metrics, s.Versions[listKey("metrics")].Version, s.Secrets)
+		v, e := viewObject(s.Config.Metrics, s.Versions[listKey(CollectionMetrics)].Version, s.Secrets)
 		if e != nil {
 			return SnapshotView{}, e
 		}
 		d["metrics"] = v.Value
 	}
 	if s.Config.OIDC != nil {
-		v, e := viewObject(s.Config.OIDC, s.Versions[listKey("oidc")].Version, s.Secrets)
+		v, e := viewObject(s.Config.OIDC, s.Versions[listKey(CollectionOIDC)].Version, s.Secrets)
 		if e != nil {
 			return SnapshotView{}, e
 		}

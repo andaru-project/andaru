@@ -132,7 +132,7 @@ func TestOIDCValidation(t *testing.T) {
 // The client secret is set, kept as {} and dropped with the section, and no view returns it.
 func TestOIDCSecret(t *testing.T) {
 	s := seededState(t)
-	save := func(s savedState, op string, value map[string]any, next Version) (savedState, error) {
+	save := func(s savedState, op Op, value map[string]any, next Version) (savedState, error) {
 		t.Helper()
 		v := versionOf(&s, listKey("oidc")).Version
 		var raw []byte

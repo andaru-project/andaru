@@ -230,7 +230,7 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 			continue
 		}
 		// A version of a form before schema 4 has its aliases and rules recorded under the names they had.
-		table, recorded := changeTable(col), []string{col}
+		table, recorded := changeTable(col), []string{string(col)}
 		if state.legacy && legacyCollections[col] != nil {
 			table, recorded = "policy_changes", legacyCollections[col]
 		}
@@ -248,7 +248,7 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 			for _, id := range ids {
 				// A rule the upgrade split from another has the version of the rule it came from.
 				was := cmp.Or(state.origin[id], id)
-				if id == col {
+				if id == string(col) {
 					was = name
 				}
 				asked[was] = append(asked[was], id)
@@ -326,13 +326,13 @@ func (s *Store) Snapshot(ctx context.Context) (result SnapshotView, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error { var e error; result, e = publicSnapshot(state); return e })
 	return
 }
-func (s *Store) List(ctx context.Context, collection string) (result CollectionView, err error) {
+func (s *Store) List(ctx context.Context, collection Collection) (result CollectionView, err error) {
 	if !validCollection(collection) {
 		return result, fault("NOT_FOUND", "", msg.New(historyCollectionUnknown))
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		result = CollectionView{State: "saved", SavedVersion: state.Version, Items: []ObjectView{}}
-		if collection == "roles" {
+		if collection == CollectionRoles {
 			for _, role := range authz.BuiltIns() {
 				view, e := viewObject(&role, "0", state.Secrets)
 				if e != nil {
@@ -368,13 +368,13 @@ func (s *Store) List(ctx context.Context, collection string) (result CollectionV
 	})
 	return
 }
-func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectView, version Version, err error) {
+func (s *Store) Get(ctx context.Context, collection Collection, id string) (result ObjectView, version Version, err error) {
 	key := objectKey{collection, id}
 	if !validCollection(collection) {
 		return result, "", fault("NOT_FOUND", "", msg.New(historyCollectionUnknown))
 	}
 	err = s.read(ctx, "", []objectKey{key}, func(state savedState, _ VersionInfo) error {
-		if collection == "roles" {
+		if collection == CollectionRoles {
 			for _, role := range authz.BuiltIns() {
 				if role.ID == id {
 					var e error
@@ -501,15 +501,15 @@ func (s *Store) Version(ctx context.Context, id Version) (result VersionView, er
 		}
 		// A version of a form before schema 4 recorded the aliases and the two rule lists under other names.
 		if current := currentCollection(change.Collection); current != change.Collection {
-			if change.ID == change.Collection {
-				change.ID = current
+			if change.ID == string(change.Collection) {
+				change.ID = string(current)
 			}
 			change.Collection = current
 		}
 		result.Changes = append(result.Changes, change)
 		// What changed a rule the upgrade split changed the rules it was split into, which the value shows.
 		for derived, from := range state.origin {
-			if change.Collection == "rules" && change.ID == from {
+			if change.Collection == CollectionRules && change.ID == from {
 				split := change
 				split.ID = derived
 				result.Changes = append(result.Changes, split)
@@ -902,26 +902,26 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 }
 
 // orderedIDs is an ordered list's IDs in execution order.
-func orderedIDs(d *declaration, collection string) []string {
+func orderedIDs(d *declaration, collection Collection) []string {
 	var ids []string
 	switch collection {
-	case "rules":
+	case CollectionRules:
 		for _, r := range d.Rules {
 			ids = append(ids, r.ID)
 		}
-	case "nat.portForwards":
+	case CollectionPortForwards:
 		for _, f := range d.NAT.PortForwards {
 			ids = append(ids, f.ID)
 		}
-	case "nat.oneToOne":
+	case CollectionOneToOneNAT:
 		for _, o := range d.NAT.OneToOne {
 			ids = append(ids, o.ID)
 		}
-	case "pfblockerng.ipLists":
+	case CollectionPfBlockerNGLists:
 		for _, l := range d.PfBlockerNG.IPLists {
 			ids = append(ids, l.ID)
 		}
-	case "pfblockerng.hooks":
+	case CollectionPfBlockerNGHooks:
 		for _, h := range d.PfBlockerNG.Hooks {
 			ids = append(ids, h.ID)
 		}

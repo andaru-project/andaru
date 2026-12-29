@@ -238,7 +238,7 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 		if dhcp.Enabled {
 			// Named after the segment, as the web interface names it.
 			seg := d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
-			id, err := newID("dhcp")
+			id, err := newID(CollectionDHCP)
 			if err != nil {
 				return RestoreDocuments{}, err
 			}
@@ -267,7 +267,7 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 func boxDefaults(d *declaration) error {
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
 	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return strings.EqualFold(z.Name, "WAN") }) {
-		id, err := newID("zones")
+		id, err := newID(CollectionZones)
 		if err != nil {
 			return err
 		}
@@ -281,7 +281,7 @@ func boxDefaults(d *declaration) error {
 	var err error
 	d.Rules = defaultRules(seg.Zone, d.Zones[z].Name)
 	for i := range d.Rules {
-		if d.Rules[i].ID, err = newID("rules"); err != nil {
+		if d.Rules[i].ID, err = newID(CollectionRules); err != nil {
 			return err
 		}
 	}

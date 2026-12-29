@@ -74,7 +74,7 @@ const (
 )
 
 // acmeKinds maps the ACME collections' path names to their collections.
-var acmeKinds = map[string]string{"accounts": "acme.accounts", "orders": "acme.orders"}
+var acmeKinds = map[string]config.Collection{"accounts": config.CollectionACMEAccounts, "orders": config.CollectionACMEOrders}
 
 var (
 	errACMENotFound = errors.New("the ACME order does not exist")
@@ -709,7 +709,7 @@ func validACMEAccountURI(raw string) bool {
 // certificate/renewed once it is in place.
 func (c *acmeCoordinator) save(ctx context.Context, o config.ACMEOrder, certID *string, imported pki.Imported) error {
 	if *certID == "" {
-		id, err := config.NewID("pki.certificates")
+		id, err := config.NewID(config.CollectionCertificates)
 		if err != nil {
 			return err
 		}
@@ -738,7 +738,7 @@ func (c *acmeCoordinator) save(ctx context.Context, o config.ACMEOrder, certID *
 	finish(audit.ResultSuccess)
 	certName := o.Name
 	for _, item := range saved.Items {
-		if item.Collection == "pki.certificates" && item.ID == *certID && len(item.Value) > 0 {
+		if item.Collection == config.CollectionCertificates && item.ID == *certID && len(item.Value) > 0 {
 			var meta struct {
 				Name string `json:"name"`
 			}

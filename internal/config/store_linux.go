@@ -553,7 +553,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 	defer cancel()
 	requested := make([]objectKey, 0, len(input.Operations))
 	for _, op := range input.Operations {
-		if op.Op != "create" {
+		if op.Op != OpCreate {
 			requested = append(requested, objectKey{op.Collection, op.ID})
 		}
 	}

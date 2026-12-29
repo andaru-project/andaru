@@ -45,12 +45,12 @@ const RestoreChangesShown = 200
 // RestoreChange is one object a restore changes, for the administrator to review: which fields changed, and which
 // secrets it holds changed, by name. It never holds a value.
 type RestoreChange struct {
-	Collection string   `json:"collection"`
-	ID         string   `json:"id"`
-	Name       string   `json:"name,omitempty"`
-	Change     string   `json:"change"` // created, updated or deleted
-	Fields     []string `json:"fields"`
-	Secrets    []string `json:"secrets"`
+	Collection Collection `json:"collection"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name,omitempty"`
+	Change     string     `json:"change"` // created, updated or deleted
+	Fields     []string   `json:"fields"`
+	Secrets    []string   `json:"secrets"`
 	// OnSave says the change takes effect once saved (cert-sync, DDNS, ACME on an active node, notifications, alias
 	// feeds, the history's retention, the sign-in provider), not at the next apply.
 	OnSave bool `json:"onSave"`
@@ -60,9 +60,9 @@ type RestoreChange struct {
 // what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads, an order's account with it.
 func onSave(key objectKey, value any) bool {
 	switch key.Collection {
-	case "ddns", "acme.accounts", "acme.orders", "notifications.channels", "pki.certificates", "system", "oidc":
+	case CollectionDDNS, CollectionACMEAccounts, CollectionACMEOrders, CollectionChannels, CollectionCertificates, CollectionSystem, CollectionOIDC:
 		return true
-	case "aliases.addresses":
+	case CollectionAddressAliases:
 		a, ok := value.(*address)
 		return ok && a.dynamic()
 	}
@@ -426,7 +426,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		for _, collection := range orderedCollections {
 			if !slices.Equal(orderedIDs(&current.Config, collection), orderedIDs(&candidate, collection)) {
 				key := listKey(collection)
-				changes[key] = objectChange{Collection: collection, ID: collection}
+				changes[key] = objectChange{Collection: collection, ID: string(collection)}
 			}
 		}
 	}

@@ -28,13 +28,13 @@ const legacySchemaURI = "https://andaru.invalid/private/config-schema-v3"
 const legacyTarget = 4
 
 // legacyCollections is where the store recorded a collection's object versions before schema 4.
-var legacyCollections = map[string][]string{"aliases.addresses": {"addresses"}, "aliases.ports": {"services"}, "rules": {"policy.input", "policy.forward"}}
+var legacyCollections = map[Collection][]string{CollectionAddressAliases: {"addresses"}, CollectionPortAliases: {"services"}, CollectionRules: {"policy.input", "policy.forward"}}
 
 // currentCollection names a collection as it is called now, whatever the form it was recorded in.
-func currentCollection(name string) string {
+func currentCollection(name Collection) Collection {
 	for current, legacy := range legacyCollections {
 		for _, old := range legacy {
-			if old == name {
+			if old == string(name) {
 				return current
 			}
 		}
@@ -219,7 +219,7 @@ func carryLegacy(next *savedState, after map[objectKey]any, changes map[objectKe
 			changes[key] = objectChange{Collection: key.Collection, ID: key.ID}
 		}
 	}
-	carry(listKey("rules"))
+	carry(listKey(CollectionRules))
 	for key := range after {
 		if legacyCollections[key.Collection] != nil {
 			carry(key)

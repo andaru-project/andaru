@@ -13,14 +13,14 @@ import (
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
-func acmeCreate(t *testing.T, s *savedState, collection string, value map[string]any, next Version) (string, savedState, error) {
+func acmeCreate(t *testing.T, s *savedState, collection Collection, value map[string]any, next Version) (string, savedState, error) {
 	t.Helper()
 	raw, _ := json.Marshal(value)
 	id, p, err := pkiCreate(t, s, collection, raw, next)
 	return id, p.State, err
 }
 
-func acmeReplace(t *testing.T, s savedState, collection, id string, value map[string]any, next Version) (savedState, error) {
+func acmeReplace(t *testing.T, s savedState, collection Collection, id string, value map[string]any, next Version) (savedState, error) {
 	t.Helper()
 	raw, _ := json.Marshal(value)
 	v := s.Versions[objectKey{collection, id}].Version
@@ -32,7 +32,7 @@ func acmeReplace(t *testing.T, s savedState, collection, id string, value map[st
 	return p.State, err
 }
 
-func acmeDelete(t *testing.T, s savedState, collection, id string, next Version) (savedState, error) {
+func acmeDelete(t *testing.T, s savedState, collection Collection, id string, next Version) (savedState, error) {
 	t.Helper()
 	v := s.Versions[objectKey{collection, id}].Version
 	c, _ := ObjectChange("delete", collection, id, &v, nil)
@@ -221,7 +221,10 @@ func TestACMEReferences(t *testing.T) {
 	if _, _, err := acmeCreate(t, &s, "acme.orders", second, "11"); !strings.Contains(faultText(err), "already renewed") {
 		t.Fatalf("duplicate certificateId: %s", faultText(err))
 	}
-	for _, c := range []struct{ collection, id string }{{"acme.accounts", accountID}, {"pki.certificates", crtID}, {"segments", segment}} {
+	for _, c := range []struct {
+		collection Collection
+		id         string
+	}{{"acme.accounts", accountID}, {"pki.certificates", crtID}, {"segments", segment}} {
 		if _, err := acmeDelete(t, s, c.collection, c.id, "11"); !strings.Contains(faultText(err), "remains referenced") {
 			t.Fatalf("delete %s: %s", c.collection, faultText(err))
 		}

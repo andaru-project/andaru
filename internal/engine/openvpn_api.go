@@ -278,7 +278,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	// verify-hash as an instance is: OpenVPN 3 (OpenVPN Connect) refuses a profile that holds it.
 	b.WriteString(inline("ca", ca))
 	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
-	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
+	server, err := a.store.PKIObject(ctx, config.CollectionCertificates, o.CertID)
 	if err != nil {
 		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnServerCertificateUnreadable))
 	}
@@ -290,7 +290,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	}
 	fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
 	if certID != "" {
-		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
+		cert, err := a.store.PKIObject(ctx, config.CollectionCertificates, certID)
 		switch {
 		case err != nil:
 			return "", invalidMessage("/certId", msg.New(openvpnCertificateUnknown))
@@ -310,7 +310,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 		}
 	}
 	if o.TLSCryptKeyID != "" {
-		key, err := a.store.PKIObject(ctx, "pki.tlsCryptKeys", o.TLSCryptKeyID)
+		key, err := a.store.PKIObject(ctx, config.CollectionTLSCryptKeys, o.TLSCryptKeyID)
 		if err != nil {
 			return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable))
 		}
