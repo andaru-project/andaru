@@ -72,6 +72,22 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   plain string anywhere but the call sites on its allowlist, and keeping a value in an unexported struct field or as a
   map key; adding a site there is a reviewed change.
 
+## Named values
+
+A line of Go makes sense without reading another part of the code. Where it would not, a name says what the value is:
+
+- **A value of a fixed set** (a link kind, a collection, an add-on's exposure) is a constant of a named type, declared
+  in one place: `render.LinkVLAN`, `config.CollectionZones`, `addon.ExposureInternal`. Reuse the constant that exists.
+  Values of different things stay apart, even when their text is the same.
+- **A number with a meaning** (a column, a state, a type code) is a constant.
+- **A pair or tuple read by position** is a struct, or its parts go into named variables first. An array indexed by
+  constants is for a fixed set that code walks (`docSharedConfig`). A list of constants is for walking or membership,
+  never for looking one up by position: `kinds[2]` is no better than `2`.
+
+Not named: JSON field names, command arguments, messages, regular expressions, 0 and 1 as a start, end or step,
+positions that a format defines where the code reads them into named fields, and a value used once where its meaning
+shows.
+
 ## Tests
 
 - **Tests are deterministic.** No test depends on the real clock (`Date.now()`, `new Date()`, `time.Now()`), the host's
