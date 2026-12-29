@@ -61,6 +61,8 @@ const (
 	configVersionRequired                 msg.Key = "api.config.versionRequired"
 )
 
+// newConfigurationHandler has no security audit, so it cannot refuse a change for want of a permission: only tests that
+// make none use it.
 func newConfigurationHandler(store *config.Store) http.Handler {
 	return newConfigurationHandlerWithPKI(store, nil)
 }
@@ -354,29 +356,29 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != config.OpDelete } // deleting one sends nothing
 		if slices.ContainsFunc(changes.Operations, channelOp) && !hasCapability(actor, authz.NotificationsManage) ||
 			slices.ContainsFunc(changes.Operations, sends) && !hasCapability(actor, authz.ConfigurationRead) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configNotificationsForbidden))
+			denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configNotificationsForbidden))
 			return
 		}
 		isPKICollection := func(c config.Collection) bool {
 			return c == config.CollectionCAs || c == config.CollectionCertificates || c == config.CollectionTLSCryptKeys
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return isPKICollection(o.Collection) }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configPkiForbidden))
+			denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configPkiForbidden))
 			return
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(string(o.Collection), "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
+			denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configAcmeForbidden))
 			return
 		}
 		// Whoever writes roles can give their own users.manage.
 		if !managesUsers(actor) && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionRoles }) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configRolesForbidden))
+			denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configRolesForbidden))
 			return
 		}
 		// Whoever sets the sign-in provider or its mapping can make themselves an administrator.
 		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionOIDC })
 		if changesOIDC && !managesUsers(actor) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
+			denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configOidcForbidden))
 			return
 		}
 		// Admin's SSH keys open a shell on the box: adding one takes the same. The change must replace the very value read
@@ -399,7 +401,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				}
 			}
 			if addsSSHKey(changes, current.Value) {
-				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
+				denyPermission(w, r, pkiHandler.coordinator.audits, actor, msg.New(configSSHKeysForbidden))
 				return
 			}
 		}

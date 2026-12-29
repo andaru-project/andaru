@@ -507,6 +507,19 @@ func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, boo
 	return actor, true
 }
 
+// denyPermission records in the security audit that actor lacks the permission for the request, and refuses it with
+// message. A handler that finds this out by itself, past the capability of its route, refuses through here.
+func denyPermission(w http.ResponseWriter, r *http.Request, audits *audit.Store, actor requestActor, message *msg.Error) {
+	if _, err := audits.Append(r.Context(), audit.Event{
+		Actor: actor.Actor, Source: actor.Source, Action: audit.ActionPermissionDenied, Result: audit.ResultDenied,
+		Category: audit.CategoryGeneral, Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonPermissionDenied},
+	}); err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable))
+		return
+	}
+	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", message)
+}
+
 func ownPasswordChange(actor requestActor, method, path string) bool {
 	if actor.Root || actor.AccountID == "" || actor.Actor.Kind != authz.ActorAccount || method != http.MethodPut {
 		return false

@@ -237,8 +237,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	password := []byte(options.Password)
 	defer clear(password)
-	if sensitive && !mayExportSecrets(actor, password) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	if sensitive && !h.security.allowSecretExport(w, r, actor, password) {
 		return
 	}
 	var exportIntent audit.Intent
@@ -510,7 +509,7 @@ func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, s
 	var rootAdministrator *identity.RootAdministrator
 	if options.RootAdministrator != nil {
 		if !actor.Root {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRecoveryAdminRootOnly))
+			denyPermission(w, r, h.security.audits, actor, msg.New(backupRecoveryAdminRootOnly))
 			return coordinatedRestoreResult{}, false
 		}
 		password := []byte(options.RootAdministrator.Password)
@@ -698,8 +697,12 @@ func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Re
 	token := actor.Actor.Kind == authz.ActorToken
 	allowed := actor.Root ||
 		token && slices.Contains(actor.RoleIDs, authz.AdministratorRoleID) && scopeReplacesPassword(actor.TokenScope) ||
-		actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && (!execute || len(password) > 0)
+		actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets)
 	if !allowed {
+		denyPermission(w, r, h.security.audits, actor, forbidden)
+		return false
+	}
+	if execute && actor.Actor.Kind == authz.ActorAccount && len(password) == 0 { // it may, but left the password out
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
 		return false
 	}
@@ -733,10 +736,21 @@ func (c *securityCoordinator) confirmPassword(w http.ResponseWriter, r *http.Req
 	return err == nil
 }
 
-// mayExportSecrets reports whether actor may export secrets: root over the socket, or an account with
-// backups.exportSecrets that gave its password, which checkPassword then checks.
-func mayExportSecrets(actor requestActor, password []byte) bool {
-	return actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && len(password) > 0
+// allowSecretExport answers whether actor may export secrets, refusing anyone else: root over the socket, or an account
+// with backups.exportSecrets that gave its password, which checkPassword then checks. An account that may but left the
+// password out lacks no permission, so the audit holds no denial for it.
+func (c *securityCoordinator) allowSecretExport(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte) bool {
+	switch {
+	case actor.Root:
+		return true
+	case actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsExportSecrets):
+		denyPermission(w, r, c.audits, actor, msg.New(backupSecretExportForbidden))
+		return false
+	case len(password) == 0:
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return false
+	}
+	return true
 }
 
 // checkPassword checks the password a signed-in account is asked for again; root needs none. A wrong one is

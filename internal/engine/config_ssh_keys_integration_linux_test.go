@@ -25,7 +25,7 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	h := newConfigurationHandler(store)
+	h := auditedConfiguration(t, store)
 	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g a@b",
 		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAfHh0cGxoZGBcWFRQTEhEQDw4NDAsKCQgHBgUEAwIB c@d"
 	call := func(kind authz.ActorKind, method, path, body, ifMatch string, caps ...authz.Capability) *httptest.ResponseRecorder {

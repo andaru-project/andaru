@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
@@ -37,6 +38,19 @@ func configurationFixture(t *testing.T) (http.Handler, *config.Store) {
 	t.Cleanup(func() { s.Close() })
 	return newHandler(host.ReadLinks, newSavedHandler(s, host.ReadLinks, host.ReadRealizerFacts, http.NotFoundHandler(), nil)), s
 }
+
+// auditedConfiguration is the configuration API with the security audit its refusals are recorded in.
+func auditedConfiguration(t *testing.T, store *config.Store) http.Handler {
+	t.Helper()
+	stateDir := filepath.Join(privateTestDir(t), "state")
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	return newConfigurationHandlerWithPKI(store, &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)})
+}
+
 func configCall(h http.Handler, method, path, body, tag string) *httptest.ResponseRecorder {
 	r := rootRequest(method, path)
 	r.Body = io.NopCloser(strings.NewReader(body))
@@ -1084,7 +1098,8 @@ func TestNotificationChannelsNeedNotificationsManage(t *testing.T) {
 			}
 		}
 	}
-	h, _ := configurationFixture(t)
+	_, store := configurationFixture(t)
+	h := auditedConfiguration(t, store)
 	batch := `{"operations":[{"op":"create","collection":"notifications.channels","localId":"c","value":{"name":"ops","kind":"webhook","webhook":{"url":{"secret":"OPS_URL","set":"https://hooks.example/x","expectedVersion":"0"}}}}]}`
 	for _, s := range []struct {
 		capabilities []authz.Capability

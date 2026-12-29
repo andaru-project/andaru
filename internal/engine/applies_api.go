@@ -635,7 +635,7 @@ func (h *appliesHandler) authorizeRoles(ctx context.Context, w http.ResponseWrit
 			h.unavailable(w, r, "read the live roles", liveErr) // whether they changed is unknown
 			return "", false
 		}
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(applyRolesForbidden))
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(applyRolesForbidden))
 		return "", false
 	}
 	if liveErr != nil {

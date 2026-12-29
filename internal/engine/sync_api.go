@@ -303,8 +303,7 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncPassphraseInvalid).With(map[string]any{"min": backup.MinPassphraseChars}))
 		return
 	}
-	if !mayExportSecrets(actor, password) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	if !a.backups.security.allowSecretExport(w, r, actor, password) {
 		return
 	}
 	if export {
@@ -383,8 +382,7 @@ func (a *syncAPI) confirmHistory(w http.ResponseWriter, r *http.Request, actor r
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if !mayExportSecrets(actor, password) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	if !a.backups.security.allowSecretExport(w, r, actor, password) {
 		return
 	}
 	if !syncCommitID.MatchString(in.Head) {

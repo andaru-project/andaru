@@ -216,7 +216,7 @@ func (h *webAPI) eventStream(w http.ResponseWriter, r *http.Request, source stri
 	actor := requestActor{Actor: principal.Actor, Source: source, AccountID: principal.Account.ID, Capabilities: principal.Capabilities}
 	filters := streamFilters(actor)
 	if len(filters) == 0 {
-		h.deny(w, r, actor)
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(webCapabilityMissing))
 		return
 	}
 	// A browser too slow to take its events loses the stream rather than holding up the publisher; it opens the
