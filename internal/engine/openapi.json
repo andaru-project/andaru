@@ -12560,7 +12560,7 @@
         "summary": "List fleet polling targets",
         "responses": {
           "200": {
-            "description": "The targets, without their secrets, each with the status of its last poll"
+            "description": "The targets, without their secrets, each with its saved version and the status of its last poll"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -12582,15 +12582,22 @@
       "post": {
         "operationId": "upsertFleetTarget",
         "summary": "Create or update a fleet polling target",
+        "description": "Saves the target with its credentials as part of the configuration, in effect at once. expected_version is the version the change was made from, or \"0\" to add a target. Without secrets, the target keeps the credentials it has.",
         "responses": {
           "200": {
-            "description": "Target saved"
+            "description": "Target saved, with its new version"
           },
           "400": {
             "description": "Invalid target"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "412": {
+            "description": "The target was changed, added or removed since expected_version"
+          },
+          "428": {
+            "description": "No expected_version"
           }
         }
       }
@@ -12599,6 +12606,7 @@
       "delete": {
         "operationId": "deleteFleetTarget",
         "summary": "Delete a fleet polling target",
+        "description": "Removes the target with its credentials. If-Match names its version, as \"<id>.<version>\" in quotes.",
         "responses": {
           "200": {
             "description": "Target deleted"
@@ -12608,6 +12616,12 @@
           },
           "404": {
             "description": "Target not found"
+          },
+          "412": {
+            "description": "The target was changed since that version"
+          },
+          "428": {
+            "description": "No If-Match"
           }
         }
       }

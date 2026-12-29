@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,7 +18,6 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
-	npstore "github.com/andaru-project/andaru/internal/netplane/store"
 )
 
 // addressFixture is a box whose WANs are wan0 (public) and pp1 (on a private range), and whose ovpn1 is used as one.
@@ -168,38 +166,37 @@ func TestSavingANameWithSeveralAddresses(t *testing.T) {
 	}
 }
 
-func openAddressFleet(t *testing.T, dir string) (fleet *fleetService, save func(body string) *httptest.ResponseRecorder) {
+func openAddressFleet(t *testing.T, dir string, devices fleetDevices) (fleet *fleetService, save func(body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), dir, netplaneService(t), addressFixture(), nil)
+	fleet, err := openFleetService(t.Context(), dir, netplaneService(t), devices, addressFixture(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fleet.Close() })
 	return fleet, func(body string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		fleet.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fleetAPIPrefix+"/targets", strings.NewReader(body)))
-		return rec
+		return callFleet(fleet, http.MethodPost, "/targets", body, "")
 	}
 }
 
 // Intended (#743): a device's credentials follow it to a new address, and are not asked for again. What protects them
 // is where that address may be.
 func TestCredentialsFollowADeviceToItsNewAddress(t *testing.T) {
-	fleet, save := openAddressFleet(t, t.TempDir())
-	if rec := save(`{"id":"sw","driver":"snmp","endpoint":"192.168.1.20","enabled":false,"secrets":{"community":"kept"}}`); rec.Code != http.StatusOK {
+	devices := &memoryDevices{}
+	fleet, save := openAddressFleet(t, t.TempDir(), devices)
+	if rec := save(`{"id":"sw","driver":"snmp","endpoint":"192.168.1.20","expected_version":"0","enabled":false,"secrets":{"community":"kept"}}`); rec.Code != http.StatusOK {
 		t.Fatalf("add: %d %s", rec.Code, rec.Body)
 	}
-	if rec := save(`{"id":"sw","driver":"snmp","endpoint":"10.9.1.1","enabled":false}`); rec.Code != http.StatusOK {
+	if rec := save(`{"id":"sw","driver":"snmp","endpoint":"10.9.1.1","expected_version":"1","enabled":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	if got := fleet.targets["sw"]; got.Endpoint != "10.9.1.1" || got.ResolvedSecrets["community"] != "kept" || fleet.secrets.Get("sw")["community"] != "kept" {
+	if got := fleet.targets["sw"]; got.Endpoint != "10.9.1.1" || got.ResolvedSecrets["community"] != "kept" || devices.saved["sw"].Secrets["community"] != "kept" {
 		t.Fatalf("after the move: %s with %v", got.Endpoint, got.ResolvedSecrets)
 	}
-	rec := save(`{"id":"sw","driver":"snmp","endpoint":"203.0.113.9","enabled":false}`)
+	rec := save(`{"id":"sw","driver":"snmp","endpoint":"203.0.113.9","expected_version":"2","enabled":false}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"key":"api.fleet.addressUplink"`) || !strings.Contains(rec.Body.String(), "wan0") {
 		t.Fatalf("move to the WAN: %d %s", rec.Code, rec.Body)
 	}
-	if got := fleet.targets["sw"].Endpoint; got != "10.9.1.1" {
+	if got := fleet.targets["sw"].Endpoint; got != "10.9.1.1" || devices.saved["sw"].Endpoint != "10.9.1.1" {
 		t.Fatalf("the refused address was saved: %s", got)
 	}
 }
@@ -207,31 +204,16 @@ func TestCredentialsFollowADeviceToItsNewAddress(t *testing.T) {
 // A target saved before the rule opens, says at its poll why it is not read, and can still be edited and turned off.
 func TestSavedTargetOnTheWANIsReportedNotRead(t *testing.T) {
 	dir := t.TempDir()
-	st, err := npstore.Open(t.Context(), filepath.Join(dir, "netplane.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.UpsertTarget(t.Context(), npdriver.TargetConfig{ID: "old", Driver: "pfsense", Endpoint: "https://203.0.113.9", Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	secrets, err := openFleetSecrets(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := secrets.Set("old", map[string]string{"api_key": "k"}); err != nil {
-		t.Fatal(err)
-	}
-	fleet, save := openAddressFleet(t, dir)
+	oldInstallation(t, dir, []npdriver.TargetConfig{{ID: "old", Driver: "pfsense", Endpoint: "https://203.0.113.9", Enabled: true}},
+		map[string]map[string]string{"old": {"api_key": "k"}})
+	fleet, save := openAddressFleet(t, dir, &memoryDevices{})
 	if err := fleet.poller.PollOnce(t.Context(), fleet.targets["old"]); err == nil {
 		t.Fatal("polled an address on the WAN")
 	}
 	if got := fleet.poller.Status()["old"].LastError; got.Key != fleetAddressUplink || got.Params["address"] != "203.0.113.9" || got.Params["interface"] != "wan0" {
 		t.Fatalf("the status says %v", got)
 	}
-	if rec := save(`{"id":"old","name":"Old","driver":"pfsense","endpoint":"https://203.0.113.9","enabled":false}`); rec.Code != http.StatusOK {
+	if rec := save(`{"id":"old","name":"Old","driver":"pfsense","endpoint":"https://203.0.113.9","expected_version":"1","enabled":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("turn off: %d %s", rec.Code, rec.Body)
 	}
 }
@@ -261,11 +243,11 @@ func TestNameThatMovesToTheWANIsNotConnectedTo(t *testing.T) {
 		return new(net.Dialer).DialContext(ctx, "udp", listener.LocalAddr().String())
 	}}
 
-	fleet, save := openAddressFleet(t, t.TempDir())
+	fleet, save := openAddressFleet(t, t.TempDir(), &memoryDevices{})
 	// Turned off, so that only this test polls them.
 	for _, body := range []string{
-		`{"id":"http","driver":"pfsense","endpoint":"https://device.example.","enabled":false,"secrets":{"api_key":"k"}}`,
-		`{"id":"snmp","driver":"snmp","endpoint":"device.example.","enabled":false,"secrets":{"community":"c"}}`,
+		`{"id":"http","driver":"pfsense","endpoint":"https://device.example.","expected_version":"0","enabled":false,"secrets":{"api_key":"k"}}`,
+		`{"id":"snmp","driver":"snmp","endpoint":"device.example.","expected_version":"0","enabled":false,"secrets":{"community":"c"}}`,
 	} {
 		if rec := save(body); rec.Code != http.StatusOK {
 			t.Fatalf("save while the name is inside: %d %s", rec.Code, rec.Body)
@@ -280,7 +262,7 @@ func TestNameThatMovesToTheWANIsNotConnectedTo(t *testing.T) {
 			t.Errorf("%s: %v", id, err)
 		}
 	}
-	if rec := save(`{"id":"late","driver":"snmp","endpoint":"device.example.","secrets":{"community":"c"}}`); rec.Code != http.StatusBadRequest {
+	if rec := save(`{"id":"late","driver":"snmp","endpoint":"device.example.","expected_version":"0","secrets":{"community":"c"}}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "addressUplink") {
 		t.Errorf("save once the name is on the WAN: %d %s", rec.Code, rec.Body)
 	}
 }

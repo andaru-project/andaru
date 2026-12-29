@@ -104,6 +104,8 @@ var allowed = map[string][]string{
 		"internal/engine.keyWrite",                  // a PKI key, into the secret write that stores it
 		"internal/config.acmeCertificateChanges",    // an issued certificate's key, into the secret write that stores it
 		"internal/engine.identityAPI.createToken",   // the account's password, into the check of it
+		"internal/config.NetplaneDevice.write",      // a device's credentials, into the secret writes that store them
+		"internal/engine.targetConfig",              // a device's credentials, for its Netplane driver
 		"internal/engine.inlineKey",                 // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters, signIns),
 	opBuild: slices.Concat([]string{

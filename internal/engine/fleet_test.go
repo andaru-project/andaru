@@ -2,7 +2,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,39 +26,18 @@ import (
 	"github.com/andaru-project/andaru/internal/netplane/topology"
 	"github.com/andaru-project/andaru/internal/netplane/vlanflow"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
-func TestFleetSecretsEncryptedAtRest(t *testing.T) {
-	dir := t.TempDir()
-	fs, err := openFleetSecrets(dir)
-	if err != nil {
-		t.Fatalf("openFleetSecrets: %v", err)
+// callFleet is a request of root's, with version in If-Match when it is given one.
+func callFleet(fleet *fleetService, method, path, body, version string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body))
+	if version != "" {
+		r.Header.Set("If-Match", version)
 	}
-	const secretVal = "super-secret-api-token-999"
-	if err := fs.Set("sw-core", map[string]string{"password": secretVal}); err != nil {
-		t.Fatalf("Set: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "fleet-secrets.enc"))
-	if err != nil {
-		t.Fatalf("read ciphertext: %v", err)
-	}
-	if bytes.Contains(raw, []byte(secretVal)) {
-		t.Fatal("plaintext secret leaked into fleet-secrets.enc")
-	}
-
-	reopened, err := openFleetSecrets(dir)
-	if err != nil {
-		t.Fatalf("reopen fleetSecrets: %v", err)
-	}
-	if got := reopened.Get("sw-core")["password"]; got != secretVal {
-		t.Fatalf("reopened secret = %q, want %q", got, secretVal)
-	}
-	if err := reopened.Delete("sw-core"); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-	if got := reopened.Get("sw-core"); len(got) != 0 {
-		t.Fatalf("expected deleted secrets to be empty, got %v", got)
-	}
+	rec := httptest.NewRecorder()
+	fleet.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 0, verified: true})))
+	return rec
 }
 
 func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
@@ -152,7 +130,7 @@ func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
 
 func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	ctx := context.Background()
-	dir := t.TempDir()
+	dir, devices := t.TempDir(), &memoryDevices{}
 	local := localHostSource{
 		Hostname: func() string { return "andaru-box" },
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) {
@@ -179,7 +157,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		},
 	}
 
-	fleet, err := openFleetService(ctx, dir, netplaneService(t), local, nil)
+	fleet, err := openFleetService(ctx, dir, netplaneService(t), devices, local, nil)
 	if err != nil {
 		t.Fatalf("openFleetService: %v", err)
 	}
@@ -201,7 +179,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	}
 
 	// Read-only actor cannot create targets (403).
-	req := withCaps(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(`{"id":"sw1","driver":"snmp","endpoint":"192.0.2.10"}`)), authz.StatusRead)
+	req := withCaps(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(`{"id":"sw1","driver":"snmp","endpoint":"192.0.2.10","expected_version":"1"}`)), authz.StatusRead)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -269,7 +247,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 
 	// Upsert a remote target with encrypted credentials and verify secret never leaks in API response.
 	const comm = "private-snmp-community-secret"
-	payload := `{"id":"sw-lab","name":"Lab Switch","driver":"snmp","endpoint":"192.0.2.20","secrets":{"community":"` + comm + `"}}`
+	payload := `{"id":"sw-lab","name":"Lab Switch","driver":"snmp","endpoint":"192.0.2.20","expected_version":"0","secrets":{"community":"` + comm + `"}}`
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(payload))))
 	if rec.Code != http.StatusOK {
@@ -293,13 +271,15 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	}
 
 	// Remote target can be deleted and its secret is removed.
+	remove := httptest.NewRequest(http.MethodDelete, "/api/v1/fleet/targets/sw-lab", nil)
+	remove.Header.Set("If-Match", `"sw-lab.1"`)
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodDelete, "/api/v1/fleet/targets/sw-lab", nil)))
+	handler.ServeHTTP(rec, withRoot(remove))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE /api/v1/fleet/targets/sw-lab = %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := fleet.secrets.Get("sw-lab"); len(got) != 0 {
-		t.Fatalf("expected sw-lab secret to be deleted, got %v", got)
+	if len(devices.saved) != 0 {
+		t.Fatalf("sw-lab stays: %v", devices.saved)
 	}
 
 	// Reject unix:// endpoints, credentials in the endpoint, poll intervals out of range, too long names, and invalid
@@ -312,7 +292,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		`{"id":"..","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"}}`,
 		`{"id":"userinfo","driver":"pfsense","endpoint":"https://admin:pw@192.0.2.30","secrets":{"api_key":"k"}}`,
 		`{"id":"userinfo","driver":"snmp","endpoint":"pw@192.0.2.30","secrets":{"community":"c"}}`,
-		`{"id":"long-name","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"},"name":"` + strings.Repeat("é", maxFleetTargetName+1) + `"}`,
+		`{"id":"long-name","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"},"name":"` + strings.Repeat("é", 129) + `"}`,
 	} {
 		rec = httptest.NewRecorder()
 		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(bad))))
@@ -321,60 +301,64 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		}
 	}
 
-	// Deleting target A must NOT wipe disabled target B, and omitting secrets on update preserves them.
-	for _, body := range []string{
-		`{"id":"sw-a","driver":"snmp","endpoint":"192.0.2.31","secrets":{"community":"comm-a"}}`,
-		`{"id":"sw-b","driver":"snmp","endpoint":"192.0.2.32","enabled":false,"secrets":{"community":"comm-b"}}`,
+	// A change names the version it was made from: an old form neither undoes a change nor brings a device back, and a
+	// refused one changes nothing.
+	const add, edit = `{"id":"sw-b","driver":"snmp","endpoint":"192.0.2.32","enabled":false,"expected_version":"0","secrets":{"community":"comm-b"}}`,
+		`{"id":"sw-b","name":"Disabled Switch","driver":"snmp","endpoint":"192.0.2.32","enabled":false,"expected_version":"3"}`
+	for i, step := range []struct {
+		method, path, body, version string
+		want                        int
+	}{
+		{"POST", "/targets", `{"id":"sw-a","driver":"snmp","endpoint":"192.0.2.31","secrets":{"community":"comm-a"}}`, "", 428},
+		{"POST", "/targets", add, "", 200},
+		{"POST", "/targets", add, "", 412},
+		{"POST", "/targets", edit, "", 200}, // without secrets: it keeps those it has
+		{"POST", "/targets", edit, "", 412},
+		{"DELETE", "/targets/sw-b", "", "", 428},
+		{"DELETE", "/targets/sw-b", "", `"sw-b.3"`, 412},
+		{"DELETE", "/targets/sw-c", "", `"sw-c.3"`, 404},
 	} {
-		rec = httptest.NewRecorder()
-		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(body))))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("POST target = %d: %s", rec.Code, rec.Body.String())
+		if rec := callFleet(fleet, step.method, step.path, step.body, step.version); rec.Code != step.want {
+			t.Fatalf("step %d: %s %s = %d, want %d: %s", i, step.method, step.path, rec.Code, step.want, rec.Body)
 		}
 	}
-	// Update sw-b without secrets field: existing secret must be preserved.
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(`{"id":"sw-b","name":"Disabled Switch","driver":"snmp","endpoint":"192.0.2.32","enabled":false}`))))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("update sw-b without secrets = %d: %s", rec.Code, rec.Body.String())
+	if got := devices.saved["sw-b"]; got.Name != "Disabled Switch" || got.Secrets["community"] != "comm-b" || got.Version != "4" {
+		t.Fatalf("sw-b after its update: %+v", got)
 	}
-	if got := fleet.secrets.Get("sw-b")["community"]; got != "comm-b" {
-		t.Fatalf("sw-b secret after update = %q, want comm-b", got)
+	if list := callFleet(fleet, "GET", "/targets", "", "").Body.String(); !strings.Contains(list, `"version":"4"`) {
+		t.Fatalf("the list has no version: %s", list)
 	}
-	// A saved target reads as not polled yet: its last error was the replaced configuration's.
+	if rec := callFleet(fleet, "DELETE", "/targets/sw-b", "", `"sw-b.4"`); rec.Code != 200 {
+		t.Fatalf("DELETE = %d: %s", rec.Code, rec.Body)
+	}
+	// The driver is not asked about credentials that went with the device: its form is only old.
+	if rec := callFleet(fleet, "POST", "/targets", strings.Replace(edit, `"3"`, `"4"`, 1), ""); rec.Code != 412 {
+		t.Fatalf("an old edit of a removed device = %d: %s", rec.Code, rec.Body)
+	}
+	// A save that fails changes nothing that is polled.
+	devices.err = errors.New("no space left")
+	if rec := callFleet(fleet, "POST", "/targets", add, ""); rec.Code != 503 || len(devices.saved) != 0 || len(fleet.targets) != 0 {
+		t.Fatalf("a failed save = %d, saved %v, polled %v", rec.Code, devices.saved, fleet.targets)
+	}
+	devices.err = nil
+
+	// A changed device reads as not polled yet: its last error was the replaced configuration's.
+	fw := func(port, version string) string {
+		return `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:` + port + `","settings":{"allow_insecure_http":true},"expected_version":"` + version + `","secrets":{"api_key":"key-of-fw"}}`
+	}
 	for _, step := range []struct {
 		path, body string
 		wantError  bool
 	}{
-		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true},"secrets":{"api_key":"key-of-fw"}}`, false},
-		{"/api/v1/fleet/targets/fw/poll", "", true},
-		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true}}`, false},
+		{"/targets", fw("1", "0"), false},
+		{"/targets/fw/poll", "", true},
+		{"/targets", fw("2", "6"), false},
 	} {
-		handler.ServeHTTP(httptest.NewRecorder(), withRoot(httptest.NewRequest(http.MethodPost, step.path, strings.NewReader(step.body))))
-		rec = httptest.NewRecorder()
-		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/targets", nil)))
-		if got := strings.Contains(rec.Body.String(), `"last_error"`); !strings.Contains(rec.Body.String(), `"fw"`) || got != step.wantError {
-			t.Fatalf("after POST %s: last_error listed = %v, want %v: %s", step.path, got, step.wantError, rec.Body.String())
+		posted := callFleet(fleet, "POST", step.path, step.body, "")
+		list := callFleet(fleet, "GET", "/targets", "", "").Body.String()
+		if got := strings.Contains(list, `"last_error"`); !strings.Contains(list, `"fw"`) || got != step.wantError {
+			t.Fatalf("after POST %s = %d %s: last_error listed = %v, want %v: %s", step.path, posted.Code, posted.Body, got, step.wantError, list)
 		}
-	}
-	// Delete sw-a; sw-b must survive in both memory and SQLite.
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodDelete, "/api/v1/fleet/targets/sw-a", nil)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("DELETE sw-a = %d: %s", rec.Code, rec.Body.String())
-	}
-	stored, err := fleet.store.ListTargets(ctx)
-	if err != nil {
-		t.Fatalf("ListTargets: %v", err)
-	}
-	foundB := false
-	for _, st := range stored {
-		if st.ID == "sw-b" {
-			foundB = true
-		}
-	}
-	if !foundB {
-		t.Fatalf("disabled target sw-b was wiped when sw-a was deleted: %+v", stored)
 	}
 
 	// Fleet unavailable fallback returns 503 without taking down core engine.
@@ -429,8 +413,8 @@ func (d *heldDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriv
 
 // A manual poll that ends after its target was changed or removed brings back neither its status nor its devices (#742).
 func TestFleetChangeDuringManualPoll(t *testing.T) {
-	const disabled = `{"id":"sw","driver":"held","endpoint":"192.0.2.9","enabled":false}`
-	const moved = `{"id":"sw","driver":"held","endpoint":"192.0.2.10"}`
+	const disabled = `{"id":"sw","driver":"held","endpoint":"192.0.2.9","enabled":false,"expected_version":"1"}`
+	const moved = `{"id":"sw","driver":"held","endpoint":"192.0.2.10","expected_version":"1"}`
 	for _, tc := range []struct {
 		name, method, path, body string
 		pollErr                  error
@@ -442,7 +426,7 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 		{"removed, poll succeeds", http.MethodDelete, "/targets/sw", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{}, nil)
+			fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{}, nil)
 			if err != nil {
 				t.Fatalf("openFleetService: %v", err)
 			}
@@ -452,11 +436,13 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 				t.Fatal(err)
 			}
 			call := func(method, path, body string) *httptest.ResponseRecorder {
-				rec := httptest.NewRecorder()
-				fleet.ServeHTTP(rec, httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body)))
-				return rec
+				version := ""
+				if method == http.MethodDelete {
+					version = `"sw.1"`
+				}
+				return callFleet(fleet, method, path, body, version)
 			}
-			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9"}`); rec.Code != http.StatusOK {
+			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9","expected_version":"0"}`); rec.Code != http.StatusOK {
 				t.Fatalf("add = %d: %s", rec.Code, rec.Body.String())
 			}
 			polled := make(chan struct{})
@@ -484,7 +470,7 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 // The built-in target says when this host could not be read, as a polled one does.
 func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	var readErr error
-	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{
+	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, readErr },
 	}, nil)
 	if err != nil {
@@ -530,12 +516,12 @@ func TestFleetSaveDoesNotWaitForAPoll(t *testing.T) {
 // startedFleet is a running fleet with one more driver, and a way to call its API. The test closes it.
 func startedFleet(t *testing.T, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
 	t.Helper()
-	return startedFleetIn(t, t.TempDir(), drv)
+	return startedFleetWith(t, &memoryDevices{}, drv)
 }
 
-func startedFleetIn(t *testing.T, stateDir string, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
+func startedFleetWith(t *testing.T, devices fleetDevices, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), stateDir, netplaneService(t), localHostSource{
+	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), devices, localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no host here") },
 	}, nil)
 	if err != nil {
@@ -546,8 +532,23 @@ func startedFleetIn(t *testing.T, stateDir string, drv npdriver.Driver) (*fleetS
 	}
 	fleet.Start(t.Context())
 	return fleet, func(method, path, body string) {
-		rec := httptest.NewRecorder()
-		fleet.ServeHTTP(rec, httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body)))
+		// A change is made from the current version, as the web form's is.
+		version := func(id string) string {
+			device, _, err := fleet.savedDevice(t.Context(), id)
+			if err != nil {
+				t.Error(err)
+			}
+			return string(device.Version)
+		}
+		ifMatch := ""
+		if id, ok := strings.CutPrefix(body, `{"id":"`); ok {
+			id, _, _ = strings.Cut(id, `"`)
+			body = `{"expected_version":"` + version(id) + `",` + body[1:]
+		} else if method == http.MethodDelete {
+			id := strings.TrimPrefix(path, "/targets/")
+			ifMatch = `"` + id + "." + version(id) + `"`
+		}
+		rec := callFleet(fleet, method, path, body, ifMatch)
 		if rec.Code != http.StatusOK && rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s = %d: %s", method, path, rec.Code, rec.Body.String())
 		}
@@ -573,7 +574,7 @@ func (d *endlessDriver) Poll(ctx context.Context, _ npdriver.TargetConfig) (*npd
 func TestFleetEndsRunningPolls(t *testing.T) {
 	const save = `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`
 	for _, tc := range []struct{ name, method, path, body string }{
-		{"changed", http.MethodPost, "/targets", save},
+		{"changed", http.MethodPost, "/targets", `{"id":"sw","driver":"endless","endpoint":"192.0.2.10"}`},
 		{"removed", http.MethodDelete, "/targets/sw", ""},
 		{"engine stops", "", "", ""},
 	} {
@@ -650,18 +651,59 @@ func TestFleetPollsOnlyWhenRead(t *testing.T) {
 
 // The devices saved before the engine started are polled too, without a save after it.
 func TestFleetPollsSavedDevicesAfterAStart(t *testing.T) {
-	stateDir := t.TempDir()
+	devices := &memoryDevices{}
 	drv := &endlessDriver{started: make(chan struct{}), ended: make(chan struct{}, 1)}
-	fleet, call := startedFleetIn(t, stateDir, drv)
+	fleet, call := startedFleetWith(t, devices, drv)
 	call(http.MethodPost, "/targets", `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`)
 	if err := fleet.Close(); err != nil {
 		t.Fatal(err)
 	}
-	fleet, call = startedFleetIn(t, stateDir, drv)
+	fleet, call = startedFleetWith(t, devices, drv)
 	call(http.MethodGet, "/state", "")
 	<-drv.started
 	if err := fleet.Close(); err != nil {
 		t.Error(err)
+	}
+}
+
+// What another save makes of the devices, such as a restore, polls none before the next read, and ends the polls that run
+// only when it changed a device.
+func TestFleetFollowsWithoutPolling(t *testing.T) {
+	devices, drv := &memoryDevices{}, &countingDriver{}
+	fleet, call := startedFleetWith(t, devices, drv)
+	follow := func(saved map[string]config.NetplaneDevice) context.Context {
+		fleet.mutateMu.Lock() // held while the service reads them
+		devices.saved = saved
+		fleet.mutateMu.Unlock()
+		fleet.catchUp(t.Context())
+		fleet.pollMu.Lock()
+		defer fleet.pollMu.Unlock()
+		return fleet.pollCtx
+	}
+	device := config.NetplaneDevice{ID: "sw", Driver: "counting", Endpoint: "192.0.2.9", Enabled: true, PollInterval: time.Minute, Version: "1"}
+	added := follow(map[string]config.NetplaneDevice{"sw": device})
+	fleet.pollers.Wait()
+	if got := drv.polls.Load(); got != 0 {
+		t.Fatalf("%d polls before a read", got)
+	}
+	call(http.MethodGet, "/state", "")
+	fleet.pollers.Wait()
+	if got := drv.polls.Load(); got != 1 {
+		t.Fatalf("%d polls after a read, want 1", got)
+	}
+	device.Version = "2" // saved again, as it was
+	if again := follow(map[string]config.NetplaneDevice{"sw": device}); again != added || again.Err() != nil {
+		t.Error("a save that changed no device ended the polls")
+	}
+	if removed := follow(nil); removed == added || added.Err() == nil || removed.Err() != nil {
+		t.Error("the polls of before a removal go on, or none can start after it")
+	}
+	call(http.MethodGet, "/state", "")
+	if err := fleet.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := drv.polls.Load(); got != 1 {
+		t.Errorf("a removed device was polled: %d polls", got)
 	}
 }
 
@@ -678,5 +720,41 @@ func TestFleetEventStreamPollsNothing(t *testing.T) {
 	}
 	if got := drv.polls.Load(); got != 0 {
 		t.Errorf("%d polls, want none", got)
+	}
+}
+
+// The service follows what other saves, such as a restore, make of the devices. One they did not change keeps its state.
+func TestFleetFollowsTheSavedDevices(t *testing.T) {
+	devices := &memoryDevices{}
+	fleet, err := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fleet.Close() }()
+	device := func(id, endpoint string) config.NetplaneDevice {
+		return config.NetplaneDevice{ID: id, Driver: "snmp", Endpoint: endpoint, PollInterval: time.Minute, Version: "0"}
+	}
+	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, device("same", "a"), device("changed", "b"), device("removed", "c")); err != nil {
+		t.Fatal(err)
+	}
+	fleet.catchUp(t.Context())
+	for _, id := range []string{"same", "removed"} {
+		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Now(), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := maps.Clone(fleet.targets)
+	restored := devices.saved["changed"]
+	restored.Secrets = map[string]secret.SecretValue{"community": "new"}
+	same := devices.saved["same"]
+	same.Version = "9" // saved again, as it was
+	devices.saved = map[string]config.NetplaneDevice{"same": same, "changed": restored, "new": device("new", "d")}
+	fleet.catchUp(t.Context())
+	if got := fleet.targets; len(got) != 3 || got["same"].Generation != before["same"].Generation || got["same"].Version != "9" ||
+		got["changed"].Generation == before["changed"].Generation || got["changed"].ResolvedSecrets["community"] != "new" || got["new"].Endpoint != "d" {
+		t.Fatalf("polled %+v, before %+v", got, before)
+	}
+	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 || state.Devices[0].ID != "seen-by-same" {
+		t.Fatalf("still shown: %+v, %v", state, err)
 	}
 }

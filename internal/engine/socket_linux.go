@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -207,6 +208,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		}
 	}
 	writeSecrets()
+	var fleet atomic.Pointer[fleetService] // set once it runs
 	store.OnSave(func(v config.Version) {
 		head(v)
 		go func() {
@@ -222,6 +224,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		collector.nudge()
 		settingsRepository.nudge()
 		pruner.nudge()
+		if f := fleet.Load(); f != nil {
+			f.nudge()
+		}
 	})
 	// Without its store the layer does not read: notifications wait in the bus's log, under its cap, until a start
 	// that opens it, and the API answers that they are unavailable.
@@ -399,7 +404,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	go func() { defer close(sampled); sampleTraffic(lifetime, traffic, systemRoot) }()
 	defer func() { cancel(context.Canceled); <-sampled }()
 	var fleetAPI http.Handler
-	fleet, err := openFleetService(lifetime, stateDir, npproxy.Socket, localHostSource{
+	polling, err := openFleetService(lifetime, stateDir, npproxy.Socket, store, localHostSource{
 		ReadLinks:   host.ReadLinks,
 		ReadConfig:  store.Snapshot,
 		ReadRoute:   host.ReadRoute,
@@ -409,13 +414,15 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		slog.Error("fleet service unavailable; continuing without fleet API", "error", err)
 		fleetAPI = fleetUnavailableHandler()
 	} else {
-		fleet.Start(lifetime)
+		polling.Start(lifetime)
+		fleet.Store(polling)
+		polling.nudge() // a save since it read the devices nudged nothing
 		defer func() {
-			if err := fleet.Close(); err != nil && result == nil {
+			if err := polling.Close(); err != nil && result == nil {
 				result = err
 			}
 		}()
-		fleetAPI = fleet
+		fleetAPI = polling
 	}
 	hostnameAPI := newHostnameHandler(nil)
 	updateAPI := newUpdateAPI(stateDir, update.Root, nil)

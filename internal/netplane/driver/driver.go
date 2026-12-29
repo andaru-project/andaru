@@ -28,6 +28,8 @@ type TargetConfig struct {
 	DialControl func(network, address string, c syscall.RawConn) error `json:"-"`
 	// Generation is the poller's (Scheduler.Supersede), which drops the results of polls of an earlier one.
 	Generation uint64 `json:"-"`
+	// Version is the target's saved version in Andaru, which a change of it names; standalone Netplane has none.
+	Version string `json:"version,omitempty"`
 }
 
 // LogValue implements slog.LogValuer, redacting all resolved secret values.
