@@ -37,8 +37,8 @@ Without the snapshot, a rollback could exchange an engine that does not start fo
 checked:
 
 - If one that passed is still on the disk, the boot is a trial, with a snapshot and a way back.
-- If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It only puts the deployment on the list once it is healthy, which protects the next
-  update.
+- If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It
+  only puts the deployment on the list once it is healthy, which protects the next update.
 
 It follows that a rollback to the previous image is no trial, as that image passed before, and that an update started on
 the console with `bootc upgrade` is one.
@@ -161,8 +161,8 @@ is done after the last one, and each step is synced, directories included, befor
 or the finished move, so the next boot goes on where it stopped, before any image uses the state. What was moved aside
 is deleted at the end.
 
-Nothing is deleted before its replacement is in place, and a rename is a single step of the file system. The five renames
-together are not one step, but nobody sees the state between them: they run before the network, the firewall's own unit
+Nothing is deleted before its replacement is in place, and a rename is a single step of the file system. The renames of
+all five directories together are not one step, but nobody sees the state between them: they run before the network, the firewall's own unit
 and every service, and a box cut in between finishes them first. So there is no moment at which the box is reachable
 without its filter or runs on half of its state.
 
