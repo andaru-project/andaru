@@ -845,7 +845,7 @@ func (c *syncCoordinator) hasRef(ref string) (bool, error) {
 		return false, err
 	}
 	for line := range strings.Lines(string(packed)) {
-		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
+		if _, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref { // the object's ID and the ref's name
 			return true, nil
 		}
 	}
@@ -1171,13 +1171,14 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	var body strings.Builder
 	first := ""
 	for _, change := range view.Changes {
-		path, label := change.Collection, change.Collection
-		if change.ID != change.Collection {
+		collection := string(change.Collection)
+		path, label := collection, collection
+		if change.ID != collection {
 			path += "/" + change.ID
 			label = path
 			if name := names[path]; name != "" {
 				quoted := " " + strconv.Quote(name) // a quote or line break in a name cannot split the message
-				label, path = change.Collection+quoted, path+quoted
+				label, path = collection+quoted, path+quoted
 			}
 		}
 		first = cmp.Or(first, label)
@@ -1377,7 +1378,7 @@ func (c *syncCoordinator) signer(ctx context.Context, commit string, signers []s
 	}
 	defer os.Remove(file)
 	out, err := c.git(ctx, "", "-c", "gpg.ssh.allowedSignersFile="+file, "log", "-1", "--format=%G?%x00%GS", commit)
-	if status, principal, _ := strings.Cut(strings.TrimSpace(out), "\x00"); err == nil && status == "G" {
+	if status, principal, _ := strings.Cut(strings.TrimSpace(out), "\x00"); err == nil && gitsync.SignatureState(status) == gitsync.SignatureGood {
 		return principal
 	}
 	return ""

@@ -287,7 +287,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 				Family:       model.IPv4,
 				Address:      a.Address,
 				PrefixLength: a.Mask,
-				Source:       iface.Proto,
+				Source:       model.AddressSource(iface.Proto),
 			})
 		}
 		v6 := iface.IPv6Address
@@ -302,7 +302,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 				Family:       model.IPv6,
 				Address:      a.Address,
 				PrefixLength: a.Mask,
-				Source:       iface.Proto,
+				Source:       model.AddressSource(iface.Proto),
 			})
 		}
 		oper := model.OperDown
@@ -313,7 +313,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			DeviceID:   devID,
 			ID:         iface.Interface,
 			Name:       iface.Interface,
-			Kind:       iface.Proto,
+			Kind:       model.SegmentKind(iface.Proto),
 			ParentLink: iface.L3Device,
 			AdminUp:    iface.Up,
 			OperState:  oper,
@@ -344,12 +344,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	for rawMAC, hint := range hostHints {
 		for _, ip := range hint.IPAddrs {
 			snap.Neighbors = append(snap.Neighbors, model.NeighborEntry{
-				DeviceID: devID, Family: model.IPv4, IP: ip, MAC: rawMAC, State: "reachable",
+				DeviceID: devID, Family: model.IPv4, IP: ip, MAC: rawMAC, State: model.NeighborReachable,
 			})
 		}
 		for _, ip := range hint.IP6Addrs {
 			snap.Neighbors = append(snap.Neighbors, model.NeighborEntry{
-				DeviceID: devID, Family: model.IPv6, IP: ip, MAC: rawMAC, State: "reachable",
+				DeviceID: devID, Family: model.IPv6, IP: ip, MAC: rawMAC, State: model.NeighborReachable,
 			})
 		}
 	}

@@ -207,9 +207,10 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	case "addon-log":
-		nLines, err := strconv.Atoi(rest[2])
-		if !addon.ValidSlug(rest[0]) || rest[1] == "" || err != nil || nLines < 1 || nLines > 1000 ||
-			!filepath.IsAbs(rest[3]) || filepath.Clean(rest[3]) != rest[3] || !addon.ValidDigest(rest[4]) {
+		slug, logName, outPath, digest := rest[0], rest[1], rest[3], rest[4]
+		lines, err := strconv.Atoi(rest[2])
+		if !addon.ValidSlug(slug) || logName == "" || err != nil || lines < 1 || lines > 1000 ||
+			!filepath.IsAbs(outPath) || filepath.Clean(outPath) != outPath || !addon.ValidDigest(digest) {
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	}
@@ -238,8 +239,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		current, _ := strconv.ParseInt(rest[1], 10, 64)
 		return addonCatalogFetchVerb(ctx, *stateDir, floor, current, rest[2], stderr)
 	case "addon-log":
-		nLines, _ := strconv.Atoi(rest[2])
-		return addonLogVerb(*stateDir, rest[0], rest[1], nLines, rest[3], rest[4], stderr)
+		slug, logName, outPath, digest := rest[0], rest[1], rest[3], rest[4]
+		lines, _ := strconv.Atoi(rest[2])
+		return addonLogVerb(*stateDir, slug, logName, lines, outPath, digest, stderr)
 	case "set-hostname":
 		return setHostnameVerb(ctx, rest[0], stderr)
 	case "wg-status":

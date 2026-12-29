@@ -44,6 +44,12 @@ func ReadWireGuardStatus(ctx context.Context, run func(ctx context.Context, name
 	return ParseWireGuardDump(out, now)
 }
 
+// How many fields a line of wg show all dump has.
+const (
+	wgInterfaceFields = 5
+	wgPeerFields      = 9
+)
+
 // ParseWireGuardDump reads wg show all dump: per interface a line of name, private key, public key, listen port and
 // fwmark, then per peer a line of name, public key, pre-shared key, endpoint, allowed IPs, latest handshake, bytes
 // received and sent, and keepalive, tab-separated, "(none)" for an empty value.
@@ -62,30 +68,33 @@ func ParseWireGuardDump(data []byte, now time.Time) (WireGuardStatus, error) {
 		f := strings.Split(line, "\t")
 		bad := fmt.Errorf("wg dump line %d: unexpected %d fields", n+1, len(f))
 		switch len(f) {
-		case 5:
-			port, err := strconv.Atoi(f[3])
+		case wgInterfaceFields:
+			name, publicKey, listenPort := f[0], f[2], f[3]
+			port, err := strconv.Atoi(listenPort)
 			if err != nil {
 				return status, bad
 			}
-			status.Interfaces = append(status.Interfaces, WireGuardRuntime{Ifname: f[0], PublicKey: none(f[2]), ListenPort: port, Peers: []WireGuardPeerRuntime{}})
-		case 9:
+			status.Interfaces = append(status.Interfaces, WireGuardRuntime{Ifname: name, PublicKey: none(publicKey), ListenPort: port, Peers: []WireGuardPeerRuntime{}})
+		case wgPeerFields:
+			name, publicKey, endpoint, allowedIPs := f[0], f[1], f[3], f[4]
+			latestHandshake, received, sent := f[5], f[6], f[7]
 			last := len(status.Interfaces) - 1
-			if last < 0 || status.Interfaces[last].Ifname != f[0] {
+			if last < 0 || status.Interfaces[last].Ifname != name {
 				return status, fmt.Errorf("wg dump line %d: a peer before its interface", n+1)
 			}
-			handshake, err1 := strconv.ParseInt(f[5], 10, 64)
-			rx, err2 := strconv.ParseUint(f[6], 10, 64)
-			tx, err3 := strconv.ParseUint(f[7], 10, 64)
+			handshake, err1 := strconv.ParseInt(latestHandshake, 10, 64)
+			rx, err2 := strconv.ParseUint(received, 10, 64)
+			tx, err3 := strconv.ParseUint(sent, 10, 64)
 			if err1 != nil || err2 != nil || err3 != nil {
 				return status, bad
 			}
 			ips := []string{}
-			if allowed := none(f[4]); allowed != "" {
+			if allowed := none(allowedIPs); allowed != "" {
 				ips = strings.Split(allowed, ",")
 			}
 			age := now.Sub(time.Unix(handshake, 0))
 			online := handshake > 0 && age >= 0 && age <= WireGuardOnline
-			status.Interfaces[last].Peers = append(status.Interfaces[last].Peers, WireGuardPeerRuntime{PublicKey: f[1], Endpoint: none(f[3]), AllowedIPs: ips,
+			status.Interfaces[last].Peers = append(status.Interfaces[last].Peers, WireGuardPeerRuntime{PublicKey: publicKey, Endpoint: none(endpoint), AllowedIPs: ips,
 				LatestHandshake: handshake, RxBytes: rx, TxBytes: tx, Online: online})
 		default:
 			return status, bad

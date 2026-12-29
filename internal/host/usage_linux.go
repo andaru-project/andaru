@@ -137,11 +137,14 @@ func ReadUsage(root string, now time.Time) (Usage, error) {
 	seen := map[string]int{}
 	for _, line := range strings.Split(read("/proc/self/mounts"), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 || strings.HasPrefix(fields[2], "fuse") || !strings.HasPrefix(fields[0], "/dev/") && fields[2] != "zfs" {
+		if len(fields) < 3 {
 			continue
 		}
-		device, mountPoint := fields[0], unescapeMount(fields[1])
-		if fields[2] == "zfs" {
+		device, mountPoint, fsType := fields[0], unescapeMount(fields[1]), fields[2]
+		if strings.HasPrefix(fsType, "fuse") || !strings.HasPrefix(device, "/dev/") && fsType != "zfs" {
+			continue
+		}
+		if fsType == "zfs" {
 			device, _, _ = strings.Cut(device, "/")
 		}
 		var size syscall.Statfs_t
@@ -153,7 +156,7 @@ func ReadUsage(root string, now time.Time) (Usage, error) {
 		if unit == 0 {
 			unit = uint64(size.Bsize)
 		}
-		entry := FileSystem{MountPoint: mountPoint, Type: fields[2], TotalBytes: size.Blocks * unit, AvailableBytes: size.Bavail * unit}
+		entry := FileSystem{MountPoint: mountPoint, Type: fsType, TotalBytes: size.Blocks * unit, AvailableBytes: size.Bavail * unit}
 		if index, ok := seen[device]; !ok {
 			seen[device] = len(usage.FileSystems)
 			usage.FileSystems = append(usage.FileSystems, entry)

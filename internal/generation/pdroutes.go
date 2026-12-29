@@ -165,7 +165,7 @@ func lease6Records(cfg kea6Config, leases []keaLease, static4 map[string]bool) [
 	for _, l := range leases {
 		domain, ok := domains[l.Subnet]
 		label, _, _ := strings.Cut(strings.ToLower(l.Hostname), ".")
-		if !ok || l.Type != "IA_NA" || l.State != 0 || !leaseLabel.MatchString(label) || taken[label] {
+		if !ok || l.Type != "IA_NA" || l.State != keaLeaseActive || !leaseLabel.MatchString(label) || taken[label] {
 			continue
 		}
 		name := label + "." + domain + "."
@@ -244,7 +244,7 @@ func (r Realizer) waitingInterfaces(cfg kea6Config) map[string]bool {
 func (r Realizer) syncRoutes(ctx context.Context, leases []keaLease, table map[string]nextHop, served func(netip.Prefix, nextHop) bool, pools, waiting map[string]bool) error {
 	wanted := map[string]nextHop{}
 	for _, l := range leases {
-		if l.Type != "IA_PD" || l.State != 0 {
+		if l.Type != "IA_PD" || l.State != keaLeaseActive {
 			continue
 		}
 		a, err := netip.ParseAddr(l.Address)

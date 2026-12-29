@@ -154,7 +154,7 @@ func sshChanges(view config.ObjectView, s sshSettings) config.Changes {
 	management["ssh"] = s
 	value, _ := json.Marshal(management) // decoded from JSON, so it encodes
 	version := view.Version
-	return config.Changes{Operations: []config.Operation{{Op: "replace", Collection: "management", ExpectedVersion: &version, Value: value}}}
+	return config.Changes{Operations: []config.Operation{{Op: config.OpReplace, Collection: config.CollectionManagement, ExpectedVersion: &version, Value: value}}}
 }
 
 // runSSH is andaru ctl ssh: it turns SSH on or off, and sets its port, whether it accepts passwords, admin's keys and

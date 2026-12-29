@@ -301,7 +301,7 @@ func TestParseHelpers(t *testing.T) {
 			t.Errorf("parseUptime(%q) = %d, want %d", in, got, want)
 		}
 	}
-	for in, want := range map[string]string{"pppoe0": "pppoe", "ppp0": "other", "igc0": "ethernet", "wg1": "wireguard"} {
+	for in, want := range map[string]model.SegmentKind{"pppoe0": "pppoe", "ppp0": "other", "igc0": "ethernet", "wg1": "wireguard"} {
 		if got := segmentKind(in); got != want {
 			t.Errorf("segmentKind(%q) = %s, want %s", in, got, want)
 		}

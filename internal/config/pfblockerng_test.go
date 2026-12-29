@@ -457,7 +457,7 @@ func TestPfBlockerNGChanges(t *testing.T) {
 	if l := s.Config.PfBlockerNG.IPLists; len(l) != 2 || l[0].ID != p.Created["b"] {
 		t.Fatalf("%+v", l)
 	}
-	version := func(c, id string) string { return string(versionOf(&s, objectKey{c, id}).Version) }
+	version := func(c Collection, id string) string { return string(versionOf(&s, objectKey{c, id}).Version) }
 	// {} keeps a stored secret; a proxy left out goes with its password.
 	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.credentials","id":"`+creds+`","expectedVersion":"`+version("pfblockerng.credentials", creds)+`","value":{"name":"renamed","secrets":{"token":{}}}},
 		{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"`+version("pfblockerng.ipSettings", "pfblockerng.ipSettings")+`","value":`+value(pfbSettingsMap(nil))+`}]}`)
@@ -513,8 +513,8 @@ func TestPfBlockerNGFeedIDs(t *testing.T) {
 		return `{"op":"create","collection":"` + collection + `","value":` + string(raw) + `}`
 	}
 	feed := create("pfblockerng.ipFeeds", pfbFeedMap(nil))
-	remove := func(collection, id string) string {
-		return `{"op":"delete","collection":"` + collection + `","id":"` + id + `","expectedVersion":"` + string(versionOf(&s, objectKey{collection, id}).Version) + `"}`
+	remove := func(collection Collection, id string) string {
+		return `{"op":"delete","collection":"` + string(collection) + `","id":"` + id + `","expectedVersion":"` + string(versionOf(&s, objectKey{collection, id}).Version) + `"}`
 	}
 	if _, err := run(t, &s, batch(feed+","+feed)); !strings.Contains(faultText(err), string(changesObjectExists)) {
 		t.Fatalf("one ID twice in a batch: %s", faultText(err))
@@ -542,7 +542,7 @@ func TestPfBlockerNGFeedIDs(t *testing.T) {
 // own key and parameters. The place is the operation's, not one in the saved declaration.
 func TestPfBlockerNGRefusesAnotherFeed(t *testing.T) {
 	reason := msg.New(pfblockerngCredentialField).With(map[string]any{"field": "token"})
-	op := func(op, id, version string, value map[string]any) Operation {
+	op := func(op Op, id, version string, value map[string]any) Operation {
 		raw, err := json.Marshal(value)
 		if err != nil {
 			t.Fatal(err)

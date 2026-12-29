@@ -71,10 +71,10 @@ func applyFindings(in gateInput) []render.Finding {
 			ID         string `json:"id"`
 			Addressing struct {
 				IPv6 struct {
-					Mode string `json:"mode"`
+					Mode render.IPv6Mode `json:"mode"`
 					RA   *struct {
-						Mode                        string `json:"mode"`
-						Enabled, Managed, OtherInfo bool   // the form saved before modes
+						Mode                        render.RAMode `json:"mode"`
+						Enabled, Managed, OtherInfo bool          // the form saved before modes
 					} `json:"ra"`
 				} `json:"ipv6"`
 			} `json:"addressing"`
@@ -92,15 +92,15 @@ func applyFindings(in gateInput) []render.Finding {
 	_ = json.Unmarshal(in.Declaration, &declared)
 	for i, s := range declared.Segments {
 		ra := s.Addressing.IPv6.RA
-		advertised := ra != nil && ra.Mode != "disabled" && (ra.Mode != "" || ra.Enabled)
+		advertised := ra != nil && ra.Mode != render.RADisabled && (ra.Mode != "" || ra.Enabled)
 		served := slices.IndexFunc(declared.DHCP6, func(e dhcp6Gate) bool { return e.Segment == s.ID }) >= 0
-		if ra != nil && !served && (slices.Contains([]string{"managed", "assisted", "stateless"}, ra.Mode) || ra.Mode == "" && ra.Enabled && (ra.Managed || ra.OtherInfo)) {
+		if ra != nil && !served && (slices.Contains([]render.RAMode{render.RAManaged, render.RAAssisted, render.RAStateless}, ra.Mode) || ra.Mode == "" && ra.Enabled && (ra.Managed || ra.OtherInfo)) {
 			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), msg.New(applyRaNeedsDHCP6))
 		} else if declared.Management.Segment == "" && advertised {
 			// IPv6 forwarding stays off without the filter: clients would send everything to a router that drops it.
 			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/ra/mode", i), msg.New(applyRaNeedsFilter))
 		}
-		if declared.Management.Segment == "" && s.Addressing.IPv6.Mode == "delegated" && !advertised {
+		if declared.Management.Segment == "" && s.Addressing.IPv6.Mode == render.IPv6Delegated && !advertised {
 			refuse("APPLY_UNSUPPORTED", fmt.Sprintf("/segments/%d/addressing/ipv6/mode", i), msg.New(applyDelegatedPrefixNeedsFilter))
 		}
 	}

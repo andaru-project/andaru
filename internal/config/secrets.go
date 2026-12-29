@@ -194,87 +194,87 @@ func heldSecrets(d *declaration) []heldSecret {
 	var out []heldSecret
 	for i := range d.Links {
 		if l := &d.Links[i]; l.Password != nil {
-			out = append(out, heldSecret{key: objectKey{"links", l.ID}, scope: "core", path: fmt.Sprintf("/links/%d/password", i), ref: l.Password})
+			out = append(out, heldSecret{key: objectKey{CollectionLinks, l.ID}, scope: "core", path: fmt.Sprintf("/links/%d/password", i), ref: l.Password})
 		}
 	}
 	for i := range d.Notifications.Channels {
 		c := &d.Notifications.Channels[i]
 		for _, s := range c.secrets() {
 			if s.ref != nil {
-				out = append(out, heldSecret{key: objectKey{"notifications.channels", c.ID}, scope: "core", path: fmt.Sprintf("/notifications/channels/%d%s", i, s.path), ref: s.ref})
+				out = append(out, heldSecret{key: objectKey{CollectionChannels, c.ID}, scope: "core", path: fmt.Sprintf("/notifications/channels/%d%s", i, s.path), ref: s.ref})
 			}
 		}
 	}
-	pkiKey := func(collection, id, kind string, i int, ref *secretReference) {
+	pkiKey := func(collection Collection, id, kind string, i int, ref *secretReference) {
 		if ref != nil {
 			out = append(out, heldSecret{key: objectKey{collection, id}, scope: "core", path: fmt.Sprintf("/pki/%s/%d/keyRef", kind, i), ref: ref})
 		}
 	}
 	for i := range d.PKI.CAs {
-		pkiKey("pki.cas", d.PKI.CAs[i].ID, "cas", i, d.PKI.CAs[i].KeyRef)
+		pkiKey(CollectionCAs, d.PKI.CAs[i].ID, "cas", i, d.PKI.CAs[i].KeyRef)
 	}
 	for i := range d.PKI.Certificates {
-		pkiKey("pki.certificates", d.PKI.Certificates[i].ID, "certificates", i, &d.PKI.Certificates[i].KeyRef)
+		pkiKey(CollectionCertificates, d.PKI.Certificates[i].ID, "certificates", i, &d.PKI.Certificates[i].KeyRef)
 	}
 	for i := range d.PKI.TLSCryptKeys {
-		pkiKey("pki.tlsCryptKeys", d.PKI.TLSCryptKeys[i].ID, "tlsCryptKeys", i, &d.PKI.TLSCryptKeys[i].KeyRef)
+		pkiKey(CollectionTLSCryptKeys, d.PKI.TLSCryptKeys[i].ID, "tlsCryptKeys", i, &d.PKI.TLSCryptKeys[i].KeyRef)
 	}
 	for i := range d.ACME.Accounts {
 		for _, s := range d.ACME.Accounts[i].secrets() {
 			if s.ref != nil {
-				out = append(out, heldSecret{key: objectKey{"acme.accounts", d.ACME.Accounts[i].ID}, scope: "core", path: fmt.Sprintf("/acme/accounts/%d%s", i, s.path), ref: s.ref})
+				out = append(out, heldSecret{key: objectKey{CollectionACMEAccounts, d.ACME.Accounts[i].ID}, scope: "core", path: fmt.Sprintf("/acme/accounts/%d%s", i, s.path), ref: s.ref})
 			}
 		}
 	}
 	for i := range d.ACME.Orders {
 		for _, s := range d.ACME.Orders[i].secrets() {
 			if s.ref != nil {
-				out = append(out, heldSecret{key: objectKey{"acme.orders", d.ACME.Orders[i].ID}, scope: "core", path: fmt.Sprintf("/acme/orders/%d%s", i, s.path), ref: s.ref})
+				out = append(out, heldSecret{key: objectKey{CollectionACMEOrders, d.ACME.Orders[i].ID}, scope: "core", path: fmt.Sprintf("/acme/orders/%d%s", i, s.path), ref: s.ref})
 			}
 		}
 	}
 	for i := range d.VPN.WireGuard {
 		w := &d.VPN.WireGuard[i]
 		for _, s := range w.secrets() {
-			out = append(out, heldSecret{key: objectKey{"vpn.wireguard", w.ID}, scope: "core", path: fmt.Sprintf("/vpn/wireguard/%d%s", i, s.path), ref: s.ref})
+			out = append(out, heldSecret{key: objectKey{CollectionWireGuard, w.ID}, scope: "core", path: fmt.Sprintf("/vpn/wireguard/%d%s", i, s.path), ref: s.ref})
 		}
 	}
 	for i := range d.VPN.IPsec {
 		c := &d.VPN.IPsec[i]
 		for _, s := range c.secrets() {
-			out = append(out, heldSecret{key: objectKey{"vpn.ipsec", c.ID}, scope: "core", path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), ref: s.ref})
+			out = append(out, heldSecret{key: objectKey{CollectionIPsec, c.ID}, scope: "core", path: fmt.Sprintf("/vpn/ipsec/%d%s", i, s.path), ref: s.ref})
 		}
 	}
 	for i := range d.VPN.OpenVPN {
 		o := &d.VPN.OpenVPN[i]
 		for _, s := range o.secrets() {
-			out = append(out, heldSecret{key: objectKey{"vpn.openvpn", o.ID}, scope: "core", path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), ref: s.ref})
+			out = append(out, heldSecret{key: objectKey{CollectionOpenVPN, o.ID}, scope: "core", path: fmt.Sprintf("/vpn/openvpn/%d%s", i, s.path), ref: s.ref})
 		}
 	}
 	for i := range d.DDNS {
 		e := &d.DDNS[i]
 		for _, s := range e.secrets() {
-			out = append(out, heldSecret{key: objectKey{"ddns", e.ID}, scope: "core", path: fmt.Sprintf("/ddns/%d%s", i, s.path), ref: s.ref})
+			out = append(out, heldSecret{key: objectKey{CollectionDDNS, e.ID}, scope: "core", path: fmt.Sprintf("/ddns/%d%s", i, s.path), ref: s.ref})
 		}
 	}
 	if m := d.Metrics; m != nil {
 		for _, s := range m.secrets() {
-			out = append(out, heldSecret{key: listKey("metrics"), scope: "core", path: "/metrics" + s.path, ref: s.ref})
+			out = append(out, heldSecret{key: listKey(CollectionMetrics), scope: "core", path: "/metrics" + s.path, ref: s.ref})
 		}
 	}
 	if o := d.OIDC; o != nil {
 		for _, s := range o.secrets() {
-			out = append(out, heldSecret{key: listKey("oidc"), scope: "core", path: "/oidc" + s.path, ref: s.ref})
+			out = append(out, heldSecret{key: listKey(CollectionOIDC), scope: "core", path: "/oidc" + s.path, ref: s.ref})
 		}
 	}
 	for i := range d.PfBlockerNG.Credentials {
 		c := &d.PfBlockerNG.Credentials[i]
 		for _, s := range c.secrets() {
-			out = append(out, heldSecret{key: objectKey{"pfblockerng.credentials", c.ID}, scope: "core", path: fmt.Sprintf("/pfblockerng/credentials/%d%s", i, s.path), ref: s.ref})
+			out = append(out, heldSecret{key: objectKey{CollectionPfBlockerNGCredentials, c.ID}, scope: "core", path: fmt.Sprintf("/pfblockerng/credentials/%d%s", i, s.path), ref: s.ref})
 		}
 	}
 	for _, s := range d.PfBlockerNG.IPSettings.secrets() {
-		out = append(out, heldSecret{key: listKey("pfblockerng.ipSettings"), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
+		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGIPSettings), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
@@ -283,7 +283,7 @@ func heldSecrets(d *declaration) []heldSecret {
 			ref := o.ref
 			m := o.parent[o.name].(map[string]any)
 			out = append(out, heldSecret{
-				key:      objectKey{"addons", a.ID},
+				key:      objectKey{CollectionAddons, a.ID},
 				scope:    scope,
 				path:     fmt.Sprintf("/addons/%d/settings%s", i, o.path),
 				property: o.property,
@@ -306,59 +306,59 @@ type secretField struct {
 
 // secretKind is the kind of secret a collection holds. A secret is bound to its kind: a link's password, a channel's
 // secrets, and an add-on's secrets are isolated so none may reach another's.
-func secretKind(collection string) string {
+func secretKind(collection Collection) string {
 	switch collection {
-	case "notifications.channels":
+	case CollectionChannels:
 		return "notification"
-	case "addons":
+	case CollectionAddons:
 		return "addon"
-	case "pki.cas", "pki.certificates", "pki.tlsCryptKeys":
+	case CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys:
 		return "pki"
-	case "acme.accounts", "acme.orders":
+	case CollectionACMEAccounts, CollectionACMEOrders:
 		return "acme"
-	case "vpn.wireguard":
+	case CollectionWireGuard:
 		return "wireguard"
-	case "vpn.ipsec":
+	case CollectionIPsec:
 		return "ipsec"
-	case "vpn.openvpn":
+	case CollectionOpenVPN:
 		return "openvpn"
-	case "ddns":
+	case CollectionDDNS:
 		return "ddns"
-	case "metrics":
+	case CollectionMetrics:
 		return "metrics"
-	case "oidc":
+	case CollectionOIDC:
 		return "oidc"
-	case "pfblockerng.credentials", "pfblockerng.ipSettings":
+	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
 		return "pfblockerng"
 	default:
 		return "password"
 	}
 }
 
-func secretScopeForOp(collection, id string) string {
-	if collection == "addons" {
+func secretScopeForOp(collection Collection, id string) string {
+	if collection == CollectionAddons {
 		return addonSecretScope(id)
 	}
 	return "core"
 }
 
-func secretFields(collection string, value map[string]any) []secretField {
+func secretFields(collection Collection, value map[string]any) []secretField {
 	switch collection {
-	case "links":
+	case CollectionLinks:
 		return []secretField{{"/password", value, "password"}}
-	case "pki.cas", "pki.certificates", "pki.tlsCryptKeys":
+	case CollectionCAs, CollectionCertificates, CollectionTLSCryptKeys:
 		return []secretField{{"/keyRef", value, "keyRef"}}
-	case "acme.accounts", "acme.orders":
+	case CollectionACMEAccounts, CollectionACMEOrders:
 		return acmeSecretFields(collection, value)
-	case "vpn.wireguard":
+	case CollectionWireGuard:
 		return wireguardSecretFields(value)
-	case "vpn.ipsec":
+	case CollectionIPsec:
 		return ipsecSecretFields(value)
-	case "vpn.openvpn":
+	case CollectionOpenVPN:
 		return openvpnSecretFields(value)
-	case "ddns", "pfblockerng.credentials":
+	case CollectionDDNS, CollectionPfBlockerNGCredentials:
 		return ddnsSecretFields(value)
-	case "pfblockerng.ipSettings":
+	case CollectionPfBlockerNGIPSettings:
 		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}
 		if maxmind, ok := value["maxmind"].(map[string]any); ok {
 			fields = append(fields, secretField{"/maxmind/licenseKey", maxmind, "licenseKey"})
@@ -367,11 +367,11 @@ func secretFields(collection string, value map[string]any) []secretField {
 			fields = append(fields, secretField{"/proxy/password", proxy, "password"})
 		}
 		return fields
-	case "metrics":
+	case CollectionMetrics:
 		return metricsSecretFields(value)
-	case "oidc":
+	case CollectionOIDC:
 		return []secretField{{"/clientSecret", value, "clientSecret"}}
-	case "notifications.channels":
+	case CollectionChannels:
 		var out []secretField
 		for _, kind := range []struct {
 			name   string
@@ -384,7 +384,7 @@ func secretFields(collection string, value map[string]any) []secretField {
 			}
 		}
 		return out
-	case "addons":
+	case CollectionAddons:
 		settings, ok := value["settings"].(map[string]any)
 		if !ok {
 			return nil

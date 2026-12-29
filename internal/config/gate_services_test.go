@@ -31,7 +31,7 @@ func TestGateServicesSave(t *testing.T) {
 	s := initialState()
 	mustRun(t, &s, string(batch))
 
-	create := func(collection string, body []byte) string {
+	create := func(collection Collection, body []byte) string {
 		t.Helper()
 		id, p, err := pkiCreate(t, &s, collection, body, s.Version+"0")
 		if err != nil {

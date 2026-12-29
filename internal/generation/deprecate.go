@@ -35,18 +35,30 @@ type replaced struct {
 // addresses from it. Its router fields repeat networkd's, so clients keep their default route as they were.
 // The kernel fills the checksum on a raw ICMPv6 socket.
 func advertisement(old netip.Prefix, valid uint32, routerLifetime uint16, managed, other bool, preference string) []byte {
+	const ( // RFC 4861 sections 4.2 and 4.6.2, RFC 4191 section 2.1
+		routerAdvertisement = 134
+		curHopLimit         = 64
+		managedFlag         = 0x80
+		otherFlag           = 0x40
+		preferenceHigh      = 0x08
+		preferenceLow       = 0x18
+		prefixInformation   = 3
+		optionLength        = 4 // in units of 8 bytes
+		onLinkFlag          = 0x80
+		autonomousFlag      = 0x40
+	)
 	b := make([]byte, 48)
-	b[0], b[4] = 134, 64
+	b[0], b[4] = routerAdvertisement, curHopLimit
 	if managed {
-		b[5] |= 0x80
+		b[5] |= managedFlag
 	}
 	if other {
-		b[5] |= 0x40
+		b[5] |= otherFlag
 	}
-	b[5] |= map[string]byte{"high": 0x08, "low": 0x18}[preference]
+	b[5] |= map[string]byte{"high": preferenceHigh, "low": preferenceLow}[preference]
 	binary.BigEndian.PutUint16(b[6:], routerLifetime)
 	opt := b[16:]
-	opt[0], opt[1], opt[2], opt[3] = 3, 4, byte(old.Bits()), 0xc0 // on-link and autonomous
+	opt[0], opt[1], opt[2], opt[3] = prefixInformation, optionLength, byte(old.Bits()), onLinkFlag|autonomousFlag
 	binary.BigEndian.PutUint32(opt[4:], valid)
 	a := old.Masked().Addr().As16()
 	copy(opt[16:], a[:])

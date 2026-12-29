@@ -149,69 +149,75 @@ var Writer = "development"
 var changeTables = []string{"object_changes", "policy_changes", "service_changes", "nat_changes", "dhcp6_changes", "vip_changes", "role_changes", "firewall_changes", "notification_changes", "addon_changes", "pki_ca_changes", "pki_certificate_changes", "pki_tlscrypt_changes", "acme_account_changes", "acme_order_changes", "route_changes", "vpn_wireguard_changes", "vpn_ipsec_changes", "upnp_changes", "vpn_openvpn_changes", "ddns_changes", "metrics_changes", "logs_changes", "system_changes", "oidc_changes", "pfblockerng_changes"}
 
 // changeTable is where a collection's object versions are recorded.
-func changeTable(collection string) string {
+func changeTable(collection Collection) string {
 	if legacyCollections[collection] != nil {
 		return "firewall_changes"
 	}
-	if collection == "links" || collection == "segments" || collection == "zones" {
+	if collection == CollectionLinks || collection == CollectionSegments || collection == CollectionZones {
 		return "object_changes"
 	}
-	if collection == "dhcp" || collection == "dns" {
+	if collection == CollectionDHCP || collection == CollectionDNS {
 		return "service_changes"
 	}
-	if collection == "virtualAddresses" {
+	if collection == CollectionVirtualAddresses {
 		return "vip_changes"
 	}
-	if collection == "notifications.channels" {
+	if collection == CollectionChannels {
 		return "notification_changes"
 	}
-	if collection == "addons" {
+	if collection == CollectionAddons {
 		return "addon_changes"
 	}
-	if t, ok := map[string]string{"pki.cas": "pki_ca_changes", "pki.certificates": "pki_certificate_changes", "pki.tlsCryptKeys": "pki_tlscrypt_changes", "acme.accounts": "acme_account_changes", "acme.orders": "acme_order_changes"}[collection]; ok {
+	if t, ok := map[Collection]string{
+		CollectionCAs:          "pki_ca_changes",
+		CollectionCertificates: "pki_certificate_changes",
+		CollectionTLSCryptKeys: "pki_tlscrypt_changes",
+		CollectionACMEAccounts: "acme_account_changes",
+		CollectionACMEOrders:   "acme_order_changes",
+	}[collection]; ok {
 		return t
 	}
-	if collection == "routes" {
+	if collection == CollectionRoutes {
 		return "route_changes"
 	}
-	if collection == "vpn.wireguard" {
+	if collection == CollectionWireGuard {
 		return "vpn_wireguard_changes"
 	}
-	if collection == "vpn.ipsec" {
+	if collection == CollectionIPsec {
 		return "vpn_ipsec_changes"
 	}
-	if collection == "upnp" {
+	if collection == CollectionUPnP {
 		return "upnp_changes"
 	}
-	if collection == "vpn.openvpn" {
+	if collection == CollectionOpenVPN {
 		return "vpn_openvpn_changes"
 	}
-	if collection == "ddns" {
+	if collection == CollectionDDNS {
 		return "ddns_changes"
 	}
-	if collection == "metrics" {
+	if collection == CollectionMetrics {
 		return "metrics_changes"
 	}
-	if collection == "logs" {
+	if collection == CollectionLogs {
 		return "logs_changes"
 	}
-	if collection == "system" {
+	if collection == CollectionSystem {
 		return "system_changes"
 	}
-	if collection == "oidc" {
+	if collection == CollectionOIDC {
 		return "oidc_changes"
 	}
 	switch collection {
-	case "pfblockerng.ipFeeds", "pfblockerng.ipLists", "pfblockerng.scripts", "pfblockerng.hooks", "pfblockerng.credentials", "pfblockerng.ipSettings":
+	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGIPLists, CollectionPfBlockerNGScripts, CollectionPfBlockerNGHooks, CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
 		return "pfblockerng_changes"
 	}
-	if collection == "dhcp6" {
+	if collection == CollectionDHCP6 {
 		return "dhcp6_changes"
 	}
-	if collection == "roles" {
+	if collection == CollectionRoles {
 		return "role_changes"
 	}
-	if collection == "nat.portForwards" || collection == "nat.oneToOne" {
+	if collection == CollectionPortForwards || collection == CollectionOneToOneNAT {
 		return "nat_changes"
 	}
 	return "policy_changes"

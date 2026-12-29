@@ -919,3 +919,16 @@ func TestManifestDefaultMetric(t *testing.T) {
 		}
 	}
 }
+
+// A value of the wrong JSON type is reported in the author's terms, not by the name of a Go type.
+func TestManifestWrongTypeNamesNoGoType(t *testing.T) {
+	_, err := ParseManifest([]byte(`{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}], "runtime": {"profile": 42}}`))
+	if err == nil || !strings.Contains(err.Error(), "Manifest.runtime.profile of type string") {
+		t.Fatalf("error = %v", err)
+	}
+	// Only a text's type is renamed: a number stays one.
+	_, err = ParseManifest([]byte(`{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.0.0 <2.0.0"}], "runtime": {"stopTimeoutSeconds": "x"}}`))
+	if err == nil || !strings.HasSuffix(err.Error(), "Manifest.runtime.stopTimeoutSeconds of type int") {
+		t.Fatalf("error = %v", err)
+	}
+}

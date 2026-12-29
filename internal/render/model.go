@@ -19,7 +19,7 @@ type secretRef struct {
 
 type link struct {
 	ID                 string     `json:"id"`
-	Kind               string     `json:"kind"`
+	Kind               LinkKind   `json:"kind"`
 	MTU                int        `json:"mtu"`
 	Enabled            bool       `json:"enabled"`
 	PermanentMac       string     `json:"permanentMac"`
@@ -44,7 +44,7 @@ type link struct {
 	Offloads map[string]bool `json:"offloads"`
 }
 type advertisement struct {
-	Mode              string `json:"mode"`
+	Mode              RAMode `json:"mode"`
 	Priority          string `json:"priority"`
 	RouterLifetime    *int   `json:"routerLifetime"`
 	ValidLifetime     *int   `json:"validLifetime"`
@@ -61,29 +61,29 @@ type advertisement struct {
 }
 
 // mode is the advertisement mode, the legacy form mapped onto it; none at all is "disabled".
-func (a *advertisement) mode() string {
+func (a *advertisement) mode() RAMode {
 	switch {
 	case a == nil:
-		return "disabled"
+		return RADisabled
 	case a.Mode != "":
 		return a.Mode
 	case !a.Enabled:
-		return "disabled"
+		return RADisabled
 	case a.Managed:
-		return "managed"
+		return RAManaged
 	case a.OtherInfo:
-		return "stateless"
+		return RAStateless
 	}
-	return "unmanaged"
+	return RAUnmanaged
 }
 
 type ipv4 struct {
-	Mode      string   `json:"mode"`
+	Mode      IPv4Mode `json:"mode"`
 	Addresses []string `json:"addresses"`
 	Gateway   string   `json:"gateway"`
 }
 type ipv6 struct {
-	Mode                string         `json:"mode"`
+	Mode                IPv6Mode       `json:"mode"`
 	Addresses           []string       `json:"addresses"`
 	Gateway             string         `json:"gateway"`
 	RequestPrefixLength *int           `json:"requestPrefixLength"`

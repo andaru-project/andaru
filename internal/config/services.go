@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the DHCP and DNS services.
@@ -108,7 +109,7 @@ func servedPrefix(d *declaration, id string) (netip.Prefix, bool) {
 // address the DNS service listens on, whatever prefix the upstream delegates.
 func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || (d.Segments[i].Addressing.IPv6.Mode != "static" && d.Segments[i].Addressing.IPv6.Mode != "delegated") {
+	if i < 0 || (d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static && d.Segments[i].Addressing.IPv6.Mode != render.IPv6Delegated) {
 		return netip.Prefix{}, false
 	}
 	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {
@@ -122,7 +123,7 @@ func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 // ownAddresses are a static segment's IPv4 addresses, none of which DHCP may hand out.
 func ownAddresses(d *declaration, id string) []netip.Prefix {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv4.Mode != "static" {
+	if i < 0 || d.Segments[i].Addressing.IPv4.Mode != render.IPv4Static {
 		return nil
 	}
 	var out []netip.Prefix
@@ -183,7 +184,7 @@ func validateServices(d *declaration) []FieldError {
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 			bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 		}
-		var taken [][2]netip.Addr
+		var taken []addressRange
 		for j, r := range e.Ranges {
 			rp := fmt.Sprintf("%s/ranges/%d", p, j)
 			first, e1 := netip.ParseAddr(r.First)
@@ -199,10 +200,10 @@ func validateServices(d *declaration) []FieldError {
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
 			case edge(first) || edge(last):
 				bad(rp, msg.New(dhcpRangeHoldsNetwork))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
 				bad(rp, msg.New(dhcpRangeOverlaps))
 			default:
-				taken = append(taken, [2]netip.Addr{first, last})
+				taken = append(taken, addressRange{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
@@ -215,7 +216,7 @@ func validateServices(d *declaration) []FieldError {
 			switch {
 			case err != nil || !a.Is4() || !inSubnet(a) || edge(a):
 				bad(p+"/gateway", msg.New(dhcpGatewayInvalid))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 				bad(p+"/gateway", msg.New(dhcpGatewayInRange))
 			}
 		}
@@ -347,7 +348,7 @@ func validateServices(d *declaration) []FieldError {
 // servedV6Static is a static IPv6 segment's first /64 that is not link-local: the subnet DHCPv6 serves.
 func servedV6Static(d *declaration, id string) (netip.Prefix, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != "static" {
+	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static {
 		return netip.Prefix{}, false
 	}
 	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {
@@ -417,7 +418,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 			bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 		}
-		var taken [][2]netip.Addr
+		var taken []addressRange
 		for j, r := range e.Ranges {
 			rp := fmt.Sprintf("%s/ranges/%d", p, j)
 			first, e1 := netip.ParseAddr(r.First)
@@ -431,10 +432,10 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 				bad(rp, msg.New(dhcp6RangeOutsideSubnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
 				bad(rp, msg.New(dhcpRangeOverlaps))
 			default:
-				taken = append(taken, [2]netip.Addr{first, last})
+				taken = append(taken, addressRange{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
@@ -509,7 +510,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 					bad(lp+"/address", msg.New(dhcp6LeaseAddressOutside))
 				case holdsOwn(a, a):
 					bad(lp+"/address", msg.New(dhcpLeaseIsOwn))
-				case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
+				case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 					bad(lp+"/address", msg.New(dhcp6LeaseInRange))
 				case addresses[a]:
 					bad(lp+"/address", msg.New(dhcpLeaseAddressTaken))

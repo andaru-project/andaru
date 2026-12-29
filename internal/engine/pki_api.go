@@ -61,7 +61,7 @@ const (
 )
 
 // pkiKinds maps the PKI collections' path names to their collections.
-var pkiKinds = map[string]string{"cas": "pki.cas", "certificates": "pki.certificates", "tls-crypt-keys": "pki.tlsCryptKeys"}
+var pkiKinds = map[string]config.Collection{"cas": config.CollectionCAs, "certificates": config.CollectionCertificates, "tls-crypt-keys": config.CollectionTLSCryptKeys}
 
 type pendingRenewal struct {
 	id string
@@ -335,9 +335,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			}
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
 			switch {
-			case i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil:
+			case i >= 0 && manifest.Properties[i].Type == addon.TypeCertificateReference && manifest.Properties[i].Binding != nil:
 				prop := manifest.Properties[i]
-				needsKey = prop.Format != "trust"
+				needsKey = prop.Format != addon.FormatTrust
 				files, _ = render.CertificateFiles(prop.Binding, m.CertPEM, m.ChainPEM, key())
 			case placed("cert-" + consumer.CertificateID + ".crt"):
 				// A certificate a settings list names: realized when the live generation placed its files, its key
@@ -420,7 +420,7 @@ func trustedInList(m *addon.Manifest, consumers []config.CertificateConsumer, id
 			}
 			prop = prop.Items[j]
 		}
-		return prop.Type == "certificate-reference" && prop.Format == "trust"
+		return prop.Type == addon.TypeCertificateReference && prop.Format == addon.FormatTrust
 	})
 }
 
@@ -500,7 +500,7 @@ func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // pem sends a CA's or certificate's public PEM, a certificate's chain appended; never a private key.
-func (a *pkiAPI) pem(w http.ResponseWriter, r *http.Request, collection, id string) {
+func (a *pkiAPI) pem(w http.ResponseWriter, r *http.Request, collection config.Collection, id string) {
 	object, err := a.store.PKIObject(r.Context(), collection, id)
 	if err != nil {
 		writeConfigurationError(w, r, err)
@@ -557,7 +557,7 @@ func (a *pkiAPI) revoke(w http.ResponseWriter, r *http.Request, id string) {
 	finish(audit.ResultSuccess)
 	w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 	for _, item := range result.Items {
-		if item.Collection == "pki.cas" {
+		if item.Collection == config.CollectionCAs {
 			writeJSON(w, r, http.StatusOK, config.ObjectView{Value: item.Value, Version: item.Version})
 			return
 		}
@@ -684,7 +684,7 @@ func validName(name string) *apiFailure {
 
 // issuer loads a stored CA able to sign: its certificate and resolved key.
 func (a *pkiAPI) issuer(ctx context.Context, path, id string) (pki.Issuer, *apiFailure) {
-	ca, err := a.store.PKIObject(ctx, "pki.cas", id)
+	ca, err := a.store.PKIObject(ctx, config.CollectionCAs, id)
 	var fault *config.Fault
 	if errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
 		return pki.Issuer{}, invalidMessage(path, msg.New(pkiCaUnknown))

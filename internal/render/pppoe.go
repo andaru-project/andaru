@@ -79,15 +79,15 @@ func (r *renderer) visitPPPoE(i int, named bool) {
 	}
 	a := r.d.Segments[si].Addressing
 	base := fmt.Sprintf("/segments/%d/addressing", si)
-	if a.IPv6.Mode == "static" || a.IPv6.Mode == "delegated" {
+	if a.IPv6.Mode == IPv6Static || a.IPv6.Mode == IPv6Delegated {
 		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/mode", msg.New(pppoeIpv6ModeUnsupported))
 		supported = false
 	}
-	if a.IPv6.RA.mode() != "disabled" {
+	if a.IPv6.RA.mode() != RADisabled {
 		r.find("error", "UNSUPPORTED_COMBINATION", base+"/ipv6/ra", msg.New(pppoeRaUnsupported))
 		supported = false
 	}
-	if a.IPv4.Mode == "none" && a.IPv6.Mode == "none" {
+	if a.IPv4.Mode == IPv4None && a.IPv6.Mode == IPv6None {
 		r.find("error", "UNSUPPORTED_COMBINATION", base, msg.New(pppoeAddressingRequired))
 		supported = false
 	}
@@ -124,12 +124,12 @@ func (r *renderer) pppoe(i int) {
 			"lcp-echo-interval 15", "lcp-echo-failure 4",
 			fmt.Sprintf("mtu %d", l.MTU), fmt.Sprintf("mru %d", l.MTU),
 		}
-		if a.IPv4.Mode == "ppp" {
+		if a.IPv4.Mode == IPv4PPP {
 			lines = append(lines, "noipdefault", "defaultroute")
 		} else {
 			lines = append(lines, "noip")
 		}
-		if a.IPv6.Mode != "none" {
+		if a.IPv6.Mode != IPv6None {
 			lines = append(lines, "+ipv6", "ipv6cp-use-persistent")
 		} else {
 			lines = append(lines, "noipv6")

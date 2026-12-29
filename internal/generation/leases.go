@@ -289,7 +289,7 @@ func leaseRecords(cfg keaConfig, leases []keaLease, static6 map[string]bool) []s
 	for _, l := range leases {
 		domain, ok := domains[l.Subnet]
 		label, _, _ := strings.Cut(strings.ToLower(l.Hostname), ".")
-		if !ok || l.State != 0 || l.Hostname == "" {
+		if !ok || l.State != keaLeaseActive || l.Hostname == "" {
 			continue
 		}
 		if !leaseLabel.MatchString(label) || taken[label] {

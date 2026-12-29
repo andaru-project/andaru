@@ -109,13 +109,23 @@ type FlowControlState struct {
 	Autoneg *bool `json:"autoneg,omitempty"`
 }
 
+// PoEState is what a port does with PoE: one of these, or a device's own word. UniFi's is the configured mode, such as auto.
+type PoEState string
+
+const (
+	PoEDisabled   PoEState = "disabled"
+	PoESearching  PoEState = "searching"
+	PoEDelivering PoEState = "delivering"
+	PoEFault      PoEState = "fault"
+)
+
 // PortPoE captures per-port PoE capability and live delivery.
 type PortPoE struct {
-	Supported bool    `json:"supported"`
-	Enabled   bool    `json:"enabled"`
-	State     string  `json:"state,omitempty"`
-	Watts     float64 `json:"watts,omitempty"`
-	Class     string  `json:"class,omitempty"`
+	Supported bool     `json:"supported"`
+	Enabled   bool     `json:"enabled"`
+	State     PoEState `json:"state,omitempty"`
+	Watts     float64  `json:"watts,omitempty"`
+	Class     string   `json:"class,omitempty"`
 }
 
 // SfpDom captures optical transceiver DDMI/DOM telemetry.

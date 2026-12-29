@@ -327,8 +327,8 @@ func TestIPsecReferences(t *testing.T) {
 	if s.Config.Routes[0].Target.ID != id {
 		t.Fatalf("label not resolved: %+v", s.Config.Routes)
 	}
-	del := func(collection, id string) string {
-		return `{"operations":[{"op":"delete","collection":"` + collection + `","id":"` + id + `","expectedVersion":"` + string(s.Versions[objectKey{collection, id}].Version) + `"}]}`
+	del := func(collection Collection, id string) string {
+		return `{"operations":[{"op":"delete","collection":"` + string(collection) + `","id":"` + id + `","expectedVersion":"` + string(s.Versions[objectKey{collection, id}].Version) + `"}]}`
 	}
 	check := func(t *testing.T) {
 		for name, batch := range map[string]string{

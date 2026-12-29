@@ -486,7 +486,7 @@ func checkOpenVPNSecrets(d *declaration, secrets secretDocument, written map[obj
 	for i := range d.VPN.OpenVPN {
 		o := &d.VPN.OpenVPN[i]
 		if written != nil {
-			if _, ok := written[objectKey{"vpn.openvpn", o.ID}]; !ok {
+			if _, ok := written[objectKey{CollectionOpenVPN, o.ID}]; !ok {
 				continue
 			}
 		}

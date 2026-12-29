@@ -126,8 +126,8 @@ func TestReferencedObjectsCannotBeDeleted(t *testing.T) {
 		{"op":"create","collection":"aliases.ports","localId":"web","value":{"name":"web","protocol":"group","members":["@dns"]}},
 		{"op":"create","collection":"rules","value":{"name":"r","enabled":true,"action":"accept","from":{"zones":["`+zone+`"],"addresses":[]},"to":{"zones":[],"addresses":["@nas"]},"ports":[],"log":false}},
 		{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"`+seg+`"}}]}`)
-	del := func(collection, id string) string {
-		return `{"operations":[{"op":"delete","collection":"` + collection + `","id":"` + id + `","expectedVersion":"` + string(s.Versions[objectKey{collection, id}].Version) + `"}]}`
+	del := func(collection Collection, id string) string {
+		return `{"operations":[{"op":"delete","collection":"` + string(collection) + `","id":"` + id + `","expectedVersion":"` + string(s.Versions[objectKey{collection, id}].Version) + `"}]}`
 	}
 	for name, batch := range map[string]string{
 		"address in a rule":  del("aliases.addresses", p.Created["nas"]),

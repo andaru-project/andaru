@@ -22,7 +22,7 @@ import (
 const addonCgroups = "/sys/fs/cgroup/system.slice"
 
 // addonIPProperties are the unit properties IPAccounting=yes fills, and their series.
-var addonIPProperties = [][2]string{
+var addonIPProperties = []struct{ property, series string }{
 	{"IPIngressBytes", "andaru_addon_network_receive_bytes_total"},
 	{"IPEgressBytes", "andaru_addon_network_transmit_bytes_total"},
 	{"IPIngressPackets", "andaru_addon_network_receive_packets_total"},
@@ -56,7 +56,7 @@ var addonCgroupKeys = []struct {
 var addonPressure = map[string]string{"some": "andaru_addon_pressure_waiting_seconds_total", "full": "andaru_addon_pressure_stalled_seconds_total"}
 
 // addonIOKeys are io.stat's fields and their series.
-var addonIOKeys = [][2]string{
+var addonIOKeys = []struct{ field, series string }{
 	{"rbytes", "andaru_addon_io_read_bytes_total"},
 	{"wbytes", "andaru_addon_io_write_bytes_total"},
 	{"rios", "andaru_addon_io_read_ops_total"},
@@ -64,7 +64,7 @@ var addonIOKeys = [][2]string{
 }
 
 // addonResourceFamilies are the series in the order served, with their type and help.
-var addonResourceFamilies = [][3]string{
+var addonResourceFamilies = []struct{ name, kind, help string }{
 	{"andaru_addon_up", "gauge", "Whether the add-on's unit runs."},
 	{"andaru_addon_cpu_usage_seconds_total", "counter", "CPU time the add-on used."},
 	{"andaru_addon_cpu_user_seconds_total", "counter", "CPU time the add-on used in user mode."},
@@ -100,7 +100,7 @@ const addonShowTimeout = metrics.EngineWait * 2 / 5
 func showAddonUnits(ctx context.Context, units []string) ([]byte, error) {
 	props := []string{"Id"}
 	for _, p := range addonIPProperties {
-		props = append(props, p[0])
+		props = append(props, p.property)
 	}
 	args := append([]string{"show", "--property=" + strings.Join(props, ",")}, units...)
 	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", args...).Output()
@@ -149,8 +149,8 @@ func addonResources(stateDir, cgroups string, show func(context.Context, []strin
 		}
 		var b strings.Builder
 		for _, f := range addonResourceFamilies {
-			if lines := series[f[0]]; len(lines) > 0 {
-				fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n%s\n", f[0], f[2], f[0], f[1], strings.Join(lines, "\n"))
+			if lines := series[f.name]; len(lines) > 0 {
+				fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n%s\n", f.name, f.help, f.name, f.kind, strings.Join(lines, "\n"))
 			}
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
@@ -209,8 +209,8 @@ func readAddonCgroup(dir, labels string, add func(name, labels string, v float64
 	}
 	readNested(dir, "io.stat", func(device string, values map[string]string) {
 		for _, k := range addonIOKeys {
-			if v, err := strconv.ParseUint(values[k[0]], 10, 64); err == nil {
-				add(k[1], labels+`,device="`+device+`"`, float64(v))
+			if v, err := strconv.ParseUint(values[k.field], 10, 64); err == nil {
+				add(k.series, labels+`,device="`+device+`"`, float64(v))
 			}
 		}
 	})
@@ -259,8 +259,8 @@ func addonIPAccounting(out string, owner map[string]string, add func(name, label
 			continue
 		}
 		for _, p := range addonIPProperties {
-			if v, err := strconv.ParseUint(values[p[0]], 10, 64); err == nil {
-				add(p[1], `addon="`+slug+`",unit="`+values["Id"]+`"`, float64(v))
+			if v, err := strconv.ParseUint(values[p.property], 10, 64); err == nil {
+				add(p.series, `addon="`+slug+`",unit="`+values["Id"]+`"`, float64(v))
 			}
 		}
 	}

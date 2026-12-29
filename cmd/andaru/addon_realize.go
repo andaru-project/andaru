@@ -175,7 +175,7 @@ func writeAddonLogOutput(load func() (*addon.Manifest, error), root, stateDir, s
 	if err != nil {
 		return fmt.Errorf("load add-on manifest: %w", err)
 	}
-	idx := slices.IndexFunc(m.Logs, func(l addon.LogSpec) bool { return l.Name == logName && l.Source.Type == "file" })
+	idx := slices.IndexFunc(m.Logs, func(l addon.LogSpec) bool { return l.Name == logName && l.Source.Type == addon.LogSourceFile })
 	if idx < 0 {
 		return fmt.Errorf("unknown file log %q for add-on %q", logName, slug)
 	}

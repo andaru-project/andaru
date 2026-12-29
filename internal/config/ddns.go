@@ -131,13 +131,13 @@ var ddnsHostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[
 // ipv6Uplink says whether a segment reaches out over IPv6: a static gateway, DHCPv6 or SLAAC.
 func ipv6Uplink(s segment) bool {
 	v6 := s.Addressing.IPv6
-	return v6.Gateway != "" || v6.Mode == "dhcp6" || v6.Mode == "slaac"
+	return v6.Gateway != "" || v6.Mode == render.IPv6DHCP6 || v6.Mode == render.IPv6SLAAC
 }
 
 // ddnsStatic64 are a segment's static IPv6 /64 networks, of static addressing or beside a delegated prefix.
 func ddnsStatic64(s segment) []netip.Prefix {
 	var out []netip.Prefix
-	if m := s.Addressing.IPv6.Mode; m != "static" && m != "delegated" {
+	if m := s.Addressing.IPv6.Mode; m != render.IPv6Static && m != render.IPv6Delegated {
 		return nil
 	}
 	for _, a := range s.Addressing.IPv6.Addresses {
@@ -234,7 +234,7 @@ func validateDDNS(d *declaration) []FieldError {
 				case unboundSegment:
 				case anyUplink(d, s):
 					bad(fp+"/segment", msg.New(ddnsLanSegmentExpected))
-				case s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0:
+				case s.Addressing.IPv6.Mode != render.IPv6Delegated && len(ddnsStatic64(s)) == 0:
 					bad(fp+"/segment", msg.New(ddnsSegment64Expected))
 				case f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }):
 					bad(fp+"/ula", msg.New(ddnsSegmentUlaExpected))
@@ -294,7 +294,7 @@ func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[object
 	for i := range d.DDNS {
 		e := &d.DDNS[i]
 		if written != nil {
-			_, ok := written[objectKey{"ddns", e.ID}]
+			_, ok := written[objectKey{CollectionDDNS, e.ID}]
 			// An entry left alone is checked too when another object changed one of its secrets.
 			if !ok && !slices.ContainsFunc(e.secrets(), func(s channelSecret) bool { return s.ref != nil && changed["core\x00"+s.ref.Secret] }) {
 				continue
@@ -334,13 +334,14 @@ type DDNSEntry struct {
 // DDNSFamily is a family's source, with the segment's link (a virtual one by the kernel name the renderer gives it)
 // and, for a host source, the segment's addressing.
 type DDNSFamily struct {
-	Publish                          bool
-	Source, Service, InterfaceID     string
-	ULA                              bool
-	Segment                          string
-	LinkName, LinkKind, PermanentMAC string
-	Delegated                        bool
-	Static64                         []netip.Prefix
+	Publish                      bool
+	Source, Service, InterfaceID string
+	ULA                          bool
+	Segment                      string
+	LinkName, PermanentMAC       string
+	LinkKind                     render.LinkKind
+	Delegated                    bool
+	Static64                     []netip.Prefix
 }
 
 // DDNS returns the saved head's dynamic DNS entries, their segments as the head holds them. A family's link is named as
@@ -365,7 +366,10 @@ func (s *Store) DDNS(ctx context.Context, live Version) (result []DDNSEntry, err
 }
 
 // ddnsLink is a link's identity on the box: the kernel name the renderer gives it, its kind and its permanent MAC.
-type ddnsLink struct{ name, kind, mac string }
+type ddnsLink struct {
+	name, mac string
+	kind      render.LinkKind
+}
 
 func ddnsLinks(d *declaration) map[string]ddnsLink {
 	var named []render.NamedLink
@@ -375,7 +379,7 @@ func ddnsLinks(d *declaration) map[string]ddnsLink {
 	names := render.KernelNames(named)
 	out := map[string]ddnsLink{}
 	for _, l := range d.Links {
-		out[l.ID] = ddnsLink{names[l.ID], l.Kind, l.PermanentMAC}
+		out[l.ID] = ddnsLink{name: names[l.ID], kind: l.Kind, mac: l.PermanentMAC}
 	}
 	return out
 }
@@ -415,7 +419,7 @@ func ddnsEntriesOf(state *savedState, running map[string]ddnsBound) []DDNSEntry 
 				l = r.ddnsLink
 			}
 			out.LinkName, out.LinkKind, out.PermanentMAC = l.name, l.kind, l.mac
-			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == "delegated", ddnsStatic64(s)
+			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == render.IPv6Delegated, ddnsStatic64(s)
 		}
 		return out
 	}

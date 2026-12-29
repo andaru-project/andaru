@@ -232,11 +232,11 @@ func emailMessage(job delivery.Job, from *mail.Address, to []*mail.Address, now 
 	}, job.ID)
 	var b bytes.Buffer
 	domain := from.Address[strings.LastIndex(from.Address, "@")+1:]
-	for _, h := range [][2]string{{"From", from.String()}, {"To", strings.Join(recipients, ",\r\n ")}, // folded: 20 names exceed a line
+	for _, h := range []struct{ name, value string }{{"From", from.String()}, {"To", strings.Join(recipients, ",\r\n ")}, // folded: 20 names exceed a line
 		{"Subject", mime.QEncoding.Encode("utf-8", cut(subject(job), 200))}, {"Date", now.Format(time.RFC1123Z)},
 		{"Message-ID", "<" + id + "@" + domain + ">"}, {"MIME-Version", "1.0"},
 		{"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"}} {
-		b.WriteString(h[0] + ": " + h[1] + "\r\n")
+		b.WriteString(h.name + ": " + h.value + "\r\n")
 	}
 	b.WriteString("\r\n")
 	l := link(job)

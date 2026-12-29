@@ -77,19 +77,21 @@ func aliasFill(stateDir string, script []byte) []byte {
 		return nil
 	}
 	// Each source is read once, so its two families' sets hold the same version of its list.
-	read := map[[2]string][2][]string{}
+	type source struct{ id, hash string }
+	type members struct{ v4, v6 []string }
+	read := map[source]members{}
 	var out strings.Builder
 	for _, set := range sets {
 		var list []string
 		if set.id != "" {
-			key := [2]string{set.id, set.hash}
-			members, ok := read[key]
+			key := source{set.id, set.hash}
+			m, ok := read[key]
 			if !ok {
-				members[0], members[1] = readMembers(stateDir, set.id, set.hash)
-				read[key] = members
+				m.v4, m.v6 = readMembers(stateDir, set.id, set.hash)
+				read[key] = m
 			}
-			if list = members[0]; set.family == "6" {
-				list = members[1]
+			if list = m.v4; set.family == "6" {
+				list = m.v6
 			}
 		}
 		out.WriteString("flush set inet andaru " + set.name + "\n")

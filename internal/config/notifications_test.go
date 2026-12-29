@@ -14,7 +14,7 @@ import (
 
 const opsChannel = `{"name":"ops","kind":"webhook","filter":{"minSeverity":"warning","sources":["upgrade","apply"]},"webhook":{"url":{"secret":"OPS_URL","set":"https://hooks.example/CHANNEL_SECRET_TOKEN","expectedVersion":"0"},"authorization":{"secret":"OPS_AUTH","set":"Bearer CHANNEL_SECRET_AUTH","expectedVersion":"0"}}}`
 
-func channelChange(t *testing.T, s *savedState, op, id string, version Version, body string, next Version) (preparedChange, error) {
+func channelChange(t *testing.T, s *savedState, op Op, id string, version Version, body string, next Version) (preparedChange, error) {
 	t.Helper()
 	var expected *Version
 	if op != "create" {

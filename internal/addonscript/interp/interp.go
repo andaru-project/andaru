@@ -224,9 +224,10 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 	}
 	a := addonscript.Answer{Files: map[string]string{}}
 	for _, item := range d.Items() {
-		switch key, _ := starlark.AsString(item[0]); key {
+		rawKey, value := item[0], item[1]
+		switch key, _ := starlark.AsString(rawKey); key {
 		case "files":
-			files, ok := item[1].(*starlark.Dict)
+			files, ok := value.(*starlark.Dict)
 			if !ok {
 				return addonscript.Answer{}, errors.New(`"files" that is not a dict`)
 			}
@@ -242,7 +243,7 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 				a.Files[name] = text
 			}
 		case "errors":
-			list, ok := item[1].(*starlark.List)
+			list, ok := value.(*starlark.List)
 			if !ok {
 				return addonscript.Answer{}, errors.New(`"errors" that is not a list`)
 			}
@@ -253,19 +254,20 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 				}
 				var fe addonscript.FieldError
 				for _, kv := range e.Items() {
-					k, _ := starlark.AsString(kv[0])
-					s, ok := starlark.AsString(kv[1])
+					rawField, value := kv[0], kv[1]
+					field, _ := starlark.AsString(rawField)
+					s, ok := starlark.AsString(value)
 					switch {
-					case k == "path" && ok:
+					case field == "path" && ok:
 						fe.Path = s
-					case k == "message":
-						m, err := messageOf(kv[1])
+					case field == "message":
+						m, err := messageOf(value)
 						if err != nil {
 							return addonscript.Answer{}, err
 						}
 						fe.Message, fe.Args = m.key, m.args
 					default:
-						return addonscript.Answer{}, fmt.Errorf("an error with %s", kv[0])
+						return addonscript.Answer{}, fmt.Errorf("an error with %s", rawField)
 					}
 				}
 				if fe.Message == "" || !addonscript.JSONPointer.MatchString(fe.Path) {
@@ -274,7 +276,7 @@ func renderAnswer(v starlark.Value) (addonscript.Answer, error) {
 				a.Errors = append(a.Errors, fe)
 			}
 		default:
-			return addonscript.Answer{}, fmt.Errorf("unknown key %s", item[0])
+			return addonscript.Answer{}, fmt.Errorf("unknown key %s", rawKey)
 		}
 	}
 	return a, nil
@@ -295,15 +297,16 @@ func messageOf(v starlark.Value) (message, error) {
 	}
 	var m message
 	for _, kv := range d.Items() {
-		switch k, _ := starlark.AsString(kv[0]); k {
+		rawKey, value := kv[0], kv[1]
+		switch key, _ := starlark.AsString(rawKey); key {
 		case "i18n":
-			s, ok := starlark.AsString(kv[1])
+			s, ok := starlark.AsString(value)
 			if !ok || !strings.HasPrefix(s, addon.MessagesPrefix) {
 				return message{}, fmt.Errorf(`an error whose message key is not a string starting with %q`, addon.MessagesPrefix)
 			}
 			m.key = s
 		case "args":
-			args, ok := kv[1].(*starlark.Dict)
+			args, ok := value.(*starlark.Dict)
 			if !ok {
 				return message{}, bad
 			}

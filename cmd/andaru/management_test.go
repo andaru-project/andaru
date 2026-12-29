@@ -54,7 +54,7 @@ func TestManagementChanges(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, op := range changes.Operations {
-		got[op.Op+" "+op.Collection+" "+op.ID+" @"+string(*op.ExpectedVersion)] = string(op.Value)
+		got[string(op.Op)+" "+string(op.Collection)+" "+op.ID+" @"+string(*op.ExpectedVersion)] = string(op.Value)
 	}
 	want := map[string]string{
 		"replace links " + mgmtLink + " @3":   `{"enabled":true,"id":"` + mgmtLink + `","kind":"ethernet","mtu":1500,"name":"lan0","permanentMac":"52:54:00:aa:bb:03"}`,

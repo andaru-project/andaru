@@ -69,7 +69,8 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
 		route := ""
-		collection, id := "", ""
+		var collection config.Collection
+		id := ""
 		var allowed []string
 		switch {
 		case len(parts) == 1 && parts[0] == "schema":
@@ -91,19 +92,19 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		case len(parts) == 3 && parts[0] == "config" && (parts[1] == "nat" && parts[2] == "outbound" || parts[1] == "pfblockerng" && parts[2] == "ipSettings"),
 			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc"):
 			// A singleton: one object without an ID, version-checked like any other.
-			collection = strings.Join(parts[1:], ".")
-			route, id = "singleton", collection
+			collection = config.Collection(strings.Join(parts[1:], "."))
+			route, id = "singleton", string(collection)
 			allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 		case len(parts) >= 2 && parts[0] == "config" && (parts[1] == "rules" ||
 			len(parts) >= 3 && parts[1] == "nat" && (parts[2] == "port-forwards" || parts[2] == "one-to-one") ||
 			len(parts) >= 3 && parts[1] == "pfblockerng" && (parts[2] == "ipLists" || parts[2] == "hooks")):
 			// An ordered list: its entries, and their order as a resource of its own.
-			collection = "rules"
+			collection = config.CollectionRules
 			rest := parts[2:]
 			if parts[1] == "nat" {
-				collection, rest = map[string]string{"port-forwards": "nat.portForwards", "one-to-one": "nat.oneToOne"}[parts[2]], parts[3:]
+				collection, rest = map[string]config.Collection{"port-forwards": config.CollectionPortForwards, "one-to-one": config.CollectionOneToOneNAT}[parts[2]], parts[3:]
 			} else if parts[1] == "pfblockerng" {
-				collection, rest = "pfblockerng."+parts[2], parts[3:]
+				collection, rest = config.Collection("pfblockerng."+parts[2]), parts[3:]
 			}
 			switch {
 			case len(rest) == 0:
@@ -121,7 +122,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			allowed = []string{"GET", "HEAD"}
 		case len(parts) >= 3 && parts[0] == "config" && (parts[1] == "aliases" && (parts[2] == "addresses" || parts[2] == "ports") ||
 			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && (parts[2] == "ipFeeds" || parts[2] == "scripts" || parts[2] == "credentials")):
-			collection = parts[1] + "." + parts[2]
+			collection = config.Collection(parts[1] + "." + parts[2])
 			if len(parts) == 3 {
 				route = "collection"
 				allowed = []string{"GET", "HEAD", "POST"}
@@ -148,7 +149,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 			}
 		case len(parts) >= 3 && parts[0] == "config" && parts[1] == "vpn" && (parts[2] == "wireguard" || parts[2] == "ipsec" || parts[2] == "openvpn"):
-			collection = "vpn." + parts[2]
+			collection = config.Collection("vpn." + parts[2])
 			if len(parts) == 3 {
 				route = "collection"
 				allowed = []string{"GET", "HEAD", "POST"}
@@ -156,8 +157,8 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				route, id = "object", parts[3]
 				allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 			}
-		case len(parts) >= 2 && parts[0] == "config" && slices.Contains([]string{"links", "segments", "zones", "roles", "dhcp", "dhcp6", "virtualAddresses", "addons", "routes", "ddns"}, parts[1]):
-			collection = parts[1]
+		case len(parts) >= 2 && parts[0] == "config" && slices.Contains([]config.Collection{config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionRoles, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionAddons, config.CollectionRoutes, config.CollectionDDNS}, config.Collection(parts[1])):
+			collection = config.Collection(parts[1])
 			if len(parts) == 2 {
 				route = "collection"
 				allowed = []string{"GET", "HEAD", "POST"}
@@ -307,12 +308,12 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if route == "changes" {
 			changes, e = config.DecodeChanges(raw)
 		} else {
-			op := "create"
+			op := config.OpCreate
 			var version *config.Version
 			if route != "collection" {
-				op = map[string]string{"PUT": "replace", "DELETE": "delete"}[r.Method]
+				op = map[string]config.Op{"PUT": config.OpReplace, "DELETE": config.OpDelete}[r.Method]
 				if route == "order" {
-					op = "order"
+					op = config.OpOrder
 				}
 				version, e = objectPrecondition(id, r.Header.Values("If-Match"), route != "object")
 			}
@@ -327,11 +328,11 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				changes, e = changes.Before(r.URL.Query().Get("before"))
 			}
 			// An add-on update: the replace moves the add-on to the catalog entry the client reviewed.
-			if e == nil && route == "object" && collection == "addons" && r.URL.Query().Has("manifest") {
+			if e == nil && route == "object" && collection == config.CollectionAddons && r.URL.Query().Has("manifest") {
 				changes, e = changes.UpdateAddon(r.URL.Query().Get("manifest"))
 			}
 			// Uninstalling an add-on: the client chooses whether its settings and secrets stay, with no default.
-			if e == nil && route == "object" && collection == "addons" && r.Method == "DELETE" {
+			if e == nil && route == "object" && collection == config.CollectionAddons && r.Method == "DELETE" {
 				changes, e = changes.UninstallAddon(r.URL.Query().Get("settings"))
 			}
 		}
@@ -349,21 +350,21 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		// and upgrade decisions only that capability sees. shortcut: checked when a channel is saved, not when its
 		// saver later loses the capability, nor for other capabilities a notification may require; check per raise if
 		// channels get owners.
-		channelOp := func(o config.Operation) bool { return o.Collection == "notifications.channels" }
-		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != "delete" } // deleting one sends nothing
+		channelOp := func(o config.Operation) bool { return o.Collection == config.CollectionChannels }
+		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != config.OpDelete } // deleting one sends nothing
 		if slices.ContainsFunc(changes.Operations, channelOp) && !hasCapability(actor, authz.NotificationsManage) ||
 			slices.ContainsFunc(changes.Operations, sends) && !hasCapability(actor, authz.ConfigurationRead) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configNotificationsForbidden))
 			return
 		}
-		isPKICollection := func(c string) bool {
-			return c == "pki.cas" || c == "pki.certificates" || c == "pki.tlsCryptKeys"
+		isPKICollection := func(c config.Collection) bool {
+			return c == config.CollectionCAs || c == config.CollectionCertificates || c == config.CollectionTLSCryptKeys
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return isPKICollection(o.Collection) }) && !hasCapability(actor, authz.CertificatesManage) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configPkiForbidden))
 			return
 		}
-		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(o.Collection, "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
+		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(string(o.Collection), "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
 		}
@@ -371,12 +372,12 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		// token, which can outlive the session that issued it. configuration.write is the routes'.
 		managesUsers := actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.UsersManage)
 		// Whoever writes roles can give their own users.manage.
-		if !managesUsers && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "roles" }) {
+		if !managesUsers && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionRoles }) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configRolesForbidden))
 			return
 		}
 		// Whoever sets the sign-in provider or its mapping can make themselves an administrator.
-		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "oidc" })
+		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionOIDC })
 		if changesOIDC && !managesUsers {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
 			return
@@ -384,18 +385,18 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		// Admin's SSH keys open a shell on the box: adding one takes the same. The change must replace the very value read
 		// here, which the save checks again, so a key removed meanwhile cannot come back.
 		if !managesUsers &&
-			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
-			current, _, err := store.Get(r.Context(), "management", "management")
+			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionManagement && len(o.Value) > 0 }) {
+			current, _, err := store.Get(r.Context(), config.CollectionManagement, string(config.CollectionManagement))
 			if err != nil {
 				writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
 				return
 			}
 			for _, o := range changes.Operations {
-				if o.Collection == "management" && o.ExpectedVersion == nil {
+				if o.Collection == config.CollectionManagement && o.ExpectedVersion == nil {
 					writeMessage(w, r, 428, "PRECONDITION_REQUIRED", msg.New(configVersionRequired))
 					return
 				}
-				if o.Collection == "management" && *o.ExpectedVersion != current.Version {
+				if o.Collection == config.CollectionManagement && *o.ExpectedVersion != current.Version {
 					writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
 					return
 				}
@@ -417,7 +418,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				var action audit.Action
 				target := op.ID
 				switch op.Op {
-				case "create":
+				case config.OpCreate:
 					action = audit.ActionCertificateCreated
 					if target == "" {
 						allocated, err := config.NewID(op.Collection)
@@ -437,14 +438,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 						}
 						target = allocated
 					}
-				case "replace":
+				case config.OpReplace:
 					action = audit.ActionCertificateRenewed
-					if op.Collection == "pki.certificates" && target != "" {
+					if op.Collection == config.CollectionCertificates && target != "" {
 						replacedCertIDs = append(replacedCertIDs, target)
-					} else if op.Collection == "pki.cas" && target != "" {
+					} else if op.Collection == config.CollectionCAs && target != "" {
 						replacedCA = true
 					}
-				case "delete":
+				case config.OpDelete:
 					action = audit.ActionCertificateDeleted
 				default:
 					continue
@@ -487,7 +488,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if pkiHandler != nil && (len(replacedCertIDs) > 0 || replacedCA) {
 			var pending []pendingRenewal
 			for _, certID := range replacedCertIDs {
-				if obj, err := store.PKIObject(r.Context(), "pki.certificates", certID); err == nil {
+				if obj, err := store.PKIObject(r.Context(), config.CollectionCertificates, certID); err == nil {
 					if info, _, err := pki.Inspect([]byte(obj.CertPEM)); err == nil {
 						pending = append(pending, pendingRenewal{id: certID, r: renewal{name: obj.Name, info: info, source: "manual"}})
 					}
@@ -524,7 +525,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			// Built from this save alone: re-reading could return a later save's list.
 			var order []string
 			for _, item := range result.Items {
-				if item.Collection == collection && item.ID == collection && json.Unmarshal(raw, &order) == nil {
+				if item.Collection == collection && item.ID == string(collection) && json.Unmarshal(raw, &order) == nil {
 					w.Header().Set("ETag", `"order.`+string(item.Version)+`"`)
 					send(200, struct {
 						State        string         `json:"state"`
@@ -782,7 +783,7 @@ func addsSSHKey(changes config.Changes, current json.RawMessage) bool {
 	}
 	have := keys(current)
 	for _, o := range changes.Operations {
-		if o.Collection == "management" && slices.ContainsFunc(keys(o.Value), func(k string) bool { return !slices.Contains(have, k) }) {
+		if o.Collection == config.CollectionManagement && slices.ContainsFunc(keys(o.Value), func(k string) bool { return !slices.Contains(have, k) }) {
 			return true
 		}
 	}

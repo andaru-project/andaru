@@ -33,6 +33,58 @@ const (
 	oidPethPort   = ".1.3.6.1.2.1.105.1.1.1"
 )
 
+// The columns read of the tables above, by their name in the MIB.
+const (
+	// ifTable
+	colIfDescr       = 2
+	colIfType        = 3
+	colIfMtu         = 4
+	colIfSpeed       = 5
+	colIfPhysAddress = 6
+	colIfAdminStatus = 7
+	colIfOperStatus  = 8
+	colIfInOctets    = 10
+	colIfInDiscards  = 13
+	colIfInErrors    = 14
+	colIfOutOctets   = 16
+	colIfOutDiscards = 19
+	colIfOutErrors   = 20
+
+	// ifXTable
+	colIfName           = 1
+	colIfHCInOctets     = 6
+	colIfHCInUcastPkts  = 7
+	colIfHCOutOctets    = 10
+	colIfHCOutUcastPkts = 11
+	colIfHighSpeed      = 15
+	colIfAlias          = 18
+
+	// lldpRemTable
+	colLldpRemChassisId = 5
+	colLldpRemPortId    = 7
+	colLldpRemSysName   = 9
+
+	// lldpLocPortTable
+	colLldpLocPortId   = 3
+	colLldpLocPortDesc = 4
+
+	// pethPsePortTable
+	colPethPsePortAdminEnable     = 3
+	colPethPsePortDetectionStatus = 6
+)
+
+// Values the MIBs give those columns.
+const (
+	ifStatusUp     = 1 // ifAdminStatus and ifOperStatus
+	truthValueTrue = 1 // pethPsePortAdminEnable
+
+	// pethPsePortDetectionStatus
+	poeDisabled        = 1
+	poeSearching       = 2
+	poeDeliveringPower = 3
+	poeFault           = 4
+)
+
 // Walker abstracts SNMP subtree walking so tests can inject deterministic OID fixtures.
 type Walker interface {
 	Walk(ctx context.Context, rootOID string) ([]gosnmp.SnmpPDU, error)
@@ -183,31 +235,31 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		}
 		a := getIf(idx)
 		switch col {
-		case 2:
+		case colIfDescr:
 			a.descr = pduString(p)
-		case 3:
+		case colIfType:
 			a.ifType = pduUint64(p)
-		case 4:
+		case colIfMtu:
 			a.mtu = int(pduUint64(p))
-		case 5:
+		case colIfSpeed:
 			a.speed = pduUint64(p)
-		case 6:
+		case colIfPhysAddress:
 			a.mac = pduMAC(p)
-		case 7:
-			a.adminUp = pduUint64(p) == 1
-		case 8:
-			a.operUp = pduUint64(p) == 1
-		case 10:
+		case colIfAdminStatus:
+			a.adminUp = pduUint64(p) == ifStatusUp
+		case colIfOperStatus:
+			a.operUp = pduUint64(p) == ifStatusUp
+		case colIfInOctets:
 			a.c.RxBytes = pduUint64(p)
-		case 13:
+		case colIfInDiscards:
 			a.c.RxDropped = pduUint64(p)
-		case 14:
+		case colIfInErrors:
 			a.c.RxErrors = pduUint64(p)
-		case 16:
+		case colIfOutOctets:
 			a.c.TxBytes = pduUint64(p)
-		case 19:
+		case colIfOutDiscards:
 			a.c.TxDropped = pduUint64(p)
-		case 20:
+		case colIfOutErrors:
 			a.c.TxErrors = pduUint64(p)
 		}
 	}
@@ -219,19 +271,19 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		}
 		a := getIf(idx)
 		switch col {
-		case 1:
+		case colIfName:
 			a.name = pduString(p)
-		case 6:
+		case colIfHCInOctets:
 			a.inHC, a.hasInHC = pduUint64(p), true
-		case 7:
+		case colIfHCInUcastPkts:
 			a.c.RxPackets = pduUint64(p)
-		case 10:
+		case colIfHCOutOctets:
 			a.outHC, a.hasOutHC = pduUint64(p), true
-		case 11:
+		case colIfHCOutUcastPkts:
 			a.c.TxPackets = pduUint64(p)
-		case 15:
+		case colIfHighSpeed:
 			a.highSpeed = pduUint64(p)
-		case 18:
+		case colIfAlias:
 			a.alias = pduString(p)
 		}
 	}
@@ -248,7 +300,8 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 
 	// PoE status per pethPsePortTable index (group.port -> enabled/state).
-	poeByKey := map[[2]int]*model.PortPoE{}
+	type psePort struct{ group, port int }
+	poeByKey := map[psePort]*model.PortPoE{}
 	for _, p := range poePDUs {
 		rest := strings.TrimPrefix(p.Name, oidPethPort+".")
 		parts := strings.Split(rest, ".")
@@ -261,25 +314,25 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
-		key := [2]int{group, portIdx}
+		key := psePort{group, portIdx}
 		poe := poeByKey[key]
 		if poe == nil {
 			poe = &model.PortPoE{Supported: true}
 			poeByKey[key] = poe
 		}
 		switch col {
-		case 3: // pethPsePortAdminEnable (1=true, 2=false)
-			poe.Enabled = pduUint64(p) == 1
-		case 6: // pethPsePortDetectionStatus (3=deliveringPower)
+		case colPethPsePortAdminEnable:
+			poe.Enabled = pduUint64(p) == truthValueTrue
+		case colPethPsePortDetectionStatus:
 			switch pduUint64(p) {
-			case 1:
-				poe.State = "disabled"
-			case 2:
-				poe.State = "searching"
-			case 3:
-				poe.State = "delivering"
-			case 4:
-				poe.State = "fault"
+			case poeDisabled:
+				poe.State = model.PoEDisabled
+			case poeSearching:
+				poe.State = model.PoESearching
+			case poeDeliveringPower:
+				poe.State = model.PoEDelivering
+			case poeFault:
+				poe.State = model.PoEFault
 			}
 		}
 	}
@@ -290,11 +343,11 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	poeByIf := map[int]*model.PortPoE{}
 	groups := map[int]bool{}
 	for k := range poeByKey {
-		groups[k[0]] = true
+		groups[k.group] = true
 	}
 	if len(groups) == 1 {
 		for k, poe := range poeByKey {
-			poeByIf[k[1]] = poe
+			poeByIf[k.port] = poe
 		}
 	}
 
@@ -496,9 +549,9 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			continue
 		}
 		switch col {
-		case 3:
+		case colLldpLocPortId:
 			locPortID[lpNum] = pduString(p)
-		case 4:
+		case colLldpLocPortDesc:
 			locPortDesc[lpNum] = pduString(p)
 		}
 	}
@@ -541,15 +594,15 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			lldpAcc[k] = n
 		}
 		switch col {
-		case 5: // lldpRemChassisId
+		case colLldpRemChassisId:
 			if mac := pduMAC(p); mac != "" {
 				n.ChassisID = mac
 			} else {
 				n.ChassisID = pduString(p)
 			}
-		case 7: // lldpRemPortId
+		case colLldpRemPortId:
 			n.RemotePort = pduString(p)
-		case 9: // lldpRemSysName
+		case colLldpRemSysName:
 			n.RemoteSysName = pduString(p)
 		}
 	}

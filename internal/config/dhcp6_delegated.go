@@ -9,6 +9,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/delegation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of delegated DHCPv6.
@@ -42,7 +43,7 @@ func subnetBits(wan *segment) (int, bool) {
 // delegatedFrom returns the DHCPv6 segment a delegated segment takes its prefix from.
 func delegatedFrom(d *declaration, id string) (segment, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != "delegated" {
+	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != render.IPv6Delegated {
 		return segment{}, false
 	}
 	j := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Segments[i].Addressing.IPv6.From })
@@ -82,7 +83,7 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 	// The /64s of the delegated segments on this WAN, at their subnet IDs.
 	var lans []netip.Prefix
 	for _, s := range d.Segments {
-		if a6 := s.Addressing.IPv6; a6.Mode == "delegated" && a6.From == wan.ID {
+		if a6 := s.Addressing.IPv6; a6.Mode == render.IPv6Delegated && a6.From == wan.ID {
 			if n, err := strconv.ParseUint(a6.SubnetID, 16, 16); err == nil {
 				if lan, ok := delegation.Place(base, n, 64); ok {
 					lans = append(lans, lan)
@@ -93,7 +94,7 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 	if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 		bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 	}
-	var taken [][2]netip.Addr
+	var taken []addressRange
 	for j, r := range e.Ranges {
 		rp := fmt.Sprintf("%s/ranges/%d", p, j)
 		first, ok1 := suffix(r.First)
@@ -105,10 +106,10 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 			bad(rp+"/last", msg.New(dhcp6NotSuffix))
 		case last.Less(first):
 			bad(rp, msg.New(dhcpRangeReversed))
-		case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
+		case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
 			bad(rp, msg.New(dhcpRangeOverlaps))
 		default:
-			taken = append(taken, [2]netip.Addr{first, last})
+			taken = append(taken, addressRange{first, last})
 		}
 	}
 	for j, raw := range e.DNSServers {
@@ -174,7 +175,7 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 			switch {
 			case !ok:
 				bad(lp+"/address", msg.New(dhcp6NotSuffix))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 				bad(lp+"/address", msg.New(dhcp6LeaseInRange))
 			case addresses[a]:
 				bad(lp+"/address", msg.New(dhcpLeaseAddressTaken))

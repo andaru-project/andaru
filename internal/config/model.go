@@ -2,10 +2,12 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 	"strconv"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const requestLimit = 1 << 20
@@ -60,7 +62,7 @@ type secretReference struct {
 }
 type link struct {
 	identity
-	Kind               string           `json:"kind"`
+	Kind               render.LinkKind  `json:"kind"`
 	MTU                int              `json:"mtu"`
 	Enabled            bool             `json:"enabled"`
 	PermanentMAC       string           `json:"permanentMac,omitempty"`
@@ -84,18 +86,18 @@ type link struct {
 	Password           *secretReference `json:"password,omitempty"`
 }
 type ipv4 struct {
-	Mode      string   `json:"mode"`
-	Addresses []string `json:"addresses,omitempty"`
-	Gateway   string   `json:"gateway,omitempty"`
+	Mode      render.IPv4Mode `json:"mode"`
+	Addresses []string        `json:"addresses,omitempty"`
+	Gateway   string          `json:"gateway,omitempty"`
 }
 type advertisement struct {
-	Mode              string `json:"mode,omitempty"`
-	Priority          string `json:"priority,omitempty"`
-	RouterLifetime    *int   `json:"routerLifetime,omitempty"`
-	ValidLifetime     *int   `json:"validLifetime,omitempty"`
-	PreferredLifetime *int   `json:"preferredLifetime,omitempty"`
-	DNS               *dns   `json:"dns,omitempty"`
-	PREF64            string `json:"pref64,omitempty"`
+	Mode              render.RAMode `json:"mode,omitempty"`
+	Priority          string        `json:"priority,omitempty"`
+	RouterLifetime    *int          `json:"routerLifetime,omitempty"`
+	ValidLifetime     *int          `json:"validLifetime,omitempty"`
+	PreferredLifetime *int          `json:"preferredLifetime,omitempty"`
+	DNS               *dns          `json:"dns,omitempty"`
+	PREF64            string        `json:"pref64,omitempty"`
 	// The form saved before modes existed. It loads unchanged, so old versions keep their bytes, and a write replaces it.
 	Enabled   *bool `json:"enabled,omitempty"`
 	Managed   *bool `json:"managed,omitempty"`
@@ -103,34 +105,34 @@ type advertisement struct {
 }
 
 // mode is the advertisement mode, the legacy form mapped onto it; none at all is "disabled".
-func (a *advertisement) mode() string {
+func (a *advertisement) mode() render.RAMode {
 	switch {
 	case a == nil:
-		return "disabled"
+		return render.RADisabled
 	case a.Mode != "":
 		return a.Mode
 	case !*a.Enabled: // the schema requires all three legacy fields together
-		return "disabled"
+		return render.RADisabled
 	case *a.Managed:
-		return "managed"
+		return render.RAManaged
 	case *a.OtherInfo:
-		return "stateless"
+		return render.RAStateless
 	}
-	return "unmanaged"
+	return render.RAUnmanaged
 }
 
 type ipv6 struct {
-	Mode                string         `json:"mode"`
-	Addresses           []string       `json:"addresses,omitempty"`
-	Gateway             string         `json:"gateway,omitempty"`
-	RequestPrefixLength *int           `json:"requestPrefixLength,omitempty"`
-	From                string         `json:"from,omitempty"`
-	SubnetID            string         `json:"subnetId,omitempty"`
-	RA                  *advertisement `json:"ra,omitempty"`
-	PrefixOnly          bool           `json:"prefixOnly,omitempty"`
-	WithoutRA           bool           `json:"withoutRA,omitempty"`
-	SendRelease         bool           `json:"sendRelease,omitempty"`
-	DUID                string         `json:"duid,omitempty"`
+	Mode                render.IPv6Mode `json:"mode"`
+	Addresses           []string        `json:"addresses,omitempty"`
+	Gateway             string          `json:"gateway,omitempty"`
+	RequestPrefixLength *int            `json:"requestPrefixLength,omitempty"`
+	From                string          `json:"from,omitempty"`
+	SubnetID            string          `json:"subnetId,omitempty"`
+	RA                  *advertisement  `json:"ra,omitempty"`
+	PrefixOnly          bool            `json:"prefixOnly,omitempty"`
+	WithoutRA           bool            `json:"withoutRA,omitempty"`
+	SendRelease         bool            `json:"sendRelease,omitempty"`
+	DUID                string          `json:"duid,omitempty"`
 }
 
 // dns is what the host itself asks; it serves no client. Order is the order servers are tried in.
@@ -383,6 +385,10 @@ type dhcpRange struct {
 	First string `json:"first"`
 	Last  string `json:"last"`
 }
+
+// addressRange is a dhcpRange with its addresses parsed.
+type addressRange struct{ first, last netip.Addr }
+
 type staticLease struct {
 	MAC      string `json:"mac"`
 	Address  string `json:"address"`

@@ -106,6 +106,14 @@ type Verified struct {
 	Documents []string
 }
 
+// SignatureState is the state git gives a commit's signature (%G?).
+type SignatureState string
+
+const (
+	SignatureGood SignatureState = "G"
+	SignatureNone SignatureState = "N"
+)
+
 // Verify checks commit for a node taking it over, as the first fetch of the design's trust steps 2 and 3: signed by
 // an allowed signer (git's gpg.ssh.allowedSignersFile is signers), not a merge, its diff against its parent (or the
 // empty tree) within what its signer's principal may change, and its documents (Documents, join as it takes it). git
@@ -120,15 +128,16 @@ func Verify(git func(args ...string) (string, error), commit, node, signers stri
 	if len(fields) != 4 {
 		return Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
 	}
+	state, signer, date, parents := SignatureState(fields[0]), fields[1], fields[2], fields[3]
 	switch {
-	case fields[0] == "N":
+	case state == SignatureNone:
 		return Verified{}, msg.New(verifyUnsigned).With(params)
-	case fields[0] != "G" || !principal.MatchString(fields[1]):
+	case state != SignatureGood || !principal.MatchString(signer):
 		return Verified{}, msg.New(verifyUnknownSigner).With(params)
-	case len(strings.Fields(fields[3])) > 1:
+	case len(strings.Fields(parents)) > 1:
 		return Verified{}, msg.New(verifyMerge).With(params)
 	}
-	v := Verified{Principal: fields[1], Date: fields[2]}
+	v := Verified{Principal: signer, Date: date}
 	out, err = git("diff-tree", "-r", "-z", "--name-only", "--no-commit-id", "--root", commit)
 	if err != nil {
 		return Verified{}, msg.Wrap(verifyFailed, err)
@@ -277,19 +286,20 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 		if len(f) < 5 {
 			return nil, Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
 		}
-		params := map[string]any{"commit": short(f[0])}
+		hash, state, signer, date, parents := f[0], SignatureState(f[1]), f[2], f[3], f[4]
+		params := map[string]any{"commit": short(hash)}
 		var bad *msg.Error
 		switch {
-		case f[1] == "N":
+		case state == SignatureNone:
 			bad = pick(strict, msg.New(rangeUnsigned).With(params), msg.New(historyUnsigned).With(params))
-		case f[1] != "G" || !principal.MatchString(f[2]):
+		case state != SignatureGood || !principal.MatchString(signer):
 			bad = pick(strict, msg.New(rangeUnknownSigner).With(params), msg.New(historyUnknownSigner).With(params))
-		case len(strings.Fields(f[4])) > 1:
+		case len(strings.Fields(parents)) > 1:
 			bad = pick(strict, msg.New(rangeMerge).With(params), msg.New(historyMerge).With(params))
 		}
 		for _, p := range strings.Split(names, "\x00") {
-			if bad == nil && p != "" && !May(f[2], p) {
-				params := map[string]any{"commit": short(f[0]), "principal": f[2], "path": p}
+			if bad == nil && p != "" && !May(signer, p) {
+				params := map[string]any{"commit": short(hash), "principal": signer, "path": p}
 				bad = pick(strict, msg.New(rangeUnauthorized).With(params), msg.New(historyUnauthorized).With(params))
 				break
 			}
@@ -312,7 +322,7 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 				break
 			}
 		}
-		last = Verified{Principal: f[2], Date: f[3]}
+		last = Verified{Principal: signer, Date: date}
 	}
 	return failed, last, nil
 }
@@ -382,10 +392,14 @@ func Documents(git func(args ...string) (string, error), commit, node string, jo
 		}
 		meta, p, _ := strings.Cut(entry, "\t")
 		f := strings.Fields(meta)
-		if len(f) != 4 || f[0] != "100644" || f[1] != "blob" {
+		if len(f) != 4 {
 			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
 		}
-		size, err := strconv.ParseInt(f[3], 10, 64)
+		mode, kind, length := f[0], f[1], f[3]
+		if mode != "100644" || kind != "blob" {
+			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
+		}
+		size, err := strconv.ParseInt(length, 10, 64)
 		if err != nil || size > DocumentMax {
 			return nil, msg.New(verifyTooLarge).With(map[string]any{"path": p, "max": DocumentMax})
 		}

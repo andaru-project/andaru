@@ -30,7 +30,7 @@ var secretSchema []byte
 
 type schemaSet struct {
 	declaration, legacy, changes, secret, backupSecret *jsonschema.Schema
-	objects                                            map[string]*jsonschema.Schema
+	objects                                            map[Collection]*jsonschema.Schema
 }
 
 var schemas = sync.OnceValues(func() (*schemaSet, error) {
@@ -54,15 +54,48 @@ var schemas = sync.OnceValues(func() (*schemaSet, error) {
 	if s.backupSecret, e = c.Compile("https://andaru.invalid/private/backup-config-secrets-v1"); e != nil {
 		return nil, e
 	}
-	s.objects = make(map[string]*jsonschema.Schema, 26)
-	for collection, kind := range map[string]string{"links": "link", "segments": "segment", "zones": "zone", "roles": "role", "aliases.addresses": "address", "aliases.ports": "portAlias",
-		"rules": "rule", "management": "managementFields#", "nat.outbound": "outboundFields#", "dhcp": "dhcp", "dhcp6": "dhcp6", "virtualAddresses": "virtualAddress", "notifications.channels": "channel", "addons": "addon", "dns": "dnsService#", "nat.portForwards": "portForward", "nat.oneToOne": "oneToOne",
-		"pki.cas": "pkiCA", "pki.certificates": "pkiCertificate", "pki.tlsCryptKeys": "tlsCryptKey", "acme.accounts": "acmeAccount", "acme.orders": "acmeOrder", "routes": "route", "vpn.wireguard": "wireguard", "vpn.ipsec": "ipsec", "upnp": "upnpService#", "metrics": "metrics", "logs": "logSettings#", "system": "systemSettings#", "oidc": "oidc", "vpn.openvpn": "openvpn", "ddns": "ddns", "pfblockerng.ipFeeds": "pfbFeed", "pfblockerng.ipLists": "pfbList", "pfblockerng.scripts": "pfbScript", "pfblockerng.hooks": "pfbHook", "pfblockerng.credentials": "pfbCredentials", "pfblockerng.ipSettings": "pfbIPSettings"} {
-		kind, whole := strings.CutSuffix(kind, "#")
-		if !whole {
-			kind += "Write"
-		}
-		object, err := c.Compile(schemaURI + "#/$defs/" + kind)
+	s.objects = make(map[Collection]*jsonschema.Schema)
+	for collection, definition := range map[Collection]string{
+		CollectionLinks:                  "linkWrite",
+		CollectionSegments:               "segmentWrite",
+		CollectionZones:                  "zoneWrite",
+		CollectionRoles:                  "roleWrite",
+		CollectionAddressAliases:         "addressWrite",
+		CollectionPortAliases:            "portAliasWrite",
+		CollectionRules:                  "ruleWrite",
+		CollectionManagement:             "managementFields",
+		CollectionOutboundNAT:            "outboundFields",
+		CollectionDHCP:                   "dhcpWrite",
+		CollectionDHCP6:                  "dhcp6Write",
+		CollectionVirtualAddresses:       "virtualAddressWrite",
+		CollectionChannels:               "channelWrite",
+		CollectionAddons:                 "addonWrite",
+		CollectionDNS:                    "dnsService",
+		CollectionPortForwards:           "portForwardWrite",
+		CollectionOneToOneNAT:            "oneToOneWrite",
+		CollectionCAs:                    "pkiCAWrite",
+		CollectionCertificates:           "pkiCertificateWrite",
+		CollectionTLSCryptKeys:           "tlsCryptKeyWrite",
+		CollectionACMEAccounts:           "acmeAccountWrite",
+		CollectionACMEOrders:             "acmeOrderWrite",
+		CollectionRoutes:                 "routeWrite",
+		CollectionWireGuard:              "wireguardWrite",
+		CollectionIPsec:                  "ipsecWrite",
+		CollectionUPnP:                   "upnpService",
+		CollectionMetrics:                "metricsWrite",
+		CollectionLogs:                   "logSettings",
+		CollectionSystem:                 "systemSettings",
+		CollectionOIDC:                   "oidcWrite",
+		CollectionOpenVPN:                "openvpnWrite",
+		CollectionDDNS:                   "ddnsWrite",
+		CollectionPfBlockerNGIPFeeds:     "pfbFeedWrite",
+		CollectionPfBlockerNGIPLists:     "pfbListWrite",
+		CollectionPfBlockerNGScripts:     "pfbScriptWrite",
+		CollectionPfBlockerNGHooks:       "pfbHookWrite",
+		CollectionPfBlockerNGCredentials: "pfbCredentialsWrite",
+		CollectionPfBlockerNGIPSettings:  "pfbIPSettingsWrite",
+	} {
+		object, err := c.Compile(schemaURI + "#/$defs/" + definition)
 		if err != nil {
 			return nil, err
 		}

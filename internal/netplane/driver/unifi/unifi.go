@@ -289,7 +289,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 				link.PoE = &model.PortPoE{
 					Supported: true,
 					Enabled:   p.PoEEnable,
-					State:     p.PoEMode,
+					State:     model.PoEState(p.PoEMode),
 					Watts:     w,
 					Class:     p.PoEClass,
 				}
@@ -368,11 +368,11 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		if err != nil {
 			continue
 		}
-		connType := "wireless"
+		connType := model.ConnectionWireless
 		attachedID := ""
 		attachedLink := ""
 		if st.IsWired {
-			connType = "wired"
+			connType = model.ConnectionWired
 			if swMac, err := model.NormalizeMAC(st.SwMAC); err == nil {
 				attachedID = macToDevID[swMac]
 			}
