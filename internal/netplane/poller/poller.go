@@ -389,6 +389,11 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 // credential could no longer be told): a device can echo what it was sent, and the text reaches the log and whoever may
 // read or poll targets.
 func withoutSecrets(err error, secrets map[string]string) error {
+	// Andaru's own message (an address it refuses to connect to) holds nothing a device said: it is kept, so that the
+	// status can say it in the reader's language.
+	if own, ok := errors.AsType[*msg.Error](err); ok {
+		return own
+	}
 	values := make([]secret.SecretValue, 0, len(secrets))
 	for _, v := range secrets {
 		values = append(values, secret.SecretValue(v))
