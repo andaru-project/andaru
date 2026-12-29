@@ -386,7 +386,23 @@ export interface TargetConfig {
   driver: string;
   endpoint: string;
   enabled: boolean;
+  /** In nanoseconds, as Go encodes a duration. */
   poll_interval: number;
+  settings?: Record<string, unknown>;
+  /** How its last poll went; absent until it was polled. */
+  status?: { last_error?: EngineMessage };
+}
+
+/** A target to save. Without `secrets`, the engine keeps those it has. */
+export interface TargetWrite {
+  id: string;
+  name: string;
+  driver: string;
+  endpoint: string;
+  enabled: boolean;
+  poll_interval: string;
+  settings: Record<string, unknown>;
+  secrets?: Record<string, string>;
 }
 
 export interface NetplaneEvent {
@@ -603,6 +619,8 @@ export const api = {
     return { ...flow, findings: flow.findings.map(localized) };
   },
   listTargets: (opts?: FetchOptions) => fetchJSON<{ items: TargetConfig[] }>('/targets', undefined, opts).then((r) => r.items),
+  saveTarget: (target: TargetWrite) => fetchJSON<TargetConfig>('/targets', { method: 'POST', body: JSON.stringify(target) }),
+  deleteTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
   listDiagnostics: (limit = 30, opts?: FetchOptions) =>
     fetchJSON<{ items: DiagnosticResult[] }>(`/diagnostics?limit=${limit}`, undefined, opts).then((r) => r.items),

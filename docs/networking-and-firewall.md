@@ -69,7 +69,28 @@ Andaru models networking in three clean layers:
 Under **Network**, Andaru includes built-in topology and fleet visibility screens
 (**Topology**, **VLAN flow**, **Devices**, **Clients**, and **Tools & events**).
 
-The same interface also ships as the standalone **Netplane** container
-(`ghcr.io/andaru-project/netplane`) and binary for observing multi-vendor networks
-(Andaru, OpenWrt, OPNsense, pfSense, UniFi, and SNMP); see
+Andaru is always on the map itself. It can also read the other devices on your network,
+whoever makes them: other Andaru firewalls, OpenWrt, OPNsense, pfSense, UniFi, switches
+that run RTLPlayground, and anything that answers SNMP. Andaru only reads them to draw
+these screens; it does not change their settings.
+
+To add a device:
+
+1. Open **Network › Devices** and choose **Add device** under **Device connections**.
+2. Give it a name, choose its type, and enter its address.
+3. Enter the credentials that type of device needs, such as an API key or a user name and
+   password. An account that can only read is enough for most devices. Andaru never shows
+   the credentials again.
+4. Choose how often to read it, and save. This takes effect at once; there are no changes
+   to apply.
+
+**Last poll** says whether Andaru could read each device and, if not, why. Use **Edit** to
+change a device or replace its credentials, and **Remove** to take it off the screens.
+Adding, editing, and removing devices needs the `configuration.write` permission. What to
+prepare on each type of device is described in
+[`packaging/netplane/README.md`](../packaging/netplane/README.md#drivers).
+
+The same interface also comes as **Netplane**, a separate container
+(`ghcr.io/andaru-project/netplane`) and program, for networks without an Andaru firewall.
+It reads the same types of devices, listed in its configuration file; see
 [`packaging/netplane/README.md`](../packaging/netplane/README.md).

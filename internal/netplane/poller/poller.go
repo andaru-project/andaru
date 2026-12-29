@@ -14,6 +14,8 @@ import (
 	"github.com/andaru-project/andaru/internal/netplane/events"
 	"github.com/andaru-project/andaru/internal/netplane/store"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // TargetStatus captures runtime health for one polled target.
@@ -335,7 +337,12 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.TargetID = cfg.ID
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
-	st.LastError = msg.Wrap(pollerPollFailed, err)
+	// The API shows this text to whoever may read targets, and a device can echo what it was sent.
+	secrets := make([]secret.SecretValue, 0, len(cfg.ResolvedSecrets))
+	for _, v := range cfg.ResolvedSecrets {
+		secrets = append(secrets, secret.SecretValue(v))
+	}
+	st.LastError = msg.New(pollerPollFailed).With(map[string]any{"detail": redact.Text(err.Error(), redact.Forms(secrets))})
 	st.ConsecutiveFailures++
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures

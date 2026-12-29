@@ -106,13 +106,14 @@ var allowed = map[string][]string{
 		"internal/engine.inlineKey",               // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters, signIns),
 	opBuild: slices.Concat([]string{
-		"internal/engine.syncCoordinator.remote",      // the deploy key, read from the sync state directory
-		"internal/gitsync.Key.UnmarshalJSON",          // the deploy key, out of a settings repository job
-		"internal/generation.learn",                   // the add-on secrets a script may log back, for the helpers' logs to scrub
-		"internal/engine.requestSecret.UnmarshalJSON", // a private or tls-crypt key a PKI request carries, or the password of a token request
-		"internal/oidc.random",                        // the random values of a sign-in through the provider
-		"internal/engine.webAPI.endProviderSessions",  // the logout token a request of the provider carries
-		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
+		"internal/engine.syncCoordinator.remote",         // the deploy key, read from the sync state directory
+		"internal/gitsync.Key.UnmarshalJSON",             // the deploy key, out of a settings repository job
+		"internal/generation.learn",                      // the add-on secrets a script may log back, for the helpers' logs to scrub
+		"internal/engine.requestSecret.UnmarshalJSON",    // a private or tls-crypt key a PKI request carries, or the password of a token request
+		"internal/oidc.random",                           // the random values of a sign-in through the provider
+		"internal/engine.webAPI.endProviderSessions",     // the logout token a request of the provider carries
+		"internal/engine.ovpnProfile.readKeys",           // the client's private and tls-crypt keys, out of an imported profile
+		"internal/netplane/poller.Scheduler.recordError", // a target's credentials, for the error of its last poll to scrub
 	}, pkiMakers),
 	opKeep:    {},
 	opReflect: {},

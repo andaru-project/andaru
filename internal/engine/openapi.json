@@ -12545,7 +12545,7 @@
         "summary": "List fleet polling targets",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "The targets, without their secrets, each with the status of its last poll"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
