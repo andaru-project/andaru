@@ -1,0 +1,487 @@
+#shellcheck shell=sh
+# The snapshot of an update on trial and the way back (image/files/usr/libexec/andaru-update-state).
+
+Describe 'andaru-update-state'
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+  script="$root/image/files/usr/libexec/andaru-update-state"
+  old=fedora-coreos/deploy/aaaa.0
+  new=fedora-coreos/deploy/bbbb.0
+  third=fedora-coreos/deploy/cccc.0
+
+  # Commands that need root, a boot loader or a file system with shared blocks. $work/fail names one that fails, by its
+  # words; $work/calls has what ostree, systemctl and btrfs were asked to change.
+  setup() {
+    work=$(mktemp -d)
+    mkdir -p "$work/bin" "$work/lib/andaru/engine" "$work/lib/andaru-update" "$work/sysroot/ostree/boot.1/fedora-coreos/k"
+    for image in "$old" "$new" "$third"; do mkdir -p "$work/sysroot/ostree/deploy/$image"; done
+    echo old >"$work/lib/andaru/engine/data"
+    printf 'NAME="Andaru"\nPRETTY_NAME="Andaru 2 (Fedora CoreOS 45)"\n' >"$work/os-release"
+    printf '%s\n' "$old" >"$work/deployments"
+    : >"$work/calls"; : >"$work/fail"; echo xfs >"$work/fs"; echo "$old" >"$work/booted"
+    cat >"$work/bin/lib" <<'END'
+work=$(dirname "$(dirname "$0")")
+if [ -s "$work/fail" ]; then
+  case "$(basename "$0") $*" in *"$(cat "$work/fail")"*) echo "$(basename "$0"): made to fail" >&2; exit 1 ;; esac
+fi
+END
+    cat >"$work/bin/ostree" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+case "$*" in
+"admin status --json")
+  jq -Rn --arg booted "$(cat "$work/booted")" '{deployments: [inputs | capture("^(?<staged>staged )?(?<stateroot>[^/]*)/deploy/(?<checksum>[^.]*)[.](?<serial>.*)$")]
+    | to_entries | map(.value + {index: .key, staged: (.value.staged != null), serial: (.value.serial | tonumber),
+      booted: ("\(.value.stateroot)/deploy/\(.value.checksum).\(.value.serial)" == $booted)})}' "$work/deployments" ;;
+"admin set-default "*)
+  echo "$*" >>"$work/calls"
+  if [ ! -e "$work/deaf" ]; then
+    line=$(sed -n "$(($3 + 1))p" "$work/deployments")
+    { echo "$line"; grep -Fxv "$line" "$work/deployments"; } >"$work/d" || :
+    mv "$work/d" "$work/deployments"
+  fi ;;
+"show --print-metadata-key=ostree.manifest-digest "*) echo "'sha256:$3'" ;;
+*) exit 9 ;;
+esac
+END
+    cat >"$work/bin/systemctl" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+echo "systemctl $*" >>"$work/calls"
+END
+    cat >"$work/bin/sleep" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+if [ "$1" = infinity ]; then
+  : >"$work/waited"
+  kill -TERM "$PPID" # the restart stops the early unit, whose shell waits for that
+  exit 0
+fi
+echo "sleep $1" >>"$work/calls"
+END
+    cat >"$work/bin/btrfs" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+case "$*" in
+"subvolume list -o "*) cat "$work/nested" 2>/dev/null || : ;;
+"subvolume snapshot "*) cp -a "$3" "$4" ;;
+"subvolume create "*) echo "btrfs $*" >>"$work/calls"; mkdir "$3" ;;
+"property set "*) echo "btrfs $*" >>"$work/calls" ;;
+*) exit 9 ;;
+esac
+END
+    cat >"$work/bin/stat" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+case "$*" in "-f -c %T "*) cat "$work/fs" ;; *) exec /bin/stat "$@" ;; esac
+END
+    cat >"$work/bin/cp" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+echo "$*" >"$work/copied"
+for a; do shift; case $a in --reflink=* | --preserve=*) ;; *) set -- "$@" "$a" ;; esac; done
+exec /bin/cp "$@"
+END
+    cat >"$work/bin/mv" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+[ "$1" = --exchange ] || exec /bin/mv "$@"
+/bin/mv -T "$3" "$3.x" && /bin/mv -T "$4" "$3" && /bin/mv -T "$3.x" "$4" && : >"$work/exchanged"
+END
+    printf '#!/bin/sh\n. "$(dirname "$0")/lib"\n[ "$(cat "$work/fail")" != exchanged ] || [ ! -e "$work/exchanged" ] || exit 1\nexec /bin/sync "$@"\n' >"$work/bin/sync"
+    chmod +x "$work/bin"/*
+    PATH="$work/bin:$PATH"
+    export ANDARU_CMDLINE="$work/cmdline" ANDARU_SYSROOT="$work/sysroot" ANDARU_LIB="$work/lib" ANDARU_OS_RELEASE="$work/os-release"
+  }
+  cleanup() { rm -rf "$work"; }
+  BeforeEach 'setup'
+  AfterEach 'cleanup'
+
+  record="lib/andaru-update/record.json"
+  snapshot="lib/andaru-update/snapshot"
+  # boots IMAGE is the start of the early unit when the boot loader's entry leads to IMAGE.
+  boots() {
+    ln -sfn "../../../deploy/$1" "$work/sysroot/ostree/boot.1/fedora-coreos/k/0"
+    echo "console=tty0 ostree=/ostree/boot.1/fedora-coreos/k/0 rw" >"$work/cmdline"
+    echo "$1" >"$work/booted"
+    rm -f "$work/waited"
+    sh "$script" boot
+    status=$?
+    return $status
+  }
+  on_disk() { printf '%s\n' "$@" >"$work/deployments"; }
+  passed() { jq -n '{passed: $ARGS.positional}' --args "$@" >"$work/$record"; }
+  get() { jq -c "$1" "$work/$record"; }
+  data() { cat "$work/lib/andaru/engine/data"; }
+  left() { find "$work/lib/andaru-update" -mindepth 1 -maxdepth 1 ! -name record.json ! -name update.lock -exec basename {} \; | grep -vx gone.reserve | sed 's/gone\..*/gone/' | sort | tr '\n' ' '; }
+  # The update from old to new, whose image wrote to the state.
+  on_trial() {
+    passed "$old"
+    on_disk "$new" "$old"
+    boots "$new" && echo new >"$work/lib/andaru/engine/data"
+  }
+
+  Describe 'an image that passed'
+    It 'changes nothing without a trial'
+      passed "$old"
+      before=$(cat "$work/$record")
+      When call boots "$old"
+      The status should be success
+      The value "$(cat "$work/$record")" should equal "$before"
+      The value "$(left)" should equal ''
+      The contents of file "$work/calls" should equal ''
+    End
+    It 'says so by its status, for the unit that deletes what the installer left'
+      passed "$old"
+      boots "$old"
+      rm -r "$work/sysroot/ostree/boot.1" # as ostree does
+      When run sh "$script" passed
+      The status should be success
+    End
+    It 'starts whatever a leftover does'
+      passed "$old"
+      mkdir "$work/$snapshot"
+      echo 'mv -T' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The stderr should include 'made to fail'
+    End
+    It 'puts the state back when an update was left without a result'
+      on_trial
+      When call boots "$old"
+      The status should be success
+      The stderr should equal ''
+      The value "$(data)" should equal old
+      The contents of file "$work/calls" should equal 'admin set-default 1'
+      The value "$(get '[.trial, .passed, .failed.image, .failed.version, .failed.digest, .failed.why, .failed.reverted]')" \
+        should equal "[null,[\"$old\"],\"$new\",\"Andaru 2 (Fedora CoreOS 45)\",\"sha256:bbbb\",\"left\",true]"
+      The value "$(get '.failed | [.booted, .at] | all(test("^20.*Z$"))')" should equal true
+      The value "$(left)" should equal 'gone '
+    End
+    It 'deletes what the failed image left later'
+      on_trial
+      boots "$old"
+      When run sh "$script" clean
+      The status should be success
+      The value "$(left)" should equal ''
+      The value "$(data)" should equal old
+    End
+  End
+
+  Describe 'an image that has not passed'
+    It 'says so by its status'
+      boots "$old"
+      When run sh "$script" passed
+      The status should be failure
+    End
+    It 'starts without a snapshot when none on the disk has'
+      on_disk "$new" "$third"
+      When call boots "$new"
+      The status should be success
+      The path "$work/$record" should not be exist
+      The value "$(left)" should equal ''
+    End
+    It 'goes on trial with a snapshot'
+      passed "$old"
+      on_disk "$new" "$old"
+      When call boots "$new"
+      The status should be success
+      The value "$(get '.trial | [.from, .image, .boots, .phase, .version, .digest]')" \
+        should equal "[\"$old\",\"$new\",1,null,\"Andaru 2 (Fedora CoreOS 45)\",\"sha256:bbbb\"]"
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+      The value "$(get .trial.snapshot)" should equal "\"$(cat "$work/$snapshot/.snapshot")\""
+      The path "$work/lib/andaru/.snapshot" should not be exist
+      The contents of file "$work/copied" should start with '-dRT --reflink=always --preserve=mode,ownership,timestamps,links,context,xattr '
+      The value "$(stat -c %s "$work/lib/andaru-update/gone.reserve")" should equal 4194304
+    End
+    It 'takes the snapshot of a subvolume on btrfs'
+      echo btrfs >"$work/fs"
+      passed "$old"
+      on_disk "$new" "$old"
+      When call boots "$new"
+      The status should be success
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+    End
+    It 'keeps the snapshot at its second and third boot'
+      on_trial
+      name=$(get .trial.snapshot)
+      boots "$new"
+      When call boots "$new"
+      The status should be success
+      The value "$(get '[.trial.boots, .trial.snapshot]')" should equal "[3,$name]"
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+      The contents of file "$work/calls" should equal ''
+    End
+    It 'is the default one again after a failed check'
+      on_trial
+      boots_again() { sh "$script" back && boots "$new"; }
+      When call boots_again
+      The status should be success
+      The stderr should include "restarting into $old"
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+    End
+    It 'goes back at its fourth boot, and the image before it puts the state back'
+      on_trial
+      boots "$new"
+      boots "$new"
+      goes_back() { boots "$new" && [ -e "$work/waited" ] && data && boots "$old"; }
+      When call goes_back
+      The status should be success
+      The output should equal new
+      The stderr should include "restarting into $old"
+      The contents of file "$work/calls" should equal 'admin set-default 1
+systemctl --no-block reboot'
+      The value "$(data)" should equal old
+      The value "$(get '[.trial, .failed.why, .failed.reverted]')" should equal '[null,"boots",true]'
+    End
+    It 'goes on at its fourth boot when no image that passed is left'
+      on_trial
+      boots "$new"
+      boots "$new"
+      on_disk "$new" "$third"
+      When call boots "$new"
+      The status should be success
+      The stderr should include 'this one goes on'
+      The value "$(data)" should equal new
+      The value "$(get '[.trial, .failed.why, .failed.reverted]')" should equal '[null,"boots",false]'
+      The value "$(left)" should equal 'gone '
+      The contents of file "$work/calls" should equal ''
+    End
+    It 'takes the place of another image on trial, with the snapshot of the last one that passed'
+      on_trial
+      name=$(get .trial.snapshot)
+      boots "$new"
+      on_disk "$new" "$third" "$old" # started from the boot menu
+      When call boots "$third"
+      The status should be success
+      The value "$(head -n 1 "$work/deployments")" should equal "$third"
+      The value "$(get '.trial | [.from, .image, .boots, .snapshot, .digest]')" \
+        should equal "[\"$old\",\"$third\",1,$name,\"sha256:cccc\"]"
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+    End
+  End
+
+  Describe 'without a snapshot'
+    Describe 'whatever failed'
+    Parameters
+      xfs 'cp -dRT' 'cp: made to fail'
+      btrfs 'subvolume snapshot' 'btrfs: made to fail'
+      xfs 'sync -f' 'sync: made to fail'
+      xfs 'snapshot.new' 'made to fail'
+      xfs 'mv -T' 'mv: made to fail'
+    End
+    It "goes back at once and changes nothing ($1, $2)"
+      echo "$1" >"$work/fs"
+      passed "$old"
+      on_disk "$new" "$old"
+      echo "$2" >"$work/fail"
+      When call boots "$new"
+      The status should be success
+      The stderr should include "$3"
+      The contents of file "$work/calls" should equal 'admin set-default 1
+systemctl --no-block reboot'
+      The value "$(data)" should equal old
+      The value "$(get .trial)" should equal null
+    End
+    End
+    It 'records why'
+      passed "$old"
+      on_disk "$new" "$old"
+      echo 'cp -dRT' >"$work/fail"
+      When call boots "$new"
+      The stderr should include 'made to fail'
+      The value "$(get '.failed | [.image, .why, .detail, .reverted]')" should equal "[\"$new\",\"snapshot\",\"cp: made to fail\",true]"
+      The value "$(left)" should equal ''
+    End
+    It 'copies a state with a subvolume inside into a subvolume'
+      echo btrfs >"$work/fs"
+      echo 'ID 300 gen 9 top level 256 path x' >"$work/nested"
+      passed "$old"
+      on_disk "$new" "$old"
+      When call boots "$new"
+      The status should be success
+      The contents of file "$work/calls" should equal "btrfs subvolume create $work/$snapshot.new"
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+      The value "$(get .trial.snapshot)" should equal "\"$(cat "$work/$snapshot/.snapshot")\""
+      The contents of file "$work/copied" should include '--reflink=auto'
+    End
+    It 'stops the boot when there is no way back either'
+      passed "$old"
+      on_disk "$new" "$old"
+      : >"$work/deaf"
+      echo 'cp -dRT' >"$work/fail"
+      When call boots "$new"
+      The status should be failure
+      The stderr should include 'is not the default image'
+      The contents of file "$work/calls" should equal 'admin set-default 1'
+    End
+  End
+
+  # A cut is a command that fails where the power would go: what is on the disk is the same.
+  Describe 'a cut'
+    It 'of the copy leaves one that does not count'
+      passed "$old"
+      on_disk "$new" "$old"
+      mkdir "$work/$snapshot.new"
+      When call boots "$new"
+      The status should be success
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+      The value "$(left)" should equal 'gone snapshot '
+    End
+    It 'before the trial is recorded leaves a snapshot that does not count'
+      passed "$old"
+      on_disk "$new" "$old"
+      mkdir "$work/$snapshot"
+      echo another >"$work/$snapshot/.snapshot"
+      When call boots "$new"
+      The status should be success
+      The value "$(cat "$work/$snapshot/engine/data")" should equal old
+      The value "$(left)" should equal 'gone snapshot '
+    End
+    Describe 'while the state is put back'
+    cuts() {
+      on_trial
+      on_disk "$third" "$new" "$old"
+      echo "$1" >"$work/fail"
+      if boots "$old" 2>/dev/null; then return 1; fi
+      : >"$work/fail"
+      boots "$2"
+    }
+    Parameters
+      'admin set-default' "$old" # before anything
+      'mv --exchange' "$old"     # noted, not exchanged
+      'mv --exchange' "$new"     # and the failed image is started again
+      'exchanged' "$old"         # exchanged, the trial not ended
+      'exchanged' "$new"
+      'mv --exchange' "$third"
+    End
+    It "is finished ($1, then $2)"
+      When call cuts "$1" "$2"
+      The status should be success
+      The value "$(data)" should equal old
+      The value "$(get .failed.image)" should equal "\"$new\""
+    End
+    End
+    It 'stops the boot while the state cannot be put back'
+      on_trial
+      echo 'mv --exchange' >"$work/fail"
+      When call boots "$old"
+      The status should be failure
+      The stderr should include 'made to fail'
+      The value "$(get .trial.phase)" should equal '"restoring"'
+    End
+    It 'makes room before it notes that the state is put back'
+      on_trial
+      # The disk is full: nothing is written to the record while the reserve is there.
+      cat >"$work/bin/jq" <<'END'
+#!/bin/sh
+work=$(dirname "$(dirname "$0")")
+case "$*" in *'phase = "restoring"'*) [ ! -e "$work/lib/andaru-update/gone.reserve" ] || exit 1 ;; esac
+exec /usr/bin/env PATH=/usr/bin:/bin jq "$@"
+END
+      chmod +x "$work/bin/jq"
+      When call boots "$old"
+      The status should be success
+      The value "$(data)" should equal old
+    End
+    It 'stops the boot when the image that passed cannot be made the default one'
+      on_trial
+      : >"$work/deaf"
+      When call boots "$old"
+      The status should be failure
+      The stderr should include 'is not the default image'
+      The value "$(data)" should equal new
+    End
+    It 'stops the boot when the snapshot is not the one of the trial'
+      on_trial
+      echo another >"$work/$snapshot/.snapshot"
+      When call boots "$old"
+      The status should be failure
+      The stderr should be present
+      The value "$(data)" should equal new
+    End
+    It 'stops the boot when the record cannot be read'
+      echo '{"passed":' >"$work/$record"
+      When call boots "$new"
+      The status should be failure
+      The stderr should be present
+    End
+  End
+
+  It 'makes the state on btrfs when there is none'
+    echo btrfs >"$work/fs"
+    rm -r "$work/lib/andaru"
+    When call boots "$new"
+    The status should be success
+    The contents of file "$work/calls" should equal "btrfs subvolume create $work/lib/andaru"
+  End
+
+  Describe 'after a failed check'
+    back() { sh "$script" back; }
+    looks_again='sleep 600
+systemctl --no-block start andaru-update-trial.service'
+    It 'restarts into the image that the trial came from, whatever is on the disk'
+      on_trial
+      on_disk "$new" "$third" "$old"
+      When call back
+      The status should be success
+      The stderr should include "restarting into $old"
+      The contents of file "$work/calls" should equal 'admin set-default 2
+systemctl --no-block reboot'
+      The value "$(get .trial.why)" should equal '"checks"'
+      The value "$(data)" should equal new
+    End
+    It 'takes another image that passed when that one is gone'
+      on_trial
+      jq --arg third "$third" '.passed += [$third]' "$work/$record" >"$work/r"
+      mv "$work/r" "$work/$record"
+      on_disk "$new" "$third"
+      When call back
+      The stderr should include "restarting into $third"
+    End
+    It 'does not restart when no image that passed is left'
+      on_trial
+      on_disk "$new" "$third"
+      When call back
+      The status should be success
+      The stderr should include 'this one goes on'
+      The value "$(get '[.trial, .failed.why, .failed.reverted]')" should equal '[null,"checks",false]'
+      The contents of file "$work/calls" should equal "$looks_again"
+      The value "$(left)" should equal ''
+    End
+    It 'fails, to be tried again, when the image is not the default one then'
+      on_trial
+      : >"$work/deaf"
+      When call back
+      The status should be failure
+      The stderr should include 'is not the default image'
+      The contents of file "$work/calls" should equal 'admin set-default 1'
+    End
+    It 'has the image looked at again later without a trial'
+      passed "$old"
+      mkdir "$work/lib/andaru-update/gone.1"
+      When call back
+      The status should be success
+      The contents of file "$work/calls" should equal "$looks_again"
+      The value "$(left)" should equal ''
+    End
+    It 'waits for the lock'
+      on_trial
+      cat >"$work/bin/flock" <<'END'
+#!/bin/sh
+echo "flock $*" >>"$(dirname "$(dirname "$0")")/calls"
+exit 1
+END
+      chmod +x "$work/bin/flock"
+      When call back
+      The status should be failure
+      The contents of file "$work/calls" should equal 'flock -w 60 9'
+    End
+  End
+
+  It 'keeps the snapshot of the trial and the room when it deletes'
+    on_trial
+    When run sh "$script" clean
+    The value "$(left)" should equal 'snapshot '
+    The path "$work/lib/andaru-update/gone.reserve" should be exist
+  End
+End

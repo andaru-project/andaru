@@ -279,6 +279,8 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 // runnerError is the answer to a failed update verb: 409 for a refusal, else 502 with err's text as the detail.
 func runnerError(err error) (int, string, *msg.Error) {
 	switch {
+	case errors.Is(err, update.ErrTrial):
+		return http.StatusConflict, "UPDATE_TRIAL", update.ErrTrial
 	case errors.Is(err, update.ErrLocked):
 		return http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateInProgress)
 	case errors.Is(err, update.ErrBusy):

@@ -33,6 +33,7 @@ type disk struct {
 	fail     string // a command that starts so fails
 	cut      int    // the command of this number fails, from 1
 	mounted  string // what findmnt says of /var
+	readOnly string // a directory that find makes writable
 }
 
 const kernelSize = 3 << 20
@@ -120,6 +121,12 @@ func (d *disk) run(_ context.Context, name string, args ...string) ([]byte, erro
 	}
 	if name, ok := strings.CutPrefix(command, "ostree admin stateroot-init "); ok {
 		return nil, os.MkdirAll(filepath.Join(d.box.deployments(), name, "var"), 0o700)
+	}
+	if strings.HasPrefix(command, "find ") { // makes read-only subvolumes writable, and leaves out the running installation's
+		if !strings.Contains(command, "-path "+filepath.Join(d.box.partition(), "andaru")+" -prune -o -inum 256 ") {
+			d.t.Errorf("ran %s", command)
+		}
+		return nil, os.Chmod(d.readOnly, 0o700)
 	}
 	if dir, ok := strings.CutPrefix(command, "btrfs subvolume create "); ok {
 		return nil, os.Mkdir(dir, 0o700)
@@ -379,6 +386,9 @@ func TestInstallRefusals(t *testing.T) {
 			}
 			d.t.Cleanup(unlock)
 		}, Busy},
+		"an update is on trial": {func(d *disk) {
+			write(d.t, filepath.Join(d.box.UpdateDir, "record.json"), `{"trial":{"image":"x"}}`)
+		}, update.ErrTrial.Key},
 		"no seed":       {func(d *disk) { os.Remove(filepath.Join(d.box.StateDir, seedFile)) }, Failed},
 		"a broken seed": {func(d *disk) { write(d.t, filepath.Join(d.box.StateDir, seedFile), "{}") }, "config.installSeed.versionUnsupported"},
 		"a seed that would not save": {func(d *disk) {
@@ -510,12 +520,22 @@ func TestCleanup(t *testing.T) {
 		"the new installation":                     {list: []deployment{fresh, old, previous}, deletes: true},
 		"its own images stay":                      {list: []deployment{{Checksum: "next", Stateroot: "andaru", Staged: true}, fresh, updated, old}, deletes: true},
 		"the old installation, from the boot menu": {list: []deployment{{Checksum: "new", Stateroot: "andaru"}, running}},
+		"a read-only subvolume of an add-on": {list: []deployment{fresh, old}, deletes: true, prepare: func(d *disk) {
+			d.readOnly = filepath.Join(d.box.partition(), "default", "subvolume")
+			write(d.t, filepath.Join(d.readOnly, "file"), "")
+			if err := os.Chmod(d.readOnly, 0o500); err != nil {
+				d.t.Fatal(err)
+			}
+		}},
 		"an update runs": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
 			unlock, err := update.Lock(d.box.UpdateDir)
 			if err != nil {
 				d.t.Fatal(err)
 			}
 			d.t.Cleanup(unlock)
+		}},
+		"an update is on trial": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
+			write(d.t, filepath.Join(d.box.UpdateDir, "record.json"), `{"trial":{"image":"x"}}`)
 		}},
 		"/var is another's directory": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) { d.mounted = "/dev/vda5 /default xfs\n" }},
 		"another one runs than ostree says": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {

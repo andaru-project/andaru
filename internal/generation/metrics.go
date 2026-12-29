@@ -139,19 +139,23 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 // may wait for its server. andaru-web is left out: it may wait for its addresses (startFailedWeb), and an engine
 // restart queues a job on it.
 func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
+	for _, unit := range serviceUnits(set) {
+		if ok, _ := unitRunning(ctx, r.Run, unit); !ok {
+			return msg.New(verifyNotRunning).With(map[string]any{"unit": unit})
+		}
+	}
+	return nil
+}
+
+// serviceUnits are the confUnits and the OpenVPN servers that set runs.
+func serviceUnits(set []placed) []string {
 	var units []string
 	for _, u := range confUnits {
 		if _, ok := find(set, u.conf); ok {
 			units = append(units, u.unit)
 		}
 	}
-	units = append(units, openvpnServerUnits(set)...)
-	for _, unit := range units {
-		if ok, _ := unitRunning(ctx, r.Run, unit); !ok {
-			return msg.New(verifyNotRunning).With(map[string]any{"unit": unit})
-		}
-	}
-	return nil
+	return append(units, openvpnServerUnits(set)...)
 }
 
 // openvpnServerUnits are the units of the OpenVPN servers set carries; a client is left out, as it may wait for its server.

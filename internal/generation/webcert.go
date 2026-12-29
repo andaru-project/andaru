@@ -38,8 +38,12 @@ func WebCertificateSHA256(root string) string {
 	// The first certificate, as tls.LoadX509KeyPair takes it: blocks of other types before it are skipped.
 	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type == "CERTIFICATE" {
-			return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(block.Bytes)), " ", ":")
+			return fingerprint(block.Bytes)
 		}
 	}
 	return ""
+}
+
+func fingerprint(der []byte) string {
+	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(der)), " ", ":")
 }

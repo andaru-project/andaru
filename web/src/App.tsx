@@ -16,6 +16,7 @@ const signInFailures = {
   failed: t('login.sso.failed'),
   noAccess: t('login.sso.noAccess'),
   standby: t('login.sso.standby'),
+  trial: t('login.sso.trial'),
   unavailable: t('login.sso.unavailable'),
 };
 
