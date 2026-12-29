@@ -114,11 +114,11 @@ Describe 'andaru-install'
       The output should equal 'sda /dev/sda 32000000000 QEMU_HARDDISK
 vdb /dev/vdb 128849018880 '
     End
-    It 'takes a disk sold as 32 GB, and none that is smaller'
+    It 'takes a disk of 24 GB, and none that is smaller'
       sized() { disks "$(echo "$stick" | jq --argjson size "$1" '(.blockdevices[] | select(.name == "sda")).size = $size')" sdb | cut -d' ' -f1 | paste -sd' '; }
-      When call sized 31000000000
+      When call sized 24000000000
       The output should equal "sda vdb"
-      The value "$(sized 30999999999)" should equal vdb
+      The value "$(sized 23999999999)" should equal vdb
     End
     It 'refuses a disk other than the target with a file system labeled boot'
       When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
