@@ -1792,6 +1792,8 @@ export interface SyncStatus {
   acceptedBy?: string;
   // The local commits after accepted: all of them before the first push.
   unpushed: number;
+  // The repository includes Netplane's devices with their credentials.
+  netplane: boolean;
   // A verified head this node did not take: a pending import, or a conflict when this node has unpushed commits too.
   // reservation is an accept being saved, which a client that reloaded resumes with its operationId.
   held?: SyncHead & {

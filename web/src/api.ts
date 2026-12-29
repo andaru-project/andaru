@@ -1547,6 +1547,10 @@ export class ApiClient {
     return this.request<SyncStatus>('/api/v1/sync/signers', { method: 'PUT', body: JSON.stringify({ allowedSigners, password }) }, true);
   }
 
+  includeSyncNetplane(include: boolean, password: string) {
+    return this.request<SyncStatus>('/api/v1/sync/netplane', { method: 'PUT', body: JSON.stringify({ include, password }) }, true);
+  }
+
   // The answer shows in syncStatus as fetch.
   // join fetches for this node joining the repository rather than restoring from it.
   fetchSyncRestore(allowedSigners: string[], join = false) {

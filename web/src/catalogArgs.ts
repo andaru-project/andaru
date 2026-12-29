@@ -847,6 +847,14 @@ export interface CatalogArgs {
   "backups.sync.keys.title": Record<never, never>;
   "backups.sync.needsCreate": Record<never, never>;
   "backups.sync.needsCreateAndExport": Record<never, never>;
+  "backups.sync.netplane.description": Record<never, never>;
+  "backups.sync.netplane.include": Record<never, never>;
+  "backups.sync.netplane.includeText": Record<never, never>;
+  "backups.sync.netplane.includeTitle": Record<never, never>;
+  "backups.sync.netplane.label": Record<never, never>;
+  "backups.sync.netplane.remove": Record<never, never>;
+  "backups.sync.netplane.removeText": Record<never, never>;
+  "backups.sync.netplane.removeTitle": Record<never, never>;
   "backups.sync.noExportSecrets": Record<never, never>;
   "backups.sync.node.description": Record<never, never>;
   "backups.sync.node.label": Record<never, never>;
