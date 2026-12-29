@@ -19,7 +19,6 @@ import (
 // Why the fleet does not connect to an address.
 const (
 	fleetAddressDefaultRoute msg.Key = "api.fleet.addressDefaultRoute"
-	fleetAddressLoopback     msg.Key = "api.fleet.addressLoopback"
 	fleetAddressUnchecked    msg.Key = "api.fleet.addressUnchecked"
 	fleetAddressUplink       msg.Key = "api.fleet.addressUplink"
 )
@@ -27,6 +26,10 @@ const (
 // ipsecRouteTable is where strongSwan puts the routes of policy-based connections, and only while their policies
 // stand. They name the uplink the encrypted packets leave by, but what takes them goes through the tunnel.
 const ipsecRouteTable = "220"
+
+// widestDefault is the longest prefix that still stands for "everything": VPN clients (OpenVPN's redirect-gateway
+// def1) write IPv4's default route as two halves, 0.0.0.0/1 and 128.0.0.0/1, and IPv6's in prefixes of up to 4 bits.
+const widestDefault = 4
 
 // deviceLookupWait bounds how long a save waits for a device's name to resolve.
 const deviceLookupWait = 3 * time.Second
@@ -37,10 +40,6 @@ type deviceAddresses struct {
 	local  localHostSource
 	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
-
-// widestDefault is the longest prefix that still stands for "everything": VPN clients (OpenVPN's redirect-gateway
-// def1) write IPv4's default route as two halves, 0.0.0.0/1 and 128.0.0.0/1, and IPv6's in prefixes of up to 4 bits.
-const widestDefault = 4
 
 // routeRefused is the rule: why a device reached by route is refused, nil when it is not. It must not be on the
 // internet, so neither beyond an uplink nor only on a default route, whatever carries that: a full-tunnel VPN has one
@@ -56,16 +55,12 @@ func routeRefused(address string, route host.Route, uplinks []string) *msg.Error
 	return nil
 }
 
-// refuse says why the fleet does not connect to addr, nil when it does. certain is false when Andaru could not find
-// out where addr leads.
-func (d deviceAddresses) refuse(ctx context.Context, addr netip.Addr) (why *msg.Error, certain bool) {
+// refuse says why the fleet does not connect to addr, nil when it does: fleetAddressUnchecked when Andaru could not
+// find out where addr leads.
+func (d deviceAddresses) refuse(ctx context.Context, addr netip.Addr) *msg.Error {
 	addr = addr.Unmap()
-	name := addr.String()
-	if addr.IsLoopback() || addr.IsUnspecified() {
-		return msg.New(fleetAddressLoopback).With(map[string]any{"address": name}), true
-	}
-	unchecked := func(err error) (*msg.Error, bool) {
-		return msg.New(fleetAddressUnchecked).With(map[string]any{"address": name, "detail": strings.TrimSpace(err.Error())}), false
+	unchecked := func(err error) *msg.Error {
+		return msg.New(fleetAddressUnchecked).With(map[string]any{"address": addr.String(), "detail": strings.TrimSpace(err.Error())})
 	}
 	if d.local.ReadRoute == nil || d.local.ReadUplinks == nil {
 		return unchecked(errors.New("no routing table"))
@@ -78,7 +73,7 @@ func (d deviceAddresses) refuse(ctx context.Context, addr netip.Addr) (why *msg.
 	if err != nil {
 		return unchecked(err)
 	}
-	return routeRefused(name, route, uplinks), true
+	return routeRefused(addr.String(), route, uplinks)
 }
 
 // dialControl is the net.Dialer.Control of every connection to a device: the socket exists, and nothing was sent yet.
@@ -87,7 +82,7 @@ func (d deviceAddresses) dialControl(_, address string, _ syscall.RawConn) error
 	if err != nil { // a Unix socket's path
 		return msg.New(fleetUnixSocketForbidden)
 	}
-	if why, _ := d.refuse(context.Background(), to.Addr()); why != nil {
+	if why := d.refuse(context.Background(), to.Addr()); why != nil {
 		return why
 	}
 	return nil
@@ -96,19 +91,13 @@ func (d deviceAddresses) dialControl(_, address string, _ syscall.RawConn) error
 // refuseEndpoint tells an operator who saves endpoint that no connection to it would be made, nil when one may be: a
 // name that does not resolve yet, or an address without a route while a link is down, is for dialControl to judge.
 func (d deviceAddresses) refuseEndpoint(ctx context.Context, endpoint string) *msg.Error {
-	name := endpointHost(endpoint)
-	addrs := []netip.Addr{}
-	if addr, err := netip.ParseAddr(name); err == nil {
-		addrs = append(addrs, addr)
-	} else {
-		ctx, cancel := context.WithTimeout(ctx, deviceLookupWait)
-		defer cancel()
-		addrs, _ = d.lookup(ctx, "ip", name)
-	}
+	ctx, cancel := context.WithTimeout(ctx, deviceLookupWait)
+	defer cancel()
+	addrs, _ := d.lookup(ctx, "ip", endpointHost(endpoint)) // an address is its own answer
 	var first *msg.Error
 	for _, addr := range addrs {
-		why, certain := d.refuse(ctx, addr)
-		if why == nil || !certain {
+		why := d.refuse(ctx, addr)
+		if why == nil || why.Key == fleetAddressUnchecked {
 			return nil
 		}
 		if first == nil {

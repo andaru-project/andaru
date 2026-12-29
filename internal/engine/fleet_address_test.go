@@ -34,7 +34,8 @@ func addressFixture() localHostSource {
 		{"192.168.1.0/24", host.Route{PrefixLength: 24, Interfaces: []string{"lan0"}}},
 		{"192.168.1.1/32", host.Route{PrefixLength: 32, Interfaces: []string{"lan0"}, Table: "255"}},
 		{"198.51.100.0/28", host.Route{PrefixLength: 28, Interfaces: []string{"dmz0"}}}, // public, on an inner segment
-		{"10.9.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"lan0"}}},     // behind an inner router
+		{"127.0.0.0/8", host.Route{PrefixLength: 32, Interfaces: []string{"lo"}, Table: "255"}},
+		{"10.9.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"lan0"}}}, // behind an inner router
 		{"10.30.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"lan0", "wan0"}}},
 		{"10.8.0.0/24", host.Route{PrefixLength: 24, Interfaces: []string{"wg0"}}},
 		{"10.40.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"ovpn1"}}},
@@ -70,7 +71,7 @@ func addressFixture() localHostSource {
 
 // Each class of address, as a connection to it and as an operator saving it.
 func TestDeviceAddresses(t *testing.T) {
-	d := deviceAddresses{local: addressFixture()}
+	d := deviceAddresses{local: addressFixture(), lookup: net.DefaultResolver.LookupNetIP}
 	for _, tc := range []struct {
 		name, addr string
 		dial, save msg.Key // "" is accepted
@@ -81,6 +82,7 @@ func TestDeviceAddresses(t *testing.T) {
 		{"global IPv6 on an inner segment", "2001:db8:1::5", "", ""},
 		{"IPv4 in IPv6 clothes", "::ffff:192.168.1.20", "", ""},
 		{"Andaru's own inner address", "192.168.1.1", "", ""},
+		{"loopback", "127.0.0.1", "", ""},
 		{"behind an inner router", "10.9.1.1", "", ""},
 		{"behind WireGuard", "10.8.0.7", "", ""},
 		{"behind policy-based IPsec", "10.20.1.1", "", ""},
@@ -97,9 +99,6 @@ func TestDeviceAddresses(t *testing.T) {
 		{"link-local on the WAN", "fe80::1%wan0", fleetAddressUplink, fleetAddressUplink},
 		{"a full tunnel's default route", "8.8.8.8", fleetAddressDefaultRoute, fleetAddressDefaultRoute},
 		{"a default route in halves", "9.9.9.9", fleetAddressDefaultRoute, fleetAddressDefaultRoute},
-		{"loopback", "127.0.0.1", fleetAddressLoopback, fleetAddressLoopback},
-		{"IPv6 loopback", "::1", fleetAddressLoopback, fleetAddressLoopback},
-		{"unspecified", "0.0.0.0", fleetAddressLoopback, fleetAddressLoopback},
 		// A link that is down must not keep the operator from saving; no connection is made until it is up.
 		{"no route", "172.16.0.1", fleetAddressUnchecked, ""},
 	} {
