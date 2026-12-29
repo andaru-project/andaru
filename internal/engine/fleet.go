@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	npapi "github.com/andaru-project/andaru/internal/netplane/api"
@@ -358,7 +359,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetIdInvalid))
 		return
 	}
-	if len(req.Name) > maxFleetTargetName {
+	if utf8.RuneCountInString(req.Name) > maxFleetTargetName {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetNameTooLong))
 		return
 	}
@@ -450,6 +451,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	f.targets[cfg.ID] = cfg
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
+	f.poller.Forget(cfg.ID)
 	f.reloadPoller()
 
 	f.logger.InfoContext(r.Context(), "fleet target saved", "target", cfg.ID, "driver", cfg.Driver, "enabled", cfg.Enabled)
@@ -489,6 +491,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	delete(f.targets, id)
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
+	f.poller.Forget(id)
 	f.reloadPoller()
 
 	f.logger.InfoContext(r.Context(), "fleet target deleted", "target", id)

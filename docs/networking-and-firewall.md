@@ -71,8 +71,8 @@ Under **Network**, Andaru includes built-in topology and fleet visibility screen
 
 Andaru is always on the map itself. It can also read the other devices on your network,
 whoever makes them: other Andaru firewalls, OpenWrt, OPNsense, pfSense, UniFi, switches
-that run RTLPlayground, and anything that answers SNMP. Andaru only reads them to draw
-these screens; it does not change their settings.
+that run RTLPlayground, and anything that answers SNMP. Andaru reads them to draw
+these screens and never changes their settings.
 
 To add a device:
 
@@ -86,7 +86,8 @@ To add a device:
 
 **Last poll** says whether Andaru could read each device and, if not, why. Use **Edit** to
 change a device or replace its credentials, and **Remove** to take it off the screens.
-Adding, editing, and removing devices needs the `configuration.write` permission. What to
+You need the `configuration.read` permission to see this list, and `configuration.write` to
+change it. What to
 prepare on each type of device is described in
 [`packaging/netplane/README.md`](../packaging/netplane/README.md#drivers).
 

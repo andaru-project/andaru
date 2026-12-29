@@ -166,24 +166,31 @@ func TestPollOnceUnknownDriverAndBackoff(t *testing.T) {
 	}
 }
 
-// A device may echo the credential it refused; the status, which the API serves, must not carry it.
-func TestLastErrorHidesTheTargetsSecrets(t *testing.T) {
-	const apiKey = "s3cret-api-key"
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("Open store: %v", err)
-	}
-	defer st.Close()
-	reg := driver.NewRegistry()
-	_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, cfg driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
-		return nil, errors.New("HTTP 401: unknown key " + cfg.ResolvedSecrets["api_key"])
-	}})
-	sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
-	if err := sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey}}); err == nil {
-		t.Fatal("the poll did not fail")
-	}
-	if got := sched.Status()["t1"].LastError.Params["detail"]; got != "HTTP 401: unknown key ***" {
-		t.Fatalf("last error detail = %q", got)
+// A device may echo the credential it refused; what the API serves and the log keeps must not carry it.
+func TestPollErrorHidesTheTargetsSecrets(t *testing.T) {
+	for _, apiKey := range []string{"s3cret-api-key", "abc12"} {
+		st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+		if err != nil {
+			t.Fatalf("Open store: %v", err)
+		}
+		defer st.Close()
+		reg := driver.NewRegistry()
+		_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, cfg driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
+			return nil, errors.New("HTTP 401: unknown key " + cfg.ResolvedSecrets["api_key"])
+		}})
+		sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
+		const want = "HTTP 401: unknown key ***"
+		err = sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey}})
+		if err == nil || err.Error() != want {
+			t.Fatalf("poll error = %v, want %q", err, want)
+		}
+		if got := sched.Status()["t1"].LastError.Params["detail"]; got != want {
+			t.Fatalf("last error detail = %q, want %q", got, want)
+		}
+		sched.Forget("t1")
+		if got, ok := sched.Status()["t1"]; ok {
+			t.Fatalf("forgotten target has status %+v", got)
+		}
 	}
 }
 

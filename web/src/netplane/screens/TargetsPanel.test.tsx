@@ -29,7 +29,9 @@ function engine(initial: TargetConfig[], refuse?: () => Response) {
       if (refuse) return refuse();
       const { secrets, ...target } = JSON.parse(String(init?.body)) as TargetConfig & { secrets?: unknown };
       writes.push({ ...target, secrets });
-      items = [...items.filter((item) => item.id !== target.id), { ...target, poll_interval: 30e9 }];
+      // The old status stays, so that a screen that shows it for a disabled device is caught.
+      const status = items.find((item) => item.id === target.id)?.status;
+      items = [...items.filter((item) => item.id !== target.id), { ...target, poll_interval: 30e9, status }];
       return jsonResponse(200, target);
     },
     'DELETE /api/v1/fleet/targets/ap': () => {
@@ -40,10 +42,10 @@ function engine(initial: TargetConfig[], refuse?: () => Response) {
   return { mock, writes };
 }
 
-function open(props: Partial<Parameters<typeof FleetWorkspace>[0]> = {}) {
+function open(props: Partial<Parameters<typeof FleetWorkspace>[0]> = {}, path = '/network/*') {
   render(
     <MemoryRouter initialEntries={['/network/devices']}>
-      <Routes><Route path="/network/*" element={<FleetWorkspace csrfToken="csrf" canReadTargets canWrite onSessionLost={() => {}} {...props} />} /></Routes>
+      <Routes><Route path={path} element={<FleetWorkspace csrfToken="csrf" canReadTargets canWrite onSessionLost={() => {}} {...props} />} /></Routes>
     </MemoryRouter>,
   );
 }
@@ -111,6 +113,31 @@ it('keeps the form open on the reason the engine refuses it', async () => {
   expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
 });
 
+it('replaces the saved credentials when asked to', async () => {
+  const { writes } = engine([ap]);
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('checkbox', { name: /^Replace the saved credentials/ }));
+  await userEvent.type(dialog.getByRole('textbox', { name: 'User name' }), 'reader');
+  await userEvent.type(dialog.getByLabelText(/^Password/), 'hunter3');
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(writes).toMatchObject([{ id: 'ap', secrets: { username: 'reader', password: 'hunter3' } }]));
+});
+
+it('says why a device could not be removed', async () => {
+  const { mock } = engine([ap]);
+  const answer = mock.getMockImplementation()!;
+  mock.mockImplementation((input, init) => init?.method === 'DELETE'
+    ? Promise.resolve(jsonResponse(500, { error: { code: 'STORE_ERROR', message: 'fallback', key: 'api.fleet.targetStateRemoveFailed' } }))
+    : answer(input, init));
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Failed to remove target state.');
+});
+
 it('removes a device once confirmed', async () => {
   const { mock } = engine([ap]);
   open();
@@ -135,11 +162,7 @@ it.each([
   ['Netplane runs standalone', { overview: true }],
 ])('leaves them out when %s', async (_, props) => {
   engine([ap]);
-  render(
-    <MemoryRouter initialEntries={['/network/devices']}>
-      <Routes><Route path={'overview' in props ? '/*' : '/network/*'} element={<FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} {...props} />} /></Routes>
-    </MemoryRouter>,
-  );
+  open(props, 'overview' in props ? '/*' : undefined);
   expect(await screen.findByText('No devices polled yet.')).toBeInTheDocument();
   expect(screen.queryByText('Device connections')).not.toBeInTheDocument();
 });

@@ -3063,6 +3063,7 @@ export interface CatalogArgs {
   "netplane.targets.description": Record<never, never>;
   "netplane.targets.editTitle": { name: string | number };
   "netplane.targets.empty": Record<never, never>;
+  "netplane.targets.error.allowHttp": Record<never, never>;
   "netplane.targets.error.driverRequired": Record<never, never>;
   "netplane.targets.error.endpointCredentials": Record<never, never>;
   "netplane.targets.error.endpointHost": Record<never, never>;

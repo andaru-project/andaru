@@ -31,6 +31,8 @@ interface DriverForm {
 }
 
 export interface TargetDraft {
+  /** A new device keeps its id when a failed save is tried again, so it is never added twice. */
+  id: string;
   name: string;
   driver: string;
   endpoint: string;
@@ -45,6 +47,7 @@ const minPollSeconds = 5;
 const defaultPollSeconds = 30;
 const plainHttp = (draft: TargetDraft) => /^\s*http:/i.test(draft.endpoint);
 const snmpV3 = (draft: TargetDraft) => draft.values.version === '3';
+const snmpAuth = (draft: TargetDraft) => snmpV3(draft) && draft.values.auth_protocol !== '';
 
 const skipVerify: TargetField = {
   key: 'insecure_skip_verify',
@@ -106,9 +109,9 @@ export const driverForms: Record<string, DriverForm> = {
       { key: 'community', label: t('netplane.targets.field.community'), secret: true, masked: true, required: true, shown: (draft) => !snmpV3(draft) },
       { ...username, secret: false, shown: snmpV3 },
       { key: 'auth_protocol', label: t('netplane.targets.field.authProtocol'), options: [none, ...['MD5', 'SHA', 'SHA224', 'SHA256', 'SHA384', 'SHA512'].map(same)], shown: snmpV3 },
-      { key: 'auth_passphrase', label: t('netplane.targets.field.authPassphrase'), secret: true, masked: true, required: true, shown: (draft) => snmpV3(draft) && draft.values.auth_protocol !== '' },
-      { key: 'priv_protocol', label: t('netplane.targets.field.privProtocol'), options: [none, ...['DES', 'AES', 'AES192', 'AES256'].map(same)], shown: (draft) => snmpV3(draft) && draft.values.auth_protocol !== '' },
-      { key: 'priv_passphrase', label: t('netplane.targets.field.privPassphrase'), secret: true, masked: true, required: true, shown: (draft) => snmpV3(draft) && draft.values.auth_protocol !== '' && draft.values.priv_protocol !== '' },
+      { key: 'auth_passphrase', label: t('netplane.targets.field.authPassphrase'), secret: true, masked: true, required: true, shown: snmpAuth },
+      { key: 'priv_protocol', label: t('netplane.targets.field.privProtocol'), options: [none, ...['DES', 'AES', 'AES192', 'AES256'].map(same)], shown: snmpAuth },
+      { key: 'priv_passphrase', label: t('netplane.targets.field.privPassphrase'), secret: true, masked: true, required: true, shown: (draft) => snmpAuth(draft) && draft.values.priv_protocol !== '' },
     ],
   },
   unifi: {
@@ -137,13 +140,14 @@ export function driverValues(driver: string, settings: Record<string, unknown> =
 export function targetDraft(saved?: TargetConfig): TargetDraft {
   const driver = saved?.driver ?? '';
   return {
+    id: saved?.id ?? `dev-${randomHex(8)}`,
     name: saved?.name ?? '',
     driver,
     endpoint: saved?.endpoint ?? '',
     enabled: saved?.enabled ?? true,
     pollSeconds: String(saved ? saved.poll_interval / 1e9 : defaultPollSeconds), // the engine counts nanoseconds
     values: driverValues(driver, saved?.settings),
-    replaceSecrets: !saved,
+    replaceSecrets: false,
   };
 }
 
@@ -155,10 +159,13 @@ export function mustReplaceSecrets(draft: TargetDraft, saved?: TargetConfig): bo
   return !saved || saved.driver !== draft.driver || secretKeys(targetDraft(saved)) !== secretKeys(draft);
 }
 
+const sendsSecrets = (draft: TargetDraft, saved?: TargetConfig) => draft.replaceSecrets || mustReplaceSecrets(draft, saved);
+
 /** visibleFields are the fields to ask for: a saved device's credentials only when they are replaced. */
 export function visibleFields(draft: TargetDraft, saved?: TargetConfig): TargetField[] {
-  const secrets = draft.replaceSecrets || mustReplaceSecrets(draft, saved);
-  return shownFields(draft).filter((field) => secrets || !field.secret);
+  if (sendsSecrets(draft, saved)) return shownFields(draft);
+  // SNMP also takes the user name as a secret, as the API may have saved it: then it is kept like one.
+  return shownFields(draft).filter((field) => !field.secret && !(field.key === 'username' && !saved?.settings?.username));
 }
 
 function endpointError(draft: TargetDraft): string | undefined {
@@ -171,7 +178,8 @@ function endpointError(draft: TargetDraft): string | undefined {
   } catch {
     return t('netplane.targets.error.endpointUrl');
   }
-  if (!/^https?:$/.test(url.protocol)) return t('netplane.targets.error.endpointUrl');
+  // URL also takes https:host, which the engine does not.
+  if (!/^https?:\/\/[^/?#\\]/i.test(endpoint)) return t('netplane.targets.error.endpointUrl');
   // The address is shown to whoever may read the configuration.
   return url.username || url.password ? t('netplane.targets.error.endpointCredentials') : undefined;
 }
@@ -195,6 +203,8 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   if (draft.driver === 'unifi' && fields.some((field) => field.secret) && !key && !(user && pass)) {
     errors.api_key = t('netplane.targets.error.unifiCredentials');
   }
+  const credentials = shownFields(draft).some((field) => field.secret && (field.required || draft.values[field.key] !== ''));
+  if (credentials && plainHttp(draft) && !draft.values.allow_insecure_http) errors.allow_insecure_http = t('netplane.targets.error.allowHttp');
   return errors;
 }
 
@@ -211,13 +221,13 @@ export function targetWrite(draft: TargetDraft, saved?: TargetConfig): TargetWri
     else if (toggle ? value !== toggle.on : value !== '') settings[key] = typeof value === 'string' ? value.trim() : value;
   }
   return {
-    id: saved?.id ?? `dev-${randomHex(8)}`,
+    id: draft.id,
     name: draft.name.trim(),
     driver: draft.driver,
     endpoint: draft.endpoint.trim(),
     enabled: draft.enabled,
     poll_interval: `${Number(draft.pollSeconds)}s`,
     settings,
-    ...(draft.replaceSecrets || mustReplaceSecrets(draft, saved) ? { secrets } : {}),
+    ...(sendsSecrets(draft, saved) ? { secrets } : {}),
   };
 }

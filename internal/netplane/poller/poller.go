@@ -3,9 +3,11 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,6 +118,7 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		return err // shutdown or caller cancellation, not a target failure
 	}
 	if err != nil {
+		err = withoutSecrets(err, cfg.ResolvedSecrets)
 		// Retried on every failure past the threshold, so a failed mark is recovered; it
 		// re-solves the topology when something went offline or a previous save failed.
 		if s.recordError(cfg, now, err) >= offlineAfterFailures {
@@ -265,6 +268,13 @@ func (s *Scheduler) Status() map[string]TargetStatus {
 	return out
 }
 
+// Forget drops a target's status: it tells of a configuration that was replaced or removed.
+func (s *Scheduler) Forget(targetID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.status, targetID)
+}
+
 func (s *Scheduler) runTarget(ctx context.Context, cfg driver.TargetConfig) {
 	baseInterval := s.pollInterval(cfg)
 
@@ -337,15 +347,28 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.TargetID = cfg.ID
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
-	// The API shows this text to whoever may read targets, and a device can echo what it was sent.
-	secrets := make([]secret.SecretValue, 0, len(cfg.ResolvedSecrets))
-	for _, v := range cfg.ResolvedSecrets {
-		secrets = append(secrets, secret.SecretValue(v))
-	}
-	st.LastError = msg.New(pollerPollFailed).With(map[string]any{"detail": redact.Text(err.Error(), redact.Forms(secrets))})
+	st.LastError = msg.Wrap(pollerPollFailed, err)
 	st.ConsecutiveFailures++
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures
+}
+
+// withoutSecrets is err's text without the target's credentials: a device can echo what it was sent, and the text
+// reaches the log and whoever may read or poll targets.
+func withoutSecrets(err error, secrets map[string]string) error {
+	text := err.Error()
+	values := make([]secret.SecretValue, 0, len(secrets))
+	for _, v := range secrets {
+		values = append(values, secret.SecretValue(v))
+	}
+	text = redact.Text(text, redact.Forms(values))
+	for _, v := range secrets {
+		// Forms leaves out what is too short to look for in any text; this text is about this target alone.
+		if v != "" && len(v) < redact.MinSecret {
+			text = strings.ReplaceAll(text, v, redact.Redacted)
+		}
+	}
+	return errors.New(text)
 }
 
 func hasKey[K comparable, V any](m map[K]V, k K) bool {

@@ -5036,6 +5036,7 @@
   "netplane.targets.description": "The devices this firewall reads to fill the pages under Network. This firewall itself is always included.",
   "netplane.targets.editTitle": "Edit {name}",
   "netplane.targets.empty": "No other devices yet. Add a router, switch, access point or controller to see it on the map.",
+  "netplane.targets.error.allowHttp": "Allow this to use an http:// address with credentials, or use https://.",
   "netplane.targets.error.driverRequired": "Choose a type.",
   "netplane.targets.error.endpointCredentials": "Leave the user name and password out of the address.",
   "netplane.targets.error.endpointHost": "Enter a host name or IP address, without http:// or a path.",

@@ -176,7 +176,7 @@ export function FleetWorkspace({
           <Stack gap="md">
             <DevicesScreen state={fleet.state} flow={fleet.flow} />
             {/* Standalone Netplane's targets come from its configuration file. */}
-            {!overview && canReadTargets && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
+            {!overview && canReadTargets && fleet.state && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
           </Stack>
         )} />
         <Route

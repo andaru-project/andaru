@@ -128,6 +128,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
 
   const patch = (update: Partial<TargetDraft>) => setDraft((current) => ({ ...current, ...update }));
   const mustReplace = mustReplaceSecrets(draft, saved);
+  const fields = visibleFields(draft, saved);
   const drivers = Object.entries(driverForms).map(([value, { name }]) => ({ value, label: name }));
 
   async function submit(event: FormEvent) {
@@ -157,7 +158,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
           <TextInput data-autofocus required maxLength={128} label={t('common.name')} disabled={busy} error={errors.name} value={draft.name} onChange={(event) => patch({ name: event.currentTarget.value })} />
           <Select required label={t('netplane.targets.field.driver')} description={t('netplane.targets.field.driver.description')} allowDeselect={false} disabled={busy} error={errors.driver}
             data={drivers} value={draft.driver || null}
-            onChange={(driver) => { if (driver) patch({ driver, values: driverValues(driver, driver === saved?.driver ? saved.settings : undefined) }); }} />
+            onChange={(driver) => { setErrors({}); if (driver) patch({ driver, values: driverValues(driver, driver === saved?.driver ? saved.settings : undefined) }); }} />
           {draft.driver in driverForms && (
             <>
               <TextInput required label={t('netplane.targets.field.endpoint')} description={t(draft.driver === 'snmp' ? 'netplane.targets.field.endpoint.host' : 'netplane.targets.field.endpoint.url')}
@@ -165,8 +166,8 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
               {saved && !mustReplace && (
                 <Checkbox label={t('netplane.targets.replaceSecrets')} description={t('netplane.targets.replaceSecrets.description')} disabled={busy} checked={draft.replaceSecrets} onChange={(event) => patch({ replaceSecrets: event.currentTarget.checked })} />
               )}
-              {saved && mustReplace && <Text size="sm">{t('netplane.targets.secretsNeeded')}</Text>}
-              {visibleFields(draft, saved).map((field) => (
+              {saved && mustReplace && fields.some((field) => field.secret) && <Text size="sm">{t('netplane.targets.secretsNeeded')}</Text>}
+              {fields.map((field) => (
                 <TargetInput key={field.key} field={field} value={draft.values[field.key]} disabled={busy} error={errors[field.key]}
                   onChange={(value) => setDraft((current) => ({ ...current, values: { ...current.values, [field.key]: value } }))} />
               ))}
@@ -188,7 +189,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
 function TargetInput({ field, value, disabled, error, onChange }: { field: TargetField; value: string | boolean; disabled: boolean; error?: string; onChange(value: string | boolean): void }) {
   const { label, description, required, options } = field;
   if (typeof value === 'boolean') {
-    return <Switch label={label} description={description} disabled={disabled} checked={value} onChange={(event) => onChange(event.currentTarget.checked)} />;
+    return <Switch label={label} description={description} disabled={disabled} error={error} aria-invalid={Boolean(error) || undefined} checked={value} onChange={(event) => onChange(event.currentTarget.checked)} />;
   }
   if (options) {
     // A spelling the engine also takes, saved through the API (SHA1, AES128), stays a choice.

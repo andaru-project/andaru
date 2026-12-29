@@ -394,12 +394,7 @@ export interface TargetConfig {
 }
 
 /** A target to save. Without `secrets`, the engine keeps those it has. */
-export interface TargetWrite {
-  id: string;
-  name: string;
-  driver: string;
-  endpoint: string;
-  enabled: boolean;
+export interface TargetWrite extends Omit<TargetConfig, 'poll_interval' | 'status'> {
   poll_interval: string;
   settings: Record<string, unknown>;
   secrets?: Record<string, string>;

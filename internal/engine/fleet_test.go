@@ -330,6 +330,22 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	if got := fleet.secrets.Get("sw-b")["community"]; got != "comm-b" {
 		t.Fatalf("sw-b secret after update = %q, want comm-b", got)
 	}
+	// A saved target reads as not polled yet: its last error was the replaced configuration's.
+	for _, step := range []struct {
+		path, body string
+		wantError  bool
+	}{
+		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true},"secrets":{"api_key":"key-of-fw"}}`, false},
+		{"/api/v1/fleet/targets/fw/poll", "", true},
+		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true}}`, false},
+	} {
+		handler.ServeHTTP(httptest.NewRecorder(), withRoot(httptest.NewRequest(http.MethodPost, step.path, strings.NewReader(step.body))))
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/targets", nil)))
+		if got := strings.Contains(rec.Body.String(), `"last_error"`); !strings.Contains(rec.Body.String(), `"fw"`) || got != step.wantError {
+			t.Fatalf("after POST %s: last_error listed = %v, want %v: %s", step.path, got, step.wantError, rec.Body.String())
+		}
+	}
 	// Delete sw-a; sw-b must survive in both memory and SQLite.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodDelete, "/api/v1/fleet/targets/sw-a", nil)))

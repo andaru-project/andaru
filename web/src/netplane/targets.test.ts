@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TargetConfig } from './api';
 import { driverForms, driverValues, targetDraft, targetErrors, targetWrite, visibleFields, type TargetDraft } from './targets';
@@ -32,6 +34,12 @@ describe('the fields a driver asks for', () => {
   });
 });
 
+it('keeps an SNMP user name that was saved as a secret', () => {
+  const saved: TargetConfig = { ...snmp, settings: { version: '3' } };
+  expect(targetErrors(targetDraft(saved), saved)).toEqual({});
+  expect(keys({ ...targetDraft(saved), replaceSecrets: true }, saved)).toContain('username');
+});
+
 describe('targetErrors', () => {
   it('names what is missing', () => {
     expect(Object.keys(targetErrors(targetDraft()))).toEqual(['name', 'driver']);
@@ -42,10 +50,17 @@ describe('targetErrors', () => {
   it.each([
     ['openwrt', '192.0.2.1'],
     ['openwrt', 'unix:///run/x.sock'],
+    ['openwrt', 'https:192.0.2.1'],
     ['openwrt', 'https://root:pass@192.0.2.1'],
     ['snmp', 'http://192.0.2.1'],
   ])('refuses the %s address %s', (driver, endpoint) => {
     expect(targetErrors(draftOf(driver, endpoint))).toHaveProperty('endpoint');
+  });
+
+  it('asks to allow credentials over http', () => {
+    expect(Object.keys(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1', { password: 'p' })))).toEqual(['allow_insecure_http']);
+    expect(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1', { password: 'p', allow_insecure_http: true }))).toEqual({});
+    expect(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1'))).toEqual({});
   });
 
   it('takes a UniFi API key, or a user name and password', () => {
@@ -79,6 +94,11 @@ describe('targetWrite', () => {
     });
   });
 
+  it('keeps the id of a new device when it is saved again', () => {
+    const draft = draftOf('snmp', '192.0.2.1', { community: 'c' });
+    expect(targetWrite(draft).id).toBe(targetWrite(draft).id);
+  });
+
   it('keeps the credentials and the settings the form does not know when a saved device is edited', () => {
     const write = targetWrite({ ...targetDraft(snmp), name: 'Core switch' }, snmp);
     expect(write).toEqual({ id: 'sw', name: 'Core switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: '60s', settings: { version: '2c', note: 'kept' } });
@@ -94,7 +114,18 @@ describe('targetWrite', () => {
   });
 });
 
-it('has a form for every driver', () => {
-  // The drivers internal/engine/fleet.go registers.
-  expect(Object.keys(driverForms).sort()).toEqual(['andaru', 'openwrt', 'opnsense', 'pfsense', 'rtlplayground', 'snmp', 'unifi']);
+it('has a form for every driver the engine registers', () => {
+  const fleet = readFileSync(resolve(process.cwd(), '../internal/engine/fleet.go'), 'utf8');
+  const registered = [...fleet.matchAll(/^\t\t(?:&(\w+)\.Driver\{|(\w+)\.New\(\),)/gm)].map((match) => match[1] ?? match[2]);
+  expect(registered).toContain('andaru');
+  expect(Object.keys(driverForms).sort()).toEqual(registered.sort());
+});
+
+it('names each setting and secret as its driver reads it', () => {
+  for (const [driver, form] of Object.entries(driverForms)) {
+    const source = ['httpclient.go', `${driver}/${driver}.go`].map((file) => readFileSync(resolve(process.cwd(), '../internal/netplane/driver', file), 'utf8')).join('');
+    for (const { key, secret } of form.fields) {
+      expect(source, `${driver} ${key}`).toMatch(new RegExp(secret ? `(ResolvedSecrets|sec)\\["${key}"\\]` : `Setting\\("${key}"`));
+    }
+  }
 });
