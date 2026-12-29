@@ -471,7 +471,7 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			return
 		}
 		principal, selector, secret, _, _, ok := h.cookiePrincipal(w, r, source)
-		if !ok || !h.validateCSRF(w, r, selector, secret) {
+		if !ok || !h.validateCSRF(w, r, selector, secret) || refusedInTrial(w, r, h.coordinator.onTrial) {
 			return
 		}
 		if !jsonContentType(r.Header.Get("Content-Type")) {

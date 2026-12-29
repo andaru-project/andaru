@@ -42,6 +42,7 @@ const (
 	signInUnavailable = "unavailable"
 	signInNoAccess    = "noAccess"
 	signInStandby     = "standby"
+	signInTrial       = "trial"
 )
 
 // errNotALogout refuses a request that holds no logout token.
@@ -199,7 +200,7 @@ func (h *webAPI) admitPerson(ctx context.Context, source string, settings [32]by
 }
 
 // providerAccount returns the person's account with the roles their groups give, creating it at the first sign-in. A
-// standby writes no account, so there it must be as the active node left it. The caller holds the authorization lock.
+// standby writes no account, so there it must be as the active node left it, and so does a box with an update on trial. The caller holds the authorization lock.
 func (c *securityCoordinator) providerAccount(ctx context.Context, source string, provider *config.Provider, person oidc.Person) (identity.Account, error) {
 	refuse := func(reason string) (identity.Account, error) {
 		return identity.Account{}, &oidc.Error{Reason: reason, Step: "the person's access", Subject: person.Subject}
@@ -212,11 +213,11 @@ func (c *securityCoordinator) providerAccount(ctx context.Context, source string
 	if err != nil && !errors.Is(err, identity.ErrNotFound) {
 		return identity.Account{}, err
 	}
-	standby := c.standby != nil && c.standby()
+	standby, trial := c.standby != nil && c.standby(), c.onTrial != nil && c.onTrial()
 	switch {
 	case known && !account.Enabled:
 		return refuse(audit.ReasonAccountDisabled)
-	case len(roles) == 0 && (!known || standby):
+	case len(roles) == 0 && (!known || standby || trial):
 		return refuse(audit.ReasonNoMappedRole)
 	case known && slices.Equal(account.RoleIDs, roles):
 		if len(roles) == 0 {
@@ -225,6 +226,8 @@ func (c *securityCoordinator) providerAccount(ctx context.Context, source string
 		return account, nil
 	case standby:
 		return refuse(audit.ReasonStandbyAccount)
+	case trial:
+		return refuse(audit.ReasonTrialAccount)
 	}
 	action, target := audit.ActionAccountCreated, ""
 	metadata := map[string]string{audit.MetadataIssuer: provider.Issuer, audit.MetadataSubject: person.Subject}
@@ -284,6 +287,8 @@ func (h *webAPI) refuseProviderSignIn(ctx context.Context, source string, provid
 		code = signInNoAccess
 	case audit.ReasonStandbyAccount:
 		code = signInStandby
+	case audit.ReasonTrialAccount:
+		code = signInTrial
 	default:
 		counted = true
 	}

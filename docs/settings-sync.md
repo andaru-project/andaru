@@ -76,6 +76,9 @@ The panel then shows the last commit and the last push.
 
 The deploy key needs no copy. A restored node generates a new one.
 
+While Andaru checks an update, for some minutes after the restart into it, the node commits, pushes and fetches nothing:
+if the update fails, the box goes back to the settings from before it.
+
 ## Role and allowed signers
 
 The panel shows two settings that matter once a second node shares the repository. Each is local to the node: it is

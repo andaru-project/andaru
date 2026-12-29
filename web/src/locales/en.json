@@ -4305,6 +4305,7 @@
   "login.sso.failed": "Single sign-on failed. Try again, or use a password.",
   "login.sso.noAccess": "Your account has no access to this device. Ask its administrator.",
   "login.sso.standby": "This device is on standby. Sign in on the active one first, or use a password.",
+  "login.sso.trial": "Andaru is checking an update, so your account cannot be created or changed now. Try again in a few minutes, or use a password.",
   "login.sso.unavailable": "The single sign-on service cannot be reached. Use a password.",
   "logs.column.message": "Message",
   "logs.column.priority": "Priority",

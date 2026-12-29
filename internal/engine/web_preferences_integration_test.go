@@ -46,7 +46,8 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	// A session needs a live generation to take its authorization from.
 	liveGenerationFixture(t, ctx, stateDir, configuration)
 	const origin = "https://router.example"
-	handler := &webAPI{identities: store, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
+	onTrial := false
+	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
 	signIn := func(name string) identity.LoginResult {
 		t.Helper()
 		var login identity.LoginResult
@@ -113,6 +114,9 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	expect(call(http.MethodPost, `{}`), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
 	expect(call(http.MethodGet, "", without("Cookie")), http.StatusUnauthorized, "")
 	expect(call(http.MethodPut, `{}`, without("Cookie")), http.StatusUnauthorized, "")
+	onTrial = true
+	expect(call(http.MethodPut, `{}`), http.StatusConflict, "UPDATE_TRIAL")
+	onTrial = false
 	expect(call(http.MethodGet, ""), http.StatusOK, layout)
 
 	// Another account signs in: it sees its own document, not the first one's, and writes only its own.
