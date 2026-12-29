@@ -33,7 +33,8 @@ const uplinkDeclaration = `{"schemaVersion":4,"links":[{"id":"lnk_00000001-0000-
 
 // applyBench is a plain host with one NIC as the handler and realize see it, without touching this machine.
 type applyBench struct {
-	roles       []authz.Role // the saved head's custom roles; the live ones are none
+	roles       []authz.Role // the saved head's custom roles
+	liveRoles   func() ([]authz.Role, error)
 	t           *testing.T
 	h           http.Handler
 	state, root string
@@ -298,6 +299,7 @@ func newApplyBench(t *testing.T) *applyBench {
 		}
 		return config.RealizationInput{SavedVersion: b.head, Value: json.RawMessage(b.declaration), Authorization: snapshot}, nil
 	}
+	b.liveRoles = func() ([]authz.Role, error) { return nil, nil }
 	b.identities = &applyIdentityState{revision: 1, accounts: map[string]identity.Account{}}
 	b.coordinator = &securityCoordinator{stateDir: b.state}
 	realization := func(_ context.Context, version *config.Version) (config.RealizationInput, error) {
@@ -312,7 +314,7 @@ func newApplyBench(t *testing.T) *applyBench {
 		}
 		return config.RealizationInput{SavedVersion: v, Value: json.RawMessage(value)}, nil
 	}
-	applies := newAppliesHandler(input, realization, func(context.Context, config.Version) ([]authz.Role, error) { return nil, nil }, read, b, b.state, b.identities, b.coordinator, func(id int) { b.stored = append(b.stored, id) })
+	applies := newAppliesHandler(input, realization, func(context.Context, config.Version) ([]authz.Role, error) { return b.liveRoles() }, read, b, b.state, b.identities, b.coordinator, func(id int) { b.stored = append(b.stored, id) })
 	applies.realizer = b.realizer()
 	b.applies = applies
 	b.h = newHandler(read.Links, newSavedHandler(nil, read.Links, read.Facts, applies, nil))
@@ -995,41 +997,72 @@ func TestUnchangedAuthorizationAllowsTokenConfirmation(t *testing.T) {
 	}
 }
 
+const roleTestAccount = "00000000-0000-4000-8000-000000000001"
+
+// roleTestSession is a signed-in session with these capabilities.
+func roleTestSession(capabilities ...authz.Capability) identity.Principal {
+	return identity.Principal{
+		Account: identity.Account{ID: roleTestAccount, Kind: identity.Human, Enabled: true},
+		Actor:   authz.Actor{Kind: authz.ActorAccount, ID: roleTestAccount}, SessionSelector: "s", Capabilities: capabilities,
+	}
+}
+
+func operatorRole(capabilities ...authz.Capability) []authz.Role {
+	return []authz.Role{{ID: "rol_00000001-0000-4000-8000-000000000001", Name: "Operator", Capabilities: capabilities}}
+}
+
 // Whoever applies changed roles puts them to work at once, before anyone confirms them: it takes what saving them does.
 func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
-	const account = "00000000-0000-4000-8000-000000000001"
-	owner := identity.Account{ID: account, Kind: identity.Human, Enabled: true}
-	session, token := authz.Actor{Kind: authz.ActorAccount, ID: account}, authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}
-	narrow := identity.Principal{Account: owner, Actor: session, SessionSelector: "s", Capabilities: []authz.Capability{authz.ConfigurationApply}}
-	manager := identity.Principal{Account: owner, Actor: session, SessionSelector: "s", Capabilities: []authz.Capability{authz.ConfigurationApply, authz.UsersManage}}
-	automation := identity.Principal{Account: owner, Actor: token, Capabilities: authz.Catalog()}
-	raised := []authz.Role{{ID: "rol_00000001-0000-4000-8000-000000000001", Name: "Operator", Capabilities: []authz.Capability{authz.ConfigurationApply, authz.UsersManage}}}
+	manager := roleTestSession(authz.ConfigurationApply, authz.UsersManage)
+	token := roleTestSession(authz.Catalog()...)
+	token.Actor, token.SessionSelector = authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}, ""
+	others := map[string]identity.Principal{"a session without users.manage": roleTestSession(authz.ConfigurationApply), "a token": token}
+	plain, raised := operatorRole(authz.ConfigurationApply), operatorRole(authz.ConfigurationApply, authz.UsersManage)
+	// applied is a bench on which root applied and confirmed these roles.
+	applied := func(t *testing.T, roles []authz.Role) *applyBench {
+		b := newApplyBench(t)
+		b.roles, b.liveRoles = roles, func() ([]authz.Role, error) { return roles, nil }
+		first := b.apply(applyBody)
+		b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+		return b
+	}
+	refused := func(t *testing.T, b *applyBench, status int, key string) {
+		t.Helper()
+		calls, stored := len(b.calls), len(b.numbered())
+		for who, principal := range others {
+			if w := b.applyAs(principal); w.Code != status || !strings.Contains(w.Body.String(), key) {
+				t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+			}
+		}
+		if len(b.calls) != calls || len(b.numbered()) != stored {
+			t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
+		}
+	}
 
-	for name, confirmed := range map[string]bool{"over the factory network": false, "over a live generation": true} {
+	for name, bench := range map[string]func(*testing.T) *applyBench{
+		"added over the factory network": newApplyBench,
+		"added over a live generation":   func(t *testing.T) *applyBench { return applied(t, nil) },
+		"a live role given users.manage": func(t *testing.T) *applyBench { return applied(t, plain) },
+	} {
 		t.Run(name, func(t *testing.T) {
-			b := newApplyBench(t)
-			if confirmed {
-				first := b.apply(applyBody)
-				b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
-			}
+			b := bench(t)
 			b.roles = raised
-			calls, stored := len(b.calls), len(b.numbered())
-			for who, principal := range map[string]identity.Principal{"a session without users.manage": narrow, "a token": automation} {
-				if w := b.applyAs(principal); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "api.apply.rolesForbidden") {
-					t.Fatalf("%s: %d %s", who, w.Code, w.Body)
-				}
-			}
-			if len(b.calls) != calls || len(b.numbered()) != stored {
-				t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
-			}
+			refused(t, b, http.StatusForbidden, "api.apply.rolesForbidden")
 			b.decode(b.applyAs(manager), http.StatusOK)
 		})
 	}
-	for who, principal := range map[string]identity.Principal{"a session without users.manage": narrow, "a token": automation} {
-		t.Run("roles unchanged, "+who, func(t *testing.T) {
+	// Whether they changed is unknown, so nobody else is told that they did.
+	t.Run("live roles unreadable", func(t *testing.T) {
+		b := applied(t, plain)
+		b.roles, b.liveRoles = raised, func() ([]authz.Role, error) { return nil, errors.New("disk error") }
+		refused(t, b, http.StatusServiceUnavailable, "api.apply.realizeUnavailable")
+		b.decode(b.applyAs(manager), http.StatusOK)
+	})
+	for who, principal := range others {
+		t.Run("unchanged, "+who, func(t *testing.T) {
 			b := newApplyBench(t)
-			first := b.decode(b.applyAs(principal), http.StatusOK) // over the factory network, whose custom roles are none
-			b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+			b.decode(b.applyAs(principal), http.StatusOK) // over the factory network, whose custom roles are none
+			b = applied(t, plain)
 			b.decode(b.applyAs(principal), http.StatusOK)
 		})
 	}

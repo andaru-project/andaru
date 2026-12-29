@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -342,6 +343,40 @@ func TestStandbyFailedReverts(t *testing.T) {
 	b.applies.followRollbacks(t.Context())
 	if role.standby() {
 		t.Fatal("still a standby on the full configuration after its standby configuration failed")
+	}
+}
+
+// A switch to standby that would put changed roles to work is refused to whoever may not manage users, before it changes
+// the node's role: a live standby configuration would keep it.
+func TestStandbyRolesForbidden(t *testing.T) {
+	for name, standbyLive := range map[string]bool{"over a full configuration": false, "over a standby configuration": true} {
+		t.Run(name, func(t *testing.T) {
+			b, role := standbyBench(t)
+			if standbyLive {
+				if g, w, err := b.toStandby(role); err != nil || g == nil {
+					t.Fatalf("switch: %+v %v %s", g, err, w.Body)
+				}
+			} else {
+				b.apply(applyBody)
+			}
+			b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+			if err := role.setRole(syncRoleActive); err != nil {
+				t.Fatal(err)
+			}
+			b.roles = operatorRole(authz.UsersManage)
+			calls := len(b.calls)
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPut, "/api/v1/sync/role", nil)
+			r = r.WithContext(withVerifiedPrincipal(r.Context(), roleTestSession(authz.BackupsCreate, authz.ConfigurationApply), "192.0.2.2"))
+			switched := false
+			g, err := b.applies.applyStandby(w, r, func() error { switched = true; return role.setRole(syncRoleStandby) })
+			if err != nil || g != nil || w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "api.apply.rolesForbidden") {
+				t.Fatalf("switch: %+v %v %d %s", g, err, w.Code, w.Body)
+			}
+			if switched || role.standby() || len(b.calls) != calls {
+				t.Fatalf("a refused switch: switched %v, standby %v, calls %q", switched, role.standby(), b.calls[calls:])
+			}
+		})
 	}
 }
 
