@@ -445,8 +445,11 @@ func TestNoteFaultsNeedsLooksWithoutABreak(t *testing.T) {
 	if err := os.WriteFile(baselinePath(dir), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := readBaseline(dir).excused("", 0); len(got) != 0 || !reflect.DeepEqual(readBaseline(dir), baseline{}) {
+	if got := readBaseline(dir).excused("", 0); len(got) != 0 {
 		t.Errorf("a baseline that cannot be read excuses %v", got)
+	}
+	if _, err := os.Stat(baselinePath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a damaged baseline stays: %v", err)
 	}
 }
 

@@ -61,8 +61,10 @@ func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string
 		running, err := unitRunning(ctx, r.Run, webUnit)
 		if !running {
 			fault(update.CheckService, webUnit, err)
+			fault(update.CheckWeb, webUnit, err)
+		} else {
+			check(update.CheckWeb, webUnit, r.webAnswers(ctx))
 		}
-		check(update.CheckWeb, webUnit, r.webAnswers(ctx))
 		if ListsEmpty(r.Root) {
 			fault(update.CheckLists, "", nil)
 		}

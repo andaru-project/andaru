@@ -207,9 +207,10 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 		faults = slices.DeleteFunc(found, func(f Fault) bool {
 			return excused[f]
 		})
-		// Also at a look that finds it running: it may be starting again and again, as before.
+		// Also at a look that finds it running: it may be starting again and again, as before. One that ran and only gave
+		// no right answer must not begin to.
 		for f := range excused {
-			if f.Check == CheckService {
+			if f.Check != CheckAnswer && f.Check != CheckWeb {
 				delete(units, f.Target)
 			}
 		}
@@ -277,16 +278,17 @@ type oldFault struct {
 
 func baselinePath(dir string) string { return filepath.Join(dir, "baseline.json") }
 
-// readBaseline reads the baseline in dir; one that cannot be read excuses nothing, and goes.
+// readBaseline reads the baseline in dir; one that cannot be read excuses nothing, and a damaged one goes.
 func readBaseline(dir string) (b baseline) {
 	raw, err := os.ReadFile(baselinePath(dir))
 	if err == nil {
-		err = json.Unmarshal(raw, &b)
+		if err = json.Unmarshal(raw, &b); err != nil {
+			_ = os.Remove(baselinePath(dir))
+		}
 	}
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("what failed before the update is not known", "error", err)
-			_ = os.Remove(baselinePath(dir))
 		}
 		return baseline{}
 	}

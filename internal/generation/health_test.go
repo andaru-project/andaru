@@ -96,10 +96,10 @@ func TestHealthNamesEachFault(t *testing.T) {
 		"nothing":           {func(*healthyBench) {}, nil},
 		"the engine":        {func(b *healthyBench) { b.engine.Close() }, []update.Fault{{Check: "engine", Target: engineUnit}}},
 		"the web interface": {func(b *healthyBench) { b.web.Close() }, []update.Fault{{Check: "web", Target: webUnit}}},
-		"the web interface's unit": {func(b *healthyBench) { b.web.Close(); b.stopped[webUnit] = true },
-			[]update.Fault{{Check: update.CheckService, Target: webUnit}, {Check: "web", Target: webUnit}}},
+		"the web interface's unit": {func(b *healthyBench) { b.stopped[webUnit] = true },
+			[]update.Fault{{Check: update.CheckService, Target: webUnit}, {Check: update.CheckWeb, Target: webUnit}}},
 		"the pointers": {func(b *healthyBench) { writeFile(b.t, filepath.Join(b.dir, "pointers.json"), "{") },
-			[]update.Fault{{Check: "generation", Target: generationPointers}}},
+			[]update.Fault{{Check: update.CheckGeneration, Target: generationPointers}}},
 		"the web proxy": {func(b *healthyBench) { b.session = http.StatusBadGateway },
 			[]update.Fault{{Check: "web", Target: webUnit}}},
 		"the certificate": {func(b *healthyBench) {

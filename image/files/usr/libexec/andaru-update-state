@@ -287,6 +287,7 @@ back)
 		exec 9>>"$dir/update.lock"
 		flock -w 60 9
 		load
+		[ -n "$(get .trial.image)" ] || exit 0 # it passed meanwhile
 		go_back checks ''
 		[ -z "$to" ] || exit 0
 		flock -u 9
