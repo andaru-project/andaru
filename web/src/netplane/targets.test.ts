@@ -138,8 +138,8 @@ describe('targetWrite', () => {
 });
 
 it('has a form for every driver the engine registers', () => {
-  const fleet = readFileSync(resolve(process.cwd(), '../internal/engine/fleet.go'), 'utf8');
-  const registered = [...fleet.matchAll(/^\t\t(?:&(\w+)\.Driver\{|(\w+)\.New\(\),)/gm)].map((match) => match[1] ?? match[2]);
+  const drivers = readFileSync(resolve(process.cwd(), '../internal/netplane/proxy/proxy.go'), 'utf8');
+  const registered = [...drivers.matchAll(/^\t\t(?:&(\w+)\.Driver\{|(\w+)\.New\(\),)/gm)].map((match) => match[1] ?? match[2]);
   expect(registered).toContain('andaru');
   expect(Object.keys(driverForms).sort()).toEqual(registered.sort());
 });

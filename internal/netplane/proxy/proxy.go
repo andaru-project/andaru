@@ -73,8 +73,15 @@ type answer struct {
 var diagnosticErrors = []error{driver.ErrDiagnosticRequest, driver.ErrDiagnosticUnsupported, driver.ErrDiagnosticBusy}
 
 func newDrivers(local func(context.Context, model.DiagnosticRequest) (*model.DiagnosticResult, error)) []driver.Driver {
-	return []driver.Driver{&andaru.Driver{LocalDiagnostics: local}, openwrt.New(), opnsense.New(), pfsense.New(),
-		rtlplayground.New(), snmp.New(), unifi.New()}
+	return []driver.Driver{
+		&andaru.Driver{LocalDiagnostics: local},
+		openwrt.New(),
+		opnsense.New(),
+		pfsense.New(),
+		rtlplayground.New(),
+		snmp.New(),
+		unifi.New(),
+	}
 }
 
 // Drivers are Netplane's drivers, which reach devices through the service at socket. A target's DialControl still
