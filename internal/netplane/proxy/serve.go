@@ -43,6 +43,8 @@ func serve(ctx context.Context, l net.Listener, forget time.Duration) error {
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { _ = l.Close() })()
 	s := &server{forget: forget, known: map[string]*target{}, idle: func() { _ = l.Close() }}
+	// Started again after a failure, it may get no job at all.
+	time.AfterFunc(forget, s.stopIfIdle)
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
 	for {
@@ -60,6 +62,14 @@ func serve(ctx context.Context, l net.Listener, forget time.Duration) error {
 	}
 }
 
+func (s *server) stopIfIdle() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.known) == 0 {
+		s.idle()
+	}
+}
+
 // drivers are the target id's, kept for another s.forget.
 func (s *server) drivers(id string) []driver.Driver {
 	s.mu.Lock()
@@ -69,11 +79,9 @@ func (s *server) drivers(id string) []driver.Driver {
 		t = &target{drivers: newDrivers(nil)}
 		t.expiry = time.AfterFunc(s.forget, func() {
 			s.mu.Lock()
-			defer s.mu.Unlock()
 			delete(s.known, id)
-			if len(s.known) == 0 {
-				s.idle()
-			}
+			s.mu.Unlock()
+			s.stopIfIdle()
 		})
 		s.known[id] = t
 	}

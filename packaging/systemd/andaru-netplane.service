@@ -1,5 +1,7 @@
 [Unit]
 Description=Andaru Netplane service: reads the other devices of the network for the engine
+# A limit reached would fail the socket too, and no device be read until someone starts it again.
+StartLimitIntervalSec=0
 
 [Service]
 # andaru-netplane.socket starts it when the engine first reads a device. It stops once no device was read for a while.
@@ -8,7 +10,10 @@ User=andaru-netplane
 Group=andaru-netplane
 ExecStart=/usr/bin/andaru netplane
 UMask=0077
-# The network, and nothing else: no capabilities, no secret store and no file it could write. The engine sends a
+# With a delay, or the socket would start it again at once, and give up after a few times.
+Restart=on-failure
+RestartSec=1s
+# The network, and nothing else: no capabilities, no secret store and none of Andaru's files. The engine sends a
 # device's credentials with each request, and judges each address before this connects to it.
 NoNewPrivileges=yes
 CapabilityBoundingSet=

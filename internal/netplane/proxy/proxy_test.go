@@ -159,20 +159,25 @@ func TestCanceledPollEndsInTheService(t *testing.T) {
 	}
 }
 
-// The service ends once no target is left, and keeps none for longer than it was told.
+// A target is forgotten, with its login and credentials, and the service ends once none is left, or when none ever came.
 func TestServiceEndsWithNothingToDo(t *testing.T) {
-	socket, done := service(t, time.Millisecond)
-	if _, err := remoteDriver(t, socket, "andaru").Poll(t.Context(), device(t, links)); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Error(err)
+	wait := func(done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("it did not end")
 		}
-	case <-time.After(time.Minute):
-		t.Fatal("it did not end")
 	}
+	idle := make(chan error, 1)
+	s := &server{forget: time.Millisecond, known: map[string]*target{}, idle: func() { idle <- nil }}
+	s.drivers("fw")
+	wait(idle)
+	_, done := service(t, time.Millisecond)
+	wait(done)
 }
 
 // Diagnostics go through the service, their kinds of error with them, except those of this box.
