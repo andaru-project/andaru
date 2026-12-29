@@ -26,6 +26,8 @@ type TargetConfig struct {
 	// DialControl, when set, is the net.Dialer.Control of every connection to the target: it sees the very address
 	// each attempt goes to, and an error stops that attempt before anything is sent.
 	DialControl func(network, address string, c syscall.RawConn) error `json:"-"`
+	// Generation is the poller's (Scheduler.Supersede), which drops the results of polls of an earlier one.
+	Generation uint64 `json:"-"`
 }
 
 // LogValue implements slog.LogValuer, redacting all resolved secret values.

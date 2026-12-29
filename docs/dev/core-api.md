@@ -304,6 +304,8 @@ included ([#538](https://github.com/andaru-project/andaru/issues/538)).
 Creating, changing or deleting a custom role (`/api/v1/config/roles`, or an operation on `roles` in
 `/api/v1/config/changes`) takes root, or a signed-in session with `configuration.write` and `users.manage`; never an API
 token. Whoever writes roles could otherwise give their own `users.manage`, and so make themselves an administrator.
+Applying roles that differ from the live ones takes `users.manage` in the same way, since they work before the apply is
+confirmed. Rolling such an apply back takes only `configuration.apply`.
 
 A restore, and its preview, is an administrator's whatever stores it selects:
 even the configuration alone carries custom roles and settings that take effect

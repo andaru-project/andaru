@@ -78,7 +78,8 @@ func effectivePort(u *url.URL) string {
 }
 
 // DoJSON sends body (when not nil) as JSON to url, with auth (when not nil) adding the
-// credentials, and decodes the response into out. A non-2xx answer is a *StatusError.
+// credentials, and decodes the response into out. A non-2xx answer is a *StatusError with the device's own words,
+// which whoever shows or logs them cleans (CleanMessage).
 func DoJSON(ctx context.Context, client *http.Client, method, url string, auth func(*http.Request), body, out any) error {
 	var reqBody io.Reader
 	if body != nil {
@@ -118,15 +119,18 @@ func DoJSON(ctx context.Context, client *http.Client, method, url string, auth f
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(e.Error, &nested)
-		return &StatusError{Code: resp.StatusCode, Message: cleanMessage(cmp.Or(e.Message, e.ErrorMessage, nested.Message))}
+		return &StatusError{Code: resp.StatusCode, Message: cmp.Or(e.Message, e.ErrorMessage, nested.Message)}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
 }
 
-// cleanMessage makes a device's error text safe for logs and the UI: control and line or
+// maxMessage is how much of an error is kept: a device can answer with megabytes.
+const maxMessage = 500
+
+// CleanMessage makes a device's error text safe for logs and the UI: control and line or
 // paragraph separator characters become spaces, format characters (bidi, zero-width) go, and
-// the text is cut to 300 characters.
-func cleanMessage(s string) string {
+// the text is cut to maxMessage characters.
+func CleanMessage(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case unicode.Is(unicode.Cf, r):
@@ -136,8 +140,8 @@ func cleanMessage(s string) string {
 		}
 		return r
 	}, s)
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300]) + "…"
+	if r := []rune(s); len(r) > maxMessage {
+		s = string(r[:maxMessage]) + "…"
 	}
 	return strings.TrimSpace(s)
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	npapi "github.com/andaru-project/andaru/internal/netplane/api"
@@ -34,10 +35,11 @@ import (
 const (
 	fleetCredentialsStoreFailed   msg.Key = "api.fleet.credentialsStoreFailed"
 	fleetDisabledStateClearFailed msg.Key = "api.fleet.disabledStateClearFailed"
+	fleetEndpointCredentials      msg.Key = "api.fleet.endpointCredentials"
 	fleetLocalEndpointReserved    msg.Key = "api.fleet.localEndpointReserved"
 	fleetLocalTargetProtected     msg.Key = "api.fleet.localTargetProtected"
 	fleetPollFailed               msg.Key = "api.fleet.pollFailed"
-	fleetPollIntervalTooShort     msg.Key = "api.fleet.pollIntervalTooShort"
+	fleetPollIntervalRange        msg.Key = "api.fleet.pollIntervalRange"
 	fleetTargetDriverRequired     msg.Key = "api.fleet.targetDriverRequired"
 	fleetTargetIdInvalid          msg.Key = "api.fleet.targetIdInvalid"
 	fleetTargetInvalid            msg.Key = "api.fleet.targetInvalid"
@@ -57,9 +59,14 @@ const (
 	fleetEventsPath      = fleetAPIPrefix + "/events/stream"
 	fleetLocalInterval   = 15 * time.Second
 	minFleetPollInterval = 5 * time.Second
+	// The store works out no rates from readings more than 15 minutes apart, poll time included.
+	maxFleetPollInterval = 10 * time.Minute
 	maxFleetTargetBodySz = 64 * 1024
 	maxFleetTargetName   = 128
 )
+
+// fleetEndpointUserinfo finds credentials in an endpoint, which is shown to whoever may read the configuration.
+var fleetEndpointUserinfo = regexp.MustCompile(`^([^/?#]*://)?[^/?#]*@`)
 
 var validFleetTargetID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
@@ -88,7 +95,7 @@ type fleetService struct {
 	runCtx      context.Context
 	pollMu      sync.Mutex
 	pollCancel  context.CancelFunc
-	pollDone    chan struct{}
+	pollers     sync.WaitGroup // the polling loops, replaced ones that are still ending included
 	localCancel context.CancelFunc
 	localDone   chan struct{}
 }
@@ -216,30 +223,24 @@ func (f *fleetService) Close() error {
 	if f.pollCancel != nil {
 		f.pollCancel()
 	}
-	pollDone := f.pollDone
 	f.pollCancel = nil
-	f.pollDone = nil
 	f.pollMu.Unlock()
 
 	if localDone != nil {
 		<-localDone
 	}
-	if pollDone != nil {
-		<-pollDone
-	}
+	f.pollers.Wait()
 	return f.store.Close()
 }
 
+// reloadPoller polls the targets as they now are. It does not wait for the loops it stops: one may be held up by a slow
+// manual poll, and what they still read of a changed target is dropped (Scheduler.Supersede).
 func (f *fleetService) reloadPoller() {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()
 	if f.pollCancel != nil {
 		f.pollCancel()
-		if f.pollDone != nil {
-			<-f.pollDone
-		}
 		f.pollCancel = nil
-		f.pollDone = nil
 	}
 	f.mu.Lock()
 	runCtx := f.runCtx
@@ -249,13 +250,8 @@ func (f *fleetService) reloadPoller() {
 		return
 	}
 	pollCtx, cancel := context.WithCancel(runCtx)
-	done := make(chan struct{})
 	f.pollCancel = cancel
-	f.pollDone = done
-	go func() {
-		defer close(done)
-		f.poller.Run(pollCtx, remote)
-	}()
+	f.pollers.Go(func() { f.poller.Run(pollCtx, remote) })
 }
 
 func (f *fleetService) remoteTargetConfigsLocked() []npdriver.TargetConfig {
@@ -285,6 +281,9 @@ func (f *fleetService) allTargetConfigsLocked() []npdriver.TargetConfig {
 func (f *fleetService) refreshLocal(ctx context.Context) error {
 	snap, err := buildLocalSnapshot(ctx, f.local, time.Now().UTC())
 	if err != nil {
+		if ctx.Err() == nil {
+			f.poller.RecordFailure(npdriver.TargetConfig{ID: fleetLocalTargetID, Driver: "andaru"}, err)
+		}
 		return err
 	}
 	snap.PollInterval = fleetLocalInterval
@@ -359,11 +358,12 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	req.Name = strings.TrimSpace(req.Name)
 	req.Driver = strings.TrimSpace(req.Driver)
 	req.Endpoint = strings.TrimSpace(req.Endpoint)
-	if !validFleetTargetID.MatchString(req.ID) || req.ID == fleetLocalTargetID {
+	// "." and ".." are no path segments: such a target could be saved, but not reached to remove it.
+	if !validFleetTargetID.MatchString(req.ID) || req.ID == fleetLocalTargetID || req.ID == "." || req.ID == ".." {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetIdInvalid))
 		return
 	}
-	if len(req.Name) > maxFleetTargetName {
+	if utf8.RuneCountInString(req.Name) > maxFleetTargetName {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetNameTooLong))
 		return
 	}
@@ -383,11 +383,16 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if fleetEndpointUserinfo.MatchString(req.Endpoint) {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.New(fleetEndpointCredentials))
+		return
+	}
+
 	pollInterval := 30 * time.Second
 	if req.PollInterval != "" {
 		d, err := time.ParseDuration(req.PollInterval)
-		if err != nil || d < minFleetPollInterval {
-			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetPollIntervalTooShort).With(map[string]any{"minimum": minFleetPollInterval.String()}))
+		if err != nil || d < minFleetPollInterval || d > maxFleetPollInterval {
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetPollIntervalRange).With(map[string]any{"minimum": minFleetPollInterval.String(), "maximum": maxFleetPollInterval.String()}))
 			return
 		}
 		pollInterval = d
@@ -449,13 +454,6 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetPersistFailed))
 		return
 	}
-	if !cfg.Enabled {
-		if err := f.store.ClearTargetState(opCtx, cfg.ID); err != nil {
-			f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", err)
-			writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
-			return
-		}
-	}
 	if req.Secrets != nil {
 		if err := f.secrets.Set(cfg.ID, resolvedSecrets); err != nil {
 			f.logger.ErrorContext(r.Context(), "persist fleet target secrets failed", "target", cfg.ID, "error", err)
@@ -465,10 +463,21 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	}
 
 	f.mu.Lock()
+	cfg.Generation = f.poller.Supersede(cfg.ID)
 	f.targets[cfg.ID] = cfg
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
+	// Cleared only now that no poll of the old configuration can store the state again.
+	var clearErr error
+	if !cfg.Enabled {
+		clearErr = f.store.ClearTargetState(opCtx, cfg.ID)
+	}
 	f.reloadPoller()
+	if clearErr != nil {
+		f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", clearErr)
+		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
+		return
+	}
 
 	f.logger.InfoContext(r.Context(), "fleet target saved", "target", cfg.ID, "driver", cfg.Driver, "enabled", cfg.Enabled)
 	writeJSON(w, r, http.StatusOK, cfg) // ResolvedSecrets is json:"-"
@@ -504,9 +513,14 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	}
 
 	f.mu.Lock()
+	f.poller.Supersede(id)
 	delete(f.targets, id)
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
+	// A poll that ended after the target was deleted may have stored its state again; from here on none can.
+	if err := f.store.ClearTargetState(opCtx, id); err != nil {
+		f.logger.WarnContext(r.Context(), "clear deleted fleet target state failed", "target", id, "error", err)
+	}
 	f.reloadPoller()
 
 	f.logger.InfoContext(r.Context(), "fleet target deleted", "target", id)

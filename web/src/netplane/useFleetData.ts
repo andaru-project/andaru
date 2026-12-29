@@ -218,6 +218,8 @@ export function useFleetData({
     setDiagRuns((prev) => [res, ...prev.filter((d) => d.id !== res.id)]);
   }, []);
 
+  const refresh = useCallback(() => void runRefresh(false), [runRefresh]);
+
   return {
     state,
     topology,
@@ -230,6 +232,7 @@ export function useFleetData({
     pollErr,
     pollBusy,
     refreshNonce,
+    refresh,
     handlePollAll,
     handleDiagnosticCompleted,
   };

@@ -3,6 +3,7 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -14,6 +15,8 @@ import (
 	"github.com/andaru-project/andaru/internal/netplane/events"
 	"github.com/andaru-project/andaru/internal/netplane/store"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // TargetStatus captures runtime health for one polled target.
@@ -45,6 +48,11 @@ type Scheduler struct {
 	// mark re-solves even when nothing new went offline.
 	topoStale bool
 	status    map[string]TargetStatus
+	// generation is each target's current one; a target never changed has none, and its configuration 0.
+	generation map[string]uint64
+	// commitMu is read-held from a result's generation check until it is stored, never while a device is read, so
+	// that after Supersede no older result is stored.
+	commitMu sync.RWMutex
 
 	// pollLocks serializes polls of one target (background loop vs manual API poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
@@ -63,6 +71,7 @@ func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Lo
 		logger:     logger,
 		maxBackoff: 2 * time.Minute,
 		status:     make(map[string]TargetStatus),
+		generation: make(map[string]uint64),
 	}
 }
 
@@ -95,11 +104,15 @@ func (s *Scheduler) Run(ctx context.Context, targets []driver.TargetConfig) {
 const offlineAfterFailures = 2
 
 // PollOnce executes a single synchronous poll cycle for cfg, persisting state,
-// emitting diff events, and updating the solved topology snapshot.
+// emitting diff events, and updating the solved topology snapshot. The result of a configuration that was replaced or
+// removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, without an error.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
 	lock, _ := s.pollLocks.LoadOrStore(cfg.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
+	if s.superseded(cfg) {
+		return nil // replaced while it waited: its credentials are not sent to its address any more
+	}
 
 	now := time.Now().UTC()
 	var snap *driver.Snapshot
@@ -110,8 +123,16 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		// A failure like any other: the target's retained devices must still go offline.
 		err = fmt.Errorf("unknown driver %q", cfg.Driver)
 	}
-	if err != nil && ctx.Err() != nil {
-		return err // shutdown or caller cancellation, not a target failure
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // shutdown or caller cancellation, not a target failure
+		}
+		err = withoutSecrets(err, cfg.ResolvedSecrets)
+	}
+	s.commitMu.RLock()
+	defer s.commitMu.RUnlock()
+	if s.superseded(cfg) {
+		return nil
 	}
 	if err != nil {
 		// Retried on every failure past the threshold, so a failed mark is recovered; it
@@ -197,6 +218,11 @@ func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) e
 	return nil
 }
 
+// RecordFailure notes that a target whose snapshots are ingested could not be read.
+func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
+	s.recordError(cfg, time.Now().UTC(), err)
+}
+
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
 // device.offline / client.left events, and re-solves the topology.
 func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, now time.Time) {
@@ -261,6 +287,24 @@ func (s *Scheduler) Status() map[string]TargetStatus {
 		out[k] = v
 	}
 	return out
+}
+
+// Supersede starts a new generation of a target whose configuration is replaced or removed, and drops its status. Its
+// new configuration carries the returned generation. Once it returns, no poll of an earlier one stores anything.
+func (s *Scheduler) Supersede(targetID string) uint64 {
+	s.commitMu.Lock()
+	defer s.commitMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.status, targetID)
+	s.generation[targetID]++
+	return s.generation[targetID]
+}
+
+func (s *Scheduler) superseded(cfg driver.TargetConfig) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cfg.Generation != s.generation[cfg.ID]
 }
 
 func (s *Scheduler) runTarget(ctx context.Context, cfg driver.TargetConfig) {
@@ -339,6 +383,17 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.ConsecutiveFailures++
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures
+}
+
+// withoutSecrets is err's text, scrubbed of the target's credentials and then cleaned and cut short (cleaned first, a
+// credential could no longer be told): a device can echo what it was sent, and the text reaches the log and whoever may
+// read or poll targets.
+func withoutSecrets(err error, secrets map[string]string) error {
+	values := make([]secret.SecretValue, 0, len(secrets))
+	for _, v := range secrets {
+		values = append(values, secret.SecretValue(v))
+	}
+	return errors.New(driver.CleanMessage(redact.Text(err.Error(), redact.Forms(values))))
 }
 
 func hasKey[K comparable, V any](m map[K]V, k K) bool {
