@@ -437,7 +437,7 @@ answer 'Press Enter to install' '\r'
 answer 'will be erased' '\r'
 if [ "$FS" = btrfs ]; then
 	answer 'The file system of' '\033[B\r'
-	answer 'The options of btrfs' '\033[B\r'
+	answer 'btrfs options' '\033[B\r'
 	answer 'Compression +lzo' '\r'
 else
 	answer 'The file system of' '\r'
