@@ -368,23 +368,20 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
 		}
-		// Settings that can make someone an administrator take root or a signed-in session with users.manage, never an API
-		// token, which can outlive the session that issued it. configuration.write is the routes'.
-		managesUsers := actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.UsersManage)
 		// Whoever writes roles can give their own users.manage.
-		if !managesUsers && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionRoles }) {
+		if !managesUsers(actor) && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionRoles }) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configRolesForbidden))
 			return
 		}
 		// Whoever sets the sign-in provider or its mapping can make themselves an administrator.
 		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionOIDC })
-		if changesOIDC && !managesUsers {
+		if changesOIDC && !managesUsers(actor) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
 			return
 		}
 		// Admin's SSH keys open a shell on the box: adding one takes the same. The change must replace the very value read
 		// here, which the save checks again, so a key removed meanwhile cannot come back.
-		if !managesUsers &&
+		if !managesUsers(actor) &&
 			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionManagement && len(o.Value) > 0 }) {
 			current, _, err := store.Get(r.Context(), config.CollectionManagement, string(config.CollectionManagement))
 			if err != nil {

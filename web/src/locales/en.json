@@ -2235,6 +2235,7 @@
   "engine.api.apply.refused": "This configuration cannot be applied to this firewall as it stands.",
   "engine.api.apply.requestInvalid": "An apply needs savedVersion and may set confirmTimeoutSeconds (30 to 600).",
   "engine.api.apply.standby": "This node is a standby: it accepts no apply until it is taken over. Switch it to active first.",
+  "engine.api.apply.rolesForbidden": "These changes include roles. Applying them takes a signed-in session with permission to manage users, or the root console.",
   "engine.api.apply.stateChanged": "The live generation or authorization state changed while this apply was prepared; retry it.",
   "engine.api.apply.windowEnded": "The time to confirm apply {id} has ended; it is being rolled back.",
   "engine.api.apply.windowEndedRolledBack": "The time to confirm apply {id} has ended; it was rolled back.",

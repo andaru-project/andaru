@@ -33,6 +33,7 @@ const uplinkDeclaration = `{"schemaVersion":4,"links":[{"id":"lnk_00000001-0000-
 
 // applyBench is a plain host with one NIC as the handler and realize see it, without touching this machine.
 type applyBench struct {
+	roles       []authz.Role // the saved head's custom roles; the live ones are none
 	t           *testing.T
 	h           http.Handler
 	state, root string
@@ -291,7 +292,7 @@ func newApplyBench(t *testing.T) *applyBench {
 		if version != nil {
 			t.Errorf("apply read version %q instead of the head", *version)
 		}
-		snapshot, err := authz.NewSnapshot(nil)
+		snapshot, err := authz.NewSnapshot(b.roles)
 		if err != nil {
 			return config.RealizationInput{}, err
 		}
@@ -945,7 +946,17 @@ func TestApplyKeepsTimerWhileActivationIsUnresolved(t *testing.T) {
 
 func (b *applyBench) callPrincipal(method, path string, principal identity.Principal) *httptest.ResponseRecorder {
 	b.t.Helper()
-	request := httptest.NewRequest(method, path, nil)
+	return b.callPrincipalWith(method, path, "", principal)
+}
+
+func (b *applyBench) applyAs(principal identity.Principal) *httptest.ResponseRecorder {
+	b.t.Helper()
+	return b.callPrincipalWith(http.MethodPost, appliesPath, applyBody, principal)
+}
+
+func (b *applyBench) callPrincipalWith(method, path, body string, principal identity.Principal) *httptest.ResponseRecorder {
+	b.t.Helper()
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request = request.WithContext(withVerifiedPrincipal(request.Context(), principal, "192.0.2.2"))
 	response := httptest.NewRecorder()
 	b.h.ServeHTTP(response, request)
@@ -981,6 +992,46 @@ func TestUnchangedAuthorizationAllowsTokenConfirmation(t *testing.T) {
 	response := b.callPrincipal(http.MethodPost, appliesPath+"/"+second.ID+"/confirmation", token)
 	if response.Code != http.StatusOK {
 		t.Fatalf("unchanged authorization token confirmation status=%d body=%s", response.Code, response.Body)
+	}
+}
+
+// Whoever applies changed roles puts them to work at once, before anyone confirms them: it takes what saving them does.
+func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
+	const account = "00000000-0000-4000-8000-000000000001"
+	owner := identity.Account{ID: account, Kind: identity.Human, Enabled: true}
+	session, token := authz.Actor{Kind: authz.ActorAccount, ID: account}, authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}
+	narrow := identity.Principal{Account: owner, Actor: session, SessionSelector: "s", Capabilities: []authz.Capability{authz.ConfigurationApply}}
+	manager := identity.Principal{Account: owner, Actor: session, SessionSelector: "s", Capabilities: []authz.Capability{authz.ConfigurationApply, authz.UsersManage}}
+	automation := identity.Principal{Account: owner, Actor: token, Capabilities: authz.Catalog()}
+	raised := []authz.Role{{ID: "rol_00000001-0000-4000-8000-000000000001", Name: "Operator", Capabilities: []authz.Capability{authz.ConfigurationApply, authz.UsersManage}}}
+
+	for name, confirmed := range map[string]bool{"over the factory network": false, "over a live generation": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newApplyBench(t)
+			if confirmed {
+				first := b.apply(applyBody)
+				b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+			}
+			b.roles = raised
+			calls, stored := len(b.calls), len(b.numbered())
+			for who, principal := range map[string]identity.Principal{"a session without users.manage": narrow, "a token": automation} {
+				if w := b.applyAs(principal); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "api.apply.rolesForbidden") {
+					t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+				}
+			}
+			if len(b.calls) != calls || len(b.numbered()) != stored {
+				t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
+			}
+			b.decode(b.applyAs(manager), http.StatusOK)
+		})
+	}
+	for who, principal := range map[string]identity.Principal{"a session without users.manage": narrow, "a token": automation} {
+		t.Run("roles unchanged, "+who, func(t *testing.T) {
+			b := newApplyBench(t)
+			first := b.decode(b.applyAs(principal), http.StatusOK) // over the factory network, whose custom roles are none
+			b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+			b.decode(b.applyAs(principal), http.StatusOK)
+		})
 	}
 }
 

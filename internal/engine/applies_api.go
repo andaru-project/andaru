@@ -42,6 +42,7 @@ const (
 	applyRealizeUnavailable      msg.Key = "api.apply.realizeUnavailable"
 	applyRefused                 msg.Key = "api.apply.refused"
 	applyRequestInvalid          msg.Key = "api.apply.requestInvalid"
+	applyRolesForbidden          msg.Key = "api.apply.rolesForbidden"
 	applyStandby                 msg.Key = "api.apply.standby"
 	applyStateChanged            msg.Key = "api.apply.stateChanged"
 	applyWindowEnded             msg.Key = "api.apply.windowEnded"
@@ -478,6 +479,11 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		return generation.Generation{}, false, false
 	}
 	digest := authorization.Digest
+	liveDigest, err := authz.Digest(nil) // over the factory network, no custom role is live
+	if err != nil {
+		h.unavailable(w, r, "resolve live authorization", err)
+		return generation.Generation{}, false, false
+	}
 	// Roles unchanged from the live generation keep its digest, which an older release may have computed
 	// differently: otherwise the first apply after such an upgrade would count as an authorization change.
 	if pointers.Live != nil {
@@ -494,6 +500,13 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		if liveErr != nil {
 			slog.WarnContext(ctx, "live roles unreadable; this apply counts as an authorization change", "error", liveErr)
 		}
+		liveDigest = live.AuthorizationDigest
+	}
+	// Changed roles work from here on, before anyone confirms the apply: long enough to make oneself an administrator,
+	// which no rollback undoes. So applying them takes what saving them does.
+	if actor, _ := actorFromRequest(r); digest != liveDigest && !managesUsers(actor) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(applyRolesForbidden))
+		return generation.Generation{}, false, false
 	}
 	manifest := generation.Manifest{
 		SavedVersion: string(input.SavedVersion), Standby: standbyFrom != "", StandbyFrom: standbyFrom, Seed: gate.Seed, AuthorizationDigest: digest,
