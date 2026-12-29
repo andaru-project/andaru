@@ -25,10 +25,11 @@ const (
 // ErrBusy is returned when the engine is applying configuration or realizing, so the box is not idle.
 var ErrBusy = errors.New("the system is busy")
 
-// The realize verb's exit statuses for ErrLocked and ErrBusy, which systemd-run --wait passes on to the engine.
+// The realize verb's exit statuses for ErrLocked, ErrBusy and ErrTrial, which systemd-run --wait passes on to the engine.
 const (
 	ExitLocked = 75
 	ExitBusy   = 76
+	ExitTrial  = 77 // also in andaru-update-check.service
 )
 
 // ExitCode is the realize verb's exit status for err.
@@ -38,6 +39,8 @@ func ExitCode(err error) int {
 		return ExitLocked
 	case errors.Is(err, ErrBusy):
 		return ExitBusy
+	case errors.Is(err, ErrTrial):
+		return ExitTrial
 	}
 	return 1
 }
@@ -49,6 +52,8 @@ func ExitError(code int) error {
 		return ErrLocked
 	case ExitBusy:
 		return ErrBusy
+	case ExitTrial:
+		return ErrTrial
 	}
 	return nil
 }

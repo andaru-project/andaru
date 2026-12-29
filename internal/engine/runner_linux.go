@@ -121,6 +121,10 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 		// Fixed, so that while a run the engine gave up on still waits or writes, the next is refused (and retried)
 		// rather than run before it: an older payload must never be placed after a newer one.
 		unit = "andaru-realize-cert-sync"
+	case verb == "update-baseline":
+		// Not one of andaru-realize-*, which an update or a rollback waits for: it changes nothing, and takes longest on a
+		// box that does not work well.
+		unit = "andaru-update-baseline"
 	case id != 0:
 		unit = "andaru-realize-" + verb + "-" + strconv.Itoa(id)
 	default:
@@ -132,5 +136,8 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 		runtime = "RuntimeMaxSec=600"
 	}
 	args := []string{"--quiet", "--wait", "--collect", "--unit=" + unit, "-p", runtime, "-p", realizeOOM}
+	if verb == "update-baseline" {
+		args = append(args, "-p", "LogLevelMax=notice") // each minute: its start and end are no news for the journal
+	}
 	return s.exec(ctx, "/usr/bin/systemd-run", append(args, s.command(verb, id, extra...)...)...)
 }

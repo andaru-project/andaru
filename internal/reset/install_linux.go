@@ -145,6 +145,17 @@ func (b Box) run(ctx context.Context, name string, args ...string) ([]byte, erro
 	return out, err
 }
 
+// Images are the deployments on the disk, and the one that runs, as the record of the updates names them.
+func (b Box) Images(ctx context.Context) (booted string, all []string, err error) {
+	me, deployments, err := b.booted(ctx)
+	for _, d := range deployments {
+		if !d.Staged {
+			all = append(all, d.path())
+		}
+	}
+	return me.path(), all, err
+}
+
 func (b Box) at(d deployment) string { return filepath.Join(b.deployments(), d.path()) }
 
 // booted is the deployment that runs, and all of them. ostree and the kernel's command line must agree on it.
@@ -574,16 +585,22 @@ func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error
 	}); err != nil {
 		return err
 	}
-	return b.deleteInstallations(me.Stateroot)
+	return b.deleteInstallations(ctx, me.Stateroot)
 }
 
 // deleteInstallations deletes every installation but own: their directories on the partition of /var, then, once that
 // is on the disk, their stateroots. A stateroot is what says that something is left (OthersLeft), so after a power cut
 // anywhere a directory with an old installation's data is still found and deleted.
-func (b Box) deleteInstallations(own string) error {
+func (b Box) deleteInstallations(ctx context.Context, own string) error {
 	keep := func(name string) bool { return name == own }
 	if err := deleteDirs(b.partition(), keep); err != nil {
-		return err
+		// On btrfs, a process of an add-on may have made a read-only subvolume, in which nothing can be deleted. The root
+		// of each has the inode 256.
+		_, _ = b.run(ctx, "find", b.partition(), "-path", filepath.Join(b.partition(), own), "-prune", "-o",
+			"-inum", "256", "-type", "d", "-exec", "btrfs", "property", "set", "-f", "-ts", "{}", "ro", "false", ";")
+		if err = deleteDirs(b.partition(), keep); err != nil {
+			return err
+		}
 	}
 	if err := b.sync(b.partition()); err != nil {
 		return err

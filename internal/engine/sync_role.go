@@ -100,11 +100,11 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRoleInvalid))
 		return
 	case !actor.Root && actor.Actor.Kind != authz.ActorAccount:
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityReauthNeedsBrowserSession))
+		denyPermission(w, r, a.audits, actor, msg.New(identityReauthNeedsBrowserSession))
 		return
 	case in.Role == syncRoleStandby && !hasCapability(actor, authz.ConfigurationApply):
 		// It activates a generation, as POST /api/v1/applies does.
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(syncRoleApplyForbidden))
+		denyPermission(w, r, a.audits, actor, msg.New(syncRoleApplyForbidden))
 		return
 	}
 	if !a.backups.security.confirmPassword(w, r, actor, password) {

@@ -7,7 +7,8 @@ enable andaru-outbound.service
 enable andaru-netplane.socket
 enable andaru-firewall-log.service
 enable andaru-network-boot.service
-enable andaru-install-cleanup.service
+enable andaru-update-state.service
+enable andaru-update-trial.service
 enable andaru-rule-counters-shutdown.service
 enable andaru-rule-counters.timer
 # Runs only while the confirmed generation holds its configuration (its ConditionPathExists).

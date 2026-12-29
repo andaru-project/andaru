@@ -429,7 +429,7 @@ func TestSyncPullRefusalClears(t *testing.T) {
 // later pulls verify from it.
 func TestSyncPullDiverged(t *testing.T) {
 	f := newPullFixture(t)
-	api := f.api(nil)
+	api, _ := f.restoreAPI(t)
 	f.saveZone(t, "Guests")
 	accepted := f.pushOut(t)
 	rewritten := f.admin.commitOn(f.first, map[string]string{"shared/config.json": `{"rewritten":true}`}, false)

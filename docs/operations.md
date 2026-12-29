@@ -18,7 +18,9 @@ Manage updates under **System › Updates**:
 
 - **Check and stage:** Andaru checks for updates daily and lets you stage a new image in the background without interrupting traffic.
 - **Reboot into the new image:** Rebooting switches to the staged deployment.
-- **Manual rollback:** If something misbehaves after an update, you can roll back to the previous image deployment from **System › Updates** or the console (`bootc rollback`).
+- **Automatic check:** After the reboot, Andaru checks the new image for up to 10 minutes: the web UI and its engine answer, the confirmed configuration runs, and the network and its services work. Usually it passes within one or two minutes. What already failed before the update does not count. Until then you can sign in and look at everything, but every change is refused.
+- **Automatic return:** If the check fails, or the box starts three times without completing it, Andaru reboots into the previous image and restores its state (settings, accounts, history and add-on data) as it was before the update. Logs and DHCP leases are kept. This needs a previous image that passed the check itself, so the first image after an installation or a factory reset has nothing to return to.
+- **Manual rollback:** If something misbehaves later, you can roll back to the previous image from **System › Updates** or the console (`bootc rollback`). This changes the image only: settings changed since the update stay.
 
 ## Backups and settings sync
 

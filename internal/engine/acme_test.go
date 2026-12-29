@@ -479,20 +479,8 @@ func TestACMEAPI(t *testing.T) {
 	b.events.Settle()
 }
 
-// ACME objects take certificates.manage, whichever route carries the change.
+// ACME objects take certificates.manage. TestRefusalsByHandlersAreAudited checks a change without it.
 func TestACMEChangesNeedCertificatesManage(t *testing.T) {
-	h := newConfigurationHandler(nil)
-	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/api/v1/config/changes", strings.NewReader(`{"operations":[{"op":"create","collection":"acme.accounts","value":{"name":"x","directoryUrl":"https://ca.example/d","email":"a@b.c"}}]}`)),
-		httptest.NewRequest(http.MethodPost, "/api/v1/config/acme/accounts", strings.NewReader(`{"name":"x","directoryUrl":"https://ca.example/d","email":"a@b.c"}`)),
-	} {
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, withActor(req, authz.ConfigurationRead, authz.ConfigurationWrite))
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"key":"api.config.acmeForbidden"`) {
-			t.Fatalf("%s: %d %s", req.URL.Path, rec.Code, rec.Body)
-		}
-	}
 	routes := map[string]authz.Capability{}
 	for _, r := range buildEngineRoutes() {
 		routes[r.Method+" "+r.Path] = r.Capability

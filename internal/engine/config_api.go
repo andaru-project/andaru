@@ -61,10 +61,6 @@ const (
 	configVersionRequired                 msg.Key = "api.config.versionRequired"
 )
 
-func newConfigurationHandler(store *config.Store) http.Handler {
-	return newConfigurationHandlerWithPKI(store, nil)
-}
-
 func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
@@ -345,6 +341,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 			return
 		}
+		deny := func(message *msg.Error) { denyPermission(w, r, pkiHandler.coordinator.audits, actor, message) }
 		// The channels are the notifications' settings: whichever route carries a change to them, it takes
 		// notifications.manage, and configuration.read too to create or replace one, since a channel is sent the applies
 		// and upgrade decisions only that capability sees. shortcut: checked when a channel is saved, not when its
@@ -354,29 +351,29 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		sends := func(o config.Operation) bool { return channelOp(o) && o.Op != config.OpDelete } // deleting one sends nothing
 		if slices.ContainsFunc(changes.Operations, channelOp) && !hasCapability(actor, authz.NotificationsManage) ||
 			slices.ContainsFunc(changes.Operations, sends) && !hasCapability(actor, authz.ConfigurationRead) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configNotificationsForbidden))
+			deny(msg.New(configNotificationsForbidden))
 			return
 		}
 		isPKICollection := func(c config.Collection) bool {
 			return c == config.CollectionCAs || c == config.CollectionCertificates || c == config.CollectionTLSCryptKeys
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return isPKICollection(o.Collection) }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configPkiForbidden))
+			deny(msg.New(configPkiForbidden))
 			return
 		}
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(string(o.Collection), "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
+			deny(msg.New(configAcmeForbidden))
 			return
 		}
 		// Whoever writes roles can give their own users.manage.
 		if !managesUsers(actor) && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionRoles }) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configRolesForbidden))
+			deny(msg.New(configRolesForbidden))
 			return
 		}
 		// Whoever sets the sign-in provider or its mapping can make themselves an administrator.
 		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == config.CollectionOIDC })
 		if changesOIDC && !managesUsers(actor) {
-			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
+			deny(msg.New(configOidcForbidden))
 			return
 		}
 		// Admin's SSH keys open a shell on the box: adding one takes the same. The change must replace the very value read
@@ -399,7 +396,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				}
 			}
 			if addsSSHKey(changes, current.Value) {
-				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
+				deny(msg.New(configSSHKeysForbidden))
 				return
 			}
 		}

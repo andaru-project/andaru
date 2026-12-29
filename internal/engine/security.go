@@ -506,6 +506,27 @@ func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, boo
 	return actor, true
 }
 
+// denyPermission records in the security audit that actor lacks the permission for the request, and refuses it with
+// message. A handler that finds this out by itself, past the capability of its route, refuses through here.
+func denyPermission(w http.ResponseWriter, r *http.Request, audits *audit.Store, actor requestActor, message *msg.Error) {
+	if recordDenial(w, r, audits, actor) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", message)
+	}
+}
+
+// recordDenial records in the security audit that actor lacks the permission for the request, even once its client has
+// gone. When the audit cannot hold it, it answers so and returns false.
+func recordDenial(w http.ResponseWriter, r *http.Request, audits *audit.Store, actor requestActor) bool {
+	if _, err := audits.Append(context.WithoutCancel(r.Context()), audit.Event{
+		Actor: actor.Actor, Source: actor.Source, Action: audit.ActionPermissionDenied, Result: audit.ResultDenied,
+		Category: audit.CategoryGeneral, Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonPermissionDenied},
+	}); err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable))
+		return false
+	}
+	return true
+}
+
 func ownPasswordChange(actor requestActor, method, path string) bool {
 	if actor.Root || actor.AccountID == "" || actor.Actor.Kind != authz.ActorAccount || method != http.MethodPut {
 		return false
@@ -524,6 +545,8 @@ type securityCoordinator struct {
 	stateDir   string
 	// standby says this node is a standby, which writes no provider account; nil on a node that is always active.
 	standby func() bool
+	// onTrial says that an update is on trial, during which no sign-in writes a provider account either; nil is never.
+	onTrial func() bool
 }
 
 type operationExecution struct {
