@@ -660,6 +660,24 @@ END
       The error should include 'not noted'
       The value "$(counted)" should equal andaru_starts=back
     End
+    It 'does not become the default image when the count cannot be set'
+      left back
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'is taken again too when the update was on trial'
+      on_trial
+      echo andaru_starts=back >"$work/boot/grub2/grubenv"
+      echo 'admin set-default' >"$work/fail"
+      When call boots "$old"
+      The status should be failure
+      The error should include 'is not the default image'
+      The value "$(counted)" should equal andaru_starts=back
+    End
     It 'never leaves "back" once the entries have changed places'
       left back
       echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"

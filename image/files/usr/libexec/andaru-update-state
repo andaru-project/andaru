@@ -52,13 +52,14 @@ passed() { printf %s "$rec" | jq -e --arg image "$1" 'any(.passed[]?; . == $imag
 
 # The image that runs. Not by the kernel's link: ostree replaces it when a deployment comes or goes.
 running() {
-	ostree admin status --json >"$tmp"
-	jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp"
+	ostree admin status --json >"$tmp" &&
+		jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp"
 }
 # The deployments on the disk in the boot loader's order, the default one first: name and index. A staged one is none yet.
 deployments() {
-	ostree admin status --json >"$tmp" # not into a pipe, which would hide its failure
-	jq -r '.deployments[] | select(.staged | not) | "\(.stateroot)/deploy/\(.checksum).\(.serial) \(.index)"' "$tmp"
+	# Not into a pipe, which would hide a failure.
+	ostree admin status --json >"$tmp" &&
+		jq -r '.deployments[] | select(.staged | not) | "\(.stateroot)/deploy/\(.checksum).\(.serial) \(.index)"' "$tmp"
 }
 # The image to go back to: the one the trial came from, else the first that passed.
 target() {
@@ -83,16 +84,21 @@ set_default() {
 	"$1 "*) return ;;
 	esac
 	index=$(echo "$on_disk" | awk -v name="$1" '$1 == name { print $2 }')
-	[ -n "$index" ]
+	[ -n "$index" ] || return 1
 	# The boot loader goes back to the second entry, which is another image after this. So it must not be about to: a cut
 	# before its count ends only has it count again.
-	[ -z "$(starts)" ] || grub_env set andaru_starts=3 || echo "the boot loader counts on as before" >&2
-	ostree admin set-default "$index" >&2
-	on_disk=$(deployments)
+	count=$(starts)
+	if [ -n "$count" ] && ! grub_env set andaru_starts=3; then
+		echo "$1 does not become the default image, as the boot loader's count cannot be set" >&2
+		return 1
+	fi
+	ostree admin set-default "$index" >&2 || : # the disk says whether it did
+	on_disk=$(deployments) || return 1
 	case $on_disk in
 	"$1 "*) ;;
 	*)
 		echo "$1 is not the default image after ostree admin set-default" >&2
+		[ -z "$count" ] || grub_env set "andaru_starts=$count" || :
 		return 1
 		;;
 	esac
@@ -302,10 +308,7 @@ returned() {
 			'.failed = {image: $image, version: $version, digest: $digest, why: "start", at: $at, reverted: true}' ||
 			echo "the reason is not recorded" >&2
 	fi
-	if ! (set_default "$booted"); then
-		grub_env set andaru_starts=back
-		return 1
-	fi
+	set_default "$booted"
 }
 # arrived ends the count of an image that has passed. An update is counted afresh, as its kernel may fail at a later start
 # of its trial, whose own count goes on by now.
@@ -390,8 +393,7 @@ arm)
 clean)
 	load
 	[ -z "$(get .trial.image)" ] || exit 0 # the check was stopped, and the trial needs its reserve
-	booted=$(running)
-	arrived || echo "the boot loader still counts" >&2
+	{ booted=$(running) && arrived; } || echo "the boot loader still counts" >&2
 	leftovers
 	delete_gone
 	;;
