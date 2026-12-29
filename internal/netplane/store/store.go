@@ -146,6 +146,8 @@ func (s *Store) migrate(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
 			// Such as no room for VACUUM's copy: the devices still show, and the table left there brings this back at the next open.
 			slog.Warn("netplane: saved diagnostic results not erased, trying again at the next start", "error", err)
+			// A VACUUM that ran out of room leaves its pages in the write-ahead log: give that space back now, not at close.
+			_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 			return nil
 		}
 	}
