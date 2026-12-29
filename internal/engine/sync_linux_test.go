@@ -182,6 +182,26 @@ func TestSyncCommitNamesADeletedObject(t *testing.T) {
 	}
 }
 
+// A version saved while an update is on trial, as a migration at the engine's start saves one, reaches the repository only
+// once the update has passed: this box may take it back.
+func TestSyncWaitsForATrial(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	before, published := f.head(t), len(f.published)
+	onTrial := true
+	f.sync.onTrial = func() bool { return onTrial }
+	f.saveZone(t, "Guests")
+	if next := f.sync.cycle(t.Context()); next != syncTrialEvery || f.head(t) != before || len(f.published) != published {
+		t.Fatalf("next look in %s, head %s, was %s", next, f.head(t), before)
+	}
+	onTrial = false
+	f.sync.cycle(t.Context())
+	if f.head(t) == before {
+		t.Fatal("the version was not committed after the trial")
+	}
+}
+
 func (f *syncFixture) git(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := f.sync.git(t.Context(), "", args...)

@@ -2,12 +2,13 @@
 Description=Remove the Andaru install files once the box runs from the registry
 # Only an ISO install stages /var/andaru-install; the first Andaru boot moved its seed (andaru realize boot).
 ConditionPathExists=/var/andaru-install
-# Once Andaru has started: until then, the offline archive is the only way back to this release. Not
-# After=multi-user.target: the target is ordered after the units it wants, so that would be a cycle.
-After=andaru-engine.service
+# Started by andaru-update-trial.service once the running image has passed its check: until then, the offline archive is
+# the only way back to this release.
 
 [Service]
 Type=oneshot
+# A check that was stopped has not passed.
+ExecCondition=/usr/libexec/andaru-update-state passed
 # The deploy recorded the signed registry reference as the origin; anything else keeps the archive.
 ExecCondition=/bin/sh -c 'bootc status --json | jq -r .status.booted.image.image.transport | grep -qx registry'
 # The partial names are an installer cut off mid-write; the failure unit is the rebase unit's OnFailure.
@@ -24,6 +25,3 @@ ExecStart=/bin/sh -c 's=$$(bootc status --json) || exit 1; \
     [ $$# -eq 0 ] || [ -e "/ostree/deploy/$$1/deploy/$$2.$$3/usr/bin/andaru" ] || exec rpm-ostree cleanup --rollback'
 # Fails, keeping the directory, while an unmoved seed remains in it.
 ExecStart=/usr/bin/rmdir /var/andaru-install
-
-[Install]
-WantedBy=multi-user.target

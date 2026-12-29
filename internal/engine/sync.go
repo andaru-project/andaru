@@ -71,8 +71,10 @@ const (
 	// memory only, for 30 minutes after the last ask, so this renews it, and gives it back to an outbound that restarted.
 	syncUnreachableEvery = 10 * time.Minute
 	// syncIdle is how long the loop sleeps with nothing to push; saves and identity changes nudge it.
-	syncIdle    = time.Hour
-	syncTrailer = gitsync.Trailer
+	syncIdle = time.Hour
+	// syncTrialEvery is how often the loop looks whether an update is still on trial.
+	syncTrialEvery = 15 * time.Second
+	syncTrailer    = gitsync.Trailer
 	// The users documents of the shared folder (config.SplitForSync leaves them to its caller).
 	syncUsersPath       = "shared/users.json"
 	syncCredentialsPath = "shared/user-credentials.json"
@@ -192,6 +194,8 @@ type syncCoordinator struct {
 	told map[string]bool
 	// roleChanged nudges the coordinators the role gates.
 	roleChanged func()
+	// onTrial says that an update is on trial; nil is never.
+	onTrial func() bool
 	// restoring says a restore from the repository is between its check before saving the stores and finishRestore:
 	// what it checked must not change meanwhile.
 	restoring bool
@@ -283,6 +287,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	if !st.Enabled {
 		return syncIdle
+	}
+	if c.onTrial != nil && c.onTrial() {
+		return syncTrialEvery // no repository or standby may get a version that this box then takes back
 	}
 	wait := syncIdle
 	c.commitErr = nil

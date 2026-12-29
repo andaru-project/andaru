@@ -2338,6 +2338,7 @@ export interface CatalogArgs {
   "login.sso.failed": Record<never, never>;
   "login.sso.noAccess": Record<never, never>;
   "login.sso.standby": Record<never, never>;
+  "login.sso.trial": Record<never, never>;
   "login.sso.unavailable": Record<never, never>;
   "logs.column.message": Record<never, never>;
   "logs.column.priority": Record<never, never>;

@@ -147,6 +147,8 @@ type handlerDeps struct {
 	syncAPI          http.Handler
 	retentionAPI     http.Handler
 	stateDir         string
+	// onTrial says that an update is on trial; nil is never.
+	onTrial func() bool
 }
 
 func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI, hostnameAPI, notificationsAPI, aliasesAPI http.Handler) http.Handler {
@@ -171,6 +173,9 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if _, ok := authorizeRequest(w, r); !ok {
+			return
+		}
+		if refusedInTrial(w, r, d.onTrial) {
 			return
 		}
 		if (r.URL.Path == "/api/v1/capabilities" || r.URL.Path == "/api/v1/roles" || r.URL.Path == "/api/v1/admin-password" || strings.HasPrefix(r.URL.Path, "/api/v1/users") || strings.HasPrefix(r.URL.Path, "/api/v1/tokens")) && identityAPI != nil {
