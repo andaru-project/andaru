@@ -2,6 +2,8 @@
 Description=Andaru local control-plane engine
 # andaru-network-boot places the confirmed generation, the engine's web arguments included.
 After=local-fs.target andaru-network-boot.service
+# A fault at boot may pass, and without the engine there is no web interface either: it never gives up.
+StartLimitIntervalSec=0
 
 [Service]
 Type=exec
@@ -17,6 +19,9 @@ StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
 RestartSec=1s
+# The delay grows to 30 s over 6 restarts.
+RestartSteps=6
+RestartMaxDelaySec=30s
 TimeoutStopSec=5s
 NoNewPrivileges=yes
 CapabilityBoundingSet=
