@@ -14,7 +14,7 @@ An installed appliance tracks a moving channel tag rather than a pinned version:
 | `next` | Prerelease ISOs (alphas, betas, RCs) | Prereleases and releases |
 | `nightly` | Nightly ISOs | Daily development builds |
 
-Manage updates under **System › Updates** (or via `andaru ctl`):
+Manage updates under **System › Updates**:
 
 - **Check and stage:** Andaru checks for updates daily and lets you stage a new image in the background without interrupting traffic.
 - **Reboot into the new image:** Rebooting switches to the staged deployment.
@@ -49,46 +49,41 @@ If the Ethernet hardware backing your management segment fails or is removed, An
 
 - Recovery segments must be explicit, trusted internal LAN segments (uplinks and unclassified interfaces are never eligible).
 - Recovery activates automatically at boot or apply only when every physical NIC beneath the management segment is missing (a link simply unplugged / no carrier does not trigger recovery).
-- While active, `andaru-web` listens on port `8443` of the first available recovery segment's static IP address, and SSH (if enabled) listens on recovery segment addresses. Normal authentication still applies.
+- While active, `andaru-web` listens on port `8443` of the first available recovery segment that has a static IP address (configure a static address on at least one recovery segment if you need web UI recovery). SSH, when enabled, listens on available recovery segment addresses even without a static address. Normal authentication still applies.
 - Recovery ends automatically once you rebind the management NIC's MAC or elect a new management segment and confirm the apply.
 
 ## Safe mode
 
 Safe mode boots Andaru with networking and the firewall running normally, but with **all add-ons disabled**. Use it to recover if a misbehaving add-on interferes with the host.
 
-Safe mode is a one-boot flag — the next normal reboot returns to regular operation. You can trigger it in two ways:
-
-- From the local/serial console (writes a one-boot flag and reboots).
-- By adding `andaru.safe=1` to the kernel command line at the boot menu.
+Safe mode is a one-boot flag — the next normal reboot returns to regular operation. Trigger it by adding `andaru.safe=1` to the kernel command line at the boot menu (an interactive console menu option is planned).
 
 Both the console and the web UI clearly indicate when the appliance is running in safe mode.
 
-## Soft reset and factory reset
+## Factory reset
 
-Andaru provides two reset levels depending on how much you want to keep:
+A full factory reset (from **System › Backups** or `andaru ctl factory-reset run` on the console) deploys a fresh ostree stateroot of the currently booted image beside the old installation, carrying over **only** your management interface settings and a new `admin` password you choose during the reset. After the appliance boots and confirms the management LAN, it deletes the previous installation completely — including `/var`, logs, audit history, SSH keys, add-ons, and containers.
 
-### Soft reset
-Keeps your physical and logical network interfaces (links, VLANs, bonds, bridges, PPPoE), segments, zones, management LAN DHCP/DNS, the administrator performing the reset, and the audit log. Drops firewall rules, NAT, other accounts, API tokens, sessions, and add-ons.
-
-### Full factory reset
-Deploys a fresh ostree stateroot of the currently booted image beside the old installation, carrying over **only** your management interface settings and a new `admin` password you choose during the reset. After the appliance boots and confirms the management LAN, it deletes the previous installation completely — including `/var`, logs, audit history, SSH keys, add-ons, and containers.
+*(A lighter soft reset that preserves interface and link configuration is planned but not yet available.)*
 
 ## Recovering a forgotten password
 
-If you have physical or hypervisor console access and have forgotten the `admin` password:
+From a root shell on the local or serial console, run:
 
-- From a root shell on the console, run:
-  ```sh
-  andaru ctl users admin-password
-  ```
-  This sets a new password for `admin` (re-enabling the account if needed), ends active sessions, revokes `admin`'s API tokens, and writes an audit entry without changing your network configuration.
-- If you cannot sign in on the console, add `andaru.recovery=1` to the kernel command line at the boot menu to access password reset and factory reset from the console without the current password.
+```sh
+andaru ctl users admin-password
+```
+
+This sets a new password for `admin` (re-enabling the account if needed), ends active sessions, revokes `admin`'s API tokens, and writes an audit entry without changing your network configuration.
+
+*(A passwordless boot-menu recovery console for when you cannot sign in on the console is planned but not yet implemented.)*
 
 ## Add-ons
 
-Andaru runs add-ons as sandboxed, rootless Podman Quadlet containers from a curated, digest-pinned signed catalog under **System › Add-ons**:
+Andaru runs add-ons as sandboxed Podman containers from a curated, digest-pinned signed catalog under **System › Add-ons**:
 
-- **Explicit staging:** Container images are pulled before entering the configuration apply window; Quadlets enforce `Pull=never` at runtime.
+- **Runtime isolation:** Add-ons without `systemAccess` run as rootless systemd services invoking `podman run` under their own dedicated user with all capabilities dropped. Add-ons that require `systemAccess` run as rootful Podman Quadlet `.container` units granted only the specific capabilities and devices declared in their manifest.
+- **Explicit staging:** Container images are pulled before entering the configuration apply window; runtime units enforce `Pull=never`.
 - **No third-party UI code:** Each add-on's settings page is rendered directly from its manifest by Andaru's own UI under a strict Content Security Policy.
 - **Event-bus permissions:** Add-ons request publish/subscribe topic patterns in their manifest; you grant or deny each permission explicitly, and revoking a grant disconnects the add-on immediately.
 

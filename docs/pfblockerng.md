@@ -29,15 +29,17 @@ A newly enabled list matches nothing until its first Update completes.
 
 ## Firewall rule placement
 
-Under **pfBlockerNG › IP › General**, you choose where pfBlockerNG's automatic rules sit relative to your own firewall rules:
+Under **pfBlockerNG › IP › General**, you choose where pfBlockerNG's automatic rules sit relative to your own firewall rules for inbound (`input`) and forwarded (`forward`) traffic:
 
-| Setting | Evaluation order |
+| Setting | Evaluation order (`input` / `forward`) |
 | --- | --- |
 | **Lists first** (default) | Permit lists → Deny lists → Port forwards & UPnP → Own rules |
 | **Own rules before Deny lists** | Permit lists → Port forwards & UPnP → Own rules → Deny lists |
 | **Own rules first** | Port forwards & UPnP → Own rules → Permit lists → Deny lists |
 
 Important details:
+
+- **Host-originated traffic (`output`):** Connections initiated by the firewall itself do not contain your own firewall rules and always evaluate outbound pfBlockerNG lists. Changing the placement setting has no effect on host-originated traffic.
 
 - **Anti-lockout and ACME always come first:** Established connections, management access (web UI, SSH, recovery segments), and active ACME HTTP-01 challenges are always permitted ahead of pfBlockerNG lists.
 - **Inbound Permit lists apply to forwarded traffic only:** To avoid accidentally exposing services running on the firewall itself, inbound Permit lists are placed in the `forward` chain only. To open a firewall-hosted service to a list, use an **Alias** list and reference it in your own firewall rule.

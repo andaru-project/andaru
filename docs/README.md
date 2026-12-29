@@ -26,8 +26,8 @@ backups, and identity.
 ## Operations & recovery
 
 - **[Operations & Recovery](operations.md)** — Immutable OS updates and release channels,
-  portable backups, SSH and console access, management recovery segments, safe mode, soft
-  and factory resets, password recovery, sandboxed add-ons, and CLI man pages.
+  portable backups, SSH and console access, management recovery segments, safe mode,
+  factory reset, password recovery, sandboxed add-ons, and CLI man pages.
 
 ## Development & architecture
 

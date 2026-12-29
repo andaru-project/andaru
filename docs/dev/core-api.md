@@ -1,6 +1,6 @@
 # Local engine API and CLI
 
-Andaru's root-local Go engine manages the appliance's versioned configuration store, named secrets, live generations, apply/confirm/rollback lifecycle, web UI/API backend, add-ons, and pfBlockerNG integration. Saving never activates networking until an explicit apply is run and confirmed. The contract remains provisional until Andaru 1.0. For operator-facing installation and usage docs, see [Getting Started](../getting-started.md) and [Operations & Recovery](../operations.md).
+Andaru's root-local Go engine manages the appliance's versioned configuration store, named secrets, live generations, apply/confirm/rollback lifecycle, web UI/API backend, add-ons, and pfBlockerNG integration. Saving never activates networking; an explicit apply activates the new configuration immediately behind a confirmation rollback timer, and confirmation keeps it live. The contract remains provisional until Andaru 1.0. For operator-facing installation and usage docs, see [Getting Started](../getting-started.md) and [Operations & Recovery](../operations.md).
 
 ## Build
 

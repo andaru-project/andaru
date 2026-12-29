@@ -18,15 +18,18 @@ Download the installer ISO for your architecture along with `SHA256SUMS` and `SH
 - `SHA256SUMS`
 - `SHA256SUMS.cosign.bundle`
 
-Every release is signed with Andaru's cosign release key ([`image/cosign.pub`](../image/cosign.pub), SHA-256 `91be11def530307f6afc91290006b25ea5ddfb4c3ce0e98f4bf9e8bb1899b3b7`). Verify the signature on `SHA256SUMS`, then verify the ISO checksum:
+Every release is signed with Andaru's cosign release key ([`image/cosign.pub`](../image/cosign.pub), SHA-256 `91be11def530307f6afc91290006b25ea5ddfb4c3ce0e98f4bf9e8bb1899b3b7`). Download the public key into the same directory, verify its fingerprint, verify the signature on `SHA256SUMS`, and then verify the exact ISO you are installing:
 
 ```sh
+curl -fsSLO https://raw.githubusercontent.com/andaru-project/andaru/main/image/cosign.pub
+echo "91be11def530307f6afc91290006b25ea5ddfb4c3ce0e98f4bf9e8bb1899b3b7  cosign.pub" | sha256sum -c -
+
 cosign verify-blob \
-  --key image/cosign.pub \
+  --key cosign.pub \
   --bundle SHA256SUMS.cosign.bundle \
   SHA256SUMS
 
-sha256sum -c --ignore-missing SHA256SUMS
+grep '  andaru-<version>-x86_64\.iso$' SHA256SUMS | sha256sum -c -
 ```
 
 ## 2. Install offline
@@ -42,7 +45,7 @@ The installer ISO embeds the full Andaru appliance image (`andaru.oci`), so inst
    - **Management IPv4 address:** Assign a static IPv4 address and prefix (for example `192.168.1.1/24`). Andaru always requires a static IPv4 address on the management segment.
    - **Management DHCP server (optional):** Choose whether to serve DHCPv4 on the management LAN and, if so, its address range.
    - **Administrator password:** Set the password for `admin` (entered twice). There is no default password; only the password hashes are written to the installed system.
-4. Confirm and let the installer write the system and reboot.
+4. Confirm and let the installer write the system. When it finishes, press Enter to power off, remove the installation medium, and power the machine back on.
 
 ## 3. First boot and signing in
 
@@ -58,7 +61,7 @@ Once Andaru is up:
 
 > **Console account:** The same `admin` password also signs in on the local and serial consoles, where `admin` administers the host via `sudo` (`root` login is locked). Changing `admin`'s password in the web UI or CLI updates the console password automatically.
 
-> **Image signature check:** Because the offline ISO carries a local archive, Andaru verifies the booted image digest against the signed registry manifest the first time the appliance has internet access. Until then, the console and web UI note that online verification has not yet run.
+> **Image signature check (planned):** The offline ISO carries a local archive without a registry signature. Andaru does not yet compare the booted image digest against the release signature on first internet access, so verify the ISO against the signed `SHA256SUMS` before installing. Later OS updates are verified against the cosign release key automatically.
 
 ## 4. How configuration changes work
 

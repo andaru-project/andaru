@@ -43,8 +43,9 @@ configuration with automatic rollback protection, and native
   validated and saved without touching live networking, previewed before activation, and
   applied atomically behind a confirmation rollback timer (30–600 seconds), with portable
   encrypted backups and Git-backed active/standby settings sync.
-- **Containerized add-ons and event bus.** Curated, digest-pinned Podman Quadlet
-  containers with manifest-rendered settings (zero third-party JavaScript in the web UI),
+- **Containerized add-ons and event bus.** Curated, digest-pinned Podman containers
+  (rootless systemd services by default, or rootful Quadlet units when `systemAccess` is
+  needed) with manifest-rendered settings (zero third-party JavaScript in the web UI),
   one-boot safe mode, and an authenticated event bus where add-ons request
   publish/subscribe topics that administrators explicitly grant or revoke.
 - **Modern Linux firewall stack & security.** `nftables`, `systemd-networkd`, Kea
@@ -143,21 +144,27 @@ flowchart LR
 
 1. **Download** `andaru-<version>-x86_64.iso` (or `aarch64`), `SHA256SUMS`, and
    `SHA256SUMS.cosign.bundle` from
-   [GitHub Releases](https://github.com/andaru-project/andaru/releases).
-2. **Verify** the download with `cosign` using [`image/cosign.pub`](image/cosign.pub):
+   [GitHub Releases](https://github.com/andaru-project/andaru/releases), along with the
+   release public key [`image/cosign.pub`](image/cosign.pub):
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/andaru-project/andaru/main/image/cosign.pub
+   ```
+2. **Verify** the signed checksum manifest and the exact ISO you are installing:
    ```sh
    cosign verify-blob \
-     --key image/cosign.pub \
+     --key cosign.pub \
      --bundle SHA256SUMS.cosign.bundle \
      SHA256SUMS
 
-   sha256sum -c --ignore-missing SHA256SUMS
+   grep '  andaru-<version>-x86_64\.iso$' SHA256SUMS | sha256sum -c -
    ```
 3. **Install offline:** Write the ISO to USB or attach it to a VM, boot, and pick the
    target disk, management interface, static IPv4 address, optional management DHCP range,
-   and `admin` password.
-4. **Sign in:** After reboot, open `https://<management-ip>:8443` (verify the TLS
-   certificate fingerprint shown on the console) and sign in as `admin`.
+   and `admin` password. When installation finishes, press Enter to power off, remove the
+   install medium, and power the machine back on.
+4. **Sign in:** On first boot, Andaru deploys the embedded image, reboots once, and
+   prints the management URL and TLS certificate fingerprint on the console. Open
+   `https://<management-ip>:8443` and sign in as `admin`.
 
 See **[Getting Started](docs/getting-started.md)** for the full walkthrough.
 
