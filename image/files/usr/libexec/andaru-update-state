@@ -6,7 +6,8 @@
 #   back   after the check failed (andaru-update-back.service): restarts into the image that the trial came from
 #   passed says by its status whether the running image passed
 #   arm    at each shutdown (andaru-update-arm.service): has the boot loader count the starts of an update
-#   clean  once the services have started (andaru-update-clean.service): deletes the snapshots that no trial names
+#   clean  once the services have started (andaru-update-clean.service): deletes the snapshots that no trial names, and
+#          ends the boot loader's count
 # The record is JSON, which internal/update reads and writes too:
 #   passed  the images that passed the check, each as <stateroot>/deploy/<commit>.<serial>
 #   trial   from and image, the snapshot's name, boots, phase (restoring once the state is being put back), booted (when
@@ -252,7 +253,8 @@ go_back() {
 	systemctl --no-block reboot
 }
 
-# The boot loader's count of an update's starts (grub-custom.cfg): how many are left, empty when it does not count.
+# The boot loader's count of an update's starts (grub-custom.cfg): how many are left, back once it started the image
+# before the update, or empty when it does not count.
 starts() {
 	[ ! -e "$boot/grub2/grubenv" ] || grub2-editenv "$boot/grub2/grubenv" list | sed -n 's/^andaru_starts=//p'
 }
@@ -261,32 +263,52 @@ starts() {
 grub_env() {
 	unshare -m sh -c 'mount -o remount,rw "$1" && shift && grub2-editenv "$@" && sync -f "$1"' sh "$boot" "$boot/grub2/grubenv" "$@"
 }
+uncount() { [ -z "$(starts)" ] || grub_env unset andaru_starts; }
 # arm has the boot loader count the next starts, when they are those of an image that has not passed, and this one has.
 # Another installation, as after a factory reset, has no way back to this one.
 arm() {
 	booted=$(running)
 	next=$(deployments | sed -n '1s/ .*//p')
-	if ! passed "$booted" || passed "$next" || [ "${next%%/*}" != "${booted%%/*}" ]; then return; fi
+	if ! passed "$booted"; then return; fi # on trial, or without a way back
+	if passed "$next" || [ "${next%%/*}" != "${booted%%/*}" ]; then
+		uncount
+		return
+	fi
+	# The way back from this very update could not be made to stay: the boot loader goes on starting this image.
+	if [ "$(starts)" = back ] && [ "$(get .failed.image)" = "$next" ]; then return; fi
 	if ! cmp -s "$counter" "$boot/grub2/custom.cfg"; then
 		unshare -m sh -c 'mount -o remount,rw "$1" && cp "$2" "$1/grub2/custom.cfg.new" && sync "$1/grub2/custom.cfg.new" &&
 			mv "$1/grub2/custom.cfg.new" "$1/grub2/custom.cfg"' sh "$boot" "$counter"
 	fi
 	grub_env set andaru_starts=3
 }
-# started looks at the count once an image got here. When a step fails, the count stays, and so does what the boot loader
-# starts: the next start comes here again.
+# started looks at the count once an image got here. An update is counted until it has passed: its kernel may fail at a
+# later start of its trial.
 started() {
 	left=$(starts)
 	[ -n "$left" ] || return 0
 	next=$(deployments | sed -n '1s/ .*//p')
-	if [ "$next" != "$booted" ]; then
-		# Chosen in the boot menu, with starts of the update left; or it is not known to work either.
-		if [ "$left" != 0 ] || ! passed "$booted" || [ -n "$(get .trial.image)" ]; then return 0; fi
-		echo "$next did not start, so $booted runs again" >&2
+	if [ "$next" = "$booted" ]; then
+		if passed "$booted"; then grub_env unset andaru_starts; else grub_env set andaru_starts=3; fi
+		return
+	fi
+	# Else somebody chose this image in the boot menu.
+	if [ "$left" != back ] || ! passed "$booted"; then return 0; fi
+	echo "$next did not start, so $booted runs again" >&2
+	if [ -n "$(get .trial.image)" ]; then
+		save '.trial.why = "start"' || echo "the reason is not recorded" >&2
+	else
 		describe "$next"
 		save --arg image "$next" --arg version "$version" --arg digest "$digest" --arg at "$(now)" \
-			'.failed = {image: $image, version: $version, digest: $digest, why: "start", at: $at, reverted: true}'
-		set_default "$booted"
+			'.failed = {image: $image, version: $version, digest: $digest, why: "start", at: $at, reverted: true}' ||
+			echo "the reason is not recorded" >&2
+	fi
+	# Another entry is the second one once this image is the first, so back must not outlive the change. A cut in between
+	# only has the update counted again.
+	grub_env set andaru_starts=3
+	if ! (set_default "$booted"); then
+		grub_env set andaru_starts=back
+		return 1
 	fi
 	grub_env unset andaru_starts
 }
@@ -364,6 +386,7 @@ arm)
 clean)
 	load
 	[ -z "$(get .trial.image)" ] || exit 0 # the check was stopped, and the trial needs its reserve
+	uncount || echo "the boot loader still counts" >&2
 	leftovers
 	delete_gone
 	;;

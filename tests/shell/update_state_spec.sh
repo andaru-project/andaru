@@ -550,19 +550,53 @@ END
     End
   End
 
+  Describe 'a shutdown with a count'
+    counted() { cat "$work/boot/grub2/grubenv"; }
+    left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; echo "$old" >"$work/booted"; }
+
+    It 'ends it when the next image has passed'
+      left 0
+      passed "$old" "$new"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+    It 'leaves the way back alone that could not be made to stay'
+      left back
+      jq -c --arg new "$new" '.failed = {image: $new}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'counts another update afresh'
+      left back
+      jq -c --arg third "$third" '.failed = {image: $third}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=3
+    End
+  End
+
   Describe 'a counted start'
     counted() { cat "$work/boot/grub2/grubenv"; }
     left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; }
 
-    It 'of the update ends the count, and its trial begins'
-      left 2
+    It 'of the update begins its trial, and is counted until it has passed'
+      left 0
+      When call boots "$new"
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=3
+      The value "$(get .trial.boots)" should equal 1
+    End
+    It 'of an image that passed ends the count'
+      left 0
+      passed "$new"
       When call boots "$new"
       The status should be success
       The value "$(counted)" should equal ''
-      The value "$(get .trial.boots)" should equal 1
     End
     It 'of the image before it, once none is left, says that the update did not start'
-      left 0
+      left back
       When call boots "$old"
       The status should be success
       The error should include "$new did not start"
@@ -572,21 +606,57 @@ END
       The value "$(counted)" should equal ''
       The value "$(data)" should equal old
     End
-    It 'of the image before it goes on counting when somebody chose it in the boot menu'
-      left 2
+    It 'puts the state back when the kernel failed at a later start of the trial'
+      on_trial
+      echo andaru_starts=back >"$work/boot/grub2/grubenv"
       When call boots "$old"
       The status should be success
-      The value "$(counted)" should equal andaru_starts=2
+      The error should include "$new did not start"
+      The value "$(get '[.trial, .failed.image, .failed.why, .failed.reverted]')" should equal "[null,\"$new\",\"start\",true]"
+      The value "$(data)" should equal old
+      The value "$(counted)" should equal ''
+    End
+    Parameters
+      2
+      0
+    End
+    It "of the image before it changes nothing when somebody chose it in the boot menu with $1 left"
+      left "$1"
+      When call boots "$old"
+      The status should be success
+      The value "$(counted)" should equal "andaru_starts=$1"
       The value "$(get .failed)" should equal null
       The value "$(head -n 1 "$work/deployments")" should equal "$new"
     End
-    It 'goes on, and comes here again, when the way back cannot be made to stay'
-      left 0
+  End
+
+  Describe 'a counted way back'
+    counted() { cat "$work/boot/grub2/grubenv"; }
+    left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; }
+
+    It 'is taken again at the next start when it cannot be made to stay'
+      left back
       echo 'admin set-default' >"$work/fail"
       When call boots "$old"
       The status should be success
       The error should include 'not noted'
-      The value "$(counted)" should equal andaru_starts=0
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'never leaves "back" once the entries have changed places'
+      left back
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'not noted'
+      The value "$(head -n 1 "$work/deployments")" should equal "$old"
+      The value "$(counted)" should equal andaru_starts=3
+    End
+    It 'ends with the trial, for an update that passed'
+      passed "$old" "$new"
+      echo andaru_starts=3 >"$work/boot/grub2/grubenv"
+      When run sh "$script" clean
+      The status should be success
+      The value "$(counted)" should equal ''
     End
   End
 End

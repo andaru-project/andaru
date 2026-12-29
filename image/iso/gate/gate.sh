@@ -383,17 +383,17 @@ same_box() {
 	sign_in "$password"
 	check "the configuration confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
 }
-# rebooted DIGEST [SECONDS]: reboots the box through the web API, and checks that it is the same box on the image DIGEST;
-# with SECONDS, once it has restarted by itself within that time.
+# rebooted DIGEST [SECONDS [TIMES]]: reboots the box through the web API, and checks that it is the same box on the image DIGEST;
+# with SECONDS, once it has restarted by itself TIMES times, once unless given, within that time each.
 rebooted() {
 	mark=$(wc -c <"$console")
 	update reboot 202 .
 	expect 'BdsDxe: starting' 300 # the firmware: the login screen shows the fingerprint too, before the reboot
 	mark=$(wc -c <"$console")
-	if [ -n "${2:-}" ]; then
+	[ -z "${2:-}" ] || for _ in $(seq "${3:-1}"); do
 		expect 'BdsDxe: starting' "$2"
 		mark=$(wc -c <"$console")
-	fi
+	done
 	same_box
 	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
 	update check 200 ".booted.digest == \"$1\" and .staged == null"
@@ -610,6 +610,7 @@ update rollback 200 .rollbackQueued
 rebooted "$installed"
 
 log "an update whose engine cannot start"
+cp "$work/image/index.json" "$work/healthy.json"
 broken=$(add_layer "$work/image" systemd/system/andaru-engine.service.d/gate.conf '[Service]
 ExecStartPre=+/bin/sh -c "echo after >/var/lib/andaru/gate; touch /var/gate-broken; exit 1"')
 push_update
@@ -624,12 +625,13 @@ as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed u
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
 
 log "an update whose kernel panics"
+mv "$work/healthy.json" "$work/image/index.json"
 broken=$(add_layer "$work/image" bootc/kargs.d/90-gate.toml 'kargs = ["rdinit=/nonexistent"]')
 push_update
 rm -r "$work/image"
 update stage 202 .
 until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/system/update
-rebooted "$installed" 600
+rebooted "$installed" 300 3
 root_shell
 as_root unstarted 60 'sh update.sh unstarted' || fail "the box after the update that did not start: $(echo "$out" | tail -n 20)"
 
