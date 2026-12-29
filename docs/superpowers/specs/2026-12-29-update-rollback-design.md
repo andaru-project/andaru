@@ -158,8 +158,9 @@ one counts, so a copy that was cut short does not exist for anybody.
 **How it is put back.** For each directory: move the present one aside, move the copy into its place. A directory that
 the snapshot notes as absent is only moved aside. The record says that a restore runs before the first move and that it
 is done after the last one, and each step is synced, directories included, before the next. A cut leaves either the copy
-or the finished move, so the next boot goes on where it stopped, before any image uses the state. What was moved aside
-is deleted at the end.
+or the finished move, so the next boot goes on where it stopped, before any image uses the state. No data is copied, so
+the time does not depend on how much there is, and the boot does not wait for the deletion: what was moved aside goes in
+the background, after the services have started.
 
 Nothing is deleted before its replacement is in place, and a rename is a single step of the file system. The renames of
 all five directories together are not one step, but nobody sees the state between them: they run before the network, the
