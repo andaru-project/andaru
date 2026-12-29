@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -27,6 +28,9 @@ type localHostSource struct {
 	ReadLinks  func(context.Context) ([]host.LinkStatus, error)
 	ReadConfig func(context.Context) (config.SnapshotView, error)
 	Hostname   func() string
+	// ReadRoute and ReadUplinks tell where a device's address leads (deviceAddresses).
+	ReadRoute   func(context.Context, netip.Addr) (host.Route, error)
+	ReadUplinks func(context.Context) ([]string, error)
 }
 
 type localDeclaration struct {

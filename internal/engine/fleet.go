@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -77,6 +78,7 @@ type fleetService struct {
 	poller  *nppoller.Scheduler
 	secrets *fleetSecrets
 	local   localHostSource
+	addrs   deviceAddresses
 	api     *npapi.Server
 	logger  *slog.Logger
 
@@ -137,12 +139,14 @@ func openFleetService(ctx context.Context, stateDir string, local localHostSourc
 		return nil, fmt.Errorf("load fleet targets: %w", err)
 	}
 
+	addrs := deviceAddresses{local: local, lookup: net.DefaultResolver.LookupNetIP}
 	targets := make(map[string]npdriver.TargetConfig, len(storedTargets))
 	for _, t := range storedTargets {
 		if t.ID == fleetLocalTargetID {
 			continue
 		}
 		t.ResolvedSecrets = secrets.Get(t.ID)
+		t.DialControl = addrs.dialControl
 		targets[t.ID] = t
 	}
 
@@ -153,6 +157,7 @@ func openFleetService(ctx context.Context, stateDir string, local localHostSourc
 		poller:  sched,
 		secrets: secrets,
 		local:   local,
+		addrs:   addrs,
 		logger:  logger,
 		targets: targets,
 	}
@@ -396,7 +401,8 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	f.mutateMu.Lock()
 	defer f.mutateMu.Unlock()
 
-	// Preserve existing secrets if caller omitted the secrets map on update; otherwise normalize
+	// Preserve existing secrets if caller omitted the secrets map on update, also when the address changes: the right
+	// address is the operator's to enter, and deviceAddresses keeps it off the internet (#743). Otherwise normalize
 	// (dropping empty entries) before validation so runtime and post-restart behavior match.
 	var resolvedSecrets map[string]string
 	if req.Secrets == nil {
@@ -414,6 +420,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		PollInterval:    pollInterval,
 		Settings:        req.Settings,
 		ResolvedSecrets: resolvedSecrets,
+		DialControl:     f.addrs.dialControl,
 	}
 	drv, ok := f.reg.Get(cfg.Driver)
 	if !ok {
@@ -423,6 +430,17 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	if err := drv.ValidateConfig(cfg); err != nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", msg.Wrap(fleetTargetInvalid, err))
 		return
+	}
+	// An early word to the operator; every connection is checked again. A target whose address stays may be saved, so
+	// that one saved before this rule can still be renamed or turned off.
+	f.mu.Lock()
+	saved, known := f.targets[cfg.ID]
+	f.mu.Unlock()
+	if !known || saved.Endpoint != cfg.Endpoint {
+		if refused := f.addrs.refuseEndpoint(r.Context(), cfg.Endpoint); refused != nil {
+			writeMessage(w, r, http.StatusBadRequest, "INVALID_TARGET", refused)
+			return
+		}
 	}
 
 	opCtx := context.WithoutCancel(r.Context())

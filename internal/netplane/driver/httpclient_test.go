@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -55,6 +57,37 @@ func TestNewHTTPClientRefusesCrossHostRedirect(t *testing.T) {
 	resp.Body.Close()
 	if resp.Request.URL.Path != "/ok" {
 		t.Fatalf("same-host redirect not followed: %s", resp.Request.URL.Path)
+	}
+}
+
+// DialControl judges the address of every connection, a redirect's included, and nothing reaches one it refuses.
+func TestNewHTTPClientAsksDialControlForEveryConnection(t *testing.T) {
+	var secureHits atomic.Int32
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { secureHits.Add(1) }))
+	defer secure.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, secure.URL, http.StatusFound)
+	}))
+	defer plain.Close()
+	refused := errors.New("refused by the test")
+	var asked []string
+	c := NewHTTPClient(TargetConfig{Settings: map[string]any{"insecure_skip_verify": true}, DialControl: func(_, address string, _ syscall.RawConn) error {
+		asked = append(asked, address)
+		if address == secure.Listener.Addr().String() {
+			return refused
+		}
+		return nil
+	}}, 5*time.Second)
+	defer c.CloseIdleConnections()
+	c.CheckRedirect = nil // it refuses this hop itself, as the port differs; the address is judged all the same
+	if _, err := c.Get(plain.URL); !errors.Is(err, refused) {
+		t.Fatalf("the redirect's connection: %v, want %v", err, refused)
+	}
+	if want := []string{plain.Listener.Addr().String(), secure.Listener.Addr().String()}; !slices.Equal(asked, want) {
+		t.Fatalf("asked for %q, want %q", asked, want)
+	}
+	if n := secureHits.Load(); n != 0 {
+		t.Fatalf("the refused address was hit %d times", n)
 	}
 }
 

@@ -394,8 +394,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	defer func() { cancel(context.Canceled); <-sampled }()
 	var fleetAPI http.Handler
 	fleet, err := openFleetService(lifetime, stateDir, localHostSource{
-		ReadLinks:  host.ReadLinks,
-		ReadConfig: store.Snapshot,
+		ReadLinks:   host.ReadLinks,
+		ReadConfig:  store.Snapshot,
+		ReadRoute:   host.ReadRoute,
+		ReadUplinks: generation.Realizer{StateDir: stateDir, Run: runCommand}.Uplinks,
 	}, slog.Default())
 	if err != nil {
 		slog.Error("fleet service unavailable; continuing without fleet API", "error", err)
