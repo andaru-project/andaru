@@ -193,7 +193,7 @@ A btrfs partition for Andaru's data was considered (owner, 2026-12-29). Fedora C
 | --- | --- | --- |
 | Time for the data above | 1.2 s | 0.01 s |
 | Consistent while programs write | No | Yes |
-| Disk layout | As today | A partition of a fixed size: the system or the data can run out while the other has room |
+| Disk layout | As today | XFS of a fixed size for the system, btrfs on the rest for `/var`. The system's size is chosen at the install and must hold for years of images |
 | Factory reset | Unchanged: it starts with an empty `/var` | Needs a step of its own to empty the partition |
 | Putting the copy back | One rename for each of the five directories, finished at the next boot after a cut | One rename for the subvolume |
 | Databases | As today | Files rewritten in place become fragmented |
@@ -201,6 +201,9 @@ A btrfs partition for Andaru's data was considered (owner, 2026-12-29). Fedora C
 The one thing btrfs does better, a snapshot under running programs, is not needed: at that moment of the boot none runs.
 It would be needed for snapshots of a running box, for example before each add-on update. If that is wanted, this design
 keeps its shape: only the way the copy is made and put back changes.
+
+XFS cannot be made smaller, so a box moves to the other layout only by a new installation. If btrfs is wanted, the time
+for it is before the first release.
 
 ## After going back
 
