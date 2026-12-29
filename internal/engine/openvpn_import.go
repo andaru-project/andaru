@@ -518,7 +518,7 @@ func planCAs(chain []*x509.Certificate, stored []config.PKIObject) ([]ovpnPlanne
 		if err != nil {
 			return nil, msg.Keep(pkiImportFailed, err)
 		}
-		id, err := config.NewID("pki.cas")
+		id, err := config.NewID(config.CollectionCAs)
 		if err != nil {
 			return nil, err
 		}
@@ -661,7 +661,7 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 	w.Header().Set("Location", "/api/v1/config/vpn/openvpn/"+instance)
 	for _, item := range result.Items {
-		if item.Collection == "vpn.openvpn" && item.ID == instance {
+		if item.Collection == config.CollectionOpenVPN && item.ID == instance {
 			writeJSON(w, r, http.StatusCreated, config.ObjectView{Value: item.Value, Version: item.Version})
 			return
 		}
@@ -675,8 +675,8 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.OpenVPNInstance, taken []string, name, zone, serverName, username, password string) (config.Changes, []string, error) {
 	var ops []map[string]any
 	var ids []string
-	add := func(collection, id string, value map[string]any) {
-		ops, ids = append(ops, map[string]any{"op": "create", "collection": collection, "value": value}), append(ids, id)
+	add := func(collection config.Collection, id string, value map[string]any) {
+		ops, ids = append(ops, map[string]any{"op": config.OpCreate, "collection": collection, "value": value}), append(ids, id)
 	}
 	for i, ca := range slices.Backward(cas) {
 		if ca.stored != "" {
@@ -686,12 +686,12 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		if ca.parent != "" {
 			value["parentCaId"] = ca.parent
 		}
-		add("pki.cas", ca.id, value)
+		add(config.CollectionCAs, ca.id, value)
 	}
 	instance := map[string]any{"name": name, "enabled": true, "role": "client", "ifname": freeOpenVPNIfname(instances), "protocol": p.Protocol, "port": p.Port,
 		"caId": cas[0].id, "remoteHost": p.RemoteHost}
 	if p.Cert != nil {
-		id, err := config.NewID("pki.certificates")
+		id, err := config.NewID(config.CollectionCertificates)
 		if err != nil {
 			return config.Changes{}, nil, err
 		}
@@ -700,15 +700,15 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		if len(p.Cert.ChainPEM) > 0 {
 			value["chainPem"] = string(p.Cert.ChainPEM)
 		}
-		add("pki.certificates", id, value)
+		add(config.CollectionCertificates, id, value)
 		instance["certId"] = id
 	}
 	if p.TLSCrypt != "" {
-		id, err := config.NewID("pki.tlsCryptKeys")
+		id, err := config.NewID(config.CollectionTLSCryptKeys)
 		if err != nil {
 			return config.Changes{}, nil, err
 		}
-		add("pki.tlsCryptKeys", id, map[string]any{"name": name, "keyRef": keyWrite(id, p.TLSCrypt)})
+		add(config.CollectionTLSCryptKeys, id, map[string]any{"name": name, "keyRef": keyWrite(id, p.TLSCrypt)})
 		instance["tlsCryptKeyId"] = id
 	}
 	// Left out when empty, for validation to say which the user must give.
@@ -727,11 +727,11 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		}
 		instance["passwordRef"] = map[string]any{"secret": "openvpn_" + hex.EncodeToString(b[:]), "set": password, "expectedVersion": "0"}
 	}
-	id, err := config.NewID("vpn.openvpn")
+	id, err := config.NewID(config.CollectionOpenVPN)
 	if err != nil {
 		return config.Changes{}, nil, err
 	}
-	add("vpn.openvpn", id, instance)
+	add(config.CollectionOpenVPN, id, instance)
 	body, err := json.Marshal(map[string]any{"operations": ops})
 	if err != nil {
 		return config.Changes{}, nil, err

@@ -294,7 +294,7 @@ func checkDDNSSecrets(d *declaration, secrets secretDocument, written map[object
 	for i := range d.DDNS {
 		e := &d.DDNS[i]
 		if written != nil {
-			_, ok := written[objectKey{"ddns", e.ID}]
+			_, ok := written[objectKey{CollectionDDNS, e.ID}]
 			// An entry left alone is checked too when another object changed one of its secrets.
 			if !ok && !slices.ContainsFunc(e.secrets(), func(s channelSecret) bool { return s.ref != nil && changed["core\x00"+s.ref.Secret] }) {
 				continue

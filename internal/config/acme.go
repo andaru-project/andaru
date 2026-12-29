@@ -119,7 +119,7 @@ const (
 	defaultPropagation     = 120
 )
 
-var acmeCollections = []string{"acme.accounts", "acme.orders"}
+var acmeCollections = []Collection{CollectionACMEAccounts, CollectionACMEOrders}
 
 // acmeDNSFields are each provider's object and secret fields, as they are written.
 var acmeDNSFields = map[string]struct {
@@ -189,8 +189,8 @@ func acmeSecrets(v any) []channelSecret {
 }
 
 // acmeSecretFields are the places in a written ACME object that may hold a secret reference.
-func acmeSecretFields(collection string, value map[string]any) []secretField {
-	if collection == "acme.accounts" {
+func acmeSecretFields(collection Collection, value map[string]any) []secretField {
+	if collection == CollectionACMEAccounts {
 		return []secretField{{"/eabHmacRef", value, "eabHmacRef"}, {"/accountKeyRef", value, "accountKeyRef"}}
 	}
 	challenge, _ := value["challenge"].(map[string]any)
@@ -558,11 +558,11 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 		return changes, err
 	}
 	if !create {
-		v := state.Versions[objectKey{"pki.certificates", certID}].Version
-		changes.Operations = []Operation{{Op: "replace", Collection: "pki.certificates", ID: certID, ExpectedVersion: &v, Value: body}}
+		v := state.Versions[objectKey{CollectionCertificates, certID}].Version
+		changes.Operations = []Operation{{Op: OpReplace, Collection: CollectionCertificates, ID: certID, ExpectedVersion: &v, Value: body}}
 		return changes, nil
 	}
-	changes.Operations = []Operation{{Op: "create", Collection: "pki.certificates", Value: body}}
+	changes.Operations = []Operation{{Op: OpCreate, Collection: CollectionCertificates, Value: body}}
 	if err := changes.AssignID(0, certID); err != nil {
 		return changes, err
 	}
@@ -571,8 +571,8 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 	if err != nil {
 		return changes, err
 	}
-	v := state.Versions[objectKey{"acme.orders", orderID}].Version
-	changes.Operations = append(changes.Operations, Operation{Op: "replace", Collection: "acme.orders", ID: orderID, ExpectedVersion: &v, Value: raw})
+	v := state.Versions[objectKey{CollectionACMEOrders, orderID}].Version
+	changes.Operations = append(changes.Operations, Operation{Op: OpReplace, Collection: CollectionACMEOrders, ID: orderID, ExpectedVersion: &v, Value: raw})
 	return changes, nil
 }
 

@@ -42,7 +42,7 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	if err = boxDefaults(&d); err != nil {
 		return nil, err
 	}
-	id, err := newID("routes")
+	id, err := newID(CollectionRoutes)
 	if err != nil {
 		return nil, err
 	}

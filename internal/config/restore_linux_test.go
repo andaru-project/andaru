@@ -8,7 +8,7 @@ import (
 // A restore's preview says which changes take effect on save, before an apply.
 func TestRestoreChangeOnSave(t *testing.T) {
 	for _, c := range []struct {
-		collection string
+		collection Collection
 		value      any
 		want       bool
 	}{

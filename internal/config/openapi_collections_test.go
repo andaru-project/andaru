@@ -29,9 +29,9 @@ func TestOpenAPIListsEveryCollection(t *testing.T) {
 			if c, ok := v["collection"].(map[string]any); ok {
 				if enum, ok := c["enum"].([]any); ok {
 					found++
-					var got []string
+					var got []Collection
 					for _, e := range enum {
-						got = append(got, e.(string))
+						got = append(got, Collection(e.(string)))
 					}
 					if slices.Sort(got); !slices.Equal(got, want) {
 						t.Errorf("a collection enum lists %q, want %q", got, want)

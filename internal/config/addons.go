@@ -306,7 +306,7 @@ func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, writ
 	for i, a := range after.Addons {
 		_, listed := cat.ByID(a.ID)
 		broken := cat.PinUnavailable(a.ID)
-		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !a.installed() || listed && !broken {
+		if _, ok := written[objectKey{CollectionAddons, a.ID}]; !ok || !a.installed() || listed && !broken {
 			continue
 		}
 		setsSecret := false
@@ -373,7 +373,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 		a := &d.Addons[i]
 		p := fmt.Sprintf("/addons/%d", i)
 		m, ok := cat.ByID(a.ID)
-		_, wasWritten := written[objectKey{"addons", a.ID}]
+		_, wasWritten := written[objectKey{CollectionAddons, a.ID}]
 		if a.installed() && (written == nil || wasWritten) {
 			// Without its manifest there is nothing to check it against: checkUnavailableAddons allows only disabling it.
 			if !ok || wasWritten && cat.PinUnavailable(a.ID) {
@@ -468,7 +468,7 @@ func validateRestoredAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, ma
 			continue
 		}
 		if _, ok := cat.ByID(a.ID); ok {
-			toCheck[objectKey{"addons", a.ID}] = nil
+			toCheck[objectKey{CollectionAddons, a.ID}] = nil
 		}
 	}
 	return validateAddonsAgainstCatalog(cat, d, toCheck, managementHosts)

@@ -211,9 +211,9 @@ func splitSync(paths [4]string, configuration, secrets []byte, sides addonSides)
 // follows the property.
 func syncSecretShared(h heldSecret, sides addonSides) bool {
 	switch h.key.Collection {
-	case "links":
+	case CollectionLinks:
 		return false
-	case "addons":
+	case CollectionAddons:
 		return sides(h.key.ID, h.property)
 	}
 	return true

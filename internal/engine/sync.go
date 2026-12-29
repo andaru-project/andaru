@@ -1171,13 +1171,14 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	var body strings.Builder
 	first := ""
 	for _, change := range view.Changes {
-		path, label := change.Collection, change.Collection
-		if change.ID != change.Collection {
+		collection := string(change.Collection)
+		path, label := collection, collection
+		if change.ID != collection {
 			path += "/" + change.ID
 			label = path
 			if name := names[path]; name != "" {
 				quoted := " " + strconv.Quote(name) // a quote or line break in a name cannot split the message
-				label, path = change.Collection+quoted, path+quoted
+				label, path = collection+quoted, path+quoted
 			}
 		}
 		first = cmp.Or(first, label)

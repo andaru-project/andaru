@@ -146,7 +146,7 @@ func prepareWireGuard(value map[string]any, old any, create bool) (string, error
 			continue
 		}
 		if _, has := peer["id"]; !has {
-			id, err := newID("vpn.wireguard.peers")
+			id, err := newID(CollectionWireGuardPeers)
 			if err != nil {
 				return "", err
 			}
@@ -419,11 +419,11 @@ func checkWireGuardSecretRoles(d *declaration, written map[objectKey][]byte) []F
 	}
 	for i := range d.VPN.WireGuard {
 		w := &d.VPN.WireGuard[i]
-		if _, ok := written[objectKey{"vpn.wireguard", w.ID}]; !ok {
+		if _, ok := written[objectKey{CollectionWireGuard, w.ID}]; !ok {
 			continue
 		}
 		for _, o := range d.VPN.WireGuard {
-			if _, ow := written[objectKey{"vpn.wireguard", o.ID}]; !ow && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
+			if _, ow := written[objectKey{CollectionWireGuard, o.ID}]; !ow && slices.ContainsFunc(o.Peers, func(p wireguardPeer) bool {
 				return p.PresharedKeyRef != nil && p.PresharedKeyRef.Secret == w.PrivateKeyRef.Secret
 			}) {
 				out = append(out, fieldError(fmt.Sprintf("/vpn/wireguard/%d/privateKeyRef", i), msg.New(wireguardSecretRoleShared)))
@@ -447,7 +447,7 @@ func checkWireGuardKeys(d *declaration, secrets secretDocument, written map[obje
 		if ref == nil || ref.Unresolved {
 			return "", false
 		}
-		_, w := written[objectKey{"vpn.wireguard", id}]
+		_, w := written[objectKey{CollectionWireGuard, id}]
 		if !w && !changed["core\x00"+ref.Secret] {
 			return "", false
 		}
@@ -504,7 +504,7 @@ func remapWireGuardPeerPaths(errs []FieldError, d *declaration, writes map[objec
 			continue
 		}
 		w := &d.VPN.WireGuard[wi]
-		raw, ok := writes[objectKey{"vpn.wireguard", w.ID}]
+		raw, ok := writes[objectKey{CollectionWireGuard, w.ID}]
 		if !ok {
 			continue
 		}
@@ -536,7 +536,7 @@ func remapWireGuardPeerPaths(errs []FieldError, d *declaration, writes map[objec
 func checkAllWireGuardKeys(d *declaration, secrets secretDocument) []FieldError {
 	written := map[objectKey][]byte{}
 	for _, w := range d.VPN.WireGuard {
-		written[objectKey{"vpn.wireguard", w.ID}] = nil
+		written[objectKey{CollectionWireGuard, w.ID}] = nil
 	}
 	return slices.Concat(checkWireGuardSecretRoles(d, written), checkWireGuardKeys(d, secrets, written, nil, false))
 }
@@ -630,7 +630,7 @@ var ErrPeerNotFound = errors.New("the WireGuard peer does not exist")
 // WireGuardPeerExport atomically reads one interface, one peer, and optionally its pre-shared key from a single saved head.
 func (s *Store) WireGuardPeerExport(ctx context.Context, id, peerID string, includePSK bool) (iface WireGuardInterface, peer WireGuardPeer, psk string, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		v, ok := objects(&state.Config)[objectKey{"vpn.wireguard", id}].(*wireguardInterface)
+		v, ok := objects(&state.Config)[objectKey{CollectionWireGuard, id}].(*wireguardInterface)
 		if !ok {
 			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 		}
