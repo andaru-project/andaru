@@ -114,9 +114,9 @@ Describe 'andaru-install'
       The output should equal 'sda /dev/sda 32000000000 QEMU_HARDDISK
 vdb /dev/vdb 128849018880 '
     End
-    It 'refuses a disk other than the target with a filesystem labelled boot'
+    It 'refuses a disk other than the target with a file system labeled boot'
       When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
-      The output should equal '/dev/sdd3 on /dev/sdd (filesystem labelled boot)'
+      The output should equal '/dev/sdd3 on /dev/sdd (file system labeled boot)'
     End
     It 'refuses a disk other than the target with a partition named andaru-var'
       other='.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]'
@@ -343,7 +343,7 @@ enp2s0 52:54:00:aa:bb:02'
       When call questions
       The status should equal 1
       The line 2 of contents of file "$work/ui.log" should include 'btrfs writes many times more to the disk than XFS'
-      The line 2 of contents of file "$work/ui.log" should include '|xfs|XFS (recommended)|btrfs|'
+      The line 2 of contents of file "$work/ui.log" should include '|xfs|Recommended|btrfs|'
       The line 3 of contents of file "$work/ui.log" should start with '--menu|The management port'
       The value "$(file_system_text)" should equal XFS
       The value "$(var_options)" should equal ''
@@ -352,14 +352,14 @@ enp2s0 52:54:00:aa:bb:02'
       answers sda btrfs Continue '<cancel>'
       When call questions
       The status should equal 1
-      The line 3 of contents of file "$work/ui.log" should include '|10|Continue||Compression|zstd|Access times|off: '
+      The line 3 of contents of file "$work/ui.log" should include '|10|Continue||Compression|zstd: compress files (zstd, lzo, or off)|Access times|off: '
       The value "$(var_options)" should equal ',compress=zstd,noatime'
     End
     It 'changes an option of btrfs each time it is selected'
       answers sda btrfs Compression 'Access times' Defragmentation Continue '<cancel>'
       When call questions
       The status should equal 1
-      The line 6 of contents of file "$work/ui.log" should include '|Compression|lzo|Access times|on: whether reading a file records when|Defragmentation|on: '
+      The line 6 of contents of file "$work/ui.log" should include '|Compression|lzo: compress files (zstd, lzo, or off)|Access times|on: record file reads (adds disk writes)|Defragmentation|on: '
       The value "$(var_options)" should equal ',compress=lzo,autodefrag'
       The value "$(file_system_text)" should equal 'btrfs, compression lzo, access times on, defragmentation on'
     End
@@ -367,7 +367,7 @@ enp2s0 52:54:00:aa:bb:02'
       answers sda btrfs Compression Compression Compression 'Access times' 'Access times' Defragmentation Defragmentation Continue '<cancel>'
       When call questions
       The status should equal 1
-      The line 5 of contents of file "$work/ui.log" should include '|Compression|off|'
+      The line 5 of contents of file "$work/ui.log" should include '|Compression|off: '
       The value "$(var_options)" should equal ',compress=zstd,noatime'
     End
     Describe 'the file system on the kernel command line'
@@ -376,12 +376,12 @@ enp2s0 52:54:00:aa:bb:02'
         'andaru.disk=/dev/sda andaru.fs=xfs' 1 ''
         'andaru.fs=btrfs' 1 ',compress=zstd,noatime'
         'andaru.fs=btrfs andaru.btrfs.compress=off andaru.btrfs.atime=on andaru.btrfs.autodefrag=on' 1 ',autodefrag'
-        'andaru.fs=ext4' 2 'andaru.fs=ext4 is not known: it can be xfs, btrfs.'
-        'andaru.fs=btrfs andaru.btrfs.compress=zlib' 2 'andaru.btrfs.compress=zlib is not known: it can be zstd, lzo, off.'
-        'andaru.fs=btrfs andaru.btrfs.atime=yes' 2 'andaru.btrfs.atime=yes is not known: it can be on, off.'
-        'andaru.fs=btrfs andaru.btrfs.autodefrag=1' 2 'andaru.btrfs.autodefrag=1 is not known: it can be on, off.'
-        'andaru.fs=xfs andaru.btrfs.compress=lzo' 2 'The andaru.btrfs. arguments need andaru.fs=btrfs.'
-        'andaru.btrfs.atime=off' 2 'The andaru.btrfs. arguments need andaru.fs=btrfs.'
+        'andaru.fs=ext4' 2 'andaru.fs=ext4 is not valid: use one of xfs, btrfs.'
+        'andaru.fs=btrfs andaru.btrfs.compress=zlib' 2 'andaru.btrfs.compress=zlib is not valid: use one of zstd, lzo, off.'
+        'andaru.fs=btrfs andaru.btrfs.atime=yes' 2 'andaru.btrfs.atime=yes is not valid: use one of on, off.'
+        'andaru.fs=btrfs andaru.btrfs.autodefrag=1' 2 'andaru.btrfs.autodefrag=1 is not valid: use one of on, off.'
+        'andaru.fs=xfs andaru.btrfs.compress=lzo' 2 'The andaru.btrfs.* arguments need andaru.fs=btrfs.'
+        'andaru.btrfs.atime=off' 2 'The andaru.btrfs.* arguments need andaru.fs=btrfs.'
       End
       It "is taken, or refused, without a question: $1"
         echo "$1" >"$CMDLINE"
@@ -433,12 +433,12 @@ enp2s0 52:54:00:aa:bb:02'
       The status should equal 2
       The contents of file "$work/said" should start with 'andaru.disk=/dev/sdb cannot be installed to'
     End
-    It 'stops when another disk has a filesystem labelled boot'
+    It 'stops when another disk has a file system labeled boot'
       lsblk_json() { cat "$data/lsblk-stray-boot.json"; }
       answers sda
       When call questions
       The status should equal 2
-      The contents of file "$work/said" should equal 'The installed system could take a partition of another disk for its own: /dev/sdd3 on /dev/sdd (filesystem labelled boot). Remove that disk, or rename what is listed, then install again.'
+      The contents of file "$work/said" should equal 'The installed system could take a partition of another disk for its own: /dev/sdd3 on /dev/sdd (file system labeled boot). Remove that disk, or rename what is listed, then install again.'
     End
     It 'stops when another disk has a partition named andaru-var'
       lsblk_json() { jq '.blockdevices += [{name: "sde2", path: "/dev/sde2", type: "part", pkname: "sde", label: null, partlabel: "andaru-var"}]' "$data/lsblk-stick.json"; }
@@ -580,7 +580,7 @@ umount MNT"
       lsblk_json() { jq '.blockdevices += [{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", fstype: "xfs", model: null}, {name: "sde2", path: "/dev/sde2", type: "part", size: 1, ro: false, pkname: "sde", label: "boot", fstype: "ext4", model: null}]' "$data/lsblk-stick.json"; }
       When call write_install
       The status should equal 1
-      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde (filesystem labelled boot): the installed system could take it for its own'
+      The error should equal 'andaru-install: remove the disk with /dev/sde2 on /dev/sde (file system labeled boot): the installed system could take it for its own'
       The path "$work/log" should not be exist
     End
     It 'refuses another andaru-var on a disk plugged in since the disk screen'

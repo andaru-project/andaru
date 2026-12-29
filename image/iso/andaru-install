@@ -171,7 +171,7 @@ disks() {
 other_partitions() {
 	printf '%s\n' "$1" | jq -r --arg target "$2" "$TOP_DISK"'
 		.blockdevices[] | select((.name | top) != $target)
-		| (if .label == "boot" then "filesystem labelled boot" elif .partlabel == "andaru-var" then "partition named andaru-var" else empty end) as $what
+		| (if .label == "boot" then "file system labeled boot" elif .partlabel == "andaru-var" then "partition named andaru-var" else empty end) as $what
 		| "\(.path) on /dev/\(.name | top) (\($what))"'
 }
 # spaced LINES: the lines joined by single spaces.
@@ -317,7 +317,7 @@ cmdline_choice() {
 	for known; do
 		[ "$choice" != "$known" ] || { echo "$choice"; return 0; }
 	done
-	echo "$choice_name=$choice is not known: it can be $(echo "$*" | sed 's/ /, /g')."
+	echo "$choice_name=$choice is not valid: use one of $(echo "$*" | sed 's/ /, /g')."
 	return 1
 }
 # choose_file_system asks for the file system of /var, unless the kernel command line names it or the disk: then it is
@@ -326,7 +326,7 @@ choose_file_system() {
 	given=$(cmdline andaru.fs)
 	FS=$(cmdline_choice andaru.fs xfs xfs btrfs) || { fatal "$FS"; return; }
 	if [ "$given" != btrfs ] && [ -n "$(cmdline andaru.btrfs.compress)$(cmdline andaru.btrfs.atime)$(cmdline andaru.btrfs.autodefrag)" ]; then
-		fatal "The andaru.btrfs. arguments need andaru.fs=btrfs."
+		fatal "The andaru.btrfs.* arguments need andaru.fs=btrfs."
 		return
 	fi
 	BTRFS_COMPRESS=$(cmdline_choice andaru.btrfs.compress zstd zstd lzo off) || { fatal "$BTRFS_COMPRESS"; return; }
@@ -334,16 +334,16 @@ choose_file_system() {
 	BTRFS_AUTODEFRAG=$(cmdline_choice andaru.btrfs.autodefrag off on off) || { fatal "$BTRFS_AUTODEFRAG"; return; }
 	[ -z "$given$DISK_FROM_CMDLINE" ] || return 0
 	FS=$(pick "The file system of Andaru's data. For small changes, btrfs writes many times more to the disk than XFS, which wears an SSD sooner. Changing it later takes a new installation." \
-		xfs "XFS (recommended)" btrfs "btrfs, with checksums that find damaged data") || return 1
+		xfs "Recommended" btrfs "Checksums that find damaged data") || return 1
 	[ "$FS" != btrfs ] || btrfs_screen
 }
 # btrfs_screen shows the options of btrfs. Enter goes on with them; choosing one gives it its next value.
 btrfs_screen() {
 	while :; do
-		option=$(pick "The options of btrfs. Continue takes them as they are; selecting one changes it." \
+		option=$(pick "btrfs options. Select an option to change it, or Continue to keep them." \
 			"Continue" "" \
-			"Compression" "$BTRFS_COMPRESS" \
-			"Access times" "$BTRFS_ATIME: whether reading a file records when" \
+			"Compression" "$BTRFS_COMPRESS: compress files (zstd, lzo, or off)" \
+			"Access times" "$BTRFS_ATIME: record file reads (adds disk writes)" \
 			"Defragmentation" "$BTRFS_AUTODEFRAG: when on, it writes more to the disk") || return 1
 		case $option in
 		Compression) case $BTRFS_COMPRESS in zstd) BTRFS_COMPRESS=lzo ;; lzo) BTRFS_COMPRESS=off ;; *) BTRFS_COMPRESS=zstd ;; esac ;;
