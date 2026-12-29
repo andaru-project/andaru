@@ -32,60 +32,25 @@ configuration with automatic rollback protection, and native
 
 ## Why Andaru?
 
-- **Immutable appliance OS.** Built on Fedora CoreOS for `x86_64` and `aarch64`, signed
+- **Immutable Linux base.** Built on Fedora CoreOS for `x86_64` and `aarch64`, signed
   with cosign, and updated atomically via `bootc` / ostree. Rolling back an OS update is
-  a single reboot, and a factory reset deploys a clean stateroot instead of scrubbing a
-  live filesystem.
-- **Safe, transactional configuration.** Edits are validated and saved without touching
-  live networking. You preview the diff and rendered state, apply behind a confirmation
-  rollback timer (30–600 seconds), and confirm once connectivity is verified. Lose access
-  and Andaru rolls back automatically.
-- **Modern Linux networking.** Powered by `nftables`, `systemd-networkd`, Kea DHCPv4/v6,
-  Unbound DNS, WireGuard, strongSwan IPsec, OpenVPN, PPPoE, and MiniUPnPd — driven from
-  one versioned configuration store and a clean web UI.
-- **Native pfBlockerNG.** pfBlockerNG's Go Core and `nftables` Outpost ship inside the
-  appliance image under dedicated sandboxed users, managed through Andaru's own UI, API,
-  configuration history, and backups — not as a fragile third-party package.
-- **Security by architecture.** SELinux enforcing, anti-lockout rules that track your
-  management and SSH ports, typed secrets with automatic log/event/notification
-  scrubbing, RBAC with OpenID Connect SSO, and a full audit log.
-- **Sandboxed add-ons.** Curated, digest-pinned Podman Quadlet containers with
-  Android-style event-bus permission grants, one-boot safe mode, and manifest-rendered
-  settings with zero third-party JavaScript in the web UI.
-- **Built-in topology & fleet view.** Includes Netplane's interactive network topology,
-  VLAN flow, device, and client views — also available as a standalone container for
-  multi-vendor networks.
-
-## How Andaru works
-
-```mermaid
-flowchart LR
-    E["Edit &amp; Save<br>(versioned store)"]:::cfg
-    P["Preview &amp; Diff<br>(rendered state)"]:::cfg
-    A["Apply Generation<br>(nftables + networkd)"]:::live
-    T{"Confirmed within<br>30–600 s?"}:::gate
-    K["Live &amp; Kept<br>(pfBlockerNG Update)"]:::ok
-    R["Auto Rollback<br>(previous generation)"]:::warn
-
-    E --> P --> A --> T
-    T -- yes --> K
-    T -- no / timeout --> R
-
-    classDef cfg fill:#6ea8fe,stroke:#3d6fd9,color:#111
-    classDef live fill:#c9a0f5,stroke:#9059d1,color:#111
-    classDef gate fill:#ffd27d,stroke:#c48b28,color:#111
-    classDef ok fill:#7ed6a2,stroke:#3d9e6a,color:#111
-    classDef warn fill:#f5989d,stroke:#c4454d,color:#111
-```
-
-1. **Validate before touching the host.** Every edit is checked against JSON Schema and
-   subsystem validators (including `pfb-core --check-settings` for pfBlockerNG) and saved
-   as a versioned revision. Saving never alters live interfaces or rules.
-2. **Preview and apply atomically.** Applying renders an immutable generation and swaps
-   networking and `nftables` atomically behind a confirmation timer.
-3. **Confirm or roll back.** Confirming locks in the generation and signals pfBlockerNG
-   Core to apply pending list updates. If you do not confirm in time, Andaru restores the
-   previous generation automatically.
+  a single reboot, and a factory reset deploys a clean stateroot instead of trying to
+  scrub a live filesystem.
+- **Tight pfBlockerNG integration.** pfBlockerNG's Go Core and `nftables` Outpost ship
+  inside the appliance image under dedicated sandboxed users, managed through Andaru's
+  own UI, API, configuration history, and backups — not as a bolt-on package.
+- **Configuration management.** Every setting lives in one versioned store. Edits are
+  validated and saved without touching live networking, previewed before activation, and
+  applied atomically behind a confirmation rollback timer (30–600 seconds), with portable
+  encrypted backups and Git-backed active/standby settings sync.
+- **Containerized add-ons and event bus.** Curated, digest-pinned Podman Quadlet
+  containers with manifest-rendered settings (zero third-party JavaScript in the web UI),
+  one-boot safe mode, and an authenticated event bus where add-ons request
+  publish/subscribe topics that administrators explicitly grant or revoke.
+- **Modern Linux firewall stack & security.** `nftables`, `systemd-networkd`, Kea
+  DHCPv4/v6, Unbound DNS, WireGuard, strongSwan IPsec, OpenVPN, SELinux enforcing,
+  anti-lockout rules, typed secrets with automatic scrubbing, RBAC + OIDC SSO, and
+  built-in Netplane topology.
 
 ## What's included today
 
