@@ -50,6 +50,8 @@ passed)
 	until /usr/libexec/andaru-update-state passed; do sleep 2; done
 	settled
 	cat $updates/record.json
+	# An image that cannot end the boot loader's count would be sent back by it after some starts.
+	! grub2-editenv /boot/grub2/grubenv list | grep andaru_starts
 	jq -e --argjson count "$2" '(.passed | length) == $count and .trial == null and .failed == null' $updates/record.json
 	;;
 trial)

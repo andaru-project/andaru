@@ -543,7 +543,7 @@ END
     It "does not begin for $1"
       # shellcheck disable=SC2086 # a list
       passed $2
-      on_disk "$3" "$third"
+      on_disk "$3" "$4"
       When call stops "$4"
       The status should be success
       The value "$(counted)" should equal ''
@@ -551,6 +551,14 @@ END
   End
 
   Describe 'a shutdown with a count'
+    It 'does not begin one when the second entry is another image'
+      passed "$old"
+      on_disk "$new" "$third" "$old"
+      echo "$old" >"$work/booted"
+      When run sh "$script" arm
+      The status should be success
+      The path "$work/boot/grub2/grubenv" should not be exist
+    End
     counted() { cat "$work/boot/grub2/grubenv"; }
     left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; echo "$old" >"$work/booted"; }
 
@@ -606,6 +614,16 @@ END
       The value "$(counted)" should equal ''
       The value "$(data)" should equal old
     End
+    It 'of the update that ends while the snapshot is made is one of the three'
+      left 1
+      # A crash: the failure of cp ends all, not only its own shell.
+      printf '#!/bin/sh\ncat "$(dirname "$0")/../boot/grub2/grubenv" >"$(dirname "$0")/../seen"\nexit 1\n' >"$work/bin/cp"
+      chmod +x "$work/bin/cp"
+      When call boots "$new"
+      The status should be success
+      The error should include 'restarting into'
+      The contents of file "$work/seen" should equal andaru_starts=1
+    End
     It 'puts the state back when the kernel failed at a later start of the trial'
       on_trial
       echo andaru_starts=back >"$work/boot/grub2/grubenv"
@@ -647,7 +665,7 @@ END
       echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"
       When call boots "$old"
       The status should be success
-      The error should include 'not noted'
+      The error should include 'counts on as before'
       The value "$(head -n 1 "$work/deployments")" should equal "$old"
       The value "$(counted)" should equal andaru_starts=3
     End

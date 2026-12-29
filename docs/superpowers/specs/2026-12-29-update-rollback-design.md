@@ -335,15 +335,15 @@ image is no trial.
 The early unit cannot count the starts of an image whose kernel never gets to it. The boot loader does:
 
 - **Counting begins at the shutdown** (`andaru-update-arm.service`), after ostree has made the update the default entry,
-  when the running image has passed and the default one has not. It sets `andaru_starts=3` in GRUB's `grubenv`. The
+  when the running image has passed and is the second entry, and the default one has not. It sets `andaru_starts=3` in GRUB's `grubenv`. The
   update page, `bootc upgrade` on the console and a rollback to an image that did not pass are all covered. An update
   that did not become the default entry is not counted.
 - **GRUB counts down** at each start and, once none is left, notes `back` and starts the second entry, the image before
   the update. These lines are in `/boot/grub2/custom.cfg`, which Fedora CoreOS's configuration reads. The same script
   writes the file, so it is as new as the image, and the installer has no part in it. It uses none of GRUB's modules,
   which Secure Boot could refuse.
-- **The early unit of the update** sets the counter to three again at each start of its trial, as its kernel may fail at a
-  later one. The counting ends when the image has passed.
+- **The early unit of the update** sets the counter to three again at each start of its trial, once that start is
+  recorded, as its kernel may fail while the snapshot is made or at a later start. The counting ends when the image has passed.
 - **The early unit of the image before it**, on finding `back`, records the update as undone with the reason `start`, and
   makes the running image the default one. The state goes back only if the update had begun its trial; otherwise it was
   never touched. `back` means the second entry, which is another image once the entries have changed places. So the
