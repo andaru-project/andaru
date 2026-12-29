@@ -60,11 +60,11 @@ reads an Andaru backup that includes the Netplane devices.
 # From the directory of the steps above. The passphrase is typed, and read from the environment.
 read -rs NETPLANE_BACKUP_PASSPHRASE && export NETPLANE_BACKUP_PASSPHRASE
 docker run --rm --user "$(id -u):$(id -g)" --env-file secrets.env -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
   backup --config /work/netplane.yaml --output /work/netplane.age
 
 docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
   restore --input /work/netplane.age --config /work/restored.yaml --env-file /work/restored.env
 ```
 
@@ -178,6 +178,10 @@ The add-on in `andaru-project/netplane-ha` runs `ghcr.io/andaru-project/netplane
 and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
 only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. Its package follows the
 repository's visibility, public, so Supervisor pulls it anonymously.
+
+The add-on's secrets are in its options, so `netplane backup` (above) needs `--ha-options /data/options.json` when it
+runs in the add-on's container. After a `netplane restore`, enter each line of the env file as an entry of the
+`secrets` option.
 
 ## Verify
 

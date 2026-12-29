@@ -33,7 +33,15 @@ Manage updates under **System › Updates**:
 Andaru offers two complementary ways to protect your configuration:
 
 ### Portable backups (**System › Backups**)
-Portable backups export logical JSON documents (`config.json`, `users.json`, and optionally encrypted configuration secrets) rather than raw SQLite files or OS snapshots. You can restore a backup onto another Andaru appliance of the same or newer version, previewing the restore before saving and applying it.
+Portable backups export logical JSON documents (`config.json`, `users.json`, and optionally encrypted configuration secrets, user credentials, and Netplane devices) rather than raw SQLite files or OS snapshots. You can restore a backup onto another Andaru appliance of the same or newer version, previewing the restore before saving and applying it.
+
+**Netplane devices** are the devices you added under **Network › Devices**. A backup leaves them out unless you turn on **Include Netplane devices** (`--include-netplane` on the command line), and then it holds their credentials too, so it asks for a passphrase and is encrypted. When you restore:
+
+- Without the Netplane devices, the appliance keeps the devices it has.
+- With them, the backup's devices replace the ones there now, and Andaru starts reading them at once. You can restore them alone and leave every other setting as it is.
+- A backup made by [standalone Netplane](../packaging/netplane/README.md#back-up-and-move-devices) restores the same way, and standalone Netplane reads the devices in an Andaru backup.
+
+What Andaru has learned from the devices, such as their history, is not in the backup.
 
 Portable backups intentionally exclude:
 - Runtime state, logs, audit logs, connection tables, and local configuration history.
