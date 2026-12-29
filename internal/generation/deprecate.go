@@ -19,7 +19,7 @@ import (
 
 const (
 	// replacedPrefixes are the /64s delegated segments lost, advertised deprecated for deprecationWindow.
-	replacedPrefixes  = "/var/lib/andaru/replaced-prefixes.json"
+	replacedPrefixes  = "/var/lib/andaru/engine/replaced-prefixes.json"
 	deprecationWindow = 10 * time.Minute
 )
 

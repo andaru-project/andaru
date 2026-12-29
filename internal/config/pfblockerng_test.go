@@ -100,7 +100,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbFeedMap(map[string]any{"id": id(12), "name": "c", "catalogFeed": pfbFeed4, "state": "hold", "script": pfbPre}),
 		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
 		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync", "state": "flex"}),
-		pfbFeedMap(map[string]any{"id": id(15), "name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
+		pfbFeedMap(map[string]any{"id": id(15), "name": "e", "source": "file:///var/lib/andaru/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
 		pfbCustomMap(map[string]any{"id": id(16), "name": "f"}),
 		pfbCustomMap(map[string]any{"id": id(17), "name": "g", "text": "host.example # mine\n", "update": map[string]any{"every": "1h"}, "script": pfbPre}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "maxFailures": 3,

@@ -24,7 +24,7 @@ import (
 const (
 	// listsDir holds a file for each of pfBlockerNG's sets, and the lock its Outpost changes one under. It belongs to
 	// the Outpost's user: whatever is in it is checked before root uses it.
-	listsDir = "/var/lib/pfblockerng/sets"
+	listsDir = "/var/lib/andaru/pfblockerng/sets"
 	// listsEmpty says that the loaded filter's lists are empty because a boot or a rollback could not load them.
 	listsEmpty = "/run/andaru-boot/lists-empty"
 	// maxLists bounds what is read of all the files together: about 4 million IPv4 addresses, more than nft loads in the

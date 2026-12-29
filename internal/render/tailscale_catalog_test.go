@@ -130,7 +130,7 @@ func TestTailscaleManifestLoadsAndRenders(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ConditionPathExists=!/run/andaru-boot/safe-mode\n",
-		"ConditionPathExists=!/var/lib/andaru/safe-mode-next\n",
+		"ConditionPathExists=!/var/lib/andaru/engine/safe-mode-next\n",
 		"ConditionPathExists=!/run/andaru-boot/addons-held\n",
 		"ConditionKernelCommandLine=!andaru.safe=1\n",
 		"Image=" + m.Runtime.Image + "\n",
@@ -140,7 +140,7 @@ func TestTailscaleManifestLoadsAndRenders(t *testing.T) {
 		"DropCapability=ALL\n",
 		"AddCapability=NET_ADMIN\n",
 		"AddDevice=/dev/net/tun\n",
-		"Volume=/var/lib/andaru-addons/tailscale/state:/var/lib/tailscale:Z,U\n",
+		"Volume=/var/lib/andaru/addons/tailscale/state:/var/lib/tailscale:Z,U\n",
 		"Volume=/run/andaru-addons/tailscale/secrets:/run/andaru/secrets:ro,Z,U\n",
 		"EnvironmentFile=/run/andaru-addons/tailscale/andaru-addon-tailscale.env\n",
 		"StopTimeout=10\n",

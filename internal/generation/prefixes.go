@@ -26,7 +26,7 @@ const (
 	// kea6Template holds the delegated segments' DHCPv6 subnets, filled with the WAN's prefix into kea6File.
 	kea6Template = "/run/andaru-kea/kea-dhcp6.template.json"
 	// delegatedState is what the prefix sync last saw each WAN receive; the engine reads it too.
-	delegatedState = "/var/lib/andaru/delegated-prefixes.json"
+	delegatedState = "/var/lib/andaru/engine/delegated-prefixes.json"
 )
 
 // delegatedLink is a delegated segment as its rendered networkd file describes it.
@@ -646,7 +646,7 @@ func (r Realizer) saveState(before, s delegation.State) error {
 	if old, _ := json.Marshal(before); bytes.Equal(old, data) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(r.Root+delegatedState), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(r.Root+delegatedState), 0o700); err != nil {
 		return err
 	}
 	return writeAtomic(r.Root+delegatedState, data, 0o644)

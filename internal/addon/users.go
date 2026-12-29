@@ -13,7 +13,7 @@ import (
 const (
 	// StateRoot holds each add-on's state in a directory of its own: its storage and, for a rootless add-on, its
 	// user's home, which holds the user's container images.
-	StateRoot = "/var/lib/andaru-addons"
+	StateRoot = "/var/lib/andaru/addons"
 	// SubIDCount is how many subordinate UIDs and GIDs each rootless add-on's user gets.
 	SubIDCount = 65536
 	// subIDBase is where add-on users' subordinate ranges start: above the ones useradd gives regular users.

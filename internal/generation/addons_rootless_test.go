@@ -27,7 +27,7 @@ Group=andaru-addon-proxy
 Delegate=yes
 RuntimeDirectory=andaru-addon-proxy
 Environment=XDG_RUNTIME_DIR=/run/andaru-addon-proxy
-ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-proxy --cgroups=split --network=host -v /var/lib/andaru-addons/proxy/data:/var/lib/proxy:Z,U -v /run/andaru-addons/proxy/secrets:/run/andaru/secrets:ro,Z,U -v /run/andaru-addons/proxy/bus:/run/andaru/bus:ro,Z,U -v /run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z --env-file=/run/andaru-addons/proxy/andaru-addon-proxy.env ` + testAddonDigest + `
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-proxy --cgroups=split --network=host -v /var/lib/andaru/addons/proxy/data:/var/lib/proxy:Z,U -v /run/andaru-addons/proxy/secrets:/run/andaru/secrets:ro,Z,U -v /run/andaru-addons/proxy/bus:/run/andaru/bus:ro,Z,U -v /run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z --env-file=/run/andaru-addons/proxy/andaru-addon-proxy.env ` + testAddonDigest + `
 SuccessExitStatus=143
 `
 	files := map[string][]byte{
@@ -59,7 +59,7 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"passwd": "andaru-addon-proxy:x:901:902::/var/lib/andaru-addons/proxy:/usr/sbin/nologin\n",
+		"passwd": "andaru-addon-proxy:x:901:902::/var/lib/andaru/addons/proxy:/usr/sbin/nologin\n",
 		"subuid": "andaru-addon-proxy:1000000:65536\n",
 		"subgid": "andaru-addon-proxy:1000000:65536\n",
 	} {
@@ -113,7 +113,7 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 	}
 	// Everything the add-on's Podman mounts is its user's; the shared directories only let it pass.
 	for _, path := range []string{
-		"/var/lib/andaru-addons/proxy", "/var/lib/andaru-addons/proxy/data",
+		"/var/lib/andaru/addons/proxy", "/var/lib/andaru/addons/proxy/data",
 		"/run/andaru-addons/proxy", "/run/andaru-addons/proxy/bus", "/run/andaru-addons/proxy/secrets",
 		"/run/andaru-addons/proxy/secrets/andaru-addon-proxy-tok.secret", "/run/andaru-addons/proxy/settings/routes.json",
 		"/run/andaru-addons/proxy/andaru-addon-proxy.env",
@@ -122,11 +122,11 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 			t.Errorf("%s owned by %q, want 901:902", path, owned[path])
 		}
 	}
-	for path, mode := range map[string]os.FileMode{"/var/lib/andaru-addons": 0o711, "/run/andaru-addons": 0o711, "/run/andaru-addons/bus-socket": 0o755, "/var/lib/andaru-addons/proxy/data": 0o700} {
+	for path, mode := range map[string]os.FileMode{"/var/lib/andaru/addons": 0o711, "/run/andaru-addons": 0o711, "/run/andaru-addons/bus-socket": 0o755, "/var/lib/andaru/addons/proxy/data": 0o700} {
 		if info, err := os.Stat(root + path); err != nil || info.Mode().Perm() != mode {
 			t.Errorf("%s: %v %v, want %o", path, info, err, mode)
 		}
-		if owned[path] != "" && path != "/var/lib/andaru-addons/proxy/data" {
+		if owned[path] != "" && path != "/var/lib/andaru/addons/proxy/data" {
 			t.Errorf("%s given to %s", path, owned[path])
 		}
 	}

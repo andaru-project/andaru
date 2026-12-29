@@ -34,6 +34,7 @@ import (
 	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 type WebSocketOptions struct {
@@ -409,7 +410,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		fleetAPI = fleet
 	}
 	hostnameAPI := newHostnameHandler(nil)
-	updateAPI := newUpdateAPI(stateDir, nil)
+	updateAPI := newUpdateAPI(stateDir, update.Root, nil)
 	var webOrigins []string
 	if web != nil {
 		webOrigins = web.Origins

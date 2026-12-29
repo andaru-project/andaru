@@ -141,6 +141,8 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
             /etc/containers/policy.json) && printf '%s\n' "$policy" >/etc/containers/policy.json; \
     fi && \
     chmod 0755 /usr/bin/andaru /usr/bin/andaru-web /usr/bin/andaru-addon-script /usr/share/kea/scripts/andaru-lease-event && \
+    # Rootful Podman's images have the labels of Podman's usual place (storage.rootful.conf.d/50-andaru.conf).
+    echo '/var/lib/andaru/containers /var/lib/containers' >>/etc/selinux/targeted/contexts/files/file_contexts.subs_dist && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
     systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-firewall-log.service andaru-network-boot.service \
         andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \

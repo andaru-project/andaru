@@ -2,6 +2,7 @@ package reset
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,11 +50,12 @@ const freeRoot = 200 << 20
 
 // Box is what a reset touches. Production gives StateDir only.
 type Box struct {
-	StateDir string // /var/lib/andaru
-	KeptRoot string // "" uses kept.Root
-	Root     string // the directory that holds proc, sysroot and boot
-	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
-	Free     func(path string) (uint64, error) // the bytes free on path's file system
+	StateDir  string // /var/lib/andaru/engine
+	KeptRoot  string // "" uses kept.Root
+	UpdateDir string // "" uses update.Root
+	Root      string // the directory that holds proc, sysroot, boot and run
+	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
+	Free      func(path string) (uint64, error) // the bytes free on path's file system
 }
 
 // NewSeed is the install seed of a reset, but for its LAN, or the management port typed on the console.
@@ -113,6 +115,7 @@ type deployment struct {
 	Staged    bool   `json:"staged"`
 }
 
+func (b Box) updateDir() string   { return cmp.Or(b.UpdateDir, update.Root) }
 func (b Box) deployments() string { return filepath.Join(b.Root, "/sysroot/ostree/deploy") }
 func (b Box) kernels() string     { return filepath.Join(b.Root, "/boot/ostree") }
 func (d deployment) path() string {
@@ -248,7 +251,7 @@ func (b Box) DroppedArguments(ctx context.Context) ([]string, error) {
 // Start has PID 1 reset the box to seed, and returns once the box is about to restart into the new installation, or
 // with why it is not: nothing was deleted then, the previous image and a staged update apart.
 func (b Box) Start(ctx context.Context, seed config.InstallSeed) *msg.Error {
-	if update.Running(b.StateDir) {
+	if update.Running(b.updateDir()) {
 		return msg.New(Busy) // also another reset, whose seed must stay
 	}
 	// The seed holds the new password's hashes, so it goes through a file, which only root reads.
@@ -366,7 +369,7 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 }
 
 func (b Box) lock() (func(), error) {
-	unlock, err := update.Lock(b.StateDir)
+	unlock, err := update.Lock(b.updateDir())
 	if errors.Is(err, update.ErrLocked) {
 		err = msg.New(Busy)
 	}

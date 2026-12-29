@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ const (
 	// opened before the batch moved.
 	pdPrev = leasesDir + "/pd-events.prev"
 	// pdTable keeps the believed next hops, so routes return at boot before any router renews.
-	pdTable = "/var/lib/andaru/pd-next-hops.json"
+	pdTable = "/var/lib/andaru/engine/pd-next-hops.json"
 	// pdProto marks the routes Andaru installs for delegated prefixes; no other route is touched. 77 is assigned to
 	// no routing daemon (FRR uses 186 to 198, so 188, OSPF, would delete its routes); rt_protos.d names it andaru.
 	pdProto = "77"
@@ -321,7 +322,7 @@ func (r Realizer) saveNextHops(table map[string]nextHop) error {
 	if old, err := os.ReadFile(r.Root + pdTable); err == nil && bytes.Equal(old, data) {
 		return nil
 	}
-	if err := os.MkdirAll(r.Root+"/var/lib/andaru", 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(r.Root+pdTable), 0o700); err != nil {
 		return err
 	}
 	return writeAtomic(r.Root+pdTable, data, 0o600)

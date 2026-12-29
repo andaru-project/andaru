@@ -24,9 +24,9 @@ const (
 	ProbeResultType  = "sync.probe.result.v1"
 	FetchType        = "sync.fetch.v1"
 	FetchResultType  = "sync.fetch.result.v1"
-	LocalRepository  = "/var/lib/andaru-sync/repo"
+	LocalRepository  = "/var/lib/andaru/sync/repo"
 	// Inbox is where outbound leaves a fetch's bundle, InboxBundle, for the engine, which treats it as hostile.
-	Inbox       = "/var/lib/andaru-sync/in"
+	Inbox       = "/var/lib/andaru/sync/in"
 	InboxBundle = "restore.bundle"
 	// PullBundle is where a pull's bundle goes, beside a restore's, so a pull never overwrites it.
 	PullBundle = "pull.bundle"

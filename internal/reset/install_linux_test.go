@@ -41,7 +41,7 @@ func newDisk(t *testing.T, list ...deployment) *disk {
 	t.Helper()
 	root := t.TempDir()
 	d := &disk{t: t, free: map[string]uint64{"boot": 1 << 30, "sysroot": 1 << 30}}
-	d.box = Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), Root: root, Run: d.run,
+	d.box = Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root, Run: d.run,
 		Free: func(path string) (uint64, error) { return d.free[filepath.Base(path)], nil }}
 	for _, dir := range []string{d.box.StateDir, d.box.KeptRoot} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -205,7 +205,7 @@ func TestInstall(t *testing.T) {
 	raw := d.leave(testSeed(t))
 	restarted := false
 	if err := d.box.Install(t.Context(), func() error {
-		restarted = update.Running(d.box.StateDir)
+		restarted = update.Running(d.box.UpdateDir)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestInstallRefusals(t *testing.T) {
 		want    msg.Key
 	}{
 		"an update runs": {func(d *disk) {
-			unlock, err := update.Lock(d.box.StateDir)
+			unlock, err := update.Lock(d.box.UpdateDir)
 			if err != nil {
 				d.t.Fatal(err)
 			}
@@ -354,7 +354,7 @@ func TestStart(t *testing.T) {
 				return nil, c.unit(d)
 			}
 			if c.unit == nil {
-				unlock, err := update.Lock(d.box.StateDir)
+				unlock, err := update.Lock(d.box.UpdateDir)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -397,7 +397,7 @@ func TestCleanup(t *testing.T) {
 		"its own images stay":                      {list: []deployment{{Checksum: "next", Stateroot: "andaru", Staged: true}, fresh, updated, old}, deletes: true},
 		"the old installation, from the boot menu": {list: []deployment{{Checksum: "new", Stateroot: "andaru"}, running}},
 		"an update runs": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
-			unlock, err := update.Lock(d.box.StateDir)
+			unlock, err := update.Lock(d.box.UpdateDir)
 			if err != nil {
 				d.t.Fatal(err)
 			}

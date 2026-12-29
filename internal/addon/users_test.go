@@ -16,7 +16,7 @@ import (
 func fakeHost(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, dir := range []string{"/etc", "/var/lib", "/run"} {
+	for _, dir := range []string{"/etc", "/var/lib/andaru", "/run"} {
 		if err := os.MkdirAll(root+dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestEnsureUserGivesEachAddonItsOwnRange(t *testing.T) {
 	if len(calls) != 4 {
 		t.Fatalf("calls = %q, want useradd and usermod once per add-on", calls)
 	}
-	if want := useraddPath + " --system --user-group --home-dir /var/lib/andaru-addons/haproxy --no-create-home --shell /usr/sbin/nologin andaru-addon-haproxy"; calls[0] != want {
+	if want := useraddPath + " --system --user-group --home-dir /var/lib/andaru/addons/haproxy --no-create-home --shell /usr/sbin/nologin andaru-addon-haproxy"; calls[0] != want {
 		t.Fatalf("useradd = %q, want %q", calls[0], want)
 	}
 	h, d := users["haproxy"], users["dns"]
@@ -159,7 +159,7 @@ func TestEnsureUserGivesEachAddonItsOwnRange(t *testing.T) {
 
 func TestLookupUserNeedsBothRanges(t *testing.T) {
 	root := fakeHost(t)
-	if err := os.WriteFile(root+"/etc/passwd", []byte("andaru-addon-x:x:901:901::/var/lib/andaru-addons/x:/usr/sbin/nologin\n"), 0o644); err != nil {
+	if err := os.WriteFile(root+"/etc/passwd", []byte("andaru-addon-x:x:901:901::/var/lib/andaru/addons/x:/usr/sbin/nologin\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(root+"/etc/subuid", []byte("andaru-addon-x:1000000:65536\n"), 0o644); err != nil {
@@ -222,7 +222,7 @@ func TestStageRootlessIntoTheAddonUsersStorage(t *testing.T) {
 	if got.User != "andaru-addon-tailscale" || got.Slug != "tailscale" || got.ImageID != "sha256:beef" {
 		t.Fatalf("Stage = %+v", got)
 	}
-	prefix := "-u andaru-addon-tailscale -- /usr/bin/env -i HOME=/var/lib/andaru-addons/tailscale XDG_RUNTIME_DIR=/run/andaru-addon-tailscale PATH=/usr/bin:/usr/sbin /usr/bin/podman --cgroup-manager=cgroupfs "
+	prefix := "-u andaru-addon-tailscale -- /usr/bin/env -i HOME=/var/lib/andaru/addons/tailscale XDG_RUNTIME_DIR=/run/andaru-addon-tailscale PATH=/usr/bin:/usr/sbin /usr/bin/podman --cgroup-manager=cgroupfs "
 	image := m.Runtime.Image
 	if want := []string{prefix + "pull " + image, prefix + "image inspect --format {{.Id}} " + image, prefix + "image exists " + image}; !slices.Equal(podman, want) {
 		t.Fatalf("podman = %q\nwant %q", podman, want)

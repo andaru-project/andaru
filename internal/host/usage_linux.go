@@ -125,8 +125,7 @@ func ReadUsage(root string, now time.Time) (Usage, error) {
 	}
 
 	// File systems that hold data on a device or a pool. One device mounted in several places, as on an image
-	// based system, counts once: as "/" or "/var" when it is mounted there, where the box's data grows, and
-	// else at its shortest mount point. A ZFS pool counts once the same way: its datasets share its room.
+	// based system, counts once: as "/", "/var" or "/sysroot" when it is mounted there, and else at its shortest mount point. A ZFS pool counts once the same way: its datasets share its room.
 	// FUSE mounts are left out, since a dead daemon would hold the reading for ever.
 	// shortcut: a ZFS pool is sized by the one dataset shown, whose total is its own data plus the pool's free
 	// room: a pool whose other datasets hold the data reads emptier than it is, and a dataset at its quota is not
@@ -218,6 +217,8 @@ func mountRank(mountPoint string) int {
 		return 0
 	case "/var":
 		return 1
+	case "/sysroot":
+		return 2 // the root file system of an image based system, whose "/" is on no device
 	}
 	return 1 + len(mountPoint)
 }

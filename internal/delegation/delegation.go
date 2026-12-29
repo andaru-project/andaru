@@ -51,7 +51,7 @@ type WAN struct {
 	Replaced  []Held `json:"replaced,omitempty"`
 }
 
-// State is /var/lib/andaru/delegated-prefixes.json, keyed by WAN interface name.
+// State is /var/lib/andaru/engine/delegated-prefixes.json, keyed by WAN interface name.
 type State struct {
 	WANs map[string]WAN `json:"wans"`
 }

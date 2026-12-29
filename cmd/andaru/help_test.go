@@ -38,7 +38,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"help", "engine"}, "--web-uid UID", "  realize  "},
 		{[]string{"help", "realize"}, "rollback N REASON", "  ctl  "},
 		{[]string{"engine", "--help"}, "  --web-origin HTTPS_ORIGIN\n", ""},
-		{[]string{"engine", "-help"}, "(default /var/lib/andaru)", ""},
+		{[]string{"engine", "-help"}, "(default /var/lib/andaru/engine)", ""},
 		{[]string{"ctl", "--help"}, "  factory-reset  Install", "--saved-version"},
 		{[]string{"ctl", "-h"}, "  config         Read and change", ""},
 		{[]string{"ctl", "-help"}, "(default /run/andaru/engine.sock)", ""},

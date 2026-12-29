@@ -66,7 +66,7 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"passwd": "andaru-addon-proxy:x:901:902::/var/lib/andaru-addons/proxy:/usr/sbin/nologin\n",
+		"passwd": "andaru-addon-proxy:x:901:902::/var/lib/andaru/addons/proxy:/usr/sbin/nologin\n",
 		"subuid": "andaru-addon-proxy:1000000:65536\n",
 		"subgid": "andaru-addon-proxy:1000000:65536\n",
 	} {

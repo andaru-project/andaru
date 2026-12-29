@@ -18,7 +18,7 @@ func updateVerb(ctx context.Context, verb, stateDir string, stderr io.Writer) in
 		return 1
 	}
 	mgr := update.Manager{
-		StateDir: stateDir,
+		Dir: update.Root,
 		CheckIdle: func(ctx context.Context) error {
 			return reset.CheckApplyIdle(ctx, stateDir, update.DefaultCommandRunner)
 		},

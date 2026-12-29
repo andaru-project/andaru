@@ -57,19 +57,19 @@ var competingFilters = []string{"nftables.service", "firewalld.service", "ufw.se
 
 // ReadRealizerFacts inspects the host without changing it, using the default state directory.
 func ReadRealizerFacts() (RealizerFacts, error) {
-	return ReadRealizerFactsFor("/var/lib/andaru")
+	return ReadRealizerFactsFor("/var/lib/andaru/engine")
 }
 
 // ReadRealizerFactsFor inspects the host without changing it, reading add-on staged state from stateDir.
 func ReadRealizerFactsFor(stateDir string) (RealizerFacts, error) {
 	if stateDir == "" {
-		stateDir = "/var/lib/andaru"
+		stateDir = "/var/lib/andaru/engine"
 	}
 	return readRealizerFactsWithState("/etc/systemd/network", "/run/systemd/network", "/usr/sbin/pppd", "/usr/lib64/pppd/*/pppoe.so", "/dev/ppp", "", stateDir)
 }
 
 func readRealizerFacts(etcDir, runDir, pppd, pluginGlob, device, root string) (RealizerFacts, error) {
-	return readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, root+"/var/lib/andaru")
+	return readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, root+"/var/lib/andaru/engine")
 }
 
 func readRealizerFactsWithState(etcDir, runDir, pppd, pluginGlob, device, root, stateDir string) (RealizerFacts, error) {

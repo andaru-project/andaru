@@ -32,7 +32,7 @@ func newResetBench(t *testing.T) *[]config.InstallSeed {
 	root, started := t.TempDir(), &[]config.InstallSeed{}
 	old, oldLinks := resetBox, resetReadLinks
 	t.Cleanup(func() { resetBox, resetReadLinks = old, oldLinks })
-	resetBox = reset.Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), Root: root,
+	resetBox = reset.Box{StateDir: filepath.Join(root, "state"), KeptRoot: filepath.Join(root, "kept"), UpdateDir: filepath.Join(root, "update"), Root: root,
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			switch filepath.Base(name) {
 			case "ostree":

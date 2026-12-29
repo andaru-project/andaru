@@ -1,7 +1,7 @@
 [Unit]
 Description=Andaru Add-on ports: Proxy
 ConditionPathExists=!/run/andaru-boot/safe-mode
-ConditionPathExists=!/var/lib/andaru/safe-mode-next
+ConditionPathExists=!/var/lib/andaru/engine/safe-mode-next
 ConditionPathExists=!/run/andaru-boot/addons-held
 ConditionKernelCommandLine=!andaru.safe=1
 PartOf=andaru-addon-proxy.service
