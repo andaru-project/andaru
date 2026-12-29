@@ -566,3 +566,87 @@ func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 		t.Fatalf("a standby configuration of the saved head left %q unapplied", got)
 	}
 }
+
+// The devices Netplane polls go into a backup only when chosen, with their credentials and apart from the other
+// secrets, and are polled as soon as they are restored, from a backup of standalone Netplane too.
+func TestBackupAndRestoreOfNetplaneDevices(t *testing.T) {
+	const passphrase = "correct horse battery staple"
+	client, _, _ := startBackupEngine(t)
+	request := func(method, path, body, version string) []byte {
+		t.Helper()
+		request, err := http.NewRequest(method, "http://unix"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		if version != "" {
+			request.Header.Set("If-Match", version)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		answer, err := io.ReadAll(response.Body)
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s = %d %v: %s", method, path, response.StatusCode, err, answer)
+		}
+		return answer
+	}
+	create := func(options string) backup.Archive {
+		t.Helper()
+		archive, err := backup.Decode(t.Context(), request(http.MethodPost, backupPath, options, ""), passphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return archive
+	}
+	request(http.MethodPost, "/api/v1/fleet/targets", `{"id":"sw","name":"Switch","driver":"snmp","endpoint":"192.0.2.8","enabled":false,"expected_version":"0","secrets":{"community":"TEST_ONLY_COMMUNITY"}}`, "")
+
+	secrets := create(`{"includeSecrets":true,"passphrase":"` + passphrase + `"}`)
+	if secrets.Documents.Netplane != nil || strings.Contains(fmt.Sprintf("%s%s", secrets.Documents.Configuration, secrets.Documents.ConfigurationSecrets), "TEST_ONLY_COMMUNITY") {
+		t.Fatalf("the devices came without being chosen: %v", secrets.Manifest.Scopes)
+	}
+	chosen := create(`{"includeSecrets":false,"includeNetplane":true,"passphrase":"` + passphrase + `"}`)
+	if !slices.Equal(chosen.Manifest.Scopes, []string{"configuration", "users", "netplane"}) || !strings.Contains(string(chosen.Documents.Netplane), "TEST_ONLY_COMMUNITY") {
+		t.Fatalf("parts %v", chosen.Manifest.Scopes)
+	}
+
+	// As standalone Netplane writes one.
+	alone, err := backup.Encode(t.Context(), backup.Source{AndaruVersion: "0.1.0", SavedVersion: "0", CapturedAt: time.Now()},
+		backup.Documents{Netplane: json.RawMessage(strings.ReplaceAll(string(chosen.Documents.Netplane), `"sw"`, `"other"`))}, passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := func(path, options string) map[string]any {
+		t.Helper()
+		response := postRestore(t, client, path, alone, options)
+		defer response.Body.Close()
+		var answer map[string]any
+		if err := json.NewDecoder(response.Body).Decode(&answer); err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d %v: %v", path, response.StatusCode, err, answer)
+		}
+		return answer
+	}
+	preview := restore(restorePreviewPath, `{"passphrase":"`+passphrase+`","stores":["netplane"]}`)
+	if changes, _ := json.Marshal(preview["netplaneChanges"]); string(changes) != `{"created":1,"deleted":1,"updated":0}` {
+		t.Fatalf("preview %s", changes)
+	}
+	restore(restorePath, fmt.Sprintf(`{"passphrase":%q,"stores":["netplane"],"operationId":"op-netplane","expectedSavedVersion":%q}`, passphrase, preview["expectedSavedVersion"]))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		list := string(request(http.MethodGet, "/api/v1/fleet/targets", "", ""))
+		if strings.Contains(list, `"other"`) && !strings.Contains(list, `"sw"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the restored devices are not polled: %s", list)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	response := postRestore(t, client, restorePreviewPath, alone, `{"passphrase":"`+passphrase+`","stores":["configuration"]}`)
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("restored a part the archive does not have: %d", response.StatusCode)
+	}
+}

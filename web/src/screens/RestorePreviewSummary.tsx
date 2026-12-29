@@ -21,6 +21,7 @@ export function RestorePreviewSummary({ preview, stores }: { preview: RestorePre
         <Table.Tbody>
           {stores.map((store) => {
             const counts = preview[backupStores[store].changes];
+            if (!counts) return null; // the restore leaves it alone
             return (
               <Table.Tr key={store}>
                 <Table.Td data-label={t('backups.preview.store')}>{backupStores[store].label}</Table.Td>

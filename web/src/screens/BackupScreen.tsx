@@ -78,6 +78,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
   // Create backup state.
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [includeCredentials, setIncludeCredentials] = useState(false);
+  const [includeNetplane, setIncludeNetplane] = useState(false);
   const [exportPassphrase, setExportPassphrase] = useState('');
   const [exportPassphraseConfirm, setExportPassphraseConfirm] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
@@ -113,7 +114,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
   } | null>(null);
 
   const restoreFlowBusy = restoreBusy !== null;
-  const sensitiveExport = canExportSecrets && (includeSecrets || includeCredentials);
+  const sensitiveExport = canExportSecrets && (includeSecrets || includeCredentials || includeNetplane);
   const exportPassphraseErr = sensitiveExport && exportPassphrase ? validateNewBackupPassphrase(exportPassphrase) : undefined;
   const exportConfirmErr = sensitiveExport && exportPassphraseConfirm && exportPassphraseConfirm !== exportPassphrase
     ? t('backups.passphrase.mismatch')
@@ -136,13 +137,15 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
     if (clearResult) setRestoreResult(null);
   }
 
-  function toggleSensitive(kind: 'secrets' | 'credentials', checked: boolean) {
+  function toggleSensitive(kind: 'secrets' | 'credentials' | 'netplane', checked: boolean) {
     const nextSecrets = kind === 'secrets' ? checked : includeSecrets;
     const nextCredentials = kind === 'credentials' ? checked : includeCredentials;
+    const nextNetplane = kind === 'netplane' ? checked : includeNetplane;
     setIncludeSecrets(nextSecrets);
     setIncludeCredentials(nextCredentials);
+    setIncludeNetplane(nextNetplane);
     setCreateError('');
-    if (!nextSecrets && !nextCredentials) {
+    if (!nextSecrets && !nextCredentials && !nextNetplane) {
       setExportPassphrase('');
       setExportPassphraseConfirm('');
       setAccountPassword('');
@@ -178,6 +181,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
           ? {
               includeSecrets,
               includeCredentials,
+              includeNetplane,
               passphrase: exportPassphrase,
               password: accountPassword,
             }
@@ -278,7 +282,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
     }
   }
 
-  const includesConfig = selectedStores.includes('configuration') || selectedStores.includes('configurationSecrets');
+  const includesConfig = selectedStores.includes('configuration') || selectedStores.includes('configurationSecrets') || selectedStores.includes('netplane');
   const includesIdentity = selectedStores.includes('users') || selectedStores.includes('userCredentials');
 
   async function handleExecuteRestore() {
@@ -367,6 +371,13 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
                     checked={includeCredentials}
                     disabled={createBusy}
                     onChange={(event) => toggleSensitive('credentials', event.currentTarget.checked)}
+                  />
+                  <Switch
+                    label={t('backups.create.includeNetplane.label')}
+                    description={t('backups.create.includeNetplane.description')}
+                    checked={includeNetplane}
+                    disabled={createBusy}
+                    onChange={(event) => toggleSensitive('netplane', event.currentTarget.checked)}
                   />
                 </Stack>
               ) : (

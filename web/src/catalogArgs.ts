@@ -650,6 +650,8 @@ export interface CatalogArgs {
   "backups.create.identityRevision": { revision: string | number };
   "backups.create.includeCredentials.description": Record<never, never>;
   "backups.create.includeCredentials.label": Record<never, never>;
+  "backups.create.includeNetplane.description": Record<never, never>;
+  "backups.create.includeNetplane.label": Record<never, never>;
   "backups.create.includeSecrets.description": Record<never, never>;
   "backups.create.includeSecrets.label": Record<never, never>;
   "backups.create.noExportSecrets": Record<never, never>;
@@ -743,6 +745,8 @@ export interface CatalogArgs {
   "backups.store.configuration.label": Record<never, never>;
   "backups.store.configurationSecrets.description": Record<never, never>;
   "backups.store.configurationSecrets.label": Record<never, never>;
+  "backups.store.netplane.description": Record<never, never>;
+  "backups.store.netplane.label": Record<never, never>;
   "backups.store.userCredentials.description": Record<never, never>;
   "backups.store.userCredentials.label": Record<never, never>;
   "backups.store.users.description": Record<never, never>;

@@ -448,7 +448,7 @@ Commands:
 `},
 	{"backup", "Create, inspect and restore portable backups",
 		`usage: andaru ctl backup create --output FILE [--include-secrets]
-                                [--include-credentials]
+                                [--include-credentials] [--include-netplane]
        andaru ctl backup inspect --input FILE
        andaru ctl backup restore --input FILE --stores STORE[,STORE...]
                                  [--operation-id ID]
@@ -464,13 +464,17 @@ Options:
   --input FILE           backup file to read
   --include-secrets      include secret values
   --include-credentials  include user password credentials
+  --include-netplane     include the devices Netplane polls, with their
+                         credentials
   --stores STORES        stores to restore: configuration,
-                         configurationSecrets, users, userCredentials
+                         configurationSecrets, users, userCredentials,
+                         netplane
   --operation-id ID      restore operation ID; reuse it to retry the same
                          restore (default: a new one)
 
-With --include-secrets or --include-credentials, create asks for a
-passphrase twice and encrypts the file; reading it asks for it again.
+With any --include option, create asks for a passphrase twice and encrypts
+the file; reading it asks for it again. A restore of netplane also reads a
+backup made by standalone Netplane, and replaces every device.
 
 Example:
   sudo andaru ctl backup restore --input andaru.zip --stores configuration

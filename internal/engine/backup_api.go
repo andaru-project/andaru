@@ -81,6 +81,7 @@ func init() { config.Writer = buildVersion }
 type backupCreateOptions struct {
 	IncludeSecrets     *bool  `json:"includeSecrets"`
 	IncludeCredentials *bool  `json:"includeCredentials,omitempty"`
+	IncludeNetplane    *bool  `json:"includeNetplane,omitempty"` // the devices Netplane polls, with their credentials
 	Passphrase         string `json:"passphrase,omitempty"`
 	Password           string `json:"password,omitempty"`
 }
@@ -127,6 +128,7 @@ type restorePreviewResponse struct {
 	SecretChanges             restoreCounts                    `json:"secretChanges"`
 	UserChanges               restoreCounts                    `json:"userChanges"`
 	CredentialChanges         restoreCounts                    `json:"credentialChanges"`
+	NetplaneChanges           *restoreCounts                   `json:"netplaneChanges,omitempty"` // set when it restores devices
 	UnresolvedSecrets         []string                         `json:"unresolvedSecrets"`
 	BlockingSecrets           []string                         `json:"blockingSecrets"`
 	MissingRoleIDs            []string                         `json:"missingRoleIds"`
@@ -216,12 +218,13 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var options backupCreateOptions
-	if !strictJSON(raw, &options, "includeSecrets", "includeCredentials", "passphrase", "password") || options.IncludeSecrets == nil {
+	if !strictJSON(raw, &options, "includeSecrets", "includeCredentials", "includeNetplane", "passphrase", "password") || options.IncludeSecrets == nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupOptionsInvalid))
 		return
 	}
 	includeCredentials := options.IncludeCredentials != nil && *options.IncludeCredentials
-	sensitive := *options.IncludeSecrets || includeCredentials
+	includeNetplane := options.IncludeNetplane != nil && *options.IncludeNetplane
+	sensitive := *options.IncludeSecrets || includeCredentials || includeNetplane
 	if sensitive && backup.ValidateNewPassphrase(options.Passphrase) != nil || !sensitive && (options.Passphrase != "" || options.Password != "") {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupPassphraseMismatch).With(map[string]any{"min": backup.MinPassphraseChars}))
 		return
@@ -279,7 +282,13 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 				auditStarted = true
 			}
 			var exportErr error
-			documents, exportErr = h.store.Export(r.Context(), "", *options.IncludeSecrets)
+			documents, exportErr = h.store.Export(r.Context(), "", *options.IncludeSecrets || includeNetplane)
+			if !*options.IncludeSecrets {
+				documents.ConfigurationSecrets = nil
+			}
+			if !includeNetplane {
+				documents.Netplane = nil
+			}
 			if exportErr == nil {
 				identityDocuments, exportErr = h.identities.ExportBackup(r.Context(), includeCredentials)
 			}
@@ -316,7 +325,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		CapturedAt:    captured,
 		Network: backup.NetworkObservation{Live: observed.Live, Pending: observed.Pending, LiveSavedVersion: observed.LiveSavedVersion,
 			LiveStandby: observed.LiveStandby, LiveRealizesSaved: realized},
-	}, backup.Documents{Configuration: documents.Configuration, ConfigurationSecrets: documents.ConfigurationSecrets, Users: identityDocuments.Users, UserCredentials: identityDocuments.UserCredentials}, options.Passphrase)
+	}, backup.Documents{Configuration: documents.Configuration, ConfigurationSecrets: documents.ConfigurationSecrets, Users: identityDocuments.Users, UserCredentials: identityDocuments.UserCredentials, Netplane: documents.Netplane}, options.Passphrase)
 	if err != nil {
 		writeBackupError(w, r, err)
 		return
@@ -417,11 +426,19 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 	}
 }
 
+// configurationDocuments are the configuration store's of docs.
+func configurationDocuments(docs backup.Documents) config.RestoreDocuments {
+	return config.RestoreDocuments{Configuration: docs.Configuration, ConfigurationSecrets: docs.ConfigurationSecrets, Netplane: docs.Netplane}
+}
+
 // validRestoreDocuments checks a restore's documents, whatever they came from; false when it answered.
 func validRestoreDocuments(w http.ResponseWriter, r *http.Request, docs backup.Documents) bool {
-	if err := config.ValidateBackupDocuments(config.RestoreDocuments{Configuration: docs.Configuration, ConfigurationSecrets: docs.ConfigurationSecrets}); err != nil {
+	if err := config.ValidateBackupDocuments(configurationDocuments(docs)); err != nil {
 		writeConfigurationError(w, r, err)
 		return false
+	}
+	if docs.Users == nil && docs.UserCredentials == nil {
+		return true // the devices of a standalone Netplane
 	}
 	if err := identity.ValidateBackupDocuments(identity.RestoreDocuments{Users: docs.Users, UserCredentials: docs.UserCredentials}); err != nil {
 		writeIdentityError(w, r, err)
@@ -433,10 +450,10 @@ func validRestoreDocuments(w http.ResponseWriter, r *http.Request, docs backup.D
 // previewRestore is what restoring selected, the documents of the stores chosen, would change; false when it
 // answered with an error.
 func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, manifest backup.Manifest) (restorePreviewResponse, bool) {
-	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
+	configInput := configurationDocuments(selected)
 	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
 	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}, Changes: []config.RestoreChange{}, Accounts: []identity.AccountChange{}}
-	if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil {
+	if !configInput.Empty() {
 		plan, planErr := h.store.PreviewRestore(r.Context(), configInput)
 		if planErr != nil {
 			writeConfigurationError(w, r, planErr)
@@ -444,13 +461,18 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		}
 		response.ExpectedSavedVersion = plan.ExpectedSavedVersion
 		response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
+		if plan.NetplaneChanges != nil {
+			response.NetplaneChanges = new(counts(*plan.NetplaneChanges))
+		}
 		response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
 		response.Changes, response.ChangeCount = nonNil(plan.Changes), plan.ChangeCount
-		var err error
-		response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
-		if err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable))
-			return response, false
+		if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil { // the devices Netplane polls use none
+			var err error
+			response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
+			if err != nil {
+				writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(backupInventoryUnavailable))
+				return response, false
+			}
 		}
 	}
 	if identityInput.Users != nil || identityInput.UserCredentials != nil {
@@ -496,9 +518,9 @@ func restoreFingerprint(archive []byte, options restoreOptions) []byte {
 // executeRestore restores selected, the documents of the stores chosen, through the restore coordinator, audited
 // against target; false when it answered with an error. fingerprint identifies the request, for its replay.
 func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, options restoreOptions, fingerprint []byte, target string) (coordinatedRestoreResult, bool) {
-	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
+	configInput := configurationDocuments(selected)
 	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
-	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil || options.checkIdentity) && options.ExpectedIdentityRevision == nil {
+	if options.OperationID == "" || !configInput.Empty() && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil || options.checkIdentity) && options.ExpectedIdentityRevision == nil {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return coordinatedRestoreResult{}, false
 	}
@@ -645,22 +667,23 @@ func missingSelectedRoles(referenced, known []string) []string {
 func selectDocuments(documents backup.Documents, stores []string) (backup.Documents, bool) {
 	var selected backup.Documents
 	for _, store := range stores {
+		var from, to *json.RawMessage
 		switch store {
-		case "configuration": // every archive holds the configuration and the users
-			selected.Configuration = documents.Configuration
+		case "configuration":
+			from, to = &documents.Configuration, &selected.Configuration
 		case "configurationSecrets":
-			if documents.ConfigurationSecrets == nil {
-				return backup.Documents{}, false
-			}
-			selected.ConfigurationSecrets = documents.ConfigurationSecrets
+			from, to = &documents.ConfigurationSecrets, &selected.ConfigurationSecrets
 		case "users":
-			selected.Users = documents.Users
+			from, to = &documents.Users, &selected.Users
 		case "userCredentials":
-			if documents.UserCredentials == nil {
-				return backup.Documents{}, false
-			}
-			selected.UserCredentials = documents.UserCredentials
+			from, to = &documents.UserCredentials, &selected.UserCredentials
+		case "netplane":
+			from, to = &documents.Netplane, &selected.Netplane
 		}
+		if from == nil || *from == nil {
+			return backup.Documents{}, false
+		}
+		*to = *from
 	}
 	return selected, true
 }
@@ -669,12 +692,9 @@ func validStores(stores []string, preview bool) bool {
 	if len(stores) == 0 {
 		return preview
 	}
-	if len(stores) > 4 {
-		return false
-	}
 	seen := map[string]bool{}
 	for _, store := range stores {
-		if seen[store] || !slices.Contains([]string{"configuration", "configurationSecrets", "users", "userCredentials"}, store) {
+		if seen[store] || !slices.Contains([]string{"configuration", "configurationSecrets", "users", "userCredentials", "netplane"}, store) {
 			return false
 		}
 		seen[store] = true

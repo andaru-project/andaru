@@ -16,6 +16,8 @@ import (
 // Message keys of the devices Netplane polls.
 const (
 	netplaneDeviceTwice           msg.Key = "config.netplane.deviceTwice"
+	netplaneDeviceRefused         msg.Key = "config.netplane.deviceRefused"
+	netplaneDocumentInvalid       msg.Key = "config.netplane.documentInvalid"
 	netplaneDriverRequired        msg.Key = "config.netplane.driverRequired"
 	netplaneEndpointCredentials   msg.Key = "config.netplane.endpointCredentials"
 	netplaneIDInvalid             msg.Key = "config.netplane.idInvalid"
@@ -37,6 +39,8 @@ const (
 
 	netplaneMaxName    = 128
 	netplaneSecretKind = "netplane"
+	// netplaneSecretPrefix begins the names the engine gives their secrets.
+	netplaneSecretPrefix = "netplane_"
 )
 
 type netplaneSettings struct {
@@ -110,6 +114,11 @@ func (n NetplaneDevice) Check() (string, *msg.Error) {
 	return "", nil
 }
 
+// netplaneInterval is a saved interval, one past the limit when it is far past it, which would overflow.
+func netplaneInterval(seconds int64) time.Duration {
+	return time.Duration(max(0, min(seconds, int64(NetplaneMaxPollInterval/time.Second)+1))) * time.Second
+}
+
 // validateNetplane checks what every saved device meets, however it came to be saved. A driver checks its own settings
 // and credentials, when a device is saved through the API and at every poll.
 func validateNetplane(d *declaration) []FieldError {
@@ -117,8 +126,7 @@ func validateNetplane(d *declaration) []FieldError {
 	seen := map[string]bool{}
 	for i, n := range d.Netplane.Devices {
 		at := fmt.Sprintf("/netplane/devices/%d", i)
-		interval := time.Duration(max(0, min(n.PollInterval, int64(NetplaneMaxPollInterval/time.Second)+1))) * time.Second
-		if path, m := (NetplaneDevice{ID: n.ID, Name: n.Name, Driver: n.Driver, Endpoint: n.Endpoint, PollInterval: interval}).Check(); m != nil {
+		if path, m := (NetplaneDevice{ID: n.ID, Name: n.Name, Driver: n.Driver, Endpoint: n.Endpoint, PollInterval: netplaneInterval(n.PollInterval)}).Check(); m != nil {
 			out = append(out, fieldError(at+path, m))
 		}
 		if seen[n.ID] {

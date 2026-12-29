@@ -96,6 +96,7 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 		"secrets' export":                           {p.api.backups, adminSession(authz.BackupsCreate), http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
 		"secrets' export, token":                    {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
 		"secrets' export, token without a password": {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `"}`, backupSecretExportForbidden},
+		"Netplane's devices' export":                {p.api.backups, adminSession(authz.BackupsCreate), http.MethodPost, backupPath, `{"includeSecrets":false,"includeNetplane":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
 		"factory reset":                             {p.api.backups, narrowToken, http.MethodPost, factoryResetPath, `{}`, factoryResetForbidden},
 		"factory reset, offer":                      {p.api.backups, narrowToken, http.MethodGet, factoryResetPath, "", factoryResetForbidden},
 		"restore":                                   {p.api.backups, narrowToken, http.MethodPost, restorePath, "", backupRestoreForbidden},

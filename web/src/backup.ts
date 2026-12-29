@@ -12,7 +12,7 @@ export const minPassphraseChars = 12;
 export interface BackupStoreInfo {
   label: string;
   description: string;
-  changes: 'configurationChanges' | 'secretChanges' | 'userChanges' | 'credentialChanges';
+  changes: 'configurationChanges' | 'secretChanges' | 'userChanges' | 'credentialChanges' | 'netplaneChanges';
 }
 
 export const backupStores: Record<BackupStore, BackupStoreInfo> = {
@@ -35,6 +35,11 @@ export const backupStores: Record<BackupStore, BackupStoreInfo> = {
     label: t('backups.store.userCredentials.label'),
     description: t('backups.store.userCredentials.description'),
     changes: 'credentialChanges',
+  },
+  netplane: {
+    label: t('backups.store.netplane.label'),
+    description: t('backups.store.netplane.description'),
+    changes: 'netplaneChanges',
   },
 };
 

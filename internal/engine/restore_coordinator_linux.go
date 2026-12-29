@@ -142,7 +142,7 @@ func newRestoreCoordinator(configuration *config.Store, identities coordinatedId
 }
 
 func (c *restoreCoordinator) Execute(ctx context.Context, request coordinatedRestoreRequest) (coordinatedRestoreResult, error) {
-	if !restoreOperationPattern.MatchString(request.OperationID) || !validRestoreActor(request.Actor) || !validSource(request.Source) || !restoreBackupIDPattern.MatchString(request.Target) || (request.Configuration.Configuration == nil && request.Configuration.ConfigurationSecrets == nil && request.Identity.Users == nil && request.Identity.UserCredentials == nil) {
+	if !restoreOperationPattern.MatchString(request.OperationID) || !validRestoreActor(request.Actor) || !validSource(request.Source) || !restoreBackupIDPattern.MatchString(request.Target) || (request.Configuration.Empty() && request.Identity.Users == nil && request.Identity.UserCredentials == nil) {
 		return coordinatedRestoreResult{}, identity.ErrInvalid
 	}
 	requestHash, err := c.identities.HashRequest(ctx, request.Fingerprint)
@@ -234,7 +234,7 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 	// save of anything would keep the engine from starting. The identities' transaction ends with the context it began with.
 	ctx = context.WithoutCancel(ctx)
 	var preparedConfig *config.PreparedRestore
-	if request.Configuration.Configuration != nil || request.Configuration.ConfigurationSecrets != nil {
+	if !request.Configuration.Empty() {
 		preparedConfig, err = c.configuration.PrepareRestore(ctx, request.Actor, request.ExpectedSavedVersion, request.Configuration)
 		if err != nil {
 			return result, err
