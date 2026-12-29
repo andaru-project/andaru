@@ -40,7 +40,7 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
   Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
   whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for
   both architectures, and **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may
-  be part of an AGPL-3.0 image; the image carries its licence file.
+  be part of an AGPL-3.0-or-later image; the image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.

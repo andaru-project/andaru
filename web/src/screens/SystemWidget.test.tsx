@@ -288,3 +288,9 @@ it('shows the Safe mode badge in SystemWidget and formatted reasons in SystemFac
   render(<Both info={{ ...hardware, safeMode: { active: true, reasons: [] } }} loadedAt={Date.now()} />);
   expect(screen.getByText('Active')).toBeInTheDocument();
 });
+
+it('says that Andaru is not the Fedora Project\'s, even while the box describes nothing', () => {
+  const system: Resource<undefined> = { data: undefined, loading: true, error: '', reload: vi.fn(), refresh: vi.fn() };
+  render(<SystemDetailsScreen system={system} />);
+  expect(screen.getByText('Andaru is based on Fedora CoreOS. It is not provided or supported by the Fedora Project.')).toBeInTheDocument();
+});
