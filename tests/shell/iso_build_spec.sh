@@ -21,7 +21,10 @@ case " $* " in
 esac
 case $1 in
 create) echo ctr1; exit ;;
-cp) printf '%b' "$FAKE_OSRELEASE" >"$3"; exit ;;
+cp) case $2 in
+  */SOURCES.txt) printf '%s' "${FAKE_SOURCES-the source is there}" >"$3" ;;
+  *) printf '%b' "$FAKE_OSRELEASE" >"$3" ;;
+  esac; exit ;;
 rm) exit ;;
 esac
 w=; while [ $# -gt 0 ]; do case $1 in -v) w=${2%%:*}; shift ;; coreos-installer) shift; break ;; esac; shift; done
@@ -74,7 +77,9 @@ EOF
     The contents of file "$log" should include "skopeo inspect --raw docker://ghcr.io/andaru-project/andaru@$index"
     # The image's own andaru, for the installer's password hash.
     The contents of file "$log" should include "podman cp ctr1:/usr/bin/andaru "
-    The contents of file "$log" should include "/andaru /andaru -boot_image any replay"
+    The contents of file "$log" should include "/andaru /andaru -map "
+    # Where the source of what is on it is.
+    The contents of file "$log" should include "/SOURCES.txt /SOURCES.txt -boot_image any replay"
   End
 
   It 'refuses a digest with a second line'
@@ -158,6 +163,12 @@ x"
     The status should be failure
     The output should include 'Fedora CoreOS'
     The error should equal 'build.sh: coreos-installer did not download fedora-coreos-44.20261023.3.1-live-iso.aarch64.iso'
+  End
+  It 'refuses an image that does not say where its source is'
+    export FAKE_SOURCES=
+    When run build
+    The status should equal 1
+    The error should equal 'build.sh: the image does not say where its source is'
   End
   It 'refuses a live ISO whose volume ID names another build'
     export FAKE_VOLUME=fedora-coreos-44.20260101.3.0

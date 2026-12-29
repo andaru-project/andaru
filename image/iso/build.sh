@@ -4,7 +4,8 @@
 #   - Fedora CoreOS's own live ISO for the image's base build, verified with Fedora's key;
 #   - the image as an OCI archive at /andaru.oci;
 #   - the image's own andaru binary at /andaru, with which the installer hashes the admin password;
-#   - the live Ignition config (render.sh), which runs the installer.
+#   - the live Ignition config (render.sh), which runs the installer;
+#   - the image's notice of where the source of all of it is (image/sources.sh) at /SOURCES.txt.
 # Nothing runs code of the target architecture, so both ISOs build on an amd64 host.
 #   build.sh REPO TAG DIGEST ARCH AMD64_DIGEST INDEX OUT   (ENGINE=docker to use docker instead of podman)
 # TAG is the moving tag of the box's channel (render.sh): the installed box tracks REPO:TAG. DIGEST is ARCH's image
@@ -61,6 +62,8 @@ ctr=$("$engine" create "$repo@$digest" /bin/true)
 "$engine" cp "$ctr:/usr/lib/os-release" "$work/os-release"
 # Copied, never run here: it is the target architecture's, and the installer runs it on the live system.
 "$engine" cp "$ctr:/usr/bin/andaru" "$work/andaru"
+"$engine" cp "$ctr:/usr/share/licenses/andaru/SOURCES.txt" "$work/SOURCES.txt"
+[ -s "$work/SOURCES.txt" ] || fail "the image does not say where its source is"
 "$engine" rm "$ctr" >/dev/null
 ctr=''
 # Not needed again unless it is also the image coreos-installer runs from; skopeo fetches the archive itself.
@@ -99,9 +102,10 @@ tar -xOf "$work/andaru.oci" index.json | jq -e --arg d "$digest" '[.manifests[].
 	fail "the archive does not hold exactly $digest"
 
 xorriso -indev "$work/$iso" -outdev "$work/andaru.iso" -compliance iso_9660_level=1 \
-	-map "$work/andaru.oci" /andaru.oci -map "$work/andaru" /andaru -boot_image any replay
+	-map "$work/andaru.oci" /andaru.oci -map "$work/andaru" /andaru -map "$work/SOURCES.txt" /SOURCES.txt \
+	-boot_image any replay
 # Freed now: iso customize writes a whole second ISO.
-rm "$work/$iso" "$work/andaru.oci" "$work/andaru"
+rm "$work/$iso" "$work/andaru.oci" "$work/andaru" "$work/SOURCES.txt"
 
 # The console is also /dev/console: systemd's status lines and kernel messages would draw over the installer there.
 kargs="console=$console,115200n8 systemd.show_status=false loglevel=3"

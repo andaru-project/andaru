@@ -166,3 +166,6 @@ components are licensed under the Apache License 2.0
 (`/usr/share/licenses/pfblockerng/LICENSE` in the image). The licenses of the Go modules and
 npm packages built into Andaru and pfBlockerNG are in the image too, under
 `/usr/share/licenses/andaru/` and `/usr/share/licenses/pfblockerng/`.
+
+Every image and install ISO carries a notice that says where the source code of each package in
+it is: see [Source Code](docs/source-code.md).
