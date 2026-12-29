@@ -60,7 +60,7 @@ type RestoreChange struct {
 // what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads, an order's account with it.
 func onSave(key objectKey, value any) bool {
 	switch key.Collection {
-	case CollectionDDNS, CollectionACMEAccounts, CollectionACMEOrders, CollectionChannels, CollectionCertificates, CollectionSystem, CollectionOIDC:
+	case CollectionDDNS, CollectionACMEAccounts, CollectionACMEOrders, CollectionChannels, CollectionCertificates, CollectionSystem, CollectionOIDC, CollectionNetplaneDevices:
 		return true
 	case CollectionAddressAliases:
 		a, ok := value.(*address)
@@ -274,6 +274,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 	if decoded.configuration != nil {
 		candidate = *decoded.configuration
 		candidate.Addons = slices.Clone(candidate.Addons)
+		candidate.Netplane = current.Config.Netplane // a configuration document holds no devices: they stay
 		if !decoded.ownSecrets {
 			// Backup restore: validate every cataloged enabled add-on (plus WebUI separation) while
 			// allowing retired/disabled add-ons from cross-version backups to restore cleanly.
@@ -328,7 +329,11 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		}
 		for scope, oldEntries := range current.Secrets.Scopes {
 			newEntries := decoded.secrets.Scopes[scope]
-			for name := range oldEntries {
+			for name, old := range oldEntries {
+				if old.Kind == netplaneSecretKind { // its device stays, so it does
+					secrets.Scopes[scope][name] = old
+					continue
+				}
 				if _, ok := newEntries[name]; !ok {
 					preview.SecretChanges.Deleted++
 				}
@@ -340,7 +345,8 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		reference := h.ref
 		scoped := secrets.Scopes[h.scope]
 		entry, exists := scoped[reference.Secret]
-		if decoded.configuration != nil && !decoded.ownSecrets && (decoded.secrets == nil || !exists) {
+		kept := h.key.Collection == CollectionNetplaneDevices
+		if decoded.configuration != nil && !decoded.ownSecrets && !kept && (decoded.secrets == nil || !exists) {
 			h.setUnresolved()
 		}
 		label := reference.Secret
@@ -432,7 +438,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 	}
 	if decoded.secrets != nil {
 		for _, h := range heldSecrets(&candidate) {
-			if !h.ref.Unresolved {
+			if !h.ref.Unresolved && h.key.Collection != CollectionNetplaneDevices {
 				if _, changed := changes[h.key]; !changed {
 					changes[h.key] = objectChange{Collection: h.key.Collection, ID: h.key.ID}
 				}

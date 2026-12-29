@@ -160,8 +160,8 @@ func (o *acmeOrder) secrets() []channelSecret {
 }
 
 // acmeSecrets are the secret references of an ACME account or order, a WireGuard, IPsec or OpenVPN object, a dynamic
-// DNS entry, the metrics listener, the sign-in provider or pfBlockerNG's settings, nil for any other object: each is dropped with its object,
-// and a replace drops those it no longer holds.
+// DNS entry, the metrics listener, the sign-in provider, pfBlockerNG's settings or a Netplane device, nil for any other
+// object: each is dropped with its object, and a replace drops those it no longer holds.
 func acmeSecrets(v any) []channelSecret {
 	switch x := v.(type) {
 	case *acmeAccount:
@@ -183,6 +183,8 @@ func acmeSecrets(v any) []channelSecret {
 	case *pfbCredentials:
 		return x.secrets()
 	case *pfbIPSettings:
+		return x.secrets()
+	case *netplaneDevice:
 		return x.secrets()
 	}
 	return nil

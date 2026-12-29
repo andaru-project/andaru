@@ -211,6 +211,10 @@ func normalizeDeclaration(d *declaration) {
 	}
 	slices.SortFunc(d.DDNS, func(a, b ddnsEntry) int { return strings.Compare(a.ID, b.ID) })
 	normalizePfBlockerNG(&d.PfBlockerNG)
+	if len(d.Netplane.Devices) == 0 {
+		d.Netplane.Devices = nil
+	}
+	slices.SortFunc(d.Netplane.Devices, func(a, b netplaneDevice) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.CAs, func(a, b pkiCA) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.Certificates, func(a, b pkiCertificate) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.TLSCryptKeys, func(a, b tlsCryptKey) int { return strings.Compare(a.ID, b.ID) })

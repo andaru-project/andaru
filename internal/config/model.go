@@ -441,6 +441,7 @@ type declaration struct {
 	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
 	OIDC             *oidcSettings    `json:"oidc,omitempty"`
 	PfBlockerNG      pfbSettings      `json:"pfblockerng,omitzero"`
+	Netplane         netplaneSettings `json:"netplane,omitzero"`
 }
 
 type addonInterface struct {

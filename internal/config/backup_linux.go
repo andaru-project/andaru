@@ -47,7 +47,7 @@ type decodedBackup struct {
 }
 
 // Export captures logical documents from one saved pair, never public views or SQL rows: version's, "" the saved
-// head's.
+// head's. The devices Netplane polls and their credentials are in neither document.
 func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool) (result BackupDocuments, err error) {
 	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
 		result.SavedVersion = state.Version
@@ -55,6 +55,12 @@ func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool
 		// A head that waits for decisions is exported as saved, so a restore of the backup still asks them.
 		if len(state.questions) > 0 {
 			result.Configuration = state.storedBody
+		} else if len(state.Config.Netplane.Devices) > 0 {
+			d := state.Config
+			d.Netplane = netplaneSettings{}
+			if result.Configuration, err = canonical(d); err != nil {
+				return err
+			}
 		}
 		if includeSecrets {
 			result.ConfigurationSecrets, err = exportBackupSecrets(state.Secrets)
@@ -82,8 +88,11 @@ func (input RestoreDocuments) Portable(target Version) (RestoreDocuments, error)
 	total := 0
 	matched := false
 	for _, entries := range stored.Scopes {
-		total += len(entries)
 		for _, entry := range entries {
+			if entry.Kind == netplaneSecretKind { // kept as it was, whatever the restore held
+				continue
+			}
+			total++
 			if entry.Version == target {
 				matched = true
 			}
@@ -97,6 +106,7 @@ func (input RestoreDocuments) Portable(target Version) (RestoreDocuments, error)
 	return RestoreDocuments{Configuration: input.Configuration, ConfigurationSecrets: secrets}, err
 }
 
+// exportBackupSecrets is doc as a backup holds it, without the credentials of the devices Netplane polls.
 func exportBackupSecrets(doc secretDocument) ([]byte, error) {
 	scopes := make(map[string]map[string]backupSecretEntry, len(doc.Scopes))
 	for scope, entries := range doc.Scopes {
@@ -105,6 +115,9 @@ func exportBackupSecrets(doc secretDocument) ([]byte, error) {
 		}
 		copied := make(map[string]backupSecretEntry, len(entries))
 		for name, entry := range entries {
+			if entry.Kind == netplaneSecretKind {
+				continue
+			}
 			copied[name] = backupSecretEntry{Kind: entry.Kind, Value: entry.Value}
 		}
 		scopes[scope] = copied
