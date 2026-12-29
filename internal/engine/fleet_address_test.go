@@ -127,12 +127,15 @@ func TestDeviceAddresses(t *testing.T) {
 	}
 }
 
-// refusal is the key of the message err carries, "" for none.
+// refusal is the key of the message err carries, "" for no error at all.
 func refusal(err error) msg.Key {
+	if err == nil {
+		return ""
+	}
 	if m, ok := errors.AsType[*msg.Error](err); ok {
 		return m.Key
 	}
-	return ""
+	return "an error without a message"
 }
 
 func TestEndpointHost(t *testing.T) {
