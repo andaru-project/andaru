@@ -42,10 +42,10 @@ default, or **btrfs**.
 
 | Partition | File system | Holds |
 | --- | --- | --- |
-| root | XFS, 16 GiB | The images. Fedora CoreOS's part of one is 1.6 GB, and a box has two or three |
+| root | XFS, 12 GiB | The images. One takes 1.6 GiB, and a box has two or three. The size is final: the next partition follows, and XFS cannot shrink |
 | `andaru-var` | XFS or btrfs, the rest of the disk | `/var` |
 
-An installation needs a disk sold as 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
+An installation needs a disk of 24 GB, up from 8, and 32 GB or more is recommended (owner, 2026-12-29). `/boot` and the EFI partition stay as they are.
 
 **One directory for the state.** Everything a rollback must put back is in `/var/lib/andaru`:
 
@@ -76,7 +76,7 @@ the stateroot from the kernel's `ostree=` argument and mounts that directory (`X
 The bootloader's entry thus still decides on the image and its `/var` in one step. ostree writes a `var.mount` of its
 own, which would hide a unit in `/usr`; one from a generator's early directory goes before both.
 
-**The installer** writes Fedora CoreOS as today, grows the root partition to 16 GiB instead of to the end of the disk,
+**The installer** writes Fedora CoreOS as today, grows the root partition to 12 GiB instead of to the end of the disk,
 makes the second partition with the chosen file system and the installation's directory, and puts the archive and the
 seed there. The Ignition file mounts it for the one boot that has no generator yet. An unattended installation names the
 file system with the kernel argument `andaru.fs=`, and gets XFS without one.
@@ -372,7 +372,7 @@ By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that pro
 - **Unit tests:** each row of the early unit's table; a snapshot and a restore cut at each step; each check, with a
   fault of its own; what was down before; no restart when the previous image fails too; the 60 seconds, with an injected
   clock; that every route and helper that changes something refuses.
-- **Install gate, for the disk:** on a disk of 32 GB, its present steps install, reset and run an add-on on the new
+- **Install gate, for the disk:** on a disk of 24 GB, its present steps install, reset and run an add-on on the new
   layout, under the enforcing policy. They also check that `/var` is the directory of the running installation, before
   and after the reset.
 - **Install gate, one new step for the rollback:** the update it already builds gets a twin whose engine cannot start

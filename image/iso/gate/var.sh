@@ -23,7 +23,7 @@ check "the unit of /var" "$(systemctl show -P FragmentPath var.mount)" /run/syst
 check "the other installations' /var" "$(mkdir -p /run/gate-var && mount "$1" /run/gate-var && ls -A /run/gate-var && umount /run/gate-var)" "$stateroot"
 # The root partition ends where andaru-var starts, which may cost it its last MiB.
 size=$(($(lsblk -nbro SIZE "$(findmnt -nvo SOURCE /sysroot)") >> 20))
-[ "$size" -ge 16383 ] && [ "$size" -le 16384 ] || { echo "the root partition has $size MiB" >&2; exit 1; }
+[ "$size" -ge 12287 ] && [ "$size" -le 12288 ] || { echo "the root partition has $size MiB" >&2; exit 1; }
 
 # What the options say of compression, access times and defragmentation: the gate chooses lzo in place of zstd.
 options=$(findmnt -nro OPTIONS --mountpoint /var | tr , '\n' | grep -E '^(compress|noatime|relatime|autodefrag)' | sort | tr '\n' ' ')

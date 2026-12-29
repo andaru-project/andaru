@@ -179,7 +179,7 @@ ip link set lan up
 ip tuntap add wan mode tap
 ip addr add "$WAN_CLIENT" dev wan
 ip link set wan up
-qemu-img create -q -f qcow2 "$work/disk.qcow2" 31000000000 # the smallest the installer takes
+qemu-img create -q -f qcow2 "$work/disk.qcow2" 24000000000 # the smallest the installer takes
 cp "$OVMF_VARS" "$work/vars.fd"
 
 # boot QEMU-ARGS...: starts the VM; its serial console is appended to the console log and takes input from keys.

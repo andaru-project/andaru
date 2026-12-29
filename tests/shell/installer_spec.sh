@@ -114,11 +114,11 @@ Describe 'andaru-install'
       The output should equal 'sda /dev/sda 32000000000 QEMU_HARDDISK
 vdb /dev/vdb 128849018880 '
     End
-    It 'takes a disk sold as 32 GB, and none that is smaller'
+    It 'takes a disk of 24 GB, and none that is smaller'
       sized() { disks "$(echo "$stick" | jq --argjson size "$1" '(.blockdevices[] | select(.name == "sda")).size = $size')" sdb | cut -d' ' -f1 | paste -sd' '; }
-      When call sized 31000000000
+      When call sized 24000000000
       The output should equal "sda vdb"
-      The value "$(sized 30999999999)" should equal vdb
+      The value "$(sized 23999999999)" should equal vdb
     End
     It 'refuses a disk other than the target with a file system labeled boot'
       When call other_partitions "$(cat "$data/lsblk-stray-boot.json")" sda
@@ -510,11 +510,11 @@ enp2s0 52:54:00:aa:bb:02'
       When call write_install
       The status should equal 0
       The output should include 'andaru-install: coreos-installer install /dev/sda'
-      # 1050624 units of 512 bytes are 525312 KiB; 16 GiB on is 17302528.
+      # 1050624 units of 512 bytes are 525312 KiB; 12 GiB on is 13108224.
       The contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --ignition-file $DEST_IGN
 sgdisk --disk-guid=R --move-second-header /dev/sda
 udevadm settle
-sgdisk --new=5:17302528K:0 --change-name=5:andaru-var /dev/sda
+sgdisk --new=5:13108224K:0 --change-name=5:andaru-var /dev/sda
 udevadm settle
 growpart /dev/sda 4
 mkfs.xfs -q -f /dev/sda5
