@@ -52,6 +52,51 @@ configuration with automatic rollback protection, and native
   anti-lockout rules, typed secrets with automatic scrubbing, RBAC + OIDC SSO, and
   built-in Netplane topology.
 
+## Event bus & add-on permissions
+
+Andaru's subsystems, services, web UI, and containerized add-ons coordinate over an
+embedded SQLite-backed event bus (JSON lines over isolated Unix sockets) with explicit,
+double-sided topic permissions:
+
+```mermaid
+flowchart LR
+    R["andaru realize<br>(root socket)"]:::sys
+    S["System services<br>(SO_PEERCRED socket)"]:::sys
+    A["Podman add-ons<br>(per-addon token + queue)"]:::addon
+
+    subgraph E["Andaru Engine"]
+        G["Publish &amp; Subscribe<br>Topic Grants"]:::gate
+        B[("Event Bus<br>SQLite log + live pub/sub")]:::bus
+        N["Notifications<br>(durable consumer)"]:::sys
+        W["Web UI SSE<br>(session + RBAC)"]:::ui
+    end
+
+    R <--> G
+    S <--> G
+    A <--> G
+    G <--> B
+    B --> N
+    B --> W
+
+    classDef sys fill:#6ea8fe,stroke:#3d6fd9,color:#111
+    classDef addon fill:#c9a0f5,stroke:#9059d1,color:#111
+    classDef gate fill:#ffd27d,stroke:#c48b28,color:#111
+    classDef bus fill:#7ed6a2,stroke:#3d9e6a,color:#111
+    classDef ui fill:#e2e8f0,stroke:#64748b,color:#111
+```
+
+- **Separate trust boundaries:** Root tools (`andaru realize`), unprivileged services
+  (verified via `SO_PEERCRED`), and containerized add-ons (per-add-on runtime token) each
+  connect on their own Unix socket. Browsers never touch the bus directly; the engine
+  streams allowed events over SSE.
+- **Permissions at both ends:** Every publish and subscribe topic (`config/head`,
+  `apply/+`, `alias/+`, `certificate/+`, `notification/<source>`) is checked against
+  explicit grants. Only the notification subsystem may subscribe to `notification/#`.
+- **Android-style add-on grants:** An add-on's manifest requests the topics it wants; the
+  administrator grants or denies each explicitly at install or when an update asks for a
+  new topic. Grants are never auto-added, revoking one disconnects and restarts the
+  add-on, and every add-on must function with any grant denied.
+
 ## What's included today
 
 - **Networking & routing:** Physical links (matched by permanent MAC), VLANs, bonds,
