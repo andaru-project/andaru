@@ -4,27 +4,51 @@ package reset
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 )
 
-func TestCheckApplyIdleAsksForTheRealizers(t *testing.T) {
-	for running, idle := range map[string]bool{"": true, "andaru-leases.service loaded active running\n": false} {
-		var seen [][]string
-		err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
-			seen = append(seen, slices.Clone(args))
-			return []byte(running), nil
+func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		busy int // how many answers name a running job
+		idle bool
+	}{"idle": {0, true}, "a job that ends": {3, true}, "a job that does not end": {1 << 30, false}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var seen [][]string
+				err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
+					seen = append(seen, slices.Clone(args))
+					if len(seen) <= tc.busy {
+						return []byte("andaru-prefixes.service loaded activating start\n"), nil
+					}
+					return nil, nil
+				})
+				if (err == nil) != tc.idle {
+					t.Error(err)
+				}
+				for _, unit := range []string{"andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service"} {
+					if !slices.Contains(seen[0], unit) {
+						t.Errorf("%s not asked for: %q", unit, seen)
+					}
+				}
+			})
 		})
-		if (err == nil) != idle {
-			t.Errorf("%q: %v", running, err)
-		}
-		for _, unit := range []string{"andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service"} {
-			if !slices.Contains(seen[0], unit) {
-				t.Errorf("%s not asked for: %q", unit, seen)
-			}
-		}
+	}
+}
+
+// A systemd that does not answer is no job that ends.
+func TestCheckApplyIdleReportsAFailedQuestionAtOnce(t *testing.T) {
+	asked := 0
+	err := CheckApplyIdle(t.Context(), t.TempDir(), func(context.Context, string, ...string) ([]byte, error) {
+		asked++
+		return nil, os.ErrPermission
+	})
+	if !errors.Is(err, os.ErrPermission) || asked != 1 {
+		t.Errorf("asked %d times: %v", asked, err)
 	}
 }
 
