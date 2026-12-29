@@ -77,9 +77,10 @@ func (d deviceAddresses) refuse(ctx context.Context, addr netip.Addr) *msg.Error
 }
 
 // dialControl is the net.Dialer.Control of every connection to a device: the socket exists, and nothing was sent yet.
-func (d deviceAddresses) dialControl(_, address string, _ syscall.RawConn) error {
+func (d deviceAddresses) dialControl(network, address string, _ syscall.RawConn) error {
 	to, err := netip.ParseAddrPort(address)
-	if err != nil { // a Unix socket's path
+	// A Unix socket's path, which can look like an address and a port.
+	if err != nil || strings.HasPrefix(network, "unix") {
 		return msg.New(fleetUnixSocketForbidden)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), deviceLookupWait)

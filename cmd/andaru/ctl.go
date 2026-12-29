@@ -44,7 +44,7 @@ type applyReply struct {
 }
 
 // objectIDPattern is an object's ID. That of a feed of pfBlockerNG's is a UUID alone.
-var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|lsc|hok|fcr)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|lsc|hok|fcr|ca|crt|tck|aca|aco)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
@@ -61,17 +61,18 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // validChanged checks one batch-result item as the store emits it: filter collections are dotted,
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
-	switch item.Collection {
-	case config.CollectionManagement, config.CollectionOutboundNAT, config.CollectionDNS, config.CollectionUPnP, config.CollectionMetrics, config.CollectionLogs, config.CollectionSystem, config.CollectionOIDC, config.CollectionPfBlockerNGIPSettings:
-		var value map[string]any
-		return item.ID == string(item.Collection) && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
-	case config.CollectionRules, config.CollectionPortForwards, config.CollectionOneToOneNAT, config.CollectionPfBlockerNGIPLists, config.CollectionPfBlockerNGHooks:
-		if item.ID == string(item.Collection) {
-			return validVersion(item.Version) && item.Version != "0"
-		}
-	case config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionAddressAliases, config.CollectionPortAliases, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionChannels, config.CollectionRoles, config.CollectionRoutes, config.CollectionWireGuard, config.CollectionIPsec, config.CollectionOpenVPN, config.CollectionDDNS, config.CollectionPfBlockerNGIPFeeds, config.CollectionPfBlockerNGScripts, config.CollectionPfBlockerNGCredentials:
-	default:
+	saved := validVersion(item.Version) && item.Version != "0"
+	switch {
+	case !slices.Contains(config.Collections(), item.Collection):
 		return false
+	case item.Collection.Singleton():
+		var value map[string]any
+		return item.ID == string(item.Collection) && (item.Deleted || saved && json.Unmarshal(item.Value, &value) == nil)
+	case item.Collection.Ordered() && item.ID == string(item.Collection):
+		return saved
+	case item.Collection == config.CollectionAddons: // known by its manifest's ID, and without a name
+		var value struct{ ID string }
+		return addon.ValidID(item.ID) && (item.Deleted || saved && json.Unmarshal(item.Value, &value) == nil && value.ID == item.ID)
 	}
 	return objectIDPattern.MatchString(item.ID) && (item.Deleted || validObject(config.ObjectView{Value: item.Value, Version: item.Version}))
 }

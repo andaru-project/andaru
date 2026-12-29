@@ -65,8 +65,8 @@ English.
   `x.other`), with exactly the arguments its text names, and `count: number` for a family. A union of keys, as a
   ternary builds, must be given arguments when any of them has placeholders, and is checked against any one key's. The types come from
   `web/src/catalogArgs.ts`, which `web/scripts/catalog-types.mjs` (`npm run catalog:types`) writes from `en.json`; a
-  test regenerates it in memory and fails when the checked-in file is stale, and `npm run typecheck` and `npm run build`
-  regenerate it first. A key built at runtime is a template
+  test regenerates it in memory and fails when the checked-in file is stale. `npm run build` regenerates it first;
+  `npm run typecheck` checks the file as it is, so that CI sees a stale one. A key built at runtime is a template
   whose varying part has a union type, so the compiler still checks every key it can build; `engineText` resolves the
   engine's keys through an untyped lookup.
 - **Unused keys:** a test fails on an `en.json` entry no code uses: one whose key is no string in `web/src` outside tests, matches
