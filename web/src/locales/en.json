@@ -3491,7 +3491,7 @@
   "engine.notify.update.found": "What the check found last:",
   "engine.notify.update.logs": "System › Logs shows what happened in that start, from {time} on.",
   "engine.notify.update.stays.detail": "There is no earlier version to go back to, so it keeps running. Changes are possible, and Andaru goes on checking it.",
-  "engine.notify.update.stays.subject": "Version {version} did not pass its check",
+  "engine.notify.update.stays.subject": "{version} did not pass its check",
   "engine.notify.update.undone.detail": "The previous version runs again, with the settings, accounts and add-on data from before the update.",
   "engine.notify.update.undone.subject": "The update to {version} was undone",
   "engine.notify.upgrade.detail": "Nothing can be saved or applied until they are answered.",
