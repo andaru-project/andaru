@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
 )
 
 // Message keys of why an update did not pass, and of what the check found.
@@ -45,14 +46,15 @@ const (
 type Failed struct {
 	Image string `json:"image"`
 	// OSName is the image's PRETTY_NAME: Andaru <version> (Fedora CoreOS <build>).
-	OSName   string  `json:"version"`
-	Digest   string  `json:"digest"`
-	Booted   string  `json:"booted"` // when its last start began
-	At       string  `json:"at"`     // when its trial ended
-	Checks   []Fault `json:"checks"`
-	Why      Why     `json:"why"`
-	Detail   string  `json:"detail"`
-	Reverted bool    `json:"reverted"` // the image before it runs again, with the state from before the update
+	OSName string  `json:"version"`
+	Digest string  `json:"digest"`
+	Booted string  `json:"booted"` // when its last start began
+	At     string  `json:"at"`     // when its trial ended
+	Checks []Fault `json:"checks"`
+	Why    Why     `json:"why"`
+	// Output is what the commands that failed wrote.
+	Output   string `json:"detail"`
+	Reverted bool   `json:"reverted"` // the image before it runs again, with the state from before the update
 }
 
 // LastFailed is the last update that did not pass, nil for none. A value of a kind that this Andaru does not expect, from
@@ -114,10 +116,10 @@ func (f Failed) Reason() *msg.Error {
 	case WhyLeft:
 		return msg.New(whyLeftText)
 	case WhySnapshot:
-		if f.Detail == "" {
+		if f.Output == "" {
 			return msg.New(whySnapshotText)
 		}
-		return msg.New(whySnapshotError).With(map[string]any{"detail": f.Detail})
+		return msg.New(whySnapshotError).With(map[string]any{"detail": redact.Text(f.Output, redact.Known())})
 	}
 	return msg.New(whyOther)
 }

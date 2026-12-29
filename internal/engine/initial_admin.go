@@ -73,16 +73,21 @@ func auditReset(ctx context.Context, r *config.SeedReset, record func(context.Co
 		At: r.At, Actor: authz.Actor(r.Actor), Source: r.Source, Action: audit.ActionFactoryResetStarted,
 		Result: audit.ResultSuccess, Category: audit.CategoryProtected, Metadata: map[string]string{audit.MetadataReasonCode: reason},
 	}
-	_, err := record(ctx, event)
-	if errors.Is(err, audit.ErrInvalid) {
-		// A box without a battery for its clock can be behind the reset's time, which the store refuses: the time is now.
-		event.At = time.Time{}
-		_, err = record(ctx, event)
-	}
-	if err != nil {
+	if err := recordAt(ctx, event, record); err != nil {
 		// The seed goes once it is saved; the system log keeps who asked.
 		slog.ErrorContext(ctx, "record who started the factory reset", "error", err, "actor_kind", r.Actor.Kind, "actor_id", r.Actor.ID, "source", r.Source)
 	}
+}
+
+// recordAt records an event of before this start of the engine.
+func recordAt(ctx context.Context, event audit.Event, record func(context.Context, audit.Event) (audit.Event, error)) error {
+	_, err := record(ctx, event)
+	if errors.Is(err, audit.ErrInvalid) {
+		// A box without a battery for its clock can be behind the event's time, which the store refuses: the time is now.
+		event.At = time.Time{}
+		_, err = record(ctx, event)
+	}
+	return err
 }
 
 // readSeedAdmin reads the admin password's hashes from the install seed, and the factory reset that wrote it, if one

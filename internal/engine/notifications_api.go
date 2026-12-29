@@ -83,6 +83,13 @@ const (
 	noticeACMEFailed         msg.Key = "notify.acme.failed"
 	noticeCRLSubject         msg.Key = "notify.crl.subject"
 	noticeCRLDetail          msg.Key = "notify.crl.detail"
+
+	noticeUpdateUndoneSubject msg.Key = "notify.update.undone.subject"
+	noticeUpdateUndoneDetail  msg.Key = "notify.update.undone.detail"
+	noticeUpdateStaysSubject  msg.Key = "notify.update.stays.subject"
+	noticeUpdateStaysDetail   msg.Key = "notify.update.stays.detail"
+	noticeUpdateFound         msg.Key = "notify.update.found"
+	noticeUpdateLogs          msg.Key = "notify.update.logs"
 )
 
 const notificationsPath = "/api/v1/notifications"

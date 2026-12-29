@@ -43,6 +43,7 @@ type noticeBench struct {
 	clock       time.Time
 	fail        error
 	said        []notify.Raise
+	audits      auditLog
 }
 
 func newNoticeBench(t *testing.T) *noticeBench {
@@ -69,6 +70,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
 	b.listsEmpty = func() bool { return b.unlisted }
 	b.now = func() time.Time { return b.clock }
+	b.undone.dir, b.undone.audits = t.TempDir(), &b.audits
 	return b
 }
 

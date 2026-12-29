@@ -80,6 +80,7 @@ type updateAPI struct {
 	runner    updateRunner
 	checkIdle func(stateDir string) error
 	now       func() time.Time
+	boot      string
 
 	mu             sync.Mutex
 	busyOp         string
@@ -100,6 +101,7 @@ func newUpdateAPI(stateDir, updateDir string, runner updateRunner) http.Handler 
 		runner:    runner,
 		checkIdle: reset.CheckPendingApply,
 		now:       time.Now,
+		boot:      update.BootID(),
 	}
 }
 
@@ -170,6 +172,20 @@ func reconcileBootedStatus(st update.Status) update.Status {
 	return st
 }
 
+// shown is st as it is after what happened since bootc said it: a restart into another image, or a return from it.
+func (u *updateAPI) shown(ctx context.Context, st update.Status) update.Status {
+	st = reconcileBootedStatus(st)
+	r, err := update.ReadRecord(u.updateDir)
+	if err == nil {
+		st, err = st.WithFailed(r, u.boot)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "the last update that did not pass is not known", "error", err)
+	}
+	st.Boot = ""
+	return st
+}
+
 func (u *updateAPI) expireRebootLocked(now time.Time) {
 	if u.busyOp == "rebooting" && !u.rebootingUntil.IsZero() && !now.Before(u.rebootingUntil) {
 		u.busyOp = ""
@@ -184,7 +200,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable))
 		return
 	}
-	st = reconcileBootedStatus(st)
+	st = u.shown(r.Context(), st)
 	now := u.clock()
 	u.mu.Lock()
 	u.expireRebootLocked(now)
@@ -314,7 +330,7 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable))
 		return
 	}
-	writeJSON(w, r, http.StatusOK, reconcileBootedStatus(st))
+	writeJSON(w, r, http.StatusOK, u.shown(r.Context(), st))
 }
 
 // handleStage runs `bootc upgrade` asynchronously so slow image downloads never hit the 180s web
@@ -331,7 +347,7 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		st = update.Status{Supported: true}
 	}
-	st = reconcileBootedStatus(st)
+	st = u.shown(r.Context(), st)
 	st.State = update.StateStaging
 	st.Error = nil
 	starting := update.StartingProgress(startedAt)
