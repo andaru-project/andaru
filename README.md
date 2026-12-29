@@ -20,56 +20,51 @@
 
 Andaru is an open-source firewall and router appliance shipped as an immutable,
 cosign-signed [Fedora CoreOS](https://fedoraproject.org/coreos/) operating system image
-for `x86_64` and `aarch64`. It replaces mutable package-managed firewall hosts with a
-single Go engine, atomic `bootc` / ostree image updates, transactional `nftables`
-configuration with automatic rollback protection, and native
-[pfBlockerNG](https://github.com/pfBlockerNG/pfBlockerNG) integration.
+for `x86_64` and `aarch64`. It pairs a single Go engine and modern web interface with
+atomic OS updates, transactional `nftables` configuration with automatic rollback,
+containerized add-ons, and native [pfBlockerNG](https://github.com/pfBlockerNG/pfBlockerNG)
+integration.
 
-> **Status:** Early public preview (prereleases<!-- TODO: set target prerelease version before launch -->).
-> Every release passes an automated VM gate covering offline ISO installation, image
-> updates, rollback, and factory reset with SELinux enforcing. Configuration schemas and
-> API contracts remain provisional until 1.0.
+> **Status:** Early public availability. Andaru is ready to try in labs and home
+> networks, with active iteration ahead of 1.0.
 
 ## Why Andaru?
 
 - **Immutable Linux base.** Built on Fedora CoreOS for `x86_64` and `aarch64`, signed
   with cosign, and updated atomically via `bootc` / ostree. Rolling back an OS update is
-  a single reboot, and a factory reset deploys a clean stateroot instead of trying to
-  scrub a live filesystem.
-- **Tight pfBlockerNG integration.** pfBlockerNG's Go Core and `nftables` Outpost ship
-  inside the appliance image under dedicated sandboxed users, managed through Andaru's
-  own UI, API, configuration history, and backups — not as a bolt-on package.
+  a single reboot, and a factory reset deploys a fresh installation instead of scrubbing
+  a live filesystem.
+- **Tight pfBlockerNG integration.** pfBlockerNG ships inside the appliance image under
+  dedicated sandboxed users, managed through Andaru's own UI, API, configuration history,
+  and backups — not as a bolt-on package.
 - **Configuration management.** Every setting lives in one versioned store. Edits are
   validated and saved without touching live networking, previewed before activation, and
-  applied atomically behind a confirmation rollback timer (30–600 seconds), with portable
-  encrypted backups and Git-backed active/standby settings sync.
-- **Containerized add-ons and event bus.** Curated, digest-pinned Podman containers
-  (rootless systemd services by default, or rootful Quadlet units when `systemAccess` is
-  needed) with manifest-rendered settings (zero third-party JavaScript in the web UI),
-  one-boot safe mode, and an authenticated event bus where add-ons request
-  publish/subscribe topics that administrators explicitly grant or revoke.
-- **Modern Linux firewall stack & security.** `nftables`, `systemd-networkd`, Kea
-  DHCPv4/v6, Unbound DNS, WireGuard, strongSwan IPsec, OpenVPN, SELinux enforcing,
-  anti-lockout rules, typed secrets with automatic scrubbing, RBAC + OIDC SSO, and
-  built-in Netplane topology.
+  applied atomically behind a confirmation rollback timer, with portable encrypted
+  backups and Git-backed active/standby settings sync.
+- **Containerized add-ons and event bus.** Curated, digest-pinned Podman containers with
+  manifest-rendered settings (zero third-party JavaScript in the web UI), one-boot safe
+  mode, and an authenticated event bus with explicit per-topic permissions.
+- **Complete Linux firewall stack.** `nftables`, `systemd-networkd`, Kea DHCPv4/v6,
+  Unbound DNS, WireGuard, strongSwan IPsec, OpenVPN, SELinux enforcing, RBAC with OpenID
+  Connect SSO, and built-in Netplane network topology.
 
 ## Event bus & add-on permissions
 
-Andaru's subsystems, services, web UI, and containerized add-ons coordinate over an
-embedded SQLite-backed event bus (JSON lines over isolated Unix sockets) with explicit,
-double-sided topic permissions:
+Andaru's internal components, system services, web UI, and containerized add-ons
+communicate through an embedded event bus with separate trust boundaries and explicit
+publish/subscribe permissions:
 
 ```mermaid
 flowchart LR
-    R["andaru realize<br>(root socket)"]:::sys
-    S["System services<br>(SO_PEERCRED socket)"]:::sys
-    A["Podman add-ons<br>(per-addon token + queue)"]:::addon
+    R["Core Helpers<br>(root socket)"]:::sys
+    S["System Services<br>(peer-verified socket)"]:::sys
+    A["Sandboxed Add-ons<br>(per-addon token &amp; queue)"]:::addon
 
     subgraph E["Andaru Engine"]
         G["Publish &amp; Subscribe<br>Topic Grants"]:::gate
-        B[("Event Bus<br>SQLite log + live pub/sub")]:::bus
-        N["Notifications<br>(durable consumer)"]:::sys
-        W["Web UI SSE<br>(session + RBAC)"]:::ui
+        B[("Event Bus<br>durable log + live pub/sub")]:::bus
+        N["Notifications"]:::sys
+        W["Web UI<br>(SSE + RBAC)"]:::ui
     end
 
     R <--> G
@@ -86,71 +81,37 @@ flowchart LR
     classDef ui fill:#e2e8f0,stroke:#64748b,color:#111
 ```
 
-- **Separate trust boundaries:** Root tools (`andaru realize`), unprivileged services
-  (verified via `SO_PEERCRED`), and containerized add-ons (per-add-on runtime token) each
-  connect on their own Unix socket. Browsers never touch the bus directly; the engine
-  streams allowed events over SSE.
-- **Permissions at both ends:** Every publish and subscribe topic (`config/head`,
-  `apply/+`, `alias/+`, `certificate/+`, `notification/<source>`) is checked against
-  explicit grants. Only the notification subsystem may subscribe to `notification/#`.
-- **Android-style add-on grants:** An add-on's manifest requests the topics it wants; the
-  administrator grants or denies each explicitly at install or when an update asks for a
-  new topic. Grants are never auto-added, revoking one disconnects and restarts the
-  add-on, and every add-on must function with any grant denied.
+- **Isolated trust boundaries.** Core helpers, unprivileged services, and add-on
+  containers each connect on their own Unix socket. Browsers never touch the bus; the
+  engine streams authorized events over Server-Sent Events.
+- **Permissions at both ends.** Every publish and subscribe topic is checked against
+  explicit grants. Only the notification subsystem can subscribe to notifications.
+- **Android-style add-on grants.** Add-on manifests declare the topics they want; you
+  grant or deny each explicitly at install or when an update requests a new one. Grants
+  are never added automatically, revoking one restarts the add-on, and add-ons must work
+  with any grant denied.
 
-## What's included today
+## What's included
 
-- **Networking & routing:** Physical links (matched by permanent MAC), VLANs, bonds,
-  bridges, PPPoE, IPv4/IPv6, DHCPv6 prefix delegation, static routes, virtual IPs (Proxy
-  ARP / Proxy NDP), routed blocks, Kea DHCPv4/v6, Unbound DNS, Dynamic DNS, UPnP/NAT-PMP.
-- **Firewall & NAT:** Zone-based `nftables` rules with live counters, port forwarding
-  (with reflection/hairpin), outbound and 1:1 NAT, address/port aliases, dynamic alias
-  feeds, traffic simulator, and live connection viewer.
-- **Built-in pfBlockerNG (IP):** IPv4 and IPv6 Deny, Permit, Match, Alias, and Exempt
-  lists; curated Feeds catalog, shared feeds, Custom Sources, local `file://` feeds,
-  GeoIP, Reputation, Kill States, Temporary Unlocks, and sandboxed Starlark scripts and
-  Update hooks.
-- **VPNs & PKI:** WireGuard, IPsec (strongSwan), OpenVPN, internal CA/certificates, and
-  ACME (Let's Encrypt).
-- **Identity, backups & observability:** Web UI and `andaru ctl` CLI with man pages,
-  local users, custom RBAC roles, API tokens, OpenID Connect SSO, audit log, portable
-  encrypted backups, Git-backed settings sync (including active/standby nodes),
-  Prometheus metrics, journald log spaces, rsyslog forwarding, and notifications.
-- **Topology & Netplane:** Built-in topology map, VLAN flow, devices, clients, and
-  diagnostics; also published as standalone `ghcr.io/andaru-project/netplane` for
-  multi-vendor fleets (Andaru, OpenWrt, OPNsense, pfSense, UniFi, SNMP).
-
-## Roadmap — what's coming next
-
-- **pfBlockerNG DNS & full integration ([#112](https://github.com/andaru-project/andaru/issues/112)):**
-  - `pfB-DNS` on port 53 (recursive via Unbound on loopback, or direct forwarding) and
-    encrypted DNS to clients (DoT, DoH, DoQ).
-  - DNSBL blocking, category blacklists, whitelists, and SafeSearch.
-  - Per-list firewall rule logging and pfBlockerNG Prometheus metrics.
-  - CrowdSec decision blocking and HAProxy SPOA integration over a Unix socket.
-  - Unified traffic simulator powered by pfBlockerNG's shared evaluator.
-  - Users, User Groups, and time-based DNS policies.
-- **Firewall rule schedules ([#697](https://github.com/andaru-project/andaru/issues/697)):**
-  Time-based firewall rules with optional termination of open connections at schedule
-  boundaries, sharing the schedule engine with pfBlockerNG.
-- **Automatic rollback on failed image updates ([#712](https://github.com/andaru-project/andaru/issues/712)):**
-  Dedicated `andaru-var` data partition (XFS or btrfs, 32 GB minimum disk) with trial
-  boots and a pre-boot state snapshot that automatically reverts both the OS image and
-  state if a newly updated image fails to come up healthy.
-- **Networking enhancements:** Multi-address IPv6 local DNS overrides
-  ([#289](https://github.com/andaru-project/andaru/issues/289)) and CARP / additional
-  virtual IP modes ([#43](https://github.com/andaru-project/andaru/issues/43)).
+| Area | Highlights |
+| --- | --- |
+| **Networking & routing** | Physical links (matched by MAC), VLANs, bonds, bridges, PPPoE, IPv4/IPv6, DHCPv6-PD, static routes, virtual IPs (Proxy ARP/NDP), Kea DHCPv4/v6, Unbound DNS, DDNS, UPnP/NAT-PMP |
+| **Firewall & NAT** | Zone-based `nftables` rules with live counters, port forwarding (with reflection), outbound & 1:1 NAT, static & dynamic aliases, traffic simulator, live connections |
+| **Built-in pfBlockerNG** | IPv4/IPv6 lists, curated Feeds catalog, Custom Sources, GeoIP, Reputation, Kill States, Temporary Unlocks, sandboxed Starlark scripts & hooks *(DNSBL & `pfB-DNS` in active development)* |
+| **VPNs & PKI** | WireGuard, IPsec (strongSwan), OpenVPN, internal CA/certificates, ACME (Let's Encrypt) |
+| **Operations & identity** | Web UI & CLI with man pages, RBAC, API tokens, OpenID Connect SSO, audit log, encrypted backups, Git active/standby sync, Prometheus metrics, journald/rsyslog, notifications |
+| **Topology & Netplane** | Built-in topology map, VLAN flow, devices, and clients — also shipped standalone as `ghcr.io/andaru-project/netplane` for multi-vendor networks |
 
 ## Quick start
 
 1. **Download** `andaru-<version>-x86_64.iso` (or `aarch64`), `SHA256SUMS`, and
    `SHA256SUMS.cosign.bundle` from
-   [GitHub Releases](https://github.com/andaru-project/andaru/releases), along with the
-   release public key [`image/cosign.pub`](image/cosign.pub):
+   [GitHub Releases](https://github.com/andaru-project/andaru/releases), along with
+   [`image/cosign.pub`](image/cosign.pub):
    ```sh
    curl -fsSLO https://raw.githubusercontent.com/andaru-project/andaru/main/image/cosign.pub
    ```
-2. **Verify** the signed checksum manifest and the exact ISO you are installing:
+2. **Verify** the signed checksum manifest and the ISO you are installing:
    ```sh
    cosign verify-blob \
      --key cosign.pub \
@@ -159,28 +120,25 @@ flowchart LR
 
    grep '  andaru-<version>-x86_64\.iso$' SHA256SUMS | sha256sum -c -
    ```
-3. **Install offline:** Write the ISO to USB or attach it to a VM, boot, and pick the
-   target disk, management interface, static IPv4 address, optional management DHCP range,
-   and `admin` password. When installation finishes, press Enter to power off, remove the
-   install medium, and power the machine back on.
-4. **Sign in:** On first boot, Andaru deploys the embedded image, reboots once, and
-   prints the management URL and TLS certificate fingerprint on the console. Open
-   `https://<management-ip>:8443` and sign in as `admin`.
+3. **Install offline:** Write the ISO to USB or attach it to a VM, boot, and follow the
+   installer prompts. When it finishes, press Enter to power off, remove the install
+   medium, and power back on.
+4. **Sign in:** On first boot, Andaru deploys the image and prints the management URL and
+   TLS certificate fingerprint on the console. Open `https://<management-ip>:8443` and
+   sign in as `admin`.
 
 See **[Getting Started](docs/getting-started.md)** for the full walkthrough.
 
 ## Security & isolation
 
-- **Signed images only:** The appliance enforces cosign signature verification for all OS
-  updates (`ghcr.io/andaru-project/andaru` and its Quay mirror) and refuses unsigned
-  images.
-- **SELinux enforcing & least privilege:** Core services, pfBlockerNG Core, pfBlockerNG
-  Outpost, and add-ons run under dedicated users and strict sandboxes.
-- **Secret hygiene:** Stored secrets travel as typed values in Go and are scrubbed as a
-  backstop from logs, event-bus messages, API errors, and notifications.
+- **Signed images only:** OS updates enforce cosign signature verification and refuse
+  unsigned images.
+- **SELinux enforcing & least privilege:** Core services, pfBlockerNG, and add-ons run
+  under dedicated users and sandboxes.
+- **Secret hygiene:** Stored secrets are typed values in Go and scrubbed as a backstop
+  from logs, event-bus messages, API errors, and notifications.
 - **Lockout & recovery safety:** Built-in anti-lockout rules, rollback timers, optional
-  trusted recovery LAN segments, one-boot safe mode (disabling add-ons), and clean
-  stateroot factory resets.
+  recovery LAN segments, one-boot safe mode, and clean factory resets.
 
 ## Reference & documentation
 
@@ -202,6 +160,6 @@ Browse the full [documentation index](docs/README.md) or jump straight to a guid
 
 [AGPL-3.0](LICENSE).
 
-Third-party components shipped in the appliance image retain their own licenses;
-pfBlockerNG components are licensed under the Apache License 2.0
+Third-party components in the appliance image retain their own licenses; pfBlockerNG
+components are licensed under the Apache License 2.0
 (`/usr/share/licenses/pfblockerng/LICENSE` in the image).
