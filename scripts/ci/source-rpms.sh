@@ -18,7 +18,7 @@ for notice; do
 	cp "$notice" "$work/sources/"
 done
 LC_ALL=C sort -u -o "$work/urls" "$work/urls"
-(cd "$work/sources" && xargs -n 1 -P 4 curl -fsSO --retry 5 --retry-all-errors <"$work/urls")
+(cd "$work/sources" && xargs -n 1 -P 4 curl -fsSO --retry 5 --retry-all-errors --speed-limit 1000 --speed-time 60) <"$work/urls"
 # Their digests: Koji serves them without a signature.
 rpmkeys -K --nosignature "$work/sources/"*.src.rpm >"$work/checked" || { grep -v ': digests OK$' "$work/checked" >&2; exit 1; }
 tar -C "$work" --remove-files -cf "$work/tar" sources

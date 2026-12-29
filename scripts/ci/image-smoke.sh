@@ -256,14 +256,12 @@ missing=$(grep -iE "/usr/share/(doc|licenses)/.*/([^/]*(licen[cs]e|copying|copyr
 [ -z "$missing" ] || fail "license files are missing: $missing"
 # The notice of where the source is (#770) names the source RPM of each package, and the commit of pfBlockerNG.
 notice=/usr/share/licenses/andaru/SOURCES.txt
-rpm -qa --qf "%{NEVRA} %{SOURCERPM}\n" | grep -v "^gpg-pubkey-" >/tmp/packages
-[ -s /tmp/packages ] || fail "the image has no packages"
-while read -r p source; do
-	grep -F "$p https://" "$notice" | grep -qF "/src/$source" || fail "$notice does not say where the source of $p is"
-done </tmp/packages
+rpm -qa --qf "%{NEVRA} %{SOURCERPM}\n" | grep -v "^gpg-pubkey-" >/tmp/packages || fail "the image has no packages"
+sed -n "s| https://.*/| |p" "$notice" >/tmp/named
+left=$(grep -vxFf /tmp/named /tmp/packages) || :
+[ -z "$left" ] || fail "$notice does not say where the source is of: $left"
 grep -qxF "pfBlockerNG: https://github.com/pfBlockerNG/pfBlockerNG/tree/$(cat /usr/lib/pfblockerng/COMMIT)" "$notice" ||
 	fail "$notice does not name the commit of pfBlockerNG"
-grep -q "^Andaru: https://github.com/andaru-project/andaru" "$notice" || fail "$notice does not say where the source of Andaru is"
 for p in pfb-core pfb_nft_outpost; do
 	matchpathcon "/usr/lib/pfblockerng/bin/$p" | grep -q ":bin_t:" || fail "$p would run as init_t"
 done

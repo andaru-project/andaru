@@ -22,12 +22,6 @@ db=image
 [ "$1 $2" != '--dbpath /base' ] || { db=base; shift 2; }
 [ "$*" = '-qa --qf %{NEVRA} %{SOURCERPM}\n' ] && cat "$WORK/$db"
 RPM
-    cat >"$work/bin/dnf" <<'DNF'
-#!/bin/sh
-[ "$*" = '-q repoquery --latest-limit=1 --qf %{name}-%{evr}.%{arch} %{sourcerpm}\n syslinux-nonlinux' ] || exit 1
-[ -n "${NO_SYSLINUX:-}" ] || echo 'syslinux-nonlinux-6.04-0.38.fc45.noarch syslinux-6.04-0.38.fc45.src.rpm'
-DNF
-    printf '#!/bin/sh\necho "${MACHINE:-x86_64}"\n' >"$work/bin/uname"
     chmod +x "$work/bin/"*
   }
   cleanup() { rm -rf "$work"; }
@@ -40,16 +34,8 @@ DNF
     When call packages
     The output should equal "kea-hooks-1:3.0.2-1.fc45.x86_64 $koji/kea/3.0.2/1.fc45/src/kea-3.0.2-1.fc45.src.rpm
 kernel-7.3.6-300.fc45.x86_64 $koji/kernel/7.3.6/300.fc45/src/kernel-7.3.6-300.fc45.src.rpm
-Only on the install ISO, in the live system that runs the installer and its boot loader:
-moby-engine-29.1-1.fc45.x86_64 $koji/moby-engine/29.1/1.fc45/src/moby-engine-29.1-1.fc45.src.rpm
-syslinux-nonlinux-6.04-0.38.fc45.noarch $koji/syslinux/6.04/0.38.fc45/src/syslinux-6.04-0.38.fc45.src.rpm"
-  End
-
-  It 'names no syslinux for aarch64, whose ISO has none'
-    export MACHINE=aarch64
-    When call notice
-    The output should include 'moby-engine-29.1-1.fc45.x86_64 https'
-    The output should not include 'syslinux'
+Only on the install ISO, in the live system that runs the installer:
+moby-engine-29.1-1.fc45.x86_64 $koji/moby-engine/29.1/1.fc45/src/moby-engine-29.1-1.fc45.src.rpm"
   End
 
   Describe 'names the source of Andaru itself'
@@ -75,19 +61,17 @@ syslinux-nonlinux-6.04-0.38.fc45.noarch $koji/syslinux/6.04/0.38.fc45/src/syslin
     The stderr should include 'odd-1-1.x86_64 names no source RPM'
   End
 
-  It 'fails without a package'
-    : >"$work/image"
-    When call notice
-    The status should equal 1
-    The output should be present
-    The stderr should include 'no packages'
-  End
-
-  It 'fails when Fedora names no syslinux'
-    export NO_SYSLINUX=1
-    When call notice
-    The status should equal 1
-    The output should be present
-    The stderr should include 'no syslinux'
+  Describe 'needs both databases'
+    Parameters
+      image
+      base
+    End
+    It "fails without a package in the database of the $1"
+      : >"$work/$1"
+      When call notice
+      The status should equal 1
+      The output should be present
+      The stderr should include 'no packages'
+    End
   End
 End

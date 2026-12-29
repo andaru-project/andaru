@@ -56,9 +56,7 @@ RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
 COPY image/go-licenses.sh /
 RUN sh /go-licenses.sh /licenses/go /out/*
 
-FROM ${BASE_IMAGE} AS base
-
-FROM base
+FROM ${BASE_IMAGE}
 ARG VERSION=0.0.0-dev
 # The registry namespace whose images must carry a signature by COSIGN_PUB, except its andaru-nightly repository, which
 # needs the nightly key. The lab overrides both.
@@ -82,12 +80,13 @@ LABEL org.opencontainers.image.title="Andaru" \
 # the base (fedora-coreos-config's manifests), and an upgrade would undo that, as systemd-gpt-auto-generator's return
 # did (#83). systemd-networkd then resolves to the base's systemd version; other packages may upgrade. fedora-release
 # stays too: its os-release carries the Fedora CoreOS build (OSTREE_VERSION) the ISO build reads.
-# Last, while dnf has Fedora's package lists: the license files that the base leaves out, and the notice that says where
-# the source of each package is, which the ISO gets too (image/iso/build.sh).
+# Last, the license files that the base leaves out, and the notice that says where
+# the source of each package is, which the ISO gets too (image/iso/build.sh). pfBlockerNG's commit is filled in further
+# down, so that a new one does not run this step again.
 RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     --mount=type=bind,source=image/rpm-licenses.sh,target=/tmp/rpm-licenses.sh \
     --mount=type=bind,source=image/sources.sh,target=/tmp/sources.sh \
-    --mount=type=bind,from=base,source=/usr/share/rpm,target=/tmp/base-rpm \
+    cp -r /usr/share/rpm /tmp/base-rpm && \
     dnf -y versionlock add $(rpm -qa --qf '%{NAME}\n' | grep -E '^(systemd|grub2|shim|dracut|kernel|fedora-release)') && \
     dnf -y install systemd-networkd kea kea-hooks unbound ppp openvpn wireguard-tools strongswan miniupnpd node-exporter rsyslog rsyslog-openssl qemu-guest-agent traceroute ethtool man-db git-core openssh-clients && \
     dnf -y remove moby-engine containerd && \

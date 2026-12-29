@@ -9,26 +9,31 @@ Describe 'the license files of Fedora packages'
     mkdir -p "$work/bin" "$work/tmp" "$work/licenses" "$doc/present"
     echo 'of present' >"$doc/present/COPYING"
     cat >"$work/files" <<FILES
-present present-1-1.x86_64 $doc/present/COPYING
-absent absent-2-3.x86_64 $doc/absent/COPYING
-absent absent-2-3.x86_64 $doc/absent/BSD_LICENSE
-absent absent-2-3.x86_64 $doc/absent/README
-other other-4-5.noarch $doc/other-docs/LGPL
-other other-4-5.noarch $work/usr/bin/licensecheck
+present src-present-9-8.src.rpm x86_64 present-1-1.x86_64 $doc/present/COPYING
+absent src-absent-9-8.src.rpm x86_64 absent-2-3.x86_64 $doc/absent/COPYING
+absent src-absent-9-8.src.rpm x86_64 absent-2-3.x86_64 $doc/absent/BSD_LICENSE
+absent src-absent-9-8.src.rpm x86_64 absent-2-3.x86_64 $doc/absent/README
+other src-other-9-8.src.rpm noarch other-4-5.noarch $doc/other-docs/LGPL
+other src-other-9-8.src.rpm noarch other-4-5.noarch $doc/other-docs/BSD
+other src-other-9-8.src.rpm noarch other-4-5.noarch $doc/other-docs/NOTICE.txt
+other src-other-9-8.src.rpm noarch other-4-5.noarch $work/usr/bin/licensecheck
 FILES
     # Stand-ins: a downloaded package is a file that names itself, and holds each file as "<package> <path>".
     cat >"$work/bin/rpm" <<'RPM'
 #!/bin/sh
-[ "$1 $2 $3" = '-qa --qf [%{=NAME} %{=NVRA} %{FILENAMES}\n]' ] && cat "$WORK/files"
+[ "$1 $2 $3" = '-qa --qf [%{=NAME} %{=SOURCERPM} %{=ARCH} %{=NVRA} %{FILENAMES}\n]' ] && cat "$WORK/files"
 RPM
-    cat >"$work/bin/dnf" <<'DNF'
+    cat >"$work/bin/curl" <<'CURL'
 #!/bin/sh
-[ "$1 $2 $3" = '-y download --destdir' ] || exit 1
-dir=$4
-shift 4
-echo "$*" >"$WORK/asked"
-for package; do echo "$package" >"$dir/$package.rpm"; done
-DNF
+for url; do :; done
+echo "$url" >>"$WORK/asked"
+name=${url##*/}
+echo "${name%.rpm}" >"$name"
+CURL
+    cat >"$work/bin/rpmkeys" <<'KEYS'
+#!/bin/sh
+[ "$1 $2" = '-K --nosignature' ] && [ -z "${DAMAGED:-}" ]
+KEYS
     cat >"$work/bin/rpm2cpio" <<'CPIO'
 #!/bin/sh
 cat "$1"
@@ -47,19 +52,29 @@ CPIO
   restore() { WORK="$work" TMPDIR="$work/tmp" PATH="$work/bin:$PATH" sh "$script" "$work/licenses"; }
 
   It 'writes each missing one to the folder of its package, from that version of the package'
-    restored() { restore && cat "$work/asked" && cd "$work/licenses" && grep -r . | sed "s|$work||" | LC_ALL=C sort; }
+    restored() { restore && LC_ALL=C sort "$work/asked" && cd "$work/licenses" && grep -r . | sed "s|$work||" | LC_ALL=C sort; }
     When call restored
-    The output should equal "absent-2-3.x86_64 other-4-5.noarch
+    The output should equal "https://kojipkgs.fedoraproject.org/packages/src-absent/9/8/x86_64/absent-2-3.x86_64.rpm
+https://kojipkgs.fedoraproject.org/packages/src-other/9/8/noarch/other-4-5.noarch.rpm
 absent/BSD_LICENSE:absent-2-3.x86_64 ./usr/share/doc/absent/BSD_LICENSE
 absent/COPYING:absent-2-3.x86_64 ./usr/share/doc/absent/COPYING
-other/LGPL:other-4-5.noarch ./usr/share/doc/other-docs/LGPL"
+other/BSD:other-4-5.noarch ./usr/share/doc/other-docs/BSD
+other/LGPL:other-4-5.noarch ./usr/share/doc/other-docs/LGPL
+other/NOTICE.txt:other-4-5.noarch ./usr/share/doc/other-docs/NOTICE.txt"
   End
 
   It 'fails when a package does not hold the file'
     export EMPTY=1
     When call restore
     The status should equal 1
-    The stderr should include 'absent-2-3.x86_64 does not hold'
+    The stderr should include 'of absent-2-3.x86_64 is missing or empty'
+  End
+
+  It 'fails for a damaged package'
+    export DAMAGED=1
+    When call restore
+    The status should equal 1
+    The path "$work/licenses/absent" should not be exist
   End
 
   It 'downloads nothing when no license file is missing'

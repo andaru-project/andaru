@@ -18,11 +18,12 @@ Describe 'image/iso/build.sh'
 echo "podman $*" >>"$FAKE_LOG"
 case " $* " in
 *" --strict "*) cat >/dev/null; echo '{"ignition":{"version":"3.5.0"}}'; exit ;;
+*" sh -c "*) echo "${FAKE_SYSLINUX:?none matches}"; exit ;;
 esac
 case $1 in
 create) echo ctr1; exit ;;
 cp) case $2 in
-  */SOURCES.txt) printf '%s' "${FAKE_SOURCES-the source is there}" >"$3" ;;
+  */SOURCES.txt) [ -z "${FAKE_NO_SOURCES:-}" ] && echo 'the source is there' >"$3" || exit 125 ;;
   *) printf '%b' "$FAKE_OSRELEASE" >"$3" ;;
   esac; exit ;;
 rm) exit ;;
@@ -52,6 +53,7 @@ EOF
 echo "xorriso $*" >>"$FAKE_LOG"
 case " $* " in
 *" -pvd_info "*) echo "Volume Id    : $FAKE_VOLUME" ;;
+*" /SOURCES.txt "*) : >"$4"; cp "${4%/*}/SOURCES.txt" "$FAKE_LOG.sources" ;;
 *) : >"$4" ;;
 esac
 EOF
@@ -164,11 +166,36 @@ x"
     The output should include 'Fedora CoreOS'
     The error should equal 'build.sh: coreos-installer did not download fedora-coreos-44.20261023.3.1-live-iso.aarch64.iso'
   End
-  It 'refuses an image that does not say where its source is'
-    export FAKE_SOURCES=
+  It 'puts the notice of the image, and the syslinux the x86_64 ISO starts with, on the ISO'
+    x86_64() {
+      export FAKE_SYSLINUX="$1" FAKE_INDEX="{\"manifests\":[{\"digest\":\"$amd64\"}]}"
+      ARCH=x86_64 DIGEST=$amd64
+      build >/dev/null
+    }
+    export FAKE_KARGS='console=ttyS0,115200n8 systemd.show_status=false loglevel=3'
+    When call x86_64 'syslinux https://example.org/syslinux.src.rpm'
+    The status should be success
+    The contents of file "$log.sources" should equal "the source is there
+syslinux https://example.org/syslinux.src.rpm"
+  End
+  It 'puts the notice alone on the aarch64 ISO'
+    aarch64() { build >/dev/null; }
+    When call aarch64
+    The status should be success
+    The contents of file "$log.sources" should equal 'the source is there'
+  End
+  It 'refuses an x86_64 live ISO with a syslinux it cannot name'
+    export ARCH=x86_64 DIGEST="$amd64"
     When run build
     The status should equal 1
-    The error should equal 'build.sh: the image does not say where its source is'
+    The output should be present
+    The error should include "build.sh: no syslinux of Fedora is the one on fedora-coreos-44.20261023.3.1-live-iso.x86_64.iso"
+  End
+  It 'refuses an image that does not say where its source is'
+    export FAKE_NO_SOURCES=1
+    When run build
+    The status should not equal 0
+    The path "$work/out/a.iso" should not be exist
   End
   It 'refuses a live ISO whose volume ID names another build'
     export FAKE_VOLUME=fedora-coreos-44.20260101.3.0

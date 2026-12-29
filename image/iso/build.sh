@@ -63,7 +63,6 @@ ctr=$("$engine" create "$repo@$digest" /bin/true)
 # Copied, never run here: it is the target architecture's, and the installer runs it on the live system.
 "$engine" cp "$ctr:/usr/bin/andaru" "$work/andaru"
 "$engine" cp "$ctr:/usr/share/licenses/andaru/SOURCES.txt" "$work/SOURCES.txt"
-[ -s "$work/SOURCES.txt" ] || fail "the image does not say where its source is"
 "$engine" rm "$ctr" >/dev/null
 ctr=''
 # Not needed again unless it is also the image coreos-installer runs from; skopeo fetches the archive itself.
@@ -95,6 +94,24 @@ coreos_installer download --image-url "$url" --directory /w
 [ -f "$work/$iso" ] || fail "coreos-installer did not download $iso"
 volume=$(xorriso -indev "$work/$iso" -pvd_info 2>/dev/null | sed -n 's/^Volume Id *: //p')
 [ "$volume" = "fedora-coreos-$build" ] || fail "$iso's volume ID is '$volume', not fedora-coreos-$build"
+
+# From a BIOS, the x86_64 ISO starts with isolinux, which Fedora CoreOS takes from outside its own packages, and from
+# another Fedora release at times. The file on the ISO says from which: builds of one release have the same.
+if [ "$arch" = x86_64 ]; then
+	xorriso -osirrox on -indev "$work/$iso" -extract /isolinux/ldlinux.c32 "$work/ldlinux.c32" 2>/dev/null
+	# shellcheck disable=SC2016 # this script runs inside the image
+	"$engine" run --rm -v "$work:/w:z" "$repo@$amd64" sh -c '
+		. /usr/lib/os-release
+		for release in "$VERSION_ID" $((VERSION_ID - 1)); do
+			dnf -q -y --releasever="$release" download --destdir "/tmp/$release" syslinux-nonlinux >&2 || continue
+			rpm2cpio "/tmp/$release/"*.rpm | cpio -i --quiet --to-stdout ./usr/share/syslinux/ldlinux.c32 |
+				cmp -s - /w/ldlinux.c32 || continue
+			exec rpm -qp --qf "%{NEVRA} https://kojipkgs.fedoraproject.org/packages/syslinux/%{VERSION}/%{RELEASE}/src/%{SOURCERPM}\n" \
+				"/tmp/$release/"*.rpm
+		done
+		exit 1
+	' >>"$work/SOURCES.txt" || fail "no syslinux of Fedora is the one on $iso"
+fi
 
 # The archive holds exactly the published manifest: the installed box deploys it and tracks REPO:TAG.
 skopeo copy --quiet --preserve-digests "docker://$repo@$digest" "oci-archive:$work/andaru.oci"

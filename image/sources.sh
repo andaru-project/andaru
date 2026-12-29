@@ -1,7 +1,8 @@
 #!/bin/sh
 # Prints the notice that says where the source of what is in the image is, and of what the install ISO made from it adds
 # (#770). Run it in the image, as part of its build: its package database names the source RPM of each package. The
-# live system of the ISO is Fedora CoreOS as it comes, so its packages are those of the image's base.
+# live system of the ISO is Fedora CoreOS as it comes, so its packages are those of the image's base. The ISO build adds
+# the boot loader, which is in neither database (image/iso/build.sh).
 #   sources.sh VERSION BASE_DB   (BASE_DB: the package database of the base)
 # @PFBLOCKERNG@ stands for pfBlockerNG's commit, which image/Containerfile fills in.
 set -eu
@@ -42,11 +43,12 @@ Andaru: $andaru
 pfBlockerNG: https://github.com/pfBlockerNG/pfBlockerNG/tree/@PFBLOCKERNG@
 
 The Go modules and npm packages built into them are in the image, by name and version, under
-/usr/share/licenses/andaru and /usr/share/licenses/pfblockerng. Their source is at
-https://proxy.golang.org/<module>/@v/<version>.zip and https://registry.npmjs.org/<package>/<version>.
+/usr/share/licenses/andaru and /usr/share/licenses/pfblockerng. The source of a module is
+https://proxy.golang.org/<module>/@v/<version>.zip, and that of Go itself https://go.dev/dl/<version>.src.tar.gz.
+https://registry.npmjs.org/<package>/<version> names the archive of an npm package.
 
-All other packages are Fedora's, unchanged. The source of each is the source RPM named after it, on the servers of the
-Fedora project. A release that is not a prerelease has copies of them among its files:
+All other packages are Fedora's, unchanged. The source of each is the source RPM at the address after its name, on the
+servers of the Fedora project. A release that is not a prerelease has copies of them among its files:
 https://github.com/andaru-project/andaru/releases
 
 TEXT
@@ -55,15 +57,7 @@ image=$(rpm -qa --qf '%{NEVRA} %{SOURCERPM}\n')
 printf '%s\n' "$image" | with_source
 
 echo
-echo "Only on the install ISO, in the live system that runs the installer and its boot loader:"
+echo "Only on the install ISO, in the live system that runs the installer:"
 live=$(rpm --dbpath "$base" -qa --qf '%{NEVRA} %{SOURCERPM}\n')
 live=$(printf '%s\n' "$live" | grep -vxF "$image" || :)
-# The ISO starts from a BIOS with isolinux, which Fedora CoreOS adds from outside its package set. aarch64 has none.
-if [ "$(uname -m)" = x86_64 ]; then
-	# shortcut: Fedora's newest syslinux, which nothing on the ISO confirms; compare isolinux/ldlinux.c32 if it ever moves
-	syslinux=$(dnf -q repoquery --latest-limit=1 --qf '%{name}-%{evr}.%{arch} %{sourcerpm}\n' syslinux-nonlinux)
-	[ -n "$syslinux" ] || { echo "sources.sh: no syslinux in Fedora's repositories" >&2; exit 1; }
-	live="$live
-$syslinux"
-fi
 printf '%s\n' "$live" | with_source

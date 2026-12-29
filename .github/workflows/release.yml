@@ -484,7 +484,7 @@ jobs:
       - name: Keep the notice of where its source is
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: notice-${{ matrix.iso }}
+          name: iso-notice-${{ matrix.iso }}
           path: ${{ runner.temp }}/andaru-${{ needs.version.outputs.version }}-${{ matrix.iso }}-SOURCES.txt
           if-no-files-found: error
 
@@ -507,7 +507,7 @@ jobs:
         if: needs.version.outputs.prerelease == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: notice-*
+          pattern: iso-notice-*
           merge-multiple: true
           path: ${{ runner.temp }}/notices
 
@@ -623,17 +623,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Collect the ISOs
+      - name: Collect the ISOs and their notices of where the source is
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: iso-*
-          merge-multiple: true
-          path: dist
-
-      - name: Collect the notices of where the source is
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: notice-*
           merge-multiple: true
           path: dist
 
