@@ -2,7 +2,6 @@ package generation
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,9 +20,11 @@ import (
 )
 
 const (
-	engineSocket = "/run/andaru/engine.sock"
-	networkdUnit = "systemd-networkd.service"
-	unboundUnit  = "unbound.service"
+	// generationFiles is the fault of a confirmed generation that cannot be read.
+	generationFiles = "files"
+	engineSocket    = "/run/andaru/engine.sock"
+	networkdUnit    = "systemd-networkd.service"
+	unboundUnit     = "unbound.service"
 	// answerTime is how long a service has for its answer.
 	answerTime = 10 * time.Second
 	sessionURL = "/api/v1/session"
@@ -36,33 +36,33 @@ const (
 // software. A box without a confirmed generation, before its setup, needs only the engine.
 func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string) {
 	var faults []update.Fault
-	fault := func(check, target string, err error) {
+	fault := func(check update.Check, target string, err error) {
 		slog.Debug("a health check fails", "check", check, "target", target, "error", err)
 		faults = append(faults, update.Fault{Check: check, Target: target})
 	}
-	check := func(name, target string, err error) {
+	check := func(name update.Check, target string, err error) {
 		if err != nil {
 			fault(name, target, err)
 		}
 	}
 	units := []string{engineUnit}
-	check("engine", engineUnit, r.engineAnswers(ctx))
+	check(update.CheckEngine, engineUnit, r.engineAnswers(ctx))
 
 	p, err := readPointers(r.dir())
 	if err != nil {
-		fault("generation", "", err)
+		fault(update.CheckGeneration, "", err)
 	} else if p.Confirmed != nil {
 		if p.Live == nil || *p.Live != *p.Confirmed {
-			fault("generation", "", fmt.Errorf("generation %d is confirmed and does not run", *p.Confirmed))
+			fault(update.CheckGeneration, "", fmt.Errorf("generation %d is confirmed and does not run", *p.Confirmed))
 		}
 		units = append(units, webUnit)
-		check("web", webUnit, r.webAnswers(ctx))
+		check(update.CheckWeb, webUnit, r.webAnswers(ctx))
 		if ListsEmpty(r.Root) {
-			fault("lists", "", nil)
+			fault(update.CheckLists, "", nil)
 		}
 		set, err := r.confirmedFiles(p)
 		if err != nil {
-			fault("generation", "", err)
+			fault(update.CheckGeneration, generationFiles, err)
 		}
 		units = append(units, r.generationHealth(ctx, set, fault)...)
 	}
@@ -84,14 +84,24 @@ func (r Realizer) confirmedFiles(p Pointers) ([]placed, error) {
 }
 
 // generationHealth makes the observations with which an apply of set ends, all of them, and names the units they are of.
-func (r Realizer) generationHealth(ctx context.Context, set []placed, fault func(check, target string, err error)) []string {
+func (r Realizer) generationHealth(ctx context.Context, set []placed, fault func(check update.Check, target string, err error)) []string {
 	units := []string{networkdUnit}
 	withDNS := host.ResolvedInCharge(r.Root) && slices.ContainsFunc(set, func(f placed) bool { return len(DeclaredDNS(f.data)) > 0 })
 	if o, err := r.observe(ctx, withDNS); err != nil {
-		fault("network", networkdUnit, err)
+		fault(update.CheckNetwork, networkdUnit, err)
 	} else {
 		for _, f := range o.unmetFiles(set, nil, true) {
-			fault("network", f.target, f.why)
+			fault(update.CheckNetwork, f.target, f.why)
+		}
+	}
+	// One that does not run does not answer either: a fault that was there before must excuse no worse one.
+	service := func(unit string, answer func() error) {
+		ok, err := unitRunning(ctx, r.Run, unit)
+		if !ok {
+			fault(update.CheckService, unit, err)
+			fault(update.CheckAnswer, unit, err)
+		} else if err = answer(); err != nil {
+			fault(update.CheckAnswer, unit, err)
 		}
 	}
 	for _, s := range []struct {
@@ -104,9 +114,7 @@ func (r Realizer) generationHealth(ctx context.Context, set []placed, fault func
 	} {
 		if _, ok := find(set, s.file); ok {
 			units = append(units, s.unit)
-			if err := s.status(); err != nil {
-				fault("service", s.unit, err)
-			}
+			service(s.unit, s.status)
 		}
 	}
 	running := serviceUnits(set)
@@ -114,15 +122,15 @@ func (r Realizer) generationHealth(ctx context.Context, set []placed, fault func
 		running = append(running, coreUnit, OutpostUnit)
 	}
 	for _, unit := range running {
-		ok, err := unitRunning(ctx, r.Run, unit)
-		if ok && unit == coreUnit {
-			err = pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}.Version(ctx)
-		} else if ok && unit == OutpostUnit {
-			err = r.outpostListens()
-		}
-		if !ok || err != nil {
-			fault("service", unit, err)
-		}
+		service(unit, func() error {
+			switch unit {
+			case coreUnit:
+				return pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}.Version(ctx)
+			case OutpostUnit:
+				return r.outpostListens()
+			}
+			return nil
+		})
 	}
 	return append(units, running...)
 }
@@ -153,12 +161,12 @@ func (r Realizer) webAnswers(ctx context.Context) error {
 		listen = netip.AddrPortFrom(addrs[0], webPort).String()
 	}
 	want := WebCertificateSHA256(r.Root)
-	return answers(ctx, "https://"+listen+sessionURL, &http.Transport{
+	err := answers(ctx, "https://"+listen+sessionURL, &http.Transport{
 		DisableKeepAlives: true,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true, // the certificate itself is compared
 			VerifyConnection: func(s tls.ConnectionState) error {
-				got := strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(s.PeerCertificates[0].Raw)), " ", ":")
+				got := fingerprint(s.PeerCertificates[0].Raw)
 				if got != want {
 					return fmt.Errorf("the web interface serves the certificate %s, not %s", got, want)
 				}
@@ -166,6 +174,39 @@ func (r Realizer) webAnswers(ctx context.Context) error {
 			},
 		},
 	}, http.StatusOK, http.StatusUnauthorized) // nobody is signed in; andaru-web itself never says that
+	if err != nil && r.unplugged(ctx, listen) {
+		if ok, _ := unitRunning(ctx, r.Run, webUnit); ok {
+			return nil
+		}
+	}
+	return err
+}
+
+// unplugged reports that a link has no carrier and that none with carrier has the address of listen: an address goes with
+// the cable, or cannot be reached from the box itself without it. A missing address with every cable plugged in is no such
+// case.
+func (r Realizer) unplugged(ctx context.Context, listen string) bool {
+	address, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	data, err := r.Run(ctx, "/usr/bin/ip", "-d", "-j", "address", "show")
+	if err != nil {
+		return false
+	}
+	links, err := host.ParseLinks(data)
+	if err != nil {
+		return false
+	}
+	without := false
+	for _, l := range links {
+		if !slices.Contains(l.Flags, "LOWER_UP") {
+			without = without || slices.Contains(l.Flags, "UP")
+		} else if slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool { return a.Address == address }) {
+			return false
+		}
+	}
+	return without
 }
 
 func answers(ctx context.Context, url string, transport *http.Transport, want ...int) error {
@@ -184,7 +225,7 @@ func answers(ctx context.Context, url string, transport *http.Transport, want ..
 		return err
 	}
 	if !slices.Contains(want, resp.StatusCode) {
-		return fmt.Errorf("%s answers %s", url, strconv.Itoa(resp.StatusCode))
+		return fmt.Errorf("%s answers %d", url, resp.StatusCode)
 	}
 	return nil
 }

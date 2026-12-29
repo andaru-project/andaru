@@ -136,7 +136,6 @@ func serialArg(s string) bool {
 	return err == nil && n >= 0 && strconv.FormatInt(n, 10) == s
 }
 
-// realizeCommand runs one privileged verb. Usage is checked before privilege so a typo never looks like a permission problem.
 // realizeArgs are the verbs, each with how many arguments it takes, -1 for one or more.
 var realizeArgs = map[string]int{
 	"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
@@ -144,6 +143,7 @@ var realizeArgs = map[string]int{
 	"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "update-trial": 0, "update-baseline": 0, "set-hostname": 1, "console-password": 0,
 }
 
+// realizeCommand runs one privileged verb. Usage is checked before privilege so a typo never looks like a permission problem.
 func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer, build func(stateDir, busSocket string) (realizeVerbs, error)) int {
 	flags := flag.NewFlagSet("realize", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

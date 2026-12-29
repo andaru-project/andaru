@@ -7,6 +7,9 @@
 #                                     script), in place of Andaru's
 #   update.sh passed COUNT            waits until the running image has passed its check, the COUNTth to do so, and what
 #                                     its trial needed is gone
+#   update.sh trial                   writes down as a trial what the box runs, once the engine has noted a service that
+#                                     does not run, as it does for the trial of the next update
+#   update.sh over                    ends that trial
 #   update.sh before FS               leaves in the state what the failed update must not change
 #   update.sh undone                  the box came back from an update whose engine did not start: the update ran, and the
 #                                     state is the one from before it
@@ -48,6 +51,17 @@ passed)
 	cat $updates/record.json
 	jq -e --argjson count "$2" '(.passed | length) == $count and .trial == null and .failed == null' $updates/record.json
 	;;
+trial)
+	# A real trial of a healthy box ends too soon to be looked at.
+	systemctl stop prometheus-node-exporter
+	until jq -e 'any(.faults[]; .check == "service" and .target == "prometheus-node-exporter.service")' $updates/baseline.json; do sleep 2; done
+	systemctl start prometheus-node-exporter
+	cp $updates/record.json $updates/record.gate
+	jq '.trial = {from: .passed[0], image: .passed[1], snapshot: "gate", boots: 1}' $updates/record.gate >$updates/record.json
+	;;
+over)
+	mv $updates/record.gate $updates/record.json
+	;;
 before)
 	# The box's own check could take the lock, as at registry.
 	systemctl stop andaru-update-check.timer andaru-update-check.service
@@ -68,7 +82,7 @@ undone)
 	[ ! -e /var/lib/andaru/gate-subvolume ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
 	;;
 *)
-	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | before FS | undone" >&2
+	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone" >&2
 	exit 2
 	;;
 esac

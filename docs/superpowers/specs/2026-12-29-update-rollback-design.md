@@ -148,7 +148,7 @@ checked:
 
 - If one of this installation that passed is still on the disk, the boot is a trial, with a snapshot and a way back.
 - If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It only
-  puts the deployment on the list once it is healthy, which protects the next update.
+  puts the deployment on the list once it is healthy, which protects the next update, and is repeated until then.
 
 It follows that a rollback to the previous image is no trial, as that image passed before, and that an update started on
 the console with `bootc upgrade` is one.
@@ -189,7 +189,7 @@ put back it does nothing that can fail. When it fails on an image that has not p
 failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
 mode, as for a file system that cannot be mounted: an ordering alone would let networkd start without the filter.
 
-**The check**, `andaru-update-trial.service`, holds the update lock from start to end. When it fails in a trial, for
+**The check**, `andaru-update-trial.service`, holds the update lock from start to end of a trial. When it fails in a trial, for
 whatever reason, its `OnFailure=` unit makes the image that the trial came from the default one (`ostree admin
 set-default`) and restarts the box. That unit is a few lines of shell as well: an `andaru` that cannot even start, or a
 check that hangs until its time is up, ends the same way. It finds that image by its name in the record and checks
@@ -221,11 +221,13 @@ Rules for the checks:
   fault. Only their observations are used: an apply also places files, reloads services and waits for add-ons, and
   compares with the links that were up before it, which a trial does not.
 - **Only what the box controls counts.** No check needs the internet, the provider, a VPN peer or a plugged cable. The
-  web interface listens on its addresses without a cable, and is asked from the box itself.
+  web interface listens on its addresses without a cable, and is asked from the box itself. A cable that is pulled can
+  take the address along: then it is enough that the web interface runs.
 - **What was broken before does not count**, or a service that was already down would undo every update. Each minute,
   with its notifications, the engine writes down what fails, for which image and generation, and stops doing so when the
   box shuts down. Each failure is named by the check and what it looked at, such as the unit or the interface, and every
-  check runs also after one has failed. A trial leaves out exactly what failed without a break in the last five minutes:
+  check runs also after one has failed. A service that does not run and one that runs and does not work are two failures,
+  so that the lesser one excuses no worse one. A trial leaves out exactly what failed without a break in the last five minutes:
   a service that was restarting in the last minute is no excuse. If there is none for the image the box came from and
   this generation, every check counts.
 - **Add-ons do not count.** They are other people's software and may need the internet to start. One that no longer runs
@@ -267,7 +269,8 @@ lists are downloaded again, and an add-on loses what it stored in that time.
 
 - the logs, so that the journal of the failed boot is still there to read;
 - Kea's leases and Unbound's root key. Leases given during the trial are in use by clients, and forgetting them would
-  offer their addresses again. The build verifies that the older Kea reads a lease file that the newer one wrote;
+  offer their addresses again. Kea reads a lease file that a newer version wrote with more columns: it drops those and
+  writes the file again (run with the Kea of our image);
 - `/etc`, which belongs to each deployment: the previous image finds its own, as it was when the update restarted the
   box.
 
@@ -294,6 +297,10 @@ does not exchange it back. The file system is synced before the record ends the 
 
 This was run on both file systems: the state was the old one, with owners, hard links, attributes and device files, and
 a second run recognized the first.
+
+**On a full disk.** The snapshot keeps the old blocks, so what the new image writes can fill the disk, and then neither
+the record nor the exchange can be written. A file of 4 MB is made with the snapshot and deleted before the state is put
+back. This was run on both file systems with a disk filled to the last block.
 
 What then lies in the snapshot's place is a leftover. A leftover is renamed at once and deleted after the services have
 started, as deleting 100,000 files took up to 16 seconds.

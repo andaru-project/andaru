@@ -22,6 +22,9 @@ state=$lib/andaru
 dir=$lib/andaru-update
 record=$dir/record.json
 snapshot=$dir/snapshot
+# Room for the way back on a disk that fills during the trial: noting it and the exchange itself write to the file system.
+# It is deleted with the leftovers.
+reserve=$dir/gone.reserve
 again=10 # table's status for an image whose three boots brought no result
 
 load() {
@@ -104,23 +107,29 @@ take() {
 		return 1
 	fi
 	nested=
+	reflink=always
 	if is_btrfs "$state"; then
 		# A snapshot leaves out what is a subvolume of its own, which an add-on's process may make in its storage. A copy
-		# has plain directories instead.
+		# has plain directories instead. A file without copy on write cannot share its blocks with the new subvolume.
 		nested=$(btrfs subvolume list -o "$state")
-		[ -z "$nested" ] || btrfs subvolume create "$new" >/dev/null
+		if [ -n "$nested" ]; then
+			btrfs subvolume create "$new" >/dev/null
+			reflink=auto
+		fi
 	fi
 	if is_btrfs "$state" && [ -z "$nested" ]; then
 		btrfs subvolume snapshot "$state" "$new" >/dev/null
 	else
 		# Named, as cp -a goes on without an attribute or a label that it cannot copy.
-		cp -dRT --reflink=always --preserve=mode,ownership,timestamps,links,context,xattr "$state" "$new"
+		cp -dRT --reflink=$reflink --preserve=mode,ownership,timestamps,links,context,xattr "$state" "$new"
 	fi
 	name=$(random)
 	echo "$name" >"$new/.snapshot"
 	sync -f "$new"
 	mv -T "$new" "$snapshot"
-	sync "$dir"
+	head -c 4M /dev/urandom >"$reserve" # not zeros, which btrfs compresses
+	: >>"$dir/update.lock"              # which the way back must find on a full disk
+	sync "$reserve" "$dir"
 }
 # put_back exchanges the state and the snapshot, unless a cut came after that, and ends the trial.
 put_back() {
@@ -160,6 +169,14 @@ delete_gone() {
 	done
 }
 
+# begin FROM SNAPSHOT puts the booted image on trial.
+begin() {
+	describe
+	save --arg from "$1" --arg snapshot "$2" --arg image "$booted" --arg version "$version" --arg digest "$digest" \
+		--arg booted "$(now)" '.trial = {from: $from, image: $image, snapshot: $snapshot, boots: 1,
+		version: $version, digest: $digest, booted: $booted}'
+}
+
 # table does what the first row that fits says.
 table() {
 	while [ -n "$(get .trial.image)" ]; do
@@ -167,12 +184,11 @@ table() {
 			put_back
 		elif passed "$booted"; then
 			set_default "$booted"
+			rm -f "$reserve"
+			sync -f "$dir"
 			save '.trial.phase = "restoring"'
 		elif [ "$(get .trial.image)" != "$booted" ]; then
-			describe
-			save --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg booted "$(now)" \
-				'.trial = {from: .trial.from, snapshot: .trial.snapshot, image: $image, boots: 1,
-				version: $version, digest: $digest, booted: $booted}'
+			begin "$(get .trial.from)" "$(get .trial.snapshot)"
 			return
 		elif [ "$(get .trial.boots)" -ge 3 ]; then
 			exit $again
@@ -185,10 +201,7 @@ table() {
 	from=$(target)
 	[ -n "$from" ] || return 0
 	take
-	describe
-	save --arg from "$from" --arg image "$booted" --arg snapshot "$name" --arg version "$version" --arg digest "$digest" \
-		--arg booted "$(now)" '.trial = {from: $from, image: $image, snapshot: $snapshot, boots: 1,
-		version: $version, digest: $digest, booted: $booted}'
+	begin "$from" "$name"
 }
 
 # go_back WHY DETAIL restarts into the image that worked; it returns when there is none, with the trial ended.
@@ -211,10 +224,10 @@ go_back() {
 		fi
 		# Without a trial nothing was changed yet, so nothing is put back. The disk may be too full to say so.
 		describe
-		failed=$(jq -cn --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
-			--arg detail "$2" --arg at "$(now)" \
-			'{image: $image, version: $version, digest: $digest, booted: $at, why: $why, detail: $detail, at: $at, reverted: true}')
-		save --argjson failed "$failed" '.failed = $failed' || echo "the reason is not recorded" >&2
+		rec=$(printf %s "$rec" | jq -c --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
+			--arg detail "$2" --arg booted "$(now)" \
+			'.trial = {image: $image, version: $version, digest: $digest, booted: $booted, why: $why, detail: $detail}')
+		end true || echo "the reason is not recorded" >&2
 	fi
 	set_default "$to"
 	echo "restarting into $to" >&2
@@ -272,13 +285,16 @@ back)
 	exec 9>>"$dir/update.lock"
 	flock -w 60 9
 	load
-	[ -n "$(get .trial.image)" ] || exit 0 # nothing to go back to: the check only took note
-	# One that waits for the restart would become the default at the shutdown.
-	ostree admin status --json >"$tmp"
-	staged=$(jq -r '.deployments[] | select(.staged) | .index' "$tmp")
-	[ -z "$staged" ] || ostree admin undeploy "$staged" >&2
-	go_back checks ''
-	[ -n "$to" ] || delete_gone
+	if [ -n "$(get .trial.image)" ]; then
+		go_back checks ''
+		[ -z "$to" ] || exit 0
+	fi
+	# There is nothing to go back to, so the box goes on. It may be healthy later, and the next update is protected only
+	# once the check has seen that.
+	delete_gone || :
+	flock -u 9
+	sleep 600
+	systemctl --no-block start andaru-update-trial.service
 	;;
 clean)
 	load

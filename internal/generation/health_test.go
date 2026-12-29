@@ -24,10 +24,11 @@ type healthyBench struct {
 	session     int // what the engine answers through the web interface
 	pfb         *fakePfBlockerNG
 	runs        map[string]string // the unit's InvocationID
+	stopped     map[string]bool   // of DNS, DHCP and the web interface
 }
 
 func newHealthyBench(t *testing.T) *healthyBench {
-	b := &healthyBench{bench: newBench(t), session: http.StatusUnauthorized, runs: map[string]string{}}
+	b := &healthyBench{bench: newBench(t), session: http.StatusUnauthorized, runs: map[string]string{}, stopped: map[string]bool{}}
 	root := b.net.root
 	b.net.metrics = map[string]bool{nodeExporterUnit: true}
 	b.pfb = newFakePfBlockerNG(b.bench)
@@ -37,6 +38,11 @@ func newHealthyBench(t *testing.T) *healthyBench {
 		switch {
 		case len(args) > 2 && args[0] == "show" && args[2] == "InvocationID":
 			return []byte(b.runs[unit] + "\n"), nil
+		case args[0] == "show" && (unit == unboundUnit || unit == webUnit || strings.HasPrefix(unit, "kea-")):
+			if b.stopped[unit] {
+				return []byte("ActiveState=failed\nJob=\n"), nil
+			}
+			return []byte("ActiveState=active\nJob=\n"), nil
 		case args[0] == "show" && (unit == coreUnit || unit == OutpostUnit):
 			b.pfb.mu.Lock()
 			defer b.pfb.mu.Unlock()
@@ -79,7 +85,10 @@ func newHealthyBench(t *testing.T) *healthyBench {
 }
 
 func TestHealthNamesEachFault(t *testing.T) {
-	service := func(unit string) update.Fault { return update.Fault{Check: "service", Target: unit} }
+	mute := func(unit string) []update.Fault { return []update.Fault{{Check: update.CheckAnswer, Target: unit}} }
+	stopped := func(unit string) []update.Fault {
+		return append([]update.Fault{{Check: update.CheckService, Target: unit}}, mute(unit)...)
+	}
 	for name, c := range map[string]struct {
 		fault func(b *healthyBench)
 		want  []update.Fault
@@ -105,17 +114,18 @@ func TestHealthNamesEachFault(t *testing.T) {
 			b.net.address["eth0"] = nil
 			b.net.bound["vl0"] = ""
 		}, []update.Fault{{Check: "network", Target: "eth0"}, {Check: "network", Target: netDir + "50-andaru-vl0.network"}}},
-		"DNS":                  {func(b *healthyBench) { b.net.unboundMute = true }, []update.Fault{service(unboundUnit)}},
-		"a service":            {func(b *healthyBench) { b.net.metrics[nodeExporterUnit] = false }, []update.Fault{service(nodeExporterUnit)}},
-		"the Outpost's socket": {func(b *healthyBench) { writeFile(b.t, b.net.root+"/proc/net/unix", connected) }, []update.Fault{service(OutpostUnit)}},
-		"Core's answer":        {func(b *healthyBench) { b.pfb.refuses = "GetVersion" }, []update.Fault{service(coreUnit)}},
+		"DNS":                  {func(b *healthyBench) { b.net.unboundMute = true }, mute(unboundUnit)},
+		"DNS's unit":           {func(b *healthyBench) { b.stopped[unboundUnit] = true }, stopped(unboundUnit)},
+		"a service":            {func(b *healthyBench) { b.net.metrics[nodeExporterUnit] = false }, stopped(nodeExporterUnit)},
+		"the Outpost's socket": {func(b *healthyBench) { writeFile(b.t, b.net.root+"/proc/net/unix", connected) }, mute(OutpostUnit)},
+		"Core's answer":        {func(b *healthyBench) { b.pfb.refuses = "GetVersion" }, mute(coreUnit)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newHealthyBench(t)
 			c.fault(b)
 			b.net.argv = nil
 			got, _ := b.r.Health(t.Context())
-			slices.SortFunc(got, func(a, b update.Fault) int { return strings.Compare(b.Target, a.Target) })
+			slices.SortStableFunc(got, func(a, b update.Fault) int { return strings.Compare(b.Target, a.Target) })
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("fails: %v, want %v", got, c.want)
 			}
@@ -132,7 +142,7 @@ func TestHealthNamesEachFault(t *testing.T) {
 func TestHealthLooksAtKeasSockets(t *testing.T) {
 	b := newHealthyBench(t)
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic, keaFile: "{}", kea6File: "{}"})
-	want := []update.Fault{{Check: "service", Target: "kea-dhcp4.service"}, {Check: "service", Target: "kea-dhcp6.service"}}
+	want := []update.Fault{{Check: update.CheckAnswer, Target: "kea-dhcp4.service"}, {Check: update.CheckAnswer, Target: "kea-dhcp6.service"}}
 	if got, _ := b.r.Health(t.Context()); !reflect.DeepEqual(got, want) { // nobody listens there
 		t.Errorf("fails: %v, want %v", got, want)
 	}
@@ -159,6 +169,34 @@ func TestHealthDoesNotCountWhatOthersDo(t *testing.T) {
 			got, _ := b.r.Health(t.Context())
 			if want := []update.Fault{{Check: "network", Target: "eth0"}}; c.fails && !reflect.DeepEqual(got, want) || !c.fails && got != nil {
 				t.Errorf("fails: %v", got)
+			}
+		})
+	}
+}
+
+// A cable of the management link that is pulled takes the address of the web interface with it.
+func TestHealthWithoutACable(t *testing.T) {
+	const refused = "192.0.2.1:1" // the address of eth0; nothing here answers there
+	for name, c := range map[string]struct {
+		noCarrier string
+		stopped   bool
+		fails     bool
+	}{
+		"pulled":                  {"eth0", false, false},
+		"pulled, and not running": {"eth0", true, true},
+		"another one is pulled":   {"vl0", false, true},
+		"plugged in":              {"", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newHealthyBench(t)
+			writeFile(t, b.net.root+RecoveryEnv, "ANDARU_WEB_LISTEN="+refused+"\n")
+			b.net.address["eth0"] = []string{"192.0.2.1/24"}
+			b.net.noCarrier = map[string]bool{c.noCarrier: true}
+			b.stopped[webUnit] = c.stopped
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel() // no packet leaves the test
+			if err := b.r.webAnswers(ctx); (err != nil) != c.fails {
+				t.Errorf("webAnswers: %v", err)
 			}
 		})
 	}

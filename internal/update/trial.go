@@ -34,9 +34,22 @@ const (
 	baselineGap = 150 * time.Second
 )
 
+// Check is what a look at the box's health asks. The record and the baseline name it, across images.
+type Check string
+
+const (
+	CheckEngine     Check = "engine"
+	CheckWeb        Check = "web"
+	CheckGeneration Check = "generation"
+	CheckLists      Check = "lists"
+	CheckNetwork    Check = "network"
+	CheckService    Check = "service" // a unit runs
+	CheckAnswer     Check = "answer"  // and does its work
+)
+
 // Fault is a check of the box's health that fails, and what it looked at: a unit or an interface.
 type Fault struct {
-	Check  string `json:"check"`
+	Check  Check  `json:"check"`
 	Target string `json:"target,omitempty"`
 }
 
@@ -141,16 +154,16 @@ func (c TrialCheck) Run(ctx context.Context) error {
 	if slices.Contains(r.Passed, booted) {
 		return nil
 	}
-	// Without an image to go back to, as on a new box, nothing is refused: the lock is for the record alone.
-	unlock := func() {}
+	// Without an image to go back to, as on a new box, nothing is refused, and nothing else writes the record.
 	excused := map[Fault]bool{}
 	if r.Trial != nil {
-		if unlock, err = waitLock(ctx, c.Dir); err != nil {
+		unlock, err := waitLock(ctx, c.Dir)
+		if err != nil {
 			return err
 		}
+		defer unlock()
 		excused = readBaseline(c.Dir).excused(r.Trial.From, c.Generation())
 	}
-	defer func() { unlock() }()
 	if err = c.healthy(ctx, excused, func(faults []Fault) error {
 		if r.Trial == nil || slices.Equal(faults, r.Trial.Checks) {
 			return nil
@@ -160,18 +173,9 @@ func (c TrialCheck) Run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	_, all, err := c.Images(ctx)
+	_, all, err := c.Images(context.WithoutCancel(ctx)) // healthy just before the time is up is healthy
 	if err != nil {
 		return err
-	}
-	if r.Trial == nil {
-		if unlock, err = waitLock(ctx, c.Dir); err != nil {
-			unlock = func() {}
-			return err
-		}
-		if r, err = ReadRecord(c.Dir); err != nil {
-			return err
-		}
 	}
 	return r.pass(booted, all).write(c.Dir)
 }
@@ -194,28 +198,32 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 	var ran map[string]string
 	var faults, said []Fault
 	for {
+		start := time.Now()
 		found, units := c.Health(ctx)
 		if ctx.Err() != nil {
 			return fmt.Errorf("the image is not healthy: %s: %w", list(faults), ctx.Err())
 		}
 		now := time.Now()
 		faults = slices.DeleteFunc(found, func(f Fault) bool {
-			if excused[f] {
-				delete(units, f.Target)
-			}
 			return excused[f]
 		})
+		// Also at a look that finds it running: it may be starting again and again, as before.
+		for f := range excused {
+			delete(units, f.Target)
+		}
 		if err := note(faults); err != nil {
 			return err
 		}
-		if len(faults) > 0 || !maps.Equal(units, ran) {
+		if len(faults) > 0 {
+			since, ran = now, nil
+		} else if !maps.Equal(units, ran) {
 			since, ran = now, units
 		}
 		if !slices.Equal(faults, said) {
 			slog.Info("the image is being checked", "failing", list(faults))
 			said = faults
 		}
-		if len(faults) == 0 && now.Sub(since) >= healthyTime {
+		if len(faults) == 0 && start.Sub(since) >= healthyTime {
 			return nil
 		}
 		select {
@@ -231,7 +239,7 @@ func list(faults []Fault) string {
 	}
 	out := make([]string, len(faults))
 	for i, f := range faults {
-		out[i] = strings.TrimSpace(f.Check + " " + f.Target)
+		out[i] = strings.TrimSpace(string(f.Check) + " " + f.Target)
 	}
 	return strings.Join(out, ", ")
 }
@@ -299,6 +307,9 @@ func (b baseline) excused(image string, generation int) map[Fault]bool {
 // NoteFaults writes what fails now, at after the start of boot, for the trial of a later update.
 func NoteFaults(dir, image string, generation int, boot string, at time.Duration, faults []Fault) error {
 	prev := readBaseline(dir)
+	if len(faults) == 0 && len(prev.Faults) == 0 {
+		return nil // a healthy box writes nothing
+	}
 	next := baseline{Image: image, Generation: generation, Boot: boot, At: at, Faults: []oldFault{}}
 	follows := prev.Image == image && prev.Generation == generation && prev.Boot == boot && at-prev.At <= baselineGap
 	for _, f := range faults {

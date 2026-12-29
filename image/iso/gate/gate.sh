@@ -20,6 +20,7 @@
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration, a change
 #     made on the update included (update.sh);
+#   - while an update is on trial, a change is refused; what fails on the box is noted for the trial of the next one;
 #   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it
 #     (#712);
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
@@ -572,6 +573,11 @@ rebooted "$new"
 root_shell
 as_root updated 700 'sh update.sh passed 2' || fail "the update's trial: $(echo "$out" | tail -n 20)"
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the update: $(echo "$out" | tail -n 20)"
+
+log "a change during a trial"
+as_root trial 300 'sh update.sh trial' || fail "the box is not on trial: $(echo "$out" | tail -n 20)"
+check "a change during a trial is refused" 409 '.error.code == "UPDATE_TRIAL"' POST /api/v1/config/changes '{"operations": []}'
+as_root over 60 'sh update.sh over' || fail "the trial does not end: $(echo "$out" | tail -n 20)"
 
 log "rollback"
 apply "a change after the trial" '{"operations": [{"op": "create", "collection": "aliases.ports", "localId": "later",

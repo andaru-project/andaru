@@ -1,5 +1,5 @@
 [Unit]
-Description=Return to the Andaru image before a failed update
+Description=Return to the Andaru image before a failed update, or a later check without one
 
 [Service]
 Type=oneshot

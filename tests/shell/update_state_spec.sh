@@ -39,7 +39,6 @@ case "$*" in
     { echo "$line"; grep -Fxv "$line" "$work/deployments"; } >"$work/d" || :
     mv "$work/d" "$work/deployments"
   fi ;;
-"admin undeploy "*) echo "$*" >>"$work/calls"; sed -i "$(($3 + 1))d" "$work/deployments" ;;
 "show --print-metadata-key=ostree.manifest-digest "*) echo "'sha256:$3'" ;;
 *) exit 9 ;;
 esac
@@ -48,8 +47,16 @@ END
 #!/bin/sh
 . "$(dirname "$0")/lib"
 echo "systemctl $*" >>"$work/calls"
-# The restart stops the early unit, whose shell waits for that.
-[ ! -e "$work/early" ] || kill -TERM "$PPID"
+END
+    cat >"$work/bin/sleep" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+if [ "$1" = infinity ]; then
+  : >"$work/waited"
+  kill -TERM "$PPID" # the restart stops the early unit, whose shell waits for that
+  exec /bin/sleep 60
+fi
+echo "sleep $1" >>"$work/calls"
 END
     cat >"$work/bin/btrfs" <<'END'
 #!/bin/sh
@@ -65,11 +72,12 @@ END
     cat >"$work/bin/stat" <<'END'
 #!/bin/sh
 . "$(dirname "$0")/lib"
-case "$*" in "-f -c %T "*) cat "$work/fs" ;; *) exit 9 ;; esac
+case "$*" in "-f -c %T "*) cat "$work/fs" ;; *) exec /bin/stat "$@" ;; esac
 END
     cat >"$work/bin/cp" <<'END'
 #!/bin/sh
 . "$(dirname "$0")/lib"
+echo "$*" >"$work/copied"
 for a; do shift; case $a in --reflink=* | --preserve=*) ;; *) set -- "$@" "$a" ;; esac; done
 exec /bin/cp "$@"
 END
@@ -95,17 +103,16 @@ END
     ln -sfn "../../../deploy/$1" "$work/sysroot/ostree/boot.1/fedora-coreos/k/0"
     echo "console=tty0 ostree=/ostree/boot.1/fedora-coreos/k/0 rw" >"$work/cmdline"
     echo "$1" >"$work/booted"
-    : >"$work/early"
+    rm -f "$work/waited"
     sh "$script" boot
     status=$?
-    rm "$work/early"
     return $status
   }
   on_disk() { printf '%s\n' "$@" >"$work/deployments"; }
   passed() { jq -n '{passed: $ARGS.positional}' --args "$@" >"$work/$record"; }
   get() { jq -c "$1" "$work/$record"; }
   data() { cat "$work/lib/andaru/engine/data"; }
-  left() { find "$work/lib/andaru-update" -mindepth 1 -maxdepth 1 ! -name record.json ! -name update.lock -exec basename {} \; | sed 's/gone\..*/gone/' | sort | tr '\n' ' '; }
+  left() { find "$work/lib/andaru-update" -mindepth 1 -maxdepth 1 ! -name record.json ! -name update.lock -exec basename {} \; | grep -vx gone.reserve | sed 's/gone\..*/gone/' | sort | tr '\n' ' '; }
   # The update from old to new, whose image wrote to the state.
   on_trial() {
     passed "$old"
@@ -183,6 +190,8 @@ END
       The value "$(cat "$work/$snapshot/engine/data")" should equal old
       The value "$(get .trial.snapshot)" should equal "\"$(cat "$work/$snapshot/.snapshot")\""
       The path "$work/lib/andaru/.snapshot" should not be exist
+      The contents of file "$work/copied" should start with '-dRT --reflink=always --preserve=mode,ownership,timestamps,links,context,xattr '
+      The value "$(stat -c %s "$work/lib/andaru-update/gone.reserve")" should equal 4194304
     End
     It 'takes the snapshot of a subvolume on btrfs'
       echo btrfs >"$work/fs"
@@ -206,7 +215,7 @@ END
       on_trial
       boots "$new"
       boots "$new"
-      goes_back() { boots "$new" && data && boots "$old"; }
+      goes_back() { boots "$new" && [ -e "$work/waited" ] && data && boots "$old"; }
       When call goes_back
       The status should be success
       The output should equal new
@@ -284,6 +293,7 @@ systemctl --no-block reboot'
       The contents of file "$work/calls" should equal "btrfs subvolume create $work/$snapshot.new"
       The value "$(cat "$work/$snapshot/engine/data")" should equal old
       The value "$(get .trial.snapshot)" should equal "\"$(cat "$work/$snapshot/.snapshot")\""
+      The contents of file "$work/copied" should include '--reflink=auto'
     End
     It 'stops the boot when there is no way back either'
       passed "$old"
@@ -349,6 +359,28 @@ systemctl --no-block reboot'
       The stderr should include 'made to fail'
       The value "$(get .trial.phase)" should equal '"restoring"'
     End
+    It 'makes room before it notes that the state is put back'
+      on_trial
+      # The disk is full: nothing is written to the record while the reserve is there.
+      cat >"$work/bin/jq" <<'END'
+#!/bin/sh
+work=$(dirname "$(dirname "$0")")
+case "$*" in *'phase = "restoring"'*) [ ! -e "$work/lib/andaru-update/gone.reserve" ] || exit 1 ;; esac
+exec /usr/bin/env PATH=/usr/bin:/bin jq "$@"
+END
+      chmod +x "$work/bin/jq"
+      When call boots "$old"
+      The status should be success
+      The value "$(data)" should equal old
+    End
+    It 'stops the boot when the image that passed cannot be made the default one'
+      on_trial
+      : >"$work/deaf"
+      When call boots "$old"
+      The status should be failure
+      The stderr should include 'is not the default image'
+      The value "$(data)" should equal new
+    End
     It 'stops the boot when the snapshot is not the one of the trial'
       on_trial
       echo another >"$work/$snapshot/.snapshot"
@@ -375,6 +407,8 @@ systemctl --no-block reboot'
 
   Describe 'after a failed check'
     back() { sh "$script" back; }
+    looks_again='sleep 600
+systemctl --no-block start andaru-update-trial.service'
     It 'restarts into the image that the trial came from, whatever is on the disk'
       on_trial
       on_disk "$new" "$third" "$old"
@@ -385,15 +419,6 @@ systemctl --no-block reboot'
 systemctl --no-block reboot'
       The value "$(get .trial.why)" should equal '"checks"'
       The value "$(data)" should equal new
-    End
-    It 'takes back an update that waits for the restart'
-      on_trial
-      on_disk "staged $third" "$new" "$old"
-      When call back
-      The stderr should include "restarting into $old"
-      The contents of file "$work/calls" should equal 'admin undeploy 0
-admin set-default 1
-systemctl --no-block reboot'
     End
     It 'takes another image that passed when that one is gone'
       on_trial
@@ -410,7 +435,7 @@ systemctl --no-block reboot'
       The status should be success
       The stderr should include 'this one goes on'
       The value "$(get '[.trial, .failed.why, .failed.reverted]')" should equal '[null,"checks",false]'
-      The contents of file "$work/calls" should equal ''
+      The contents of file "$work/calls" should equal "$looks_again"
       The value "$(left)" should equal ''
     End
     It 'fails, to be tried again, when the image is not the default one then'
@@ -421,11 +446,25 @@ systemctl --no-block reboot'
       The stderr should include 'is not the default image'
       The contents of file "$work/calls" should equal 'admin set-default 1'
     End
-    It 'does nothing without a trial'
+    It 'has the image looked at again later without a trial'
       passed "$old"
+      mkdir "$work/lib/andaru-update/gone.1"
       When call back
       The status should be success
-      The contents of file "$work/calls" should equal ''
+      The contents of file "$work/calls" should equal "$looks_again"
+      The value "$(left)" should equal ''
+    End
+    It 'waits for the lock'
+      on_trial
+      cat >"$work/bin/flock" <<'END'
+#!/bin/sh
+echo "flock $*" >>"$(dirname "$(dirname "$0")")/calls"
+exit 1
+END
+      chmod +x "$work/bin/flock"
+      When call back
+      The status should be failure
+      The contents of file "$work/calls" should equal 'flock -w 60 9'
     End
   End
 

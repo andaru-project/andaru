@@ -131,13 +131,21 @@ func TestTrialPassesOnceHealthyForAMinute(t *testing.T) {
 				return []Fault{engineDown}, units()
 			}
 			return nil, units()
-		}, 85 * time.Second},
+		}, 90 * time.Second},
 		"a fault in the minute starts it again": {func(at time.Duration) ([]Fault, map[string]string) {
 			if at == 50*time.Second {
 				return []Fault{{"service", "kea"}}, units()
 			}
 			return nil, units()
-		}, 110 * time.Second},
+		}, 115 * time.Second},
+		// The minute is between the end of the first healthy look and the start of the last.
+		"slow looks": {func(at time.Duration) ([]Fault, map[string]string) {
+			time.Sleep(56 * time.Second)
+			if at == 0 {
+				return []Fault{engineDown}, units()
+			}
+			return nil, units()
+		}, 239 * time.Second},
 		"so does another run of a unit": {func(at time.Duration) ([]Fault, map[string]string) {
 			u := units()
 			if at >= 50*time.Second {
@@ -168,6 +176,29 @@ func TestTrialPassesOnceHealthyForAMinute(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Healthy just before the time is up is healthy, though the deployments are asked for once more after that.
+func TestTrialPassesInTheLastMoment(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &box{dir: t.TempDir(), health: func(at time.Duration) ([]Fault, map[string]string) {
+			if at < checkTime-healthyTime-lookEvery {
+				return []Fault{{"engine", "engine"}}, units()
+			}
+			return nil, units()
+		}}
+		putRecord(t, b.dir, trialRecord+`}`)
+		check := b.check()
+		images := check.Images
+		check.Images = func(ctx context.Context) (string, []string, error) {
+			time.Sleep(2 * lookEvery)
+			booted, all, _ := images(ctx)
+			return booted, all, ctx.Err()
+		}
+		if err := check.Run(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func TestTrialFails(t *testing.T) {
@@ -238,6 +269,68 @@ func TestCheckWithoutATrial(t *testing.T) {
 			t.Errorf("an image that passed is checked again: %d looks, %v", b.looks-looks, err)
 		}
 	})
+}
+
+// The download of an update holds the lock for as long as it takes. The record is written nevertheless: the update that
+// follows is protected by it.
+func TestCheckWithoutATrialNeedsNoLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &box{dir: t.TempDir(), health: func(time.Duration) ([]Fault, map[string]string) { return nil, units() }}
+		unlock, err := lock(b.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		if err := b.check().Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := recordOf(t, b.dir); !reflect.DeepEqual(got, Record{Passed: []string{newImage}}) {
+			t.Errorf("the record is %+v", got)
+		}
+	})
+}
+
+// A unit that failed before the update and starts again and again looks well at some looks, each time as another run.
+func TestTrialLeavesOutTheRunsOfWhatFailedBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		down := Fault{"service", "kea"}
+		b := &box{dir: t.TempDir()}
+		b.health = func(at time.Duration) ([]Fault, map[string]string) {
+			runs := map[string]string{"engine": "1", "kea": at.String()}
+			if at%(30*time.Second) == 0 {
+				return nil, runs
+			}
+			return []Fault{down}, runs
+		}
+		for m := range 7 {
+			if err := NoteFaults(b.dir, oldImage, 0, "boot", time.Duration(m)*time.Minute, []Fault{down}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		putRecord(t, b.dir, trialRecord+`}`)
+		if err := b.check().Run(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestNoteFaultsWritesNothingOnAHealthyBox(t *testing.T) {
+	dir := t.TempDir()
+	note := func(faults ...Fault) {
+		t.Helper()
+		if err := NoteFaults(dir, oldImage, 1, "one", time.Minute, faults); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note()
+	if _, err := os.Stat(baselinePath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a healthy box wrote a baseline: %v", err)
+	}
+	note(Fault{"service", "kea"})
+	note()
+	if b := readBaseline(dir); b.Image != oldImage || len(b.Faults) != 0 {
+		t.Errorf("a fault that is over is still noted: %+v", b)
+	}
 }
 
 func TestTrialWaitsForTheLock(t *testing.T) {
