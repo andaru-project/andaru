@@ -583,3 +583,36 @@ func TestOpenErasesSavedDiagnosticRuns(t *testing.T) {
 		}
 	}
 }
+
+// An erasure that fails (a full disk) does not keep the database from opening, and the next open tries it again.
+func TestOpenRetriesFailedErasure(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "netplane.db")
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rawDB.Close() }()
+	if _, err := rawDB.ExecContext(ctx, `
+		CREATE TABLE diagnostic_runs (id TEXT PRIMARY KEY);
+		INSERT INTO diagnostic_runs VALUES ('diag-1');
+		CREATE TRIGGER refuse BEFORE DELETE ON diagnostic_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0} {
+		st, err := Open(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		var tables int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'diagnostic_runs'`).Scan(&tables); err != nil || tables != want {
+			t.Fatalf("diagnostic_runs tables = (%d, %v), want %d", tables, err, want)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rawDB.ExecContext(ctx, `DROP TRIGGER IF EXISTS refuse`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

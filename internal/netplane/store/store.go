@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"sort"
@@ -143,7 +144,9 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("read migration 0003: %w", err)
 		}
 		if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
-			return fmt.Errorf("apply migration 0003: %w", err)
+			// Such as no room for VACUUM's copy: the devices still show, and the table left there brings this back at the next open.
+			slog.Warn("netplane: saved diagnostic results not erased, trying again at the next start", "error", err)
+			return nil
 		}
 	}
 	_, err = s.db.ExecContext(ctx,
