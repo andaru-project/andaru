@@ -6,7 +6,7 @@ import noLiteralText from './eslint/no-literal-text.js';
 // Every source file's text goes through t() and src/locales, a new file from its first line; tests alone are exempt.
 
 export default tseslint.config(
-  { ignores: ['dist', 'dist-netplane'] },
+  { ignores: ['dist', 'dist-*'] },
   ...tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,
 	{

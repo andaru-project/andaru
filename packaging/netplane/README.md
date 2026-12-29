@@ -3,7 +3,8 @@
 Standalone Netplane, the network view of Andaru without its firewall, as a container image:
 `ghcr.io/andaru-project/netplane`. Each Andaru release publishes it for amd64 and arm64, tagged with the version and,
 for a release that is not a prerelease, `latest`. The release also carries a static `netplane` binary per
-architecture (`netplane-<version>-linux-amd64` and `-linux-arm64`), listed in its signed `SHA256SUMS`.
+architecture (`netplane-<version>-linux-amd64` and `-linux-arm64`), listed in its signed `SHA256SUMS`. The licenses of
+Netplane and of the third-party code in it are in the image, under `/usr/share/licenses/netplane/`.
 
 ## Run
 

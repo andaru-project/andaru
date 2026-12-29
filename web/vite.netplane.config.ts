@@ -31,6 +31,8 @@ export default defineConfig({
     outDir: 'dist-netplane',
     emptyOutDir: true,
     sourcemap: false,
+    // Every bundled package with its license, which scripts/licenses.mjs takes out of the bundle.
+    license: { fileName: 'licenses.json' },
     rollupOptions: {
       input: resolve(import.meta.dirname, 'netplane.html'),
     },

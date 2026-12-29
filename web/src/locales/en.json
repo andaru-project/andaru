@@ -6689,6 +6689,7 @@
   "system.cpuSecurity": "CPU security",
   "system.crypto": "Hardware crypto",
   "system.description": "What the firewall is made of and what it runs.",
+  "system.fedora": "Andaru is based on Fedora CoreOS. It is not provided or supported by the Fedora Project.",
   "system.hostname": "Hostname",
   "system.hostname.change": "Change hostname",
   "system.hostname.description": "1 to 63 lowercase letters, digits, or hyphens. Applied immediately to the firewall.",

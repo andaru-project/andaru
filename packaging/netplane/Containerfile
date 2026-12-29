@@ -25,6 +25,11 @@ RUN CGO_ENABLED=0 go build -tags embedui -trimpath -buildvcs=false \
         -ldflags "-s -w -X main.Version=${VERSION}" -o /out/netplane ./cmd/netplane && \
     # The volumes' mount points, owned by the image's user so that a fresh named volume is writable.
     mkdir -p /out/config /out/data
+# Netplane's license, and those of what others wrote in it.
+COPY LICENSE /licenses/
+COPY --from=web /src/web/dist-netplane-licenses/ /licenses/npm/
+COPY image/go-licenses.sh /
+RUN sh /go-licenses.sh /licenses/go /out/netplane
 
 FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ha
 ARG VERSION=0.0.0-dev
@@ -39,6 +44,7 @@ LABEL io.hass.arch="${HASS_ARCH}" io.hass.type="addon" io.hass.version="${VERSIO
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=go /out/netplane /usr/bin/netplane
+COPY --from=go /licenses/ /usr/share/licenses/netplane/
 COPY --chmod=0755 packaging/netplane/ha-run.sh /run.sh
 EXPOSE 8099
 ENTRYPOINT ["/run.sh"]
@@ -51,6 +57,7 @@ LABEL org.opencontainers.image.title="Netplane" \
       org.opencontainers.image.source="https://github.com/andaru-project/andaru" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 COPY --from=go /out/netplane /usr/bin/netplane
+COPY --from=go /licenses/ /usr/share/licenses/netplane/
 COPY --from=go --chown=65532:65532 /out/config /config
 COPY --from=go --chown=65532:65532 /out/data /data
 # distroless's nonroot user.
