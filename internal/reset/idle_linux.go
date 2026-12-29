@@ -23,8 +23,8 @@ const outputLimit = 1024 * 1024
 
 type commandRunner func(context.Context, string, ...string) ([]byte, error)
 
-// The address job runs for about a second every minute, and the lease job with each lease: an update waits for them, as
-// long as an administrator would, and refuses only when the box stays busy.
+// The address job runs every minute, mostly for about a second, and the lease job when leases change: an update waits for
+// them, as long as an administrator would, and refuses only when the box stays busy.
 const (
 	idleWait = 15 * time.Second
 	idlePoll = 250 * time.Millisecond

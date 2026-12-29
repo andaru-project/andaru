@@ -22,10 +22,14 @@ func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var seen [][]string
+				looks := 0
 				start := time.Now()
 				err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
 					seen = append(seen, slices.Clone(args))
-					if len(seen) <= tc.busy {
+					if args[0] != "list-units" { // the job has started, so systemd's queue is empty
+						return nil, nil
+					}
+					if looks++; looks <= tc.busy {
 						return []byte("andaru-prefixes.service loaded activating start\n"), nil
 					}
 					return nil, nil
