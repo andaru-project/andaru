@@ -131,7 +131,7 @@ the old one with `DELETE /api/v1/fleet/targets/<id>`.
 
 A [portable backup](operations.md#portable-backups-system--backups) can include the
 devices, and you can move them to or from a standalone Netplane that way. A
-[settings repository](settings-sync.md) leaves them out.
+[settings repository](settings-sync.md#netplane-devices) can include them too.
 
 You need the `status.read` and `configuration.read` permissions to see this
 list, and `configuration.write` to change it.

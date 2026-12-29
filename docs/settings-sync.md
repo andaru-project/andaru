@@ -18,6 +18,7 @@ shared/config.json
 shared/secrets.json
 shared/users.json
 shared/user-credentials.json
+shared/netplane.json          (only when you include the devices)
 nodes/<node>/manifest.json
 nodes/<node>/config.json
 nodes/<node>/secrets.json
@@ -30,6 +31,9 @@ version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branc
 A restore or join (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
 the cause. Unchanged secrets keep their ciphertext, so a history reaches that size only after a very large number of
 saved versions.
+
+`shared/netplane.json` holds the devices under **Network › Devices** and the credentials Andaru reads them with. It is
+there only when you choose so (see "Netplane devices").
 
 ## Before you start
 
@@ -107,6 +111,27 @@ never committed, exported or restored.
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
   the capabilities `backups.create` and `backups.exportSecrets`, since a signer can change secrets, and is audited.
   A restore asks for its own list and keeps it, plus the restored node's new key.
+
+## Netplane devices
+
+The repository leaves out the devices under **Network › Devices** until you turn on **Include Netplane devices** in the
+panel, once settings sync is enabled. The next commit then adds them, each credential encrypted like every other secret,
+and each later change to a device is a commit.
+
+The choice belongs to the repository, so it is the same for every node that shares it:
+
+- **Turned on:** the other nodes hold the commit as a pending import. Accepting it replaces their devices with the
+  repository's, at once and without an apply. Both nodes then poll the same devices, each with its own observations, so
+  a standby already shows them when it takes over. A device that only one node can reach shows as failing on the other.
+- **Turned off:** the next commit removes the file. Every node keeps the devices it has, and later changes to them stay
+  on that node. Earlier commits still hold the devices with their encrypted credentials.
+
+A node that restores from or joins a repository with the devices gets them; from one without them, it keeps its own.
+**Keep this node's settings** also keeps whether the devices are included, as they were on this node.
+
+Turning it on or off takes your account password and the capabilities `backups.create` and `backups.exportSecrets`, and
+is audited. Through the API it is `PUT /api/v1/sync/netplane` with `{"include": true, "password": "…"}`. Upgrade every
+node before you turn it on: a version of Andaru that does not know the file cannot accept a commit that holds it.
 
 ## Protect the repository
 
@@ -314,6 +339,7 @@ apply it. Some settings take effect when they are saved, without an apply, so th
 - **ACME:** orders and renewals follow the restored orders from the next check.
 - **Notification channels:** notifications go to the restored channels from then on.
 - **Certificates:** services already running with a certificate get the restored version of that certificate.
+- **Netplane devices:** polling follows the restored devices at once, when the repository includes them.
 - **Alias feeds:** the restored dynamic aliases' lists are fetched from their URLs.
 - **History retention:** older saved versions are removed down to the restored number to keep.
 - **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
