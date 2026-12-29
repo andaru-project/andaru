@@ -37,8 +37,7 @@ Without the snapshot, a rollback could exchange an engine that does not start fo
 checked:
 
 - If one that passed is still on the disk, the boot is a trial, with a snapshot and a way back.
-- If none is, as on a new box, after a factory reset, or at the update that brings this feature, the check runs without
-  a snapshot and undoes nothing. It only puts the deployment on the list once it is healthy, which protects the next
+- If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It only puts the deployment on the list once it is healthy, which protects the next
   update.
 
 It follows that a rollback to the previous image is no trial, as that image passed before, and that an update started on
@@ -162,6 +161,11 @@ is done after the last one, and each step is synced, directories included, befor
 or the finished move, so the next boot goes on where it stopped, before any image uses the state. What was moved aside
 is deleted at the end.
 
+Nothing is deleted before its replacement is in place, and a rename is a single step of the file system. The five renames
+together are not one step, but nobody sees the state between them: they run before the network, the firewall's own unit
+and every service, and a box cut in between finishes them first. So there is no moment at which the box is reachable
+without its filter or runs on half of its state.
+
 **When it cannot be made** (no space on a file system without shared copies, a disk error), the box restarts into the
 previous image at once: nothing was changed yet, and an update without a way back is what this design removes. The
 notification says what was missing.
@@ -190,8 +194,8 @@ A btrfs partition for Andaru's data was considered (owner, 2026-12-29). Fedora C
 | Consistent while programs write | No | Yes |
 | Disk layout | As today | A partition of a fixed size: the system or the data can run out while the other has room |
 | Factory reset | Unchanged: it starts with an empty `/var` | Needs a step of its own to empty the partition |
+| Putting the copy back | One rename for each of the five directories, finished at the next boot after a cut | One rename for the subvolume |
 | Databases | As today | Files rewritten in place become fragmented |
-| Installed boxes | Unchanged | Installed again |
 
 The one thing btrfs does better, a snapshot under running programs, is not needed: at that moment of the boot none runs.
 It would be needed for snapshots of a running box, for example before each add-on update. If that is wanted, this design
@@ -226,10 +230,10 @@ back by itself, as the record names a trial of another deployment.
 
 Closing this gap takes a counter in GRUB, which starts the previous entry after so many boots without a result, and
 `panic=` and a watchdog, so that the box restarts at all. The boot loader's configuration on our image has no such
-counter. greenboot has one for this layout, `08_greenboot.cfg`, which could go into `/boot/grub2/custom.cfg`. Three
-points are open: how it reaches installed boxes, as updates do not seem to rewrite `grub.cfg`; whether GRUB can write
-its counter on real arm64 firmware; and races around the restart, which greenboot is still fixing. It is a slice of its
-own, right after the others and part of the same issue.
+counter. greenboot has one for this layout, `08_greenboot.cfg`, which the installer can write into
+`/boot/grub2/custom.cfg`. Two points are open: whether GRUB can write its counter on real arm64 firmware; and races
+around the restart, which greenboot is still fixing. It is a slice of its own, right after the others and part of the
+same issue.
 
 ## Others' work
 
