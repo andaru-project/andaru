@@ -10,7 +10,7 @@ const draftOf = (driver: string, endpoint: string, values: TargetDraft['values']
   ({ ...targetDraft(), name: 'Device', driver, endpoint, values: { ...driverValues(driver), ...values } });
 const keys = (draft: TargetDraft, saved?: TargetConfig) => visibleFields(draft, saved).map((field) => field.key);
 
-const snmp: TargetConfig = { id: 'sw', name: 'Switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: 60 * second, settings: { version: '2c', note: 'kept' } };
+const snmp: TargetConfig = { id: 'sw', name: 'Switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: 60 * second, version: '4', settings: { version: '2c', note: 'kept' } };
 
 describe('the fields a driver asks for', () => {
   it('follow the SNMP version and its protocols', () => {
@@ -83,9 +83,9 @@ describe('targetErrors', () => {
     expect(errors('snmp', '')).toHaveProperty('pollSeconds');
     expect(errors('snmp', '600')).toEqual({});
     expect(errors('snmp', '601')).toHaveProperty('pollSeconds');
-    const fleet = readFileSync(resolve(process.cwd(), '../internal/engine/fleet.go'), 'utf8');
-    expect(fleet).toContain('minFleetPollInterval = 5 * time.Second');
-    expect(fleet).toContain('maxFleetPollInterval = 10 * time.Minute');
+    const fleet = readFileSync(resolve(process.cwd(), '../internal/config/netplane.go'), 'utf8');
+    expect(fleet).toContain('NetplaneMinPollInterval = 5 * time.Second');
+    expect(fleet).toContain('NetplaneMaxPollInterval = 10 * time.Minute');
   });
 });
 
@@ -93,6 +93,7 @@ describe('targetWrite', () => {
   it('sends the settings that differ from the defaults and the credentials asked for', () => {
     const draft = draftOf('unifi', ' https://192.0.2.1 ', { api_key: 'k', is_unifi_os: false, insecure_skip_verify: true });
     expect(targetWrite(draft)).toEqual({
+      expected_version: '0',
       id: expect.stringMatching(/^dev-[0-9a-f]{16}$/) as string,
       name: 'Device',
       driver: 'unifi',
@@ -118,7 +119,7 @@ describe('targetWrite', () => {
 
   it('keeps the credentials and the settings the form does not know when a saved device is edited', () => {
     const write = targetWrite({ ...targetDraft(snmp), name: 'Core switch' }, snmp);
-    expect(write).toEqual({ id: 'sw', name: 'Core switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: '60s', settings: { version: '2c', note: 'kept' } });
+    expect(write).toEqual({ expected_version: '4', id: 'sw', name: 'Core switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: '60s', settings: { version: '2c', note: 'kept' } });
   });
 
   it('keeps a saved setting that shows neither before nor after an edit, and that the device is off', () => {

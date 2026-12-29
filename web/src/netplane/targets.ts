@@ -218,6 +218,7 @@ export function targetWrite(draft: TargetDraft, saved?: TargetConfig): TargetWri
     else if (toggle ? value !== toggle.on : value !== '') settings[key] = typeof value === 'string' ? value.trim() : value;
   }
   return {
+    expected_version: saved?.version ?? '0',
     id: draft.id,
     name: draft.name.trim(),
     driver: draft.driver,

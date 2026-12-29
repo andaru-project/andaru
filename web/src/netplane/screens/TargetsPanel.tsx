@@ -214,7 +214,7 @@ function RemoveDialog({ target, onClose, onRemoved }: { target: TargetConfig; on
     setBusy(true);
     setFailure('');
     try {
-      await api.deleteTarget(target.id);
+      await api.deleteTarget(target);
       onClose();
     } catch (error) {
       setFailure(errorText(error));

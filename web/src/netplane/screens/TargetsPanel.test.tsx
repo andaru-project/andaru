@@ -13,7 +13,7 @@ import { setRoutePrefix } from '../routing';
 
 const local: TargetConfig = { id: 'local', name: 'Local Andaru Host', driver: 'andaru', endpoint: 'local://engine', enabled: true, poll_interval: 15e9, status: {} };
 const ap: TargetConfig = {
-  id: 'ap', name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: 30e9,
+  id: 'ap', name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: 30e9, version: '3',
   status: { last_attempt: '2026-01-02T03:04:05Z', last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
 };
 
@@ -83,7 +83,7 @@ it('adds a device with the credentials its type needs', async () => {
   await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes).toEqual([expect.objectContaining({
-    name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: '30s', settings: {}, secrets: { username: 'reader', password: 'hunter2' },
+    expected_version: '0', name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: '30s', settings: {}, secrets: { username: 'reader', password: 'hunter2' },
   })]);
   expect(await screen.findByRole('row', { name: /Attic AP.*Not polled yet/ })).toBeInTheDocument();
 });
@@ -103,7 +103,7 @@ it('says why a device could not be polled, and edits it without asking for its c
   // A device that is off is not polled: its last failure no longer matters.
   expect(await screen.findByRole('row', { name: /Attic AP.*Disabled/ })).toBeInTheDocument();
   expect(screen.queryByText(/connection refused/)).not.toBeInTheDocument();
-  expect(writes[0]).toMatchObject({ id: 'ap', enabled: false });
+  expect(writes[0]).toMatchObject({ id: 'ap', enabled: false, expected_version: '3' });
   expect(writes[0].secrets).toBeUndefined();
 });
 
@@ -162,13 +162,13 @@ it('says why a device could not be removed', async () => {
   const { mock } = engine([ap]);
   const answer = mock.getMockImplementation()!;
   mock.mockImplementation((input, init) => init?.method === 'DELETE'
-    ? Promise.resolve(jsonResponse(500, { error: { code: 'STORE_ERROR', message: 'fallback', key: 'api.fleet.targetStateRemoveFailed' } }))
+    ? Promise.resolve(jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'fallback', key: 'api.config.changedSinceRead' } }))
     : answer(input, init));
   open();
   await userEvent.click(await screen.findByRole('button', { name: 'Remove Attic AP' }));
   const dialog = within(await screen.findByRole('dialog'));
   await userEvent.click(dialog.getByRole('button', { name: 'Remove' }));
-  expect(await dialog.findByRole('alert')).toHaveTextContent('Failed to remove target state.');
+  expect(await dialog.findByRole('alert')).toHaveTextContent('The configuration changed since you read it; reload it and try again.');
 });
 
 it.each([
@@ -204,7 +204,7 @@ it('removes a device once confirmed', async () => {
   await userEvent.click(dialog.getByRole('button', { name: 'Remove' }));
   expect(await screen.findByText(/^No other devices yet/)).toBeInTheDocument();
   const [, init] = mock.mock.calls.find(([, request]) => request?.method === 'DELETE')!;
-  expect(init?.headers).toMatchObject({ 'X-Andaru-CSRF': 'csrf' });
+  expect(init?.headers).toMatchObject({ 'X-Andaru-CSRF': 'csrf', 'If-Match': '"ap.3"' });
 });
 
 it('only lists the devices without configuration.write', async () => {

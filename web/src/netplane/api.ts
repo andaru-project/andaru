@@ -390,10 +390,14 @@ export interface TargetConfig {
   settings?: Record<string, unknown>;
   /** How its last poll went; absent until it was polled. */
   status?: { last_attempt?: string; last_error?: EngineMessage };
+  /** Which save of the device this is: a change names the one it was made from. This firewall itself has none. */
+  version?: string;
 }
 
 /** A target to save. Without `secrets`, the engine keeps those it has. */
-export interface TargetWrite extends Omit<TargetConfig, 'poll_interval' | 'status'> {
+export interface TargetWrite extends Omit<TargetConfig, 'poll_interval' | 'status' | 'version'> {
+  /** The version edited, or "0" for a new target. */
+  expected_version: string;
   poll_interval: string;
   settings: Record<string, unknown>;
   secrets?: Record<string, string>;
@@ -628,7 +632,7 @@ export const api = {
   },
   listTargets: (opts?: FetchOptions) => fetchJSON<{ items: TargetConfig[] }>('/targets', undefined, opts).then((r) => r.items),
   saveTarget: (target: TargetWrite) => changeTarget<TargetConfig>('/targets', { method: 'POST', body: JSON.stringify(target) }),
-  deleteTarget: (id: string) => changeTarget<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteTarget: ({ id, version }: TargetConfig) => changeTarget<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
   runDiagnostic: (req: { kind: string; device_id?: string; target: string; params?: Record<string, string> }) =>
     fetchJSON<DiagnosticResult>('/diagnostics', { method: 'POST', body: JSON.stringify(req) }),
