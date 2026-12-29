@@ -44,7 +44,8 @@ func openBus(stateDir, socket, services, addons string) (*bus.Bus, func() error,
 	if !errors.Is(err, bus.ErrStore) {
 		return events, closeEvents, err
 	}
-	aside := path + ".unreadable-" + strconv.FormatInt(time.Now().Unix(), 10)
+	// One name: the unit starts the engine again and again, and each start may get here.
+	aside := path + ".unreadable"
 	slog.Error("event bus store unreadable; starting with an empty one", "error", err, "moved_to", aside)
 	// The journal goes first: left beside a new store, it would be replayed into it.
 	for _, suffix := range []string{"-wal", "-shm", ""} {

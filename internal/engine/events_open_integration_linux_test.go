@@ -28,6 +28,10 @@ func TestUnreadableBusStoreIsMovedAside(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, "bus.db"), []byte("not a database, not even close to one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// An earlier start moved one aside; the engine is started again without end, so there is only ever one.
+	if err = os.WriteFile(filepath.Join(dir, "bus.db.unreadable"), []byte("an earlier one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	events, closeEvents, err := openBus(dir, filepath.Join(dir, "run", "bus.sock"), "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +42,10 @@ func TestUnreadableBusStoreIsMovedAside(t *testing.T) {
 	if err = closeEvents(); err != nil {
 		t.Fatal(err)
 	}
-	aside, _ := filepath.Glob(filepath.Join(dir, "bus.db.unreadable-*"))
+	aside, _ := filepath.Glob(filepath.Join(dir, "bus.db.unreadable*"))
+	if body, err := os.ReadFile(filepath.Join(dir, "bus.db.unreadable")); err != nil || string(body[:5]) != "not a" {
+		t.Fatalf("the store moved aside: %q %v", body, err)
+	}
 	if body, err := os.ReadFile(filepath.Join(dir, "bus.db")); len(aside) != 1 || err != nil || string(body[:16]) != "SQLite format 3\x00" {
 		t.Fatalf("aside %v, new store %q %v", aside, body, err)
 	}

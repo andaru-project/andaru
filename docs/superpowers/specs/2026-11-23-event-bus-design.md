@@ -82,7 +82,7 @@ An add-on has neither: it has one **queue**, if its manifest declares topics to 
 
 A gap is stored with the consumer, and stays pending until the consumer is done with it, as an event would be: in the engine, until its handler returns nil; over the socket, until the client acks the gap frame's `seq`, a negative token of that frame's own, so that no ack of an event clears it. A consumer's row is written only by the attachment that holds it: one taken over cannot move the new reader's cursor or touch its gap. That one signal covers every way a durable consumer can miss an event: the notification subsystem, for one, marks that notifications may have been missed.
 
-**The store.** A store the bus cannot open is moved aside (`bus.db.unreadable-<time>`) and the bus starts with an empty one, rather than stopping the engine. For seventy days, every consumer that comes back to it is told of a gap. A prune that fails when the store opens leaves the store as it is, and is tried again within the hour.
+**The store.** A store the bus cannot open is moved aside (`bus.db.unreadable`, over an earlier one) and the bus starts with an empty one, rather than stopping the engine. For seventy days, every consumer that comes back to it is told of a gap. A prune that fails when the store opens leaves the store as it is, and is tried again within the hour.
 
 ### The protocol
 
