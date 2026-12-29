@@ -1108,6 +1108,7 @@ it('says on every page that an update is on trial, for any role, until it is ove
   expect(await screen.findByText(trialBanner)).toBeVisible();
   onTrial = false;
   await polls.polled(5_000, () => expect(screen.queryByText(trialBanner)).not.toBeInTheDocument());
+  await polls.stopped(5_000);
 });
 
 it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]])('shows no trial for %s', async (_, body) => {
