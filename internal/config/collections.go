@@ -27,16 +27,15 @@ const (
 	CollectionACMEOrders             Collection = "acme.orders"
 	CollectionRoutes                 Collection = "routes"
 	CollectionWireGuard              Collection = "vpn.wireguard"
-	CollectionWireGuardPeers         Collection = "vpn.wireguard.peers" // inside a tunnel: it only has an ID prefix
 	CollectionIPsec                  Collection = "vpn.ipsec"
 	CollectionOpenVPN                Collection = "vpn.openvpn"
 	CollectionDDNS                   Collection = "ddns"
-	CollectionPfBlockerNGFeeds       Collection = "pfblockerng.ipFeeds"
-	CollectionPfBlockerNGLists       Collection = "pfblockerng.ipLists"
+	CollectionPfBlockerNGIPFeeds     Collection = "pfblockerng.ipFeeds"
+	CollectionPfBlockerNGIPLists     Collection = "pfblockerng.ipLists"
 	CollectionPfBlockerNGScripts     Collection = "pfblockerng.scripts"
 	CollectionPfBlockerNGHooks       Collection = "pfblockerng.hooks"
 	CollectionPfBlockerNGCredentials Collection = "pfblockerng.credentials"
-	CollectionPfBlockerNGSettings    Collection = "pfblockerng.ipSettings"
+	CollectionPfBlockerNGIPSettings  Collection = "pfblockerng.ipSettings"
 	CollectionManagement             Collection = "management"
 	CollectionDNS                    Collection = "dns"
 	CollectionUPnP                   Collection = "upnp"
@@ -44,6 +43,9 @@ const (
 	CollectionLogs                   Collection = "logs"
 	CollectionSystem                 Collection = "system"
 	CollectionOIDC                   Collection = "oidc"
+
+	// The peers inside a tunnel are no collection: they only have an ID prefix.
+	CollectionWireGuardPeers Collection = "vpn.wireguard.peers"
 )
 
 // Op is what an Operation does to its collection.

@@ -150,6 +150,7 @@ func TestSyncImportSchemaSkew(t *testing.T) {
 	for name, tree := range map[string]SyncTree{
 		"own changed":  older,
 		"shared older": setSchema(t, current, "shared/config.json", schemaVersion-1),
+		"secrets only": setSchema(t, current, "nodes/fw1/secrets.json", 2),
 	} {
 		accepted := tree
 		if name == "own changed" {

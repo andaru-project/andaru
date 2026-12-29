@@ -36,20 +36,28 @@ type WirelessUplink struct {
 	RxRateMbps   int    `json:"rx_rate_mbps,omitempty"`
 }
 
+// ConnectionType is how a Client is attached.
+type ConnectionType string
+
+const (
+	ConnectionWired    ConnectionType = "wired"
+	ConnectionWireless ConnectionType = "wireless"
+)
+
 // Client represents an observed wired or wireless endpoint on the network.
 type Client struct {
-	MAC              string    `json:"mac"`
-	IPs              []string  `json:"ips"`
-	Hostname         string    `json:"hostname,omitempty"`
-	VendorOUI        string    `json:"vendor_oui,omitempty"`
-	Online           bool      `json:"online"`
-	ConnectionType   string    `json:"connection_type"` // wired, wireless
-	AttachedDeviceID string    `json:"attached_device_id,omitempty"`
-	AttachedLink     string    `json:"attached_link,omitempty"`
-	SSID             string    `json:"ssid,omitempty"`
-	VLAN             *int      `json:"vlan,omitempty"`
-	SignalDbm        *int      `json:"signal_dbm,omitempty"`
-	RxRateMbps       *int      `json:"rx_rate_mbps,omitempty"`
-	TxRateMbps       *int      `json:"tx_rate_mbps,omitempty"`
-	LastSeen         time.Time `json:"last_seen"`
+	MAC              string         `json:"mac"`
+	IPs              []string       `json:"ips"`
+	Hostname         string         `json:"hostname,omitempty"`
+	VendorOUI        string         `json:"vendor_oui,omitempty"`
+	Online           bool           `json:"online"`
+	ConnectionType   ConnectionType `json:"connection_type"`
+	AttachedDeviceID string         `json:"attached_device_id,omitempty"`
+	AttachedLink     string         `json:"attached_link,omitempty"`
+	SSID             string         `json:"ssid,omitempty"`
+	VLAN             *int           `json:"vlan,omitempty"`
+	SignalDbm        *int           `json:"signal_dbm,omitempty"`
+	RxRateMbps       *int           `json:"rx_rate_mbps,omitempty"`
+	TxRateMbps       *int           `json:"tx_rate_mbps,omitempty"`
+	LastSeen         time.Time      `json:"last_seen"`
 }

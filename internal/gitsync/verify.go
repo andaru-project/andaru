@@ -106,10 +106,12 @@ type Verified struct {
 	Documents []string
 }
 
-// The states git gives a commit's signature (%G?).
+// SignatureState is the state git gives a commit's signature (%G?).
+type SignatureState string
+
 const (
-	signatureGood = "G"
-	signatureNone = "N"
+	SignatureGood SignatureState = "G"
+	SignatureNone SignatureState = "N"
 )
 
 // Verify checks commit for a node taking it over, as the first fetch of the design's trust steps 2 and 3: signed by
@@ -126,11 +128,11 @@ func Verify(git func(args ...string) (string, error), commit, node, signers stri
 	if len(fields) != 4 {
 		return Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
 	}
-	state, signer, date, parents := fields[0], fields[1], fields[2], fields[3]
+	state, signer, date, parents := SignatureState(fields[0]), fields[1], fields[2], fields[3]
 	switch {
-	case state == signatureNone:
+	case state == SignatureNone:
 		return Verified{}, msg.New(verifyUnsigned).With(params)
-	case state != signatureGood || !principal.MatchString(signer):
+	case state != SignatureGood || !principal.MatchString(signer):
 		return Verified{}, msg.New(verifyUnknownSigner).With(params)
 	case len(strings.Fields(parents)) > 1:
 		return Verified{}, msg.New(verifyMerge).With(params)
@@ -284,13 +286,13 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 		if len(f) < 5 {
 			return nil, Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
 		}
-		hash, state, signer, date, parents := f[0], f[1], f[2], f[3], f[4]
+		hash, state, signer, date, parents := f[0], SignatureState(f[1]), f[2], f[3], f[4]
 		params := map[string]any{"commit": short(hash)}
 		var bad *msg.Error
 		switch {
-		case state == signatureNone:
+		case state == SignatureNone:
 			bad = pick(strict, msg.New(rangeUnsigned).With(params), msg.New(historyUnsigned).With(params))
-		case state != signatureGood || !principal.MatchString(signer):
+		case state != SignatureGood || !principal.MatchString(signer):
 			bad = pick(strict, msg.New(rangeUnknownSigner).With(params), msg.New(historyUnknownSigner).With(params))
 		case len(strings.Fields(parents)) > 1:
 			bad = pick(strict, msg.New(rangeMerge).With(params), msg.New(historyMerge).With(params))

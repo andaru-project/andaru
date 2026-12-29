@@ -80,13 +80,13 @@ A line of Go makes sense without reading another part of the code. Where it woul
   in one place: `render.LinkVLAN`, `config.CollectionZones`, `addon.ExposureInternal`. Reuse the constant that exists.
   Values of different things stay apart, even when their text is the same.
 - **A number with a meaning** (a column, a state, a type code) is a constant.
-- **A pair or tuple read by position** is a struct, or its parts go into named variables first. An array indexed by
-  constants is for a fixed set that code walks (`docSharedConfig`). A list of constants is for walking or membership,
-  never for looking one up by position: `kinds[2]` is no better than `2`.
+- **A pair or tuple read by position** is a struct, or its parts go into named variables first:
+  `name, publicKey := f[0], f[2]`.
+- **An array is indexed by constants** only for a fixed set that code also walks (`paths[docSharedConfig]`). A list of
+  constants is for walking or membership: `kinds[2]` is no better than `2`.
 
-Not named: JSON field names, command arguments, messages, regular expressions, 0 and 1 as a start, end or step,
-positions that a format defines where the code reads them into named fields, and a value used once where its meaning
-shows.
+Not named: JSON field names, the text of a command's arguments, messages, regular expressions, 0 and 1 as a start, end
+or step, and a value used once where its meaning shows. Older code may not follow this yet; code you change does.
 
 ## Tests
 

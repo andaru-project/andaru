@@ -78,15 +78,21 @@ const (
 	BindCertificate BindingType = "certificate"
 )
 
+// BindingStyle is how an argument binding passes its value: with it, or StyleFlag.
+type BindingStyle string
+
+// StyleFlag passes the argument alone, when the setting is on.
+const StyleFlag BindingStyle = "flag"
+
 // BindingFormat is the form a file or certificate binding writes.
 type BindingFormat string
 
 const (
-	FileJSON          BindingFormat = "json"
-	FileRaw           BindingFormat = "raw"
-	FileHtpasswd      BindingFormat = "htpasswd"
-	CertificateSplit  BindingFormat = "split"  // the certificate and its key, a file each
-	CertificateBundle BindingFormat = "bundle" // both in one file
+	BindFormatJSON     BindingFormat = "json"
+	BindFormatRaw      BindingFormat = "raw"
+	BindFormatHtpasswd BindingFormat = "htpasswd"
+	BindFormatSplit    BindingFormat = "split"  // the certificate and its key, a file each
+	BindFormatBundle   BindingFormat = "bundle" // both in one file
 )
 
 // EncodingMode is how a list becomes environment variables or arguments.

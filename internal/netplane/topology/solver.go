@@ -635,7 +635,7 @@ func (s *solver) clients() {
 		ci.online = ci.online || c.Online
 		// An attachment to a device missing from the graph would dangle; FDB may still place it.
 		_, attached := s.devByID[c.AttachedDeviceID]
-		if c.ConnectionType == "wireless" && attached {
+		if c.ConnectionType == model.ConnectionWireless && attached {
 			ci.wireless = true
 			ci.devID = c.AttachedDeviceID
 			ci.ssid = c.SSID
@@ -674,7 +674,7 @@ func (s *solver) clients() {
 			ci.ip = n.IP
 		}
 		// A retained record of an offline device is no proof the client is online.
-		if (n.State == "reachable" || n.State == "permanent") && s.devByID[n.DeviceID].Online {
+		if (n.State == model.NeighborReachable || n.State == model.NeighborPermanent) && s.devByID[n.DeviceID].Online {
 			ci.online = true
 		}
 	}

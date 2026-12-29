@@ -424,3 +424,15 @@ func TestDefaultDHCP(t *testing.T) {
 		}
 	}
 }
+
+// A kept copy edited by hand to a value of the wrong JSON type is reported without the name of a Go type.
+func TestKeptCopyWrongTypeNamesNoGoType(t *testing.T) {
+	body := []byte(`{"links": [{"kind": 42}]}`)
+	_, dhcpErr := KeptDHCP(body)
+	_, declarationErr := KeptDeclaration(body, ManagementDHCP{})
+	for _, err := range []error{dhcpErr, declarationErr} {
+		if err == nil || !strings.HasSuffix(err.Error(), "links.0.kind of type string") {
+			t.Errorf("error = %v", err)
+		}
+	}
+}

@@ -3,8 +3,11 @@ package jsonprofile
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/json/jsontext"
+	"errors"
 	"io"
+	"reflect"
 )
 
 // Valid reports whether raw is one complete JSON value within the application's token limits.
@@ -37,4 +40,13 @@ func Valid(raw []byte, allowNull bool) bool {
 			complete = true
 		}
 	}
+}
+
+// PlainTypes is err, a decoder's, with a value refused for a named string type reported as refused for a string: the
+// text reaches who wrote the document, and to them the name of a Go type says nothing.
+func PlainTypes(err error) error {
+	if mismatch, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && mismatch.Type.Kind() == reflect.String {
+		mismatch.Type = reflect.TypeFor[string]()
+	}
+	return err
 }

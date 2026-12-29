@@ -1378,7 +1378,7 @@ func (c *syncCoordinator) signer(ctx context.Context, commit string, signers []s
 	}
 	defer os.Remove(file)
 	out, err := c.git(ctx, "", "-c", "gpg.ssh.allowedSignersFile="+file, "log", "-1", "--format=%G?%x00%GS", commit)
-	if status, principal, _ := strings.Cut(strings.TrimSpace(out), "\x00"); err == nil && status == "G" {
+	if status, principal, _ := strings.Cut(strings.TrimSpace(out), "\x00"); err == nil && gitsync.SignatureState(status) == gitsync.SignatureGood {
 		return principal
 	}
 	return ""

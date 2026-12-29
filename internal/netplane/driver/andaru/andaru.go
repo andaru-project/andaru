@@ -157,7 +157,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 				DeviceID:   devID,
 				ID:         al.Name,
 				Name:       al.Name,
-				Kind:       al.LinkType,
+				Kind:       model.SegmentKind(al.LinkType),
 				ParentLink: al.Name,
 				MTU:        &mtu,
 				AdminUp:    link.AdminUp,

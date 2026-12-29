@@ -95,13 +95,13 @@ func managementChanges(s managementState, mac string, address netip.Prefix, dhcp
 		}
 		segment := objectMap(s.Segment)
 		addressing, _ := segment["addressing"].(map[string]any)
-		ipv4 := map[string]any{"mode": string(render.IPv4Static)}
+		ipv4 := map[string]any{"mode": render.IPv4Static}
 		if old := s.ipv4(); old["mode"] == string(render.IPv4Static) {
 			ipv4 = old // the gateway stays: the engine refuses one the new subnet no longer takes
 		}
 		ipv4["addresses"] = []any{address.String()}
 		if addressing == nil {
-			addressing = map[string]any{"ipv6": map[string]any{"mode": string(render.IPv6None)}}
+			addressing = map[string]any{"ipv6": map[string]any{"mode": render.IPv6None}}
 		}
 		addressing["ipv4"] = ipv4
 		segment["addressing"] = addressing

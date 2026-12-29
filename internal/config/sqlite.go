@@ -208,7 +208,7 @@ func changeTable(collection Collection) string {
 		return "oidc_changes"
 	}
 	switch collection {
-	case CollectionPfBlockerNGFeeds, CollectionPfBlockerNGLists, CollectionPfBlockerNGScripts, CollectionPfBlockerNGHooks, CollectionPfBlockerNGCredentials, CollectionPfBlockerNGSettings:
+	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGIPLists, CollectionPfBlockerNGScripts, CollectionPfBlockerNGHooks, CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
 		return "pfblockerng_changes"
 	}
 	if collection == CollectionDHCP6 {
@@ -435,7 +435,7 @@ func publishVersion(ctx context.Context, c *sql.Conn, p preparedChange, actor st
 		return e
 	}
 	for _, change := range p.Changed {
-		if _, e = c.ExecContext(ctx, "INSERT INTO "+changeTable(change.Collection)+" VALUES(?,?,?,?,?)", string(change.Collection), change.ID, next, change.Created, change.Deleted); e != nil {
+		if _, e = c.ExecContext(ctx, "INSERT INTO "+changeTable(change.Collection)+" VALUES(?,?,?,?,?)", change.Collection, change.ID, next, change.Created, change.Deleted); e != nil {
 			return e
 		}
 	}

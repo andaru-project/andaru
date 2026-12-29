@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -775,7 +776,7 @@ type EnumOption struct {
 type Binding struct {
 	Type     BindingType   `json:"type"`
 	Name     string        `json:"name,omitempty"`
-	Style    string        `json:"style,omitempty"`
+	Style    BindingStyle  `json:"style,omitempty"`
 	Format   BindingFormat `json:"format,omitempty"`
 	Env      string        `json:"env,omitempty"`
 	Prefix   string        `json:"prefix,omitempty"`
@@ -813,7 +814,7 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	}
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, ValidationError{fieldError("", msg.Wrap(manifestShapeInvalid, err))}
+		return nil, ValidationError{fieldError("", msg.Wrap(manifestShapeInvalid, jsonprofile.PlainTypes(err)))}
 	}
 	// Apply documented defaults.
 	if m.Runtime.Profile == "" {
@@ -1767,7 +1768,7 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			bad(p, msg.New(manifestPropertyTextFormat))
 		}
 		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
-		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != BindFile || prop.Binding.Format != FileJSON) {
+		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != BindFile || prop.Binding.Format != BindFormatJSON) {
 			bad(p+"/binding", msg.New(manifestPropertyTextBinding))
 		}
 		validateLengths(prop, p, bad)
@@ -1990,7 +1991,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		bad(p+"/type", msg.New(manifestBindingObjectListNotFile))
 		return
 	}
-	if prop.Type == TypeText && (b.Type != BindFile || b.Format != FileJSON) {
+	if prop.Type == TypeText && (b.Type != BindFile || b.Format != BindFormatJSON) {
 		return // validateProperty refused it
 	}
 	isMulti := prop.Type == TypeStringList || (prop.Type == TypeEnum && (prop.MaxItems == nil || *prop.MaxItems > 1))
@@ -2035,7 +2036,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p, msg.New(manifestBindingArgumentFields))
 		}
 		if b.Style != "" {
-			if b.Style != "flag" || prop.Type != TypeBoolean {
+			if b.Style != StyleFlag || prop.Type != TypeBoolean {
 				bad(p+"/style", msg.New(manifestBindingFlagNotBoolean))
 			}
 		}
@@ -2061,7 +2062,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
 				bad(p, msg.New(manifestBindingJSONFileFields))
 			}
-			if b.Format != FileJSON {
+			if b.Format != BindFormatJSON {
 				bad(p+"/format", msg.New(manifestBindingJSONFileFormat))
 			}
 			if !propNamePattern.MatchString(b.Name) {
@@ -2092,7 +2093,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			usedSecretFile[b.Name] = p
 			usedEnv["ANDARU_SECRET_"+strings.ToUpper(b.Name)+"_FILE"] = p
 		}
-		if b.Format != "" && b.Format != FileRaw && b.Format != FileHtpasswd {
+		if b.Format != "" && b.Format != BindFormatRaw && b.Format != BindFormatHtpasswd {
 			bad(p+"/format", msg.New(manifestBindingFileFormatInvalid))
 		}
 		if b.Env != "" {
@@ -2112,7 +2113,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p, msg.New(manifestBindingCertificateFields))
 		}
 		upper := strings.ToUpper(b.Name)
-		generated := map[BindingFormat]string{CertificateSplit: "CERT KEY", CertificateBundle: "BUNDLE"}[b.Format]
+		generated := map[BindingFormat]string{BindFormatSplit: "CERT KEY", BindFormatBundle: "BUNDLE"}[b.Format]
 		if prop.Format == FormatTrust {
 			// A trust reference places the certificate alone, never its chain: NAME.crt, without the key.
 			generated = "CERT"
@@ -2141,7 +2142,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		for _, extra := range []struct {
 			name, value string
 			format      BindingFormat
-		}{{"certEnv", b.CertEnv, CertificateSplit}, {"keyEnv", b.KeyEnv, CertificateSplit}, {"bundleEnv", b.BundleEnv, CertificateBundle}} {
+		}{{"certEnv", b.CertEnv, BindFormatSplit}, {"keyEnv", b.KeyEnv, BindFormatSplit}, {"bundleEnv", b.BundleEnv, BindFormatBundle}} {
 			if extra.value == "" {
 				continue
 			}

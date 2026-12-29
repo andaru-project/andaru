@@ -62,14 +62,14 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
 	switch item.Collection {
-	case config.CollectionManagement, config.CollectionOutboundNAT, config.CollectionDNS, config.CollectionUPnP, config.CollectionMetrics, config.CollectionLogs, config.CollectionSystem, config.CollectionOIDC, config.CollectionPfBlockerNGSettings:
+	case config.CollectionManagement, config.CollectionOutboundNAT, config.CollectionDNS, config.CollectionUPnP, config.CollectionMetrics, config.CollectionLogs, config.CollectionSystem, config.CollectionOIDC, config.CollectionPfBlockerNGIPSettings:
 		var value map[string]any
 		return item.ID == string(item.Collection) && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
-	case config.CollectionRules, config.CollectionPortForwards, config.CollectionOneToOneNAT, config.CollectionPfBlockerNGLists, config.CollectionPfBlockerNGHooks:
+	case config.CollectionRules, config.CollectionPortForwards, config.CollectionOneToOneNAT, config.CollectionPfBlockerNGIPLists, config.CollectionPfBlockerNGHooks:
 		if item.ID == string(item.Collection) {
 			return validVersion(item.Version) && item.Version != "0"
 		}
-	case config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionAddressAliases, config.CollectionPortAliases, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionChannels, config.CollectionRoles, config.CollectionRoutes, config.CollectionWireGuard, config.CollectionIPsec, config.CollectionOpenVPN, config.CollectionDDNS, config.CollectionPfBlockerNGFeeds, config.CollectionPfBlockerNGScripts, config.CollectionPfBlockerNGCredentials:
+	case config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionAddressAliases, config.CollectionPortAliases, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionChannels, config.CollectionRoles, config.CollectionRoutes, config.CollectionWireGuard, config.CollectionIPsec, config.CollectionOpenVPN, config.CollectionDDNS, config.CollectionPfBlockerNGIPFeeds, config.CollectionPfBlockerNGScripts, config.CollectionPfBlockerNGCredentials:
 	default:
 		return false
 	}

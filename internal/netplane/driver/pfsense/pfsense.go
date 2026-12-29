@@ -286,7 +286,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			DeviceID:   devID,
 			ID:         iface.Name,
 			Name:       iface.Descr,
-			Kind:       "ethernet",
+			Kind:       model.SegmentEthernet,
 			ParentLink: ifName,
 			MTU:        mtu,
 			AdminUp:    iface.Enable,
@@ -324,7 +324,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			IP:          a.IP,
 			MAC:         normMAC,
 			SegmentName: a.Interface,
-			State:       strings.ToLower(a.Status),
+			State:       model.NeighborState(strings.ToLower(a.Status)),
 		})
 	}
 
@@ -374,7 +374,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			DeviceID:      devID,
 			ID:            fmt.Sprintf("%s:%s", p.Tun, p.PublicKey),
 			Name:          name,
-			Kind:          "wireguard",
+			Kind:          model.TunnelWireGuard,
 			Peer:          p.PublicKey,
 			Endpoint:      p.Endpoint,
 			Up:            up,
