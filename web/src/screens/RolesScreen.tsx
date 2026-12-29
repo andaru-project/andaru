@@ -18,7 +18,8 @@ const administratorOnly = ['backups.create', 'backups.exportSecrets', 'backups.r
 export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScreenProps) {
   const canReadSaved = session.capabilities.includes('configuration.read');
   const canReadLive = session.capabilities.includes('users.read');
-  const canWrite = session.capabilities.includes('configuration.write') && session.capabilities.includes('users.manage');
+  const savesConfiguration = session.capabilities.includes('configuration.write');
+  const canWrite = savesConfiguration && session.capabilities.includes('users.manage');
   const [saved, setSaved] = useState<SavedObject<Role>[]>([]);
   const [savedVersion, setSavedVersion] = useState('');
   const [live, setLive] = useState<Role[]>([]);
@@ -82,6 +83,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
       <Alert color="blue" title={t('roles.notice.title')}>
         {t('roles.notice.text')}
       </Alert>
+      {savesConfiguration && !canWrite && <Text c="dimmed" size="sm">{t('roles.needsUsersManage')}</Text>}
       {error && <Alert color="red" role="alert" title={t('roles.failed')}>{error}</Alert>}
       {canReadSaved && canReadLive && <Group><Badge color={active ? 'green' : 'yellow'}>{active ? t('roles.match') : t('roles.mismatch')}</Badge><Text size="sm">{t('roles.savedVersion', { version: savedVersion || t('roles.unavailable') })}</Text></Group>}
       {loading ? <Loader aria-label={t('roles.loading')} /> : (

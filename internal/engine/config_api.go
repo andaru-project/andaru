@@ -367,23 +367,22 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
 		}
+		// What makes someone an administrator takes root or a signed-in session with users.manage, never an API token, which
+		// outlives who issued it. configuration.write is the routes'.
 		managesUsers := actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.UsersManage)
-		// Whoever writes roles can give their own users.manage: the same rule as for the sign-in provider below.
+		// Whoever writes roles can give their own users.manage.
 		if !managesUsers && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "roles" }) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configRolesForbidden))
 			return
 		}
-		// Whoever sets the sign-in provider or its mapping can make themselves an administrator, as users.manage can:
-		// changing or removing it takes root or a signed-in session with that capability, never an API token, which
-		// outlives who issued it. configuration.write is the routes'.
+		// Whoever sets the sign-in provider or its mapping can make themselves an administrator.
 		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "oidc" })
 		if changesOIDC && !managesUsers {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
 			return
 		}
-		// Admin's SSH keys open a shell on the box: adding one takes root or a signed-in session with users.manage,
-		// never an API token, which outlives who issued it. The change must replace the very value read here, which the
-		// save checks again, so a key removed meanwhile cannot come back.
+		// Admin's SSH keys open a shell on the box: adding one takes the same. The change must replace the very value read
+		// here, which the save checks again, so a key removed meanwhile cannot come back.
 		if !managesUsers &&
 			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
 			current, _, err := store.Get(r.Context(), "management", "management")

@@ -4394,6 +4394,7 @@ export interface CatalogArgs {
   "roles.loading": Record<never, never>;
   "roles.match": Record<never, never>;
   "roles.mismatch": Record<never, never>;
+  "roles.needsUsersManage": Record<never, never>;
   "roles.noCapabilities": Record<never, never>;
   "roles.notActive": Record<never, never>;
   "roles.notice.text": Record<never, never>;

@@ -76,7 +76,7 @@ func TestRolesNeedASessionWithUsersManage(t *testing.T) {
 	if w := send(narrow, http.MethodGet, roles, "", ""); w.Code != http.StatusOK {
 		t.Fatalf("read: %d %s", w.Code, w.Body)
 	}
-	if w := send(narrow, http.MethodPost, "/api/v1/config/zones", "", `{"name":"guests"}`); w.Code == http.StatusForbidden {
+	if w := send(narrow, http.MethodPost, "/api/v1/config/zones", "", `{"name":"guests"}`); w.Code != http.StatusCreated {
 		t.Fatalf("a zone: %d %s", w.Code, w.Body)
 	}
 }

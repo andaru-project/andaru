@@ -6384,6 +6384,7 @@
   "roles.loading": "Loading roles",
   "roles.match": "Saved and live roles match",
   "roles.mismatch": "Saved role changes are not active",
+  "roles.needsUsersManage": "Changing roles also takes permission to manage users.",
   "roles.noCapabilities": "No capabilities",
   "roles.notActive": "Not active",
   "roles.notice.text": "Saving a role never activates it. The effective live column shows permissions enforced now. Review and apply activates the entire saved configuration, not only roles.",

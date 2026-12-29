@@ -58,4 +58,5 @@ it.each([
   for (const name of ['Create role', 'Edit Operator', 'Delete Operator']) {
     expect(Boolean(screen.queryByRole('button', { name }))).toBe(offered);
   }
+  expect(Boolean(screen.queryByText('Changing roles also takes permission to manage users.'))).toBe(held === 'configuration.write');
 });
