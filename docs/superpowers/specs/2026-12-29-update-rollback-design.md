@@ -1,9 +1,8 @@
 # Going back automatically after a failed update
 
-Status: proposed on 2026-12-29.
-Issue: [#712](https://github.com/andaru-project/andaru/issues/712).
-Amends the decision of 2026-11-23 in [#121](https://github.com/andaru-project/andaru/issues/121), that no snapshot of the
-stores is planned: there is one now, for the automatic rollback only.
+Status: proposed on 2026-12-29. Issue: [#712](https://github.com/andaru-project/andaru/issues/712). Amends the decision
+of 2026-11-23 in [#121](https://github.com/andaru-project/andaru/issues/121), that no snapshot of the stores is planned:
+there is one now, for the automatic rollback only.
 
 ## Decision
 
@@ -20,8 +19,8 @@ is today: it changes the image and not the state, and what comes of that is thei
 
 ## Why the state must go back too
 
-The image is immutable, and `bootc rollback` brings the previous one back whole, with its own `/etc`. `/var` is shared by
-both images, so what the new one wrote there stays:
+The image is immutable, and `bootc rollback` brings the previous one back whole, with its own `/etc`. `/var` is shared
+by both images, so what the new one wrote there stays:
 
 | State | Can the previous Andaru read what the new one left? |
 | --- | --- |
@@ -49,8 +48,9 @@ A deployment is named by its stateroot, commit and serial, as the factory reset 
 argument is only a link to it, which changes when boot entries are written again, so the link is followed.
 
 **The record** is in `/var/lib/andaru-update/`, outside everything the snapshot covers: the list; the trial, with the
-image it came from, the image on trial, the number of its boots, its phase and the last result of each check; and the last
-update that was undone. A factory reset starts with an empty `/var`, so neither the record nor a snapshot outlives one.
+image it came from, the image on trial, the number of its boots, its phase and the last result of each check; and the
+last update that was undone. A factory reset starts with an empty `/var`, so neither the record nor a snapshot outlives
+one.
 
 **An early unit**, `andaru-update-state.service`, compares the record with the booted deployment before anything writes
 to what the snapshot covers. The first row that fits applies:
@@ -71,16 +71,17 @@ through `bootc rollback` during a trial. The state is put back by an image that 
 services runs. The failing image only has to restart the box.
 
 The unit is a shell script and does not use Andaru's program, as that program may be what is broken. It runs before
-`systemd-tmpfiles-setup.service`, and every unit that writes to the state requires it: `andaru-network-boot`, the engine,
-pfBlockerNG's and the add-ons'. For an image that passed and has nothing to restore it does nothing that can fail. When
-it does fail, none of those units starts on the good state.
+`systemd-tmpfiles-setup.service`, and every unit that writes to the state requires it: `andaru-network-boot`, the
+engine, pfBlockerNG's and the add-ons'. For an image that passed and has nothing to restore it does nothing that can
+fail. When it does fail, none of those units starts on the good state.
 
 **The check**, `andaru-update-trial.service`, holds the update lock from start to end. When it fails in a trial, for
 whatever reason, its `OnFailure=` unit runs `bootc rollback` and restarts the box. That unit is a few lines of shell as
 well: an `andaru` that cannot even start, or a check that hangs until its time is up, ends the same way. It looks at the
 order of the deployments and not at the command's exit status, before and after: `bootc rollback` has failed after the
 exchange was done ([bootc#2687](https://github.com/bootc-dev/bootc/issues/2687)), and a second call takes the first one
-back. If no image that passed is on the disk any more, it changes nothing: the box stays up, and the notification says so.
+back. If no image that passed is on the disk any more, it changes nothing: the box stays up, and the notification says
+so.
 
 ## What healthy means
 
@@ -98,13 +99,14 @@ A box without a confirmed generation, before its setup, needs only the engine.
 
 Rules for the checks:
 
-- **The apply's own checks, not new ones.** They exist, and know that an unplugged cable or a silent VPN peer is no fault.
+- **The apply's own checks, not new ones.** They exist, and know that an unplugged cable or a silent VPN peer is no
+  fault.
 - **Only what the box controls counts.** No check needs the internet, the provider, a VPN peer or a plugged cable. The
   web interface listens on its addresses without a cable, and is asked from the box itself.
-- **What was broken before does not count**, or a service that was already down would undo every update. Each minute, with
-  its notifications, the engine writes down which of these checks fail, for which image and generation, and stops doing so
-  when the box shuts down. A trial leaves out what that list names. If there is none for the image the box came from and
-  this generation, every check counts.
+- **What was broken before does not count**, or a service that was already down would undo every update. Each minute,
+  with its notifications, the engine writes down which of these checks fail, for which image and generation, and stops
+  doing so when the box shuts down. A trial leaves out what that list names. If there is none for the image the box came
+  from and this generation, every check counts.
 - **Add-ons do not count.** They are other people's software and may need the internet to start. One that no longer runs
   is shown as today.
 - **Settings that wait for a decision are healthy.** After an update with a breaking change, the engine serves the
@@ -114,24 +116,24 @@ Rules for the checks:
 
 ## What must not happen during a trial
 
-A change made during the trial would be lost if the box goes back. Worse, a removed account, a revoked token or a changed
-password would be valid again, which the [appliance image design](2026-11-18-appliance-image-design.md) forbids.
+A change made during the trial would be lost if the box goes back. Worse, a removed account, a revoked token or a
+changed password would be valid again, which the [appliance image design](2026-11-18-appliance-image-design.md) forbids.
 
 So from the first boot of a trial until its record is closed:
 
-- **The engine** answers every request that changes something with `409 UPDATE_TRIAL`. Reading works, and so does signing
-  in and out. The web interface shows a banner: Andaru is checking the update. A healthy box shows it for one or two
-  minutes. `andaru ctl` goes through the engine and gets the same answer.
+- **The engine** answers every request that changes something with `409 UPDATE_TRIAL`. Reading works, and so does
+  signing in and out. The web interface shows a banner: Andaru is checking the update. A healthy box shows it for one or
+  two minutes. `andaru ctl` goes through the engine and gets the same answer.
 - **Signing in through a provider** can create an account or change its roles. During a trial it does what it does on a
   standby box: only an existing account whose roles already match gets in.
 - **Update, rollback, restart and factory reset** are helpers with root rights, and the console starts the factory reset
-  without the engine. They refuse by themselves, from the record and under the update lock, also in the seconds between a
-  failed check and the restart: a factory reset would delete the image to go back to.
-- **The settings sync** waits. The engine may save an automatic migration as a new version at its start, and a repository
-  or a standby box must not receive a version that this box then takes back.
+  without the engine. They refuse by themselves, from the record and under the update lock, also in the seconds between
+  a failed check and the restart: a factory reset would delete the image to go back to.
+- **The settings sync** waits. The engine may save an automatic migration as a new version at its start, and a
+  repository or a standby box must not receive a version that this box then takes back.
 
-The snapshot is taken after the old image has stopped and before the new one starts, so it has everything that was removed
-until then as removed. Root on the console can still change files past Andaru.
+The snapshot is taken after the old image has stopped and before the new one starts, so it has everything that was
+removed until then as removed. Root on the console can still change files past Andaru.
 
 What the box itself does goes on and is lost with a rollback: a certificate renewed in those minutes is ordered again,
 lists are downloaded again, and an add-on loses what it stored in that time.
@@ -147,17 +149,18 @@ itself: a list of exceptions would have to be maintained, and the copy costs nex
 - the logs, so that the journal of the failed boot is still there to read;
 - Kea's leases and Unbound's root key. Leases given during the trial are in use by clients, and forgetting them would
   offer their addresses again. The build verifies that the older Kea reads a lease file that the newer one wrote;
-- `/etc`, which belongs to each deployment: the previous image finds its own, as it was when the update restarted the box.
+- `/etc`, which belongs to each deployment: the previous image finds its own, as it was when the update restarted the
+  box.
 
 **How it is made.** `cp -a --reflink=auto`, into a directory with a temporary name in `/var/lib/andaru-update/`, on the
 same file system and readable by root only. Then the file system is synced and the directory renamed. Only the renamed
 one counts, so a copy that was cut short does not exist for anybody.
 
 **How it is put back.** For each directory: move the present one aside, move the copy into its place. A directory that
-the snapshot notes as absent is only moved aside. The record says that a restore runs before the first move and that it is
-done after the last one, and each step is synced, directories included, before the next. A cut leaves either the copy or
-the finished move, so the next boot goes on where it stopped, before any image uses the state. What was moved aside is
-deleted at the end.
+the snapshot notes as absent is only moved aside. The record says that a restore runs before the first move and that it
+is done after the last one, and each step is synced, directories included, before the next. A cut leaves either the copy
+or the finished move, so the next boot goes on where it stopped, before any image uses the state. What was moved aside
+is deleted at the end.
 
 **When it cannot be made** (no space on a file system without shared copies, a disk error), the box restarts into the
 previous image at once: nothing was changed yet, and an update without a way back is what this design removes. The
@@ -196,13 +199,14 @@ keeps its shape: only the way the copy is made and put back changes.
 
 ## After going back
 
-- **Notification**, critical: the update to version X was undone, with the checks that failed or that the box did not get
-  that far, and that the previous version runs with the state from before the update. It names the time, by which the Logs
-  page shows that boot.
+- **Notification**, critical: the update to version X was undone, with the checks that failed or that the box did not
+  get that far, and that the previous version runs with the state from before the update. It names the time, by which
+  the Logs page shows that boot.
 - **Audit:** an event `update.reverted` in the restored audit log. Events recorded during the trial went with it; the
   journal still has what the services logged.
-- **System > Software updates** shows the failed version as such, with its reason, instead of offering it as new. *Try again* is
-  possible, as the cause may have been outside the image. Andaru never installs an update by itself, so there is no loop.
+- **System > Software updates** shows the failed version as such, with its reason, instead of offering it as new. *Try
+  again* is possible, as the cause may have been outside the image. Andaru never installs an update by itself, so there
+  is no loop.
 - A newer version is offered as usual.
 
 If the previous image does not work either, the box stays up with whatever runs. It does not restart again, because that
@@ -211,36 +215,36 @@ image is no trial.
 ## The engine keeps trying
 
 `andaru-engine.service` stops for good after five starts in ten seconds. It gets `StartLimitIntervalSec=0` and a delay
-that grows from 1 second to 30 (`RestartSteps=`, `RestartMaxDelaySec=`). This also helps outside updates, after a passing
-fault at boot. `andaru-web.service` requires the engine; the build verifies that it comes back with it.
+that grows from 1 second to 30 (`RestartSteps=`, `RestartMaxDelaySec=`). This also helps outside updates, after a
+passing fault at boot. `andaru-web.service` requires the engine; the build verifies that it comes back with it.
 
 ## What this does not cover
 
-**A kernel that panics or hangs before the early unit runs.** Nobody restarts such a box, and the boot loader would start
-the same image again. Someone has to pick the previous image in the boot menu on the console; the state then goes back by
-itself, as the record names a trial of another deployment.
+**A kernel that panics or hangs before the early unit runs.** Nobody restarts such a box, and the boot loader would
+start the same image again. Someone has to pick the previous image in the boot menu on the console; the state then goes
+back by itself, as the record names a trial of another deployment.
 
 Closing this gap takes a counter in GRUB, which starts the previous entry after so many boots without a result, and
-`panic=` and a watchdog, so that the box restarts at all. The boot loader's configuration on our image has no such counter.
-greenboot has one for this layout, `08_greenboot.cfg`, which could go into `/boot/grub2/custom.cfg`. Three points are open: how it reaches
-installed boxes, as updates do not seem to rewrite `grub.cfg`; whether GRUB can write its counter on real arm64
-firmware; and races around the restart, which greenboot is still fixing. It is a slice of its own, right after the others and
-part of the same issue.
+`panic=` and a watchdog, so that the box restarts at all. The boot loader's configuration on our image has no such
+counter. greenboot has one for this layout, `08_greenboot.cfg`, which could go into `/boot/grub2/custom.cfg`. Three
+points are open: how it reaches installed boxes, as updates do not seem to rewrite `grub.cfg`; whether GRUB can write
+its counter on real arm64 firmware; and races around the restart, which greenboot is still fixing. It is a slice of its
+own, right after the others and part of the same issue.
 
 ## Others' work
 
 - **[greenboot](https://github.com/fedora-iot/greenboot-rs)** does the image half for Fedora: checks after a boot, then
-  `bootc rollback`. It is not taken as a package. Its released versions had faults that matter here: up to 0.16.6 the unit
-  that arms it never ran ([#218](https://github.com/fedora-iot/greenboot-rs/issues/218)), a failed preparation of an
-  update rolls back a healthy box ([#219](https://github.com/fedora-iot/greenboot-rs/issues/219)), and a kernel panic is
-  not covered ([#232](https://github.com/fedora-iot/greenboot-rs/issues/232)). It also knows nothing of the state, and
-  recognizes an earlier rollback by searching the journal.
+  `bootc rollback`. It is not taken as a package. Its released versions had faults that matter here: up to 0.16.6 the
+  unit that arms it never ran ([#218](https://github.com/fedora-iot/greenboot-rs/issues/218)), a failed preparation of
+  an update rolls back a healthy box ([#219](https://github.com/fedora-iot/greenboot-rs/issues/219)), and a kernel panic
+  is not covered ([#232](https://github.com/fedora-iot/greenboot-rs/issues/232)). It also knows nothing of the state,
+  and recognizes an earlier rollback by searching the journal.
 - **[MicroShift](https://github.com/openshift/microshift/blob/main/pkg/admin/prerun/prerun.go)** does the state half as
-  here: at the first boot of a new deployment, before anything writes, it copies its data with `cp --reflink=auto` under a
-  temporary name and renames it, and the old deployment puts it back. It needs a marker that the failing image writes;
+  here: at the first boot of a new deployment, before anything writes, it copies its data with `cp --reflink=auto` under
+  a temporary name and renames it, and the old deployment puts it back. It needs a marker that the failing image writes;
   here the record is enough, so that a crash is covered too.
-- **bootc** has no health check and no list of images to skip: `bootc upgrade` would fetch the failed one again, hence the
-  record of the failed version.
+- **bootc** has no health check and no list of images to skip: `bootc upgrade` would fetch the failed one again, hence
+  the record of the failed version.
 
 ## Slices
 
@@ -253,10 +257,11 @@ part of the same issue.
 
 By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that proves it:
 
-- **Unit tests:** each row of the early unit's table; a copy and a restore cut at each step; each check, with a fault of its own; what
-  was down before; the 60 seconds, with an injected clock; that every route and helper that changes something refuses.
+- **Unit tests:** each row of the early unit's table; a copy and a restore cut at each step; each check, with a fault of
+  its own; what was down before; the 60 seconds, with an injected clock; that every route and helper that changes
+  something refuses.
 - **Install gate, one new step:** the update it already builds gets a twin whose engine cannot start and which changes a
   file in the state. The box is updated to it and left alone. It must come back by itself with the previous image, the
   file as it was, the configuration live, `admin` able to sign in, and the notification shown. The gate's present step
-  gets the other half: the good update was on trial, its image is on the list, its snapshot is gone, and the rollback that
-  the administrator then asks for keeps a change made after the trial.
+  gets the other half: the good update was on trial, its image is on the list, its snapshot is gone, and the rollback
+  that the administrator then asks for keeps a change made after the trial.
