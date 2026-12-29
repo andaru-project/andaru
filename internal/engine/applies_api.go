@@ -446,6 +446,10 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyAwaitingConfirmation).With(map[string]any{"id": *pointers.Pending}))
 		return generation.Generation{}, false, false
 	}
+	digest, ok := h.authorizeRoles(ctx, w, r, pointers.Live, input.Authorization)
+	if !ok {
+		return generation.Generation{}, false, false
+	}
 	gate, err := gatherGate(ctx, h.read, h.dir, pointers, value, input.Secrets, input.AddonSecrets, input.CertificateKeys, input.Catalog)
 	switch {
 	case errors.Is(err, errInventory):
@@ -467,11 +471,6 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{
 			Code: "APPLY_REFUSED", Key: string(refused.Key), Message: refused.Error(), Details: []errorDetail{}, Findings: findings,
 		}})
-		return generation.Generation{}, false, false
-	}
-
-	digest, ok := h.authorizeRoles(ctx, w, r, pointers.Live, input.Authorization)
-	if !ok {
 		return generation.Generation{}, false, false
 	}
 	manifest := generation.Manifest{
@@ -674,15 +673,6 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 	}
 	if err != nil {
 		writeConfigurationError(w, r, err)
-		return nil, nil
-	}
-	pointers, err := generation.ReadPointers(h.dir)
-	if err != nil {
-		h.unavailable(w, r, "read generations", err)
-		return nil, nil
-	}
-	// activate asks this too, but only after set, which a live standby configuration would keep.
-	if _, ok := h.authorizeRoles(ctx, w, r, pointers.Live, input.Authorization); !ok {
 		return nil, nil
 	}
 	was := h.standby != nil && h.standby()
