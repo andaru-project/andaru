@@ -2,7 +2,7 @@
 
 [pfBlockerNG](https://github.com/pfBlockerNG/pfBlockerNG) is built directly into Andaru as a core subsystem rather than a third-party package.
 
-This page covers how pfBlockerNG integrates with Andaru — configuration lifecycle, firewall rule placement, scripting, backups, and current status. For pfBlockerNG's own concepts, feed formats, reputation scoring, and list options, see [pfBlockerNG's documentation](https://github.com/pfBlockerNG/pfBlockerNG).
+This page covers how pfBlockerNG integrates with Andaru — configuration lifecycle, firewall rule placement, scripting, backups, and what is included. For pfBlockerNG's own concepts, feed formats, reputation scoring, and list options, see [pfBlockerNG's documentation](https://github.com/pfBlockerNG/pfBlockerNG).
 
 ## Architecture
 
@@ -61,17 +61,8 @@ Important details:
 - **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/andaru/pfblockerng` state cleanly with the old stateroot.
 - **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your lists accordingly on memory-constrained hardware.
 
-## Current status in Andaru
+## What is included
 
-### Available today
 - **IP filtering:** IPv4 and IPv6 lists (`deny`, `permit`, `match`, `alias`, `exempt`), combined aggregate sets, per-list direction/zone/address/port filters, and CIDR limits.
 - **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Sources, local `file://` feeds, GeoIP country selection, Reputation, Kill States, and Temporary Unlocks.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.
-
-### Coming next ([#112](https://github.com/andaru-project/andaru/issues/112))
-- **`pfB-DNS` on port 53:** Replacing direct Unbound exposure (recursive via Unbound on loopback, or direct forwarding) and encrypted DNS to clients (DoT, DoH, DoQ).
-- **DNS blocking:** DNSBL groups, category blacklists, whitelists, SafeSearch, and dedicated `dns` log namespace.
-- **Firewall list logging & Prometheus metrics.**
-- **CrowdSec & HAProxy SPOA** (over a dedicated Unix socket for the HAProxy add-on).
-- **Unified traffic simulator:** Shared evaluator across firewall rules, NAT, routes, and pfBlockerNG IP/DNS decisions.
-- **Users, User Groups, and scheduled DNS policies.**

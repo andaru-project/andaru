@@ -64,7 +64,7 @@ Once Andaru is up:
 
 > **Console account:** The same `admin` password also signs in on the local and serial consoles, where `admin` administers the host via `sudo` (`root` login is locked). Changing `admin`'s password in the web UI or CLI updates the console password automatically.
 
-> **Image signature check (planned):** The offline ISO carries a local archive without a registry signature. Andaru does not yet compare the booted image digest against the release signature on first internet access, so verify the ISO against the signed `SHA256SUMS` before installing. Later OS updates are verified against the cosign release key automatically.
+> **Verify the ISO before installing:** The offline ISO carries a local archive without a registry signature, and Andaru does not compare the booted image digest against the release signature, so verify the ISO against the signed `SHA256SUMS` before installing. Later OS updates are verified against the cosign release key automatically.
 
 ## 4. How configuration changes work
 
