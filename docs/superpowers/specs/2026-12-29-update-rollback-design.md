@@ -49,17 +49,21 @@ directories:
 
 | Directory | Now |
 | --- | --- |
-| `/var/lib/andaru/engine` | `/var/lib/andaru` |
+| `/var/lib/andaru/engine` | `/var/lib/andaru`, with the prefix files that some programs name by their full path |
 | `/var/lib/andaru/sync` | `/var/lib/andaru-sync` |
 | `/var/lib/andaru/pfblockerng` | `/var/lib/pfblockerng` |
-| `/var/lib/andaru/addons/<slug>` | `/var/lib/andaru-addons/<slug>`, without the images |
+| `/var/lib/andaru/addons/<slug>` | `/var/lib/andaru-addons/<slug>`: an add-on's storage, and the images of its user |
+| `/var/lib/andaru/containers` | `/var/lib/containers`: the images of the add-ons with system access |
+
+The images are inside, though they could be downloaded again: the state says which images are there, a unit never
+downloads one, and a new Podman may change the database that lies beside them. Put back together, the three always
+agree, also without the internet. It costs nothing, as a snapshot takes no longer with them and lives for minutes.
 
 A new add-on or a new program of Andaru is covered by being there; no list has to name it. The top directory lets other
 users pass through (0711), and each directory below keeps the owner and the mode it has now.
 
 **Outside it**, in `/var/lib`:
 
-- `andaru-images/<slug>`, the add-ons' container images, which can be downloaded again;
 - `andaru-kept`, the LAN that a damaged state is brought back with. It is there to outlast the state, and it changes
   only with a saved or confirmed LAN, which a trial refuses;
 - `andaru-update`, the record of the updates and the snapshot. What the engine has in `update/` moves there.
@@ -74,11 +78,18 @@ from a generator's early directory goes before both.
 makes the second partition with the first subvolume, and puts the archive and the seed there. The Ignition file mounts
 it for the one boot that has no generator yet.
 
-**The factory reset** makes a new subvolume beside the new stateroot, labels it and writes the seed there, before the
-deployment that switches. The deletion afterwards also deletes the old subvolume, with the state inside it.
+**The factory reset** makes the new stateroot, then its subvolume, labels it and writes the seed there, and only then
+deploys, which switches. The deletion afterwards takes the old subvolumes first, the inner one before the outer, and the
+stateroot's directory last, since that directory is what tells a later start that something is left to delete. A name is
+used again only when neither is there.
+
+The console refuses a backup path that the reset deletes. It compares devices with `/var` today, which `/etc` then no
+longer shares, and each subvolume has a device number of its own. So it refuses every path on the root file system and
+on the partition `andaru-var`, whatever the subvolume.
 
 **If the partition cannot be mounted**, the boot stops in systemd's emergency mode, with the network closed, as it does
-today when the root file system is damaged. The console is the way in.
+today when the root file system is damaged. The console is the way in. A failure of the early unit below ends the same
+way.
 
 A test in a VM on 2026-12-29, with stock Fedora CoreOS 45 and SELinux enforcing, had this layout: 12 GiB of XFS, btrfs
 on the rest of a 40 GB disk. The generator's mount won over ostree's, `/var/lib/andaru` was a subvolume, and no unit
@@ -113,7 +124,7 @@ system's part is generous.
 **Which boot is one.** The box keeps a list of the deployments that passed the check. A deployment that is not in it is
 checked:
 
-- If one that passed is still on the disk, the boot is a trial, with a snapshot and a way back.
+- If one of this installation that passed is still on the disk, the boot is a trial, with a snapshot and a way back.
 - If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It
   only puts the deployment on the list once it is healthy, which protects the next update.
 
@@ -129,15 +140,16 @@ last update that was undone. A factory reset starts with an empty `/var`, so nei
 one.
 
 **An early unit**, `andaru-update-state.service`, compares the record with the booted deployment before anything writes
-to what the snapshot covers. The first row that fits applies:
+to what the snapshot covers. A snapshot that no trial names is a leftover, of a trial that ended or of a cut before the
+record was written, and is deleted first. Then the first row that fits applies:
 
 | Finds | Does |
 | --- | --- |
-| A restore that was cut short | Finishes it, whichever image is booted, then goes on with this table |
-| A snapshot without a trial | Deletes it: the trial has ended, or a cut came before anything of the new image ran, so a new one is as good |
+| The record says that the state is being put back | Finishes that and ends the trial, whichever image is booted, then starts this table again |
+| A trial, and an image that passed | The new image was left without a result: notes that the state is being put back, puts the snapshot back, makes the booted image the default one if it is not, records the update as undone, and ends the trial |
 | No trial, and an image that passed | Nothing |
-| No trial, and one that has not passed | Takes the snapshot, then records the trial |
-| A trial, and an image that passed | The new image was left without a result: puts the snapshot back, makes the booted image the default one if it is not, and records the update as undone |
+| No trial, and none on the disk that passed | Nothing: the check runs without a snapshot |
+| No trial, and an image that has not passed | Takes the snapshot, then records the trial |
 | A trial, and the image on trial, at its second or third boot | Keeps the snapshot it has; never takes a new one |
 | The same, at its fourth boot | Goes back at once: the image does not get as far as a result |
 | A trial, and a third image that has not passed, installed on the console meanwhile | It becomes the image on trial. The snapshot stays the one of the last image that passed |
@@ -147,17 +159,21 @@ through `bootc rollback` during a trial. The state is put back by an image that 
 services runs. The failing image only has to restart the box.
 
 The unit is a shell script and does not use Andaru's program, as that program may be what is broken. It runs after
-`/var` is mounted and before `systemd-tmpfiles-setup.service`, and every unit that writes to the state requires it:
-`andaru-network-boot`, the engine, pfBlockerNG's and the add-ons'. For an image that passed and has nothing to restore
-it does nothing that can fail. When it does fail, none of those units starts on the good state.
+`/var` is mounted and before `systemd-tmpfiles-setup.service` and networkd. For an image that passed and has nothing to
+put back it does nothing that can fail. When it fails on an image that has not passed, the box goes back as after a
+failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
+mode, as for a file system that cannot be mounted: an ordering alone would let networkd start without the filter.
 
 **The check**, `andaru-update-trial.service`, holds the update lock from start to end. When it fails in a trial, for
 whatever reason, its `OnFailure=` unit runs `bootc rollback` and restarts the box. That unit is a few lines of shell as
 well: an `andaru` that cannot even start, or a check that hangs until its time is up, ends the same way. It looks at the
 order of the deployments and not at the command's exit status, before and after: `bootc rollback` has failed after the
 exchange was done ([bootc#2687](https://github.com/bootc-dev/bootc/issues/2687)), and a second call takes the first one
-back. If no image that passed is on the disk any more, it changes nothing: the box stays up, and the notification says
-so.
+back.
+
+If no image that passed is on the disk any more, as after an installation on the console during a trial, there is no way
+back. The trial then ends as failed: the box stays up as it is, the snapshot goes, changes are possible again, and the
+notification says that the running version did not pass. The same holds at the fourth boot.
 
 ## What healthy means
 
@@ -223,22 +239,20 @@ lists are downloaded again, and an add-on loses what it stored in that time.
 - the logs, so that the journal of the failed boot is still there to read;
 - Kea's leases and Unbound's root key. Leases given during the trial are in use by clients, and forgetting them would
   offer their addresses again. The build verifies that the older Kea reads a lease file that the newer one wrote;
-- the add-ons' images. During a trial none is removed. The build verifies that the older Podman still opens the storage
-  that the newer one used; if not, the images are downloaded again;
 - `/etc`, which belongs to each deployment: the previous image finds its own, as it was when the update restarted the
   box.
 
-**How it is made.** `btrfs subvolume snapshot -r`, to `/var/lib/andaru-update/snapshot`, readable by root only. It
-exists as a whole or not at all.
+**How it is made.** `btrfs subvolume snapshot`, to `/var/lib/andaru-update/snapshot`, in a directory that only root can
+read. It exists as a whole or not at all. The trial's record names it by its UUID.
 
-**How it is put back.** The early unit makes a writable snapshot of the snapshot beside the state, and exchanges the two
-names (`mv --exchange`). The exchange is one step of the file system: at any moment `/var/lib/andaru` is either the
-state the failed image left or the one from before the update. A second run after a cut does not exchange them back, as
-btrfs notes in each subvolume which one it was made from: a state made from the snapshot has been put back already. The
-replaced state is deleted in the background, after the services have started.
+**How it is put back.** The snapshot and the state exchange their places (`mv --exchange`), one step of the file system:
+at any moment `/var/lib/andaru` is either the state that the failed image left or the one from before the update. If the
+state already has the UUID in the record, it has been exchanged, and a cut before the end of the trial does not exchange
+it back. The file system is synced before the record ends the trial. What then lies in the snapshot's place is a
+leftover and is deleted.
 
-In the VM test above, the exchange took 6 ms, the state was the old one after it, and the check by origin told before
-from after.
+Both were run with the tools of Fedora CoreOS 45 on 2026-12-29: the exchange took 6 ms in the VM test above, a second
+run recognized the first, and deleting the replaced state took 11 ms, as btrfs frees the space afterwards.
 
 All of this runs before the network, the firewall's own unit and every service, so there is no moment at which the box
 is reachable without its filter. The time does not depend on how much data there is.
@@ -309,12 +323,12 @@ same issue.
 
 By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that proves it:
 
-- **Unit tests:** each row of the early unit's table; a restore cut at each step; each check, with a fault of its own;
-  what was down before; the 60 seconds, with an injected clock; that every route and helper that changes something
-  refuses.
-- **Install gate, for the disk:** its present steps install, reset and run an add-on on the new layout, under the
-  enforcing policy. They also check that `/var` is the subvolume of the running installation, before and after the
-  reset.
+- **Unit tests:** each row of the early unit's table; a snapshot and a restore cut at each step; each check, with a
+  fault of its own; what was down before; the 60 seconds, with an injected clock; that every route and helper that
+  changes something refuses.
+- **Install gate, for the disk:** on a disk of 32 GB, its present steps install, reset and run an add-on on the new
+  layout, under the enforcing policy. They also check that `/var` is the subvolume of the running installation, before
+  and after the reset.
 - **Install gate, one new step for the rollback:** the update it already builds gets a twin whose engine cannot start
   and which changes a file in the state. The box is updated to it and left alone. It must come back by itself with the
   previous image, the file as it was, the configuration live, `admin` able to sign in, and the notification shown. The
