@@ -1,6 +1,6 @@
 # Local engine API and CLI
 
-Andaru's root-local Go engine reports observed host interfaces and persists validated **saved** network configuration with named secrets and version-checked writes. Saving never activates networking: there is no networkd/nft apply, live generation, web listener, user/session service or plugin runtime yet. This is not a complete firewall. The contract remains provisional until Andaru 1.0.
+Andaru's root-local Go engine manages the appliance's versioned configuration store, named secrets, live generations, apply/confirm/rollback lifecycle, web UI/API backend, add-ons, and pfBlockerNG integration. Saving never activates networking; an explicit apply activates the new configuration immediately behind a confirmation rollback timer, and confirmation keeps it live. The contract remains provisional until Andaru 1.0. For operator-facing installation and usage docs, see [Getting Started](../getting-started.md) and [Operations & Recovery](../operations.md).
 
 ## Build
 
@@ -21,7 +21,7 @@ CI targets native Linux amd64 on Ubuntu 24.04; arm64 is built only by the releas
 
 Andaru ships as its own operating system image, `ghcr.io/andaru-project/andaru`, built on Fedora CoreOS for x86_64 and aarch64. Design: [Andaru as an appliance image](../superpowers/specs/2026-11-18-appliance-image-design.md). The Debian package and the APT repository are no longer built.
 
-There is no installer yet: install media are slice 2 of that design. Until then, the lab route is the install route: install stock Fedora CoreOS with `coreos-installer` and an Ignition config that writes byte-identical copies of the image's `/etc/containers/policy.json`, `/etc/containers/registries.d/andaru.yaml`, `/etc/pki/containers/andaru.pub` and `/etc/pki/containers/andaru-nightly.pub`, then rebases to `ostree-image-signed:docker://ghcr.io/andaru-project/andaru:stable`.
+Release and prerelease offline installer ISOs are published on GitHub Releases; see [Getting Started](../getting-started.md) for verification and installation steps. For lab testing without an ISO, you can also install stock Fedora CoreOS with `coreos-installer` and an Ignition config that writes byte-identical copies of the image's `/etc/containers/policy.json`, `/etc/containers/registries.d/andaru.yaml`, `/etc/pki/containers/andaru.pub` and `/etc/pki/containers/andaru-nightly.pub`, then rebase to `ostree-image-signed:docker://ghcr.io/andaru-project/andaru:stable`.
 
 **Signatures.** Every release image is signed with Andaru's cosign key. The image refuses an update that the key did not sign:
 

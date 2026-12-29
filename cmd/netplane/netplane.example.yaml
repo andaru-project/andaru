@@ -39,6 +39,17 @@ targets:
       api_key: "${OPNSENSE_API_KEY}"
       api_secret: "${OPNSENSE_API_SECRET}"
 
+  - id: ap-openwrt
+    name: OpenWrt AP
+    driver: openwrt
+    endpoint: "https://192.0.2.5"
+    poll_interval: "15s"
+    # Polls uhttpd-mod-ubus (/ubus, appended automatically). Use a dedicated rpcd account;
+    # README lists the ubus calls and luci-mod-network-diagnostics ACL for ping/traceroute.
+    secrets:
+      username: "${OPENWRT_USER}"
+      password: "${OPENWRT_PASS}"
+
   - id: sw-rtl
     name: Access Switch
     driver: rtlplayground

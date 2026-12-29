@@ -1,0 +1,75 @@
+# Networking, firewall, and VPNs
+
+This guide introduces Andaru's core networking, firewall, and VPN model and where each
+setting lives in the web interface.
+
+## Links, segments, and zones
+
+Andaru models networking in three clean layers:
+
+1. **Links (`Network › Interfaces`):** Physical Ethernet NICs (matched by permanent MAC
+   address so interface renames never break a configuration), VLANs, bonds, bridges, and
+   PPPoE uplinks.
+2. **Segments (`Network › Interfaces`, `Network › VLANs & segments`):** Layer-3 networks
+   attached to links, with static IPv4/IPv6 addressing, DHCPv4/DHCPv6/SLAAC uplinks,
+   DHCPv6 prefix delegation, virtual IPs (including Proxy ARP and Proxy NDP), and routed
+   blocks.
+3. **Zones (`Firewall › Zones`):** Logical trust boundaries (for example `wan`, `lan`,
+   `guest`, `iot`) grouping one or more segments so firewall rules stay readable even as
+   interfaces change.
+
+> **Management segment:** One internal segment is designated as the management segment
+> (always with a static IPv4 address). Andaru automatically generates anti-lockout rules
+> for the web UI (`8443`) and SSH (when enabled) on management and optional recovery
+> segments.
+
+## DHCP, DNS, and network services
+
+- **DHCP (`Network › DHCP`):** Managed by Kea DHCPv4 and DHCPv6, with pools, options,
+  static leases, and automatic registration of client hostnames in local DNS.
+- **DNS (`Network › DNS`):** Managed by Unbound in recursive or forwarding mode (with DNS
+  over TLS upstream support and static host overrides). Once `pfB-DNS` lands
+  ([#112](https://github.com/andaru-project/andaru/issues/112)), `Network › DNS` remains
+  the home for DNS server settings while `pfBlockerNG › DNS` handles blocking.
+- **Static routes (`Network › Routes`):** Static IPv4/IPv6 routes and gateways.
+- **Dynamic DNS (`Services › Dynamic DNS`):** Automated DNS record updates with
+  credentials held in Andaru's secret store.
+- **UPnP & NAT-PMP (`Services › UPnP & NAT-PMP`):** Scoped MiniUPnPd port mapping for
+  selected internal segments.
+
+## Firewall rules, NAT, and aliases
+
+- **Rules (`Firewall › Rules`):** Ordered `nftables` rules evaluated per zone/direction
+  with live packet and byte counters. When pfBlockerNG IP lists are enabled, their
+  automatic rules appear read-only in their actual evaluation position alongside your own
+  rules.
+- **NAT (`Firewall › NAT`):** Inbound port forwards (with reflection/hairpin support),
+  outbound NAT, and 1:1 NAT. Port forwards that would intercept management ports (`8443`
+  or the configured SSH port) on management interfaces are rejected at validation time.
+- **Aliases (`Firewall › Aliases`):** Reusable address and port groups, plus dynamic
+  alias feeds refreshed on a schedule.
+- **Diagnostics (`Diagnostics › Traffic simulator`, `Diagnostics › Connections`):**
+  Inspect live conntrack connections and simulate how routes, NAT, and firewall rules
+  handle a packet before or after applying changes.
+
+## VPNs and certificates
+
+- **WireGuard (`VPN › WireGuard`):** Tunnel interfaces, peer key management, allowed IPs,
+  and QR codes for client setup.
+- **IPsec (`VPN › IPsec`):** Site-to-site and remote-access tunnels powered by
+  strongSwan.
+- **OpenVPN (`VPN › OpenVPN`):** Server and client tunnels integrated with Andaru's PKI.
+- **Certificates & ACME (`System › Certificates`):** Built-in certificate authority,
+  imported certificates, and automated ACME (Let's Encrypt) issuance. Active ACME HTTP-01
+  challenges are automatically permitted ahead of pfBlockerNG lists only while a challenge
+  runs.
+
+## Network topology and Netplane
+
+Under **Network**, Andaru includes built-in topology and fleet visibility screens
+(**Topology**, **VLAN flow**, **Devices**, **Clients**, and **Tools & events**).
+
+The same interface also ships as the standalone **Netplane** container
+(`ghcr.io/andaru-project/netplane`) and binary for observing multi-vendor networks
+(Andaru, OpenWrt, OPNsense, pfSense, UniFi, and SNMP); see
+[`packaging/netplane/README.md`](../packaging/netplane/README.md).
