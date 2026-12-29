@@ -34,7 +34,7 @@ const (
 )
 
 // SyncTree is a node's settings in the settings repository's form: each document by its path in the repository,
-// shared/{manifest,config,secrets,users,user-credentials}.json and nodes/<node>/{manifest,config,secrets}.json.
+// shared/{manifest,config,secrets,users,user-credentials,netplane}.json and nodes/<node>/{manifest,config,secrets}.json.
 type SyncTree map[string][]byte
 
 const (
@@ -45,6 +45,7 @@ const (
 	syncSecrets       = "secrets.json"
 	syncUsers         = "users.json"
 	syncCredentials   = "user-credentials.json"
+	syncNetplane      = "netplane.json"
 	// syncMaxCiphertext bounds one encrypted secret value as written: a value's JSON with room for escaping, as
 	// 96 KiB held it for an X25519 recipient, and 2 KiB for the hybrid recipient's stanza, which takes 1,944 bytes
 	// more once written (its 1,120-byte encapsulation, base64-encoded in the header and again in the value).
@@ -57,11 +58,14 @@ const (
 	syncReadLimit = 8 * documentLimit
 	// syncIdentityStore is the store a password hash is bound to, in user-credentials.json.
 	syncIdentityStore = "identity"
+	// syncNetplaneStore is the store a device's credential is bound to, in netplane.json, under "<device>/<field>": no
+	// device ID holds a slash.
+	syncNetplaneStore = "netplane"
 )
 
 // The documents of the shared folder and of a node's.
 var (
-	syncSharedFiles = []string{syncManifest, syncConfig, syncSecrets, syncUsers, syncCredentials}
+	syncSharedFiles = []string{syncManifest, syncConfig, syncSecrets, syncUsers, syncCredentials, syncNetplane}
 	syncNodeFiles   = []string{syncManifest, syncConfig, syncSecrets}
 )
 
@@ -150,10 +154,11 @@ func syncFormat(v any) ([]byte, error) {
 }
 
 // SplitForSync writes a backup's documents in the repository's form, split between the shared folder and node's.
-// The users documents are the caller's to add (identity.SyncDocuments) before EncryptSecrets. catalog is the one the
-// declaration reads with, pinned manifests over the live catalog (catalogWith/catalogAt), not Store.Catalog(). base is
-// the tree the split is based on, encrypted or not, nil without one: the properties of an add-on catalog does not know,
-// as on a node restored before it has a catalog, are shared when base's shared folder holds them, else the node's.
+// The users documents (identity.SyncDocuments), and docs' Netplane devices in a repository that includes them, are the
+// caller's to add before EncryptSecrets. catalog is the one the declaration reads with, pinned manifests over the live
+// catalog (catalogWith/catalogAt), not Store.Catalog(). base is the tree the split is based on, encrypted or not, nil
+// without one: the properties of an add-on catalog does not know, as on a node restored before it has a catalog, are
+// shared when base's shared folder holds them, else the node's.
 func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string, base SyncTree) (SyncTree, error) {
 	if !validSyncNode(node) {
 		return nil, syncInvalid("nodes/" + node)
@@ -518,7 +523,8 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, syncInvalid(p)
 		}
 	}
-	return RestoreDocuments{Configuration: configuration, ConfigurationSecrets: secrets}, report, nil
+	// The devices are written whole by whichever node saved them last, so there is nothing to join.
+	return RestoreDocuments{Configuration: configuration, ConfigurationSecrets: secrets, Netplane: tree[syncShared+"/"+syncNetplane]}, report, nil
 }
 
 // KeepRefusal says why this node may not write its own settings over a pulled head's shared folder (Keep this
@@ -1024,7 +1030,7 @@ func checkManifests(t SyncTree) error {
 }
 
 // syncSecret is the plaintext of one encrypted value: the value and the place it was written for. store is core,
-// addon:<id> or identity.
+// addon:<id>, identity or netplane.
 type syncSecret struct {
 	Scope string `json:"scope"`
 	Store string `json:"store"`
@@ -1034,7 +1040,8 @@ type syncSecret struct {
 }
 
 // eachSyncSecret calls fn with the place and value of each secret value of the document at p, replacing the value
-// with fn's result: the secrets documents' values and the password and console hashes of user-credentials.json.
+// with fn's result: the secrets documents' values, the password and console hashes of user-credentials.json and the
+// devices' credentials of netplane.json.
 func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)) error {
 	dir, file := path.Split(p)
 	scope := strings.TrimSuffix(dir, "/")
@@ -1057,8 +1064,8 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 		}
 		for store, entries := range stores {
 			named, ok := entries.(map[string]any)
-			// The identity store's values live in user-credentials.json only.
-			if !ok || store == syncIdentityStore {
+			// The values of these two live in user-credentials.json and netplane.json only.
+			if !ok || store == syncIdentityStore || store == syncNetplaneStore {
 				return syncInvalid(p)
 			}
 			for name, item := range named {
@@ -1089,6 +1096,27 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 			// The console's hash of the same password, which only the account admin's has (#538).
 			if _, ok := entry["consoleHash"]; ok {
 				if err := replace(entry, "consoleHash", syncSecret{Store: syncIdentityStore, Name: account, Kind: "consoleHash"}); err != nil {
+					return err
+				}
+			}
+		}
+	case syncNetplane:
+		list, ok := obj["devices"].([]any)
+		if !ok {
+			return syncInvalid(p)
+		}
+		for _, item := range list {
+			device, _ := item.(map[string]any)
+			id, ok := device["id"].(string)
+			if !ok {
+				return syncInvalid(p)
+			}
+			credentials, ok := device["secrets"].(map[string]any)
+			if _, present := device["secrets"]; present && !ok {
+				return syncInvalid(p)
+			}
+			for key := range credentials {
+				if err := replace(credentials, key, syncSecret{Store: syncNetplaneStore, Name: id + "/" + key, Kind: netplaneSecretKind}); err != nil {
 					return err
 				}
 			}
