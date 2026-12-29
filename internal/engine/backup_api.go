@@ -512,8 +512,7 @@ func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, s
 	// version read here, or is refused: one not there counts as holding no key.
 	if configInput.Configuration != nil && !setsSSHKeys(actor) {
 		saved, err := h.store.Export(r.Context(), config.Version(options.ExpectedSavedVersion), false)
-		var fault *config.Fault
-		if err != nil && !(errors.As(err, &fault) && fault.Code == "NOT_FOUND") {
+		if err != nil && !versionGone(err) {
 			writeConfigurationError(w, r, err)
 			return coordinatedRestoreResult{}, false
 		}

@@ -107,12 +107,15 @@ SELinux: `/run/andaru-ssh` and the files in it are `etc_t`, which `sshd_t` reads
     opened. So an apply, a switch to standby included, is refused to anyone else (`api.apply.sshKeysForbidden`) when its
     `authorized_keys` holds a key the live generation's lacks. While SSH is off no key is live, so turning it on with
     keys takes `admin` too.
+    A refused switch puts the node back to active, except while a standby configuration is live: the node then stays a
+    standby, as after any refused switch, and no key goes live.
   - **Restoring** a backup, restoring or joining from the settings repository, and accepting an import are refused to
     anyone else (`api.backup.restoreSSHKeysForbidden`) when they bring a key the saved settings lack.
   - **Unchanged:** rolling back, a boot and a factory reset bring no key that was not live before; confirming an apply
     only keeps what `admin` or root applied.
 - **Who removes a key.** Root, `admin`, or a signed-in session with `users.manage`, deleting the management settings
-  included (`api.config.sshKeysRemovalForbidden`). The other SSH settings take `configuration.write`.
+  included (`api.config.sshKeysRemovalForbidden`). A restore without the key removes it too, as an administrator's or
+  with an API token that may restore. The other SSH settings take `configuration.write`.
 - `render` writes them to `/run/andaru-ssh/authorized_keys` (root, 0644) beside `sshd_config`, so they change with an
   apply and roll back with it. sshd reads the file at each sign-in, so a change of keys alone does not restart it.
   `AuthorizedKeysCommand none` and `AuthorizedPrincipalsFile none` leave no other key source.

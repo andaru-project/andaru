@@ -253,6 +253,9 @@ cause on the node that wrote the head. Among the causes:
 - **The head is of a newer schema than this node reads, or holds an add-on property this node keeps as its own:**
   upgrade this node, or the add-on on it.
 
+One cause shows only when you accept: a head that brings an SSH key for `admin` this node's saved settings lack takes
+`admin`'s own signed-in session or the root console, so another administrator, or an API token, is refused.
+
 Keeping is refused when the head is of a newer schema than this node reads, or its shared settings hold an add-on
 property this node does not know or keeps as its own: keeping could drop them. Upgrade this node, or the add-on on
 it, first.
@@ -267,6 +270,10 @@ identity file and its passphrase, the lost node's signing key, and the password 
 repository. The restore asks for your account password again. Through the API, an API token may restore only when its
 account has the built-in Administrator role and its scope holds every capability; it needs no password, and every other
 token is refused. A restore from a backup archive follows the same rule, whatever stores it restores.
+
+Restored settings that hold an SSH key for `admin` which the new node's saved settings lack take more: only `admin`,
+signed in on the new node, or the root console can restore them, and later apply them while SSH is on in them. Another
+administrator, or an API token, is refused.
 
 1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
    probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server
@@ -313,8 +320,9 @@ A standby sends no DDNS update, places no ACME order, and fetches only the alias
 uses; everything else in the list changes on a standby too, renewed certificates for the services it runs included.
 
 The account you restored with is gone unless the repository has it too, so sign in with a password the lost node
-used. Without one, you cannot apply the restored version. Use an administrator:
-custom roles come with the restored settings, so they take effect only once those are applied.
+used. Without one, you cannot apply the restored version. Use an administrator, and `admin` itself when the restored
+settings turn SSH on with keys: custom roles come with the restored settings, so they take effect only once those are
+applied.
 
 The repository holds no API tokens, so the lost node's tokens are not restored: issue new ones. The new node keeps
 its own tokens of accounts the repository also has, except a token set to end on a password change when the restore

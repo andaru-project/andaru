@@ -26,26 +26,30 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 	h := newConfigurationHandler(store)
-	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g a@b",
-		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAfHh0cGxoZGBcWFRQTEhEQDw4NDAsKCQgHBgUEAwIB c@d"
-	admin := false // whether the caller is the account admin
-	call := func(kind authz.ActorKind, method, path, body, ifMatch string, caps ...authz.Capability) *httptest.ResponseRecorder {
+	const keyA, keyB = sshKeyA, sshKeyB
+	type caller struct {
+		kind  authz.ActorKind
+		admin bool // the account admin, not another administrator
+	}
+	root, session, token := caller{kind: authz.ActorSystem}, caller{kind: authz.ActorAccount}, caller{kind: authz.ActorToken}
+	admin, adminToken := caller{authz.ActorAccount, true}, caller{authz.ActorToken, true}
+	call := func(who caller, method, path, body, ifMatch string, caps ...authz.Capability) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if ifMatch != "" {
 			req.Header.Set("If-Match", ifMatch)
 		}
-		if kind == authz.ActorSystem {
+		if who == root {
 			req = req.WithContext(context.WithValue(req.Context(), peerKey{}, peerIdentity{uid: 0, verified: true}))
 		} else {
 			principal := roleTestSession(append(caps, authz.ConfigurationRead, authz.ConfigurationWrite)...)
 			principal.Account.Login = "other"
 			principal.Account.RoleIDs = []string{authz.AdministratorRoleID}
-			if admin {
+			if who.admin {
 				principal = adminSession(principal)
 			}
-			if kind == authz.ActorToken {
-				principal.Actor, principal.SessionSelector = authz.Actor{Kind: kind, ID: strings.Repeat("A", 22)}, ""
+			if who.kind == authz.ActorToken {
+				principal.Actor, principal.SessionSelector = authz.Actor{Kind: who.kind, ID: strings.Repeat("A", 22)}, ""
 			}
 			req = req.WithContext(withVerifiedPrincipal(req.Context(), principal, "192.0.2.2"))
 		}
@@ -56,7 +60,7 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		}
 		return rec
 	}
-	seeded := call(authz.ActorSystem, http.MethodPost, "/api/v1/config/changes", `{"operations":[`+
+	seeded := call(root, http.MethodPost, "/api/v1/config/changes", `{"operations":[`+
 		`{"op":"create","collection":"links","localId":"l","value":{"name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:00:00:01"}},`+
 		`{"op":"create","collection":"zones","localId":"z","value":{"name":"lan"}},`+
 		`{"op":"create","collection":"segments","localId":"seg","value":{"name":"lan","link":"@l","zone":"@z","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.7/24"]},"ipv6":{"mode":"none"}}}}]}`, "")
@@ -75,60 +79,56 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		}
 		return string(v.Version)
 	}
-	put := func(kind authz.ActorKind, body, version string, caps ...authz.Capability) int {
-		return call(kind, http.MethodPut, "/api/v1/config/management", body, `"management.`+version+`"`, caps...).Code
+	put := func(who caller, body, version string, caps ...authz.Capability) int {
+		return call(who, http.MethodPut, "/api/v1/config/management", body, `"management.`+version+`"`, caps...).Code
 	}
-	batch := func(kind authz.ActorKind, body, version string, caps ...authz.Capability) int {
-		return call(kind, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"replace","collection":"management","expectedVersion":"`+version+`","value":`+body+`}]}`, "", caps...).Code
+	batch := func(who caller, body, version string, caps ...authz.Capability) int {
+		return call(who, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"replace","collection":"management","expectedVersion":"`+version+`","value":`+body+`}]}`, "", caps...).Code
 	}
-	if code := put(authz.ActorSystem, management(keyA), "0"); code != http.StatusOK {
+	if code := put(root, management(keyA), "0"); code != http.StatusOK {
 		t.Fatalf("root: %d", code)
 	}
-	if code := call(authz.ActorToken, http.MethodPut, "/api/v1/config/management", management(keyA), "").Code; code != http.StatusPreconditionRequired {
+	if code := call(token, http.MethodPut, "/api/v1/config/management", management(keyA), "").Code; code != http.StatusPreconditionRequired {
 		t.Errorf("put without a version: %d", code)
 	}
-	if code := call(authz.ActorToken, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"replace","collection":"management","value":`+management(keyA)+`}]}`, "").Code; code != http.StatusPreconditionRequired {
+	if code := call(token, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"replace","collection":"management","value":`+management(keyA)+`}]}`, "").Code; code != http.StatusPreconditionRequired {
 		t.Errorf("batch without a version: %d", code)
 	}
-	for name, send := range map[string]func(authz.ActorKind, string, string, ...authz.Capability) int{"put": put, "batch": batch} {
-		refused := func(who string, kind authz.ActorKind, body string, caps ...authz.Capability) {
+	for name, send := range map[string]func(caller, string, string, ...authz.Capability) int{"put": put, "batch": batch} {
+		refused := func(what string, who caller, body string, caps ...authz.Capability) {
 			t.Helper()
-			if code := send(kind, body, version(), caps...); code != http.StatusForbidden {
-				t.Errorf("%s: %s: %d", name, who, code)
+			if code := send(who, body, version(), caps...); code != http.StatusForbidden {
+				t.Errorf("%s: %s: %d", name, what, code)
 			}
 		}
 		for change, body := range map[string]string{"add": management(keyA, keyB), "replace": management(keyB), "relabel": management(keyA + "x")} {
-			refused("token, "+change, authz.ActorToken, body, authz.UsersManage)
-			refused("session, "+change, authz.ActorAccount, body)
-			refused("administrator, "+change, authz.ActorAccount, body, authz.Catalog()...)
-			admin = true
-			refused("admin's token, "+change, authz.ActorToken, body, authz.Catalog()...)
-			admin = false
+			refused("token, "+change, token, body, authz.UsersManage)
+			refused("session, "+change, session, body)
+			refused("administrator, "+change, session, body, authz.Catalog()...)
+			refused("admin's token, "+change, adminToken, body, authz.Catalog()...)
 		}
 		// Checked before the keys: the keys compared are those of the version the change replaces.
-		if code := send(authz.ActorToken, management(keyA, keyB), "99"); code != http.StatusPreconditionFailed {
+		if code := send(token, management(keyA, keyB), "99"); code != http.StatusPreconditionFailed {
 			t.Errorf("%s: token on another version: %d", name, code)
 		}
-		if code := send(authz.ActorToken, management(keyA+" "), version()); code != http.StatusOK {
+		if code := send(token, management(keyA+" "), version()); code != http.StatusOK {
 			t.Errorf("%s: token keeps the keys: %d", name, code)
 		}
 		// A key under a member the settings do not have is no way around.
-		if code := send(authz.ActorToken, strings.Replace(management(keyA, keyB), `"ssh"`, `"SSH"`, 1), version()); code == http.StatusOK {
+		if code := send(token, strings.Replace(management(keyA, keyB), `"ssh"`, `"SSH"`, 1), version()); code == http.StatusOK {
 			t.Errorf("%s: keys under another spelling were saved", name)
 		}
-		admin = true
-		if code := send(authz.ActorAccount, management(keyA, keyB), version()); code != http.StatusOK {
+		if code := send(admin, management(keyA, keyB), version()); code != http.StatusOK {
 			t.Errorf("%s: admin adds a key: %d", name, code)
 		}
-		admin = false
-		refused("session removes a key", authz.ActorAccount, management(keyA))
-		refused("token removes a key", authz.ActorToken, management(keyA), authz.UsersManage)
-		if code := send(authz.ActorAccount, management(keyA), version(), authz.UsersManage); code != http.StatusOK {
+		refused("session removes a key", session, management(keyA))
+		refused("token removes a key", token, management(keyA), authz.UsersManage)
+		if code := send(session, management(keyA), version(), authz.UsersManage); code != http.StatusOK {
 			t.Errorf("%s: session with users.manage removes a key: %d", name, code)
 		}
 	}
 	// Deleting the management settings removes the keys with them.
-	if code := call(authz.ActorToken, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden {
+	if code := call(token, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden {
 		t.Errorf("token deletes the settings with their keys: %d", code)
 	}
 }

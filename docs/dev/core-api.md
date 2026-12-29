@@ -311,7 +311,7 @@ Adding or changing one of `admin`'s SSH keys (`ssh.keys` in `/api/v1/config/mana
 session of `admin` itself: not `users.manage`, not another administrator, and never an API token
 ([#741](https://github.com/andaru-project/andaru/issues/741)). So does an apply, or a switch to standby, with which sshd
 would take a key it does not take now, and a restore or an accepted import that brings a key the saved settings lack.
-Removing a key takes root, or a signed-in session with `users.manage`
+Removing a key takes root, `admin`, or a signed-in session with `users.manage`; a restore without the key removes it too
 ([SSH settings](../superpowers/specs/2026-12-08-ssh-settings-design.md)).
 
 A restore, and its preview, is an administrator's whatever stores it selects:
