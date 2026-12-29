@@ -38,8 +38,9 @@ func pruneAfterAppend(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		pruned = pruned || counts[i] > 0
 	}
 	if pruned {
+		expiredGeneral, expiredProtected := counts[0], counts[1] // in the order of categories
 		if _, err := tx.ExecContext(ctx, `UPDATE retention SET last_at=?,last_expired_general=?,last_expired_protected=?,last_count_pruned_general=0 WHERE id=1`,
-			now.UnixMilli(), counts[0], counts[1]); err != nil {
+			now.UnixMilli(), expiredGeneral, expiredProtected); err != nil {
 			return err
 		}
 	}

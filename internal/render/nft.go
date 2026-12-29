@@ -561,8 +561,8 @@ func (r *renderer) filterChains() {
 			fmt.Sprintf("ct state new update @attempted_%d { %s }", fam, key))
 	}
 	chain("count_attempt", "", attempt)
-	for _, b := range [][2]string{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
-		chain(b[0], "", []string{"jump count_attempt", b[1]})
+	for _, b := range []struct{ name, verdict string }{{"block_drop", "drop"}, {"block_reject", "reject"}, {"block_reset", "reject with tcp reset"}} {
+		chain(b.name, "", []string{"jump count_attempt", b.verdict})
 	}
 	chain("input", "type filter hook input priority filter; policy drop;", input)
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)

@@ -381,15 +381,16 @@ func (a *analyzer) nativeVLANs() {
 		if e.Kind == topology.EdgeWirelessUplink {
 			continue
 		}
-		for _, end := range [][2]portKey{{{e.FromID, e.FromLink}, {e.ToID, e.ToLink}}, {{e.ToID, e.ToLink}, {e.FromID, e.FromLink}}} {
-			self, peer := a.port(end[0].dev, end[0].link), a.port(end[1].dev, end[1].link)
+		from, to := portKey{e.FromID, e.FromLink}, portKey{e.ToID, e.ToLink}
+		for _, end := range []struct{ self, peer portKey }{{from, to}, {to, from}} {
+			self, peer := a.port(end.self.dev, end.self.link), a.port(end.peer.dev, end.peer.link)
 			if !self.nativeUnknown || peer.pvid == nil || !validVLAN(*peer.pvid) {
 				continue
 			}
-			a.native[end[0]] = *peer.pvid
-			names := a.portNames(end[0].dev, end[0].link)
+			a.native[end.self] = *peer.pvid
+			names := a.portNames(end.self.dev, end.self.link)
 			for i, s := range a.state.Segments {
-				if s.DeviceID == end[0].dev && s.VLANID == nil && slices.Contains(names, s.ParentLink) {
+				if s.DeviceID == end.self.dev && s.VLANID == nil && slices.Contains(names, s.ParentLink) {
 					a.segVLAN[i] = *peer.pvid
 				}
 			}

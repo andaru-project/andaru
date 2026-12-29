@@ -90,13 +90,18 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 // outpostListens asks the kernel whether the Outpost's socket takes connections. It makes none: the Outpost talks to Core's
 // user only, and logs any other's as refused. The socket's file says nothing, as one that was killed leaves it behind.
 func (r Realizer) outpostListens() error {
+	const acceptsConnections = "00010000" // __SO_ACCEPTCON, of a socket that listens
 	raw, err := os.ReadFile(r.Root + "/proc/net/unix")
 	if err != nil {
 		return err
 	}
 	for line := range strings.Lines(string(raw)) {
-		// Num RefCount Protocol Flags Type St Inode Path; the flag is __SO_ACCEPTCON, of a socket that listens.
-		if f := strings.Fields(line); len(f) == 8 && f[3] == "00010000" && f[7] == outpostSocket {
+		// Num RefCount Protocol Flags Type St Inode Path
+		f := strings.Fields(line)
+		if len(f) != 8 {
+			continue
+		}
+		if flags, path := f[3], f[7]; flags == acceptsConnections && path == outpostSocket {
 			return nil
 		}
 	}

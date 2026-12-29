@@ -67,10 +67,23 @@ var (
 
 var errSyncCiphertext = errors.New("not an ENC[age:...] value")
 
-// syncPaths are the shared configuration, the node's configuration, the shared secrets and the node's secrets, for
-// the node folder own.
-func syncPaths(own string) [4]string {
-	return [4]string{syncShared + "/" + syncConfig, own + "/" + syncConfig, syncShared + "/" + syncSecrets, own + "/" + syncSecrets}
+// The documents a configuration and its secrets are split into, as positions in an array of docCount.
+const (
+	docSharedConfig = iota
+	docOwnConfig
+	docSharedSecrets
+	docOwnSecrets
+	docCount
+)
+
+// syncPaths are the paths of the split documents, for the node folder own.
+func syncPaths(own string) [docCount]string {
+	return [docCount]string{
+		docSharedConfig:  syncShared + "/" + syncConfig,
+		docOwnConfig:     own + "/" + syncConfig,
+		docSharedSecrets: syncShared + "/" + syncSecrets,
+		docOwnSecrets:    own + "/" + syncSecrets,
+	}
 }
 
 func syncInvalid(document string) *Fault {
@@ -146,7 +159,7 @@ func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string, bas
 		return nil, syncInvalid("nodes/" + node)
 	}
 	paths := syncPaths("nodes/" + node)
-	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, sidesFrom(catalog, syncDoc(base, paths[0])))
+	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, sidesFrom(catalog, syncDoc(base, paths[docSharedConfig])))
 	if err != nil {
 		return nil, err
 	}
@@ -162,26 +175,26 @@ func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string, bas
 	return tree, tree.writeManifests()
 }
 
-// splitSync splits a configuration and its secrets: shared configuration, node configuration, shared secrets and
-// node secrets, written to paths. The secrets are nil when secrets is.
-func splitSync(paths [4]string, configuration, secrets []byte, sides addonSides) ([4]any, error) {
-	var parts [4]any
+// splitSync splits a configuration and its secrets into the documents written to paths. The secrets are nil when
+// secrets is.
+func splitSync(paths [docCount]string, configuration, secrets []byte, sides addonSides) ([docCount]any, error) {
+	var parts [docCount]any
 	instance, err := decodeStrictLimit(configuration, documentLimit)
 	whole, ok := instance.(map[string]any)
 	if err != nil || !ok {
-		return parts, syncInvalid(paths[0])
+		return parts, syncInvalid(paths[docSharedConfig])
 	}
-	parts[0], parts[1] = splitDeclaration(whole, sides)
+	parts[docSharedConfig], parts[docOwnConfig] = splitDeclaration(whole, sides)
 	if secrets == nil {
 		return parts, nil
 	}
 	var d declaration
 	var doc backupSecretDocument
 	if json.Unmarshal(configuration, &d) != nil {
-		return parts, syncInvalid(paths[0])
+		return parts, syncInvalid(paths[docSharedConfig])
 	}
 	if json.Unmarshal(secrets, &doc) != nil {
-		return parts, syncInvalid(paths[2])
+		return parts, syncInvalid(paths[docSharedSecrets])
 	}
 	held := map[[2]string]bool{} // by store and name: whether a shared object holds it
 	for _, h := range heldSecrets(&d) {
@@ -203,7 +216,7 @@ func splitSync(paths [4]string, configuration, secrets []byte, sides addonSides)
 			side.Scopes[store][name] = entry
 		}
 	}
-	parts[2], parts[3] = shared, own
+	parts[docSharedSecrets], parts[docOwnSecrets] = shared, own
 	return parts, nil
 }
 
@@ -431,10 +444,10 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, err
 		}
 	}
-	var read [4]map[string]any
+	var read [docCount]map[string]any
 	for i, p := range paths {
 		raw, ok := tree[p]
-		if !ok && i >= 2 {
+		if !ok && (i == docSharedSecrets || i == docOwnSecrets) {
 			continue
 		}
 		instance, err := decodeStrictLimit(raw, syncReadLimit)
@@ -444,17 +457,17 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 	}
 	// Secrets pair with an empty half where a side holds none: a node without secrets wrote it, or a joined node's
 	// folder holds its own before the shared folder holds any.
-	sharedSecrets, ownSecrets := read[2] != nil, read[3] != nil
+	sharedSecrets, ownSecrets := read[docSharedSecrets] != nil, read[docOwnSecrets] != nil
 	if sharedSecrets != ownSecrets {
-		present := read[2]
+		present := read[docSharedSecrets]
 		if present == nil {
-			present = read[3]
+			present = read[docOwnSecrets]
 		}
 		empty := map[string]any{"schemaVersion": present["schemaVersion"], "secrets": map[string]any{"core": map[string]any{}}}
 		if sharedSecrets {
-			read[3] = empty
+			read[docOwnSecrets] = empty
 		} else {
-			read[2] = empty
+			read[docSharedSecrets] = empty
 		}
 	}
 	if imp != nil {
@@ -462,10 +475,10 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, err
 		}
 	}
-	orderOwn(read[0], read[1])
-	var written [4][]byte // as read, or as resolved, before merging changes it
+	orderOwn(read[docSharedConfig], read[docOwnConfig])
+	var written [docCount][]byte // as read, or as resolved, before merging changes it
 	for i, p := range paths {
-		if read[i] == nil || i == 2 && !sharedSecrets || i == 3 && !ownSecrets {
+		if read[i] == nil || i == docSharedSecrets && !sharedSecrets || i == docOwnSecrets && !ownSecrets {
 			continue
 		}
 		var err error
@@ -473,23 +486,23 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, syncInvalid(p)
 		}
 	}
-	readShared, readOwn := addonSettingNames(read[0]), addonSettingNames(read[1])
+	readShared, readOwn := addonSettingNames(read[docSharedConfig]), addonSettingNames(read[docOwnConfig])
 	for id, names := range readOwn {
 		for name := range names {
 			if readShared[id][name] {
-				return RestoreDocuments{}, report, syncInvalid(paths[1])
+				return RestoreDocuments{}, report, syncInvalid(paths[docOwnConfig])
 			}
 		}
 	}
-	sides := sidesFrom(catalog, read[0]) // before merging changes read[0]
-	configuration, err := canonical(mergeSync(read[0], read[1]))
+	sides := sidesFrom(catalog, read[docSharedConfig]) // before merging changes read[docSharedConfig]
+	configuration, err := canonical(mergeSync(read[docSharedConfig], read[docOwnConfig]))
 	if err != nil {
-		return RestoreDocuments{}, report, syncInvalid(paths[0])
+		return RestoreDocuments{}, report, syncInvalid(paths[docSharedConfig])
 	}
 	var secrets []byte
-	if read[2] != nil {
-		if secrets, err = canonical(mergeSync(read[2], read[3])); err != nil {
-			return RestoreDocuments{}, report, syncInvalid(paths[2])
+	if read[docSharedSecrets] != nil {
+		if secrets, err = canonical(mergeSync(read[docSharedSecrets], read[docOwnSecrets])); err != nil {
+			return RestoreDocuments{}, report, syncInvalid(paths[docSharedSecrets])
 		}
 	}
 	// What was read must be what writing the joined documents writes.
@@ -551,12 +564,16 @@ func syncDoc(tree SyncTree, p string) map[string]any {
 
 // resolveSkew takes the node's folder from its saved version when the tree's is of an older schema than the shared
 // folder and did not change since accepted; any other mismatch of the two folders' schemas is refused.
-func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, bool, error) {
+func (imp *importSides) resolveSkew(tree SyncTree, paths [docCount]string) (SyncTree, bool, error) {
 	skewed := func(t SyncTree) (string, string, bool) {
-		for i := 0; i < 4; i += 2 {
-			shared, own := syncSchema(t, paths[i]), syncSchema(t, paths[i+1])
-			// A secrets document either side lacks has no schema to differ.
-			if shared != own && (i == 0 || t[paths[i]] != nil && t[paths[i+1]] != nil) {
+		shared, own := syncSchema(t, paths[docSharedConfig]), syncSchema(t, paths[docOwnConfig])
+		if shared != own {
+			return shared, own, true
+		}
+		// A secrets document either side lacks has no schema to differ.
+		if t[paths[docSharedSecrets]] != nil && t[paths[docOwnSecrets]] != nil {
+			shared, own = syncSchema(t, paths[docSharedSecrets]), syncSchema(t, paths[docOwnSecrets])
+			if shared != own {
 				return shared, own, true
 			}
 		}
@@ -566,7 +583,7 @@ func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, b
 	if !skew {
 		return tree, false, nil
 	}
-	ownDir := path.Dir(paths[1])
+	ownDir := path.Dir(paths[docOwnConfig])
 	older := false
 	if s, err := strconv.Atoi(shared); err == nil {
 		if o, err := strconv.Atoi(own); err == nil {
@@ -578,7 +595,7 @@ func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, b
 		p := ownDir + "/" + file
 		unchanged = unchanged && bytes.Equal(tree[p], imp.accepted[p])
 	}
-	if older && unchanged && imp.current[paths[1]] != nil {
+	if older && unchanged && imp.current[paths[docOwnConfig]] != nil {
 		taken := maps.Clone(tree)
 		for _, file := range syncNodeFiles {
 			p := ownDir + "/" + file
@@ -595,10 +612,9 @@ func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, b
 	return nil, false, fault("VALIDATION_FAILED", "", msg.New(syncSchemaSkew).With(map[string]any{"shared": shared, "own": own}))
 }
 
-// resolve resolves, in read (shared configuration, own configuration, shared secrets, own secrets), what two
-// writers leave behind (JoinImport), recording it in report.
-func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalog *addon.Catalog, report *SyncImport) error {
-	shared, own := read[0], read[1]
+// resolve resolves, in read, what two writers leave behind (JoinImport), recording it in report.
+func (imp *importSides) resolve(read *[docCount]map[string]any, paths [docCount]string, catalog *addon.Catalog, report *SyncImport) error {
+	shared, own := read[docSharedConfig], read[docOwnConfig]
 	// Orphans: own fragments of shared objects another node deleted.
 	sharedVPN, _ := shared["vpn"].(map[string]any)
 	ownVPN, _ := own["vpn"].(map[string]any)
@@ -667,9 +683,9 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 	kept := imp.keepMoved(shared, own, catalog, sharedNames)
 	report.Kept = append(report.Kept, kept...)
 	// Secrets on both sides.
-	if read[2] != nil {
-		sharedStores, _ := read[2]["secrets"].(map[string]any)
-		ownStores, _ := read[3]["secrets"].(map[string]any)
+	if read[docSharedSecrets] != nil {
+		sharedStores, _ := read[docSharedSecrets]["secrets"].(map[string]any)
+		ownStores, _ := read[docOwnSecrets]["secrets"].(map[string]any)
 		for _, store := range slices.Sorted(maps.Keys(ownStores)) {
 			ownNamed, _ := ownStores[store].(map[string]any)
 			sharedNamed, _ := sharedStores[store].(map[string]any)
@@ -678,7 +694,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 					continue
 				}
 				if !movedSecrets[store][name] {
-					return fault("VALIDATION_FAILED", "", msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[2], "own": paths[3]}))
+					return fault("VALIDATION_FAILED", "", msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[docSharedSecrets], "own": paths[docOwnSecrets]}))
 				}
 				// A secret on both sides that a moved property references went with it.
 				delete(ownNamed, name)
@@ -687,7 +703,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 				delete(ownStores, store)
 			}
 		}
-		imp.keepSecrets(read[3], own, kept)
+		imp.keepSecrets(read[docOwnSecrets], own, kept)
 	}
 	return nil
 }
