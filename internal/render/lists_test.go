@@ -216,7 +216,8 @@ func TestListOptions(t *testing.T) {
 		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]}},
 		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
 		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias"},
-		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{}}],
+		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{}},
+		{"id":"ipl_5","name":"Open","enabled":true,"family":"ipv4","action":"exempt"}],
 		"ipSettings":{"place":"ownFirst","combined":["deny"]}}`,
 		pfblockerng.Set{Name: "pfB_Deny_Aggregated_v4", Family: 4, List: "combined:deny"}, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"},
 		pfblockerng.Set{Name: "pfB_Permit_v6", Family: 6, List: "ipl_2"}, pfblockerng.Set{Name: "pfB_Mine_v4", Family: 4, List: "ipl_3"})

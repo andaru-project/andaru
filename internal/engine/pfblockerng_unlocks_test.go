@@ -126,6 +126,10 @@ func TestPfbUnlockRefused(t *testing.T) {
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
 	b.run.settings.IPLists[1].Enabled = true
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Ads, Own.")
+	// Nor does a list that was made Exempt have the set that it had, until an Update.
+	b.run.settings.IPLists[1].Action = "exempt"
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	b.run.settings.IPLists[1].Action = "deny"
 	b.core.Resources["ip-set/Ads/ipv4"] = ads
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}

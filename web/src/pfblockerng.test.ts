@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
-  asNumber, countryDataFailure, hasCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  asNumber, countryDataFailure, directions, hasCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
   type PfbEntry, type PfbFailure, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -114,7 +114,7 @@ describe('pfblockerng', () => {
 
   it('keeps the refusals of the other entries at their own entry when one is removed', () => {
     const errors = new Map([['name', 'n'], ['entries/0', 'a'], ['entries/1', 'b'], ['entries/2', 'c'], ['entries', 'all']]);
-    expect([...dropRowErrors(errors, 1, 'entries')]).toEqual([['name', 'n'], ['entries/0', 'a'], ['entries/1', 'c'], ['entries', 'all']]);
+    expect([...dropRowErrors(errors, 1)]).toEqual([['name', 'n'], ['entries/0', 'a'], ['entries/1', 'c'], ['entries', 'all']]);
   });
 
   it('starts a new feed daily with an ID of its own, and a new Custom Source weekly', () => {
@@ -151,29 +151,39 @@ describe('pfblockerng', () => {
     expect([...feedErrors(refusal('/operations/0/value/headers/0/value', '/operations/0/value/update/at', '/operations/1/value/entries/0'), () => true).keys()]).toEqual(['headers/0/value', 'update/at', 'lists']);
   });
 
-  it('keeps a list\'s own limit and Kill States off, and maps their refusals and those of suppressed addresses', () => {
-    const d = listDraftOf({ ...list, family: 'ipv4', action: 'deny', inbound: {}, suppressionLimit: 16, killStates: false }, 'ipv4');
-    expect(listPayload(d)).toMatchObject({ suppressionLimit: 16, killStates: false });
-    expect(listPayload({ ...d, action: 'match' })).toMatchObject({ suppressionLimit: 16, killStates: false });
-    expect(listPayload({ ...d, killStates: true, suppressionLimit: 0 })).not.toHaveProperty('killStates');
-    expect(listPayload({ ...d, family: 'ipv6' })).not.toHaveProperty('suppressionLimit');
-    expect(listErrors(refusal('/pfblockerng/ipLists/0/suppressionLimit'), 0, [], []).get('suppressionLimit')).toBe('bad /pfblockerng/ipLists/0/suppressionLimit');
-    const fields = settingsErrors(refusal('/pfblockerng/ipSettings/suppressed/2/address', '/pfblockerng/ipSettings/reputation/pMaxLimit', '/pfblockerng/ipSettings/suppressionLimitV6'));
-    expect([...fields.keys()]).toEqual(['suppressed/2/address', 'reputation/pMaxLimit', 'suppressionLimitV6']);
-    expect([...dropRowErrors(new Map([['suppressed/0/address', 'a'], ['suppressed/2', 'c'], ['killStates', 'k']]), 0, 'suppressed')]).toEqual([['suppressed/1', 'c'], ['killStates', 'k']]);
+  it('keeps a list\'s own limit and Kill States off, and maps their refusals and those of the settings', () => {
+    const d = listDraftOf({ ...list, family: 'ipv4', action: 'deny', inbound: {}, cidrLimit: 16, killStates: false }, 'ipv4');
+    expect(listPayload(d)).toMatchObject({ cidrLimit: 16, killStates: false });
+    expect(listPayload({ ...d, action: 'match' })).toMatchObject({ cidrLimit: 16, killStates: false });
+    expect(listPayload({ ...d, killStates: true, cidrLimit: 0 })).not.toHaveProperty('killStates');
+    expect(listPayload({ ...d, family: 'ipv6' })).not.toHaveProperty('cidrLimit');
+    expect(listErrors(refusal('/pfblockerng/ipLists/0/cidrLimit'), 0, [], []).get('cidrLimit')).toBe('bad /pfblockerng/ipLists/0/cidrLimit');
+    const fields = settingsErrors(refusal('/pfblockerng/ipSettings/reservedFilter', '/pfblockerng/ipSettings/reputation/pMaxLimit', '/pfblockerng/ipSettings/cidrLimitV6'));
+    expect([...fields.keys()]).toEqual(['reservedFilter', 'reputation/pMaxLimit', 'cidrLimitV6']);
+  });
+
+  it('writes an Exempt list without a rule, a combined list, a limit or Kill States, and asks for no direction', () => {
+    const d = { ...listDraftOf({ ...list, family: 'ipv4', action: 'deny', inbound: {}, cidrLimit: 16, killStates: false, entries: [{ kind: 'country', ref: 'BR', enabled: true }] }, 'ipv4'), contents: 'deny' as const, action: 'exempt' as const };
+    const payload = listPayload(d);
+    expect(payload).toMatchObject({ action: 'exempt', enabled: true });
+    expect(Object.keys(payload).filter((k) => ['inbound', 'outbound', 'contents', 'cidrLimit', 'killStates'].includes(k))).toEqual([]);
+    const off = { ...d, inbound: { ...d.inbound, on: false }, outbound: { ...d.outbound, on: false } };
+    expect(checkList(off).size).toBe(0);
+    expect(checkList({ ...off, action: 'deny' }).size).toBe(1);
+    expect(directions({ action: 'exempt' })).toBe('No rule');
   });
 
   it('writes the saved settings back with their secrets kept, and a change over them', () => {
-    const saved: PfbIPSettings = { place: 'ownFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
+    const saved: PfbIPSettings = { place: 'ownFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true,
       allowedHosts: ['192.0.2.1'], proxy: { url: 'http://proxy:3128', username: 'u', password: stored }, ipinfoToken: { ...stored, secret: 'pfb_ipinfo_1' } };
     expect(settingsPayload(saved, { scheduledUpdates: false, allowedHosts: undefined })).toEqual({
-      place: 'ownFirst', scheduledUpdates: false, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
+      place: 'ownFirst', scheduledUpdates: false, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true,
       proxy: { url: 'http://proxy:3128', username: 'u', password: {} }, ipinfoToken: {},
     });
     const lost = { ...stored, isSet: false, unresolved: true };
     expect(settingsPayload({ ...saved, proxy: { url: 'http://proxy:3128', password: lost }, ipinfoToken: lost }, {})).toMatchObject({ proxy: { url: 'http://proxy:3128', password: {} }, ipinfoToken: {} });
     // Without saved settings, Core's defaults are written, with pfSense's limits of a fresh install.
-    expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, suppressionLimitV4: 8, suppressionLimitV6: 32 });
+    expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, reservedFilter: true, cidrLimitV4: 8, cidrLimitV6: 32 });
   });
 
   it('sets a secret as typed, keeps one stored, and leaves out one never stored', () => {

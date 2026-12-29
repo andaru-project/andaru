@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -41,9 +40,9 @@ type IPList struct {
 	Inbound  *ListRule `json:"inbound"`
 	Outbound *ListRule `json:"outbound"`
 	Entries  []Entry   `json:"entries"`
-	// SuppressionLimit is an IPv4 list's own widest network; 0 is the settings'.
-	SuppressionLimit int   `json:"suppressionLimit"`
-	KillStates       *bool `json:"killStates"` // nil is true
+	// CIDRLimit is an IPv4 list's own widest network; 0 is the settings'.
+	CIDRLimit  int   `json:"cidrLimit"`
+	KillStates *bool `json:"killStates"` // nil is true
 }
 
 // Entry is one source of a list's addresses. Its kinds and what each refers to are Core's: the ID of a feed, the code of a
@@ -157,13 +156,10 @@ type IPSettings struct {
 		Account    string `json:"account"`
 		LicenseKey Secret `json:"licenseKey"`
 	} `json:"maxmind"`
-	Suppression bool `json:"suppression"`
-	Suppressed  []struct {
-		Address string `json:"address"`
-	} `json:"suppressed"`
-	SuppressionLimitV4 int `json:"suppressionLimitV4"`
-	SuppressionLimitV6 int `json:"suppressionLimitV6"`
-	Reputation         struct {
+	ReservedFilter bool `json:"reservedFilter"`
+	CIDRLimitV4    int  `json:"cidrLimitV4"`
+	CIDRLimitV6    int  `json:"cidrLimitV6"`
+	Reputation     struct {
 		Max               bool     `json:"max"`
 		MaxLimit          int      `json:"maxLimit"`
 		DMax              bool     `json:"dMax"`
@@ -173,28 +169,6 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
-}
-
-// Suppressed is the network that a suppression entry stands for, as Core takes one: an IPv4 network of /8 to /32 or an
-// IPv6 one of /32 to /128, without a zone and not IPv4-mapped. An address alone is its /32 or /128. ok is false for anything else.
-func Suppressed(address string) (network netip.Prefix, ok bool) {
-	p, err := netip.ParsePrefix(address)
-	if err != nil {
-		a, err := netip.ParseAddr(address)
-		if err != nil || a.Zone() != "" {
-			return netip.Prefix{}, false
-		}
-		p = netip.PrefixFrom(a, a.BitLen())
-	}
-	// An IPv4-mapped address is IPv4's to suppress, as IPv4.
-	if p.Addr().Is4In6() {
-		return netip.Prefix{}, false
-	}
-	lowest := 32
-	if p.Addr().Is4() {
-		lowest = 8
-	}
-	return p.Masked(), p.Bits() >= lowest
 }
 
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
@@ -220,8 +194,8 @@ func section(declaration json.RawMessage) (*Settings, error) {
 	s := &d.PfBlockerNG
 	if s.IPSettings == nil {
 		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
-		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
-			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, ReservedFilter: true,
+			CIDRLimitV4: 8, CIDRLimitV6: 32}
 	}
 	return s, nil
 }
@@ -380,6 +354,8 @@ var classes = map[string]string{"deny": "Deny", "permit": "Permit", "match": "Ma
 // class is what Core prepares the list as.
 func (l *IPList) class() string {
 	switch {
+	case l.Action == "exempt":
+		return "none"
 	case l.Action != "alias":
 		return l.Action
 	case l.Contents == "":
@@ -403,6 +379,8 @@ func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
 		return "Disabled"
+	case l.Action == "exempt":
+		return "Exempt"
 	case l.Action == "alias" || l.Action == "deny" && l.narrowed():
 		return "Alias_" + classes[l.class()]
 	case l.Inbound != nil && l.Outbound != nil:
@@ -429,7 +407,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		l := &s.IPLists[i]
 		g := map[string]any{"name": l.Name, "action": l.action(), "listClass": l.class(), "statesRemoval": l.KillStates == nil || *l.KillStates, "entries": s.entries(l)}
 		if l.Family == "ipv4" {
-			g["suppressionCidr"] = l.SuppressionLimit
+			g["cidrLimit"] = l.CIDRLimit
 		}
 		groups[l.Family] = append(groups[l.Family], g)
 	}
@@ -460,12 +438,6 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
-	suppressed := map[bool][]string{} // by whether IPv4
-	for _, e := range ip.Suppressed {
-		if p, ok := Suppressed(e.Address); ok {
-			suppressed[p.Addr().Is4()] = append(suppressed[p.Addr().Is4()], p.String())
-		}
-	}
 	rep := ip.Reputation
 	hooks := []any{}
 	for i, h := range s.Hooks {
@@ -478,7 +450,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		"credentials": {"sets": sets},
 		"schedule":    schedule,
 		"ingest": {
-			"suppression": ip.Suppression, "suppressionCidrV4": ip.SuppressionLimitV4, "suppressionCidrV6": ip.SuppressionLimitV6, "dnsblIp": false,
+			"reservedFilter": ip.ReservedFilter, "cidrLimitV4": ip.CIDRLimitV4, "cidrLimitV6": ip.CIDRLimitV6, "dnsblIp": false,
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
 			"scheduledWorkDisabled": false, "packageDisabled": false,
@@ -490,7 +462,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			// Max and dMax block the /24s of every country but the excluded ones, pMax those of all. The actions' other value
 			// writes lists for a Match rule, which Andaru has no use for.
 			"countryWhitelistAction": "ignore", "countryBlacklistAction": "block", "countryWhitelist": items("code", rep.ExcludedCountries),
-			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": items("cidr", suppressed[true]), "suppressionV6": items("cidr", suppressed[false]),
+			"etBlock": []any{}, "etMatch": []any{},
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		// The locale names countries in Core's own texts, which Andaru does not show.

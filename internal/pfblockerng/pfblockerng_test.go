@@ -3,8 +3,10 @@ package pfblockerng
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +36,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","update":{"every":"weekly"}},
 	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
 	"ipLists":[
-	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"suppressionLimit":20,
+	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"cidrLimit":20,
 	 "entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000001","enabled":true},{"kind":"country","ref":"BR","enabled":true},{"kind":"feed","ref":"00000000-0000-4000-8000-000000000006","enabled":true},
 		{"kind":"feed","ref":"00000000-0000-4000-8000-000000000003","enabled":true},{"kind":"feed","ref":"00000000-0000-4000-8000-000000000004","enabled":false},{"kind":"asn","ref":"AS64500","enabled":true},{"kind":"country","ref":"DE","enabled":false}]},
 	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","entries":[{"kind":"feed","ref":"00000000-0000-4000-8000-000000000002","enabled":true},{"kind":"country","ref":"BR","enabled":true}]},
@@ -45,8 +47,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
 		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
-		"suppression":true,"suppressed":[{"address":"192.0.2.7","description":"office"},{"address":"2001:DB8::/48"},{"address":"2001:db8:1::5"},{"address":"10.1.2.3/8"}],
-		"suppressionLimitV4":16,"suppressionLimitV6":48,"reputation":{"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true}}}`
+		"reservedFilter":true,"cidrLimitV4":16,"cidrLimitV6":48,"reputation":{"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true}}}`
 
 var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "mk": "maxmind_key", "other": "unused-value"}
 
@@ -157,6 +158,7 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		"a list turned off":           {change: func(s *Settings) { s.IPLists[1].Enabled = false }, follows: true},
 		"a list turned on":            {change: func(s *Settings) { s.IPLists[2].Enabled = true }, follows: true},
 		"an entry turned off":         {change: func(s *Settings) { s.IPLists[0].Entries[0].Enabled = false }, follows: true},
+		"a list made Exempt":          {change: func(s *Settings) { s.IPLists[1].Action = "exempt" }, follows: true},
 		"an entry turned on":          {change: func(s *Settings) { s.IPLists[0].Entries[4].Enabled = true }, follows: true},
 	} {
 		now, changed := file(c.change)
@@ -166,6 +168,12 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		if !c.hidden && changed == document {
 			t.Errorf("%s: the document does not have it", what)
 		}
+	}
+	// Also of a list that has no set: what it holds changes the others.
+	exempt := func(s *Settings) { s.IPLists[1].Action = "exempt" }
+	before, _ := file(exempt)
+	if after, _ := file(func(s *Settings) { exempt(s); s.IPLists[1].Entries[1].Ref = "DE" }); after == before {
+		t.Error("the revision does not follow an entry of an Exempt list")
 	}
 }
 
@@ -177,16 +185,16 @@ func TestRead(t *testing.T) {
 		}
 	}
 	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
-	want := &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
-		SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+	want := &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, ReservedFilter: true,
+		CIDRLimitV4: 8, CIDRLimitV6: 32}
 	if err != nil || !reflect.DeepEqual(s.IPSettings, want) {
 		t.Fatalf("%+v %v", s, err)
 	}
 }
 
-// Each switch of suppression and reputation reaches Core as it is set, off as well as on.
-func TestSuppressionAndReputation(t *testing.T) {
-	d := strings.Replace(declaration, `"suppression":true`, `"suppression":false`, 1)
+// Each switch of the filter for private addresses and of reputation reaches Core as it is set, off as well as on.
+func TestFilterAndReputation(t *testing.T) {
+	d := strings.Replace(declaration, `"reservedFilter":true`, `"reservedFilter":false`, 1)
 	d = strings.Replace(d, `"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true`,
 		`"max":false,"maxLimit":5,"dMax":false,"dMaxLimit":10,"pMax":true,"pMaxLimit":20},"killStates":false`, 1)
 	s, err := Read(json.RawMessage(d))
@@ -203,7 +211,7 @@ func TestSuppressionAndReputation(t *testing.T) {
 	if err := json.Unmarshal([]byte(content), &out); err != nil {
 		t.Fatal(err)
 	}
-	if v := out.Projections.Ingest.Values; v["suppression"] != false {
+	if v := out.Projections.Ingest.Values; v["reservedFilter"] != false {
 		t.Errorf("ingest: %v", v)
 	}
 	if v := out.Projections.IP.Values; v["max"] != false || v["dMax"] != false || !reflect.DeepEqual(v["countryWhitelist"], []any{}) || v["pMax"] != true || v["pMaxLimit"] != 20.0 || v["killStates"] != false {
@@ -236,6 +244,40 @@ func TestWithToken(t *testing.T) {
 		if _, err := WithToken([]byte(broken)); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", broken, err)
 		}
+	}
+}
+
+// An Exempt list is one for Core, in no class; one that is off is off.
+func TestExempt(t *testing.T) {
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"name":"x","enabled":true,"family":"ipv4","action":"exempt"},{"name":"y","enabled":false,"family":"ipv6","action":"exempt"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := s.document(func(string) string { return "" })
+	for family, action := range map[string]string{"ipv4": "Exempt", "ipv6": "Disabled"} {
+		if g := doc["feeds/"+family]["groups"].([]any)[0].(map[string]any); g["action"] != action || g["listClass"] != "none" {
+			t.Errorf("%s: %v", family, g)
+		}
+	}
+}
+
+// Core names no set for an Exempt list, which is as it should be. What failed of a set that the list had with another action is
+// no failure of it, and what fails of its feeds is.
+func TestExemptHasNoSet(t *testing.T) {
+	d := strings.Replace(declaration, `"action":"alias"`, `"action":"exempt"`, 1)
+	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v4","family":"ipv4","resource":"ip-set/Abuse/ipv4"}]}'`)
+	r, err := c.Check(t.Context(), json.RawMessage(d), secrets)
+	if err != nil || len(r.Problems) != 0 || !slices.Equal(r.Sets, []Set{{"pfB_Abuse_v4", 4, "ipl_1"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	s, err := Read(json.RawMessage(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := msg.New(failedOther)
+	failed := s.Failed([]Failure{{"ip-set/Abuse/ipv6", 1, why}, {"ip-set/Abuse/ipv4", 1, why}, {"feed/ipv6:" + feedID(2), 1, why}, {"feed/ipv6:country-BR", 1, why}})
+	if len(failed) != 3 || failed[0].ID != "ipl_1" || failed[1].Kind != FailedFeed || failed[2].Kind != FailedCountry {
+		t.Errorf("%+v", failed)
 	}
 }
 
@@ -297,10 +339,10 @@ func TestPaths(t *testing.T) {
 		"policy/ip.maxLimit":                                  p + "/ipSettings/reputation/maxLimit",
 		"policy/ip.killStates":                                p + "/ipSettings/killStates",
 		"policy/ip.pMaxLimit":                                 p + "/ipSettings/reputation/pMaxLimit",
-		"ingest.suppressionCidrV6":                            p + "/ipSettings/suppressionLimitV6",
-		"ingest.suppression":                                  p + "/ipSettings/suppression",
-		"ingest.suppressionCidrV4":                            p + "/ipSettings/suppressionLimitV4",
-		"feeds/ipv4.groups[0].suppressionCidr":                p + "/ipLists/0/suppressionLimit",
+		"ingest.cidrLimitV6":                                  p + "/ipSettings/cidrLimitV6",
+		"ingest.reservedFilter":                               p + "/ipSettings/reservedFilter",
+		"ingest.cidrLimitV4":                                  p + "/ipSettings/cidrLimitV4",
+		"feeds/ipv4.groups[0].cidrLimit":                      p + "/ipLists/0/cidrLimit",
 		"feeds/ipv4.groups[1].statesRemoval":                  p + "/ipLists/2/killStates",
 		"something":                                           p,
 		"":                                                    p,
@@ -599,16 +641,17 @@ func TestCheckRefuses(t *testing.T) {
 		{"field":"extras.maxmindKey","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
 		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}},
 		{"field":"feeds/ipv4.feeds[4].text","message":"x","code":"typed_line","params":{"line":3,"value":"s3cret-token!"}},
-		{"field":"feeds/ipv4.feeds[4].text","message":"without its params","code":"typed_line"}],"faults":["broken"],"sets":[]}'; exit 1`)
+		{"field":"feeds/ipv4.feeds[4].text","message":"without its params","code":"typed_line"},
+		{"field":"feeds/ipv4.feeds[4].text","message":"without its params","code":"typed_exempt_size"}],"faults":["broken"],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 12 || len(r.Sets) != 0 {
+	if err != nil || len(r.Problems) != 13 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
 	}{{"/pfblockerng/ipFeeds/0/source", refused}, {"/pfblockerng/ipFeeds/2/credential", headerReserved}, {"/pfblockerng/ipFeeds/2/credential", refused},
-		{"/pfblockerng/ipFeeds/3/source", characters}, {"/pfblockerng/ipFeeds/3/name", nameReserved}, {"/pfblockerng/ipFeeds/4/script", characters}, {"/pfblockerng/ipFeeds/2/script", scriptMissing}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng/ipFeeds/5/text", typedLine}, {"/pfblockerng/ipFeeds/5/text", refused}, {"/pfblockerng", refused}} {
+		{"/pfblockerng/ipFeeds/3/source", characters}, {"/pfblockerng/ipFeeds/3/name", nameReserved}, {"/pfblockerng/ipFeeds/4/script", characters}, {"/pfblockerng/ipFeeds/2/script", scriptMissing}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng/ipFeeds/5/text", typedLine}, {"/pfblockerng/ipFeeds/5/text", refused}, {"/pfblockerng/ipFeeds/5/text", refused}, {"/pfblockerng", refused}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
@@ -664,7 +707,7 @@ func TestCheckWhileOff(t *testing.T) {
 	if r, err := takes.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+list+`}}`), nil); r != nil || err != nil {
 		t.Errorf("a good list: %+v %v", r, err)
 	}
-	if document, err := os.ReadFile(filepath.Join(root, "document")); err != nil || !strings.Contains(string(document), `"suppressionCidrV6": 32`) {
+	if document, err := os.ReadFile(filepath.Join(root, "document")); err != nil || !strings.Contains(string(document), `"cidrLimitV6": 32`) {
 		t.Errorf("not judged with Core's defaults: %v\n%s", err, document)
 	}
 	if r, err := (Checker{Program: "/nowhere/pfb-core"}).Check(t.Context(), json.RawMessage(`{"pfblockerng":{"credentials":[{"id":"crd_1","name":"a","secrets":{}}]}}`), nil); r != nil || err != nil {
@@ -708,12 +751,13 @@ func TestCheckEveryCode(t *testing.T) {
 		{"invalid_header_value", "url", "X-A", headerValue}, {"repeated_header", "url", "X-A", headerTwice}, {"reserved_header", "url", "X-A", headerReserved},
 		{"unknown_credential_set", "credential", "qfeeds", unknownCredentials}, {"typed_line", "text", "what", typedLine},
 		{"typed_other_family", "text", "2001:db8::1", typedOtherFamily}, {"typed_as_number", "text", "AS1", typedAsNumber},
+		{"typed_exempt_size", "text", "10.0.0.0/7", typedExemptSize},
 	}
 	var errs []string
 	for _, c := range codes {
 		params := "{}"
 		if c.param != "" {
-			params = `{"line":2,"header":"` + c.param + `","set":"` + c.param + `","value":"` + c.param + `"}`
+			params = `{"line":2,"min":8,"max":32,"header":"` + c.param + `","set":"` + c.param + `","value":"` + c.param + `"}`
 		}
 		errs = append(errs, `{"field":"feeds/ipv4.feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
 	}
@@ -725,6 +769,9 @@ func TestCheckEveryCode(t *testing.T) {
 	for i, want := range codes {
 		if p := r.Problems[i]; p.Message.Key != want.key || want.param != "" && !slices.Contains(slices.Collect(maps.Values(p.Message.Params)), any(want.param)) {
 			t.Errorf("%s: %+v", want.code, p.Message)
+		}
+		if want.code == "typed_exempt_size" && !maps.Equal(r.Problems[i].Message.Params, map[string]any{"line": 2, "value": "10.0.0.0/7", "min": 8, "max": 32}) {
+			t.Errorf("%s: %+v", want.code, r.Problems[i].Message.Params)
 		}
 	}
 }
@@ -931,16 +978,9 @@ func TestRealCore(t *testing.T) {
 		t.Fatalf("%+v %v", catalog, err)
 	}
 	for want, parse := range map[string]bool{DownloadNone: true, DownloadScheduled: false, DownloadFeeds: true, DownloadAll: false} {
-		if err := client.StartUpdate(t.Context(), parse, want); err != nil {
-			t.Fatal(err)
-		}
 		// Without settings it ends at once, as failed: its worker must not outlive the folder either.
-		u, err := client.Update(t.Context())
-		for ; err == nil && u.Running && ctx.Err() == nil; u, err = client.Update(t.Context()) {
-			time.Sleep(10 * time.Millisecond)
-		}
-		if err != nil || u.Running || u.Trigger != "manual" || u.ForceParse != parse || u.ForceDownload != want {
-			t.Fatalf("%+v %v", u, err)
+		if u := update(ctx, t, client, parse, want); u.ForceParse != parse || u.ForceDownload != want {
+			t.Fatalf("%+v", u)
 		}
 	}
 	// What Core names what failed by. The feed's host is one that it refuses to ask, and there is no data of countries or AS numbers.
@@ -949,36 +989,7 @@ func TestRealCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _ := s.File(secrets)
-	files := map[string]string{}
-	for _, name := range []string{"settings", "geoip", "db", "resources"} {
-		files[name] = filepath.Join(dir, name)
-	}
-	if err := os.WriteFile(files["settings"], []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	updates := Client{Socket: filepath.Join(dir, "u")}
-	core = exec.CommandContext(t.Context(), program, "--socket", updates.Socket, "--state-dir", filepath.Join(dir, "state2"), "--allow-uid", strconv.Itoa(os.Getuid()),
-		"--settings-file", files["settings"], "--resource-dir", files["resources"], "--db-dir", files["db"], "--geoip-dir", files["geoip"], "--asn-table", filepath.Join(files["geoip"], "asn.txt"),
-		"--update-cmd", "/bin/true", "--update-loop")
-	core.Stderr = t.Output()
-	if err := core.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = core.Wait() })
-	for updates.Version(ctx) != nil {
-		if ctx.Err() != nil {
-			t.Fatal("Core does not answer")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := updates.StartUpdate(t.Context(), false, DownloadNone); err != nil {
-		t.Fatal(err)
-	}
-	u, err := updates.Update(t.Context())
-	for ; err == nil && u.Running && ctx.Err() == nil; u, err = updates.Update(t.Context()) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	updates := updatedCore(t, program, s, nil)
 	failures, err := updates.Failures(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -1027,6 +1038,7 @@ func TestRealCore(t *testing.T) {
 		{declare("Mine", custom("192.0.2.1 # mine\\nno such\\n"), ""), "/ipFeeds/0/text", typedLine},
 		{declare("Mine", custom("2001:db8::1"), ""), "/ipFeeds/0/text", typedOtherFamily},
 		{declare("Mine", custom("AS64500"), ""), "/ipFeeds/0/text", typedAsNumber},
+		{strings.Replace(declare("Mine", custom("10.0.0.0/7"), ""), `"alias"`, `"exempt"`, 1), "/ipFeeds/0/text", typedExemptSize},
 		// Core judges a feed also while no list is on.
 		{strings.Replace(declare("Mine", custom("AS64500"), ""), `"enabled":true,"family"`, `"enabled":false,"family"`, 1), "/ipFeeds/0/text", typedAsNumber},
 		{declare("Mine", custom("host.example"), ""), "/ipFeeds/0/update/every", lookupFrequency},
@@ -1039,6 +1051,146 @@ func TestRealCore(t *testing.T) {
 		r, err := c.Check(t.Context(), json.RawMessage(wrong.declaration), secrets)
 		if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng"+wrong.path || r.Problems[0].Message.Key != wrong.key {
 			t.Errorf("%s: %+v %v", wrong.key, r, err)
+			continue
+		}
+		if p := r.Problems[0].Message.Params; wrong.key == typedExemptSize && (p["min"] != 8 || p["max"] != 32) {
+			t.Errorf("%s: %+v", wrong.key, p)
+		}
+	}
+}
+
+// updatedCore is a Core with s in force and countries as its data of countries (the networks of each, by code), once an Update of it
+// has ended.
+func updatedCore(t *testing.T, program string, s *Settings, countries map[string]string) Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // Core looks domain names up for one at most
+	defer cancel()
+	dir := t.TempDir()
+	file := func(name string) string { return filepath.Join(dir, name) }
+	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
+		t.Fatal(err)
+	}
+	content, _ := s.File(secrets)
+	write := map[string]string{"settings": content}
+	for code, networks := range countries {
+		write["geoip/cc/"+code+"_v4.txt"] = networks
+	}
+	for name, text := range write {
+		if err := os.WriteFile(file(name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := Client{Socket: file("u")}
+	core := exec.CommandContext(t.Context(), program, "--socket", client.Socket, "--state-dir", file("state"), "--allow-uid", strconv.Itoa(os.Getuid()),
+		"--settings-file", file("settings"), "--resource-dir", file("resources"), "--db-dir", file("db"), "--geoip-dir", file("geoip"), "--asn-table", file("geoip/asn.txt"),
+		"--update-cmd", "/bin/true", "--update-loop")
+	core.Stderr = t.Output()
+	if err := core.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Wait() }) // t.Context has ended it
+	for client.Version(ctx) != nil {
+		if ctx.Err() != nil {
+			t.Fatal("Core does not answer")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u := update(ctx, t, client, false, DownloadNone); u.Result != Succeeded {
+		t.Fatalf("%+v", u)
+	}
+	return client
+}
+
+// update is an Update asked for, once it has ended. Core starts one by itself when a quarter hour begins, and refuses another
+// meanwhile: it is asked again until it takes this one, and again when one of its own came after it, as only the last is known.
+func update(ctx context.Context, t *testing.T, client Client, parse bool, download string) UpdateState {
+	t.Helper()
+	for ctx.Err() == nil {
+		asked := client.StartUpdate(ctx, parse, download)
+		if asked != nil && asked != Conflict {
+			t.Fatal(asked)
+		}
+		u, err := client.Update(ctx)
+		for ; err == nil && u.Running; u, err = client.Update(ctx) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asked == nil && u.Trigger == "manual" {
+			return u
+		}
+	}
+	t.Fatal("no Update of its own ended")
+	return UpdateState{}
+}
+
+// An Exempt list takes its addresses out of what the Deny lists have of countries, as the editor says, and leaves what is typed in
+// a Custom Source of theirs without domain names. The other kinds of list keep them, and it has no set.
+func TestRealCoreExempt(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	entry := func(kind, ref string) string { return `{"kind":"` + kind + `","ref":"` + ref + `","enabled":true}` }
+	list := func(n, name, action, entries string) string {
+		return `{"id":"ipl_` + n + `","name":"` + name + `","enabled":true,"family":"ipv4","entries":[` + entries + `],"action":` + action + `}`
+	}
+	feeds := `"ipFeeds":[{"id":"` + feedID(1) + `","name":"Blocked","family":"ipv4","kind":"custom","text":"192.0.2.0/24"},
+		{"id":"` + feedID(2) + `","name":"Opened","family":"ipv4","kind":"custom","text":"192.0.2.7\n198.51.100.7\n198.18.1.7\n198.18.2.200\n"},
+		{"id":"` + feedID(3) + `","name":"Mixed","family":"ipv4","kind":"custom","text":"198.18.1.7\n198.18.1.8\nno-such-host.invalid\n","update":{"every":"1h"}},
+		{"id":"` + feedID(4) + `","name":"Many","family":"ipv4","kind":"custom","text":"198.18.2.1\n198.18.2.3\n198.18.2.5\n"}]`
+	settings := `"ipSettings":{"combined":["deny"],"reservedFilter":false,"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},
+		"reputation":{"max":false,"maxLimit":5,"dMax":false,"dMaxLimit":5,"pMax":true,"pMaxLimit":2}}`
+	open := list("9", "Open", `"exempt"`, entry("feed", feedID(2))+","+entry("country", "DE"))
+	check := func(lists string) *Report {
+		r, err := Checker{Program: program, File: "/nowhere/settings.json"}.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+feeds+`,"ipLists":[`+lists+`],`+settings+`}}`), secrets)
+		if err != nil || len(r.Problems) != 0 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		return r
+	}
+	combined := []Set{{"pfB_Deny_Aggregated_v4", 4, "combined:deny"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}}
+	if r := check(open); !slices.Equal(r.Sets, combined) {
+		t.Errorf("the sets of an Exempt list alone: %+v", r.Sets)
+	}
+	lists := strings.Join([]string{list("1", "Block", `"deny","inbound":{}`, entry("country", "BR")+","+entry("feed", feedID(1))),
+		list("2", "Narrow", `"deny","inbound":{"ports":["tcp/443"]}`, entry("country", "BR")), list("3", "Join", `"alias","contents":"deny"`, entry("country", "BR")),
+		list("4", "Allow", `"permit","inbound":{}`, entry("country", "BR")), list("5", "Count", `"match","inbound":{}`, entry("country", "BR")), list("6", "Own", `"alias"`, entry("country", "BR")),
+		list("7", "Mix", `"deny","inbound":{}`, entry("feed", feedID(3))), list("8", "Whole", `"deny","inbound":{}`, entry("feed", feedID(4))), open}, ",")
+	names := []string{"pfB_Open_v4"}
+	for _, set := range check(lists).Sets {
+		names = append(names, set.Name)
+	}
+	if slices.Sort(names); !slices.Equal(names, []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Deny_Aggregated_v6", "pfB_Join_v4",
+		"pfB_Mix_v4", "pfB_Narrow_v4", "pfB_Open_v4", "pfB_Own_v4", "pfB_Whole_v4"}) {
+		t.Fatalf("sets: %v", names)
+	}
+	s, err := Read(json.RawMessage(`{"pfblockerng":{` + feeds + `,"ipLists":[` + lists + `],` + settings + `}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n203.0.113.0/24\n", "DE": "203.0.113.128/25\n"})
+	blocked := []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Join_v4", "pfB_Narrow_v4", "pfB_Own_v4"}
+	opened := []string{"pfB_Allow_v4", "pfB_Count_v4", "pfB_Own_v4"}
+	for address, want := range map[string][]string{
+		"198.51.100.8":  blocked,
+		"198.51.100.7":  opened,
+		"203.0.113.200": opened, // by the country of the Exempt list
+		"203.0.113.100": blocked,
+		"192.0.2.7":     {"pfB_Block_v4", "pfB_Deny_Aggregated_v4"},
+		"198.18.1.7":    nil, // typed beside a domain name
+		"198.18.1.8":    {"pfB_Deny_Aggregated_v4", "pfB_Mix_v4"},
+		"198.18.2.200":  nil, // of a /24 that Reputation blocks
+		"198.18.2.201":  {"pfB_Deny_Aggregated_v4", "pfB_Whole_v4"},
+	} {
+		holders, err := core.Holders(t.Context(), names, netip.MustParseAddr(address))
+		var got []string
+		for _, h := range holders {
+			got = append(got, h.Table)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v, not %v (%v)", address, got, want, err)
 		}
 	}
 }

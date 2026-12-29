@@ -1229,9 +1229,8 @@ path.traffic-sent {
   }
 }
 
-/* Fields and their button side by side, on a phone one under the other: a suppressed address with its description, and an
-   address to unlock with how long. An error below a field does not move the others. */
-.suppressed-row,
+/* Fields and their button side by side, on a phone one under the other: an address to unlock with how long. An error below
+   a field does not move the others. */
 .unlock-row {
   align-items: flex-start;
   display: flex;
@@ -1239,20 +1238,13 @@ path.traffic-sent {
   gap: var(--mantine-spacing-xs);
 }
 
-.suppressed-row > .mantine-TextInput-root,
 .unlock-row > .mantine-TextInput-root {
   width: 100%;
 }
 
 @media (min-width: 37.5em) {
-  .suppressed-row,
   .unlock-row {
     flex-direction: row;
-  }
-
-  .suppressed-row > .mantine-TextInput-root:first-child {
-    flex: none;
-    width: 15rem;
   }
 
   .unlock-row > .mantine-TextInput-root {
@@ -1263,7 +1255,6 @@ path.traffic-sent {
     flex: none;
   }
 
-  .suppressed-row > button,
   .unlock-row > button {
     flex: none;
     margin-top: 1.5rem;
@@ -1288,11 +1279,16 @@ path.traffic-sent {
   border: 0;
 }
 
-/* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width. */
+/* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width.
+   The actions at the foot reach the edges through that padding, not through the wider one of other drawers. */
 @media (max-width: 36em) {
   .pfb-editor .mantine-Drawer-body,
   .pfb-editor .mantine-Fieldset-root {
     padding-inline: var(--mantine-spacing-xs);
+  }
+
+  .pfb-editor .drawer-actions {
+    margin-inline: calc(var(--mantine-spacing-xs) * -1);
   }
 }
 

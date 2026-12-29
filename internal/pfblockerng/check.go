@@ -52,6 +52,7 @@ const (
 	lookupFrequency       msg.Key = "pfblockerng.check.lookupFrequency"
 	twice                 msg.Key = "pfblockerng.check.twice"
 	typedAsNumber         msg.Key = "pfblockerng.check.typedAsNumber"
+	typedExemptSize       msg.Key = "pfblockerng.check.typedExemptSize"
 	typedLine             msg.Key = "pfblockerng.check.typedLine"
 	typedOtherFamily      msg.Key = "pfblockerng.check.typedOtherFamily"
 	unknownCredentials    msg.Key = "pfblockerng.check.unknownCredentials"
@@ -243,6 +244,11 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 			m = msg.New(typedOtherFamily).With(of)
 		case e.Code == "typed_as_number" && line > 0:
 			m = msg.New(typedAsNumber).With(of)
+		case e.Code == "typed_exempt_size" && line > 0:
+			widest, _ := e.Params["min"].(float64)
+			narrowest, _ := e.Params["max"].(float64)
+			of["min"], of["max"] = int(widest), int(narrowest)
+			m = msg.New(typedExemptSize).With(of)
 		case m == nil:
 			m = msg.Wrap(refused, errors.New(say(e.Message, maxEcho)))
 		}
@@ -282,7 +288,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	// Core names no set for a list whose name is that of a combined one's set, and says nothing else of it.
 	for i, l := range s.IPLists {
-		if l.Enabled && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
+		if l.HasSet() && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
 			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/name", i), msg.New(nameReserved)})
 		}
 	}
@@ -509,7 +515,7 @@ func (c *capped) Write(p []byte) (int, error) {
 // groupFields, entryFields, feedFields and headerFields are Andaru's paths of the fields of a list, of an entry of it, of a feed
 // and of a header of it in Core's document.
 var (
-	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "suppressionCidr": "/suppressionLimit",
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "cidrLimit": "/cidrLimit",
 		"statesRemoval": "/killStates"}
 	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled"}
 	headerFields = map[string]string{"name": "/name", "value": "/value"}
@@ -520,8 +526,8 @@ var (
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
-		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
-		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",
+		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.reservedFilter": "/reservedFilter",
+		"ingest.cidrLimitV4": "/cidrLimitV4", "ingest.cidrLimitV6": "/cidrLimitV6", "policy/ip.killStates": "/killStates",
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",

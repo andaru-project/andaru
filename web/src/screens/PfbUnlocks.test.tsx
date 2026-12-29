@@ -33,6 +33,7 @@ describe('UnlocksSection', () => {
     });
     show();
     expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
+    expect(screen.getByText(/create or edit a list with the action Exempt/)).toBeInTheDocument();
     expect(screen.getByLabelText('For')).toHaveDisplayValue('5 minutes');
     fireEvent.change(screen.getByLabelText('Blocked address'), { target: { value: ' 192.0.2.1 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
@@ -50,7 +51,7 @@ describe('UnlocksSection', () => {
     show();
     expect(await screen.findByText('23:59:59')).toBeInTheDocument();
     expect(screen.getByText('List1, List2, List3, List4, List5 and 2 more')).toBeInTheDocument();
-    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A list that is off or gone')).toBeInTheDocument();
+    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getByText('0:00')).toBeInTheDocument();
   });
 
@@ -121,7 +122,7 @@ describe('UnlocksSection', () => {
     show(false);
     expect(await screen.findByText('192.0.2.1')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.queryByText(/for good/)).toBeNull();
+    expect(screen.queryByText(/the action Exempt/)).toBeNull();
     expect(screen.queryByLabelText('Blocked address')).toBeNull();
   });
 
@@ -239,7 +240,7 @@ describe('UnlocksSection', () => {
     unmount();
     answer = () => jsonResponse(200, { enabled: true, queued: false, unlocks: [null, { expiresAt: '' }, { ...one, lists: [{ id: 'ipl_1' }, null] }] });
     show();
-    expect(await screen.findByText('A list that is off or gone')).toBeInTheDocument();
+    expect(await screen.findByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 });

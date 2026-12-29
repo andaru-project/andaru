@@ -4,13 +4,13 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ActionIcon, Alert, Badge, Button, Checkbox, Group, NativeSelect, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, TextInput, Title,
 } from '@mantine/core';
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
   countryDataFailure, hasCountryAccess, listFailures,
-  actionColor, limitOptions, combinedEntries, dropRowErrors, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
+  actionColor, limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -26,7 +26,6 @@ import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
 import { CountryPicker } from './PfbCountries';
 import { countryNames, someNames } from '../pfbCountries';
 import { UnlocksSection } from './PfbUnlocks';
-import { newRowKey } from '../dhcpEdit';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -76,15 +75,18 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
 }
 
 // InFirewall is what the firewall's set of the list holds now and what its rules matched. A list the loaded rules do
-// not hold has neither yet: it is off, or not applied.
+// not hold has neither yet: it is off, or not applied. An Exempt list has none of its own.
 function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCounters }) {
   const f = listFigures(counters, list);
   if (!f) return null;
-  if (!f.held) return <Text size="sm" c="dimmed">{t(list.enabled ? 'pfb.lists.firewall.notHeld' : 'pfb.lists.firewall.off')}</Text>;
+  if (!f.held) {
+    if (!list.enabled) return <Text size="sm" c="dimmed">{t('pfb.lists.firewall.off')}</Text>;
+    return <Text size="sm" c="dimmed">{t(list.action === 'exempt' ? 'pfb.lists.firewall.exempt' : 'pfb.lists.firewall.notHeld')}</Text>;
+  }
   return (
     <Stack gap={2}>
       <Text size="sm" className="tabular">{entriesText(f.entries)}</Text>
-      {/* An Alias list has no rule, which its action already says. */}
+      {/* An Alias or Exempt list has no rule, which its action already says. */}
       {f.hits && <CounterFigures count={f.hits} blocked={false} />}
       {f.hits && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
     </Stack>
@@ -351,18 +353,16 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
 
 // --- The settings of all IP lists
 
-interface SuppressedDraft { key: number; address: string; description: string }
 interface IPDraft {
   place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean;
-  suppression: boolean; suppressed: SuppressedDraft[]; limitV4: number; limitV6: number; killStates: boolean;
+  reservedFilter: boolean; limitV4: number; limitV6: number; killStates: boolean;
 }
 
 function ipDraftOf(s: PfbIPSettings | null): IPDraft {
   return {
     place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false,
-    suppression: s?.suppression ?? pfbDefaultSettings.suppression,
-    suppressed: (s?.suppressed ?? []).map((e) => ({ key: newRowKey(), address: e.address, description: e.description ?? '' })),
-    limitV4: (s ?? pfbDefaultSettings).suppressionLimitV4 ?? 0, limitV6: (s ?? pfbDefaultSettings).suppressionLimitV6 ?? 0, killStates: Boolean(s?.killStates),
+    reservedFilter: s?.reservedFilter ?? pfbDefaultSettings.reservedFilter,
+    limitV4: (s ?? pfbDefaultSettings).cidrLimitV4 ?? 0, limitV6: (s ?? pfbDefaultSettings).cidrLimitV6 ?? 0, killStates: Boolean(s?.killStates),
   };
 }
 
@@ -370,30 +370,19 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, onSaved, onConflict, onSessionLost });
-  const { draft, patch, err, setErrors, saved } = form;
-  // A row left wholly blank is not an entry: a save drops it, so a refusal's row is the one typed.
-  const typed = draft.suppressed.filter((e) => e.address.trim() || e.description.trim());
-  const setRow = (i: number, change: Partial<SuppressedDraft>) => patch({ suppressed: draft.suppressed.map((e, j) => (j === i ? { ...e, ...change } : e)) });
+  const { draft, patch, err, saved } = form;
   const storedToken = saved?.ipinfoToken;
-  const change = () => {
-    const suppressed = typed.map((e) => ({ address: e.address.trim(), ...(e.description.trim() ? { description: e.description } : {}) }));
-    return {
-      place: draft.place,
-      combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
-      ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
-      suppression: draft.suppression,
-      suppressed: suppressed.length > 0 ? suppressed : undefined,
-      suppressionLimitV4: draft.limitV4 || undefined,
-      suppressionLimitV6: draft.limitV6 || undefined,
-      killStates: draft.killStates || undefined,
-    };
-  };
-  const submit = (e: FormEvent) => {
-    if (typed.length < draft.suppressed.length) patch({ suppressed: typed });
-    void form.submit(e, () => new Map(), change);
-  };
+  const change = () => ({
+    place: draft.place,
+    combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
+    ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
+    reservedFilter: draft.reservedFilter,
+    cidrLimitV4: draft.limitV4 || undefined,
+    cidrLimitV6: draft.limitV6 || undefined,
+    killStates: draft.killStates || undefined,
+  });
   return (
-    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.ipSettings.save')} onSubmit={submit}>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.ipSettings.save')} onSubmit={(e) => void form.submit(e, () => new Map(), change)}>
       <Stack>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-place">
           <Stack gap="sm">
@@ -421,41 +410,19 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
             </Checkbox.Group>
           </Stack>
         </Paper>
-        <Paper withBorder p="md" component="section" aria-labelledby="pfb-suppression">
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-reserved-filter">
           <Stack gap="sm">
-            <Title order={3} size="h5" id="pfb-suppression">{t('pfb.ipSettings.suppression.title')}</Title>
-            <Text size="sm" c="dimmed">{t('pfb.ipSettings.suppression.intro')}</Text>
-            <Toggle readOnly={!canWrite} label={t('pfb.ipSettings.suppression.on')} description={t('pfb.ipSettings.suppression.offHelp')}
-              checked={draft.suppression} error={err('suppression')} onChange={(suppression) => patch({ suppression })} />
-            <Stack gap="xs" role="group" aria-labelledby="pfb-suppressed">
-              <div>
-                <Text size="sm" fw={500} id="pfb-suppressed">{t('pfb.ipSettings.suppression.addresses')}</Text>
-                <Text size="xs" c="dimmed">{t('pfb.ipSettings.suppression.accepted')}</Text>
-              </div>
-              {draft.suppressed.length === 0 && <Text size="sm" c="dimmed">{t('pfb.ipSettings.suppression.none')}</Text>}
-              {draft.suppressed.map((e, i) => (
-                <Paper key={e.key} withBorder p="xs" role="group" aria-label={t('pfb.ipSettings.suppression.row', { number: i + 1 })}>
-                  <div className="suppressed-row">
-                    <TextInput classNames={{ input: 'mono-input' }} label={t('pfb.ipSettings.suppression.address')} placeholder="198.51.100.0/24" maxLength={64} value={e.address}
-                      error={err(`suppressed/${i}/address`) ?? err(`suppressed/${i}`)}
-                      onChange={(ev) => setRow(i, { address: ev.currentTarget.value })} />
-                    <TextInput label={t('common.description')} maxLength={4096} value={e.description} error={err(`suppressed/${i}/description`)}
-                      onChange={(ev) => setRow(i, { description: ev.currentTarget.value })} />
-                    {canWrite && <Button size="xs" variant="subtle" color="red" aria-label={t('pfb.ipSettings.suppression.remove', { address: e.address.trim() || String(i + 1) })}
-                      onClick={() => { patch({ suppressed: draft.suppressed.filter((_, j) => j !== i) }); setErrors((m) => dropRowErrors(m, i, 'suppressed')); }}>{t('common.remove')}</Button>}
-                  </div>
-                </Paper>
-              ))}
-            </Stack>
-            {err('suppressed') && <Text size="xs" className="error-text" role="alert">{err('suppressed')}</Text>}
-            {canWrite && <Group><Button size="xs" variant="light" disabled={draft.suppressed.length >= 4096} onClick={() => patch({ suppressed: [...draft.suppressed, { key: newRowKey(), address: '', description: '' }] })}>{t('pfb.ipSettings.suppression.add')}</Button></Group>}
+            <Title order={3} size="h5" id="pfb-reserved-filter">{t('pfb.ipSettings.reservedFilter.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.reservedFilter.intro')}</Text>
+            <Toggle readOnly={!canWrite} label={t('pfb.ipSettings.reservedFilter.on')} description={t('pfb.ipSettings.reservedFilter.offHelp')}
+              checked={draft.reservedFilter} error={err('reservedFilter')} onChange={(reservedFilter) => patch({ reservedFilter })} />
             <Group gap="md" align="flex-start" wrap="wrap">
-              <NativeSelect label={t('pfb.ipSettings.suppression.limitV4')} data={limitOptions(t('pfb.ipSettings.suppression.noLimit'), 17)} w="fit-content"
-                value={String(draft.limitV4)} error={err('suppressionLimitV4')} onChange={(e) => patch({ limitV4: Number(e.currentTarget.value) })} />
-              <NativeSelect label={t('pfb.ipSettings.suppression.limitV6')} data={limitOptions(t('pfb.ipSettings.suppression.noLimit'), 64)} w="fit-content"
-                value={String(draft.limitV6)} error={err('suppressionLimitV6')} onChange={(e) => patch({ limitV6: Number(e.currentTarget.value) })} />
+              <NativeSelect label={t('pfb.ipSettings.reservedFilter.limitV4')} data={limitOptions(t('pfb.ipSettings.reservedFilter.noLimit'), 17)} w="fit-content"
+                value={String(draft.limitV4)} error={err('cidrLimitV4')} onChange={(e) => patch({ limitV4: Number(e.currentTarget.value) })} />
+              <NativeSelect label={t('pfb.ipSettings.reservedFilter.limitV6')} data={limitOptions(t('pfb.ipSettings.reservedFilter.noLimit'), 64)} w="fit-content"
+                value={String(draft.limitV6)} error={err('cidrLimitV6')} onChange={(e) => patch({ limitV6: Number(e.currentTarget.value) })} />
             </Group>
-            <Text size="sm" c="dimmed">{t('pfb.ipSettings.suppression.limitHelp')}</Text>
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.reservedFilter.limitHelp')}</Text>
           </Stack>
         </Paper>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-kill-states">

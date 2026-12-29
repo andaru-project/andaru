@@ -234,7 +234,9 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		if !l.Enabled {
 			continue
 		}
-		lists["ip-set/"+l.Name+"/"+l.Family] = ListFailure{Kind: FailedList, ID: l.ID, Name: l.Name, Family: l.Family}
+		if l.HasSet() { // one that is Exempt now may have had a set
+			lists["ip-set/"+l.Name+"/"+l.Family] = ListFailure{Kind: FailedList, ID: l.ID, Name: l.Name, Family: l.Family}
+		}
 		for _, e := range l.Entries {
 			switch i := slices.IndexFunc(s.IPFeeds, func(f Feed) bool { return f.ID == e.Ref }); {
 			case !e.Enabled:
