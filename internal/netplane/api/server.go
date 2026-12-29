@@ -366,14 +366,29 @@ func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
+// targetView is a listed target and how its last poll went: no status until it was polled.
+type targetView struct {
+	driver.TargetConfig
+	Status *poller.TargetStatus `json:"status,omitempty"`
+}
+
 func (s *Server) handleListTargets(w http.ResponseWriter, _ *http.Request) {
+	var statuses map[string]poller.TargetStatus
 	s.targetsMu.RLock()
-	items := make([]driver.TargetConfig, 0, len(s.targets))
+	// Read after the targets: a saved target's old status is dropped before the target is replaced here.
+	if s.opts.Poller != nil {
+		statuses = s.opts.Poller.Status()
+	}
+	items := make([]targetView, 0, len(s.targets))
 	for _, t := range s.targets {
-		items = append(items, t) // ResolvedSecrets is json:"-"
+		item := targetView{TargetConfig: t} // ResolvedSecrets is json:"-"
+		if st, ok := statuses[t.ID]; ok {
+			item.Status = &st
+		}
+		items = append(items, item)
 	}
 	s.targetsMu.RUnlock()
-	slices.SortFunc(items, func(a, b driver.TargetConfig) int { return strings.Compare(a.ID, b.ID) })
+	slices.SortFunc(items, func(a, b targetView) int { return strings.Compare(a.ID, b.ID) })
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 

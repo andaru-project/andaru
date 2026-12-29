@@ -362,3 +362,11 @@ func TestGuessSnmpMedia(t *testing.T) {
 		t.Errorf("an ieee8023adLag interface = %s, want other", got)
 	}
 }
+
+func TestSplitEndpointTakesBareAddresses(t *testing.T) {
+	for _, endpoint := range []string{"[2001:db8::1]", "2001:db8::1", "[2001:db8::1]:161"} {
+		if host, port, err := splitEndpoint(endpoint); host != "2001:db8::1" || port != 161 || err != nil {
+			t.Errorf("splitEndpoint(%q) = %q, %d, %v", endpoint, host, port, err)
+		}
+	}
+}

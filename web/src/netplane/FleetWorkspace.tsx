@@ -11,6 +11,7 @@ import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
 import { DevicesScreen } from './screens/DevicesScreen';
 import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
+import { TargetsPanel } from './screens/TargetsPanel';
 import { TopologyScreen } from './screens/TopologyScreen';
 import { VlanFlowScreen } from './screens/VlanFlowScreen';
 import { VlansScreen } from './screens/VlansScreen';
@@ -171,7 +172,13 @@ export function FleetWorkspace({
             />
           }
         />
-        <Route path={`${base}devices`} element={<DevicesScreen state={fleet.state} flow={fleet.flow} />} />
+        <Route path={`${base}devices`} element={(
+          <Stack gap="md">
+            <DevicesScreen state={fleet.state} flow={fleet.flow} />
+            {/* Standalone Netplane's targets come from its configuration file. */}
+            {!overview && canReadTargets && fleet.state && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
+          </Stack>
+        )} />
         <Route
           path={`${base}devices/:id`}
           element={

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
+	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
 	"github.com/andaru-project/andaru/internal/netplane/vlanflow"
@@ -297,11 +299,17 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		t.Fatalf("expected sw-lab secret to be deleted, got %v", got)
 	}
 
-	// Reject unix:// endpoints, sub-5s poll intervals, and invalid target IDs.
+	// Reject unix:// endpoints, credentials in the endpoint, poll intervals out of range, too long names, and invalid
+	// target IDs.
 	for _, bad := range []string{
 		`{"id":"local-sock","driver":"andaru","endpoint":"unix:///run/andaru/engine.sock"}`,
 		`{"id":"fast-poll","driver":"snmp","endpoint":"192.0.2.30","poll_interval":"100ms"}`,
+		`{"id":"slow-poll","driver":"snmp","endpoint":"192.0.2.30","poll_interval":"11m","secrets":{"community":"c"}}`,
 		`{"id":"bad id?","driver":"snmp","endpoint":"192.0.2.30"}`,
+		`{"id":"..","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"}}`,
+		`{"id":"userinfo","driver":"pfsense","endpoint":"https://admin:pw@192.0.2.30","secrets":{"api_key":"k"}}`,
+		`{"id":"userinfo","driver":"snmp","endpoint":"pw@192.0.2.30","secrets":{"community":"c"}}`,
+		`{"id":"long-name","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"},"name":"` + strings.Repeat("é", maxFleetTargetName+1) + `"}`,
 	} {
 		rec = httptest.NewRecorder()
 		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets", strings.NewReader(bad))))
@@ -330,6 +338,22 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	if got := fleet.secrets.Get("sw-b")["community"]; got != "comm-b" {
 		t.Fatalf("sw-b secret after update = %q, want comm-b", got)
 	}
+	// A saved target reads as not polled yet: its last error was the replaced configuration's.
+	for _, step := range []struct {
+		path, body string
+		wantError  bool
+	}{
+		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true},"secrets":{"api_key":"key-of-fw"}}`, false},
+		{"/api/v1/fleet/targets/fw/poll", "", true},
+		{"/api/v1/fleet/targets", `{"id":"fw","driver":"pfsense","endpoint":"http://127.0.0.1:1","settings":{"allow_insecure_http":true}}`, false},
+	} {
+		handler.ServeHTTP(httptest.NewRecorder(), withRoot(httptest.NewRequest(http.MethodPost, step.path, strings.NewReader(step.body))))
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/targets", nil)))
+		if got := strings.Contains(rec.Body.String(), `"last_error"`); !strings.Contains(rec.Body.String(), `"fw"`) || got != step.wantError {
+			t.Fatalf("after POST %s: last_error listed = %v, want %v: %s", step.path, got, step.wantError, rec.Body.String())
+		}
+	}
 	// Delete sw-a; sw-b must survive in both memory and SQLite.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodDelete, "/api/v1/fleet/targets/sw-a", nil)))
@@ -357,4 +381,134 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("fleet unavailable status = %d, want 503", rec.Code)
 	}
+}
+
+// heldDriver answers a poll only once the test releases it.
+type heldDriver struct {
+	started chan struct{}
+	release chan error
+}
+
+func (*heldDriver) Kind() string                               { return "held" }
+func (*heldDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (d *heldDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+	d.started <- struct{}{}
+	if err := <-d.release; err != nil {
+		return nil, err
+	}
+	return &npdriver.Snapshot{Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "held-device", TargetID: cfg.ID, Online: true}}}}, nil
+}
+
+// A manual poll that ends after its target was changed or removed brings back neither its status nor its devices (#742).
+func TestFleetChangeDuringManualPoll(t *testing.T) {
+	const disabled = `{"id":"sw","driver":"held","endpoint":"192.0.2.9","enabled":false}`
+	const moved = `{"id":"sw","driver":"held","endpoint":"192.0.2.10"}`
+	for _, tc := range []struct {
+		name, method, path, body string
+		pollErr                  error
+	}{
+		{"disabled, poll fails", http.MethodPost, "/targets", disabled, errors.New("old failure")},
+		{"disabled, poll succeeds", http.MethodPost, "/targets", disabled, nil},
+		{"moved, poll fails", http.MethodPost, "/targets", moved, errors.New("old failure")},
+		{"moved, poll succeeds", http.MethodPost, "/targets", moved, nil},
+		{"removed, poll succeeds", http.MethodDelete, "/targets/sw", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{}, nil)
+			if err != nil {
+				t.Fatalf("openFleetService: %v", err)
+			}
+			defer func() { _ = fleet.Close() }()
+			held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
+			if err := fleet.reg.Register(held); err != nil {
+				t.Fatal(err)
+			}
+			call := func(method, path, body string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				fleet.ServeHTTP(rec, httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body)))
+				return rec
+			}
+			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9"}`); rec.Code != http.StatusOK {
+				t.Fatalf("add = %d: %s", rec.Code, rec.Body.String())
+			}
+			polled := make(chan struct{})
+			go func() {
+				defer close(polled)
+				call(http.MethodPost, "/targets/sw/poll", "")
+			}()
+			<-held.started
+			if rec := call(tc.method, tc.path, tc.body); rec.Code != http.StatusOK {
+				t.Fatalf("change = %d: %s", rec.Code, rec.Body.String())
+			}
+			held.release <- tc.pollErr
+			<-polled
+
+			if list := call(http.MethodGet, "/targets", "").Body.String(); strings.Contains(list, `"status"`) {
+				t.Errorf("the old poll left a status: %s", list)
+			}
+			if state := call(http.MethodGet, "/state", "").Body.String(); strings.Contains(state, "held-device") {
+				t.Errorf("the old poll stored its device: %s", state)
+			}
+		})
+	}
+}
+
+// The built-in target says when this host could not be read, as a polled one does.
+func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
+	var readErr error
+	fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{
+		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, readErr },
+	}, nil)
+	if err != nil {
+		t.Fatalf("openFleetService: %v", err)
+	}
+	defer func() { _ = fleet.Close() }()
+	for _, readErr = range []error{nil, errors.New("netlink refused")} {
+		if err := fleet.refreshLocal(t.Context()); (err != nil) != (readErr != nil) {
+			t.Fatalf("refreshLocal = %v with links error %v", err, readErr)
+		}
+		if got := fleet.poller.Status()[fleetLocalTargetID]; (got.ConsecutiveFailures != 0) != (readErr != nil) {
+			t.Errorf("status with links error %v = %+v", readErr, got)
+		}
+	}
+}
+
+// A save does not wait for a slow manual poll of another device, even with a polling loop queued behind it.
+func TestFleetSaveDoesNotWaitForManualPoll(t *testing.T) {
+	fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{}, nil)
+	if err != nil {
+		t.Fatalf("openFleetService: %v", err)
+	}
+	defer func() { _ = fleet.Close() }()
+	held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
+	if err := fleet.reg.Register(held); err != nil {
+		t.Fatal(err)
+	}
+	call := func(path, body string) {
+		rec := httptest.NewRecorder()
+		fleet.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fleetAPIPrefix+path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Errorf("POST %s = %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	call("/targets", `{"id":"slow","driver":"held","endpoint":"192.0.2.9"}`)
+	polled := make(chan struct{})
+	go func() {
+		defer close(polled)
+		call("/targets/slow/poll", "")
+	}()
+	<-held.started
+	runCtx, stop := context.WithCancel(t.Context())
+	fleet.mu.Lock()
+	fleet.runCtx = runCtx
+	fleet.mu.Unlock()
+	fleet.reloadPoller() // its loop waits for the manual poll, which ends only below
+	call("/targets", `{"id":"other","driver":"snmp","endpoint":"192.0.2.10","enabled":false,"secrets":{"community":"c"}}`)
+	stop()
+	go func() {
+		for range held.started { // the loops' own polls, now that the device is free
+		}
+	}()
+	close(held.release)
+	<-polled
 }

@@ -362,6 +362,12 @@ func routeSpecificity(pattern string) int {
 	return score
 }
 
+// managesUsers says whether actor may change what can make someone an administrator: root or a signed-in session with
+// users.manage, never an API token, which can outlive the session that issued it. A route's own capability comes on top.
+func managesUsers(actor requestActor) bool {
+	return actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.UsersManage)
+}
+
 func actorFromRequest(r *http.Request) (requestActor, bool) {
 	peer, ok := r.Context().Value(peerKey{}).(peerIdentity)
 	if ok && peer.verified && peer.uid == 0 {

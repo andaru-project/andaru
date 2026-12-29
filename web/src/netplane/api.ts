@@ -385,7 +385,18 @@ export interface TargetConfig {
   driver: string;
   endpoint: string;
   enabled: boolean;
+  /** In nanoseconds, as Go encodes a duration. */
   poll_interval: number;
+  settings?: Record<string, unknown>;
+  /** How its last poll went; absent until it was polled. */
+  status?: { last_error?: EngineMessage };
+}
+
+/** A target to save. Without `secrets`, the engine keeps those it has. */
+export interface TargetWrite extends Omit<TargetConfig, 'poll_interval' | 'status'> {
+  poll_interval: string;
+  settings: Record<string, unknown>;
+  secrets?: Record<string, string>;
 }
 
 export interface NetplaneEvent {
@@ -453,11 +464,11 @@ function formatErrorMessage(status: number, text: string): string {
   return `HTTP ${status}`;
 }
 
-const readTimeoutMs = 30_000;
+const requestTimeoutMs = 30_000;
 
-// AbortSignal.timeout is missing from older browsers (Safari before 16): there, reads go without a deadline.
-function readSignal(): AbortSignal | undefined {
-  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(readTimeoutMs) : undefined;
+// AbortSignal.timeout is missing from older browsers (Safari before 16): there, requests go without a deadline.
+function deadline(): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(requestTimeoutMs) : undefined;
 }
 
 // The standalone server's API token is kept in a SameSite=Strict cookie, which fetch and EventSource both send;
@@ -497,7 +508,7 @@ const accessCheckPath = '/targets';
  * answers everyone. Throws when the server cannot be reached.
  */
 export async function hasAccess(): Promise<boolean> {
-  const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: readSignal() });
+  const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
   return resp.status !== 401;
 }
 
@@ -507,7 +518,7 @@ export async function hasAccess(): Promise<boolean> {
  */
 export async function answersWithoutToken(): Promise<boolean> {
   try {
-    const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'omit', cache: 'no-store', signal: readSignal() });
+    const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'omit', cache: 'no-store', signal: deadline() });
     return resp.ok && !resp.redirected;
   } catch {
     return false;
@@ -524,7 +535,7 @@ export async function signIn(token: string): Promise<void> {
   // nothing about it, so it is not kept either.
   let resp: Response;
   try {
-    resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: readSignal() });
+    resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
   } catch {
     signOut();
     throw new ApiError(0, 'DISCONNECTED', t('netplane.api.unreachable'));
@@ -566,7 +577,7 @@ async function fetchJSON<T>(
       headers['X-Andaru-Background'] = '1';
     }
   }
-  const signal = init?.signal ?? (isRead && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(readTimeoutMs) : undefined);
+  const signal = init?.signal ?? (isRead ? deadline() : undefined);
   let resp: Response;
   try {
     resp = await fetch(buildApiUrl(path, cfg), {
@@ -596,6 +607,17 @@ async function fetchJSON<T>(
   return resp.json() as Promise<T>;
 }
 
+// changeTarget bounds a write that a dialog waits for. One that ran out of time may still have been saved.
+async function changeTarget<T>(path: string, init: RequestInit): Promise<T> {
+  const signal = deadline();
+  try {
+    return await fetchJSON<T>(path, { ...init, signal });
+  } catch (err) {
+    if (signal?.aborted) throw new Error(t('netplane.api.changeTimeout'), { cause: err });
+    throw err;
+  }
+}
+
 export const api = {
   getState: (opts?: FetchOptions) => fetchJSON<NetworkState>('/state', undefined, opts),
   getDevice: (id: string, opts?: FetchOptions) => fetchJSON<DeviceDetail>(`/devices/${encodeURIComponent(id)}`, undefined, opts),
@@ -605,6 +627,8 @@ export const api = {
     return { ...flow, findings: flow.findings.map(localized) };
   },
   listTargets: (opts?: FetchOptions) => fetchJSON<{ items: TargetConfig[] }>('/targets', undefined, opts).then((r) => r.items),
+  saveTarget: (target: TargetWrite) => changeTarget<TargetConfig>('/targets', { method: 'POST', body: JSON.stringify(target) }),
+  deleteTarget: (id: string) => changeTarget<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
   runDiagnostic: (req: { kind: string; device_id?: string; target: string; params?: Record<string, string> }) =>
     fetchJSON<DiagnosticResult>('/diagnostics', { method: 'POST', body: JSON.stringify(req) }),

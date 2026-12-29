@@ -22,6 +22,8 @@ type TargetConfig struct {
 	Settings        map[string]any             `json:"settings,omitempty"`
 	SecretRefs      map[string]model.SecretRef `json:"secret_refs,omitempty"`
 	ResolvedSecrets map[string]string          `json:"-"`
+	// Generation is the poller's (Scheduler.Supersede), which drops the results of polls of an earlier one.
+	Generation uint64 `json:"-"`
 }
 
 // LogValue implements slog.LogValuer, redacting all resolved secret values.

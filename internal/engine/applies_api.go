@@ -42,6 +42,7 @@ const (
 	applyRealizeUnavailable      msg.Key = "api.apply.realizeUnavailable"
 	applyRefused                 msg.Key = "api.apply.refused"
 	applyRequestInvalid          msg.Key = "api.apply.requestInvalid"
+	applyRolesForbidden          msg.Key = "api.apply.rolesForbidden"
 	applyStandby                 msg.Key = "api.apply.standby"
 	applyStateChanged            msg.Key = "api.apply.stateChanged"
 	applyWindowEnded             msg.Key = "api.apply.windowEnded"
@@ -445,6 +446,10 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyAwaitingConfirmation).With(map[string]any{"id": *pointers.Pending}))
 		return generation.Generation{}, false, false
 	}
+	digest, ok := h.authorizeRoles(ctx, w, r, pointers.Live, input.Authorization)
+	if !ok {
+		return generation.Generation{}, false, false
+	}
 	gate, err := gatherGate(ctx, h.read, h.dir, pointers, value, input.Secrets, input.AddonSecrets, input.CertificateKeys, input.Catalog)
 	switch {
 	case errors.Is(err, errInventory):
@@ -467,33 +472,6 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 			Code: "APPLY_REFUSED", Key: string(refused.Key), Message: refused.Error(), Details: []errorDetail{}, Findings: findings,
 		}})
 		return generation.Generation{}, false, false
-	}
-
-	authorization, err := authz.NewSnapshot(input.Authorization.Roles)
-	if err == nil && authorization.Digest != input.Authorization.Digest {
-		err = errors.New("candidate authorization digest does not match its roles")
-	}
-	if err != nil {
-		h.unavailable(w, r, "resolve candidate authorization", err)
-		return generation.Generation{}, false, false
-	}
-	digest := authorization.Digest
-	// Roles unchanged from the live generation keep its digest, which an older release may have computed
-	// differently: otherwise the first apply after such an upgrade would count as an authorization change.
-	if pointers.Live != nil {
-		live, liveErr := generation.Read(h.dir, *pointers.Live)
-		if liveErr == nil && live.AuthorizationDigest != digest {
-			var roles []authz.Role
-			var same authz.Snapshot
-			if roles, liveErr = h.roles(ctx, config.Version(live.SavedVersion)); liveErr == nil {
-				if same, liveErr = customRoleSnapshot(roles); liveErr == nil && same.Digest == digest {
-					digest = live.AuthorizationDigest
-				}
-			}
-		}
-		if liveErr != nil {
-			slog.WarnContext(ctx, "live roles unreadable; this apply counts as an authorization change", "error", liveErr)
-		}
 	}
 	manifest := generation.Manifest{
 		SavedVersion: string(input.SavedVersion), Standby: standbyFrom != "", StandbyFrom: standbyFrom, Seed: gate.Seed, AuthorizationDigest: digest,
@@ -619,6 +597,51 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		h.runner.Disarm(ctx, id)
 	}
 	return g, true, false
+}
+
+// authorizeRoles returns the authorization digest a generation of these custom roles records, or false once it has
+// refused them. Changed roles work before anyone confirms the apply: long enough to make oneself an administrator, which
+// no rollback undoes. So applying them takes what saving them does.
+func (h *appliesHandler) authorizeRoles(ctx context.Context, w http.ResponseWriter, r *http.Request, liveID *int, candidate authz.Snapshot) (string, bool) {
+	authorization, err := authz.NewSnapshot(candidate.Roles)
+	if err == nil && authorization.Digest != candidate.Digest {
+		err = errors.New("candidate authorization digest does not match its roles")
+	}
+	if err != nil {
+		h.unavailable(w, r, "resolve candidate authorization", err)
+		return "", false
+	}
+	digest := authorization.Digest
+	changed := len(authorization.Roles) > 0 // over the factory network, no custom role is live
+	var liveErr error
+	// Roles unchanged from the live generation keep its digest, which an older release may have computed
+	// differently: otherwise the first apply after such an upgrade would count as an authorization change.
+	if liveID != nil {
+		var live generation.Generation
+		live, liveErr = generation.Read(h.dir, *liveID)
+		if liveErr == nil && live.AuthorizationDigest != digest {
+			var roles []authz.Role
+			var same authz.Snapshot
+			if roles, liveErr = h.roles(ctx, config.Version(live.SavedVersion)); liveErr == nil {
+				if same, liveErr = customRoleSnapshot(roles); liveErr == nil && same.Digest == digest {
+					digest = live.AuthorizationDigest
+				}
+			}
+		}
+		changed = digest != live.AuthorizationDigest
+	}
+	if actor, _ := actorFromRequest(r); changed && !managesUsers(actor) {
+		if liveErr != nil {
+			h.unavailable(w, r, "read the live roles", liveErr) // whether they changed is unknown
+			return "", false
+		}
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(applyRolesForbidden))
+		return "", false
+	}
+	if liveErr != nil {
+		slog.WarnContext(ctx, "live roles unreadable; this apply counts as an authorization change", "error", liveErr)
+	}
+	return digest, true
 }
 
 // standbyTimeout is the standby configuration's confirmation deadline, in seconds.

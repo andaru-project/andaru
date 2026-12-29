@@ -203,6 +203,8 @@ export function useFleetData({
     }
   }, [canPoll, targets, runRefresh]);
 
+  const refresh = useCallback(() => void runRefresh(false), [runRefresh]);
+
   return {
     state,
     topology,
@@ -214,6 +216,7 @@ export function useFleetData({
     pollErr,
     pollBusy,
     refreshNonce,
+    refresh,
     handlePollAll,
   };
 }

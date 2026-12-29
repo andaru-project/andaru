@@ -111,7 +111,7 @@
         "operationId": "listTargets",
         "summary": "List configured polling targets (secrets redacted)",
         "responses": {
-          "200": { "description": "TargetConfig list envelope" }
+          "200": { "description": "TargetConfig list envelope, each with the TargetStatus of its last poll" }
         }
       }
     },
