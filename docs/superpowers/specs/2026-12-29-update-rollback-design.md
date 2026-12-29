@@ -162,9 +162,9 @@ or the finished move, so the next boot goes on where it stopped, before any imag
 is deleted at the end.
 
 Nothing is deleted before its replacement is in place, and a rename is a single step of the file system. The renames of
-all five directories together are not one step, but nobody sees the state between them: they run before the network, the firewall's own unit
-and every service, and a box cut in between finishes them first. So there is no moment at which the box is reachable
-without its filter or runs on half of its state.
+all five directories together are not one step, but nobody sees the state between them: they run before the network, the
+firewall's own unit and every service, and a box cut in between finishes them first. So there is no moment at which the
+box is reachable without its filter or runs on half of its state.
 
 **When it cannot be made** (no space on a file system without shared copies, a disk error), the box restarts into the
 previous image at once: nothing was changed yet, and an update without a way back is what this design removes. The
