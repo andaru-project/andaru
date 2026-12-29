@@ -523,6 +523,7 @@ xfs_growfs MNT
 umount MNT
 mount -o rw /dev/sda5 MNT
 chcon system_u:object_r:var_t:s0 MNT MNT/fedora-coreos
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib
 umount MNT"
       The contents of file "$(stage)/andaru.oci" should equal archive
       The contents of file "$(stage)/install-seed.json" should equal "$(seed_json)"
@@ -530,7 +531,8 @@ umount MNT"
       The value "$(stat -c %a "$(stage)")" should equal 700
       The value "$(stat -c %a "$(stage)/install-seed.json")" should equal 600
       The path "$(stage)/.andaru.oci.partial" should not be exist
-      The path "$work/var/fedora-coreos/lib" should not be exist
+      The value "$(stat -c %a "$work/var/fedora-coreos/lib")" should equal 755
+      The path "$work/var/fedora-coreos/lib/andaru" should not be exist
     End
     It 'writes btrfs with the options chosen, which the installed system keeps, and the state in a subvolume'
       FS=btrfs BTRFS_COMPRESS=lzo BTRFS_ATIME=on BTRFS_AUTODEFRAG=on
@@ -544,8 +546,9 @@ xfs_growfs MNT
 umount MNT
 mount -o rw,compress=lzo,autodefrag /dev/sda5 MNT
 chcon system_u:object_r:var_t:s0 MNT MNT/fedora-coreos
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib
 btrfs subvolume create MNT/fedora-coreos/lib/andaru
-chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib MNT/fedora-coreos/lib/andaru
+chcon system_u:object_r:var_lib_t:s0 MNT/fedora-coreos/lib/andaru
 umount MNT"
       The value "$(stat -c %a "$work/var/fedora-coreos/lib/andaru")" should equal 711
       The contents of file "$(stage)/andaru.oci" should equal archive

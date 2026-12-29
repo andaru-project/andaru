@@ -382,11 +382,12 @@ func (b Box) newVar(ctx context.Context, dir, fsType string, seed []byte) error 
 	if err := b.mkdir(ctx, dir, 0o755, labelVar); err != nil {
 		return err
 	}
+	// Fedora CoreOS's coreos-populate-lvmdevices.service writes there and does not wait for systemd-tmpfiles to make it.
+	if err := b.mkdir(ctx, filepath.Join(dir, "lib"), 0o755, labelLib); err != nil {
+		return err
+	}
 	if fsType == "btrfs" {
 		// A subvolume of its own, which systemd-tmpfiles would not make: the root file system is not btrfs.
-		if err := b.mkdir(ctx, filepath.Join(dir, "lib"), 0o755, labelLib); err != nil {
-			return err
-		}
 		state := filepath.Join(dir, "lib/andaru")
 		if _, err := b.run(ctx, "/usr/sbin/btrfs", "subvolume", "create", state); err != nil {
 			return err

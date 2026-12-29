@@ -532,12 +532,13 @@ grow_root() {
 # these paths, and puts the archive and the seed there.
 write_var() {
 	step install -d -m 0755 "$1/$STATEROOT" && step chcon system_u:object_r:var_t:s0 "$1" "$1/$STATEROOT" || return
+	# Fedora CoreOS's coreos-populate-lvmdevices.service writes to lib and does not wait for systemd-tmpfiles to make it.
+	step install -d -m 0755 "$1/$STATEROOT/lib" && step chcon system_u:object_r:var_lib_t:s0 "$1/$STATEROOT/lib" || return
 	if [ "$FS" = btrfs ]; then
 		# A subvolume of its own, which systemd-tmpfiles would not make: the root file system is not btrfs.
-		step install -d -m 0755 "$1/$STATEROOT/lib" &&
-			step btrfs subvolume create "$1/$STATEROOT/lib/andaru" &&
+		step btrfs subvolume create "$1/$STATEROOT/lib/andaru" &&
 			step chmod 0711 "$1/$STATEROOT/lib/andaru" &&
-			step chcon system_u:object_r:var_lib_t:s0 "$1/$STATEROOT/lib" "$1/$STATEROOT/lib/andaru" || return
+			step chcon system_u:object_r:var_lib_t:s0 "$1/$STATEROOT/lib/andaru" || return
 	fi
 	write_stage "$1/$STATEROOT/andaru-install"
 }

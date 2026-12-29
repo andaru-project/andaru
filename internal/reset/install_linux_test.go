@@ -236,7 +236,7 @@ func TestInstall(t *testing.T) {
 		"mount -o remount,rw /sysroot", "mount -o remount,rw /boot", "mount /dev/vda5 /run/andaru-var", "rpm-ostree cleanup -p -r",
 		"ostree admin undeploy 3", "ostree admin undeploy 1", "ostree admin undeploy 0", "ostree admin cleanup", "sync /run/andaru-var",
 		"ostree admin stateroot-init andaru", "sync /sysroot/ostree/deploy",
-		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru",
+		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru", "chcon system_u:object_r:var_lib_t:s0 /run/andaru-var/andaru/lib",
 		"chcon system_u:object_r:var_t:s0 /run/andaru-var/andaru/andaru-install", "sync /run/andaru-var/andaru/andaru-install",
 		"ostree admin deploy --stateroot=andaru --no-merge --origin-file=/sysroot/ostree/deploy/" + running.path() + ".origin --karg-append=root=UUID=r --karg-append=rw new",
 	}
@@ -254,7 +254,7 @@ func TestInstall(t *testing.T) {
 	if info, err := os.Stat(seed); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("seed's mode: %v %v", info, err)
 	}
-	d.wantModes(map[string]os.FileMode{"andaru": 0o755, "andaru/andaru-install": 0o700})
+	d.wantModes(map[string]os.FileMode{"andaru": 0o755, "andaru/lib": 0o755, "andaru/andaru-install": 0o700})
 	if _, err = os.Stat(filepath.Join(d.box.partition(), "default/data")); err != nil {
 		t.Errorf("the old installation's data: %v", err)
 	}
