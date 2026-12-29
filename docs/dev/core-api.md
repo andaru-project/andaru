@@ -307,6 +307,13 @@ token. Whoever writes roles could otherwise give their own `users.manage`, and s
 Applying roles that differ from the live ones takes `users.manage` in the same way, since they work before the apply is
 confirmed. Rolling such an apply back takes only `configuration.apply`.
 
+Adding or changing one of `admin`'s SSH keys (`ssh.keys` in `/api/v1/config/management`) takes root, or a signed-in
+session of `admin` itself: not `users.manage`, not another administrator, and never an API token
+([#741](https://github.com/andaru-project/andaru/issues/741)). So does an apply, or a switch to standby, with which sshd
+would take a key it does not take now, and a restore or an accepted import that brings a key the saved settings lack.
+Removing a key takes root, or a signed-in session with `users.manage`
+([SSH settings](../superpowers/specs/2026-12-08-ssh-settings-design.md)).
+
 A restore, and its preview, is an administrator's whatever stores it selects:
 even the configuration alone carries custom roles and settings that take effect
 when saved, and its uploader chooses its passphrase. Root over the local

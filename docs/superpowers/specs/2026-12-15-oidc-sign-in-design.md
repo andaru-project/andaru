@@ -86,9 +86,9 @@ Whoever controls the issuer or the mapping can make themselves an Administrator.
 exactly that power, because its holder can assign any role to any account. So:
 
 - Creating, changing or removing the section takes root, or a signed-in browser session with `configuration.write` and
-  `users.manage`. An API token is refused, because it outlives its issuer. [SSH keys](2026-12-08-ssh-settings-design.md)
-  set the precedent, for adding a key only; here removal is gated too. The save handler in
-  `internal/engine/config_api.go` checks it, whichever route carries the change.
+  `users.manage`. An API token is refused, because it outlives its issuer. The save handler in
+  `internal/engine/config_api.go` checks it, whichever route carries the change. Setting an
+  [SSH key](2026-12-08-ssh-settings-design.md) takes more: the account `admin` itself.
 - A restore takes `backups.restore`, and a sync import takes what it takes today.
 - Reading takes `configuration.read`. The secret's value is never returned.
 

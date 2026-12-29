@@ -84,7 +84,7 @@ After signing in on a fresh appliance:
 1. **Configure your uplink (WAN)** under **Network › Interfaces** (DHCP, static IP, PPPoE, or VLAN) and assign interfaces to zones under **Firewall › Zones** (see [Networking, Firewall & VPNs](networking-and-firewall.md)).
 2. **Configure DHCP and DNS** for your internal segments under **Network › DHCP** and **Network › DNS**.
 3. **Set up firewall rules and NAT** under **Firewall › Rules** and **Firewall › NAT**.
-4. **Enable SSH (optional)** under **System › Details** by adding your SSH public key and choosing which segments may connect (SSH is disabled by default).
+4. **Enable SSH (optional)** under **System › Details**, signed in as `admin`, by adding your SSH public key and choosing which segments may connect (SSH is disabled by default).
 5. **Configure a recovery segment (recommended)** on the **Network › Interfaces** management card if you have more than one trusted LAN, so you retain management access if the management NIC fails (see [Operations & Recovery](operations.md#management-recovery)).
 6. **Set up backups or Git settings sync** under **System › Backups** (see [Settings Sync](settings-sync.md)).
 7. **Enable pfBlockerNG lists (optional)** under **pfBlockerNG** (see [pfBlockerNG in Andaru](pfblockerng.md)).

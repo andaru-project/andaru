@@ -95,12 +95,24 @@ SELinux: `/run/andaru-ssh` and the files in it are `etc_t`, which `sshd_t` reads
 - `keys` are OpenSSH public keys as `authorized_keys` writes them, without options; at most 16, each at most 4096
   characters, none twice. A key that is not one is refused at `/management/ssh/keys/N`. Keys are not secrets, but
   they are in no notification or log.
-- **Who adds a key.** A key is a shell on the box, so adding one takes the root console or a signed-in browser session
-  with `users.manage`, never an API token, which outlives who issued it, nor `configuration.write` alone: the
-  configuration API refuses a change that gives `management.ssh.keys` a key the saved value lacks
-  (`api.config.sshKeysForbidden`); for those callers, a change to `management` must name the version it replaces, so
-  the keys compared are the ones it replaces. Removing keys, and other SSH settings, take `configuration.write` as before. A
-  restore of the configuration takes `backups.restore`, as it does for the rest of it.
+- **Who sets a key** ([#741](https://github.com/andaru-project/andaru/issues/741)). A key is a shell with `sudo` on the
+  box, so only who has that access already gives one: root, or a signed-in session of the account `admin` while it holds
+  the Administrator role (`identity.MainAdmin`, whose password is the console's). `users.manage` is not enough, nor is
+  another administrator, nor an API token, one of `admin` included, since it outlives the session that made it.
+  - **Saving.** The configuration API refuses anyone else a change that gives `management.ssh.keys` a key the saved
+    value lacks (`api.config.sshKeysForbidden`). Keys compare as written: a changed comment is a changed key, since it
+    tells people whose key it is; whitespace around a key is not. Such a caller's change to `management` must name the
+    version it replaces, so the keys compared are the ones it replaces.
+  - **Applying.** A key works as soon as its apply is live, before anyone confirms it, and no rollback ends the session it
+    opened. So an apply, a switch to standby included, is refused to anyone else (`api.apply.sshKeysForbidden`) when its
+    `authorized_keys` holds a key the live generation's lacks. While SSH is off no key is live, so turning it on with
+    keys takes `admin` too.
+  - **Restoring** a backup, restoring or joining from the settings repository, and accepting an import are refused to
+    anyone else (`api.backup.restoreSSHKeysForbidden`) when they bring a key the saved settings lack.
+  - **Unchanged:** rolling back, a boot and a factory reset bring no key that was not live before; confirming an apply
+    only keeps what `admin` or root applied.
+- **Who removes a key.** Root, `admin`, or a signed-in session with `users.manage`, deleting the management settings
+  included (`api.config.sshKeysRemovalForbidden`). The other SSH settings take `configuration.write`.
 - `render` writes them to `/run/andaru-ssh/authorized_keys` (root, 0644) beside `sshd_config`, so they change with an
   apply and roll back with it. sshd reads the file at each sign-in, so a change of keys alone does not restart it.
   `AuthorizedKeysCommand none` and `AuthorizedPrincipalsFile none` leave no other key source.

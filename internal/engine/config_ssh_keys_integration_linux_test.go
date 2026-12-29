@@ -15,10 +15,10 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 )
 
-// Adding a key to admin's SSH keys takes root or a signed-in session with users.manage, whichever route carries it.
-// Keeping or removing saved keys does not, and a change that does not name the version it replaces is refused before
-// the keys are compared.
-func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
+// Setting one of admin's SSH keys takes root or admin's own session, whichever route carries it (#741); removing one
+// takes users.manage in a session. Keeping saved keys takes neither, and a change that does not name the version it
+// replaces is refused before the keys are compared.
+func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 	requireRoot(t)
 	store, err := config.Open(context.Background(), filepath.Join(privateTestDir(t), "state"))
 	if err != nil {
@@ -28,25 +28,30 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 	h := newConfigurationHandler(store)
 	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g a@b",
 		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAfHh0cGxoZGBcWFRQTEhEQDw4NDAsKCQgHBgUEAwIB c@d"
+	admin := false // whether the caller is the account admin
 	call := func(kind authz.ActorKind, method, path, body, ifMatch string, caps ...authz.Capability) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if ifMatch != "" {
 			req.Header.Set("If-Match", ifMatch)
 		}
-		req = withActor(req, append(caps, authz.ConfigurationRead, authz.ConfigurationWrite)...)
-		actor, _ := actorFromRequest(req)
-		ctx := context.WithValue(req.Context(), authenticatedActorKey{}, actor)
-		switch kind {
-		case authz.ActorToken:
-			actor.Actor = authz.Actor{Kind: kind, ID: strings.Repeat("A", 22)}
-			ctx = context.WithValue(req.Context(), authenticatedActorKey{}, actor)
-		case authz.ActorSystem:
-			ctx = context.WithValue(req.Context(), peerKey{}, peerIdentity{uid: 0, verified: true})
+		if kind == authz.ActorSystem {
+			req = req.WithContext(context.WithValue(req.Context(), peerKey{}, peerIdentity{uid: 0, verified: true}))
+		} else {
+			principal := roleTestSession(append(caps, authz.ConfigurationRead, authz.ConfigurationWrite)...)
+			principal.Account.Login = "other"
+			principal.Account.RoleIDs = []string{authz.AdministratorRoleID}
+			if admin {
+				principal = adminSession(principal)
+			}
+			if kind == authz.ActorToken {
+				principal.Actor, principal.SessionSelector = authz.Actor{Kind: kind, ID: strings.Repeat("A", 22)}, ""
+			}
+			req = req.WithContext(withVerifiedPrincipal(req.Context(), principal, "192.0.2.2"))
 		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req.WithContext(ctx))
-		if rec.Code == http.StatusForbidden && !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeysForbidden"`) {
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusForbidden && !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeys`) {
 			t.Fatalf("refused otherwise: %s", rec.Body)
 		}
 		return rec
@@ -86,45 +91,44 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 		t.Errorf("batch without a version: %d", code)
 	}
 	for name, send := range map[string]func(authz.ActorKind, string, string, ...authz.Capability) int{"put": put, "batch": batch} {
-		if code := send(authz.ActorToken, management(keyA, keyB), version(), authz.UsersManage); code != http.StatusForbidden {
-			t.Errorf("%s: token adds a key: %d", name, code)
+		refused := func(who string, kind authz.ActorKind, body string, caps ...authz.Capability) {
+			t.Helper()
+			if code := send(kind, body, version(), caps...); code != http.StatusForbidden {
+				t.Errorf("%s: %s: %d", name, who, code)
+			}
 		}
-		if code := send(authz.ActorAccount, management(keyA, keyB), version()); code != http.StatusForbidden {
-			t.Errorf("%s: session without users.manage adds a key: %d", name, code)
+		for change, body := range map[string]string{"add": management(keyA, keyB), "replace": management(keyB), "relabel": management(keyA + "x")} {
+			refused("token, "+change, authz.ActorToken, body, authz.UsersManage)
+			refused("session, "+change, authz.ActorAccount, body)
+			refused("administrator, "+change, authz.ActorAccount, body, authz.Catalog()...)
+			admin = true
+			refused("admin's token, "+change, authz.ActorToken, body, authz.Catalog()...)
+			admin = false
 		}
 		// Checked before the keys: the keys compared are those of the version the change replaces.
 		if code := send(authz.ActorToken, management(keyA, keyB), "99"); code != http.StatusPreconditionFailed {
 			t.Errorf("%s: token on another version: %d", name, code)
 		}
-		if code := send(authz.ActorToken, management(keyA), version()); code != http.StatusOK {
+		if code := send(authz.ActorToken, management(keyA+" "), version()); code != http.StatusOK {
 			t.Errorf("%s: token keeps the keys: %d", name, code)
 		}
-		if code := send(authz.ActorAccount, management(keyA, keyB), version(), authz.UsersManage); code != http.StatusOK {
-			t.Errorf("%s: session with users.manage adds a key: %d", name, code)
+		// A key under a member the settings do not have is no way around.
+		if code := send(authz.ActorToken, strings.Replace(management(keyA, keyB), `"ssh"`, `"SSH"`, 1), version()); code == http.StatusOK {
+			t.Errorf("%s: keys under another spelling were saved", name)
 		}
-		if code := send(authz.ActorToken, management(keyA), version()); code != http.StatusOK {
-			t.Errorf("%s: token removes a key: %d", name, code)
+		admin = true
+		if code := send(authz.ActorAccount, management(keyA, keyB), version()); code != http.StatusOK {
+			t.Errorf("%s: admin adds a key: %d", name, code)
 		}
-	}
-}
-
-// Keys already saved, and their removal, add nothing.
-func TestAddsSSHKey(t *testing.T) {
-	change := func(keys string) config.Changes {
-		return config.Changes{Operations: []config.Operation{{Op: "replace", Collection: "management", Value: []byte(`{"ssh":{"keys":` + keys + `}}`)}}}
-	}
-	saved := []byte(`{"ssh":{"keys":["k1","k2"]}}`)
-	for keys, want := range map[string]bool{`["k1","k2"]`: false, `["k2"]`: false, `[]`: false, `["k1","k3"]`: true} {
-		if got := addsSSHKey(change(keys), saved); got != want {
-			t.Errorf("%s: %v", keys, got)
+		admin = false
+		refused("session removes a key", authz.ActorAccount, management(keyA))
+		refused("token removes a key", authz.ActorToken, management(keyA), authz.UsersManage)
+		if code := send(authz.ActorAccount, management(keyA), version(), authz.UsersManage); code != http.StatusOK {
+			t.Errorf("%s: session with users.manage removes a key: %d", name, code)
 		}
 	}
-	if !addsSSHKey(change(`["k1"]`), []byte("null")) {
-		t.Error("a first key")
-	}
-	// A saved key with its whitespace or comment changed, as the web UI's trimming does, is the same key.
-	const material = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g"
-	if addsSSHKey(change(`["`+material+` laptop"]`), []byte(`{"ssh":{"keys":["`+material+` a@b "]}}`)) {
-		t.Error("a saved key retrimmed")
+	// Deleting the management settings removes the keys with them.
+	if code := call(authz.ActorToken, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden {
+		t.Errorf("token deletes the settings with their keys: %d", code)
 	}
 }

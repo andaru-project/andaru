@@ -165,6 +165,8 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 		return []byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:01","addr_info":[` + strings.Join(addresses, ",") + `]}` + wan + `]`), nil
 	case "ip -j route show default":
 		return []byte(`[{"dst":"default","dev":"eth0"}]`), nil
+	case "systemctl show -p ActiveState -p Job -p StatusText sshd.service":
+		return []byte("ActiveState=active\nJob=\nStatusText=\n"), nil
 	case "unbound-control status":
 		return []byte("unbound (pid 1) is running...\n"), nil
 	case "nft -t -j list table inet andaru":
@@ -1081,6 +1083,119 @@ func TestApplyingChangedRolesTakesASessionWithUsersManage(t *testing.T) {
 			b.decode(b.applyAs(principal), http.StatusOK)
 		})
 	}
+}
+
+const (
+	sshKeyA = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g a@b"
+	sshKeyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICAfHh0cGxoZGBcWFRQTEhEQDw4NDAsKCQgHBgUEAwIB c@d"
+)
+
+// withSSH is standbyDeclaration with these SSH settings.
+func withSSH(enabled bool, keys ...string) string {
+	list, _ := json.Marshal(append([]string{}, keys...))
+	return strings.Replace(standbyDeclaration, `"management":{`, `"management":{"ssh":{"enabled":`+strconv.FormatBool(enabled)+`,"port":22,"passwords":true,"keys":`+string(list)+`},`, 1)
+}
+
+// adminSession is principal as the account admin, whose password is the console's.
+func adminSession(principal identity.Principal) identity.Principal {
+	principal.Account.Login, principal.Account.RoleIDs = identity.AdminLogin, []string{authz.AdministratorRoleID}
+	return principal
+}
+
+// An SSH key opens a shell as soon as the apply is live, before anyone confirms it, and no rollback ends that session
+// (#741): applying one that is not live takes admin's own session or root, whoever saved it.
+func TestApplyingANewSSHKeyTakesTheAdminUser(t *testing.T) {
+	admin := adminSession(roleTestSession(authz.ConfigurationApply))
+	token := adminSession(roleTestSession(authz.Catalog()...))
+	token.Actor, token.SessionSelector = authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}, ""
+	administrator := roleTestSession(authz.Catalog()...)
+	administrator.Account.Login, administrator.Account.RoleIDs = "other", []string{authz.AdministratorRoleID}
+	demoted := roleTestSession(authz.ConfigurationApply, authz.UsersManage)
+	demoted.Account.Login = identity.AdminLogin
+	others := map[string]identity.Principal{
+		"a session with configuration.apply":   roleTestSession(authz.ConfigurationApply),
+		"another administrator":                administrator,
+		"a token of admin":                     token,
+		"admin without the administrator role": demoted,
+	}
+	// applied is a bench on which root applied and confirmed this declaration.
+	applied := func(t *testing.T, declaration string) *applyBench {
+		b, _ := standbyBench(t)
+		b.declaration = declaration
+		first := b.apply(applyBody)
+		b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+		return b
+	}
+	factory := func(t *testing.T, _ string) *applyBench { b, _ := standbyBench(t); return b }
+	for name, c := range map[string]struct {
+		bench       func(*testing.T, string) *applyBench
+		live, saved string
+		refused     bool
+	}{
+		"a key over the factory network": {factory, "", withSSH(true, sshKeyA), true},
+		"a first key":                    {applied, withSSH(true), withSSH(true, sshKeyA), true},
+		"another key":                    {applied, withSSH(true, sshKeyA), withSSH(true, sshKeyA, sshKeyB), true},
+		"a key replaced":                 {applied, withSSH(true, sshKeyA), withSSH(true, sshKeyB), true},
+		"a key with another comment":     {applied, withSSH(true, sshKeyA), withSSH(true, sshKeyA+"x"), true},
+		"SSH turned on with a key":       {applied, withSSH(false, sshKeyA), withSSH(true, sshKeyA), true},
+		"unchanged":                      {applied, withSSH(true, sshKeyA), withSSH(true, sshKeyA), false},
+		"keys in another order":          {applied, withSSH(true, sshKeyA, sshKeyB), withSSH(true, sshKeyB, sshKeyA), false},
+		"a key removed":                  {applied, withSSH(true, sshKeyA, sshKeyB), withSSH(true, sshKeyB), false},
+		"a key saved while SSH is off":   {applied, withSSH(false), withSSH(false, sshKeyA), false},
+		"SSH turned on without a key":    {applied, withSSH(false), withSSH(true), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !c.refused {
+				for who, principal := range others {
+					b := c.bench(t, c.live)
+					b.declaration = c.saved
+					if w := b.applyAs(principal); w.Code != http.StatusOK {
+						t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+					}
+				}
+				return
+			}
+			b := c.bench(t, c.live)
+			b.declaration = c.saved
+			b.noBootUnit = true // a refused key says so first, not what else keeps the host from applying it
+			calls, stored := len(b.calls), len(b.numbered())
+			for who, principal := range others {
+				if w := b.applyAs(principal); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(applySSHKeysForbidden)) {
+					t.Fatalf("%s: %d %s", who, w.Code, w.Body)
+				}
+			}
+			if len(b.calls) != calls || len(b.numbered()) != stored {
+				t.Fatalf("a refused apply left %q %q", b.calls[calls:], b.numbered())
+			}
+			b.noBootUnit = false
+			g := b.decode(b.applyAs(admin), http.StatusOK)
+			// Undoing it takes only configuration.apply: it brings back what was live.
+			b.decode(b.callPrincipal(http.MethodPost, appliesPath+"/"+g.ID+"/rollback", roleTestSession(authz.ConfigurationApply)), http.StatusOK)
+			// What a rollback took away is not live any more.
+			if w := b.applyAs(administrator); w.Code != http.StatusForbidden {
+				t.Fatalf("applied again after the rollback: %d %s", w.Code, w.Body)
+			}
+			b.apply(applyBody) // root
+		})
+	}
+	// A switch to standby keeps SSH and its keys, and any administrator can make one.
+	t.Run("a switch to standby", func(t *testing.T) {
+		b, role := standbyBench(t)
+		b.declaration = withSSH(true, sshKeyA)
+		to := func(principal identity.Principal) *httptest.ResponseRecorder {
+			r, w := httptest.NewRequest(http.MethodPut, "/api/v1/sync/role", nil), httptest.NewRecorder()
+			if _, err := b.applies.applyStandby(w, r.WithContext(withVerifiedPrincipal(r.Context(), principal, "192.0.2.2")), func() error { return role.setRole(syncRoleStandby) }); err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}
+		if w := to(administrator); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(applySSHKeysForbidden)) || role.standby() || len(b.calls) != 0 {
+			t.Fatalf("another administrator: %d %s, standby %v, calls %q", w.Code, w.Body, role.standby(), b.calls)
+		}
+		if w := to(admin); w.Body.Len() != 0 || !role.standby() {
+			t.Fatalf("admin: %s, standby %v", w.Body, role.standby())
+		}
+	})
 }
 
 // filterDeclaration is the uplink with a starter rule, outbound NAT and management on its segment.
