@@ -168,8 +168,10 @@ func (c TrialCheck) Run(ctx context.Context) error {
 		if r.Trial == nil || slices.Equal(faults, r.Trial.Checks) {
 			return
 		}
+		before := r.Trial.Checks
 		r.Trial.Checks = faults
 		if err := r.write(c.Dir); err != nil {
+			r.Trial.Checks = before // tried again at the next look
 			slog.Warn("what fails is not recorded", "error", err) // it only tells the administrator later
 		}
 	}); err != nil {

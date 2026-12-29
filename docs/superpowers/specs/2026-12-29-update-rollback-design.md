@@ -177,7 +177,7 @@ record was written, and goes first. Then the first row that fits applies:
 | No trial, and an image that has not passed | Takes the snapshot, then records the trial |
 | A trial, and the image on trial, at its second or third boot | Keeps the snapshot it has; never takes a new one. Makes the booted image the default one, which a failed check may have changed |
 | The same, at its fourth boot | Goes back at once: the image does not get as far as a result |
-| A trial, and a third image that has not passed, installed on the console meanwhile | It becomes the image on trial. The snapshot stays the one of the last image that passed |
+| A trial, and a third image that has not passed, installed on the console meanwhile | It becomes the image on trial, and the default one. The snapshot stays the one of the last image that passed |
 
 So the way back does not depend on how the box got there: through the check, through the boot menu on the console, or
 through `bootc rollback` during a trial. The state is put back by an image that is known to work, while none of its

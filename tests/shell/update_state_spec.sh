@@ -250,9 +250,10 @@ systemctl --no-block reboot'
       on_trial
       name=$(get .trial.snapshot)
       boots "$new"
-      on_disk "$third" "$new" "$old"
+      on_disk "$new" "$third" "$old" # started from the boot menu
       When call boots "$third"
       The status should be success
+      The value "$(head -n 1 "$work/deployments")" should equal "$third"
       The value "$(get '.trial | [.from, .image, .boots, .snapshot, .digest]')" \
         should equal "[\"$old\",\"$third\",1,$name,\"sha256:cccc\"]"
       The value "$(cat "$work/$snapshot/engine/data")" should equal old

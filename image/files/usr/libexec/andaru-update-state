@@ -167,8 +167,10 @@ delete_gone() {
 	done
 }
 
-# begin FROM SNAPSHOT puts the booted image on trial.
+# begin FROM SNAPSHOT puts the booted image on trial. It is the default one then, however it was started: once it passes,
+# the next start must not be another image's with this one's state.
 begin() {
+	set_default "$booted"
 	describe
 	save --arg from "$1" --arg snapshot "$2" --arg image "$booted" --arg version "$version" --arg digest "$digest" \
 		--arg booted "$(now)" '.trial = {from: $from, image: $image, snapshot: $snapshot, boots: 1,
