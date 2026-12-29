@@ -349,6 +349,15 @@ var (
 
 func validCollection(s Collection) bool { return slices.Contains(collections, s) }
 
+// Collections are every collection, the singletons included.
+func Collections() []Collection { return slices.Clone(collections) }
+
+// Ordered reports whether c is a list that keeps its order, which has a version of its own under c's name.
+func (c Collection) Ordered() bool { return slices.Contains(orderedCollections, c) }
+
+// Singleton reports whether c exists at most once, under its own name.
+func (c Collection) Singleton() bool { return slices.Contains(singletons, c) }
+
 // listKey is the version key of an ordered list or a singleton.
 func listKey(collection Collection) objectKey { return objectKey{collection, string(collection)} }
 
