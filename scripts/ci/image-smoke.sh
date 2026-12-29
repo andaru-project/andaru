@@ -157,7 +157,7 @@ u=/usr/libexec/andaru-update-state
 matchpathcon "$u" | grep -q ":bin_t:" || fail "$u is $(matchpathcon "$u")"
 command -v btrfs >/dev/null && command -v flock >/dev/null && command -v ostree >/dev/null && command -v grub2-editenv >/dev/null ||
 	fail "$u lacks btrfs, flock, ostree or grub2-editenv"
-grub2-script-check /usr/share/andaru/grub-custom.cfg || fail "GRUB cannot read what counts an update's starts"
+grub2-script-check /usr/share/andaru/grub-custom.cfg || fail "GRUB cannot read the counter of the starts"
 grep -q custom.cfg /usr/lib/bootupd/grub2-static/configs.d/41_custom.cfg || fail "GRUB reads no custom.cfg"
 mv --help | grep -q -e --exchange || fail "mv has no --exchange"
 # /var is mounted by the generator, before the var.mount that ostree writes.
