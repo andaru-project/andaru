@@ -134,8 +134,9 @@ flowchart LR
   Time-based firewall rules with optional termination of open connections at schedule
   boundaries, sharing the schedule engine with pfBlockerNG.
 - **Automatic rollback on failed image updates ([#712](https://github.com/andaru-project/andaru/issues/712)):**
-  Trial boots with a pre-boot `/var` state snapshot that automatically reverts both the
-  OS image and state if a newly updated image fails to come up healthy.
+  Dedicated `andaru-var` data partition (XFS or btrfs, 32 GB minimum disk) with trial
+  boots and a pre-boot state snapshot that automatically reverts both the OS image and
+  state if a newly updated image fails to come up healthy.
 - **Networking enhancements:** Multi-address IPv6 local DNS overrides
   ([#289](https://github.com/andaru-project/andaru/issues/289)) and CARP / additional
   virtual IP modes ([#43](https://github.com/andaru-project/andaru/issues/43)).

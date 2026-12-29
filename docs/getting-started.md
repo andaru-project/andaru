@@ -6,7 +6,7 @@ This guide walks through downloading and verifying an Andaru installer ISO, inst
 
 - **Architecture:** `x86_64` (amd64) or `aarch64` (arm64).
 - **Boot firmware:** UEFI or BIOS.
-- **Storage:** At least 20 GB on the target disk (the offline installer unpacks the appliance image layers during initial deployment).
+- **Storage:** At least **32 GB** on the target disk (the separate data partition layout landing in [#712](https://github.com/andaru-project/andaru/issues/712) allocates a 16 GiB XFS root partition for OS images and the remainder of the disk for `/var`; earlier alpha builds required at least 20 GB).
 - **Network:** At least one Ethernet interface for management (typically two or more for WAN + LAN, or a VLAN-capable trunk).
 - **Console:** Local display (`tty0`) and/or serial console (`ttyS0` on `x86_64`, `ttyAMA0` on `aarch64`, 115200 8N1). Both are configured automatically by the installer.
 
@@ -41,6 +41,9 @@ The installer ISO embeds the full Andaru appliance image (`andaru.oci`), so inst
 2. Boot the target machine from the ISO.
 3. Follow the interactive installer prompts:
    - **Target disk:** Select the disk to wipe and install onto.
+   - **Data partition filesystem (landing in [#712](https://github.com/andaru-project/andaru/issues/712)):** Choose the filesystem for the dedicated `andaru-var` data partition — **XFS** (default) or **btrfs** (unattended installs can set `andaru.fs=xfs` or `andaru.fs=btrfs`). The filesystem cannot be changed later without reinstalling:
+     - **XFS (default):** Much lower write amplification for SQLite and small synced writes, making it the recommended choice for most appliances, SSD longevity, and VMs on copy-on-write storage.
+     - **btrfs:** Instant copy-on-write snapshots and data checksums, at the cost of higher write amplification.
    - **Management interface:** Choose the Ethernet interface you will use to manage the firewall. Interfaces are recorded by permanent MAC address so later kernel renames do not break your configuration.
    - **Management IPv4 address:** Assign a static IPv4 address and prefix (for example `192.168.1.1/24`). Andaru always requires a static IPv4 address on the management segment.
    - **Management DHCP server (optional):** Choose whether to serve DHCPv4 on the management LAN and, if so, its address range.
