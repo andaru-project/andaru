@@ -163,8 +163,9 @@ matchpathcon "$g" | grep -q ":systemd_generic_generator_exec_t:" || fail "$g is 
 systemd-tmpfiles --create --prefix=/var/lib/andaru || fail "systemd-tmpfiles failed for /var/lib/andaru"
 [ "$(stat -c "%a %U %G" /var/lib/andaru)" = "711 root root" ] || fail "/var/lib/andaru is $(stat -c "%a %U %G" /var/lib/andaru)"
 # As Podman makes its storage itself: its database and the files of the containers are for root alone.
-[ "$(stat -c "%a %U %G" /var/lib/andaru/containers)" = "700 root root" ] ||
-	fail "/var/lib/andaru/containers is $(stat -c "%a %U %G" /var/lib/andaru/containers)"
+for d in /var/lib/andaru/containers /var/lib/andaru/containers/storage; do
+	[ "$(stat -c "%a %U %G" "$d")" = "700 root root" ] || fail "$d is $(stat -c "%a %U %G" "$d")"
+done
 for f in "" /storage/overlay/x /storage/overlay-images/x; do
 	[ "$(matchpathcon -n "/var/lib/andaru/containers$f")" = "$(matchpathcon -n "/var/lib/containers$f")" ] ||
 		fail "/var/lib/andaru/containers$f is $(matchpathcon -n "/var/lib/andaru/containers$f")"

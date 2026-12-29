@@ -83,6 +83,9 @@ partition `andaru-var` on the rest, with XFS or btrfs. At its top is a directory
 ostree stateroot, `fedora-coreos`), which is that installation's `/var`. The image's `andaru-var-generator` mounts it;
 the one boot before Andaru's image has a `var.mount` from Ignition instead.
 
+It refuses while another disk has a filesystem labelled `boot` or a partition named `andaru-var`, as a disk with an older
+Andaru does: the first boot could take them for its own. Remove that disk, or rename what the message lists.
+
 It asks for the file system after the disk, and for btrfs for its options. These kernel arguments of the install medium
 answer instead, and an unknown value stops the installer:
 

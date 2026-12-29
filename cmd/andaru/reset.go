@@ -181,11 +181,20 @@ var fileSystemOf = func(path string) (device, kind string, err error) {
 	if err != nil {
 		return "", "", fmt.Errorf("find the file system of %s: %w", path, err)
 	}
-	fields := strings.Fields(string(out))
-	if len(fields) != 2 {
+	if device, kind = topMount(string(out)); device == "" {
 		return "", "", fmt.Errorf("the file system of %s is not known: %q", path, out)
 	}
-	return fields[0], fields[1], nil
+	return device, kind, nil
+}
+
+// topMount is the last line of findmnt's MAJ:MIN,FSTYPE: mounts stacked on one place, such as a USB disk on its
+// automount, each have one, the visible one last.
+func topMount(out string) (device, kind string) {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if fields := strings.Fields(lines[len(lines)-1]); len(fields) == 2 {
+		return fields[0], fields[1]
+	}
+	return "", ""
 }
 
 // factoryResetVerb is andaru realize factory-reset, the work of the unit that reset.Box.Start starts. It says that it is

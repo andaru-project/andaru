@@ -30,7 +30,8 @@ const noticeSource = "engine"
 // systemDisk is where the root file system is mounted on a box: its "/" is the image.
 const systemDisk = "/sysroot"
 
-// Each disk notification rises to a warning and to critical at these shares of its file system in use, and falls back below the lower mark of each, so a disk that hovers at one mark does not flip it every minute.
+// Each disk notification rises to a warning and to critical at these shares of its file system in use, and falls back
+// below the lower mark of each, so a disk that hovers at one mark does not flip it every minute.
 const (
 	diskWarning  = 0.90
 	diskClear    = 0.85
@@ -69,8 +70,8 @@ const openvpnPatience = 30 * time.Second
 const pfbPatience = 30 * time.Second
 
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
-// confirmed one, saved settings that wait for upgrade decisions, a filling disk, a filling system partition, and a stopped miniupnpd kept from
-// starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
+// confirmed one, saved settings that wait for upgrade decisions, a filling disk or system partition, and a stopped
+// miniupnpd kept from starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
 // configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
 // not running, its last Update failed, and the lists and feeds it could not update. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,

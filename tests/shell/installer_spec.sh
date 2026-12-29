@@ -483,10 +483,10 @@ enp2s0 52:54:00:aa:bb:02'
     # The log names the directory a partition is mounted at "MNT".
     log() { echo "$*" | sed "s|${mnt:-none}|MNT|g" >>"$work/log"; }
     root_line='{name: "sda4", path: "/dev/sda4", type: "part", size: 1, ro: false, pkname: "sda", label: "root", partlabel: "root", fstype: "xfs", model: null}'
-    # andaru-var is on the disk once sgdisk made it.
+    # andaru-var is on the disk once sgdisk made it; another disk with one was plugged in meanwhile.
     lsblk_json() {
       jq --arg log "$(cat "$work/log" 2>/dev/null)" ".blockdevices += [$root_line]
-        | if (\$log | contains(\"change-name\")) then .blockdevices += [{name: \"sda5\", path: \"/dev/sda5\", type: \"part\", size: 1, ro: false, pkname: \"sda\", label: null, partlabel: \"andaru-var\"}] else . end" "$data/lsblk-stick.json"
+        | if (\$log | contains(\"change-name\")) then .blockdevices += [{name: \"sda5\", path: \"/dev/sda5\", type: \"part\", size: 1, ro: false, pkname: \"sda\", label: null, partlabel: \"andaru-var\"}, {name: \"sde2\", path: \"/dev/sde2\", type: \"part\", size: 1, ro: false, pkname: \"sde\", label: null, partlabel: \"andaru-var\"}] else . end" "$data/lsblk-stick.json"
     }
     sgdisk() { log sgdisk "$@"; }
     udevadm() { log udevadm "$@"; }

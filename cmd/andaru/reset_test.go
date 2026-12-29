@@ -238,6 +238,19 @@ func TestBackupPathOnEachFileSystem(t *testing.T) {
 	}
 }
 
+func TestTopMount(t *testing.T) {
+	for out, want := range map[string][2]string{
+		"8:1 xfs\n":                {"8:1", "xfs"},
+		"0:50 autofs\n8:17 vfat\n": {"8:17", "vfat"},
+		"":                         {},
+		"8:1\n":                    {},
+	} {
+		if device, kind := topMount(out); device != want[0] || kind != want[1] {
+			t.Errorf("%q: %q %q", out, device, kind)
+		}
+	}
+}
+
 // An apply that moves the web interface's addresses restarts the engine, which answers activating and then goes away:
 // the apply is waited for until it awaits confirmation, and confirmed, though the confirmation's answer is lost (#684).
 // One that ends any other way is a failure, with its reason, and is not confirmed.
