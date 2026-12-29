@@ -49,16 +49,18 @@ func TestRolesNeedASessionWithUsersManage(t *testing.T) {
 	id, version := create(t)
 	tag := `"` + id + "." + version + `"`
 	object := `"collection":"roles","id":"` + id + `","expectedVersion":"` + version + `"`
+	// The role is not the first change, and a refusal must save none of them.
+	const mixed = `{"operations":[{"op":"create","collection":"zones","value":{"name":"lab"}},{"op":"create","collection":"roles","value":{"name":"Third","capabilities":[]}}]}`
 	for name, c := range map[string]struct{ method, path, tag, body string }{
 		"create":          {http.MethodPost, roles, "", `{"name":"Other","capabilities":["configuration.read"]}`},
 		"change":          {http.MethodPut, roles + "/" + id, tag, raised},
 		"delete":          {http.MethodDelete, roles + "/" + id, tag, ""},
-		"create in batch": {http.MethodPost, batch, "", `{"operations":[{"op":"create","collection":"roles","value":{"name":"Other","capabilities":[]}}]}`},
+		"create in batch": {http.MethodPost, batch, "", mixed},
 		"change in batch": {http.MethodPost, batch, "", `{"operations":[{"op":"replace",` + object + `,"value":` + raised + `}]}`},
 		"delete in batch": {http.MethodPost, batch, "", `{"operations":[{"op":"delete",` + object + `}]}`},
 	} {
 		for who, actor := range refused {
-			if w := send(actor, c.method, c.path, c.tag, c.body); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "api.config.rolesForbidden") {
+			if w := send(actor, c.method, c.path, c.tag, c.body); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(configRolesForbidden)) {
 				t.Errorf("%s, %s: %d %s", who, name, w.Code, w.Body)
 			}
 		}
@@ -71,6 +73,12 @@ func TestRolesNeedASessionWithUsersManage(t *testing.T) {
 	}
 	if w := send(manager, http.MethodPost, roles, "", `{"name":"Other","capabilities":["configuration.read"]}`); w.Code != http.StatusCreated {
 		t.Fatalf("users.manage, a new role: %d %s", w.Code, w.Body)
+	}
+	if w := send(nil, http.MethodGet, "/api/v1/config/zones", "", ""); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"lab"`) {
+		t.Fatalf("a refused batch saved its zone: %d %s", w.Code, w.Body)
+	}
+	if w := send(manager, http.MethodPost, batch, "", mixed); w.Code != http.StatusOK {
+		t.Fatalf("users.manage, a batch: %d %s", w.Code, w.Body)
 	}
 	// Reading them, and saving anything else, stay as they were.
 	if w := send(narrow, http.MethodGet, roles, "", ""); w.Code != http.StatusOK {

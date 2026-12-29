@@ -1169,7 +1169,7 @@
       },
       "post": {
         "operationId": "createSavedObject",
-        "description": "Creating, changing or deleting a role takes root, or a signed-in session that also has users.manage; an API token is refused, on every route and in a batch.",
+        "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
         "responses": {
           "201": {
             "description": "Saved state; never applied networking",
@@ -1452,7 +1452,7 @@
       },
       "put": {
         "operationId": "replaceSavedObject",
-        "description": "Creating, changing or deleting a role takes root, or a signed-in session that also has users.manage; an API token is refused, on every route and in a batch.",
+        "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
         "parameters": [
           { "name": "manifest", "in": "query", "required": false, "description": "addons only: update the add-on to the catalog entry of this digest (its summary's update.manifestDigest), validating the settings against it", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
         ],
@@ -1582,7 +1582,7 @@
       },
       "delete": {
         "operationId": "deleteSavedObject",
-        "description": "Creating, changing or deleting a role takes root, or a signed-in session that also has users.manage; an API token is refused, on every route and in a batch.",
+        "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",
@@ -1728,7 +1728,7 @@
     "/api/v1/config/changes": {
       "post": {
         "operationId": "saveAtomicChanges",
-        "description": "Creating, changing or deleting a role takes root, or a signed-in session that also has users.manage; an API token is refused, on every route and in a batch.",
+        "description": "Creating, changing or deleting a role takes root, or a signed-in session with configuration.write and users.manage; an API token is refused, here and in a batch.",
         "responses": {
           "200": {
             "description": "Saved state; never applied networking",

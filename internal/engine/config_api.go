@@ -367,8 +367,8 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
 		}
-		// What makes someone an administrator takes root or a signed-in session with users.manage, never an API token, which
-		// outlives who issued it. configuration.write is the routes'.
+		// Settings that can make someone an administrator take root or a signed-in session with users.manage, never an API
+		// token, which can outlive the session that issued it. configuration.write is the routes'.
 		managesUsers := actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.UsersManage)
 		// Whoever writes roles can give their own users.manage.
 		if !managesUsers && slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "roles" }) {
