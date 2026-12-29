@@ -26,20 +26,16 @@ import { formatTime, useTimeZone } from '../../timezone';
 
 interface Props {
   devices: Device[];
-  diagRuns: DiagnosticResult[];
   events: NetplaneEvent[];
   sseConnected: boolean;
   canRunDiagnostics?: boolean;
-  onDiagnosticCompleted: (res: DiagnosticResult) => void;
 }
 
 export function DiagnosticsScreen({
   devices,
-  diagRuns,
   events,
   sseConnected,
   canRunDiagnostics = true,
-  onDiagnosticCompleted,
 }: Props) {
   const timeZone = useTimeZone();
   const [diagKind, setDiagKind] = useState<string>('fdb_lookup');
@@ -49,6 +45,10 @@ export function DiagnosticsScreen({
   const [diagBusy, setDiagBusy] = useState(false);
   const busyRef = useRef(false);
   const [diagError, setDiagError] = useState<string | null>(null);
+  // Only the last result, and only while this page is open: neither the server nor the app keeps any.
+  const [result, setResult] = useState<DiagnosticResult | null>(null);
+  const summary = result?.summary ? engineText(result.summary).trim() : '';
+  const error = result?.error ? engineText(result.error).trim() : '';
 
   const capableDevices = devices.filter((d) => d.capabilities.includes(`cap:diag_${diagKind}`));
 
@@ -60,18 +60,18 @@ export function DiagnosticsScreen({
     busyRef.current = true;
     setDiagBusy(true);
     setDiagError(null);
+    setResult(null);
     try {
       const params: Record<string, string> | undefined =
         diagKind === 'ping' && typeof pingCount === 'number' && pingCount >= 1 && pingCount <= 10
           ? { count: String(pingCount) }
           : undefined;
-      const res = await api.runDiagnostic({
+      setResult(await api.runDiagnostic({
         kind: diagKind,
         device_id: diagKind === 'fdb_lookup' ? undefined : diagDeviceId || undefined,
         target: diagTarget.trim(),
         params,
-      });
-      onDiagnosticCompleted(res);
+      }));
     } catch (e) {
       setDiagError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -146,33 +146,23 @@ export function DiagnosticsScreen({
             </Button>
           </Stack>
 
-          <Title order={5} size="sm" mt="lg" mb="xs">{t('netplane.diagnostics.runs.title', { count: diagRuns.length })}</Title>
-          <Stack gap="xs">
-            {diagRuns.map((r) => {
-              const summary = r.summary ? engineText(r.summary).trim() : '';
-              const error = r.error ? engineText(r.error).trim() : '';
-              return (
-                <Paper key={r.id} withBorder p="xs" radius="sm">
-                  <Group justify="space-between" wrap="wrap" gap="xs">
-                    <Text size="xs" fw={700} ff="monospace">
-                      {r.kind} · {r.target}
-                      {r.device_id ? ` @ ${r.device_id}` : ''}
-                    </Text>
-                    <Group gap={6}>
-                      <Text size="xs" c="dimmed" ff="monospace">{t('netplane.diagnostics.runs.duration', { ms: r.duration_ms })}</Text>
-                      <Badge size="xs" color={r.ok ? 'green' : 'red'}>{r.ok ? t('netplane.diagnostics.runs.ok') : t('netplane.diagnostics.runs.fail')}</Badge>
-                    </Group>
-                  </Group>
-                  {summary && <Text size="xs" mt={4}>{summary}</Text>}
-                  {error && <Text size="xs" className="error-text" mt={2}>{error}</Text>}
-                  {r.raw_output && <Code block mt={6} fz="xs">{r.raw_output}</Code>}
-                </Paper>
-              );
-            })}
-            {diagRuns.length === 0 && (
-              <Text size="xs" c="dimmed">{t('netplane.diagnostics.runs.empty')}</Text>
-            )}
-          </Stack>
+          {result && (
+            <Paper withBorder p="xs" radius="sm" mt="lg">
+              <Group justify="space-between" wrap="wrap" gap="xs">
+                <Text size="xs" fw={700} ff="monospace">
+                  {result.kind} · {result.target}
+                  {result.device_id ? ` @ ${result.device_id}` : ''}
+                </Text>
+                <Group gap={6}>
+                  <Text size="xs" c="dimmed" ff="monospace">{t('netplane.diagnostics.result.duration', { ms: result.duration_ms })}</Text>
+                  <Badge size="xs" color={result.ok ? 'green' : 'red'}>{result.ok ? t('netplane.diagnostics.result.ok') : t('netplane.diagnostics.result.fail')}</Badge>
+                </Group>
+              </Group>
+              {summary && <Text size="xs" mt={4}>{summary}</Text>}
+              {error && <Text size="xs" className="error-text" mt={2}>{error}</Text>}
+              {result.raw_output && <Code block mt={6} fz="xs">{result.raw_output}</Code>}
+            </Paper>
+          )}
         </Card>
 
         <Card withBorder radius="md" p="md">

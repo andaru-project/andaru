@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"sort"
@@ -40,7 +41,7 @@ type NetworkState struct {
 	driver.Inventory
 }
 
-// Store provides SQLite WAL persistence for targets, snapshots, samples, topology, and diagnostics.
+// Store provides SQLite WAL persistence for targets, snapshots, samples, and topology.
 type Store struct {
 	db        *sql.DB
 	retention time.Duration
@@ -131,7 +132,30 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+
+	// Applied whenever the table is there, not once: an older version, run again after a rollback, creates and fills it anew.
+	var hasRuns int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'diagnostic_runs'`).Scan(&hasRuns); err != nil {
+		return err
+	}
+	if hasRuns > 0 {
+		m3, err := migrationsFS.ReadFile("migrations/0003_drop_diagnostic_runs.sql")
+		if err != nil {
+			return fmt.Errorf("read migration 0003: %w", err)
+		}
+		if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
+			// Such as no room for VACUUM's copy: the devices still show, and the table left there brings this back at the next open.
+			slog.Warn("netplane: saved diagnostic results not erased, trying again at the next start", "error", err)
+			// A VACUUM that ran out of room leaves its pages in the write-ahead log: give that space back now, not at close.
+			_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+			return nil
+		}
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?)`,
+		time.Now().UTC().UnixNano(),
+	)
+	return err
 }
 
 func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
@@ -207,8 +231,8 @@ func (s *Store) ListTargets(ctx context.Context) ([]driver.TargetConfig, error) 
 	return out, rows.Err()
 }
 
-// DeleteTarget removes a target and its cached snapshot, devices and counter baselines; link and
-// diagnostic history ages out via retention.
+// DeleteTarget removes a target and its cached snapshot, devices and counter baselines; link
+// history ages out via retention.
 func (s *Store) DeleteTarget(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -307,7 +331,7 @@ func (s *Store) PruneTargets(ctx context.Context, keep map[string]bool) error {
 
 // SaveSnapshot normalizes snap, computes positive link bitrates from previous counter state,
 // persists the target's snapshot and indexed devices transactionally, records link_samples,
-// and prunes samples and diagnostic runs older than retention. Returns the previous snapshot for diffing (nil on first poll).
+// and prunes samples older than retention. Returns the previous snapshot for diffing (nil on first poll).
 func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*driver.Snapshot, error) {
 	if snap == nil || snap.TargetID == "" {
 		return nil, fmt.Errorf("snapshot and target_id are required")
@@ -449,9 +473,6 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 
 	cutoff := snap.CollectedAt.UTC().Add(-s.retention).UnixNano()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM link_samples WHERE ts < ?`, cutoff); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM diagnostic_runs WHERE started_at < ?`, cutoff); err != nil {
 		return nil, err
 	}
 
@@ -688,55 +709,4 @@ func (s *Store) LoadTopologyRaw(ctx context.Context) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	return []byte(raw), true, nil
-}
-
-// SaveDiagnosticRun persists one executed diagnostic result.
-func (s *Store) SaveDiagnosticRun(ctx context.Context, res model.DiagnosticResult) error {
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return err
-	}
-	okInt := 0
-	if res.OK {
-		okInt = 1
-	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT OR REPLACE INTO diagnostic_runs (id, kind, device_id, target, ok, started_at, duration_ms, result_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, res.ID, string(res.Kind), res.DeviceID, res.Target, okInt, res.StartedAt.UTC().UnixNano(), res.DurationMs, string(raw))
-	return err
-}
-
-// ListDiagnosticRuns returns recent diagnostic runs for a device (or all devices if deviceID is empty).
-func (s *Store) ListDiagnosticRuns(ctx context.Context, deviceID string, limit int) ([]model.DiagnosticResult, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	var (
-		rows *sql.Rows
-		err  error
-	)
-	if deviceID == "" {
-		rows, err = s.db.QueryContext(ctx, `SELECT result_json FROM diagnostic_runs ORDER BY started_at DESC LIMIT ?`, limit)
-	} else {
-		rows, err = s.db.QueryContext(ctx, `SELECT result_json FROM diagnostic_runs WHERE device_id = ? ORDER BY started_at DESC LIMIT ?`, deviceID, limit)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []model.DiagnosticResult{}
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var r model.DiagnosticResult
-		if err := json.Unmarshal([]byte(raw), &r); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }

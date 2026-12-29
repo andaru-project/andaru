@@ -76,7 +76,7 @@ const linkDown: NetplaneEvent = {
 };
 
 describe('DiagnosticsScreen', () => {
-  it('renders keyed run and event texts, and nothing for an empty one', () => {
+  it('shows the last result alone, with keyed texts, and nothing for an empty text', async () => {
     const run: DiagnosticResult = {
       id: 'r1',
       kind: 'traceroute',
@@ -89,13 +89,25 @@ describe('DiagnosticsScreen', () => {
     };
     const blank: DiagnosticResult = { ...run, id: 'r2', kind: 'ping', summary: { message: '   ' }, error: { message: 'x', key: 'common.detail', params: { detail: '  ' } } };
     const silent = { ...linkDown, id: 'e2', type: 'link.up', summary: { message: '  ' } };
-    wrap(<DiagnosticsScreen devices={[]} diagRuns={[run, blank]} events={[linkDown, silent]} sseConnected onDiagnosticCompleted={() => {}} />);
-    expect(screen.getByText('example.com (192.0.2.1) not reached within 1 hop')).toBeInTheDocument();
+    const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockResolvedValueOnce(run).mockResolvedValueOnce(blank).mockRejectedValueOnce(new Error('HTTP 502'));
+    wrap(<DiagnosticsScreen devices={[]} events={[linkDown, silent]} sseConnected />);
+    fireEvent.change(screen.getByLabelText('Target (MAC, IP, or hostname)'), { target: { value: 'example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText('example.com (192.0.2.1) not reached within 1 hop')).toBeInTheDocument();
     expect(screen.getByText('traceroute: sendto: Network unreachable')).toBeInTheDocument();
     expect(screen.getByText('Link sw1/lan1 went down')).toBeInTheDocument();
     expect(screen.queryByText('fallback')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText('ping · example.com')).toBeInTheDocument();
+    expect(screen.queryByText('traceroute · example.com')).not.toBeInTheDocument();
     // An empty text renders no element: the blank run's card holds only its header, the silent event's its time.
     expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText('HTTP 502')).toBeInTheDocument();
+    expect(screen.queryByText('ping · example.com')).not.toBeInTheDocument();
+    expect(runDiagnostic).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -540,7 +552,6 @@ describe('App poll all', () => {
     vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
     vi.spyOn(api, 'getVLANFlow').mockResolvedValue(emptyFlow);
     vi.spyOn(api, 'listTargets').mockResolvedValue([target('t1', 'Core'), target('t2', 'Attic')]);
-    vi.spyOn(api, 'listDiagnostics').mockResolvedValue([]);
     vi.spyOn(api, 'pollTarget').mockImplementation(async (id) => {
       if (id === 't2') throw new Error('HTTP 502: POLL_FAILED');
       return {};

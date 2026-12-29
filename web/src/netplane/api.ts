@@ -254,7 +254,6 @@ export interface DeviceDetail {
   radios: WirelessRadio[];
   wireless_uplinks: WirelessUplink[];
   clients: Client[];
-  recent_diagnostics: DiagnosticResult[];
 }
 
 export interface NetworkState {
@@ -501,12 +500,15 @@ export function signOut(): void {
   for (let i = parts.length; i >= 0; i--) setTokenCookie('', 0, `/${parts.slice(0, i).join('/')}${i > 0 ? '/' : ''}`);
 }
 
+// A small read that needs the token when the server has one, which /health does not.
+const accessCheckPath = '/targets';
+
 /**
  * Whether the standalone server answers this browser, with its token if it holds one. A server without a token
  * answers everyone. Throws when the server cannot be reached.
  */
 export async function hasAccess(): Promise<boolean> {
-  const resp = await fetch(buildApiUrl('/diagnostics?limit=1', null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
+  const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
   return resp.status !== 401;
 }
 
@@ -516,7 +518,7 @@ export async function hasAccess(): Promise<boolean> {
  */
 export async function answersWithoutToken(): Promise<boolean> {
   try {
-    const resp = await fetch(buildApiUrl('/diagnostics?limit=1', null), { credentials: 'omit', cache: 'no-store', signal: deadline() });
+    const resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'omit', cache: 'no-store', signal: deadline() });
     return resp.ok && !resp.redirected;
   } catch {
     return false;
@@ -533,7 +535,7 @@ export async function signIn(token: string): Promise<void> {
   // nothing about it, so it is not kept either.
   let resp: Response;
   try {
-    resp = await fetch(buildApiUrl('/diagnostics?limit=1', null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
+    resp = await fetch(buildApiUrl(accessCheckPath, null), { credentials: 'same-origin', cache: 'no-store', signal: deadline() });
   } catch {
     signOut();
     throw new ApiError(0, 'DISCONNECTED', t('netplane.api.unreachable'));
@@ -628,8 +630,6 @@ export const api = {
   saveTarget: (target: TargetWrite) => changeTarget<TargetConfig>('/targets', { method: 'POST', body: JSON.stringify(target) }),
   deleteTarget: (id: string) => changeTarget<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
-  listDiagnostics: (limit = 30, opts?: FetchOptions) =>
-    fetchJSON<{ items: DiagnosticResult[] }>(`/diagnostics?limit=${limit}`, undefined, opts).then((r) => r.items),
   runDiagnostic: (req: { kind: string; device_id?: string; target: string; params?: Record<string, string> }) =>
     fetchJSON<DiagnosticResult>('/diagnostics', { method: 'POST', body: JSON.stringify(req) }),
 };

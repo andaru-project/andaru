@@ -210,8 +210,10 @@ func TracerouteResult(req model.DiagnosticRequest, host string, code int, output
 			hop.Address = m[2]
 		}
 		if m[3] != "" {
-			v, _ := strconv.ParseFloat(m[3], 64)
-			hop.RTTMs = &v
+			// A number too large to hold parses as infinity, which JSON cannot carry: such a time is left out.
+			if v, err := strconv.ParseFloat(m[3], 64); err == nil {
+				hop.RTTMs = &v
+			}
 		}
 		hops = append(hops, hop)
 	}
