@@ -103,8 +103,9 @@ func (c *addonCollector) unstageStale(ctx context.Context, key string) error {
 	if len(f) != 3 {
 		return nil
 	}
-	if err := c.unstage(ctx, f[0], f[1], f[2]); err != nil && !imageReferenced(err) {
-		slog.Warn("remove an add-on image nothing retained needs", "addon", f[0], "storage", f[1], "image", f[2], "error", err)
+	slug, storage, image := f[0], f[1], f[2]
+	if err := c.unstage(ctx, slug, storage, image); err != nil && !imageReferenced(err) {
+		slog.Warn("remove an add-on image nothing retained needs", "addon", slug, "storage", storage, "image", image, "error", err)
 	}
 	return nil
 }

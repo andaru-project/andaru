@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 	"strconv"
 
@@ -384,6 +385,10 @@ type dhcpRange struct {
 	First string `json:"first"`
 	Last  string `json:"last"`
 }
+
+// addressRange is a dhcpRange with its addresses parsed.
+type addressRange struct{ first, last netip.Addr }
+
 type staticLease struct {
 	MAC      string `json:"mac"`
 	Address  string `json:"address"`

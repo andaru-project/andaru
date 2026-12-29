@@ -184,7 +184,7 @@ func validateServices(d *declaration) []FieldError {
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 			bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 		}
-		var taken [][2]netip.Addr
+		var taken []addressRange
 		for j, r := range e.Ranges {
 			rp := fmt.Sprintf("%s/ranges/%d", p, j)
 			first, e1 := netip.ParseAddr(r.First)
@@ -200,10 +200,10 @@ func validateServices(d *declaration) []FieldError {
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
 			case edge(first) || edge(last):
 				bad(rp, msg.New(dhcpRangeHoldsNetwork))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
 				bad(rp, msg.New(dhcpRangeOverlaps))
 			default:
-				taken = append(taken, [2]netip.Addr{first, last})
+				taken = append(taken, addressRange{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
@@ -216,7 +216,7 @@ func validateServices(d *declaration) []FieldError {
 			switch {
 			case err != nil || !a.Is4() || !inSubnet(a) || edge(a):
 				bad(p+"/gateway", msg.New(dhcpGatewayInvalid))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 				bad(p+"/gateway", msg.New(dhcpGatewayInRange))
 			}
 		}
@@ -418,7 +418,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 			bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 		}
-		var taken [][2]netip.Addr
+		var taken []addressRange
 		for j, r := range e.Ranges {
 			rp := fmt.Sprintf("%s/ranges/%d", p, j)
 			first, e1 := netip.ParseAddr(r.First)
@@ -432,10 +432,10 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 				bad(rp, msg.New(dhcp6RangeOutsideSubnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
-			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !last.Less(t[0]) && !t[1].Less(first) }):
+			case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
 				bad(rp, msg.New(dhcpRangeOverlaps))
 			default:
-				taken = append(taken, [2]netip.Addr{first, last})
+				taken = append(taken, addressRange{first, last})
 			}
 		}
 		for j, raw := range e.DNSServers {
@@ -510,7 +510,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 					bad(lp+"/address", msg.New(dhcp6LeaseAddressOutside))
 				case holdsOwn(a, a):
 					bad(lp+"/address", msg.New(dhcpLeaseIsOwn))
-				case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
+				case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 					bad(lp+"/address", msg.New(dhcp6LeaseInRange))
 				case addresses[a]:
 					bad(lp+"/address", msg.New(dhcpLeaseAddressTaken))

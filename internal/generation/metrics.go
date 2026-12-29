@@ -113,7 +113,7 @@ func (r Realizer) renamedMetrics(ctx context.Context, g Generation, set []placed
 }
 
 // confUnits are the listener, node_exporter, the rsyslogs and sshd, each with the file runOn runs it on.
-var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf},
+var confUnits = []struct{ unit, conf string }{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf},
 	{syslogFirewallUnit, syslogFirewallConf}, {sshUnit, sshConf}}
 
 // bootMetrics queues confUnits behind the boot that placed their files.
@@ -124,8 +124,8 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 		errs = append(errs, err)
 	}
 	for _, u := range confUnits {
-		if _, ok := find(set, u[1]); ok {
-			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {
+		if _, ok := find(set, u.conf); ok {
+			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u.unit); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -141,8 +141,8 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
 	var units []string
 	for _, u := range confUnits {
-		if _, ok := find(set, u[1]); ok {
-			units = append(units, u[0])
+		if _, ok := find(set, u.conf); ok {
+			units = append(units, u.unit)
 		}
 	}
 	units = append(units, openvpnServerUnits(set)...)

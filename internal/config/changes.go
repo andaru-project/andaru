@@ -718,7 +718,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			}
 		}
 	}
-	if best != nil && rank(best.Code) < 4 {
+	if best != nil && rank(best.Code) < rank("VALIDATION_FAILED") {
 		return empty, best
 	}
 	if !input.single && input.wire != nil {

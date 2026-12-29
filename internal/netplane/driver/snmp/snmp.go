@@ -248,7 +248,8 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 
 	// PoE status per pethPsePortTable index (group.port -> enabled/state).
-	poeByKey := map[[2]int]*model.PortPoE{}
+	type psePort struct{ group, port int }
+	poeByKey := map[psePort]*model.PortPoE{}
 	for _, p := range poePDUs {
 		rest := strings.TrimPrefix(p.Name, oidPethPort+".")
 		parts := strings.Split(rest, ".")
@@ -261,7 +262,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
-		key := [2]int{group, portIdx}
+		key := psePort{group, portIdx}
 		poe := poeByKey[key]
 		if poe == nil {
 			poe = &model.PortPoE{Supported: true}
@@ -290,11 +291,11 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	poeByIf := map[int]*model.PortPoE{}
 	groups := map[int]bool{}
 	for k := range poeByKey {
-		groups[k[0]] = true
+		groups[k.group] = true
 	}
 	if len(groups) == 1 {
 		for k, poe := range poeByKey {
-			poeByIf[k[1]] = poe
+			poeByIf[k.port] = poe
 		}
 	}
 

@@ -304,11 +304,11 @@ func ReadCountries(path string) ([]Country, error) {
 			return nil, fmt.Errorf("%s: row %d has %d columns", path, i, len(row))
 		}
 		code, _ := row[1].(string)
-		name, _ := row[3].(string)
-		if len(code) != 2 || strings.ToUpper(code) != code || continents[name] == "" {
+		continent, _ := row[3].(string)
+		if len(code) != 2 || strings.ToUpper(code) != code || continents[continent] == "" {
 			return nil, fmt.Errorf("%s: row %d is no country: %v", path, i, row)
 		}
-		out = append(out, Country{code, continents[name]})
+		out = append(out, Country{code, continents[continent]})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s has no country", path)
