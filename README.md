@@ -25,10 +25,10 @@ single Go engine, atomic `bootc` / ostree image updates, transactional `nftables
 configuration with automatic rollback protection, and native
 [pfBlockerNG](https://github.com/pfBlockerNG/pfBlockerNG) integration.
 
-> **Status:** Early public preview (`v0.5.0-a.*` prereleases). Every release passes an
-> automated VM gate covering offline ISO installation, image updates, rollback, and
-> factory reset with SELinux enforcing. Configuration schemas and API contracts remain
-> provisional until 1.0.
+> **Status:** Early public preview (prereleases<!-- TODO: set target prerelease version before launch -->).
+> Every release passes an automated VM gate covering offline ISO installation, image
+> updates, rollback, and factory reset with SELinux enforcing. Configuration schemas and
+> API contracts remain provisional until 1.0.
 
 ## Why Andaru?
 

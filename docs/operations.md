@@ -11,7 +11,7 @@ An installed appliance tracks a moving channel tag rather than a pinned version:
 | Channel | Tracked by | Purpose |
 | --- | --- | --- |
 | `stable` | Standard release ISOs | Stable releases |
-| `next` | Prerelease ISOs (`v0.5.0-a.*`, RCs) | Prereleases and releases |
+| `next` | Prerelease ISOs (alphas, betas, RCs) | Prereleases and releases |
 | `nightly` | Nightly ISOs | Daily development builds |
 
 Manage updates under **System › Updates** (or via `andaru ctl`):
