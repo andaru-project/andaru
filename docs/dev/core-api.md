@@ -405,8 +405,8 @@ sudo andaru ctl factory-reset run
    entry, or else the one derived from its address as the installer derives it, and asking again until the kept LAN
    takes the answer. With no kept LAN to read it asks for the management port and its address first, as the installer
    does.
-3. a portable backup with secrets, or none. Its file must be on a file system the reset leaves alone: a path on the box
-   itself is refused.
+3. a portable backup with secrets, or none. Its file must be on a file system the reset leaves alone: a path on the root
+   file system, on that of `/var` or `/boot`, also through a btrfs subvolume or a bind mount, or in memory is refused.
 4. the phrase `FACTORY RESET`, after it has shown the kernel arguments that the reset drops.
 
 **The kept LAN** is the first of these that still comes up: `/var/lib/andaru-kept/last-lan/`, `first/`, and the LAN of
@@ -417,12 +417,14 @@ so the next reset offers it.
 sandbox can write only its state directory; the seed reaches it through a file there that only root reads. In order:
 
 1. It takes the update lock, and checks the seed with the code that reads it after the restart, that no package is
-   layered on the image, and that `/boot` has room for a second kernel, where what step 2 deletes counts as free. A
-   reset that fails up to here has changed nothing.
+   layered on the image, that `/var` is the running installation's directory on the partition `andaru-var`, and that
+   `/boot` has room for a second kernel, where what step 2 deletes counts as free, and the root file system and `/var`
+   have 200 MB each. A reset that fails up to here has changed nothing.
 2. It deletes a staged update, the previous image, and what an interrupted reset left.
-3. It creates the other installation (the stateroot `andaru`, or `andaru-2` when that one runs), writes the seed, and
-   deploys the running image's commit there, with the kernel arguments that find the disk and reach the console
-   (`keptArguments` in `internal/reset`). Writing the boot menu is the switch: before it the box starts the old
+3. It creates the other installation (the stateroot `andaru`, or `andaru-2` when that one runs), then the directory of
+   that name on `andaru-var`, its `/var`, on btrfs with the subvolume `lib/andaru`, writes the seed there,
+   and deploys the running image's commit into the stateroot, with the kernel arguments that find the disk, mount
+   `/var` and reach the console (`keptArguments` in `internal/reset`). Writing the boot menu is the switch: before it the box starts the old
    installation, after it the new one.
 4. It restarts the box, still under the lock.
 
@@ -433,7 +435,9 @@ menu, where it deletes nothing either.
 **The cleanup** (`andaru-factory-reset-cleanup`, `andaru realize factory-reset-cleanup`) deletes the old installation.
 The engine starts it when the seed's apply is confirmed, and again at a later start as long as another installation is
 left, no seed or record of one is, and a generation is confirmed. It deletes nothing unless the installation that runs
-is also the default one. It removes the files; it does not overwrite the disk.
+is also the default one. The directory on `andaru-var` goes first and the stateroot
+last, as that one says that something is left. It removes the files; it does not overwrite the disk, and it keeps the
+file system of `andaru-var`.
 
 A power cut before the switch leaves the old installation running, and the one that the reset began goes when its engine
 starts next; one after the switch starts the new installation as the restart would have. A seed that a power cut left in

@@ -44,9 +44,15 @@ const (
 	refusalFile = ".andaru-reset-refusal.json"
 )
 
-// freeRoot is what must be free on the root file system: far more than the second deployment needs, as auditd suspends
-// its log below 50 MB.
-const freeRoot = 200 << 20
+// freeRoom is what must be free on the root file system and on that of /var: far more than the second deployment and
+// the seed need, as auditd suspends its log, in /var, below 50 MB.
+const freeRoom = 200 << 20
+
+// The SELinux labels of the paths that a reset makes for the new installation, as its policy gives them.
+const (
+	labelVar = "system_u:object_r:var_t:s0"
+	labelLib = "system_u:object_r:var_lib_t:s0"
+)
 
 // Box is what a reset touches. Production gives StateDir only.
 type Box struct {
@@ -117,7 +123,10 @@ type deployment struct {
 
 func (b Box) updateDir() string   { return cmp.Or(b.UpdateDir, update.Root) }
 func (b Box) deployments() string { return filepath.Join(b.Root, "/sysroot/ostree/deploy") }
-func (b Box) kernels() string     { return filepath.Join(b.Root, "/boot/ostree") }
+
+// partition is where the unit mounts the partition andaru-var, whose directories are the installations' /var.
+func (b Box) partition() string { return filepath.Join(b.Root, "/run/andaru-var") }
+func (b Box) kernels() string   { return filepath.Join(b.Root, "/boot/ostree") }
 func (d deployment) path() string {
 	return filepath.Join(d.Stateroot, "deploy", d.Checksum+"."+strconv.Itoa(d.Serial))
 }
@@ -210,9 +219,10 @@ func (b Box) bootEntry(d deployment) ([]string, string, error) {
 	return nil, "", errors.New("the running installation has no entry in the boot menu")
 }
 
-// keptArguments are the kernel arguments a reset keeps: those that find the disk and reach the console, and the two
-// that every installed box has. Each names its family too, as rd.luks names rd.luks.uuid.
+// keptArguments are the kernel arguments a reset keeps: those that find the disk, mount /var and reach the console, and the
+// two that every installed box has. Each names its family too, as rd.luks names rd.luks.uuid.
 var keptArguments = []string{"root", "rootflags", "rootfstype", "rw", "boot", "console", "ignition.platform.id", "mitigations",
+	"andaru.fs", "andaru.btrfs.compress", "andaru.btrfs.atime", "andaru.btrfs.autodefrag", // andaru-var-generator
 	"rd.auto", "rd.driver.pre", "rd.luks", "rd.md", "rd.lvm", "rd.dm"}
 
 // splitArguments splits the kernel arguments args into those that a reset keeps and those that it drops. The system's
@@ -327,10 +337,11 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 	if err != nil {
 		return err
 	}
-	if err = errors.Join(b.unlayered(ctx), b.room(kernel)); err != nil {
+	device, fsType, err := b.varDevice(ctx, me)
+	if err = errors.Join(err, b.unlayered(ctx), b.room(kernel)); err != nil {
 		return err
 	}
-	if err = b.writable(ctx); err != nil {
+	if err = b.writable(ctx, device); err != nil {
 		return err
 	}
 	// Make room: the staged update and the previous image, and what an interrupted reset left.
@@ -347,14 +358,11 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 	if _, err = b.run(ctx, "/usr/bin/ostree", "admin", "stateroot-init", name); err != nil {
 		return err
 	}
-	dir := filepath.Join(b.deployments(), name, "var/andaru-install")
-	if err = os.Mkdir(dir, 0o700); err != nil {
+	// The stateroot is on the disk before its directory on the partition: it tells a later start that something is left.
+	if err = syncFS(b.deployments()); err != nil {
 		return err
 	}
-	if err = os.WriteFile(filepath.Join(dir, "install-seed.json"), raw, 0o600); err != nil {
-		return err
-	}
-	if err = syncFS(dir); err != nil {
+	if err = b.newVar(ctx, filepath.Join(b.partition(), name), fsType, raw); err != nil {
 		return err
 	}
 	deploy := []string{"admin", "deploy", "--stateroot=" + name, "--no-merge", "--origin-file=" + b.at(me) + ".origin"}
@@ -366,6 +374,64 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 		return err
 	}
 	return restart()
+}
+
+// newVar makes dir, the /var of a new installation, with the seed in it. It fails when dir is there.
+func (b Box) newVar(ctx context.Context, dir, fsType string, seed []byte) error {
+	if err := b.mkdir(ctx, dir, 0o755, labelVar); err != nil {
+		return err
+	}
+	if fsType == "btrfs" {
+		// A subvolume of its own, which systemd-tmpfiles would not make: the root file system is not btrfs.
+		if err := b.mkdir(ctx, filepath.Join(dir, "lib"), 0o755, labelLib); err != nil {
+			return err
+		}
+		state := filepath.Join(dir, "lib/andaru")
+		if _, err := b.run(ctx, "/usr/sbin/btrfs", "subvolume", "create", state); err != nil {
+			return err
+		}
+		if err := b.setUp(ctx, state, 0o711, labelLib); err != nil {
+			return err
+		}
+	}
+	install := filepath.Join(dir, "andaru-install")
+	if err := b.mkdir(ctx, install, 0o700, labelVar); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(install, "install-seed.json"), seed, 0o600); err != nil {
+		return err
+	}
+	return syncFS(install)
+}
+
+func (b Box) mkdir(ctx context.Context, dir string, mode os.FileMode, label string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	return b.setUp(ctx, dir, mode, label)
+}
+
+// setUp gives dir its mode, whatever the unit's umask is, and its label.
+func (b Box) setUp(ctx context.Context, dir string, mode os.FileMode, label string) error {
+	if err := os.Chmod(dir, mode); err != nil {
+		return err
+	}
+	_, err := b.run(ctx, "/usr/bin/chcon", label, dir)
+	return err
+}
+
+// varDevice is the partition andaru-var and its file system. /var must be the directory there that is named after the
+// running installation: the ones beside it are deleted.
+func (b Box) varDevice(ctx context.Context, me deployment) (device, fsType string, err error) {
+	out, err := b.run(ctx, "/usr/bin/findmnt", "-nvro", "SOURCE,FSROOT,FSTYPE", "--mountpoint", "/var")
+	if err != nil {
+		return "", "", fmt.Errorf("find the partition of /var: %w", err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) != 3 || fields[1] != "/"+me.Stateroot {
+		return "", "", fmt.Errorf("/var is not the directory of the running installation %s on its partition: %s", me.Stateroot, bytes.TrimSpace(out))
+	}
+	return fields[0], fields[2], nil
 }
 
 func (b Box) lock() (func(), error) {
@@ -417,7 +483,7 @@ func (b Box) room(kernel string) error {
 	for _, c := range []struct {
 		dir        string
 		need, free uint64
-	}{{"/boot", need, free}, {"/sysroot", freeRoot, 0}} {
+	}{{"/boot", need, free}, {"/sysroot", freeRoom, 0}, {"/var", freeRoom, 0}} {
 		avail, err := b.free(filepath.Join(b.Root, c.dir))
 		if err != nil {
 			return err
@@ -452,19 +518,24 @@ func treeSize(dir string) (size uint64, err error) {
 	return size, err
 }
 
-// writable makes /sysroot and /boot writable, in the unit's own mount namespace (PrivateMounts=).
-func (b Box) writable(ctx context.Context) error {
+// writable makes /sysroot and /boot writable, and mounts device, the partition of /var, in the unit's own mount
+// namespace (PrivateMounts=).
+func (b Box) writable(ctx context.Context, device string) error {
 	for _, dir := range []string{"/sysroot", "/boot"} {
 		if _, err := b.run(ctx, "/usr/bin/mount", "-o", "remount,rw", dir); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := os.MkdirAll(b.partition(), 0o700); err != nil {
+		return err
+	}
+	_, err := b.run(ctx, "/usr/bin/mount", device, b.partition())
+	return err
 }
 
 // deleteOthers deletes every deployment but the running one and those that keep names, then the kernels that no entry
-// of the boot menu names, and the other stateroots. These go last: while one is there, OthersLeft says so. Without an
-// entry for the running one it deletes nothing.
+// of the boot menu names, the other installations' directories on the partition of /var, and their stateroots. These
+// go last: while one is there, OthersLeft says so. Without an entry for the running one it deletes nothing.
 func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error {
 	me, all, err := b.booted(ctx)
 	if err != nil {
@@ -502,7 +573,15 @@ func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error
 	}); err != nil {
 		return err
 	}
-	return deleteDirs(b.deployments(), func(name string) bool { return name == me.Stateroot })
+	own := func(name string) bool { return name == me.Stateroot }
+	if err = deleteDirs(b.partition(), own); err != nil {
+		return err
+	}
+	// On the disk before the stateroots go, or a power cut could leave a directory that nothing says is left.
+	if err = syncFS(b.partition()); err != nil {
+		return err
+	}
+	return deleteDirs(b.deployments(), own)
 }
 
 func deleteDirs(dir string, keep func(name string) bool) error {
@@ -552,7 +631,11 @@ func (b Box) Cleanup(ctx context.Context) error {
 		slog.Info("another installation is the default one: nothing is deleted", "running", me.path(), "default", all[i].path())
 		return nil
 	}
-	if err = b.writable(ctx); err != nil {
+	device, _, err := b.varDevice(ctx, me)
+	if err != nil {
+		return err
+	}
+	if err = b.writable(ctx, device); err != nil {
 		return err
 	}
 	if err = b.deleteOthers(ctx, func(d deployment) bool { return d.Stateroot == me.Stateroot }); err != nil {

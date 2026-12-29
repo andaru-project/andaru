@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,26 +149,57 @@ func askLAN(ctx context.Context, seed *config.InstallSeed, stdout, stderr io.Wri
 	return err
 }
 
-// backupPathAllowed refuses a backup where the reset, or the restart, deletes it: on the file system of /var, which
-// the root directory and /etc share, on that of /boot, or on one in memory.
+// backupPathAllowed refuses a backup where the reset, or the restart, deletes it: on the root file system, on that of
+// /var or of /boot, or on one in memory.
 func backupPathAllowed(path string) error {
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	var at, other unix.Stat_t
-	var in unix.Statfs_t
-	if err = errors.Join(unix.Stat(dir, &at), unix.Statfs(dir, &in)); err != nil {
-		return fmt.Errorf("%s: %w", dir, err)
+	at, kind, err := fileSystemOf(dir)
+	if err != nil {
+		return err
 	}
-	lost := in.Type == unix.TMPFS_MAGIC || in.Type == unix.RAMFS_MAGIC
-	for _, tree := range []string{"/var", "/boot"} {
-		lost = lost || unix.Stat(tree, &other) == nil && other.Dev == at.Dev
+	lost := kind == "tmpfs" || kind == "ramfs"
+	for _, tree := range []string{"/", "/sysroot", "/var", "/boot"} {
+		other, _, err := fileSystemOf(tree)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		lost = lost || other == at
 	}
 	if lost {
 		return fmt.Errorf("a backup in %s would not outlast the reset; name a path on a mounted USB disk, or download the backup in the web interface", dir)
 	}
 	return nil
+}
+
+// fileSystemOf is the device number and the type of the file system that path is on.
+func fileSystemOf(path string) (device, kind string, err error) {
+	var at unix.Statx_t
+	if err = unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_MNT_ID, &at); err != nil {
+		return "", "", fmt.Errorf("%s: %w", path, err)
+	}
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return "", "", err
+	}
+	if device, kind = mountedFileSystem(string(mounts), at.Mnt_id); device == "" {
+		return "", "", fmt.Errorf("%s: its file system is not known", path)
+	}
+	return device, kind, nil
+}
+
+// mountedFileSystem is the device number and the type of the file system of the mount id in mountinfo. That number is
+// the same for every subvolume and bind mount of a btrfs, whose files have other ones.
+func mountedFileSystem(mountinfo string, id uint64) (device, kind string) {
+	for line := range strings.Lines(mountinfo) {
+		mount, source, _ := strings.Cut(line, " - ")
+		if fields, of := strings.Fields(mount), strings.Fields(source); len(fields) > 2 && len(of) > 0 && fields[0] == strconv.FormatUint(id, 10) {
+			return fields[2], of[0]
+		}
+	}
+	return "", ""
 }
 
 // factoryResetVerb is andaru realize factory-reset, the work of the unit that reset.Box.Start starts. It says that it is

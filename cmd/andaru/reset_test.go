@@ -198,11 +198,30 @@ func TestBackupPathAllowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, allowed := range map[string]bool{
-		"/var/b.zip": false, "/var/lib/../b.zip": false, link + "/b.zip": false, "/dev/shm/b.zip": false, "/no/such/directory/b.zip": false,
+		"/var/b.zip": false, "/var/lib/../b.zip": false, link + "/b.zip": false, "/etc/b.zip": false, "/dev/shm/b.zip": false, "/no/such/directory/b.zip": false,
 		"/proc/b.zip": true, // a file system of its own, as a mounted disk is
 	} {
 		if err := backupPathAllowed(path); (err == nil) != allowed {
 			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
+// The mounts of a box on btrfs: /var, a subvolume of the add-ons' bound elsewhere, and /etc of the root file system.
+func TestMountedFileSystem(t *testing.T) {
+	const mounts = `36 1 0:33 / / ro - overlay composefs ro
+40 36 252:4 / /sysroot ro,relatime shared:2 - xfs /dev/vda4 rw
+41 36 252:4 /ostree/deploy/andaru/deploy/c.0/etc /etc rw shared:3 - xfs /dev/vda4 rw
+52 36 0:41 /andaru /var rw,noatime shared:21 - btrfs /dev/vda5 rw,subvolid=5
+520 36 0:41 /andaru/lib/andaru/addons /srv/addons rw - btrfs /dev/vda5 rw,subvolid=256
+60 36 8:1 / /mnt/my\040disk rw - vfat /dev/sda1 rw
+61 36 0:50
+`
+	for id, want := range map[uint64][2]string{
+		40: {"252:4", "xfs"}, 41: {"252:4", "xfs"}, 52: {"0:41", "btrfs"}, 520: {"0:41", "btrfs"}, 60: {"8:1", "vfat"}, 5: {}, 61: {},
+	} {
+		if device, kind := mountedFileSystem(mounts, id); device != want[0] || kind != want[1] {
+			t.Errorf("mount %d: %q %q, want %q", id, device, kind, want)
 		}
 	}
 }
