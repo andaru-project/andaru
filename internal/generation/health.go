@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/host"
@@ -20,11 +21,12 @@ import (
 )
 
 const (
-	// generationFiles is the fault of a confirmed generation that cannot be read.
-	generationFiles = "files"
-	engineSocket    = "/run/andaru/engine.sock"
-	networkdUnit    = "systemd-networkd.service"
-	unboundUnit     = "unbound.service"
+	// The faults of pointers and of a confirmed generation that cannot be read.
+	generationPointers = "pointers"
+	generationFiles    = "files"
+	engineSocket       = "/run/andaru/engine.sock"
+	networkdUnit       = "systemd-networkd.service"
+	unboundUnit        = "unbound.service"
 	// answerTime is how long a service has for its answer.
 	answerTime = 10 * time.Second
 	sessionURL = "/api/v1/session"
@@ -50,12 +52,16 @@ func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string
 
 	p, err := readPointers(r.dir())
 	if err != nil {
-		fault(update.CheckGeneration, "", err)
+		fault(update.CheckGeneration, generationPointers, err)
 	} else if p.Confirmed != nil {
 		if p.Live == nil || *p.Live != *p.Confirmed {
 			fault(update.CheckGeneration, "", fmt.Errorf("generation %d is confirmed and does not run", *p.Confirmed))
 		}
 		units = append(units, webUnit)
+		running, err := unitRunning(ctx, r.Run, webUnit)
+		if !running {
+			fault(update.CheckService, webUnit, err)
+		}
 		check(update.CheckWeb, webUnit, r.webAnswers(ctx))
 		if ListsEmpty(r.Root) {
 			fault(update.CheckLists, "", nil)
@@ -161,8 +167,14 @@ func (r Realizer) webAnswers(ctx context.Context) error {
 		listen = netip.AddrPortFrom(addrs[0], webPort).String()
 	}
 	want := WebCertificateSHA256(r.Root)
+	var connected atomic.Bool
 	err := answers(ctx, "https://"+listen+sessionURL, &http.Transport{
 		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+			connected.Store(err == nil)
+			return c, err
+		},
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true, // the certificate itself is compared
 			VerifyConnection: func(s tls.ConnectionState) error {
@@ -174,10 +186,8 @@ func (r Realizer) webAnswers(ctx context.Context) error {
 			},
 		},
 	}, http.StatusOK, http.StatusUnauthorized) // nobody is signed in; andaru-web itself never says that
-	if err != nil && r.unplugged(ctx, listen) {
-		if ok, _ := unitRunning(ctx, r.Run, webUnit); ok {
-			return nil
-		}
+	if err != nil && !connected.Load() && r.unplugged(ctx, listen) {
+		return nil
 	}
 	return err
 }

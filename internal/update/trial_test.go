@@ -314,6 +314,25 @@ func TestTrialLeavesOutTheRunsOfWhatFailedBefore(t *testing.T) {
 	})
 }
 
+// One that ran and did not answer before is no excuse for one that crashes now.
+func TestTrialSeesTheRunsOfWhatOnlyDidNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mute := Fault{CheckAnswer, "kea"}
+		b := &box{dir: t.TempDir(), health: func(at time.Duration) ([]Fault, map[string]string) {
+			return []Fault{mute}, map[string]string{"engine": "1", "kea": at.String()}
+		}}
+		for m := range 7 {
+			if err := NoteFaults(b.dir, oldImage, 0, "boot", time.Duration(m)*time.Minute, []Fault{mute}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		putRecord(t, b.dir, trialRecord+`}`)
+		if err := b.check().Run(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the check ended with %v", err)
+		}
+	})
+}
+
 func TestNoteFaultsWritesNothingOnAHealthyBox(t *testing.T) {
 	dir := t.TempDir()
 	note := func(faults ...Fault) {
@@ -425,7 +444,7 @@ func TestNoteFaultsNeedsLooksWithoutABreak(t *testing.T) {
 	if err := os.WriteFile(baselinePath(dir), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := readBaseline(dir).excused("", 0); len(got) != 0 {
+	if got := readBaseline(dir).excused("", 0); len(got) != 0 || !reflect.DeepEqual(readBaseline(dir), baseline{}) {
 		t.Errorf("a baseline that cannot be read excuses %v", got)
 	}
 }

@@ -282,17 +282,18 @@ passed)
 	passed "$(jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp")"
 	;;
 back)
-	exec 9>>"$dir/update.lock"
-	flock -w 60 9
 	load
 	if [ -n "$(get .trial.image)" ]; then
+		exec 9>>"$dir/update.lock"
+		flock -w 60 9
+		load
 		go_back checks ''
 		[ -z "$to" ] || exit 0
+		flock -u 9
 	fi
 	# There is nothing to go back to, so the box goes on. It may be healthy later, and the next update is protected only
 	# once the check has seen that.
 	delete_gone || :
-	flock -u 9
 	sleep 600
 	systemctl --no-block start andaru-update-trial.service
 	;;

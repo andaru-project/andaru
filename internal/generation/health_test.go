@@ -96,6 +96,10 @@ func TestHealthNamesEachFault(t *testing.T) {
 		"nothing":           {func(*healthyBench) {}, nil},
 		"the engine":        {func(b *healthyBench) { b.engine.Close() }, []update.Fault{{Check: "engine", Target: engineUnit}}},
 		"the web interface": {func(b *healthyBench) { b.web.Close() }, []update.Fault{{Check: "web", Target: webUnit}}},
+		"the web interface's unit": {func(b *healthyBench) { b.web.Close(); b.stopped[webUnit] = true },
+			[]update.Fault{{Check: update.CheckService, Target: webUnit}, {Check: "web", Target: webUnit}}},
+		"the pointers": {func(b *healthyBench) { writeFile(b.t, filepath.Join(b.dir, "pointers.json"), "{") },
+			[]update.Fault{{Check: "generation", Target: generationPointers}}},
 		"the web proxy": {func(b *healthyBench) { b.session = http.StatusBadGateway },
 			[]update.Fault{{Check: "web", Target: webUnit}}},
 		"the certificate": {func(b *healthyBench) {
@@ -179,22 +183,26 @@ func TestHealthWithoutACable(t *testing.T) {
 	const refused = "192.0.2.1:1" // the address of eth0; nothing here answers there
 	for name, c := range map[string]struct {
 		noCarrier string
-		stopped   bool
+		answers   bool
 		fails     bool
 	}{
-		"pulled":                  {"eth0", false, false},
-		"pulled, and not running": {"eth0", true, true},
-		"another one is pulled":   {"vl0", false, true},
-		"plugged in":              {"", false, true},
+		"pulled":                     {"eth0", false, false},
+		"pulled, and a wrong answer": {"eth0", true, true},
+		"another one is pulled":      {"vl0", false, true},
+		"plugged in":                 {"", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newHealthyBench(t)
-			writeFile(t, b.net.root+RecoveryEnv, "ANDARU_WEB_LISTEN="+refused+"\n")
 			b.net.address["eth0"] = []string{"192.0.2.1/24"}
 			b.net.noCarrier = map[string]bool{c.noCarrier: true}
-			b.stopped[webUnit] = c.stopped
 			ctx, cancel := context.WithCancel(t.Context())
-			cancel() // no packet leaves the test
+			defer cancel()
+			if c.answers {
+				b.session = http.StatusBadGateway
+			} else {
+				writeFile(t, b.net.root+RecoveryEnv, "ANDARU_WEB_LISTEN="+refused+"\n")
+				cancel() // no packet leaves the test
+			}
 			if err := b.r.webAnswers(ctx); (err != nil) != c.fails {
 				t.Errorf("webAnswers: %v", err)
 			}
