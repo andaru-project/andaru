@@ -163,4 +163,6 @@ Browse the full [documentation index](docs/README.md) or jump straight to a guid
 
 Third-party components in the appliance image retain their own licenses; pfBlockerNG
 components are licensed under the Apache License 2.0
-(`/usr/share/licenses/pfblockerng/LICENSE` in the image).
+(`/usr/share/licenses/pfblockerng/LICENSE` in the image). The licenses of the Go modules and
+npm packages built into Andaru and pfBlockerNG are in the image too, under
+`/usr/share/licenses/andaru/` and `/usr/share/licenses/pfblockerng/`.
