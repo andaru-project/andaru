@@ -354,15 +354,15 @@ By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that pro
 
 - **Unit tests:** each row of the early unit's table; a snapshot and a restore cut at each step; each check, with a
   fault of its own; what was down before; no restart when the previous image fails too; the 60 seconds, with an injected
-  clock; that every route and helper that
-  changes something refuses.
+  clock; that every route and helper that changes something refuses.
 - **Install gate, for the disk:** on a disk of 32 GB, its present steps install, reset and run an add-on on the new
   layout, under the enforcing policy. They also check that `/var` is the directory of the running installation, before
   and after the reset.
 - **Install gate, one new step for the rollback:** the update it already builds gets a twin whose engine cannot start
-  and which changes a file in the state, with a note of it outside the state. The box is updated to it and left alone. It must come back by itself with the
-  previous image, the note there and the file as it was, the configuration live, `admin` able to sign in, and the notification shown. The gate's present step gets the other half: the good
-  update was on trial, its image is on the list, its snapshot is gone, and the rollback that the administrator then asks
-  for keeps a change made after the trial.
+  and which changes a file in the state, with a note of it outside the state. The box is updated to it and left alone.
+  It must come back by itself with the previous image, the note there and the file as it was, the configuration live,
+  `admin` able to sign in, and the notification shown. The gate's present step gets the other half: the good update was
+  on trial, its image is on the list, its snapshot is gone, and the rollback that the administrator then asks for keeps
+  a change made after the trial.
 - **Both file systems:** the gate takes the file system as an option. It runs with XFS wherever it runs today, and with
   btrfs as well once a day and before a release.
