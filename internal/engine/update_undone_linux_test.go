@@ -82,6 +82,13 @@ func TestAnUndoneUpdateIsToldOnce(t *testing.T) {
 	if _, ok := b.run(false)[undoneKey]; !ok || len(b.audits.events) != 2 {
 		t.Errorf("a second failure is not told: %+v", b.audits.events)
 	}
+	// While it is on trial once more, the previous version does not run.
+	writeRecord(t, b.undone.dir, strings.Replace(undoneRecord, `"failed"`, `"trial":{"image":"a/deploy/2.0"},"failed"`, 1))
+	if r, ok := b.run(false)[undoneKey]; !ok || r.Severity != "" {
+		t.Errorf("kept during a trial: %+v", r)
+	}
+	writeRecord(t, b.undone.dir, strings.ReplaceAll(undoneRecord, "2026-12-29T", "2026-12-31T"))
+	b.run(false)
 	// It passes at last.
 	writeRecord(t, b.undone.dir, `{"passed":["a/deploy/2.0"]}`)
 	if r, ok := b.run(false)[undoneKey]; !ok || r.Severity != "" {

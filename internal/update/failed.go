@@ -55,10 +55,10 @@ type Failed struct {
 	Reverted bool `json:"reverted"`
 }
 
-// LastFailed is the last update that did not pass, nil for none. A value of a kind that this Andaru does not expect, from
+// LastFailed is the last update that did not pass, nil for none and while an update is on trial, for which it is history. A value of a kind that this Andaru does not expect, from
 // another version, is left out.
 func (r Record) LastFailed() (*Failed, error) {
-	if len(r.Failed) == 0 {
+	if len(r.Failed) == 0 || r.Trial != nil {
 		return nil, nil
 	}
 	var f Failed
@@ -112,7 +112,7 @@ func (f Failed) Reason() *msg.Error {
 	return msg.New(whyOther)
 }
 
-// Found says what failed at the check's last look, each fault once: a unit that does not run gives no answer either.
+// Found says what the check last found failing, each fault once: a unit that does not run gives no answer either.
 func (f Failed) Found() []*msg.Error {
 	out := []*msg.Error{}
 	for _, c := range f.Checks {
@@ -187,11 +187,11 @@ func Time(s string) *time.Time {
 }
 
 // WithFailed is s as it is served in boot, with the last update that did not pass: it is shown as that, not
-// offered as new. While an update is on trial, the one before it is history.
+// offered as new.
 // After a return, a status from before it still has that update staged.
 func (s Status) WithFailed(r Record, boot string) (Status, error) {
 	f, err := r.LastFailed()
-	if err != nil || f == nil || r.Trial != nil {
+	if err != nil || f == nil {
 		return s, err
 	}
 	if f.Reverted && s.Boot != boot && (f.is(s.Staged) || s.RollbackQueued && f.is(s.Rollback)) {

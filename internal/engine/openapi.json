@@ -14563,7 +14563,7 @@
       "FailedUpdate": {
         "type": "object",
         "additionalProperties": false,
-        "description": "An update that did not pass its check. reverted says that it was undone: the version before it runs, with the state from before the update; otherwise there was none to go back to. reason says why and found what failed at the check's last look. booted is when its last start began, by which the logs show it, and at when its trial ended. place is where the image is now: it runs (booted), the next start is into it (staged), or it can be tried again by a rollback (rollback) or by staging the update (available); absent when it is none of these.",
+        "description": "An update that did not pass its check. reverted says that it was undone: the version before it runs, with the state from before the update; otherwise there was none to go back to. reason says why and found what the check last found failing. booted is when its last start began, by which the logs show it, and at when its trial ended. place is where the image is now: it runs (booted), the next start is into it (staged), or it can be tried again by a rollback (rollback) or by staging the update (available); absent when it is none of these.",
         "required": ["reverted", "reason", "found"],
         "properties": {
           "version": { "type": "string" },
