@@ -166,6 +166,7 @@ Describe 'image/iso/gate/gate.sh'
     The path "$console.d/denials.sh" should be file
     The path "$console.d/reset.sh" should be file
     The path "$console.d/update.sh" should be file
+    The path "$console.d/var.sh" should be file
   End
   # layered: an OCI layout of one image with one layer, after add_layer; prints whether it printed the image's new
   # digest, its layers' files, and whether the layers' uncompressed digests are the configuration's.

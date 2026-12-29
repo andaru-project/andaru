@@ -481,11 +481,14 @@ jobs:
   # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh): always for a release and a release
   # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base, the
   # image's package set or its commit of pfBlockerNG changed since the last published release.
-  # Otherwise it passes without running: jobs after it need it.
+  # Otherwise it passes without running: jobs after it need it. It runs once with each file system.
   gate:
     needs: [version, sign, iso]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      matrix:
+        fs: [xfs, btrfs] # of /var, which the installer asks for
     permissions:
       contents: read
     steps:
@@ -535,15 +538,16 @@ jobs:
         if: steps.decide.outputs.run == 'true'
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          FS: ${{ matrix.fs }}
         run: |
           set -eu
-          sudo GATE_LOG="$RUNNER_TEMP/console.log" sh image/iso/gate/gate.sh "$RUNNER_TEMP/iso/andaru-$VERSION-x86_64.iso"
+          sudo GATE_FS="$FS" GATE_LOG="$RUNNER_TEMP/console.log" sh image/iso/gate/gate.sh "$RUNNER_TEMP/iso/andaru-$VERSION-x86_64.iso"
 
       - name: Keep the console log
         if: always() && steps.decide.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gate-console
+          name: gate-console-${{ matrix.fs }}
           path: ${{ runner.temp }}/console.log
           if-no-files-found: ignore
 
