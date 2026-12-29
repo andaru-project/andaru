@@ -38,7 +38,7 @@ For continuous versioned backups and active/standby node synchronization, Andaru
 ## SSH and console access
 
 - **SSH is disabled by default.** Enable it in the management settings by configuring authorized public keys, port, password-authentication preference, and allowed segments.
-- **Only `admin` sets SSH keys:** a key opens a shell with `sudo`, so adding or changing one, and applying it, takes `admin`'s own signed-in session or the root console. Other administrators and API tokens cannot, and cannot restore a backup that brings a key back. An apply that turns SSH on with keys also takes `admin`. Anyone who manages users can remove a key.
+- **Only `admin` sets SSH keys:** a key opens a shell with `sudo`, so adding or changing one, and applying it, takes `admin`'s own signed-in session or the root console. Other administrators and API tokens cannot, and cannot restore a backup that brings a key back. An apply that turns SSH on with keys also takes `admin`. Anyone signed in who manages users can remove a key; an API token cannot.
 - **Root SSH login is always disabled** (`PermitRootLogin no`).
 - **Anti-lockout rules track SSH:** When SSH is enabled, Andaru's built-in anti-lockout rules permit the configured SSH port alongside the web UI port (`8443`) on the management segment (and management zones). Port forwards that would shadow the web UI or SSH port on management interfaces are rejected at validation time.
 - **Local and serial console:** Sign in as `admin` (same password as the web UI) and use `sudo` for administrative commands.
