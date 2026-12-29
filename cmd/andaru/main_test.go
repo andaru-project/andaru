@@ -661,6 +661,8 @@ func TestChangesOfEveryCollectionAreAccepted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		const uuid = "00000001-0000-4000-8000-000000000001"
+		id = id[:len(id)-len(uuid)] + uuid // only the prefix matters, and a new ID is random
 		value := `{"id":"` + id + `","name":"x"}`
 		switch {
 		case collection.Singleton():
