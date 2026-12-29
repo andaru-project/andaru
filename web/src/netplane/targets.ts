@@ -203,7 +203,8 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   if (draft.driver === 'unifi' && fields.some((field) => field.secret) && !key && !(user && pass)) {
     errors.api_key = t('netplane.targets.error.unifiCredentials');
   }
-  const credentials = fields.some((field) => field.secret && (field.required || draft.values[field.key] !== ''));
+  // A required credential is sent whether typed now or saved before; the form cannot know that of an optional one.
+  const credentials = shownFields(draft).some((field) => field.secret && (field.required || (fields.includes(field) && draft.values[field.key] !== '')));
   if (credentials && plainHttp(draft) && !draft.values.allow_insecure_http) errors.allow_insecure_http = t('netplane.targets.error.allowHttp');
   return errors;
 }

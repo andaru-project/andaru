@@ -65,6 +65,8 @@ describe('targetErrors', () => {
     expect(Object.keys(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1', { password: 'p' })))).toEqual(['allow_insecure_http']);
     expect(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1', { password: 'p', allow_insecure_http: true }))).toEqual({});
     expect(targetErrors(draftOf('rtlplayground', 'http://192.0.2.1'))).toEqual({});
+    const saved: TargetConfig = { ...snmp, driver: 'pfsense', endpoint: 'https://192.0.2.1', settings: {} };
+    expect(Object.keys(targetErrors({ ...targetDraft(saved), endpoint: 'http://192.0.2.1' }, saved))).toEqual(['allow_insecure_http']);
   });
 
   it('takes a UniFi API key, or a user name and password', () => {
