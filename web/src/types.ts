@@ -1595,6 +1595,19 @@ export interface UpdateStatus {
   checkedAt?: string;
   error?: EngineMessage;
   rebootNeeded: boolean;
+  failed?: FailedUpdate;
+}
+
+/** FailedUpdate is the last update that did not pass its check; place is where its image is now. */
+export interface FailedUpdate {
+  version?: string;
+  digest?: string;
+  booted?: string;
+  at?: string;
+  reverted: boolean;
+  reason: EngineMessage;
+  found: EngineMessage[];
+  place?: 'booted' | 'staged' | 'rollback' | 'available';
 }
 
 export interface ConfigBatchOperation {

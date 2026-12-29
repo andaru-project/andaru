@@ -204,6 +204,9 @@ function operationID() {
   return crypto.randomUUID();
 }
 
+/** updateTrialCode is the code of a refusal because an update is on trial. */
+export const updateTrialCode = 'UPDATE_TRIAL';
+
 const readTimeoutMilliseconds = 30_000;
 
 function combineSignals(caller?: AbortSignal, timeout?: AbortSignal): { signal?: AbortSignal; cleanup(): void } {
@@ -252,6 +255,18 @@ export class ApiClient {
   // onConnection hears whether each request got a response, for the shell's connection state.
   constructor(private csrfToken = '', private readonly onConnection?: (connected: boolean) => void) {}
 
+  // onTrial hears of each request that was refused because an update is on trial.
+  private onTrial?: () => void;
+  hearTrial(onTrial: () => void) {
+    this.onTrial = onTrial;
+    return () => { this.onTrial = undefined; };
+  }
+
+  // updateOnTrial says whether an update is on trial, during which the engine refuses every change.
+  async updateOnTrial() {
+    return (await this.request<{ onTrial?: boolean } | undefined>('/api/v1/session/update-trial'))?.onTrial === true;
+  }
+
   setCSRFToken(token: string) {
     this.csrfToken = token;
   }
@@ -270,6 +285,7 @@ export class ApiClient {
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
     const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
     if (response.status === 401) this.clearSession();
+    if (code === updateTrialCode) this.onTrial?.();
     return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
   }
 

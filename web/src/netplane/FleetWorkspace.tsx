@@ -30,6 +30,7 @@ export interface FleetWorkspaceProps {
    */
   overview?: boolean;
   onConnection?: (connected: boolean) => void;
+  onRefused?: (code: string) => void;
 }
 
 // Standalone Netplane's paths from before its routes followed Andaru's.
@@ -48,6 +49,7 @@ export function FleetWorkspace({
   apiPrefix = 'api/v1/fleet',
   overview = false,
   onConnection,
+  onRefused,
 }: FleetWorkspaceProps) {
   // Configure synchronously so child routes render `/network/...` links and hit the API prefix
   // from the very first render and across StrictMode remounts.
@@ -57,6 +59,7 @@ export function FleetWorkspace({
     csrfToken,
     onUnauthorized: onSessionLost,
     onConnection,
+    onRefused,
     consumeActivity: consumeUserActivity,
   });
   const base = overview ? 'network/' : '';
