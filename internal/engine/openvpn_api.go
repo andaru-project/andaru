@@ -226,7 +226,7 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	if req.IncludePrivateKey && !hasCapability(actor, authz.CertificatesManage) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(openvpnPrivateKeyForbidden))
+		denyPermission(w, r, a.audits, actor, msg.New(openvpnPrivateKeyForbidden))
 		return
 	}
 	instances, err := a.store.OpenVPNInstances(r.Context())
