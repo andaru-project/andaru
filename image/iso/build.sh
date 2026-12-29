@@ -97,7 +97,7 @@ volume=$(xorriso -indev "$work/$iso" -pvd_info 2>/dev/null | sed -n 's/^Volume I
 
 # From a BIOS, the x86_64 ISO starts with isolinux, which Fedora CoreOS takes from outside its own packages: from the
 # syslinux that was current when it composed the ISO, at times the previous Fedora release's. The file on the ISO says
-# which, among those that Fedora's repositories hold: each release's first and its newest.
+# which, among all that Fedora's repositories hold: each release's first build and its updates.
 if [ "$arch" = x86_64 ]; then
 	xorriso -osirrox on -indev "$work/$iso" -extract /isolinux/ldlinux.c32 "$work/ldlinux.c32" 2>/dev/null ||
 		fail "$iso has no isolinux/ldlinux.c32"
