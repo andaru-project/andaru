@@ -9,6 +9,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/delegation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of delegated DHCPv6.
@@ -42,7 +43,7 @@ func subnetBits(wan *segment) (int, bool) {
 // delegatedFrom returns the DHCPv6 segment a delegated segment takes its prefix from.
 func delegatedFrom(d *declaration, id string) (segment, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != "delegated" {
+	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != render.IPv6Delegated {
 		return segment{}, false
 	}
 	j := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Segments[i].Addressing.IPv6.From })
@@ -82,7 +83,7 @@ func validateDelegatedDHCP6(d *declaration, wan segment, e dhcp6Entry, p string,
 	// The /64s of the delegated segments on this WAN, at their subnet IDs.
 	var lans []netip.Prefix
 	for _, s := range d.Segments {
-		if a6 := s.Addressing.IPv6; a6.Mode == "delegated" && a6.From == wan.ID {
+		if a6 := s.Addressing.IPv6; a6.Mode == render.IPv6Delegated && a6.From == wan.ID {
 			if n, err := strconv.ParseUint(a6.SubnetID, 16, 16); err == nil {
 				if lan, ok := delegation.Place(base, n, 64); ok {
 					lans = append(lans, lan)

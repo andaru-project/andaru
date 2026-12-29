@@ -16,6 +16,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the topology validation.
@@ -132,7 +133,7 @@ func validateTopology(d *declaration) []FieldError {
 		}
 		links[l.ID] = l
 		indexes[l.ID] = i
-		if l.Kind == "ethernet" {
+		if l.Kind == render.LinkEthernet {
 			m, e := net.ParseMAC(l.PermanentMAC)
 			if e != nil || len(m) != 6 {
 				bad(p+"/permanentMac", msg.New(topologyMacInvalid))
@@ -153,14 +154,14 @@ func validateTopology(d *declaration) []FieldError {
 				macs[l.PermanentMAC] = true
 			}
 		}
-		if l.Kind == "vlan" && l.VLANID != nil {
+		if l.Kind == render.LinkVLAN && l.VLANID != nil {
 			key := l.Parent + ":" + strconv.Itoa(*l.VLANID)
 			if vlans[key] {
 				bad(p+"/vlanId", msg.New(topologyVlanDuplicate))
 			}
 			vlans[key] = true
 		}
-		if l.Kind == "bridge" {
+		if l.Kind == render.LinkBridge {
 			if l.STP == nil || !*l.STP {
 				if l.STPPriority != nil {
 					bad(p+"/stpPriority", msg.New(topologyStpRequired))
@@ -186,7 +187,7 @@ func validateTopology(d *declaration) []FieldError {
 				}
 			}
 		}
-		if l.Kind == "bond" {
+		if l.Kind == render.LinkBond {
 			if l.LACPRate != "" && l.Mode != "802.3ad" {
 				bad(p+"/lacpRate", msg.New(topologyLacpRateMode))
 			}
@@ -210,11 +211,11 @@ func validateTopology(d *declaration) []FieldError {
 		p := fmt.Sprintf("/links/%d", i)
 		if l.Parent != "" {
 			parent, ok := links[l.Parent]
-			if !ok || parent.Kind == "pppoe" {
+			if !ok || parent.Kind == render.LinkPPPoE {
 				bad(p+"/parent", msg.New(topologyParentNotEthernet))
 			} else {
 				overhead := 0
-				if l.Kind == "pppoe" {
+				if l.Kind == render.LinkPPPoE {
 					overhead = 8
 				}
 				if l.MTU > parent.MTU-overhead {
@@ -228,7 +229,7 @@ func validateTopology(d *declaration) []FieldError {
 		}
 		for j, m := range linkMembers(*l) {
 			target, ok := links[m]
-			if !ok || target.Kind == "pppoe" || target.Kind == "bridge" || (l.Kind == "bond" && target.Kind != "ethernet") {
+			if !ok || target.Kind == render.LinkPPPoE || target.Kind == render.LinkBridge || (l.Kind == render.LinkBond && target.Kind != render.LinkEthernet) {
 				bad(fmt.Sprintf("%s/members/%d", p, j), msg.New(topologyMemberInvalid))
 			}
 			edge[l.ID] = append(edge[l.ID], m)
@@ -293,10 +294,10 @@ func validateTopology(d *declaration) []FieldError {
 			if _, ok := slave[s.Link]; ok {
 				bad(p+"/link", msg.New(topologySegmentUseMaster))
 			}
-			if s.Addressing.IPv6.Mode != "none" && l.MTU < 1280 {
+			if s.Addressing.IPv6.Mode != render.IPv6None && l.MTU < 1280 {
 				bad(p+"/addressing/ipv6", msg.New(topologyIpv6Mtu))
 			}
-			if (s.Addressing.IPv4.Mode == "ppp" && l.Kind != "pppoe") || (l.Kind == "pppoe" && s.Addressing.IPv4.Mode != "ppp" && s.Addressing.IPv4.Mode != "none") {
+			if (s.Addressing.IPv4.Mode == render.IPv4PPP && l.Kind != render.LinkPPPoE) || (l.Kind == render.LinkPPPoE && s.Addressing.IPv4.Mode != render.IPv4PPP && s.Addressing.IPv4.Mode != render.IPv4None) {
 				bad(p+"/addressing/ipv4/mode", msg.New(topologyIpv4ModeKind))
 			}
 		}
@@ -309,13 +310,13 @@ func validateTopology(d *declaration) []FieldError {
 		}
 		if ra := a6.RA; ra != nil {
 			path := p + "/addressing/ipv6/ra"
-			if ra.mode() != "disabled" && a6.Mode == "none" {
+			if ra.mode() != render.RADisabled && a6.Mode == render.IPv6None {
 				bad(path, msg.New(topologyRaRequiresIPv6))
 			}
 			if l := ra.RouterLifetime; l != nil && *l != 0 && (*l < 4 || *l > 9000) {
 				bad(path+"/routerLifetime", msg.New(topologyRaRouterLifetime))
 			}
-			if a6.Mode == "delegated" {
+			if a6.Mode == render.IPv6Delegated {
 				// networkd has no setting for them: the upstream lease decides.
 				for field, set := range map[string]bool{"validLifetime": ra.ValidLifetime != nil, "preferredLifetime": ra.PreferredLifetime != nil} {
 					if set {
@@ -341,9 +342,9 @@ func validateTopology(d *declaration) []FieldError {
 				}
 			}
 		}
-		if a6.Mode == "delegated" {
+		if a6.Mode == render.IPv6Delegated {
 			source, ok := segments[a6.From]
-			if !ok || source.ID == s.ID || source.Addressing.IPv6.Mode != "dhcp6" {
+			if !ok || source.ID == s.ID || source.Addressing.IPv6.Mode != render.IPv6DHCP6 {
 				bad(p+"/addressing/ipv6/from", msg.New(topologyPrefixSourceInvalid))
 			}
 			n, e := strconv.ParseUint(a6.SubnetID, 16, 16)
@@ -363,7 +364,7 @@ func validateTopology(d *declaration) []FieldError {
 		}
 		if dns := s.Addressing.DNS; dns != nil {
 			path := p + "/addressing/dns"
-			if s.Addressing.IPv4.Mode == "none" && a6.Mode == "none" {
+			if s.Addressing.IPv4.Mode == render.IPv4None && a6.Mode == render.IPv6None {
 				bad(path, msg.New(topologyDnsNeedsAddresses))
 			}
 			// systemd-resolved asks every link that has servers, so two segments would split the host's lookups.

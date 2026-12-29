@@ -27,6 +27,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const (
@@ -260,7 +261,7 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Er
 		return host.LinkStatus{}, msg.New(ddnsWaitingLinks)
 	}
 	match := func(l host.LinkStatus) bool { return l.Name == f.LinkName && l.Name != "" }
-	if f.LinkKind == "ethernet" {
+	if f.LinkKind == render.LinkEthernet {
 		match = func(l host.LinkStatus) bool {
 			return l.Kind == "" && f.PermanentMAC != "" && strings.EqualFold(l.PermanentAddress, strings.TrimSpace(f.PermanentMAC))
 		}
@@ -268,7 +269,7 @@ func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Er
 	if i := slices.IndexFunc(a.links, match); i >= 0 {
 		return a.links[i], nil
 	}
-	if f.LinkKind == "ethernet" {
+	if f.LinkKind == render.LinkEthernet {
 		return host.LinkStatus{}, msg.New(ddnsWaitingNoHardware)
 	}
 	return host.LinkStatus{}, msg.New(ddnsWaitingUplinkDown)

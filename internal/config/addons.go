@@ -173,7 +173,7 @@ func addonPropIsSecretRef(cat *addon.Catalog, addonID, path string) (knownAddon,
 	props := m.Properties
 	var prop *addon.Property
 	for _, token := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
-		if _, err := strconv.Atoi(token); err == nil && prop != nil && prop.Type == "object-list" {
+		if _, err := strconv.Atoi(token); err == nil && prop != nil && prop.Type == addon.TypeObjectList {
 			props = prop.Items // a row of the list
 			continue
 		}
@@ -184,7 +184,7 @@ func addonPropIsSecretRef(cat *addon.Catalog, addonID, path string) (knownAddon,
 		}
 		prop, props = &props[i], nil
 	}
-	return true, prop != nil && prop.Type == "secret-reference"
+	return true, prop != nil && prop.Type == addon.TypeSecretReference
 }
 
 func validateAddons(d *declaration) []FieldError {

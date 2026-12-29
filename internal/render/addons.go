@@ -78,9 +78,9 @@ func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files ma
 		}
 	}
 	switch b.Format {
-	case "bundle":
+	case addon.CertificateBundle:
 		set(b.Name+".pem", chain+key, "BUNDLE", b.BundleEnv)
-	case "split":
+	case addon.CertificateSplit:
 		set(b.Name+".crt", chain, "CERT", b.CertEnv)
 		set(b.Name+".key", key, "KEY", b.KeyEnv)
 	default:
@@ -97,8 +97,8 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 		files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id}, certPEM, chainPEM, "")
 		return files
 	}
-	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "split"}, certPEM, chainPEM, key)
-	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "bundle"}, certPEM, chainPEM, key)
+	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.CertificateSplit}, certPEM, chainPEM, key)
+	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.CertificateBundle}, certPEM, chainPEM, key)
 	maps.Copy(files, bundle)
 	return files
 }
@@ -155,22 +155,22 @@ func addonListJSON(items []addon.Property, v any, refs *addonListRefs, listPath,
 		rowPath := fmt.Sprintf("%s/%d", path, i)
 		for _, item := range items {
 			switch item.Type {
-			case "certificate-reference":
+			case addon.TypeCertificateReference:
 				if id, ok := row[item.Name].(string); ok {
 					c, seen := refs.certs[id]
 					if !seen {
 						c.path = listPath
 					}
-					c.placesKey = c.placesKey || item.Format != "trust"
+					c.placesKey = c.placesKey || item.Format != addon.FormatTrust
 					refs.certs[id] = c
 					base := addonCertsContDir + "/cert-" + id
-					if item.Format == "trust" {
+					if item.Format == addon.FormatTrust {
 						row[item.Name] = map[string]string{"id": id, "cert": base + ".crt"}
 					} else {
 						row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
 					}
 				}
-			case "secret-reference":
+			case addon.TypeSecretReference:
 				if ref, ok := row[item.Name].(map[string]any); ok {
 					if file, ok := refs.secret(ref, rowPath+"/"+item.Name); ok {
 						row[item.Name] = map[string]string{"file": file}
@@ -178,7 +178,7 @@ func addonListJSON(items []addon.Property, v any, refs *addonListRefs, listPath,
 						delete(row, item.Name)
 					}
 				}
-			case "object-list": // an unset nested list is written empty, as a top-level one is
+			case addon.TypeObjectList: // an unset nested list is written empty, as a top-level one is
 				row[item.Name] = addonListJSON(item.Items, row[item.Name], refs, listPath, rowPath+"/"+item.Name)
 			}
 		}
@@ -290,7 +290,7 @@ func stripSecretViews(props []addon.Property, settings map[string]any) map[strin
 	out := maps.Clone(settings)
 	for _, prop := range props {
 		switch prop.Type {
-		case "secret-reference":
+		case addon.TypeSecretReference:
 			if ref, ok := out[prop.Name].(map[string]any); ok {
 				ref = maps.Clone(ref)
 				delete(ref, "isSet")
@@ -298,7 +298,7 @@ func stripSecretViews(props []addon.Property, settings map[string]any) map[strin
 				delete(ref, "version")
 				out[prop.Name] = ref
 			}
-		case "object-list":
+		case addon.TypeObjectList:
 			if rows, ok := out[prop.Name].([]any); ok {
 				rows = slices.Clone(rows)
 				for i, r := range rows {
@@ -420,9 +420,9 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		val, present := settings[prop.Name]
 		if !present { // an unset list or text is written empty, so the add-on always finds its file
 			switch prop.Type {
-			case "object-list":
+			case addon.TypeObjectList:
 				val = []any{}
-			case "text":
+			case addon.TypeText:
 				val = ""
 			default:
 				continue
@@ -430,7 +430,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 		propPath := basePath + "/settings/" + prop.Name
 
-		if prop.Type == "secret-reference" {
+		if prop.Type == addon.TypeSecretReference {
 			secMap, ok := val.(map[string]any)
 			if !ok {
 				r.find("error", "SECRET_UNRESOLVED", propPath, msg.New(addonsSecretReferenceInvalid))
@@ -443,7 +443,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 				r.find("error", "SECRET_UNRESOLVED", propPath, msg.New(addonsSecretUnresolved))
 				continue
 			}
-			if prop.Binding != nil && prop.Binding.Type == "file" {
+			if prop.Binding != nil && prop.Binding.Type == addon.BindFile {
 				fileName := addonSecretFileName(m.Slug, prop.Binding.Name)
 				contPath := addonSecretsContDir + "/" + fileName
 				secrets = append(secrets, renderedAddonSecret{
@@ -459,11 +459,11 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			continue
 		}
 
-		if prop.Type == "certificate-reference" {
+		if prop.Type == addon.TypeCertificateReference {
 			id, _ := val.(string)
 			var key secret.SecretValue
 			hasKey := true // only trusted: its key is not placed
-			if prop.Format != "trust" {
+			if prop.Format != addon.FormatTrust {
 				key, hasKey = r.In.CertificateKeys[id]
 			}
 			if !hasKey {
@@ -476,8 +476,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			maps.Copy(envMap, env)
 			continue
 		}
-		if prop.Binding != nil && prop.Binding.Type == "file" && prop.Binding.Format == "json" {
-			if prop.Type == "object-list" {
+		if prop.Binding != nil && prop.Binding.Type == addon.BindFile && prop.Binding.Format == addon.FileJSON {
+			if prop.Type == addon.TypeObjectList {
 				val = addonListJSON(prop.Items, val, listRefs, propPath, propPath)
 			}
 			raw, err := json.Marshal(val)
@@ -491,7 +491,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 		if prop.Binding == nil {
 			// Scripts read unbound settings: the certificates their lists name are placed for them too.
-			if prop.Type == "object-list" && m.Scripts != nil {
+			if prop.Type == addon.TypeObjectList && m.Scripts != nil {
 				addonListJSON(prop.Items, val, listRefs, propPath, propPath)
 			}
 			continue
@@ -801,7 +801,7 @@ func runtimeDirectory(m *addon.Manifest) string {
 func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, execArgs *[]string) bool {
 	b := prop.Binding
 	switch prop.Type {
-	case "string", "zone-reference", "reference":
+	case addon.TypeString, addon.TypeZoneReference, addon.TypeReference:
 		s, ok := val.(string)
 		if !ok {
 			return true
@@ -810,25 +810,25 @@ func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, e
 			return false
 		}
 		emitScalarBinding(prop.Name, b, s, envMap, execArgs)
-	case "boolean":
+	case addon.TypeBoolean:
 		bv, ok := val.(bool)
 		if !ok {
 			return true
 		}
-		if b.Type == "argument" && b.Style == "flag" {
+		if b.Type == addon.BindArgument && b.Style == "flag" {
 			if bv {
 				*execArgs = append(*execArgs, b.Name)
 			}
 			return true
 		}
 		emitScalarBinding(prop.Name, b, strconv.FormatBool(bv), envMap, execArgs)
-	case "integer":
+	case addon.TypeInteger:
 		iv, ok := addon.ToExactInt64(val)
 		if !ok {
 			return true
 		}
 		emitScalarBinding(prop.Name, b, strconv.FormatInt(iv, 10), envMap, execArgs)
-	case "enum":
+	case addon.TypeEnum:
 		if s, ok := val.(string); ok {
 			if hasUnsafeDirectiveChar(s) {
 				return false
@@ -850,7 +850,7 @@ func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, e
 			return true
 		}
 		emitListBinding(prop.Name, b, items, envMap, execArgs)
-	case "string-list":
+	case addon.TypeStringList:
 		items, ok := addon.ToStringSlice(val)
 		if !ok || len(items) == 0 {
 			return true
@@ -867,9 +867,9 @@ func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, e
 
 func emitScalarBinding(propName string, b *addon.Binding, v string, envMap map[string]string, execArgs *[]string) {
 	switch b.Type {
-	case "environment":
+	case addon.BindEnvironment:
 		envMap[cmp.Or(b.Name, propName)] = v
-	case "argument":
+	case addon.BindArgument:
 		*execArgs = append(*execArgs, b.Name, v)
 	}
 }
@@ -879,10 +879,10 @@ func emitListBinding(propName string, b *addon.Binding, items []string, envMap m
 		return
 	}
 	switch b.Encoding.Mode {
-	case "join":
+	case addon.EncodeJoin:
 		emitScalarBinding(propName, b, strings.Join(items, b.Encoding.Separator), envMap, execArgs)
-	case "repeat":
-		if b.Type != "argument" {
+	case addon.EncodeRepeat:
+		if b.Type != addon.BindArgument {
 			return
 		}
 		for _, item := range items {

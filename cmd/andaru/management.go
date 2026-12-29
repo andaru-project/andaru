@@ -13,6 +13,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // managementState is what management reads through the engine: the saved version it read, the management segment,
@@ -53,7 +54,7 @@ func (s managementState) ipv4() map[string]any {
 func (s managementState) address() netip.Prefix {
 	ipv4 := s.ipv4()
 	addresses, _ := ipv4["addresses"].([]any)
-	if ipv4["mode"] != "static" || len(addresses) != 1 {
+	if ipv4["mode"] != string(render.IPv4Static) || len(addresses) != 1 {
 		return netip.Prefix{}
 	}
 	first, _ := addresses[0].(string)
@@ -77,7 +78,7 @@ func managementChanges(s managementState, mac string, address netip.Prefix, dhcp
 			return config.Changes{}, errors.New("the management segment has no link here; change its port in the web interface")
 		}
 		link := objectMap(*s.Link)
-		if link["kind"] != "ethernet" {
+		if link["kind"] != string(render.LinkEthernet) {
 			return config.Changes{}, fmt.Errorf("the management segment is on a %v link; change its ports in the web interface", link["kind"])
 		}
 		for _, other := range s.Links {
@@ -89,18 +90,18 @@ func managementChanges(s managementState, mac string, address netip.Prefix, dhcp
 		replace(config.CollectionLinks, *s.Link, link)
 	}
 	if address != s.address() {
-		if addresses, _ := s.ipv4()["addresses"].([]any); s.ipv4()["mode"] == "static" && len(addresses) > 1 {
+		if addresses, _ := s.ipv4()["addresses"].([]any); s.ipv4()["mode"] == string(render.IPv4Static) && len(addresses) > 1 {
 			return config.Changes{}, errors.New("the management segment has several addresses; change them in the web interface")
 		}
 		segment := objectMap(s.Segment)
 		addressing, _ := segment["addressing"].(map[string]any)
-		ipv4 := map[string]any{"mode": "static"}
-		if old := s.ipv4(); old["mode"] == "static" {
+		ipv4 := map[string]any{"mode": string(render.IPv4Static)}
+		if old := s.ipv4(); old["mode"] == string(render.IPv4Static) {
 			ipv4 = old // the gateway stays: the engine refuses one the new subnet no longer takes
 		}
 		ipv4["addresses"] = []any{address.String()}
 		if addressing == nil {
-			addressing = map[string]any{"ipv6": map[string]any{"mode": "none"}}
+			addressing = map[string]any{"ipv6": map[string]any{"mode": string(render.IPv6None)}}
 		}
 		addressing["ipv4"] = ipv4
 		segment["addressing"] = addressing
@@ -291,7 +292,7 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 		return cancelled(err)
 	}
 	address := s.address()
-	if !address.IsValid() && s.ipv4()["mode"] == "static" {
+	if !address.IsValid() && s.ipv4()["mode"] == string(render.IPv4Static) {
 		fmt.Fprintln(stdout, "The management segment has several addresses: change them in the web interface.")
 	} else if address, err = askAddress(ctx, stderr, address); err != nil {
 		return cancelled(err)

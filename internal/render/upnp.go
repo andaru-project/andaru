@@ -267,7 +267,7 @@ func (r *renderer) upnpTaken() []string {
 // one. A 1:1 entry's destination NAT runs ahead of miniupnpd's chain, so a mapping on its address never sees traffic.
 func (r *renderer) upnpPublicAddress() string {
 	ext, _ := r.segmentByID(r.d.UPnP.ExternalSegment)
-	if ext.Addressing.IPv4.Mode != "static" {
+	if ext.Addressing.IPv4.Mode != IPv4Static {
 		return ""
 	}
 	mapped := func(a netip.Addr) bool {

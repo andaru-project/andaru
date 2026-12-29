@@ -10,12 +10,12 @@ import (
 
 // SavedLink is a link as Andaru's saved configuration declares it.
 type SavedLink struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`
-	PermanentMAC string `json:"permanentMac"`
-	Parent       string `json:"parent"`
-	VLANID       *int   `json:"vlanId"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Kind         render.LinkKind `json:"kind"`
+	PermanentMAC string          `json:"permanentMac"`
+	Parent       string          `json:"parent"`
+	VLANID       *int            `json:"vlanId"`
 }
 
 // Observed is a box's interfaces as the renderer binds saved links to them.
@@ -53,7 +53,7 @@ func IfNames(saved []SavedLink, o Observed) map[string]string {
 	}
 	names := render.KernelNames(named)
 	for _, l := range saved {
-		if l.Kind == "ethernet" {
+		if l.Kind == render.LinkEthernet {
 			names[l.ID] = o.nics[strings.ToLower(strings.TrimSpace(l.PermanentMAC))]
 		} else if kind, ok := o.kinds[names[l.ID]]; ok && kind != render.KernelKind(l.Kind) {
 			delete(names, l.ID)

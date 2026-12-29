@@ -335,9 +335,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			}
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
 			switch {
-			case i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil:
+			case i >= 0 && manifest.Properties[i].Type == addon.TypeCertificateReference && manifest.Properties[i].Binding != nil:
 				prop := manifest.Properties[i]
-				needsKey = prop.Format != "trust"
+				needsKey = prop.Format != addon.FormatTrust
 				files, _ = render.CertificateFiles(prop.Binding, m.CertPEM, m.ChainPEM, key())
 			case placed("cert-" + consumer.CertificateID + ".crt"):
 				// A certificate a settings list names: realized when the live generation placed its files, its key
@@ -420,7 +420,7 @@ func trustedInList(m *addon.Manifest, consumers []config.CertificateConsumer, id
 			}
 			prop = prop.Items[j]
 		}
-		return prop.Type == "certificate-reference" && prop.Format == "trust"
+		return prop.Type == addon.TypeCertificateReference && prop.Format == addon.FormatTrust
 	})
 }
 

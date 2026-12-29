@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the DHCP and DNS services.
@@ -108,7 +109,7 @@ func servedPrefix(d *declaration, id string) (netip.Prefix, bool) {
 // address the DNS service listens on, whatever prefix the upstream delegates.
 func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || (d.Segments[i].Addressing.IPv6.Mode != "static" && d.Segments[i].Addressing.IPv6.Mode != "delegated") {
+	if i < 0 || (d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static && d.Segments[i].Addressing.IPv6.Mode != render.IPv6Delegated) {
 		return netip.Prefix{}, false
 	}
 	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {
@@ -122,7 +123,7 @@ func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 // ownAddresses are a static segment's IPv4 addresses, none of which DHCP may hand out.
 func ownAddresses(d *declaration, id string) []netip.Prefix {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv4.Mode != "static" {
+	if i < 0 || d.Segments[i].Addressing.IPv4.Mode != render.IPv4Static {
 		return nil
 	}
 	var out []netip.Prefix
@@ -347,7 +348,7 @@ func validateServices(d *declaration) []FieldError {
 // servedV6Static is a static IPv6 segment's first /64 that is not link-local: the subnet DHCPv6 serves.
 func servedV6Static(d *declaration, id string) (netip.Prefix, bool) {
 	i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
-	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != "static" {
+	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static {
 		return netip.Prefix{}, false
 	}
 	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {

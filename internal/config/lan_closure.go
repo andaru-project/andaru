@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
@@ -77,7 +79,7 @@ func managementLAN(d declaration) ([]byte, error) {
 	}
 	// A reset keeps the static IPv4 address only: IPv6, and the advertisements and delegated prefix it needs, stay behind.
 	keptSegment := *seg
-	keptSegment.Addressing.IPv6 = ipv6{Mode: "none"}
+	keptSegment.Addressing.IPv6 = ipv6{Mode: render.IPv6None}
 	kept := *d.Management
 	kept.RecoverySegments, kept.Zones = nil, nil // the closure holds the management segment only
 	kept.SSH = nil                               // a factory reset turns SSH off; a standby takes it back
@@ -95,8 +97,11 @@ func managementLAN(d declaration) ([]byte, error) {
 		Zones         []zone          `json:"zones"`
 		Addresses     []address       `json:"addresses"`
 		DHCP          *ManagementDHCP `json:"dhcp,omitempty"`
-	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment}, zones, addresses, dhcp})
+	}{lanClosureKind, 1, kept, ancestry, []segment{keptSegment}, zones, addresses, dhcp})
 }
+
+// lanClosureKind is the kind a LAN closure names itself.
+const lanClosureKind = "lan-closure"
 
 // lanClosure is a LAN closure as managementLAN writes it, read back: what the kept LAN and the standby configuration
 // are built from.
@@ -217,13 +222,13 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 	}
 	var declarationBody []byte
 	switch doc.Kind {
-	case "lan-closure":
+	case lanClosureKind:
 		if doc.Management != nil {
 			doc.Management.Certificate = "" // the copy holds no certificate: the web interface serves its bootstrap one
 		}
 		// A copy edited to hold IPv6 keeps the static IPv4 address only, as managementLAN writes it.
 		for i := range doc.Segments {
-			doc.Segments[i].Addressing.IPv6 = ipv6{Mode: "none"}
+			doc.Segments[i].Addressing.IPv6 = ipv6{Mode: render.IPv6None}
 		}
 		d := doc.declaration()
 		// A copy without its management segment is refused; validation below refuses one without a static IPv4 address

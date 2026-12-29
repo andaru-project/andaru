@@ -114,7 +114,7 @@ func validateObject(props []Property, raw map[string]any, base string, validZone
 			continue
 		}
 		var verrs []FieldError
-		if prop.Type == "object-list" {
+		if prop.Type == TypeObjectList {
 			val, verrs = validateRows(prop, val, p, validZones, validCerts, complete)
 		} else {
 			verrs = validateValue(prop, val, p, validZones, validCerts)
@@ -143,7 +143,7 @@ func visible(prop *Property, siblings []Property, raw map[string]any) bool {
 		if !ok || v == nil {
 			v = siblings[k].Default
 		}
-		if v == nil && siblings[k].Type == "boolean" {
+		if v == nil && siblings[k].Type == TypeBoolean {
 			v = false // an unset boolean shows unchecked
 		}
 		if !conditionHolds(v, c.In) {
@@ -211,11 +211,11 @@ func checkReferences(props []Property, obj map[string]any, base string, topProps
 		}
 		p := base + "/" + escapePointer(prop.Name)
 		switch prop.Type {
-		case "object-list":
+		case TypeObjectList:
 			for j, row := range v.([]any) {
 				errs = append(errs, checkReferences(prop.Items, row.(map[string]any), fmt.Sprintf("%s/%d", p, j), topProps, top)...)
 			}
-		case "reference":
+		case TypeReference:
 			key := v.(string)
 			name := strings.TrimPrefix(prop.List, "/")
 			list := topProps[slices.IndexFunc(topProps, func(t Property) bool { return t.Name == name })]
@@ -255,14 +255,14 @@ func deprecations(props []Property, obj map[string]any, base string) []Deprecati
 			out = append(out, Deprecation{Path: p, Deprecated: *prop.Deprecated})
 		}
 		switch prop.Type {
-		case "enum":
+		case TypeEnum:
 			items, _ := toStringSlice(v)
 			for j, item := range items {
 				if k := slices.IndexFunc(prop.Options, func(o EnumOption) bool { return o.Value == item }); k >= 0 && prop.Options[k].Deprecated != nil {
 					out = append(out, Deprecation{Path: fmt.Sprintf("%s/%d", p, j), Deprecated: *prop.Options[k].Deprecated})
 				}
 			}
-		case "object-list":
+		case TypeObjectList:
 			rows, _ := v.([]any)
 			for j, r := range rows {
 				if row, ok := r.(map[string]any); ok {
@@ -299,11 +299,11 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		return []FieldError{fieldError(p, msg.New(settingsNullValue))}
 	}
 	switch prop.Type {
-	case "reference":
+	case TypeReference:
 		if s, ok := val.(string); !ok || s == "" {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedRowKey))}
 		}
-	case "string", "text":
+	case TypeString, TypeText:
 		s, ok := val.(string)
 		if !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedString))}
@@ -311,7 +311,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		if strings.ContainsRune(s, 0) {
 			return []FieldError{fieldError(p, msg.New(settingsNulByte))}
 		}
-		if prop.Type == "string" && strings.ContainsAny(s, "\r\n") {
+		if prop.Type == TypeString && strings.ContainsAny(s, "\r\n") {
 			return []FieldError{fieldError(p, msg.New(settingsNewline))}
 		}
 		n := utf8.RuneCountInString(s)
@@ -329,7 +329,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 				return []FieldError{fieldError(p, msg.New(settingsPatternMismatch))}
 			}
 		}
-	case "string-list":
+	case TypeStringList:
 		items, ok := toStringSlice(val)
 		if !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedStringArray))}
@@ -343,7 +343,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		}
 		seen := map[string]bool{}
 		sep := ""
-		if prop.Binding != nil && prop.Binding.Encoding != nil && prop.Binding.Encoding.Mode == "join" {
+		if prop.Binding != nil && prop.Binding.Encoding != nil && prop.Binding.Encoding.Mode == EncodeJoin {
 			sep = prop.Binding.Encoding.Separator
 		}
 		for i, item := range items {
@@ -366,11 +366,11 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 			}
 		}
 		return errs
-	case "boolean":
+	case TypeBoolean:
 		if _, ok := val.(bool); !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedBoolean))}
 		}
-	case "integer":
+	case TypeInteger:
 		iv, ok := toExactInt64(val)
 		if !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedInteger))}
@@ -382,7 +382,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		if prop.Maximum != nil && f > *prop.Maximum {
 			return []FieldError{fieldError(p, msg.New(settingsValueAboveMax).With(map[string]any{"max": *prop.Maximum}))}
 		}
-	case "enum":
+	case TypeEnum:
 		items, ok := toStringSlice(val)
 		if !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedEnumArray))}
@@ -405,7 +405,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 			seen[item] = true
 		}
 		return errs
-	case "secret-reference":
+	case TypeSecretReference:
 		m, ok := val.(map[string]any)
 		if !ok {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedSecretReference))}
@@ -424,7 +424,7 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 				return []FieldError{fieldError(p+"/unresolved", msg.New(settingsUnresolvedNotBoolean))}
 			}
 		}
-	case "zone-reference":
+	case TypeZoneReference:
 		id, ok := val.(string)
 		if !ok || id == "" {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedZone))}
@@ -432,10 +432,10 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		if validZones != nil && !validZones[id] {
 			return []FieldError{fieldError(p, msg.New(settingsZoneUnknown).With(map[string]any{"zone": id}))}
 		}
-	case "certificate-reference":
+	case TypeCertificateReference:
 		id, ok := val.(string)
 		// Only trusted, a reference may name a CA too: its key is not placed.
-		trust := prop.Format == "trust"
+		trust := prop.Format == FormatTrust
 		if !ok || !CertificateIDPattern.MatchString(id) && !(trust && CAIDPattern.MatchString(id)) {
 			if trust {
 				return []FieldError{fieldError(p, msg.New(settingsExpectedTrustCertificate))}
@@ -516,11 +516,11 @@ func (m *Manifest) WalkCertificateRefs(settings map[string]any, fn func(path, id
 		for _, prop := range props {
 			at := base + "/" + escapePointer(prop.Name)
 			switch prop.Type {
-			case "certificate-reference":
+			case TypeCertificateReference:
 				if id, ok := values[prop.Name].(string); ok && id != "" {
-					fn(at, id, prop.Format == "trust")
+					fn(at, id, prop.Format == FormatTrust)
 				}
-			case "object-list":
+			case TypeObjectList:
 				rows, _ := values[prop.Name].([]any)
 				for i, r := range rows {
 					if row, ok := r.(map[string]any); ok {

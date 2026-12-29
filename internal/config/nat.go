@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of NAT.
@@ -253,7 +254,7 @@ func validateNAT(d *declaration) []FieldError {
 	// traffic and the outbound masquerade use. 1:1 may take over an extra address, pfSense's IP alias, but never these.
 	var own, primary []netip.Addr
 	for _, s := range d.Segments {
-		if s.Addressing.IPv4.Mode != "static" {
+		if s.Addressing.IPv4.Mode != render.IPv4Static {
 			continue
 		}
 		for j, raw := range slices.Sorted(slices.Values(s.Addressing.IPv4.Addresses)) {

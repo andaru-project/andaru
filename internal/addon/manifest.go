@@ -530,13 +530,13 @@ type Runtime struct {
 	Image              string            `json:"image"`
 	ImageTag           string            `json:"imageTag"`
 	Network            string            `json:"network"`
-	Profile            string            `json:"profile,omitempty"`
+	Profile            Profile           `json:"profile,omitempty"`
 	Capabilities       []string          `json:"capabilities,omitempty"`
 	Devices            []string          `json:"devices,omitempty"`
 	Command            []string          `json:"command,omitempty"`
 	Args               []string          `json:"args,omitempty"`
 	Env                map[string]string `json:"env,omitempty"`
-	SettingsActivation string            `json:"settingsActivation,omitempty"`
+	SettingsActivation Activation        `json:"settingsActivation,omitempty"`
 	StopTimeoutSeconds *int              `json:"stopTimeoutSeconds,omitempty"`
 	HostAccess         []HostAccess      `json:"hostAccess,omitempty"`
 }
@@ -594,11 +594,11 @@ func validatePort(p PortSpec, path string, bad func(p string, m *msg.Error)) {
 }
 
 type EndpointSpec struct {
-	Name        string `json:"name"`
-	Protocol    string `json:"protocol"`
-	Port        int    `json:"port"`
-	PortSetting string `json:"portSetting,omitempty"`
-	Exposure    string `json:"exposure"`
+	Name        string   `json:"name"`
+	Protocol    string   `json:"protocol"`
+	Port        int      `json:"port"`
+	PortSetting string   `json:"portSetting,omitempty"`
+	Exposure    Exposure `json:"exposure"`
 }
 
 // EndpointPort returns the effective listening port for endpoint name under settings,
@@ -652,9 +652,9 @@ type LogSpec struct {
 }
 
 type LogSource struct {
-	Type    string `json:"type"`
-	Storage string `json:"storage,omitempty"`
-	Path    string `json:"path,omitempty"`
+	Type    LogSourceType `json:"type"`
+	Storage string        `json:"storage,omitempty"`
+	Path    string        `json:"path,omitempty"`
 }
 
 // DefaultMetric is the reserved metric name of an add-on's default metric, served without a name.
@@ -732,23 +732,23 @@ type Deprecated struct {
 }
 
 type Property struct {
-	Name        string       `json:"name"`
-	Type        string       `json:"type"`
-	Format      string       `json:"format,omitempty"`
-	ItemFormat  string       `json:"itemFormat,omitempty"`
-	Pattern     string       `json:"pattern,omitempty"`
-	MinLength   *int         `json:"minLength,omitempty"`
-	MaxLength   *int         `json:"maxLength,omitempty"`
-	Minimum     *float64     `json:"minimum,omitempty"`
-	Maximum     *float64     `json:"maximum,omitempty"`
-	MinItems    *int         `json:"minItems,omitempty"`
-	MaxItems    *int         `json:"maxItems,omitempty"`
-	Options     []EnumOption `json:"options,omitempty"`
-	Required    bool         `json:"required,omitempty"`
-	Default     any          `json:"default,omitempty"`
-	Title       Text         `json:"title"`
-	Description *Text        `json:"description,omitempty"`
-	Binding     *Binding     `json:"binding,omitempty"`
+	Name        string         `json:"name"`
+	Type        PropertyType   `json:"type"`
+	Format      PropertyFormat `json:"format,omitempty"`
+	ItemFormat  PropertyFormat `json:"itemFormat,omitempty"`
+	Pattern     string         `json:"pattern,omitempty"`
+	MinLength   *int           `json:"minLength,omitempty"`
+	MaxLength   *int           `json:"maxLength,omitempty"`
+	Minimum     *float64       `json:"minimum,omitempty"`
+	Maximum     *float64       `json:"maximum,omitempty"`
+	MinItems    *int           `json:"minItems,omitempty"`
+	MaxItems    *int           `json:"maxItems,omitempty"`
+	Options     []EnumOption   `json:"options,omitempty"`
+	Required    bool           `json:"required,omitempty"`
+	Default     any            `json:"default,omitempty"`
+	Title       Text           `json:"title"`
+	Description *Text          `json:"description,omitempty"`
+	Binding     *Binding       `json:"binding,omitempty"`
 	// Items, Key and Columns describe an object-list's rows, its key item and the items its table shows.
 	Items   []Property `json:"items,omitempty"`
 	Key     string     `json:"key,omitempty"`
@@ -773,13 +773,13 @@ type EnumOption struct {
 }
 
 type Binding struct {
-	Type     string    `json:"type"`
-	Name     string    `json:"name,omitempty"`
-	Style    string    `json:"style,omitempty"`
-	Format   string    `json:"format,omitempty"`
-	Env      string    `json:"env,omitempty"`
-	Prefix   string    `json:"prefix,omitempty"`
-	Encoding *Encoding `json:"encoding,omitempty"`
+	Type     BindingType   `json:"type"`
+	Name     string        `json:"name,omitempty"`
+	Style    string        `json:"style,omitempty"`
+	Format   BindingFormat `json:"format,omitempty"`
+	Env      string        `json:"env,omitempty"`
+	Prefix   string        `json:"prefix,omitempty"`
+	Encoding *Encoding     `json:"encoding,omitempty"`
 	// CertEnv, KeyEnv and BundleEnv name extra variables a certificate binding sets to its files' container paths.
 	CertEnv   string `json:"certEnv,omitempty"`
 	KeyEnv    string `json:"keyEnv,omitempty"`
@@ -787,8 +787,8 @@ type Binding struct {
 }
 
 type Encoding struct {
-	Mode      string `json:"mode"`
-	Separator string `json:"separator,omitempty"`
+	Mode      EncodingMode `json:"mode"`
+	Separator string       `json:"separator,omitempty"`
 }
 
 // ParseManifest strictly parses and validates a manifest.json payload.
@@ -817,10 +817,10 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	}
 	// Apply documented defaults.
 	if m.Runtime.Profile == "" {
-		m.Runtime.Profile = "unprivileged"
+		m.Runtime.Profile = ProfileUnprivileged
 	}
 	if m.Runtime.SettingsActivation == "" {
-		m.Runtime.SettingsActivation = "recreate"
+		m.Runtime.SettingsActivation = ActivationRecreate
 	}
 	if m.Runtime.StopTimeoutSeconds == nil {
 		defaultStop := 5
@@ -1210,7 +1210,7 @@ func validateManifest(m *Manifest) []FieldError {
 		} else if ep.Port < unprivilegedPort && m.SystemAccess == nil {
 			bad(p+"/port", msg.New(manifestEndpointPortPrivileged))
 		}
-		if ep.Exposure != "internal" && ep.Exposure != "managed" {
+		if ep.Exposure != ExposureInternal && ep.Exposure != ExposureManaged {
 			bad(p+"/exposure", msg.New(manifestEndpointExposureInvalid))
 		}
 	}
@@ -1266,11 +1266,11 @@ func validateManifest(m *Manifest) []FieldError {
 			bad(p+"/permission", msg.New(manifestPermissionUndeclared))
 		}
 		switch l.Source.Type {
-		case "runtime":
+		case LogSourceRuntime:
 			if l.Source.Storage != "" || l.Source.Path != "" {
 				bad(p+"/source", msg.New(manifestLogRuntimeSourceHasPath))
 			}
-		case "file":
+		case LogSourceFile:
 			if !storages[l.Source.Storage] {
 				bad(p+"/source/storage", msg.New(manifestStorageUndeclared))
 			}
@@ -1308,7 +1308,7 @@ func validateManifest(m *Manifest) []FieldError {
 		ep, ok := endpoints[mt.Endpoint]
 		if !ok {
 			bad(p+"/endpoint", msg.New(manifestEndpointUndeclared))
-		} else if ep.Exposure != "internal" {
+		} else if ep.Exposure != ExposureInternal {
 			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotInternal))
 		} else if ep.Protocol != "http" && ep.Protocol != "https" {
 			bad(p+"/endpoint", msg.New(manifestMetricEndpointNotHTTP))
@@ -1344,7 +1344,7 @@ func validateManifest(m *Manifest) []FieldError {
 			ep, ok := endpoints[m.Health.Endpoint]
 			if !ok {
 				bad("/health/endpoint", msg.New(manifestEndpointUndeclared))
-			} else if ep.Exposure != "internal" {
+			} else if ep.Exposure != ExposureInternal {
 				bad("/health/endpoint", msg.New(manifestHealthEndpointNotInternal))
 			} else if ep.Protocol != "http" && ep.Protocol != "https" {
 				bad("/health/endpoint", msg.New(manifestHealthEndpointNotHTTP))
@@ -1427,7 +1427,7 @@ func validateManifest(m *Manifest) []FieldError {
 		prop, exists := propMap[propName]
 		if !exists {
 			bad(p, msg.New(manifestPortSettingUndeclared))
-		} else if prop.Type != "integer" {
+		} else if prop.Type != TypeInteger {
 			bad(p, msg.New(manifestPortSettingNotInteger))
 		} else if prop.Minimum == nil || *prop.Minimum < 1 || prop.Maximum == nil || *prop.Maximum > 65535 {
 			bad(p, msg.New(manifestPortSettingUnbounded))
@@ -1456,7 +1456,7 @@ func validateManifest(m *Manifest) []FieldError {
 			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingRequired))
 		} else if !strings.HasPrefix(m.WebUI.HostnameSetting, "/") {
 			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingInvalid))
-		} else if ref, ok := propMap[strings.TrimPrefix(m.WebUI.HostnameSetting, "/")]; !ok || ref.Type != "string" || ref.Format != "hostname" {
+		} else if ref, ok := propMap[strings.TrimPrefix(m.WebUI.HostnameSetting, "/")]; !ok || ref.Type != TypeString || ref.Format != FormatHostname {
 			bad("/webui/hostnameSetting", msg.New(manifestWebuiHostnameSettingNotHostname))
 		}
 	}
@@ -1479,7 +1479,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	if rt.Network != "host" {
 		bad("/runtime/network", msg.New(manifestRuntimeNetworkUnsupported))
 	}
-	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
+	if rt.Profile != ProfileUnprivileged && rt.Profile != ProfileNetworkInterface {
 		bad("/runtime/profile", msg.New(manifestRuntimeProfileInvalid))
 	}
 	if m.JournalAccess != nil {
@@ -1487,7 +1487,7 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
-		if rt.Profile != "unprivileged" {
+		if rt.Profile != ProfileUnprivileged {
 			bad("/systemAccess", msg.New(manifestRuntimeProfileNeedsSystemAccess))
 		}
 		if len(rt.Capabilities) > 0 {
@@ -1508,20 +1508,20 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		}
 		// The unprivileged profile may bind ports below 1024 and nothing more.
 		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}
-		if rt.Profile == "unprivileged" {
+		if rt.Profile == ProfileUnprivileged {
 			allowedCaps = []string{"NET_BIND_SERVICE"}
 		}
 		seenCap := map[string]bool{}
 		for i, c := range rt.Capabilities {
 			p := fmt.Sprintf("/runtime/capabilities/%d", i)
 			if !slices.Contains(allowedCaps, c) {
-				bad(p, msg.New(manifestRuntimeCapabilityNotAllowed).With(map[string]any{"capability": c, "profile": rt.Profile, "allowed": strings.Join(allowedCaps, ", ")}))
+				bad(p, msg.New(manifestRuntimeCapabilityNotAllowed).With(map[string]any{"capability": c, "profile": string(rt.Profile), "allowed": strings.Join(allowedCaps, ", ")}))
 			} else if seenCap[c] {
 				bad(p, msg.New(manifestRuntimeCapabilityDuplicate))
 			}
 			seenCap[c] = true
 		}
-		if rt.Profile == "unprivileged" {
+		if rt.Profile == ProfileUnprivileged {
 			if len(rt.Devices) > 0 {
 				bad("/runtime/devices", msg.New(manifestRuntimeDevicesUnprivileged))
 			}
@@ -1553,9 +1553,9 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		seenHost[h] = true
 	}
 	switch {
-	case rt.SettingsActivation != "recreate" && rt.SettingsActivation != "reload":
+	case rt.SettingsActivation != ActivationRecreate && rt.SettingsActivation != ActivationReload:
 		bad("/runtime/settingsActivation", msg.New(manifestRuntimeSettingsActivationInvalid))
-	case rt.SettingsActivation == "reload" && m.SystemAccess != nil:
+	case rt.SettingsActivation == ActivationReload && m.SystemAccess != nil:
 		// A Quadlet has no reload: an add-on with system access is recreated.
 		bad("/runtime/settingsActivation", msg.New(manifestRuntimeReloadNeedsRootless))
 	}
@@ -1744,13 +1744,13 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 	if prop.Title.Empty() {
 		bad(p+"/title", msg.New(manifestPropertyTitleRequired))
 	}
-	if prop.Type != "object-list" && (prop.Items != nil || prop.Key != "" || prop.Columns != nil) {
+	if prop.Type != TypeObjectList && (prop.Items != nil || prop.Key != "" || prop.Columns != nil) {
 		bad(p, msg.New(manifestPropertyItemsNotObjectList))
 	}
-	if prop.Type != "reference" && prop.List != "" {
+	if prop.Type != TypeReference && prop.List != "" {
 		bad(p+"/list", msg.New(manifestPropertyListNotReference))
 	}
-	if prop.Type != "reference" && prop.Where != nil {
+	if prop.Type != TypeReference && prop.Where != nil {
 		bad(p+"/where", msg.New(manifestPropertyWhereNotReference))
 	}
 	if depth > 0 && prop.Binding != nil {
@@ -1762,17 +1762,17 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 		bad(p+"/sync", msg.New(manifestPropertyItemSync))
 	}
 	switch prop.Type {
-	case "text":
+	case TypeText:
 		if prop.Format != "" || prop.Pattern != "" || prop.ItemFormat != "" {
 			bad(p, msg.New(manifestPropertyTextFormat))
 		}
 		// An env file or argument cannot carry newlines: a text reaches the container only as JSON.
-		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != "file" || prop.Binding.Format != "json") {
+		if depth == 0 && prop.Binding != nil && (prop.Binding.Type != BindFile || prop.Binding.Format != FileJSON) {
 			bad(p+"/binding", msg.New(manifestPropertyTextBinding))
 		}
 		validateLengths(prop, p, bad)
-	case "string":
-		if prop.Format != "" && !slices.Contains([]string{"hostname", "uri", "ipv4", "ipv6", "cidr", "date", "date-time"}, prop.Format) {
+	case TypeString:
+		if prop.Format != "" && !slices.Contains([]PropertyFormat{FormatHostname, FormatURI, FormatIPv4, FormatIPv6, FormatCIDR, FormatDate, FormatDateTime}, prop.Format) {
 			bad(p+"/format", msg.New(manifestPropertyFormatUnsupported))
 		}
 		if prop.Pattern != "" {
@@ -1781,7 +1781,7 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			}
 		}
 		validateLengths(prop, p, bad)
-	case "object-list":
+	case TypeObjectList:
 		if depth > 1 {
 			bad(p+"/type", msg.New(manifestPropertyObjectListDepth))
 			break
@@ -1806,7 +1806,7 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			validateProperty(item, ip, depth+1, usedEnv, usedArg, usedSecretFile, add)
 		}
 		validateConditions(prop.Items, p+"/items", bad)
-		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != "string" || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
+		if k := slices.IndexFunc(prop.Items, func(it Property) bool { return it.Name == prop.Key }); k < 0 || prop.Items[k].Type != TypeString || !prop.Items[k].Required || prop.Items[k].VisibleWhen != nil || prop.Items[k].Default != nil {
 			bad(p+"/key", msg.New(manifestPropertyObjectListKeyInvalid))
 		}
 		seenCol := map[string]bool{}
@@ -1816,26 +1816,26 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			}
 			seenCol[c] = true
 		}
-	case "reference":
+	case TypeReference:
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertyReferenceDefault))
 		}
-	case "string-list":
-		if prop.ItemFormat != "" && !slices.Contains([]string{"hostname", "ipv4", "ipv6", "cidr"}, prop.ItemFormat) {
+	case TypeStringList:
+		if prop.ItemFormat != "" && !slices.Contains([]PropertyFormat{FormatHostname, FormatIPv4, FormatIPv6, FormatCIDR}, prop.ItemFormat) {
 			bad(p+"/itemFormat", msg.New(manifestPropertyItemFormatUnsupported))
 		}
 		validateCardinality(prop, p, bad)
-	case "boolean":
+	case TypeBoolean:
 		if prop.Minimum != nil || prop.Maximum != nil {
 			bad(p, msg.New(manifestPropertyBooleanBounds))
 		}
-	case "integer":
+	case TypeInteger:
 		if prop.Minimum != nil && prop.Maximum != nil && *prop.Minimum > *prop.Maximum {
 			bad(p+"/minimum", msg.New(manifestPropertyMinimumAboveMaximum))
 		}
-	case "number":
+	case TypeNumber:
 		bad(p+"/type", msg.New(manifestPropertyTypeNumber))
-	case "enum":
+	case TypeEnum:
 		if len(prop.Options) == 0 {
 			bad(p+"/options", msg.New(manifestPropertyEnumOptionsEmpty))
 		}
@@ -1853,28 +1853,28 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 			}
 		}
 		validateCardinality(prop, p, bad)
-	case "secret-reference":
+	case TypeSecretReference:
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertySecretDefault))
 		}
-	case "zone-reference":
+	case TypeZoneReference:
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertyZoneDefault))
 		}
-	case "certificate-reference":
+	case TypeCertificateReference:
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertyCertificateDefault))
 		}
-		if prop.Format != "" && prop.Format != "trust" {
+		if prop.Format != "" && prop.Format != FormatTrust {
 			bad(p+"/format", msg.New(manifestPropertyCertificateFormat))
 		}
-		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != "certificate") {
+		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != BindCertificate) {
 			bad(p+"/binding", msg.New(manifestPropertyCertificateBindingRequired))
 		}
-	case "alias-reference":
-		bad(p+"/type", msg.New(manifestPropertyTypeReserved).With(map[string]any{"type": prop.Type}))
+	case TypeAliasReference:
+		bad(p+"/type", msg.New(manifestPropertyTypeReserved).With(map[string]any{"type": string(prop.Type)}))
 	default:
-		bad(p+"/type", msg.New(manifestPropertyTypeUnsupported).With(map[string]any{"type": prop.Type}))
+		bad(p+"/type", msg.New(manifestPropertyTypeUnsupported).With(map[string]any{"type": string(prop.Type)}))
 	}
 
 	if prop.Default != nil {
@@ -1915,7 +1915,7 @@ func validateConditions(props []Property, base string, bad func(p string, m *msg
 				cp = fmt.Sprintf("%s/%d", p, j)
 			}
 			k := slices.IndexFunc(props, func(s Property) bool { return s.Name == c.Property })
-			if k < 0 || props[k].Type != "enum" && props[k].Type != "boolean" {
+			if k < 0 || props[k].Type != TypeEnum && props[k].Type != TypeBoolean {
 				bad(cp+"/property", msg.New(manifestConditionPropertyInvalid))
 			} else if props[k].VisibleWhen != nil {
 				bad(cp+"/property", msg.New(manifestConditionPropertyConditional))
@@ -1932,8 +1932,8 @@ func validateConditionValues(target *Property, in []string, p string, bad func(p
 	}
 	seen := map[string]bool{}
 	for i, v := range in {
-		ok := target.Type == "boolean" && (v == "true" || v == "false") ||
-			target.Type == "enum" && slices.ContainsFunc(target.Options, func(o EnumOption) bool { return o.Value == v })
+		ok := target.Type == TypeBoolean && (v == "true" || v == "false") ||
+			target.Type == TypeEnum && slices.ContainsFunc(target.Options, func(o EnumOption) bool { return o.Value == v })
 		if !ok {
 			bad(fmt.Sprintf("%s/in/%d", p, i), msg.New(manifestConditionValueUnknown).With(map[string]any{"value": v, "property": target.Name}))
 		} else if seen[v] {
@@ -1949,22 +1949,22 @@ func validateReferences(props []Property, base string, top map[string]Property, 
 	for i := range props {
 		prop := &props[i]
 		p := fmt.Sprintf("%s/%d", base, i)
-		if prop.Type == "object-list" {
+		if prop.Type == TypeObjectList {
 			validateReferences(prop.Items, p+"/items", top, bad)
 		}
-		if prop.Type != "reference" {
+		if prop.Type != TypeReference {
 			continue
 		}
 		name, ok := strings.CutPrefix(prop.List, "/")
 		list, exists := top[name]
-		if !ok || !exists || list.Type != "object-list" {
+		if !ok || !exists || list.Type != TypeObjectList {
 			bad(p+"/list", msg.New(manifestReferenceListInvalid))
 			continue
 		}
 		if prop.Where == nil {
 			continue
 		}
-		if k := slices.IndexFunc(list.Items, func(it Property) bool { return it.Name == prop.Where.Property }); k < 0 || list.Items[k].Type != "enum" {
+		if k := slices.IndexFunc(list.Items, func(it Property) bool { return it.Name == prop.Where.Property }); k < 0 || list.Items[k].Type != TypeEnum {
 			bad(p+"/where/property", msg.New(manifestReferenceWhereInvalid))
 		} else {
 			validateConditionValues(&list.Items[k], prop.Where.In, p+"/where", bad)
@@ -1986,17 +1986,17 @@ func validateCardinality(prop *Property, p string, bad func(p string, m *msg.Err
 
 func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile map[string]string, bad func(p string, m *msg.Error)) {
 	b := prop.Binding
-	if prop.Type == "object-list" && b.Type != "file" {
+	if prop.Type == TypeObjectList && b.Type != BindFile {
 		bad(p+"/type", msg.New(manifestBindingObjectListNotFile))
 		return
 	}
-	if prop.Type == "text" && (b.Type != "file" || b.Format != "json") {
+	if prop.Type == TypeText && (b.Type != BindFile || b.Format != FileJSON) {
 		return // validateProperty refused it
 	}
-	isMulti := prop.Type == "string-list" || (prop.Type == "enum" && (prop.MaxItems == nil || *prop.MaxItems > 1))
+	isMulti := prop.Type == TypeStringList || (prop.Type == TypeEnum && (prop.MaxItems == nil || *prop.MaxItems > 1))
 	switch b.Type {
-	case "environment":
-		if prop.Type == "secret-reference" {
+	case BindEnvironment:
+		if prop.Type == TypeSecretReference {
 			bad(p+"/type", msg.New(manifestBindingSecretEnvironment))
 			return
 		}
@@ -2009,7 +2009,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p, msg.New(manifestBindingEnvironmentFields))
 		}
 		if isMulti {
-			if b.Encoding == nil || b.Encoding.Mode != "join" || b.Encoding.Separator == "" {
+			if b.Encoding == nil || b.Encoding.Mode != EncodeJoin || b.Encoding.Separator == "" {
 				bad(p+"/encoding", msg.New(manifestBindingEnvironmentEncodingRequired))
 			} else if strings.ContainsRune(b.Encoding.Separator, 0) || strings.ContainsAny(b.Encoding.Separator, "\r\n") {
 				bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorNewline))
@@ -2019,8 +2019,8 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		} else if b.Encoding != nil {
 			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue))
 		}
-	case "argument":
-		if prop.Type == "secret-reference" {
+	case BindArgument:
+		if prop.Type == TypeSecretReference {
 			bad(p+"/type", msg.New(manifestBindingSecretArgument))
 			return
 		}
@@ -2035,14 +2035,14 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p, msg.New(manifestBindingArgumentFields))
 		}
 		if b.Style != "" {
-			if b.Style != "flag" || prop.Type != "boolean" {
+			if b.Style != "flag" || prop.Type != TypeBoolean {
 				bad(p+"/style", msg.New(manifestBindingFlagNotBoolean))
 			}
 		}
 		if isMulti {
-			if b.Encoding == nil || (b.Encoding.Mode != "join" && b.Encoding.Mode != "repeat") {
+			if b.Encoding == nil || (b.Encoding.Mode != EncodeJoin && b.Encoding.Mode != EncodeRepeat) {
 				bad(p+"/encoding", msg.New(manifestBindingArgumentEncodingRequired))
-			} else if b.Encoding.Mode == "join" {
+			} else if b.Encoding.Mode == EncodeJoin {
 				if b.Encoding.Separator == "" {
 					bad(p+"/encoding/separator", msg.New(manifestBindingSeparatorEmpty))
 				} else if hasControlChar(b.Encoding.Separator) {
@@ -2056,12 +2056,12 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		} else if b.Encoding != nil {
 			bad(p+"/encoding", msg.New(manifestBindingEncodingSingleValue))
 		}
-	case "file":
-		if prop.Type == "object-list" || prop.Type == "text" {
+	case BindFile:
+		if prop.Type == TypeObjectList || prop.Type == TypeText {
 			if b.Style != "" || b.Encoding != nil || b.Env != "" || b.Prefix != "" || b.CertEnv != "" || b.KeyEnv != "" || b.BundleEnv != "" {
 				bad(p, msg.New(manifestBindingJSONFileFields))
 			}
-			if b.Format != "json" {
+			if b.Format != FileJSON {
 				bad(p+"/format", msg.New(manifestBindingJSONFileFormat))
 			}
 			if !propNamePattern.MatchString(b.Name) {
@@ -2075,7 +2075,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			}
 			return
 		}
-		if prop.Type != "secret-reference" {
+		if prop.Type != TypeSecretReference {
 			bad(p+"/type", msg.New(manifestBindingFileType))
 			return
 		}
@@ -2092,7 +2092,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			usedSecretFile[b.Name] = p
 			usedEnv["ANDARU_SECRET_"+strings.ToUpper(b.Name)+"_FILE"] = p
 		}
-		if b.Format != "" && b.Format != "raw" && b.Format != "htpasswd" {
+		if b.Format != "" && b.Format != FileRaw && b.Format != FileHtpasswd {
 			bad(p+"/format", msg.New(manifestBindingFileFormatInvalid))
 		}
 		if b.Env != "" {
@@ -2103,8 +2103,8 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		} else if b.Prefix != "" {
 			bad(p+"/prefix", msg.New(manifestBindingPrefixWithoutEnv))
 		}
-	case "certificate":
-		if prop.Type != "certificate-reference" {
+	case BindCertificate:
+		if prop.Type != TypeCertificateReference {
 			bad(p+"/type", msg.New(manifestBindingCertificateType))
 			return
 		}
@@ -2112,8 +2112,8 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			bad(p, msg.New(manifestBindingCertificateFields))
 		}
 		upper := strings.ToUpper(b.Name)
-		generated := map[string]string{"split": "CERT KEY", "bundle": "BUNDLE"}[b.Format]
-		if prop.Format == "trust" {
+		generated := map[BindingFormat]string{CertificateSplit: "CERT KEY", CertificateBundle: "BUNDLE"}[b.Format]
+		if prop.Format == FormatTrust {
 			// A trust reference places the certificate alone, never its chain: NAME.crt, without the key.
 			generated = "CERT"
 			if b.Format != "" {
@@ -2137,13 +2137,16 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 			}
 		}
 		// A trust binding places NAME.crt alone: certEnv is its one extra.
-		trustCert := func(name string) bool { return prop.Format == "trust" && name == "certEnv" }
-		for _, extra := range []struct{ name, value, format string }{{"certEnv", b.CertEnv, "split"}, {"keyEnv", b.KeyEnv, "split"}, {"bundleEnv", b.BundleEnv, "bundle"}} {
+		trustCert := func(name string) bool { return prop.Format == FormatTrust && name == "certEnv" }
+		for _, extra := range []struct {
+			name, value string
+			format      BindingFormat
+		}{{"certEnv", b.CertEnv, CertificateSplit}, {"keyEnv", b.KeyEnv, CertificateSplit}, {"bundleEnv", b.BundleEnv, CertificateBundle}} {
 			if extra.value == "" {
 				continue
 			}
 			if b.Format != extra.format && !trustCert(extra.name) {
-				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat).With(map[string]any{"field": extra.name, "format": extra.format}))
+				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat).With(map[string]any{"field": extra.name, "format": string(extra.format)}))
 				continue
 			}
 			reserveEnv(extra.value, p+"/"+extra.name, usedEnv, bad)
@@ -2154,7 +2157,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 }
 
 func checkEnumJoinSeparator(prop *Property, p, sep string, bad func(p string, m *msg.Error)) {
-	if prop.Type != "enum" {
+	if prop.Type != TypeEnum {
 		return
 	}
 	for _, opt := range prop.Options {
@@ -2165,15 +2168,15 @@ func checkEnumJoinSeparator(prop *Property, p, sep string, bad func(p string, m 
 	}
 }
 
-func validateFormat(format, val string) *msg.Error {
+func validateFormat(format PropertyFormat, val string) *msg.Error {
 	switch format {
 	case "":
 		return nil
-	case "hostname":
+	case FormatHostname:
 		if !ValidHostname(val) {
 			return msg.New(settingsHostnameInvalid)
 		}
-	case "uri":
+	case FormatURI:
 		u, err := url.Parse(val)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return msg.New(settingsUriInvalid)
@@ -2181,25 +2184,25 @@ func validateFormat(format, val string) *msg.Error {
 		if u.User != nil {
 			return msg.New(settingsUriUserinfo)
 		}
-	case "ipv4":
+	case FormatIPv4:
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is4() {
 			return msg.New(settingsIpv4Invalid)
 		}
-	case "ipv6":
+	case FormatIPv6:
 		a, err := netip.ParseAddr(val)
 		if err != nil || !a.Is6() || a.Zone() != "" || a.Is4In6() {
 			return msg.New(settingsIpv6Invalid)
 		}
-	case "cidr":
+	case FormatCIDR:
 		if _, err := netip.ParsePrefix(val); err != nil {
 			return msg.New(settingsCidrInvalid)
 		}
-	case "date":
+	case FormatDate:
 		if _, err := time.Parse("2006-01-02", val); err != nil {
 			return msg.New(settingsDateInvalid)
 		}
-	case "date-time":
+	case FormatDateTime:
 		if _, err := time.Parse(time.RFC3339, val); err != nil {
 			return msg.New(settingsDateTimeInvalid)
 		}
@@ -2226,7 +2229,7 @@ func validateScripts(m *Manifest, bad func(p string, m *msg.Error)) {
 	if len(m.Sockets) > 0 && m.SystemAccess != nil {
 		bad("/sockets", msg.New(manifestSocketsNeedRootless))
 	}
-	reloads := m.Runtime.SettingsActivation == "reload"
+	reloads := m.Runtime.SettingsActivation == ActivationReload
 	sc := cmp.Or(m.Scripts, &Scripts{})
 	entry := func(p, path string) {
 		name, ok := strings.CutPrefix(path, "scripts/")
