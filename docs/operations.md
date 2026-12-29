@@ -19,7 +19,6 @@ Manage updates under **System › Updates**:
 - **Check and stage:** Andaru checks for updates daily and lets you stage a new image in the background without interrupting traffic.
 - **Reboot into the new image:** Rebooting switches to the staged deployment.
 - **Manual rollback:** If something misbehaves after an update, you can roll back to the previous image deployment from **System › Updates** or the console (`bootc rollback`).
-  > **Coming soon ([#712](https://github.com/andaru-project/andaru/issues/712)):** Trial boots with a pre-boot `/var` state snapshot will automatically roll back both the OS image and its state if a newly updated image fails to come up healthy.
 
 ## Backups and settings sync
 
@@ -56,15 +55,13 @@ If the Ethernet hardware backing your management segment fails or is removed, An
 
 Safe mode boots Andaru with networking and the firewall running normally, but with **all add-ons disabled**. Use it to recover if a misbehaving add-on interferes with the host.
 
-Safe mode is a one-boot flag — the next normal reboot returns to regular operation. Trigger it by adding `andaru.safe=1` to the kernel command line at the boot menu (an interactive console menu option is planned).
+Safe mode is a one-boot flag — the next normal reboot returns to regular operation. Trigger it by adding `andaru.safe=1` to the kernel command line at the boot menu.
 
 Both the console and the web UI clearly indicate when the appliance is running in safe mode.
 
 ## Factory reset
 
 A full factory reset (from **System › Backups** or `andaru ctl factory-reset run` on the console) deploys a fresh ostree stateroot of the currently booted image beside the old installation, carrying over **only** your management interface settings and a new `admin` password you choose during the reset. After the appliance boots and confirms the management LAN, it deletes the previous installation completely — including `/var`, logs, audit history, SSH keys, add-ons, and containers.
-
-*(A lighter soft reset that preserves interface and link configuration is planned but not yet available.)*
 
 ## Recovering a forgotten password
 
@@ -75,8 +72,6 @@ andaru ctl users admin-password
 ```
 
 This sets a new password for `admin` (re-enabling the account if needed), ends active sessions, revokes `admin`'s API tokens, and writes an audit entry without changing your network configuration.
-
-*(A passwordless boot-menu recovery console for when you cannot sign in on the console is planned but not yet implemented.)*
 
 ## Add-ons
 
