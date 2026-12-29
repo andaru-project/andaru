@@ -113,6 +113,7 @@ var allowed = map[string][]string{
 		"internal/oidc.random",                        // the random values of a sign-in through the provider
 		"internal/engine.webAPI.endProviderSessions",  // the logout token a request of the provider carries
 		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
+		"internal/netplane/poller.withoutSecrets",     // a target's credentials, for the error of its poll to scrub
 	}, pkiMakers),
 	opKeep:    {},
 	opReflect: {},

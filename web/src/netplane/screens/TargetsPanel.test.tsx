@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { emptyFlow, emptyState, emptyTopology } from '../../test/fleet';
+import { fetchRoutes, jsonResponse } from '../../test/fetch';
+import { render, screen, waitFor, within } from '../../test/render';
+import { configureNetplaneApi, type TargetConfig } from '../api';
+import { FleetWorkspace } from '../FleetWorkspace';
+import { setRoutePrefix } from '../routing';
+
+const local: TargetConfig = { id: 'local', name: 'Local Andaru Host', driver: 'andaru', endpoint: 'local://engine', enabled: true, poll_interval: 15e9, status: {} };
+const ap: TargetConfig = {
+  id: 'ap', name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: 30e9,
+  status: { last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
+};
+
+// An engine that keeps the targets it is sent, but not their secrets, as the real one never answers with them.
+function engine(initial: TargetConfig[], refuse?: () => Response) {
+  let items = initial;
+  const writes: Record<string, unknown>[] = [];
+  const mock = fetchRoutes({
+    '/api/v1/fleet/state': emptyState,
+    '/api/v1/fleet/topology': emptyTopology,
+    '/api/v1/fleet/vlans/flow': emptyFlow,
+    '/api/v1/fleet/diagnostics': { items: [] },
+    'GET /api/v1/fleet/targets': () => jsonResponse(200, { items }),
+    'POST /api/v1/fleet/targets': (init) => {
+      if (refuse) return refuse();
+      const { secrets, ...target } = JSON.parse(String(init?.body)) as TargetConfig & { secrets?: unknown };
+      writes.push({ ...target, secrets });
+      // The old status stays, so that a screen that shows it for a disabled device is caught.
+      const status = items.find((item) => item.id === target.id)?.status;
+      items = [...items.filter((item) => item.id !== target.id), { ...target, poll_interval: 30e9, status }];
+      return jsonResponse(200, target);
+    },
+    'DELETE /api/v1/fleet/targets/ap': () => {
+      items = items.filter((item) => item.id !== 'ap');
+      return jsonResponse(200, { deleted: 'ap' });
+    },
+  });
+  return { mock, writes };
+}
+
+function open(props: Partial<Parameters<typeof FleetWorkspace>[0]> = {}, path = '/network/*') {
+  render(
+    <MemoryRouter initialEntries={['/network/devices']}>
+      <Routes><Route path={path} element={<FleetWorkspace csrfToken="csrf" canReadTargets canWrite onSessionLost={() => {}} {...props} />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  configureNetplaneApi(null);
+  setRoutePrefix('');
+  vi.unstubAllGlobals();
+});
+
+it('adds a device with the credentials its type needs', async () => {
+  const { writes } = engine([local]);
+  open();
+  expect(await screen.findByText(/^No other devices yet/)).toBeInTheDocument();
+  expect(screen.queryByText('Local Andaru Host')).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Add device' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add device' }));
+  await userEvent.type(dialog.getByRole('textbox', { name: 'Name' }), 'Attic AP');
+  await userEvent.click(dialog.getByRole('combobox', { name: 'Type' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'OpenWrt' }));
+  await userEvent.type(dialog.getByRole('textbox', { name: 'Address' }), 'https://192.0.2.7');
+  await userEvent.type(dialog.getByRole('textbox', { name: 'User name' }), 'reader');
+
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  const password = dialog.getByLabelText(/^Password/);
+  expect(password).toHaveAccessibleDescription('This is required.');
+  expect(password).toHaveFocus();
+  expect(writes).toEqual([]);
+
+  await userEvent.type(password, 'hunter2');
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes).toEqual([expect.objectContaining({
+    name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: '30s', settings: {}, secrets: { username: 'reader', password: 'hunter2' },
+  })]);
+  expect(await screen.findByRole('row', { name: /Attic AP.*Not polled yet/ })).toBeInTheDocument();
+});
+
+it('says why a device could not be polled, and edits it without asking for its credentials', async () => {
+  const { writes } = engine([local, ap]);
+  open();
+  expect(await screen.findByText('Polling the target failed: connection refused')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Edit Attic AP' }));
+  expect(dialog.queryByLabelText(/^Password/)).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByRole('switch', { name: /^Enabled/ }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+  // A device that is off is not polled: its last failure no longer matters.
+  expect(await screen.findByRole('row', { name: /Attic AP.*Disabled/ })).toBeInTheDocument();
+  expect(screen.queryByText(/connection refused/)).not.toBeInTheDocument();
+  expect(writes[0]).toMatchObject({ id: 'ap', enabled: false });
+  expect(writes[0].secrets).toBeUndefined();
+});
+
+it('keeps the form open on the reason the engine refuses it', async () => {
+  engine([ap], () => jsonResponse(400, { error: { code: 'INVALID_TARGET', message: 'fallback', key: 'api.fleet.targetInvalid', params: { detail: 'no such host' } } }));
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('The target settings are not valid: no such host');
+  expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+});
+
+it('replaces the saved credentials when asked to', async () => {
+  const { writes } = engine([ap]);
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('checkbox', { name: /^Replace the saved credentials/ }));
+  await userEvent.type(dialog.getByRole('textbox', { name: 'User name' }), 'reader');
+  await userEvent.type(dialog.getByLabelText(/^Password/), 'hunter3');
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(writes).toMatchObject([{ id: 'ap', secrets: { username: 'reader', password: 'hunter3' } }]));
+});
+
+it('says why a device could not be removed', async () => {
+  const { mock } = engine([ap]);
+  const answer = mock.getMockImplementation()!;
+  mock.mockImplementation((input, init) => init?.method === 'DELETE'
+    ? Promise.resolve(jsonResponse(500, { error: { code: 'STORE_ERROR', message: 'fallback', key: 'api.fleet.targetStateRemoveFailed' } }))
+    : answer(input, init));
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Failed to remove target state.');
+});
+
+it.each([
+  { button: 'Edit Attic AP', submit: 'Save', method: 'POST' },
+  { button: 'Remove Attic AP', submit: 'Remove', method: 'DELETE' },
+])('frees the dialog and reads the list again when a $method gets no answer', async ({ button, submit, method }) => {
+  const { mock } = engine([ap]);
+  const answer = mock.getMockImplementation()!;
+  const deadline = new AbortController();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  mock.mockImplementation((input, init) => init?.method === method
+    ? new Promise((_, reject) => { init.signal?.addEventListener('abort', () => reject(deadline.signal.reason as Error)); })
+    : answer(input, init));
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: submit }));
+  expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  const lists = () => mock.mock.calls.filter(([url, init]) => url === '/api/v1/fleet/targets' && (init?.method ?? 'GET') === 'GET').length;
+  const before = lists();
+
+  deadline.abort(new DOMException('signal timed out', 'TimeoutError'));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('No answer after 30 seconds.');
+  expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  await waitFor(() => expect(lists()).toBeGreaterThan(before));
+});
+
+it('removes a device once confirmed', async () => {
+  const { mock } = engine([ap]);
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove Attic AP' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Remove Attic AP?' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+  expect(await screen.findByText(/^No other devices yet/)).toBeInTheDocument();
+  const [, init] = mock.mock.calls.find(([, request]) => request?.method === 'DELETE')!;
+  expect(init?.headers).toMatchObject({ 'X-Andaru-CSRF': 'csrf' });
+});
+
+it('only lists the devices without configuration.write', async () => {
+  engine([ap]);
+  open({ canWrite: false });
+  expect(await screen.findByText('Attic AP')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Add device|Edit|Remove/ })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['the targets cannot be read', { canReadTargets: false }],
+  // Its targets come from its configuration file.
+  ['Netplane runs standalone', { overview: true }],
+])('leaves them out when %s', async (_, props) => {
+  engine([ap]);
+  open(props, 'overview' in props ? '/*' : undefined);
+  expect(await screen.findByText('No devices polled yet.')).toBeInTheDocument();
+  expect(screen.queryByText('Device connections')).not.toBeInTheDocument();
+});

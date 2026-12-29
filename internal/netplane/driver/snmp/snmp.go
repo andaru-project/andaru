@@ -637,7 +637,7 @@ func (w *goSnmpWalker) Close() error {
 func splitEndpoint(endpoint string) (string, uint16, error) {
 	host, portStr, err := net.SplitHostPort(endpoint)
 	if err != nil {
-		return endpoint, 161, nil
+		return strings.Trim(endpoint, "[]"), 161, nil // an IPv6 address may come in brackets without a port
 	}
 	p, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil || p == 0 {

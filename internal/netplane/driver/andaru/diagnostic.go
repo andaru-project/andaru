@@ -3,6 +3,7 @@ package andaru
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -54,6 +55,9 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		}
 	}, remote, &res)
 	if err != nil {
+		if refused, ok := errors.AsType[*driver.StatusError](err); ok {
+			refused.Message = driver.CleanMessage(refused.Message)
+		}
 		switch driver.HTTPStatus(err) {
 		case http.StatusBadRequest:
 			return nil, fmt.Errorf("%w: andaru fleet/diagnostics: %v", driver.ErrDiagnosticRequest, err)

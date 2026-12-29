@@ -306,6 +306,48 @@ func TestAPIEndpointsAndIngressAndAuth(t *testing.T) {
 	}
 }
 
+func TestListTargetsSaysHowTheLastPollWent(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	srv.SetTargets([]driver.TargetConfig{
+		{ID: "good", Driver: "mock", Enabled: true},
+		{ID: "bad", Driver: "missing", Enabled: true},
+		{ID: "new", Driver: "mock", Enabled: true},
+	})
+	for id, want := range map[string]int{"good": http.StatusOK, "bad": http.StatusBadGateway} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/targets/"+id+"/poll", nil))
+		if rec.Code != want {
+			t.Fatalf("poll %s = %d, want %d: %s", id, rec.Code, want, rec.Body.String())
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/targets", nil))
+	var list struct {
+		Items []struct {
+			ID     string `json:"id"`
+			Status *struct {
+				LastError *struct {
+					Message string `json:"message"`
+				} `json:"last_error"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Items) != 3 {
+		t.Fatalf("GET targets = (%s, %v)", rec.Body.String(), err)
+	}
+	bad, good, unpolled := list.Items[0], list.Items[1], list.Items[2]
+	if bad.Status == nil || bad.Status.LastError == nil || !strings.Contains(bad.Status.LastError.Message, `unknown driver "missing"`) {
+		t.Errorf("failed target = %+v, want its last error", bad)
+	}
+	if good.Status == nil || good.Status.LastError != nil {
+		t.Errorf("polled target = %+v, want a status without an error", good)
+	}
+	if unpolled.Status != nil {
+		t.Errorf("unpolled target has status %+v", unpolled.Status)
+	}
+}
+
 func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 	srv, _ := newTestServer(t, "")
 
