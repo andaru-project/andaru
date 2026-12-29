@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -103,7 +104,7 @@ type box struct {
 	dir        string
 	health     func(at time.Duration) ([]Fault, map[string]string)
 	generation int
-	looks      int
+	looks      atomic.Int32
 }
 
 func (b *box) check() TrialCheck {
@@ -111,7 +112,7 @@ func (b *box) check() TrialCheck {
 	return TrialCheck{Dir: b.dir,
 		Images: func(context.Context) (string, []string, error) { return newImage, []string{newImage, oldImage}, nil },
 		Health: func(context.Context) ([]Fault, map[string]string) {
-			b.looks++
+			b.looks.Add(1)
 			return b.health(time.Since(start))
 		},
 		Generation: func() int { return b.generation }}
@@ -264,9 +265,9 @@ func TestCheckWithoutATrial(t *testing.T) {
 		if got := recordOf(t, b.dir); !reflect.DeepEqual(got, Record{Passed: []string{newImage}}) {
 			t.Errorf("the record is %+v", got)
 		}
-		looks := b.looks
-		if err := b.check().Run(t.Context()); err != nil || b.looks != looks {
-			t.Errorf("an image that passed is checked again: %d looks, %v", b.looks-looks, err)
+		looks := b.looks.Load()
+		if err := b.check().Run(t.Context()); err != nil || b.looks.Load() != looks {
+			t.Errorf("an image that passed is checked again: %d looks, %v", b.looks.Load()-looks, err)
 		}
 	})
 }
@@ -363,7 +364,7 @@ func TestTrialWaitsForTheLock(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- b.check().Run(t.Context()) }()
 		synctest.Wait()
-		if b.looks != 0 {
+		if b.looks.Load() != 0 {
 			t.Error("the check began without the lock")
 		}
 		unlock()
