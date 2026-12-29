@@ -1,6 +1,6 @@
 // ISO/IEC 18004 QR Code encoder (Byte mode, Error Correction Level L, versions 1–20) with strict-CSP-safe SVG path
-// rendering. An adaptation of Project Nayuki's QR Code generator library (TypeScript), which is not published on npm.
-// The images carry its notice from web/licenses/qr-code-generator/LICENSE:
+// rendering. An adaptation of Project Nayuki's QR Code generator library (TypeScript), which its author does not publish
+// on npm. The appliance image carries its notice from web/licenses/qr-code-generator/LICENSE:
 //
 // Copyright (c) Project Nayuki. (MIT License)
 // https://www.nayuki.io/page/qr-code-generator-library
