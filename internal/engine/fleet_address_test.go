@@ -223,8 +223,8 @@ func TestSavedTargetOnTheWANIsReportedNotRead(t *testing.T) {
 	if err := fleet.poller.PollOnce(t.Context(), fleet.targets["old"]); err == nil {
 		t.Fatal("polled an address on the WAN")
 	}
-	if got := fleet.poller.Status()["old"].LastError.Error(); !strings.Contains(got, "203.0.113.9") || !strings.Contains(got, "WAN interface wan0") {
-		t.Fatalf("the status says %q", got)
+	if got := fleet.poller.Status()["old"].LastError; got.Key != fleetAddressUplink || got.Params["address"] != "203.0.113.9" || got.Params["interface"] != "wan0" {
+		t.Fatalf("the status says %v", got)
 	}
 	if rec := save(`{"id":"old","name":"Old","driver":"pfsense","endpoint":"https://203.0.113.9","enabled":false}`); rec.Code != http.StatusOK {
 		t.Fatalf("turn off: %d %s", rec.Code, rec.Body)

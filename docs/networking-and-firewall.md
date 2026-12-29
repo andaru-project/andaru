@@ -69,8 +69,9 @@ Andaru models networking in three clean layers:
 Under **Network**, Andaru includes built-in topology and fleet visibility screens
 (**Topology**, **VLAN flow**, **Devices**, **Clients**, and **Tools & events**).
 
-A device's address must be on one of your own networks or behind a VPN; Andaru does not
-connect to an address that it reaches over the internet. If you change a device's address,
+A device's address must be on one of your own networks or behind a VPN. Andaru does not
+connect to an address that it reaches through the WAN, even a private one, or only through
+a VPN that carries all your internet traffic. If you change a device's address,
 its saved credentials go to the new one, so check the address before you save.
 
 The same interface also ships as the standalone **Netplane** container

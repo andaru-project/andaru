@@ -335,7 +335,7 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.TargetID = cfg.ID
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
-	st.LastError = msg.Wrap(pollerPollFailed, err)
+	st.LastError = msg.Keep(pollerPollFailed, err)
 	st.ConsecutiveFailures++
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures

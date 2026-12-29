@@ -31,7 +31,7 @@ const ipsecRouteTable = "220"
 // def1) write IPv4's default route as two halves, 0.0.0.0/1 and 128.0.0.0/1, and IPv6's in prefixes of up to 4 bits.
 const widestDefault = 4
 
-// deviceLookupWait bounds how long a save waits for a device's name to resolve.
+// deviceLookupWait bounds how long finding out where a device's address leads takes, its name's lookup included.
 const deviceLookupWait = 3 * time.Second
 
 // deviceAddresses keeps the fleet, and the credentials it sends, on the operator's own networks (#743). dialControl is
@@ -45,10 +45,10 @@ type deviceAddresses struct {
 // internet, so neither beyond an uplink nor only on a default route, whatever carries that: a full-tunnel VPN has one
 // too. A gateway on an inner network, and a VPN with a route of its own to the device, are fine.
 func routeRefused(address string, route host.Route, uplinks []string) *msg.Error {
-	leavesByUplink := slices.ContainsFunc(route.Interfaces, func(name string) bool { return slices.Contains(uplinks, name) })
+	leavesBy := slices.DeleteFunc(slices.Clone(route.Interfaces), func(name string) bool { return !slices.Contains(uplinks, name) })
 	switch {
-	case leavesByUplink && route.Table != ipsecRouteTable:
-		return msg.New(fleetAddressUplink).With(map[string]any{"address": address, "interface": strings.Join(route.Interfaces, ", ")})
+	case len(leavesBy) > 0 && route.Table != ipsecRouteTable:
+		return msg.New(fleetAddressUplink).With(map[string]any{"address": address, "interface": strings.Join(leavesBy, ", ")})
 	case route.PrefixLength <= widestDefault:
 		return msg.New(fleetAddressDefaultRoute).With(map[string]any{"address": address})
 	}
@@ -82,7 +82,9 @@ func (d deviceAddresses) dialControl(_, address string, _ syscall.RawConn) error
 	if err != nil { // a Unix socket's path
 		return msg.New(fleetUnixSocketForbidden)
 	}
-	if why := d.refuse(context.Background(), to.Addr()); why != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), deviceLookupWait)
+	defer cancel()
+	if why := d.refuse(ctx, to.Addr()); why != nil {
 		return why
 	}
 	return nil
