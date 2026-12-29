@@ -4,6 +4,9 @@ Description=Andaru local control-plane engine
 After=local-fs.target andaru-network-boot.service
 # A fault at boot may pass, and without the engine there is no web interface either: it never gives up.
 StartLimitIntervalSec=0
+# When the engine's program cannot be started at all, the start of the web service that waits for it fails, and nothing
+# would start it once the engine is up.
+Wants=andaru-web.service
 
 [Service]
 Type=exec
