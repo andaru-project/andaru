@@ -365,16 +365,22 @@ func TestStandbyRolesForbidden(t *testing.T) {
 			}
 			b.roles = operatorRole(authz.UsersManage)
 			calls := len(b.calls)
-			w := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodPut, "/api/v1/sync/role", nil)
 			r = r.WithContext(withVerifiedPrincipal(r.Context(), roleTestSession(authz.BackupsCreate, authz.ConfigurationApply), "192.0.2.2"))
 			switched := false
-			g, err := b.applies.applyStandby(w, r, func() error { switched = true; return role.setRole(syncRoleStandby) })
+			set := func() error { switched = true; return role.setRole(syncRoleStandby) }
+			w := httptest.NewRecorder()
+			g, err := b.applies.applyStandby(w, r, set)
 			if err != nil || g != nil || w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "api.apply.rolesForbidden") {
 				t.Fatalf("switch: %+v %v %d %s", g, err, w.Code, w.Body)
 			}
 			if switched || role.standby() || len(b.calls) != calls {
 				t.Fatalf("a refused switch: switched %v, standby %v, calls %q", switched, role.standby(), b.calls[calls:])
+			}
+			// The same roles, already live, refuse nobody.
+			b.liveRoles = func() ([]authz.Role, error) { return b.roles, nil }
+			if g, err = b.applies.applyStandby(httptest.NewRecorder(), r, set); err != nil || g == nil || !role.standby() {
+				t.Fatalf("switch with unchanged roles: %+v %v, standby %v", g, err, role.standby())
 			}
 		})
 	}
