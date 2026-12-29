@@ -58,10 +58,10 @@ publish/subscribe permissions:
 flowchart LR
     R["Core Helpers<br>(root socket)"]:::sys
     S["System Services<br>(peer-verified socket)"]:::sys
-    A["Sandboxed Add-ons<br>(per-addon token &amp; queue)"]:::addon
+    A["Sandboxed Add-ons<br>(per-addon token + queue)"]:::addon
 
     subgraph E["Andaru Engine"]
-        G["Publish &amp; Subscribe<br>Topic Grants"]:::gate
+        G["Publish / Subscribe<br>Topic Grants"]:::gate
         B[("Event Bus<br>durable log + live pub/sub")]:::bus
         N["Notifications"]:::sys
         W["Web UI<br>(SSE + RBAC)"]:::ui
