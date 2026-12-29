@@ -64,7 +64,7 @@ export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
       {devices.length === 0 ? (
         <Text size="sm" c="dimmed" p="md">{t('netplane.targets.empty')}</Text>
       ) : (
-        <Table.ScrollContainer minWidth={0} type="native">
+        <Table.ScrollContainer minWidth={760} type="native">
           <Table className="np-data-table">
             <Table.Thead>
               <Table.Tr>
