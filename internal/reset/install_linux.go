@@ -145,6 +145,17 @@ func (b Box) run(ctx context.Context, name string, args ...string) ([]byte, erro
 	return out, err
 }
 
+// Images are the deployments on the disk, and the one that runs, as the record of the updates names them.
+func (b Box) Images(ctx context.Context) (booted string, all []string, err error) {
+	me, deployments, err := b.booted(ctx)
+	for _, d := range deployments {
+		if !d.Staged {
+			all = append(all, d.path())
+		}
+	}
+	return me.path(), all, err
+}
+
 func (b Box) at(d deployment) string { return filepath.Join(b.deployments(), d.path()) }
 
 // booted is the deployment that runs, and all of them. ostree and the kernel's command line must agree on it.

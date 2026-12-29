@@ -193,6 +193,11 @@ func (r Realizer) uptime() (Instant, error) {
 	if r.Uptime != nil {
 		return r.Uptime()
 	}
+	return Uptime()
+}
+
+// Uptime is the present Instant by the kernel's clock.
+func Uptime() (Instant, error) {
 	boot, err := os.ReadFile(bootID)
 	if err != nil {
 		return Instant{}, err
@@ -772,6 +777,11 @@ func (o observation) carried() (names []string) {
 	return names
 }
 
+// takesDHCPv4 says whether a rendered .network file gets its IPv4 address by DHCP.
+func takesDHCPv4(data []byte) bool {
+	return slices.ContainsFunc(strings.Split(string(data), "\n"), func(l string) bool { return l == "DHCP=yes" || l == "DHCP=ipv4" })
+}
+
 // asksIPv4 says whether a rendered .network file gives its interface an IPv4 address of its own.
 func asksIPv4(data []byte) bool {
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -846,8 +856,15 @@ func addrList(as []netip.Addr) string {
 	return strings.Join(out, ", ")
 }
 
-// unmet says why the host does not yet run the generation; nil means it does.
-func (o observation) unmet(set []placed, names []string, route bool, carried []string) *msg.Error {
+// unmetFile is a network file that the host does not run yet: on which interface, or the file's path when on none.
+type unmetFile struct {
+	target string
+	why    *msg.Error
+}
+
+// unmetFiles says of each network file of set why the host does not run it yet. patient takes a link that waits for others'
+// addresses, by DHCP or a router's advertisement, for one that runs: only the static ones are looked at.
+func (o observation) unmetFiles(set []placed, carried []string, patient bool) (unmet []unmetFile) {
 	for _, f := range set {
 		// The catch-all binds only links no generation names, and there may be none. A PPPoE interface exists only while its session is up; connected decides whether it had to be.
 		// An OpenVPN interface exists once openvpn makes it, a client's only once connected.
@@ -856,21 +873,25 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 		}
 		i := slices.IndexFunc(o.managed, func(m host.Managed) bool { return m.NetworkFile == f.path })
 		if i < 0 {
-			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
+			unmet = append(unmet, unmetFile{f.path, msg.New(verifyUnbound).With(map[string]any{"file": f.path})})
+			continue
 		}
 		m := o.managed[i]
 		l, ok := o.link(m.Name)
 		if !ok {
 			// networkd binds the file to a link the listing does not show: nothing there runs it.
-			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
+			unmet = append(unmet, unmetFile{f.path, msg.New(verifyUnbound).With(map[string]any{"file": f.path})})
+			continue
 		}
 		// networkd holds a link without carrier configuring until a cable is plugged in: a file configured without carrier
 		// leaves a static IPv6 address tentative (#576), and any other file its addresses unset and its DHCP or SLAAC
 		// waiting (#580). Nothing is reachable there meanwhile. Only a link that had no carrier before the change gets
 		// through: one that lost it was cut off.
 		unplugged := slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") && !slices.Contains(carried, m.Name)
-		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
-			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
+		waits := patient && m.State == "configuring" && (takesDynamicIPv6(f.data) || takesDHCPv4(f.data))
+		if m.State != "configured" && (m.State != "configuring" || !unplugged) && !waits {
+			unmet = append(unmet, unmetFile{m.Name, msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})})
+			continue
 		}
 		// networkd sets no address and hands no DNS server before carrier on a file not configured without it: a link
 		// still configuring there with no global address is waiting for a cable, so there is nothing more to check.
@@ -880,6 +901,7 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 			continue
 		}
 		// The path alone cannot tell a rewritten file from the old one; its static addresses can.
+		var missing *msg.Error
 		for line := range strings.SplitSeq(string(f.data), "\n") {
 			value, ok := strings.CutPrefix(line, "Address=")
 			want, err := netip.ParsePrefix(value)
@@ -889,13 +911,25 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 			if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
 				return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
 			}) {
-				return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
+				missing = msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
+				break
 			}
 		}
 		// Exactly the declared servers, in order: leftover offered ones mean the change did not take effect.
-		if want := DeclaredDNS(f.data); o.dns != nil && len(want) > 0 && !slices.Equal(o.dns[m.Name], want) {
-			return msg.New(verifyDNS).With(map[string]any{"interface": m.Name, "servers": addrList(o.dns[m.Name]), "declared": addrList(want)})
+		if want := DeclaredDNS(f.data); missing == nil && !waits && o.dns != nil && len(want) > 0 && !slices.Equal(o.dns[m.Name], want) {
+			missing = msg.New(verifyDNS).With(map[string]any{"interface": m.Name, "servers": addrList(o.dns[m.Name]), "declared": addrList(want)})
 		}
+		if missing != nil {
+			unmet = append(unmet, unmetFile{m.Name, missing})
+		}
+	}
+	return unmet
+}
+
+// unmet says why the host does not yet run the generation; nil means it does.
+func (o observation) unmet(set []placed, names []string, route bool, carried []string) *msg.Error {
+	if files := o.unmetFiles(set, carried, false); len(files) > 0 {
+		return files[0].why
 	}
 	// An address kept on a link that lost carrier reaches nothing (#596).
 	for _, name := range names {

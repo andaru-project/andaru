@@ -1,0 +1,312 @@
+package update
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// ErrTrial is returned for every operation on the installed image while an update is on trial: until the check's result
+// the box may go back, and must find what it goes back to.
+var ErrTrial = msg.New(onTrial)
+
+const (
+	onTrial msg.Key = "update.trial"
+
+	// checkTime is how long a new image has to be healthy, and healthyTime for how long it must be so without a break.
+	checkTime   = 10 * time.Minute
+	healthyTime = time.Minute
+	lookEvery   = 5 * time.Second
+	// excusedTime is for how long something must have failed before the update to be no fault of the new image. Two looks
+	// of the baseline more than baselineGap apart do not say what was between them.
+	excusedTime = 5 * time.Minute
+	baselineGap = 150 * time.Second
+)
+
+// Fault is a check of the box's health that fails, and what it looked at: a unit or an interface.
+type Fault struct {
+	Check  string `json:"check"`
+	Target string `json:"target,omitempty"`
+}
+
+// Record is Dir/record.json, which andaru-update-state (image/files/usr/libexec) reads and writes too, and an older or a
+// newer image after it. An image is named by its deployment: <stateroot>/deploy/<commit>.<serial>.
+type Record struct {
+	Passed []string        `json:"passed,omitempty"`
+	Trial  *Trial          `json:"trial,omitempty"`
+	Failed json.RawMessage `json:"failed,omitempty"`
+}
+
+// Trial is the update on trial. The script writes all of it but Checks.
+type Trial struct {
+	From     string  `json:"from"`
+	Image    string  `json:"image"`
+	Snapshot string  `json:"snapshot"`
+	Boots    int     `json:"boots"`
+	Phase    string  `json:"phase,omitempty"`
+	Booted   string  `json:"booted,omitempty"`
+	Version  string  `json:"version,omitempty"`
+	Digest   string  `json:"digest,omitempty"`
+	Why      string  `json:"why,omitempty"`
+	Detail   string  `json:"detail,omitempty"`
+	Checks   []Fault `json:"checks,omitempty"`
+}
+
+func recordPath(dir string) string { return filepath.Join(dir, "record.json") }
+
+// ReadRecord reads the record in dir; without one, no image has passed and none is on trial.
+func ReadRecord(dir string) (Record, error) {
+	var r Record
+	raw, err := os.ReadFile(recordPath(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &r)
+	}
+	if err != nil {
+		return Record{}, fmt.Errorf("read the record of the updates: %w", err)
+	}
+	return r, nil
+}
+
+func (r Record) write(dir string) error {
+	if err := writeAtomicJSON(recordPath(dir), r); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+// OnTrial reports whether an update is on trial. A record that cannot be read counts as one: nothing may change then.
+func OnTrial(dir string) bool {
+	r, err := ReadRecord(dir)
+	if err != nil {
+		slog.Error("the record of the updates cannot be read; changes are refused", "error", err)
+	}
+	return err != nil || r.Trial != nil
+}
+
+// Lock takes the lock every operation on the installed image holds, until the function it returns is called. During a
+// trial nobody gets it but the check, so that an operation needs no rule of its own.
+func Lock(dir string) (func(), error) {
+	unlock, err := lock(dir)
+	if OnTrial(dir) {
+		if err == nil {
+			unlock()
+		}
+		return nil, ErrTrial
+	}
+	return unlock, err
+}
+
+// TrialCheck watches the running image after a start.
+type TrialCheck struct {
+	Dir string
+	// Images are the deployments on the disk, and the one that runs.
+	Images func(ctx context.Context) (booted string, all []string, err error)
+	// Health is what fails on the box, and the units it looked at with what tells one run of a unit from the next.
+	Health func(ctx context.Context) ([]Fault, map[string]string)
+	// Generation is the confirmed generation, 0 for none.
+	Generation func() int
+}
+
+// Run returns once the running image is on the list of those that passed. An error is a failed check: what follows is
+// up to the unit (andaru-update-trial.service).
+func (c TrialCheck) Run(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, checkTime)
+	defer cancel()
+	booted, _, err := c.Images(ctx)
+	if err != nil {
+		return err
+	}
+	r, err := ReadRecord(c.Dir)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(r.Passed, booted) {
+		return nil
+	}
+	// Without an image to go back to, as on a new box, nothing is refused: the lock is for the record alone.
+	unlock := func() {}
+	excused := map[Fault]bool{}
+	if r.Trial != nil {
+		if unlock, err = waitLock(ctx, c.Dir); err != nil {
+			return err
+		}
+		excused = readBaseline(c.Dir).excused(r.Trial.From, c.Generation())
+	}
+	defer func() { unlock() }()
+	if err = c.healthy(ctx, excused, func(faults []Fault) error {
+		if r.Trial == nil || slices.Equal(faults, r.Trial.Checks) {
+			return nil
+		}
+		r.Trial.Checks = faults
+		return r.write(c.Dir)
+	}); err != nil {
+		return err
+	}
+	_, all, err := c.Images(ctx)
+	if err != nil {
+		return err
+	}
+	if r.Trial == nil {
+		if unlock, err = waitLock(ctx, c.Dir); err != nil {
+			unlock = func() {}
+			return err
+		}
+		if r, err = ReadRecord(c.Dir); err != nil {
+			return err
+		}
+	}
+	return r.pass(booted, all).write(c.Dir)
+}
+
+// pass is r with image on the list, without the trial, and without the images that are no longer on the disk.
+func (r Record) pass(image string, all []string) Record {
+	r.Passed = append(slices.DeleteFunc(slices.Clone(r.Passed), func(p string) bool { return p == image || !slices.Contains(all, p) }), image)
+	var failed struct{ Image string }
+	if json.Unmarshal(r.Failed, &failed) == nil && failed.Image == image {
+		r.Failed = nil
+	}
+	r.Trial = nil
+	return r
+}
+
+// healthy waits until nothing but what is excused has failed, and no unit was started again, for healthyTime. note hears
+// what fails at each look.
+func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note func([]Fault) error) error {
+	var since time.Time
+	var ran map[string]string
+	var faults, said []Fault
+	for {
+		found, units := c.Health(ctx)
+		if ctx.Err() != nil {
+			return fmt.Errorf("the image is not healthy: %s: %w", list(faults), ctx.Err())
+		}
+		now := time.Now()
+		faults = slices.DeleteFunc(found, func(f Fault) bool {
+			if excused[f] {
+				delete(units, f.Target)
+			}
+			return excused[f]
+		})
+		if err := note(faults); err != nil {
+			return err
+		}
+		if len(faults) > 0 || !maps.Equal(units, ran) {
+			since, ran = now, units
+		}
+		if !slices.Equal(faults, said) {
+			slog.Info("the image is being checked", "failing", list(faults))
+			said = faults
+		}
+		if len(faults) == 0 && now.Sub(since) >= healthyTime {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(lookEvery):
+		}
+	}
+}
+
+func list(faults []Fault) string {
+	if len(faults) == 0 {
+		return "nothing now"
+	}
+	out := make([]string, len(faults))
+	for i, f := range faults {
+		out[i] = strings.TrimSpace(f.Check + " " + f.Target)
+	}
+	return strings.Join(out, ", ")
+}
+
+// waitLock waits for the lock until ctx ends: what may hold it at the start is another's look at whether it is free.
+func waitLock(ctx context.Context, dir string) (func(), error) {
+	for {
+		unlock, err := lock(dir)
+		if !errors.Is(err, ErrLocked) {
+			return unlock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%w: %w", err, ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// baseline is Dir/baseline.json: what failed before an update, for the image and the generation it failed with.
+type baseline struct {
+	Image      string        `json:"image"`
+	Generation int           `json:"generation"`
+	Boot       string        `json:"boot"`
+	At         time.Duration `json:"at"` // since that boot
+	Faults     []oldFault    `json:"faults"`
+}
+
+type oldFault struct {
+	Fault
+	Since time.Duration `json:"since"`
+}
+
+func baselinePath(dir string) string { return filepath.Join(dir, "baseline.json") }
+
+// readBaseline reads the baseline in dir; one that cannot be read excuses nothing.
+func readBaseline(dir string) (b baseline) {
+	raw, err := os.ReadFile(baselinePath(dir))
+	if err == nil {
+		err = json.Unmarshal(raw, &b)
+	}
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("what failed before the update is not known", "error", err)
+		}
+		return baseline{}
+	}
+	return b
+}
+
+// excused is what had failed without a break for excusedTime with image and generation.
+func (b baseline) excused(image string, generation int) map[Fault]bool {
+	out := map[Fault]bool{}
+	if b.Image != image || b.Generation != generation {
+		return out
+	}
+	for _, f := range b.Faults {
+		if b.At-f.Since >= excusedTime {
+			out[f.Fault] = true
+		}
+	}
+	return out
+}
+
+// NoteFaults writes what fails now, at after the start of boot, for the trial of a later update.
+func NoteFaults(dir, image string, generation int, boot string, at time.Duration, faults []Fault) error {
+	prev := readBaseline(dir)
+	next := baseline{Image: image, Generation: generation, Boot: boot, At: at, Faults: []oldFault{}}
+	follows := prev.Image == image && prev.Generation == generation && prev.Boot == boot && at-prev.At <= baselineGap
+	for _, f := range faults {
+		since := at
+		if i := slices.IndexFunc(prev.Faults, func(o oldFault) bool { return o.Fault == f }); follows && i >= 0 {
+			since = prev.Faults[i].Since
+		}
+		next.Faults = append(next.Faults, oldFault{f, since})
+	}
+	return writeAtomicJSON(baselinePath(dir), next)
+}

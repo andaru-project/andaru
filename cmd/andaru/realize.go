@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/render"
 	"github.com/andaru-project/andaru/internal/reset"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 var generationID = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
@@ -43,6 +44,7 @@ type realizeVerbs interface {
 	HandleAddonEvent(ctx context.Context, ev generation.AddonEvent) error
 	ACMEHTTP01(ctx context.Context, ifaces []string) error
 	SaveCounters(ctx context.Context) error
+	Health(ctx context.Context) ([]update.Fault, map[string]string)
 }
 
 // newRealizer builds the privileged actor for the real host.
@@ -135,6 +137,13 @@ func serialArg(s string) bool {
 }
 
 // realizeCommand runs one privileged verb. Usage is checked before privilege so a typo never looks like a permission problem.
+// realizeArgs are the verbs, each with how many arguments it takes, -1 for one or more.
+var realizeArgs = map[string]int{
+	"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
+	"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
+	"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "update-trial": 0, "update-baseline": 0, "set-hostname": 1, "console-password": 0,
+}
+
 func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer, build func(stateDir, busSocket string) (realizeVerbs, error)) int {
 	flags := flag.NewFlagSet("realize", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -144,12 +153,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	help := helpRequested(args)
 	parseErr := flags.Parse(slices.DeleteFunc(slices.Clone(args), isHelp))
 	verb := flags.Arg(0)
-	want := map[string]int{
-		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "lists-follow": 1, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
-		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
-		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1, "console-password": 0,
-	}
-	n, known := want[verb]
+	n, known := realizeArgs[verb]
 	// A help flag anywhere is a request for help, never a rollback REASON; an unknown verb stays a usage error.
 	if verb == "help" || help && (known || verb == "") {
 		fmt.Fprint(stdout, realizeHelp)
@@ -232,6 +236,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	switch verb {
 	case "update-check", "update-stage", "update-rollback", "update-reboot":
 		return updateVerb(ctx, verb, *stateDir, stderr)
+	case "update-trial", "update-baseline":
+		return updateTrialVerb(ctx, verb, *stateDir, build, stderr)
 	case "addon-stage", "addon-unstage":
 		return addonStageVerb(ctx, verb, *stateDir, rest, stderr)
 	case "addon-catalog-fetch":

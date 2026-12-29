@@ -13,8 +13,8 @@ import (
 // ErrLocked is returned when another update operation already holds the update lock.
 var ErrLocked = errors.New("another software update operation is already running")
 
-// Lock takes the lock every operation on the installed image holds, until the function it returns is called.
-func Lock(dir string) (func(), error) {
+// lock takes the lock without a look at the record (Lock).
+func lock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create update state dir: %w", err)
 	}

@@ -379,6 +379,9 @@ func TestInstallRefusals(t *testing.T) {
 			}
 			d.t.Cleanup(unlock)
 		}, Busy},
+		"an update is on trial": {func(d *disk) {
+			write(d.t, filepath.Join(d.box.UpdateDir, "record.json"), `{"trial":{"image":"x"}}`)
+		}, update.ErrTrial.Key},
 		"no seed":       {func(d *disk) { os.Remove(filepath.Join(d.box.StateDir, seedFile)) }, Failed},
 		"a broken seed": {func(d *disk) { write(d.t, filepath.Join(d.box.StateDir, seedFile), "{}") }, "config.installSeed.versionUnsupported"},
 		"a seed that would not save": {func(d *disk) {
@@ -516,6 +519,9 @@ func TestCleanup(t *testing.T) {
 				d.t.Fatal(err)
 			}
 			d.t.Cleanup(unlock)
+		}},
+		"an update is on trial": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {
+			write(d.t, filepath.Join(d.box.UpdateDir, "record.json"), `{"trial":{"image":"x"}}`)
 		}},
 		"/var is another's directory": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) { d.mounted = "/dev/vda5 /default xfs\n" }},
 		"another one runs than ostree says": {list: []deployment{fresh, old}, wantErr: true, prepare: func(d *disk) {

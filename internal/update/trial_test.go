@@ -1,0 +1,344 @@
+package update
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+const (
+	oldImage = "fedora-coreos/deploy/aaaa.0"
+	newImage = "fedora-coreos/deploy/bbbb.0"
+)
+
+func putRecord(t *testing.T, dir, record string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "record.json"), []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func recordOf(t *testing.T, dir string) Record {
+	t.Helper()
+	r, err := ReadRecord(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// trialRecord is what the script writes for the first boot of newImage.
+const trialRecord = `{"passed":["gone/deploy/cccc.0","` + oldImage + `"],"trial":{"from":"` + oldImage + `","image":"` + newImage +
+	`","snapshot":"s","boots":1,"version":"2","digest":"sha256:bbbb","booted":"2026-01-02T03:04:05Z"}`
+
+func TestLockRefusesDuringATrial(t *testing.T) {
+	for name, c := range map[string]struct {
+		record string
+		want   error
+	}{
+		"none":            {"", nil},
+		"no trial":        {`{"passed":["x"]}`, nil},
+		"a trial":         {trialRecord + `}`, ErrTrial},
+		"half a record":   {`{"passed":`, ErrTrial},
+		"the state's way": {`{"trial":{"phase":"restoring"}}`, ErrTrial},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.record != "" {
+				putRecord(t, dir, c.record)
+			}
+			unlock, err := Lock(dir)
+			if !errors.Is(err, c.want) || (err == nil) != (c.want == nil) {
+				t.Fatalf("Lock: %v, want %v", err, c.want)
+			}
+			if err == nil {
+				unlock()
+			}
+			// The lock was not kept by a refusal, and one that another holds during a trial is no other answer.
+			free, err := lock(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer free()
+			if c.want != nil {
+				if _, err = Lock(dir); !errors.Is(err, ErrTrial) {
+					t.Errorf("Lock while the check runs: %v", err)
+				}
+			}
+		})
+	}
+	if ExitCode(ErrTrial) != ExitTrial || ExitError(ExitTrial) != ErrTrial {
+		t.Error("the trial's exit status does not lead back to it")
+	}
+}
+
+// Each operation on the image, a new one too, refuses by itself and runs nothing.
+func TestEveryOperationRefusesDuringATrial(t *testing.T) {
+	dir := t.TempDir()
+	putRecord(t, dir, trialRecord+`}`)
+	m := reflect.ValueOf(Manager{Dir: dir, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		t.Errorf("ran %s %q", name, args)
+		return nil, nil
+	}})
+	if m.NumMethod() < 4 {
+		t.Fatalf("%d operations", m.NumMethod())
+	}
+	for i := range m.NumMethod() {
+		out := m.Method(i).Call([]reflect.Value{reflect.ValueOf(t.Context())})
+		if err, _ := out[len(out)-1].Interface().(error); !errors.Is(err, ErrTrial) {
+			t.Errorf("%s: %v", m.Type().Method(i).Name, err)
+		}
+	}
+}
+
+// box is a host for TrialCheck: health says what fails at a time since the check began, and which runs of units there are.
+type box struct {
+	dir        string
+	health     func(at time.Duration) ([]Fault, map[string]string)
+	generation int
+	looks      int
+}
+
+func (b *box) check() TrialCheck {
+	start := time.Now()
+	return TrialCheck{Dir: b.dir,
+		Images: func(context.Context) (string, []string, error) { return newImage, []string{newImage, oldImage}, nil },
+		Health: func(context.Context) ([]Fault, map[string]string) {
+			b.looks++
+			return b.health(time.Since(start))
+		},
+		Generation: func() int { return b.generation }}
+}
+
+func units() map[string]string { return map[string]string{"engine": "1", "kea": "1"} }
+
+func TestTrialPassesOnceHealthyForAMinute(t *testing.T) {
+	engineDown := Fault{"engine", "engine"}
+	for name, c := range map[string]struct {
+		health func(at time.Duration) ([]Fault, map[string]string)
+		want   time.Duration
+	}{
+		"at once": {func(time.Duration) ([]Fault, map[string]string) { return nil, units() }, time.Minute},
+		"after a slow start": {func(at time.Duration) ([]Fault, map[string]string) {
+			if at < 30*time.Second {
+				return []Fault{engineDown}, units()
+			}
+			return nil, units()
+		}, 85 * time.Second},
+		"a fault in the minute starts it again": {func(at time.Duration) ([]Fault, map[string]string) {
+			if at == 50*time.Second {
+				return []Fault{{"service", "kea"}}, units()
+			}
+			return nil, units()
+		}, 110 * time.Second},
+		"so does another run of a unit": {func(at time.Duration) ([]Fault, map[string]string) {
+			u := units()
+			if at >= 50*time.Second {
+				u["kea"] = "2"
+			}
+			return nil, u
+		}, 110 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := &box{dir: t.TempDir(), health: c.health}
+				putRecord(t, b.dir, trialRecord+`,"failed":{"image":"`+newImage+`","why":"checks"}}`)
+				start := time.Now()
+				if err := b.check().Run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if took := time.Since(start); took != c.want {
+					t.Errorf("passed after %s, want %s", took, c.want)
+				}
+				if got, want := recordOf(t, b.dir), (Record{Passed: []string{oldImage, newImage}}); !reflect.DeepEqual(got, want) {
+					t.Errorf("the record is %+v, want %+v", got, want)
+				}
+				if unlock, err := Lock(b.dir); err != nil {
+					t.Errorf("changes are still refused: %v", err)
+				} else {
+					unlock()
+				}
+			})
+		})
+	}
+}
+
+func TestTrialFails(t *testing.T) {
+	for name, health := range map[string]func(at time.Duration) ([]Fault, map[string]string){
+		"never healthy": func(time.Duration) ([]Fault, map[string]string) {
+			return []Fault{{"engine", "engine"}, {"network", "lan0"}}, units()
+		},
+		// Healthy at each look, but never the same run of the unit.
+		"a unit that starts again and again": func(at time.Duration) ([]Fault, map[string]string) {
+			return nil, map[string]string{"engine": at.String()}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := &box{dir: t.TempDir(), health: health}
+				putRecord(t, b.dir, trialRecord+`}`)
+				start := time.Now()
+				if err := b.check().Run(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("the check ended with %v", err)
+				}
+				if took := time.Since(start); took != checkTime {
+					t.Errorf("gave up after %s", took)
+				}
+				var want Record
+				if err := json.Unmarshal([]byte(trialRecord+`}`), &want); err != nil {
+					t.Fatal(err)
+				}
+				want.Trial.Checks, _ = health(0) // what the way back tells the administrator, beside all the script wrote
+				if got := recordOf(t, b.dir); !reflect.DeepEqual(got, want) {
+					t.Errorf("the record is %+v, want %+v", got, want)
+				}
+			})
+		})
+	}
+}
+
+// A new box has nothing to go back to: a failed check takes note of nothing and refuses nothing meanwhile.
+func TestCheckWithoutATrial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		healthy := false
+		b := &box{dir: t.TempDir()}
+		b.health = func(time.Duration) ([]Fault, map[string]string) {
+			unlock, err := Lock(b.dir)
+			if err != nil {
+				t.Fatalf("an operation is refused: %v", err)
+			}
+			unlock()
+			if healthy {
+				return nil, units()
+			}
+			return []Fault{{"engine", "engine"}}, units()
+		}
+		if err := b.check().Run(t.Context()); err == nil {
+			t.Fatal("an image that is not healthy passed")
+		}
+		if got := recordOf(t, b.dir); !reflect.DeepEqual(got, Record{}) {
+			t.Errorf("the record is %+v", got)
+		}
+		healthy = true
+		if err := b.check().Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := recordOf(t, b.dir); !reflect.DeepEqual(got, Record{Passed: []string{newImage}}) {
+			t.Errorf("the record is %+v", got)
+		}
+		looks := b.looks
+		if err := b.check().Run(t.Context()); err != nil || b.looks != looks {
+			t.Errorf("an image that passed is checked again: %d looks, %v", b.looks-looks, err)
+		}
+	})
+}
+
+func TestTrialWaitsForTheLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &box{dir: t.TempDir(), health: func(time.Duration) ([]Fault, map[string]string) { return nil, units() }}
+		putRecord(t, b.dir, trialRecord+`}`)
+		unlock, err := lock(b.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- b.check().Run(t.Context()) }()
+		synctest.Wait()
+		if b.looks != 0 {
+			t.Error("the check began without the lock")
+		}
+		unlock()
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestTrialLeavesOutWhatFailedBefore(t *testing.T) {
+	down, flapping := Fault{"service", "kea"}, Fault{"network", "wan0"}
+	// note looks at each minute for ten minutes before the update.
+	note := func(t *testing.T, dir, image string, generation int) {
+		for m := range 11 {
+			faults := []Fault{down}
+			if m != 6 { // seen well once, four minutes before the end
+				faults = append(faults, flapping)
+			}
+			if err := NoteFaults(dir, image, generation, "boot", time.Duration(m)*time.Minute, faults); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		image      string
+		generation int
+		now        []Fault
+		pass       bool
+	}{
+		"failed for long":                 {oldImage, 7, []Fault{down}, true},
+		"was well in between":             {oldImage, 7, []Fault{flapping}, false},
+		"something else":                  {oldImage, 7, []Fault{down, {"service", "unbound"}}, false},
+		"noted with another image":        {"x/deploy/dddd.0", 7, []Fault{down}, false},
+		"noted for another configuration": {oldImage, 6, []Fault{down}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := &box{dir: t.TempDir(), generation: 7}
+				b.health = func(at time.Duration) ([]Fault, map[string]string) {
+					// What is excused may start again and again.
+					return slices.Clone(c.now), map[string]string{"engine": "1", "kea": at.String()}
+				}
+				note(t, b.dir, c.image, c.generation)
+				putRecord(t, b.dir, trialRecord+`}`)
+				if err := b.check().Run(t.Context()); (err == nil) != c.pass {
+					t.Errorf("the check ended with %v", err)
+				}
+			})
+		})
+	}
+}
+
+func TestNoteFaultsNeedsLooksWithoutABreak(t *testing.T) {
+	fault := Fault{"service", "kea"}
+	for name, second := range map[string]struct {
+		boot string
+		at   time.Duration
+	}{
+		"a gap":        {"one", 10 * time.Minute},
+		"another boot": {"two", 2 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, n := range []struct {
+				boot string
+				at   time.Duration
+			}{{"one", time.Minute}, second} {
+				if err := NoteFaults(dir, oldImage, 1, n.boot, n.at, []Fault{fault}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if b := readBaseline(dir); len(b.Faults) != 1 || b.Faults[0].Since != second.at {
+				t.Errorf("the baseline is %+v", b)
+			}
+		})
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(baselinePath(dir), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readBaseline(dir).excused("", 0); len(got) != 0 {
+		t.Errorf("a baseline that cannot be read excuses %v", got)
+	}
+}
+
+func TestListNamesTheFaults(t *testing.T) {
+	if got := list([]Fault{{"lists", ""}, {"service", "kea"}}); got != "lists, service kea" {
+		t.Error(got)
+	}
+}
