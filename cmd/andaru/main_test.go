@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/andaru-project/andaru/internal/config"
@@ -650,6 +651,39 @@ func TestConfigDHCPv6(t *testing.T) {
 	}
 	if !validChanged(config.ChangedView{Collection: "dhcp6", ID: id, Deleted: true}) {
 		t.Fatal("a DHCPv6 result was refused")
+	}
+}
+
+// The answer to a batch may name any collection of the store.
+func TestChangesOfEveryCollectionAreAccepted(t *testing.T) {
+	for _, collection := range config.Collections() {
+		id, err := config.NewID(collection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := `{"id":"` + id + `","name":"x"}`
+		switch {
+		case collection.Singleton():
+			id, value = string(collection), `{}`
+		case collection == config.CollectionAddons:
+			id = "org.example.addon"
+			value = `{"id":"` + id + `","enabled":true}`
+		}
+		items := []config.ChangedView{{Collection: collection, ID: id, Version: "4", Value: json.RawMessage(value)}, {Collection: collection, ID: id, Deleted: true}}
+		if collection.Ordered() {
+			items = append(items, config.ChangedView{Collection: collection, ID: string(collection), Version: "4"})
+		}
+		for _, item := range items {
+			if !validChanged(item) {
+				t.Errorf("refused %s %s, deleted %v", item.Collection, item.ID, item.Deleted)
+			}
+		}
+		if validChanged(config.ChangedView{Collection: collection, ID: "x", Version: "4", Value: json.RawMessage(value)}) {
+			t.Errorf("accepted %s under a wrong ID", collection)
+		}
+	}
+	if validChanged(config.ChangedView{Collection: "unknown", ID: "zon_00000001-0000-4000-8000-000000000001", Deleted: true}) {
+		t.Error("accepted an unknown collection")
 	}
 }
 
