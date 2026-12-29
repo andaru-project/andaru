@@ -76,12 +76,16 @@ describe('targetErrors', () => {
     expect(errors({ api_key: 'k' })).toEqual({});
   });
 
-  it('holds the poll interval to the least the driver polls at', () => {
+  it('holds the poll interval to what the engine takes', () => {
     const errors = (driver: string, pollSeconds: string) => targetErrors({ ...draftOf(driver, '192.0.2.1', { community: 'c' }), pollSeconds });
     expect(errors('snmp', '5')).toEqual({});
     expect(errors('snmp', '4')).toHaveProperty('pollSeconds');
     expect(errors('snmp', '')).toHaveProperty('pollSeconds');
-    expect(errors('rtlplayground', '29')).toHaveProperty('pollSeconds');
+    expect(errors('snmp', '600')).toEqual({});
+    expect(errors('snmp', '601')).toHaveProperty('pollSeconds');
+    const fleet = readFileSync(resolve(process.cwd(), '../internal/engine/fleet.go'), 'utf8');
+    expect(fleet).toContain('minFleetPollInterval = 5 * time.Second');
+    expect(fleet).toContain('maxFleetPollInterval = 10 * time.Minute');
   });
 });
 
@@ -115,6 +119,12 @@ describe('targetWrite', () => {
   it('keeps the credentials and the settings the form does not know when a saved device is edited', () => {
     const write = targetWrite({ ...targetDraft(snmp), name: 'Core switch' }, snmp);
     expect(write).toEqual({ id: 'sw', name: 'Core switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: '60s', settings: { version: '2c', note: 'kept' } });
+  });
+
+  it('keeps a saved setting that shows neither before nor after an edit, and that the device is off', () => {
+    const settings = { allow_insecure_http: true, insecure_skip_verify: true };
+    const saved: TargetConfig = { ...snmp, driver: 'pfsense', endpoint: 'http://192.0.2.1', enabled: false, settings };
+    expect(targetWrite({ ...targetDraft(saved), name: 'Renamed' }, saved)).toMatchObject({ enabled: false, settings });
   });
 
   it('drops the settings of the fields that no longer show, and of another driver', () => {

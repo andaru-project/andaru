@@ -25,8 +25,6 @@ export interface TargetField {
 interface DriverForm {
   name: string;
   endpointPlaceholder: string;
-  /** The least seconds between two polls; the engine polls no faster, whatever is saved. */
-  minPollSeconds?: number;
   fields: TargetField[];
 }
 
@@ -43,7 +41,8 @@ export interface TargetDraft {
   replaceSecrets: boolean;
 }
 
-const minPollSeconds = 5;
+/** What the engine takes (internal/engine/fleet.go). */
+export const pollSecondsRange = { minimum: 5, maximum: 600 };
 const defaultPollSeconds = 30;
 const plainHttp = (draft: TargetDraft) => /^\s*http:/i.test(draft.endpoint);
 const snmpV3 = (draft: TargetDraft) => draft.values.version === '3';
@@ -94,11 +93,10 @@ export const driverForms: Record<string, DriverForm> = {
   rtlplayground: {
     name: 'RTLPlayground',
     endpointPlaceholder: 'http://192.0.2.1',
-    minPollSeconds: 30,
     fields: [
       { ...password, required: false, description: t('netplane.targets.field.switchPassword.description') },
       { key: 'metrics_url', label: t('netplane.targets.field.metricsUrl'), description: t('netplane.targets.field.metricsUrl.description') },
-      allowHttp,
+      skipVerify, allowHttp,
     ],
   },
   snmp: {
@@ -184,8 +182,6 @@ function endpointError(draft: TargetDraft): string | undefined {
   return url.username || url.password ? t('netplane.targets.error.endpointCredentials') : undefined;
 }
 
-export const pollMinimum = (driver: string) => driverForms[driver]?.minPollSeconds ?? minPollSeconds;
-
 /** targetErrors are what the draft lacks, by field. */
 export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<string, string> {
   const errors: Record<string, string> = {};
@@ -193,8 +189,8 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   if (!(draft.driver in driverForms)) return { ...errors, driver: t('netplane.targets.error.driverRequired') };
   const endpoint = endpointError(draft);
   if (endpoint) errors.endpoint = endpoint;
-  const minimum = pollMinimum(draft.driver);
-  if (!(Number(draft.pollSeconds) >= minimum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', { minimum });
+  const seconds = Number(draft.pollSeconds);
+  if (!(seconds >= pollSecondsRange.minimum && seconds <= pollSecondsRange.maximum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', pollSecondsRange);
   const fields = visibleFields(draft, saved);
   for (const { key, required } of fields) {
     if (required && draft.values[key] === '') errors[key] = t('netplane.targets.error.required');
@@ -211,10 +207,10 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
 
 /** targetWrite is the draft as the engine takes it. Without `secrets` the engine keeps those it has. */
 export function targetWrite(draft: TargetDraft, saved?: TargetConfig): TargetWrite {
-  const form = driverForms[draft.driver];
   // Settings this form does not know, made through the API, stay.
   const settings: Record<string, unknown> = saved?.driver === draft.driver ? { ...saved.settings } : {};
-  for (const { key } of form.fields) delete settings[key];
+  // So do those of fields that show neither now nor before the edit.
+  for (const { key } of [...shownFields(draft), ...(saved ? shownFields(targetDraft(saved)) : [])]) delete settings[key];
   const secrets: Record<string, string> = {};
   for (const { key, secret, toggle } of visibleFields(draft, saved)) {
     const value = draft.values[key];

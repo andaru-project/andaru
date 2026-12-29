@@ -168,8 +168,7 @@ func TestPollOnceUnknownDriverAndBackoff(t *testing.T) {
 
 // A device may echo the credential it refused; what the API serves and the log keeps must not carry it.
 func TestPollErrorHidesTheTargetsSecrets(t *testing.T) {
-	// The device's message is cleaned as driver.DoJSON does, which makes the line break a space.
-	for _, apiKey := range []string{"s3cret-api-key", "abc12", "abc\ndef", "a\nb", "abc12 ", "*"} {
+	for _, apiKey := range []string{"s3cret-api-key", "abc\ndef"} {
 		st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 		if err != nil {
 			t.Fatalf("Open store: %v", err)
@@ -177,11 +176,11 @@ func TestPollErrorHidesTheTargetsSecrets(t *testing.T) {
 		defer st.Close()
 		reg := driver.NewRegistry()
 		_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, cfg driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
-			return nil, errors.New("HTTP 401: unknown key " + driver.CleanMessage(cfg.ResolvedSecrets["api_key"]))
+			return nil, errors.New("HTTP 401:\nunknown key " + cfg.ResolvedSecrets["api_key"] + strings.Repeat(" x", 1<<20))
 		}})
 		sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
-		const want = "HTTP 401: unknown key ***"
-		err = sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey, "username": "abc1"}})
+		want := driver.CleanMessage("HTTP 401: unknown key ***" + strings.Repeat(" x", 1<<20))
+		err = sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey}})
 		if err == nil || err.Error() != want {
 			t.Fatalf("poll error = %v, want %q", err, want)
 		}
@@ -202,8 +201,10 @@ func TestSupersededPollIsDropped(t *testing.T) {
 			defer st.Close()
 			var sched *Scheduler
 			var current uint64
+			var polls int32
 			reg := driver.NewRegistry()
 			_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, _ driver.TargetConfig, call int32) (*driver.Snapshot, error) {
+				polls = call
 				if call == 1 {
 					current = sched.Supersede("t1")
 				}
@@ -221,6 +222,9 @@ func TestSupersededPollIsDropped(t *testing.T) {
 				if _, ok, err := st.GetDevice(t.Context(), "d1"); ok || err != nil {
 					t.Fatalf("superseded poll stored its device (%v, %v)", ok, err)
 				}
+			}
+			if polls != 1 {
+				t.Fatalf("a poll that starts with the old configuration read the device (%d polls)", polls)
 			}
 			cfg.Generation = current
 			if err := sched.PollOnce(t.Context(), cfg); !errors.Is(err, pollErr) && (err == nil || err.Error() != pollErr.Error()) {

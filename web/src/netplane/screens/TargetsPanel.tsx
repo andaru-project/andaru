@@ -27,7 +27,7 @@ import {
   driverForms,
   driverValues,
   mustReplaceSecrets,
-  pollMinimum,
+  pollSecondsRange,
   targetDraft,
   targetErrors,
   targetWrite,
@@ -172,7 +172,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
                 <TargetInput key={field.key} field={field} value={draft.values[field.key]} disabled={busy} error={errors[field.key]}
                   onChange={(value) => setDraft((current) => ({ ...current, values: { ...current.values, [field.key]: value } }))} />
               ))}
-              <NumberInput required label={t('netplane.targets.field.pollInterval')} min={pollMinimum(draft.driver)} clampBehavior="none" allowNegative={false} disabled={busy} error={errors.pollSeconds}
+              <NumberInput required label={t('netplane.targets.field.pollInterval')} min={pollSecondsRange.minimum} max={pollSecondsRange.maximum} clampBehavior="none" allowNegative={false} disabled={busy} error={errors.pollSeconds}
                 value={draft.pollSeconds} onChange={(value) => patch({ pollSeconds: String(value) })} />
               <Switch label={t('common.enabled')} description={t('netplane.targets.field.enabled.description')} disabled={busy} checked={draft.enabled} onChange={(event) => patch({ enabled: event.currentTarget.checked })} />
             </>

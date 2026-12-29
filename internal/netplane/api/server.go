@@ -382,10 +382,11 @@ type targetView struct {
 
 func (s *Server) handleListTargets(w http.ResponseWriter, _ *http.Request) {
 	var statuses map[string]poller.TargetStatus
+	s.targetsMu.RLock()
+	// Read after the targets: a saved target's old status is dropped before the target is replaced here.
 	if s.opts.Poller != nil {
 		statuses = s.opts.Poller.Status()
 	}
-	s.targetsMu.RLock()
 	items := make([]targetView, 0, len(s.targets))
 	for _, t := range s.targets {
 		item := targetView{TargetConfig: t} // ResolvedSecrets is json:"-"

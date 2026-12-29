@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -111,6 +110,9 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 	lock, _ := s.pollLocks.LoadOrStore(cfg.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
+	if s.superseded(cfg) {
+		return nil // replaced while it waited: its credentials are not sent to its address any more
+	}
 
 	now := time.Now().UTC()
 	var snap *driver.Snapshot
@@ -122,10 +124,10 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		err = fmt.Errorf("unknown driver %q", cfg.Driver)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // shutdown or caller cancellation, not a target failure
+		}
 		err = withoutSecrets(err, cfg.ResolvedSecrets)
-	}
-	if err != nil && ctx.Err() != nil {
-		return err // shutdown or caller cancellation, not a target failure
 	}
 	s.commitMu.RLock()
 	defer s.commitMu.RUnlock()
@@ -214,6 +216,11 @@ func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) e
 	}
 	s.recomputeTopology(ctx, snap.TargetID)
 	return nil
+}
+
+// RecordFailure notes that a target whose snapshots are ingested could not be read.
+func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
+	s.recordError(cfg, time.Now().UTC(), err)
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
@@ -378,31 +385,15 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	return st.ConsecutiveFailures
 }
 
-// withoutSecrets is err's text without the target's credentials: a device can echo what it was sent, and the text
-// reaches the log and whoever may read or poll targets.
+// withoutSecrets is err's text, scrubbed of the target's credentials and then cleaned and cut short (cleaned first, a
+// credential could no longer be told): a device can echo what it was sent, and the text reaches the log and whoever may
+// read or poll targets.
 func withoutSecrets(err error, secrets map[string]string) error {
-	text := err.Error()
-	// A device's own message reaches the error cleaned (driver.DoJSON), which changes a credential with a line break or
-	// spaces around it.
-	var forms []string
+	values := make([]secret.SecretValue, 0, len(secrets))
 	for _, v := range secrets {
-		forms = append(forms, v, driver.CleanMessage(v))
-	}
-	values := make([]secret.SecretValue, 0, len(forms))
-	for _, v := range forms {
 		values = append(values, secret.SecretValue(v))
 	}
-	text = redact.Text(text, redact.Forms(values))
-	// Forms leaves out what is too short to look for in any text; this text is about this target alone. The longest
-	// go first, as one may hold another, and all in one pass, so that none matches in a mark left for another.
-	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
-	var short []string
-	for _, v := range forms {
-		if v != "" && len(v) < redact.MinSecret {
-			short = append(short, v, redact.Redacted)
-		}
-	}
-	return errors.New(strings.NewReplacer(short...).Replace(text))
+	return errors.New(driver.CleanMessage(redact.Text(err.Error(), redact.Forms(values))))
 }
 
 func hasKey[K comparable, V any](m map[K]V, k K) bool {

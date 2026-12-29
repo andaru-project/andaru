@@ -84,12 +84,18 @@ To add a device:
 4. Choose how often to read it, and save. This takes effect at once; there are no changes
    to apply.
 
-**Last poll** says whether Andaru could read each device and, if not, why. Use **Edit** to
-change a device or replace its credentials, and **Remove** to take it off the screens.
-You need the `configuration.read` permission to see this list, and `configuration.write` to
-change it. What to
-prepare on each type of device is described in
-[`packaging/netplane/README.md`](../packaging/netplane/README.md#drivers).
+**Last poll** says whether Andaru could read each device and, if not, why. An RTLPlayground
+switch that refuses its password still counts as read, because its metrics need no password:
+check the password if the switch's neighbors and forwarding table are missing. It is read no more
+often than every 30 seconds.
+
+Use **Edit** to change a device or replace its credentials, and **Remove** to take it off
+the screens. You need the `status.read` and `configuration.read` permissions to see this
+list, and `configuration.write` to change it.
+
+What to prepare on each type of device is described in
+[`packaging/netplane/README.md`](../packaging/netplane/README.md#drivers). That page is
+written for standalone Netplane, so its configuration file and variables do not apply here.
 
 The same interface also comes as **Netplane**, a separate container
 (`ghcr.io/andaru-project/netplane`) and program, for networks without an Andaru firewall.

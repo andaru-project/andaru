@@ -3071,7 +3071,7 @@ export interface CatalogArgs {
   "netplane.targets.error.endpointRequired": Record<never, never>;
   "netplane.targets.error.endpointUrl": Record<never, never>;
   "netplane.targets.error.nameRequired": Record<never, never>;
-  "netplane.targets.error.pollInterval": { minimum: string | number };
+  "netplane.targets.error.pollInterval": { maximum: string | number; minimum: string | number };
   "netplane.targets.error.required": Record<never, never>;
   "netplane.targets.error.unifiCredentials": Record<never, never>;
   "netplane.targets.field.allowHttp": Record<never, never>;
