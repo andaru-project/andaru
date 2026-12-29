@@ -551,7 +551,7 @@ describe('App poll all', () => {
 
     wrap(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Poll all' }));
-    await waitFor(() => expect(screen.getByText('Poll failed for: Attic')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Poll failed for: Attic (HTTP 502: POLL_FAILED)')).toBeInTheDocument());
     expect(screen.queryByText('Fleet API error')).not.toBeInTheDocument();
   });
 });

@@ -40,6 +40,7 @@ func addressFixture() localHostSource {
 		{"10.8.0.0/24", host.Route{PrefixLength: 24, Interfaces: []string{"wg0"}}},
 		{"10.40.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"ovpn1"}}},
 		{"10.20.0.0/16", host.Route{PrefixLength: 16, Interfaces: []string{"wan0"}, Table: ipsecRouteTable}},
+		{"10.0.0.0/8", host.Route{PrefixLength: 8, Interfaces: []string{"wg0"}}},
 		{"100.64.0.9/32", host.Route{PrefixLength: 32, Interfaces: []string{"tailscale0"}, Table: "52"}},
 		{"100.100.0.0/16", host.Route{PrefixLength: 0, Interfaces: []string{"wan0"}}}, // the provider's CGNAT
 		{"8.0.0.0/8", host.Route{PrefixLength: 0, Interfaces: []string{"wg0"}}},       // a full tunnel
@@ -85,6 +86,7 @@ func TestDeviceAddresses(t *testing.T) {
 		{"loopback", "127.0.0.1", "", ""},
 		{"behind an inner router", "10.9.1.1", "", ""},
 		{"behind WireGuard", "10.8.0.7", "", ""},
+		{"behind a VPN with a wide route", "10.200.0.1", "", ""},
 		{"behind policy-based IPsec", "10.20.1.1", "", ""},
 		{"a tailnet's CGNAT address", "100.64.0.9", "", ""},
 		{"link-local on an inner interface", "fe80::1%lan0", "", ""},

@@ -3,12 +3,14 @@ package andaru
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -117,6 +119,11 @@ func TestAndaruUnixSocket(t *testing.T) {
 	}
 	if len(snap.Links) != 1 || snap.Links[0].IfName != "eth0" {
 		t.Fatalf("unexpected links: %+v", snap.Links)
+	}
+	refused := errors.New("refused by the test")
+	if _, err := New().Poll(context.Background(), driver.TargetConfig{ID: "a1", Endpoint: "unix://" + sock, ResolvedSecrets: map[string]string{"api_token": "tok"},
+		DialControl: func(string, string, syscall.RawConn) error { return refused }}); !errors.Is(err, refused) {
+		t.Fatalf("a refused socket: %v", err)
 	}
 }
 
