@@ -2,7 +2,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from './api';
 import type { Apply } from './types';
-import { api as netplaneApi, configureNetplaneApi } from './netplane/api';
+import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
 import { Shell } from './Shell';
 import { clearNotificationToasts, defaultNotificationPrefs, setNotificationPrefs } from './notifications';
@@ -1098,20 +1098,16 @@ it('offers the pfBlockerNG pages by what each shows: Update to whom may read the
 
 const trialBanner = 'Andaru is checking the update';
 
-it('says on every page that an update is on trial, for any role, until it is over, and reads its outcome then', async () => {
+it('says on every page that an update is on trial, for any role, until it is over', async () => {
   const polls = fakePolls();
   let onTrial = true;
-  const fetchMock = fetchRoutes({
+  fetchRoutes({
     '/api/v1/session/update-trial': () => jsonResponse(200, { onTrial }),
-    '/api/v1/system/update': () => jsonResponse(200, { supported: true, state: 'up_to_date', rebootNeeded: false }),
   });
-  const updateReads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/v1/system/update').length;
   render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByText(trialBanner)).toBeVisible();
-  const before = updateReads();
   onTrial = false;
   await polls.polled(5_000, () => expect(screen.queryByText(trialBanner)).not.toBeInTheDocument());
-  await waitFor(() => expect(updateReads()).toBe(before + 1));
 });
 
 it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]])('shows no trial for %s', async (_, body) => {
@@ -1122,22 +1118,11 @@ it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]
   expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
 });
 
-it.each<[string, (api: ApiClient) => Promise<unknown>]>([
-  ['by the engine', (api) => api.checkUpdate()],
-  ['through Netplane', () => netplaneApi.pollTarget('sw1')],
-])('shows the trial once a change is refused for it %s', async (_, change) => {
-  let onTrial = false;
-  const refusal = () => jsonResponse(409, { error: { code: 'UPDATE_TRIAL', message: 'An update is being checked.', details: [] } });
-  const fetchMock = fetchRoutes({
-    '/api/v1/session/update-trial': () => jsonResponse(200, { onTrial }),
-    'POST /api/v1/system/update/check': refusal,
-    'POST /api/v1/fleet/targets/sw1/poll': refusal,
-  });
-  const api = new ApiClient('csrf');
-  render(<MemoryRouter initialEntries={['/network/clients']}><Shell api={api} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
-  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/session/update-trial')).toBe(true));
-  expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
-  onTrial = true;
-  await act(async () => { await expect(change(api)).rejects.toThrow('An update is being checked.'); });
-  expect(await screen.findByText(trialBanner)).toBeVisible();
+it('shows the trial after a first read that failed', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Starting', details: [] } });
+  fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  mount('/system/session');
+  answer = () => jsonResponse(200, { onTrial: true });
+  await polls.polled(5_000, () => expect(screen.getByText(trialBanner)).toBeVisible());
 });

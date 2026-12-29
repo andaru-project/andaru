@@ -14,8 +14,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/redact"
-	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/update"
 )
 
@@ -32,10 +30,6 @@ func (l *auditLog) Append(_ context.Context, e audit.Event) (audit.Event, error)
 	}
 	l.events = append([]audit.Event{e}, l.events...)
 	return e, nil
-}
-
-func (l *auditLog) ListEventsBefore(context.Context, uint64, int) ([]audit.Event, error) {
-	return l.events, nil
 }
 
 const undoneRecord = `{"passed":["a/deploy/1.0"],"failed":{"image":"a/deploy/2.0","version":"Andaru 0.6.0 (Fedora CoreOS 45)","digest":"sha256:2",
@@ -107,12 +101,21 @@ func TestAnUndoneUpdateIsToldWhateverFails(t *testing.T) {
 	if _, told, _ := b.undone.last(); !told || len(b.audits.events) != 1 {
 		t.Fatal("not audited at the next run")
 	}
-	// A crash before it was noted: the event is there already.
-	if err := os.Remove(filepath.Join(b.dir, undoneFile)); err != nil {
+	// A note that cannot be written is tried again, without another event.
+	b = newNoticeBench(t)
+	writeRecord(t, b.undone.dir, undoneRecord)
+	if err := os.Mkdir(filepath.Join(b.dir, undoneFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if b.run(true); len(b.audits.events) != 1 {
-		t.Errorf("audited twice: %+v", b.audits.events)
+	b.run(true)
+	if b.run(false); len(b.audits.events) != 1 {
+		t.Errorf("audited %+v", b.audits.events)
+	}
+	// A version that the audit log would refuse.
+	b = newNoticeBench(t)
+	writeRecord(t, b.undone.dir, strings.Replace(undoneRecord, "Andaru 0.6.0", `Andaru 0\u0007`, 1))
+	if b.run(true); len(b.audits.events) != 1 || b.audits.events[0].Target != "" {
+		t.Errorf("audited %+v", b.audits.events)
 	}
 	// A clock that is behind the event's time.
 	b = newNoticeBench(t)
@@ -139,13 +142,13 @@ func TestNoticeOfAFailedUpdate(t *testing.T) {
 		reverted      bool
 		subject, body string
 	}{
-		{"checks", notify.Critical, true, "was undone", "could not run, or its result could not be saved"},
+		{"checks", notify.Critical, true, "was undone", "without a result"},
 		{"boots", notify.Critical, true, "was undone", "three times"},
 		{"left", notify.Warning, true, "was undone", "Someone may have chosen it"},
-		{"snapshot", notify.Critical, true, "was undone", "cp: No space left on device"},
+		{"snapshot", notify.Critical, true, "was undone", "The copy of Andaru's state"},
 		{"checks", notify.Critical, false, "did not pass", "no earlier version"},
 	} {
-		r := undoneNotice(&update.Failed{Image: "i", OSName: "Andaru 2 (x)", Why: update.Why(tc.why), Output: "cp: No space left on\x00device", Reverted: tc.reverted})
+		r := undoneNotice(&update.Failed{Image: "i", OSName: "Andaru 2 (x)", Why: update.Why(tc.why), Reverted: tc.reverted})
 		if body := strings.ReplaceAll(r.Body("en"), "\n", " "); r.Severity != tc.severity || !strings.Contains(r.Subject.Error(), tc.subject) || !strings.Contains(body, tc.body) {
 			t.Errorf("%s: %s, %q, %q", tc.why, r.Severity, r.Subject.Error(), body)
 		}
@@ -166,7 +169,6 @@ func TestNoticeOfAFailedUpdate(t *testing.T) {
 }
 
 func TestUpdateStatusAfterAReturn(t *testing.T) {
-	redact.Add(secret.SecretValue("hunter2-hunter2"))
 	dir := t.TempDir()
 	writeRecord(t, dir, `{"failed":{"image":"a/deploy/2.0","version":"Andaru 0.6.0 (x)","digest":"sha256:2","at":"2026-12-29T10:10:00Z","why":"snapshot","detail":"cp: hunter2-hunter2","reverted":true}}`)
 	bad := &update.Deployment{Version: "0.6.0", Digest: "sha256:2"}
@@ -175,16 +177,17 @@ func TestUpdateStatusAfterAReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newUpdateAPI(t.TempDir(), dir, stubUpdateRunner{})
-	get := func() string {
+	ask := func(method, path string) string {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, rootRequest(http.MethodGet, updateAPIPrefix))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
+		h.ServeHTTP(rec, rootRequest(method, updateAPIPrefix+path))
+		if rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 		return rec.Body.String()
 	}
+	get := func() string { return ask(http.MethodGet, "") }
 	body := get()
-	for _, want := range []string{`"rebootNeeded":false`, `"state":"up_to_date"`, `"place":"rollback"`, `"key":"update.why.snapshotDetail"`} {
+	for _, want := range []string{`"rebootNeeded":false`, `"state":"up_to_date"`, `"place":"rollback"`, `"key":"update.why.snapshot"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s lacks %s", body, want)
 		}
@@ -192,6 +195,11 @@ func TestUpdateStatusAfterAReturn(t *testing.T) {
 	for _, not := range []string{`"staged":`, `"available":`, `"boot":`, "hunter2-hunter2"} {
 		if strings.Contains(body, not) {
 			t.Errorf("%s has %s", body, not)
+		}
+	}
+	for _, path := range []string{"/check", "/stage"} {
+		if answer := ask(http.MethodPost, path); !strings.Contains(answer, `"place":"rollback"`) || strings.Contains(answer, `"boot":`) {
+			t.Errorf("%s answers %s", path, answer)
 		}
 	}
 	writeRecord(t, dir, `{`)

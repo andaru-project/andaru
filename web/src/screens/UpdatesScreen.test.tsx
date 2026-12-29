@@ -445,7 +445,7 @@ it('offers a newer version as usual, and keeps the failed one closed once its im
 it('says that the version keeps running when there was no way back, and offers no new try of it', async () => {
   fetchRoutes({ '/api/v1/system/update': { ...undone, booted: availableStatus.available, rollback: undefined, failed: { ...failed, reverted: false, place: 'booted' } } });
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
-  const card = within(await failedCard('Version that did not pass its check'));
+  const card = within(await failedCard('Version that did not pass'));
   expect(card.getByText(/There is no earlier version to go back to/)).toBeVisible();
   expect(card.queryByText('Undone')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
@@ -454,7 +454,7 @@ it('says that the version keeps running when there was no way back, and offers n
 it('shows the failed version queued once more as staged, not as a way back', async () => {
   fetchRoutes({ '/api/v1/system/update': { ...undone, state: 'staged', rollbackQueued: true, rebootNeeded: true, failed: { ...failed, place: 'staged' } } });
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
-  expect(await screen.findByRole('region', { name: 'Staged for next boot' })).toHaveTextContent('This version did not pass its check before.');
+  expect(await screen.findByRole('region', { name: 'Staged for next boot' })).toHaveTextContent('This version was tried before and did not pass.');
   expect(screen.queryByText('Rollback queued for next boot')).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Previous image (rollback)' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
@@ -465,4 +465,25 @@ it('keeps the page when the failed update has gaps, and lets a reader only look'
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read']} />);
   expect(within(await failedCard()).getByText('Not passed')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it('offers no new try while another version is staged, which a rollback would discard', async () => {
+  fetchRoutes({ '/api/v1/system/update': { ...undone, state: 'staged', staged: { version: '0.5.0-a.6', digest: 'sha256:3' }, rebootNeeded: true } });
+  render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
+  await failedCard();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['the engine\'s check', failed.reason, 'Not passed'],
+  ['another image that was started', { message: 'x', key: 'update.why.left' }, 'No result'],
+])('names the outcome by %s, and the logs only for whom may read them', async (_, reason, badge) => {
+  fetchRoutes({ '/api/v1/system/update': { ...undone, failed: { ...failed, reason } } });
+  const { unmount } = render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read']} />);
+  const card = within(await failedCard());
+  expect(card.getByText(badge)).toBeVisible();
+  expect(card.queryByText(/System › Logs/)).not.toBeInTheDocument();
+  unmount();
+  render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'logs.read']} />);
+  expect(within(await failedCard()).getByText(/System › Logs/)).toBeVisible();
 });

@@ -4720,6 +4720,7 @@ export interface CatalogArgs {
   "system.update.fallbackName": Record<never, never>;
   "system.update.newVersion": Record<never, never>;
   "system.update.notPassed": { version: string | number };
+  "system.update.notPassedUnnamed": Record<never, never>;
   "system.update.reboot": { version: string | number };
   "system.update.rebootNav": Record<never, never>;
   "system.update.upToDate": Record<never, never>;
@@ -4979,6 +4980,7 @@ export interface CatalogArgs {
   "updates.failed.badge": Record<never, never>;
   "updates.failed.booted": Record<never, never>;
   "updates.failed.found": Record<never, never>;
+  "updates.failed.leftBadge": Record<never, never>;
   "updates.failed.logs": Record<never, never>;
   "updates.failed.staysNote": Record<never, never>;
   "updates.failed.title": Record<never, never>;

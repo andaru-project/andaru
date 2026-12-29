@@ -168,6 +168,9 @@ func reconcileBootedStatus(st update.Status) update.Status {
 		st.RebootNeeded = false
 		st.State = update.StateUpToDate
 		st.Error = nil
+		if st.Available != nil && st.Available.Digest == st.Booted.Digest { // offered while the box was back at the older one
+			st.Available = nil
+		}
 	}
 	return st
 }

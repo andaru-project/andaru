@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
@@ -121,7 +122,7 @@ type notices struct {
 	poke    chan struct{}
 }
 
-func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) (bool, error)) *notices {
+func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) (bool, error), record func(context.Context, audit.Event) (audit.Event, error)) *notices {
 	return &notices{
 		publish:  func(r notify.Raise) error { return notify.Publish(events, noticeSource, r) },
 		stateDir: stateDir,
@@ -142,7 +143,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
 		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
 		listsEmpty: func() bool { return generation.ListsEmpty(systemRoot) },
-		undone:     undoneUpdate{dir: update.Root, stateDir: stateDir},
+		undone:     undoneUpdate{dir: update.Root, stateDir: stateDir, record: record},
 		now:        time.Now,
 		sent:       map[string]notify.Raise{},
 		failing:    map[string]string{},

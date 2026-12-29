@@ -165,7 +165,8 @@ func (c TrialCheck) Run(ctx context.Context) error {
 		excused = readBaseline(c.Dir).excused(r.Trial.From, c.Generation())
 	}
 	if err = c.healthy(ctx, excused, func(faults []Fault) {
-		if r.Trial == nil || slices.Equal(faults, r.Trial.Checks) {
+		// A look without a fault says nothing of why the check fails: a service may be starting again and again.
+		if r.Trial == nil || len(faults) == 0 || slices.Equal(faults, r.Trial.Checks) {
 			return
 		}
 		before := r.Trial.Checks
@@ -184,14 +185,11 @@ func (c TrialCheck) Run(ctx context.Context) error {
 	return r.pass(booted, all).write(c.Dir)
 }
 
-// pass is r with image on the list, without the trial, and without the images that are no longer on the disk.
+// pass is r with image on the list, and without the trial, an update that failed before, and the images that are no longer
+// on the disk.
 func (r Record) pass(image string, all []string) Record {
 	r.Passed = append(slices.DeleteFunc(slices.Clone(r.Passed), func(p string) bool { return p == image || !slices.Contains(all, p) }), image)
-	var failed struct{ Image string }
-	if json.Unmarshal(r.Failed, &failed) == nil && failed.Image == image {
-		r.Failed = nil
-	}
-	r.Trial = nil
+	r.Trial, r.Failed = nil, nil
 	return r
 }
 

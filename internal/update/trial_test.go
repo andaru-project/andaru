@@ -458,3 +458,24 @@ func TestListNamesTheFaults(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The last look may find a service that starts again and again running: the record keeps what failed.
+func TestTrialKeepsWhatFailedBetweenGoodLooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		putRecord(t, dir, trialRecord+`}`)
+		kea := Fault{CheckService, "kea"}
+		b := &box{dir: dir, health: func(at time.Duration) ([]Fault, map[string]string) {
+			if at%(30*time.Second) == 0 && at < checkTime-20*time.Second {
+				return []Fault{kea}, units()
+			}
+			return nil, units()
+		}}
+		if err := b.check().Run(t.Context()); err == nil {
+			t.Fatal("passed")
+		}
+		if got := recordOf(t, dir).Trial; got == nil || !slices.Equal(got.Checks, []Fault{kea}) {
+			t.Errorf("recorded %+v", got)
+		}
+	})
+}

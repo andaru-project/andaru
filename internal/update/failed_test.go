@@ -38,7 +38,7 @@ func TestReasonOfAFailedUpdate(t *testing.T) {
 		`{"image":"i","why":"checks"}`:                                       whyUnknownResult,
 		`{"image":"i","why":"boots"}`:                                        whyBootsText,
 		`{"image":"i","why":"left","checks":[{"check":"engine"}]}`:           whyLeftText,
-		`{"image":"i","why":"snapshot","detail":"cp: No space left"}`:        whySnapshotError,
+		`{"image":"i","why":"snapshot","detail":"cp: No space left"}`:        whySnapshotText,
 		`{"image":"i","why":"snapshot"}`:                                     whySnapshotText,
 		`{"image":"i","why":"a reason of tomorrow"}`:                         whyOther,
 		`{"image":"i","why":3,"checks":"none","version":[],"reverted":true}`: whyOther,
@@ -114,6 +114,10 @@ func TestStatusWithAFailedUpdate(t *testing.T) {
 			Status{State: StateStaged, Booted: old, Rollback: bad, RollbackQueued: true, RebootNeeded: true, Boot: oldBoot},
 			Record{Failed: json.RawMessage(undone)},
 			Status{State: StateUpToDate, Booted: old, Rollback: bad}, PlaceRollback},
+		{"a second trial, with a newer one on offer",
+			Status{State: StateStaged, Booted: old, Rollback: bad, Available: next, RollbackQueued: true, RebootNeeded: true, Boot: oldBoot},
+			Record{Failed: json.RawMessage(undone)},
+			Status{State: StateAvailable, Booted: old, Rollback: bad, Available: next}, PlaceRollback},
 		{"an error since, from what was known before",
 			Status{State: StateError, Booted: old, Staged: bad, RebootNeeded: true, Boot: oldBoot},
 			Record{Failed: json.RawMessage(undone)},
@@ -156,10 +160,14 @@ func TestStatusWithAFailedUpdate(t *testing.T) {
 			}
 		})
 	}
-	// On trial again, it has not failed yet.
-	again := Record{Failed: json.RawMessage(undone), Trial: &Trial{Image: "andaru/deploy/c.0"}}
+	// On trial again, also as another deployment of the same image, it has not failed yet.
+	again := Record{Failed: json.RawMessage(undone), Trial: &Trial{Image: "andaru/deploy/c.1"}}
 	if got, err := (Status{Booted: bad}).WithFailed(again, newBoot); err != nil || got.Failed != nil {
 		t.Errorf("on trial: %+v, %v", got.Failed, err)
+	}
+	// Whatever passes later, the failure is history.
+	if r := again.pass("andaru/deploy/d.0", []string{"andaru/deploy/d.0"}); r.Failed != nil || r.Trial != nil {
+		t.Errorf("passed: %+v", r)
 	}
 }
 

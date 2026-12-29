@@ -14542,7 +14542,7 @@
       },
       "UpdateStatus": {
         "type": "object",
-        "description": "The software update state. error is why the last check, download or rollback failed; progress is bootc's own, in English. failed is the last update that did not pass its check after the restart, absent for none and while it is on trial again; available never names it.",
+        "description": "The software update state. error is why the last check, download or rollback failed; progress is bootc's own, in English. failed is the last update that did not pass its check after the restart, absent for none, while an update is on trial and once one has passed; available never names it.",
         "required": ["supported", "state", "rebootNeeded"],
         "properties": {
           "supported": { "type": "boolean" },

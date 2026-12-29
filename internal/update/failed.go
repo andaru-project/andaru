@@ -1,6 +1,7 @@
 package update
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
-	"github.com/andaru-project/andaru/internal/redact"
 )
 
 // Message keys of why an update did not pass, and of what the check found.
@@ -19,7 +19,6 @@ const (
 	whyBootsText     msg.Key = "update.why.boots"
 	whyLeftText      msg.Key = "update.why.left"
 	whySnapshotText  msg.Key = "update.why.snapshot"
-	whySnapshotError msg.Key = "update.why.snapshotDetail"
 	whyOther         msg.Key = "update.why.other"
 
 	foundEngine     msg.Key = "update.found.engine"
@@ -51,10 +50,9 @@ type Failed struct {
 	Booted string  `json:"booted"` // when its last start began
 	At     string  `json:"at"`     // when its trial ended
 	Checks []Fault `json:"checks"`
-	Why    Why     `json:"why"`
-	// Output is what the commands that failed wrote.
-	Output   string `json:"detail"`
-	Reverted bool   `json:"reverted"` // the image before it runs again, with the state from before the update
+	Why    Why     `json:"why"` // the record's detail stays there: a command's words may name what is secret
+	// Reverted: the image before it runs again, with the state from before the update.
+	Reverted bool `json:"reverted"`
 }
 
 // LastFailed is the last update that did not pass, nil for none. A value of a kind that this Andaru does not expect, from
@@ -84,14 +82,7 @@ func (f Failed) Version() string {
 }
 
 // Name is the version, or what else names the image.
-func (f Failed) Name() string {
-	for _, name := range []string{f.Version(), f.Digest} {
-		if name != "" {
-			return name
-		}
-	}
-	return f.Image
-}
+func (f Failed) Name() string { return cmp.Or(f.Version(), f.Digest, f.Image) }
 
 func (f Failed) is(d *Deployment) bool {
 	if d == nil {
@@ -116,28 +107,23 @@ func (f Failed) Reason() *msg.Error {
 	case WhyLeft:
 		return msg.New(whyLeftText)
 	case WhySnapshot:
-		if f.Output == "" {
-			return msg.New(whySnapshotText)
-		}
-		return msg.New(whySnapshotError).With(map[string]any{"detail": redact.Text(f.Output, redact.Known())})
+		return msg.New(whySnapshotText)
 	}
 	return msg.New(whyOther)
 }
 
 // Found says what failed at the check's last look, each fault once: a unit that does not run gives no answer either.
 func (f Failed) Found() []*msg.Error {
-	var out []*msg.Error
-	var said []string
+	out := []*msg.Error{}
 	for _, c := range f.Checks {
 		if c.Check == CheckAnswer && slices.Contains(f.Checks, Fault{CheckService, c.Target}) ||
 			c.Check == CheckService && slices.Contains(f.Checks, Fault{CheckWeb, c.Target}) {
 			continue
 		}
 		m := c.message()
-		if m == nil || slices.Contains(said, m.Error()) {
-			continue
+		if m != nil && !slices.ContainsFunc(out, func(o *msg.Error) bool { return o.Error() == m.Error() }) {
+			out = append(out, m)
 		}
-		out, said = append(out, m), append(said, m.Error())
 	}
 	return out
 }
@@ -200,11 +186,12 @@ func Time(s string) *time.Time {
 	return &at
 }
 
-// WithFailed is s as it is served in boot, with the last update that did not pass: it is shown as that, not offered as new.
+// WithFailed is s as it is served in boot, with the last update that did not pass: it is shown as that, not
+// offered as new. While an update is on trial, the one before it is history.
 // After a return, a status from before it still has that update staged.
 func (s Status) WithFailed(r Record, boot string) (Status, error) {
 	f, err := r.LastFailed()
-	if err != nil || f == nil || r.Trial != nil && r.Trial.Image == f.Image {
+	if err != nil || f == nil || r.Trial != nil {
 		return s, err
 	}
 	if f.Reverted && s.Boot != boot && (f.is(s.Staged) || s.RollbackQueued && f.is(s.Rollback)) {
@@ -213,14 +200,11 @@ func (s Status) WithFailed(r Record, boot string) (Status, error) {
 		}
 		s.Staged, s.Download, s.RollbackQueued, s.RebootNeeded = nil, nil, false, false
 		if s.State == StateStaged {
-			s.State = StateUpToDate
+			s.State = StateAvailable
 		}
 	}
 	view := &FailedUpdate{Version: f.Version(), Digest: f.Digest, Booted: Time(f.Booted), At: Time(f.At), Reverted: f.Reverted,
 		Reason: f.Reason(), Found: f.Found()}
-	if view.Found == nil {
-		view.Found = []*msg.Error{}
-	}
 	switch {
 	case f.is(s.Booted):
 		view.Place = PlaceBooted
@@ -233,9 +217,9 @@ func (s Status) WithFailed(r Record, boot string) (Status, error) {
 	}
 	if f.is(s.Available) {
 		s.Available, s.Download = nil, nil
-		if s.State == StateAvailable {
-			s.State = StateUpToDate
-		}
+	}
+	if s.State == StateAvailable && s.Available == nil {
+		s.State = StateUpToDate
 	}
 	s.Failed = view
 	return s, nil

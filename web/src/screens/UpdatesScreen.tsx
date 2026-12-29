@@ -238,9 +238,11 @@ function DeploymentContent({ deployment, extraRows, extra, note, action }: { dep
 }
 
 // FailedSection is the last update that did not pass its check. It starts closed once its image is no longer on offer.
-function FailedSection({ failed, action }: { failed: FailedUpdate; action?: ReactNode }) {
+function FailedSection({ failed, canReadLogs, action }: { failed: FailedUpdate; canReadLogs: boolean; action?: ReactNode }) {
   const timeZone = useTimeZone();
   const reason = engineText(failed.reason);
+  // Nothing failed as far as the box knows, and somebody may have wanted it: a warning, as its notification is.
+  const left = failed.reason?.key === 'update.why.left';
   const found = (Array.isArray(failed.found) ? failed.found : []).map(engineText).filter(Boolean);
   return (
     <DeploymentSection
@@ -248,9 +250,9 @@ function FailedSection({ failed, action }: { failed: FailedUpdate; action?: Reac
       id="updates-failed"
       collapsible={!failed.place}
       title={failed.reverted ? t('updates.failed.undoneTitle') : t('updates.failed.title')}
-      badgeColor="red"
-      badgeVariant="light"
-      badgeLabel={t('updates.failed.badge')}
+      badgeColor={left ? 'orange' : 'red'}
+      badgeVariant={left ? 'filled' : 'light'}
+      badgeLabel={left ? t('updates.failed.leftBadge') : t('updates.failed.badge')}
       deployment={{ version: failed.version, digest: failed.digest }}
       extraRows={
         <>
@@ -258,7 +260,7 @@ function FailedSection({ failed, action }: { failed: FailedUpdate; action?: Reac
           {failed.reverted && failed.at && <Row label={t('updates.failed.at')}>{formatWhen(failed.at, timeZone)}</Row>}
         </>
       }
-      extra={
+      extra={(reason || found.length > 0) && (
         <Stack gap="xs">
           {reason && <Text size="sm" className="notification-detail">{reason}</Text>}
           {found.length > 0 && (
@@ -268,10 +270,10 @@ function FailedSection({ failed, action }: { failed: FailedUpdate; action?: Reac
             </div>
           )}
         </Stack>
-      }
+      )}
       note={[
         failed.reverted ? t('updates.failed.undoneNote') : failed.place === 'booted' ? t('updates.failed.staysNote') : '',
-        failed.booted ? t('updates.failed.logs') : '',
+        failed.booted && canReadLogs ? t('updates.failed.logs') : '',
         action ? t('updates.failed.againNote') : '',
       ].filter(Boolean).join(' ')}
       action={action}
@@ -387,7 +389,8 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
           const showAvailableCard = Boolean(status.available && !status.staged && !status.rollbackQueued);
           const failed = status.failed;
           // The way to the failed image once more: it is on the disk still, or is what an update gets.
-          const again = failed?.place === 'rollback' ? 'rollback' : failed?.place === 'available' ? 'stage' : undefined;
+          // Not while another is staged, which a rollback would discard.
+          const again = status.staged ? undefined : failed?.place === 'rollback' ? 'rollback' : failed?.place === 'available' ? 'stage' : undefined;
           const stagedAgain = failed?.place === 'staged' && !status.staged;
           const queuedBack = Boolean(status.rollbackQueued && !status.staged && !stagedAgain);
           const stageBadge = phaseMeta(status.progress).badge;
@@ -474,11 +477,11 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {failed && (
                 <FailedSection
                   failed={failed}
+                  canReadLogs={session.capabilities.includes('logs.read')}
                   action={
                     canManage && again ? (
                       <Button
-                        variant="light"
-                        color="orange"
+                        variant="default"
                         loading={busy === again || (again === 'stage' && status.state === 'staging') || (again === 'rollback' && status.state === 'rolling_back')}
                         disabled={inProgress || rebooting}
                         onClick={() => void runAction(again)}

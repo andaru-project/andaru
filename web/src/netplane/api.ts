@@ -418,8 +418,6 @@ export interface NetplaneApiConfig {
   onUnauthorized?: () => void;
   /** Hears whether each request got a response, for the shell's connection state. */
   onConnection?: (connected: boolean) => void;
-  /** Hears the error code of each request the engine refused, such as `UPDATE_TRIAL`. */
-  onRefused?: (code: string) => void;
   /**
    * Consumes pending user input for read requests. When provided and returning `false` (or when
    * a read is explicitly marked `background`), `X-Andaru-Background: 1` is sent so unattended
@@ -445,15 +443,6 @@ function buildApiUrl(path: string, cfg: NetplaneApiConfig | null): string {
 
 export function apiUrl(path: string): string {
   return buildApiUrl(path, apiConfig);
-}
-
-function errorCode(text: string): string {
-  try {
-    const code = (JSON.parse(text) as { error?: { code?: unknown } } | null)?.error?.code;
-    return typeof code === 'string' ? code : '';
-  } catch {
-    return '';
-  }
 }
 
 function formatErrorMessage(status: number, text: string): string {
@@ -613,7 +602,6 @@ async function fetchJSON<T>(
   }
   if (!resp.ok) {
     const text = await resp.text();
-    cfg?.onRefused?.(errorCode(text));
     throw new Error(formatErrorMessage(resp.status, text));
   }
   return resp.json() as Promise<T>;

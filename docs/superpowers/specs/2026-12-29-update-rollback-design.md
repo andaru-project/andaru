@@ -309,13 +309,14 @@ All of this runs before the network, the firewall's own unit and every service, 
 is reachable without its filter. The time to put the state back does not depend on how much data there is.
 
 **When it cannot be made** (a full or damaged file system), the box restarts into the previous image at once: nothing
-was changed yet, and an update without a way back is what this design removes. The notification says what was missing.
+was changed yet, and an update without a way back is what this design removes. The notification says so; what the commands
+wrote is in the record and the logs.
 
 A snapshot does not protect against a failing disk. A backup is for that.
 
 ## After going back
 
-- **Notification**, critical: the update to version X was undone, with the checks that failed or that the box did not
+- **Notification**, critical (a warning when another image was started before the check had a result): the update to version X was undone, with the checks that failed or that the box did not
   get that far, and that the previous version runs with the state from before the update. It names the time, by which
   the Logs page shows that boot.
 - **Audit:** an event `update.reverted` in the restored audit log. Events recorded during the trial went with it; the
