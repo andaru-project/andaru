@@ -40,8 +40,8 @@ type TargetYAML struct {
 	Endpoint     string            `yaml:"endpoint"`
 	Enabled      *bool             `yaml:"enabled"`
 	PollInterval string            `yaml:"poll_interval"`
-	Settings     map[string]any    `yaml:"settings"`
-	Secrets      map[string]string `yaml:"secrets"` // map[logicalKey]ENV_VAR_NAME
+	Settings     map[string]any    `yaml:"settings,omitempty"`
+	Secrets      map[string]string `yaml:"secrets,omitempty"` // map[logicalKey]ENV_VAR_NAME
 }
 
 // FileConfig is the top-level netplane YAML configuration document.

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/netplane/config"
+	"github.com/andaru-project/andaru/internal/netplane/devices"
+)
+
+func TestBackupAndRestore(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	const source = `
+server: {listen: "127.0.0.1:8099"}
+targets:
+  - {id: sw-1, driver: snmp, endpoint: 192.0.2.1, poll_interval: 1500ms, settings: {version: "2c"}, secrets: {community: "${COMMUNITY}"}}
+  - {id: sw.1, name: Other, driver: snmp, endpoint: 192.0.2.2, enabled: false, secrets: {community: "${SAME}", missing: "${UNSET}"}}
+`
+	if err := os.WriteFile(at("netplane.yaml"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMMUNITY", `p'w "x" #$1 = `)
+	t.Setenv("SAME", "two")
+	backUp := func() error {
+		return runBackup([]string{"--config", at("netplane.yaml"), "--output", at("backup.age")})
+	}
+	t.Setenv(passphraseEnv, "short")
+	if err := backUp(); err == nil {
+		t.Fatal("encrypted with a short passphrase")
+	}
+	t.Setenv(passphraseEnv, "a long enough passphrase")
+	if err := backUp(); err != nil {
+		t.Fatal(err)
+	}
+	if err := backUp(); err == nil {
+		t.Fatal("overwrote a backup")
+	}
+	restore := func(cfg, env string) error {
+		return runRestore([]string{"--input", at("backup.age"), "--config", at(cfg), "--env-file", at(env)})
+	}
+	if err := restore("netplane.yaml", "new.env"); err == nil {
+		t.Fatal("overwrote a configuration file")
+	}
+	if _, err := os.Stat(at("new.env")); !os.IsNotExist(err) {
+		t.Fatal("left credentials behind")
+	}
+	if err := restore("new.yaml", "new.env"); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(at("new.yaml"))
+	if err != nil || strings.Contains(string(written), "two") {
+		t.Fatalf("configuration %v: %s", err, written)
+	}
+	info, err := os.Stat(at("new.env"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("environment file %v %v", info, err)
+	}
+	raw, err := os.ReadFile(at("new.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{}
+	for line := range strings.Lines(string(raw)) {
+		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+		env[name] = value
+	}
+	got, err := config.Parse(written, func(name string) (string, bool) { v, ok := env[name]; return v, ok })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Targets) != 2 {
+		t.Fatalf("targets %+v", got.Targets)
+	}
+	one, two := got.Targets[0], got.Targets[1]
+	if one.ID != "sw-1" || one.PollInterval.Seconds() != 2 || !one.Enabled || !reflect.DeepEqual(one.Settings, map[string]any{"version": "2c"}) || one.ResolvedSecrets["community"] != `p'w "x" #$1 = ` {
+		t.Errorf("first %+v", one)
+	}
+	if two.Name != "Other" || two.Enabled || two.ResolvedSecrets["community"] != "two" {
+		t.Errorf("second %+v", two)
+	}
+	t.Setenv(passphraseEnv, "another passphrase")
+	if err := restore("third.yaml", "third.env"); err == nil || !strings.Contains(err.Error(), passphraseEnv) {
+		t.Errorf("a wrong passphrase: %v", err)
+	}
+}
+
+// The Home Assistant add-on's credentials are in its options file, and in no other process's environment.
+func TestBackupReadsTheAddOnsCredentials(t *testing.T) {
+	const name = "NETPLANE_TEST_ADDON_COMMUNITY"
+	t.Setenv(name, "") // so that what runBackup sets goes with the test
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(passphraseEnv, "a long enough passphrase")
+	dir := t.TempDir()
+	cfg, options, output := filepath.Join(dir, "netplane.yaml"), filepath.Join(dir, "options.json"), filepath.Join(dir, "backup.age")
+	for path, content := range map[string]string{
+		cfg:     `targets: [{id: sw, driver: snmp, endpoint: 192.0.2.1, secrets: {community: "${` + name + `}"}}]`,
+		options: `{"secrets":[{"name":"` + name + `","value":"one"}]}`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runBackup([]string{"--config", cfg, "--output", output}); err == nil {
+		t.Fatal("backed up without the credential")
+	}
+	if err := runBackup([]string{"--config", cfg, "--output", output, "--ha-options", options}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestoreRefusesALineBreak(t *testing.T) {
+	_, _, err := configurationOf([]devices.Device{{ID: "sw", Secrets: map[string]string{"key": "one\ntwo=three"}}})
+	if err == nil || strings.Contains(err.Error(), "three") {
+		t.Fatal(err)
+	}
+}

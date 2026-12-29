@@ -40,9 +40,10 @@ func main() {
 	switch os.Args[1] {
 	case "version", "-v", "--version":
 		fmt.Println("netplane", Version)
-	case "serve":
-		if err := runServe(os.Args[2:]); err != nil {
-			fmt.Fprintf(os.Stderr, "netplane serve: %v\n", err)
+	case "serve", "backup", "restore":
+		run := map[string]func([]string) error{"serve": runServe, "backup": runBackup, "restore": runRestore}[os.Args[1]]
+		if err := run(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "netplane %s: %v\n", os.Args[1], err)
 			os.Exit(1)
 		}
 	default:
@@ -52,7 +53,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: netplane <serve|version> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: netplane <serve|backup|restore|version> [flags]")
 }
 
 func runServe(args []string) error {

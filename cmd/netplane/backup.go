@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/netplane/config"
+	"github.com/andaru-project/andaru/internal/netplane/devices"
+)
+
+// passphraseEnv names the variable a backup's passphrase is read from, as every secret of Netplane is.
+const passphraseEnv = "NETPLANE_BACKUP_PASSPHRASE"
+
+// runBackup writes the devices of a configuration file, with their credentials, as an Andaru backup that holds only
+// Netplane's part.
+func runBackup(args []string) error {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	cfgPath := fs.String("config", "", "Path to the netplane YAML configuration file to back up")
+	output := fs.String("output", "", "Backup file to create; it must not exist")
+	haOptions := fs.String("ha-options", "", "Options file of the Home Assistant add-on, for the credentials kept there (optional)")
+	if err := parseAll(fs, args, "ha-options"); err != nil {
+		return err
+	}
+	if *haOptions != "" {
+		if err := config.ApplyHAOptions(*haOptions); err != nil {
+			return err
+		}
+	}
+	cfg, err := config.LoadFile(*cfgPath)
+	if err != nil {
+		return err
+	}
+	list := make([]devices.Device, 0, len(cfg.Targets))
+	for _, t := range cfg.Targets {
+		for key, ref := range t.SecretRefs {
+			if t.ResolvedSecrets[key] == "" { // a device that is on fails to load without it
+				fmt.Fprintf(os.Stderr, "device %q goes without its %s: %s is not set\n", t.ID, key, ref.Secret)
+			}
+		}
+		list = append(list, devices.Device{ID: t.ID, Name: t.Name, Driver: t.Driver, Endpoint: t.Endpoint, Enabled: t.Enabled,
+			PollInterval: int64((t.PollInterval + time.Second - 1) / time.Second), Settings: t.Settings, Secrets: t.ResolvedSecrets})
+	}
+	document, err := devices.Encode(list)
+	if err != nil {
+		return err
+	}
+	passphrase := os.Getenv(passphraseEnv)
+	if backup.ValidateNewPassphrase(passphrase) != nil {
+		return fmt.Errorf("set %s to a passphrase of at least %d characters: the backup is encrypted with it", passphraseEnv, backup.MinPassphraseChars)
+	}
+	raw, err := backup.Encode(context.Background(), backup.Source{AndaruVersion: Version, SavedVersion: "0", CapturedAt: time.Now()}, backup.Documents{Netplane: document}, passphrase)
+	if err != nil {
+		return fmt.Errorf("make the backup: %w", err)
+	}
+	return createFile(*output, raw)
+}
+
+// runRestore writes the devices of a backup, of Netplane or of Andaru, as a new configuration file, and their
+// credentials as a file of environment variables, which docker and podman read with --env-file.
+func runRestore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	input := fs.String("input", "", "Backup file to read")
+	cfgPath := fs.String("config", "", "Configuration file to create; it must not exist")
+	envPath := fs.String("env-file", "", "File of environment variables to create for the credentials; it must not exist")
+	if err := parseAll(fs, args); err != nil {
+		return err
+	}
+	file, err := os.Open(*input)
+	if err != nil {
+		return err
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, backup.MaxArchiveSize+1))
+	_ = file.Close()
+	if err != nil {
+		return err
+	}
+	archive, err := backup.Decode(context.Background(), raw, os.Getenv(passphraseEnv))
+	if err != nil {
+		var refused *backup.Error
+		if errors.As(err, &refused) && (refused.Code == "PASSPHRASE_INVALID" || refused.Code == "DECRYPTION_FAILED") {
+			return fmt.Errorf("%s does not open this backup", passphraseEnv)
+		}
+		return fmt.Errorf("read the backup: %w", err)
+	}
+	if archive.Documents.Netplane == nil {
+		return errors.New("this backup holds no Netplane devices")
+	}
+	list, err := devices.Decode(archive.Documents.Netplane)
+	if err != nil {
+		return err
+	}
+	cfg, env, err := configurationOf(list)
+	if err != nil {
+		return err
+	}
+	if err = createFile(*envPath, env); err != nil {
+		return err
+	}
+	if err = createFile(*cfgPath, cfg); err != nil {
+		return errors.Join(err, os.Remove(*envPath))
+	}
+	return nil
+}
+
+var notInVariable = regexp.MustCompile(`[^A-Z0-9]+`)
+
+// configurationOf is a configuration file of list, and the environment file its credentials are in.
+func configurationOf(list []devices.Device) (cfg, env []byte, err error) {
+	var file struct {
+		Targets []config.TargetYAML `yaml:"targets"`
+	}
+	var variables strings.Builder
+	used := map[string]bool{config.TokenEnv: true, passphraseEnv: true}
+	for _, d := range list {
+		target := config.TargetYAML{ID: d.ID, Name: d.Name, Driver: d.Driver, Endpoint: d.Endpoint, Enabled: &d.Enabled,
+			PollInterval: (time.Duration(d.PollInterval) * time.Second).String(), Settings: d.Settings, Secrets: map[string]string{}}
+		keys := make([]string, 0, len(d.Secrets))
+		for key := range d.Secrets {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			value := d.Secrets[key]
+			if strings.ContainsAny(value, "\r\n\x00") {
+				return nil, nil, fmt.Errorf("the %s of device %q has a line break, which a file of environment variables cannot hold", key, d.ID)
+			}
+			base := "NETPLANE_" + notInVariable.ReplaceAllString(strings.ToUpper(d.ID+"_"+key), "_")
+			name := base
+			for i := 2; used[name]; i++ {
+				name = fmt.Sprintf("%s_%d", base, i)
+			}
+			used[name] = true
+			target.Secrets[key] = "${" + name + "}"
+			variables.WriteString(name + "=" + value + "\n")
+		}
+		file.Targets = append(file.Targets, target)
+	}
+	cfg, err = yaml.Marshal(file)
+	return cfg, []byte(variables.String()), err
+}
+
+// parseAll parses args, and refuses to go on without every flag of fs that is not optional.
+func parseAll(fs *flag.FlagSet, args []string, optional ...string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var missing []string
+	fs.VisitAll(func(f *flag.Flag) {
+		if f.Value.String() == "" && !slices.Contains(optional, f.Name) {
+			missing = append(missing, "--"+f.Name)
+		}
+	})
+	if len(missing) > 0 || fs.NArg() > 0 {
+		fs.Usage()
+		return fmt.Errorf("needs %s and nothing else", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// createFile writes a new file only its owner can read, and leaves none behind when it fails.
+func createFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
