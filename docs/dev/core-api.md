@@ -1,6 +1,6 @@
 # Local engine API and CLI
 
-Andaru's root-local Go engine reports observed host interfaces and persists validated **saved** network configuration with named secrets and version-checked writes. Saving never activates networking: there is no networkd/nft apply, live generation, web listener, user/session service or plugin runtime yet. This is not a complete firewall. The contract remains provisional until Andaru 1.0.
+Andaru's root-local Go engine manages the appliance's versioned configuration store, named secrets, live generations, apply/confirm/rollback lifecycle, web UI/API backend, add-ons, and pfBlockerNG integration. Saving never activates networking; an explicit apply activates the new configuration immediately behind a confirmation rollback timer, and confirmation keeps it live. The contract remains provisional until Andaru 1.0. For operator-facing installation and usage docs, see [Getting Started](../getting-started.md) and [Operations & Recovery](../operations.md).
 
 ## Build
 
@@ -21,7 +21,7 @@ CI targets native Linux amd64 on Ubuntu 24.04; arm64 is built only by the releas
 
 Andaru ships as its own operating system image, `ghcr.io/andaru-project/andaru`, built on Fedora CoreOS for x86_64 and aarch64. Design: [Andaru as an appliance image](../superpowers/specs/2026-11-18-appliance-image-design.md). The Debian package and the APT repository are no longer built.
 
-The install route is the ISO ([its installer](install-seed.md)). A stock Fedora CoreOS that is rebased onto the image by hand does not boot it: only the installer makes the partition `andaru-var`, which holds `/var`.
+Release and prerelease offline installer ISOs are published on GitHub Releases; see [Getting Started](../getting-started.md) for verification and installation steps, and [the installer's own document](install-seed.md). The ISO is the only install route: a stock Fedora CoreOS that is rebased onto the image by hand does not boot it, because only the installer makes the partition `andaru-var`, which holds `/var`.
 
 **Signatures.** Every release image is signed with Andaru's cosign key. The image refuses an update that the key did not sign:
 

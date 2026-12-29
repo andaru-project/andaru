@@ -57,6 +57,44 @@ Targets are configured in `netplane.yaml`, `/config/netplane.yaml` in both image
 Drivers refuse to send credentials to a plain `http://` endpoint unless the target sets `allow_insecure_http: true`
 under `settings`. Use `https://` (or a `unix://` socket) where the device supports it.
 
+### Andaru
+
+Inside an Andaru appliance, the built-in Netplane workspace already polls the local firewall (`local://engine`) with no
+target configuration needed. Standalone Netplane (or another Andaru box) can also poll a remote Andaru firewall over
+HTTPS (or a local `unix:///run/andaru/engine.sock` socket) by setting the `api_token` secret (sent as
+`Authorization: Bearer <token>`):
+
+- **Required capability:** `status.read` (`/api/v1/status/links`).
+- **Optional:** `configuration.read` (`/api/v1/config`) adds saved segments, zones, policy, and NAT metadata.
+- **Diagnostics:** `ping` and `traceroute` run through `POST /api/v1/fleet/diagnostics` on the remote firewall and
+  require a token with `configuration.write`.
+
+### pfSense
+
+The `pfsense` driver polls pfSense through the `pfSense-pkg-RESTAPI` v2 package using a scoped API key in the `api_key`
+secret:
+
+- **Required endpoints:** `/api/v2/status/system` and `/api/v2/status/interfaces`.
+- **Optional (best-effort; a failure keeps the section's last data):** `/api/v2/status/gateways`,
+  `/api/v2/diagnostics/arp_table`, `/api/v2/status/dhcp_server/leases`, `/api/v2/status/services`, and
+  `/api/v2/status/wireguard/peers`.
+- **Diagnostics:** `ping` uses `POST /api/v2/diagnostics/ping`, which requires REST API package v2.7.0 or later and the
+  `api-v2-diagnostics-ping-post` privilege. Traceroute is not supported (the driver never calls the command-prompt
+  endpoint).
+
+### OpenWrt
+
+The `openwrt` driver polls OpenWrt routers, access points, and DSA switches over `uhttpd-mod-ubus` HTTP JSON-RPC
+(`/ubus`, appended automatically if omitted from `endpoint`). Set `username` and `password` secrets; the driver keeps
+one `rpcd` session across polls and re-authenticates only when the session expires:
+
+- **Required ubus call:** `network.device.status`.
+- **Optional (best-effort):** `system.board`, `system.info`, `network.interface.dump` (segments),
+  `network.wireless.status` (radios and APs), and `luci-rpc.getHostHints` (neighbors and clients).
+- **Diagnostics:** `ping` and `traceroute` run via `file.exec` (`/bin/ping` or `/usr/bin/ping`, `/usr/bin/traceroute`
+  or `/bin/traceroute`) on a separate session. Grant the account `luci-mod-network-diagnostics` (and optionally
+  `session.destroy`; otherwise `rpcd` expires the diagnostic session after 300 seconds).
+
 ### OPNsense
 
 The `opnsense` driver reads OPNsense 25.1 or later through its core REST API. Create an API key for a dedicated user and set the `api_key` and `api_secret` secrets. The user needs these privileges. OPNsense grants whole pages, so several also allow changes on that page, as noted:
@@ -79,6 +117,32 @@ The `rtlplayground` driver is built for the firmware's small 8051 MCU, which kee
 - Optionally set the `password` secret to add LLDP, LAG, the management IP and the forwarding table. The driver then keeps a single login session and refreshes that data every 5 to 15 minutes. The firmware has no TLS, so this also needs `allow_insecure_http: true`.
 - Scheduled polls run at most every 30 seconds (a manual poll from the API is not limited), one request at a time, and the driver never calls endpoints that change the switch's state. A wrong password costs one refused login every 2 minutes.
 - Limits of the firmware: `/lldp.json` lists only as many neighbours as fit its 2.5 kB reply (about 4 to 5 with long names). The driver's session lives in memory, so each netplane restart takes a new login slot; the old one ages out after the switch's `session_timeout`.
+
+### UniFi
+
+The `unifi` driver polls a UniFi Network controller (UniFi OS console/server or legacy standalone controller) over its
+local HTTPS REST API:
+
+- **Settings:** `is_unifi_os` (default `true`, using `/api/auth/login` and `/proxy/network/api/s/<site>/...`, typically
+  on port `443` or `11443`; set `false` for legacy standalone controllers using `/api/login` and `/api/s/<site>/...`,
+  typically on port `8443`) and `site` (default `"default"`).
+- **Credentials:** provide either `api_key` (sent as `X-API-KEY`) or a local read-only account via `username` and
+  `password` secrets (kept as a single login cookie across polls).
+- **Data collected:** `stat/device` (required) and `stat/sta` (best-effort active clients; a failure keeps the last
+  client list).
+
+### SNMP
+
+The `snmp` driver polls managed switches and routers over SNMP `v2c` (default) or `v3`. `endpoint` is `host` or
+`host:port` (default UDP port `161`):
+
+- **SNMP v2c:** set `version: "2c"` (or omit) and provide the `community` secret.
+- **SNMP v3:** set `version: "3"` and `username` (as a setting or secret). Optional authentication: `auth_protocol`
+  (`MD5`, `SHA`/`SHA1`, `SHA224`, `SHA256`, `SHA384`, `SHA512`) with `auth_passphrase`. Optional privacy (requires
+  `auth_protocol`): `priv_protocol` (`DES`, `AES`/`AES128`, `AES192`, `AES256`) with `priv_passphrase`.
+- **MIBs walked:** `SNMPv2-MIB::system`, `IF-MIB::ifTable`, and `IF-MIB::ifXTable` are required (a failed `ifXTable`
+  walk fails the poll so port names never shift). `BRIDGE-MIB` / `Q-BRIDGE-MIB` (FDB and VLANs), `LLDP-MIB`
+  (neighbors), and `POWER-ETHERNET-MIB` (PoE) are optional.
 
 ## Home Assistant
 
