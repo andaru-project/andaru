@@ -37,6 +37,10 @@ describe('the fields a driver asks for', () => {
 it('keeps an SNMP user name that was saved as a secret', () => {
   const saved: TargetConfig = { ...snmp, settings: { version: '3' } };
   expect(targetErrors(targetDraft(saved), saved)).toEqual({});
+  // Typed while replacing the credentials, which was then given up.
+  const draft = targetDraft(saved);
+  draft.values = { ...draft.values, username: 'typed' };
+  expect(targetWrite(draft, saved).settings).toEqual({ version: '3' });
   expect(keys({ ...targetDraft(saved), replaceSecrets: true }, saved)).toContain('username');
 });
 

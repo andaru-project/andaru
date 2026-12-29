@@ -180,7 +180,7 @@ func TestPollErrorHidesTheTargetsSecrets(t *testing.T) {
 		}})
 		sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
 		const want = "HTTP 401: unknown key ***"
-		err = sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey}})
+		err = sched.PollOnce(t.Context(), driver.TargetConfig{ID: "t1", Driver: "mock", ResolvedSecrets: map[string]string{"api_key": apiKey, "username": "abc"}})
 		if err == nil || err.Error() != want {
 			t.Fatalf("poll error = %v, want %q", err, want)
 		}

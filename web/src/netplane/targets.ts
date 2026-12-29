@@ -203,7 +203,7 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   if (draft.driver === 'unifi' && fields.some((field) => field.secret) && !key && !(user && pass)) {
     errors.api_key = t('netplane.targets.error.unifiCredentials');
   }
-  const credentials = shownFields(draft).some((field) => field.secret && (field.required || draft.values[field.key] !== ''));
+  const credentials = fields.some((field) => field.secret && (field.required || draft.values[field.key] !== ''));
   if (credentials && plainHttp(draft) && !draft.values.allow_insecure_http) errors.allow_insecure_http = t('netplane.targets.error.allowHttp');
   return errors;
 }
@@ -215,7 +215,7 @@ export function targetWrite(draft: TargetDraft, saved?: TargetConfig): TargetWri
   const settings: Record<string, unknown> = saved?.driver === draft.driver ? { ...saved.settings } : {};
   for (const { key } of form.fields) delete settings[key];
   const secrets: Record<string, string> = {};
-  for (const { key, secret, toggle } of shownFields(draft)) {
+  for (const { key, secret, toggle } of visibleFields(draft, saved)) {
     const value = draft.values[key];
     if (secret) secrets[key] = String(value);
     else if (toggle ? value !== toggle.on : value !== '') settings[key] = typeof value === 'string' ? value.trim() : value;

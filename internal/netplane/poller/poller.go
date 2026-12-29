@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -114,11 +115,13 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		// A failure like any other: the target's retained devices must still go offline.
 		err = fmt.Errorf("unknown driver %q", cfg.Driver)
 	}
+	if err != nil {
+		err = withoutSecrets(err, cfg.ResolvedSecrets)
+	}
 	if err != nil && ctx.Err() != nil {
 		return err // shutdown or caller cancellation, not a target failure
 	}
 	if err != nil {
-		err = withoutSecrets(err, cfg.ResolvedSecrets)
 		// Retried on every failure past the threshold, so a failed mark is recovered; it
 		// re-solves the topology when something went offline or a previous save failed.
 		if s.recordError(cfg, now, err) >= offlineAfterFailures {
@@ -362,8 +365,9 @@ func withoutSecrets(err error, secrets map[string]string) error {
 		values = append(values, secret.SecretValue(v))
 	}
 	text = redact.Text(text, redact.Forms(values))
-	for _, v := range secrets {
-		// Forms leaves out what is too short to look for in any text; this text is about this target alone.
+	// Forms leaves out what is too short to look for in any text; this text is about this target alone. The longest
+	// go first, as one may hold another.
+	for _, v := range slices.SortedFunc(maps.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
 		if v != "" && len(v) < redact.MinSecret {
 			text = strings.ReplaceAll(text, v, redact.Redacted)
 		}

@@ -178,7 +178,7 @@ func (f *fleetService) Start(ctx context.Context) {
 	f.localDone = make(chan struct{})
 	f.mu.Unlock()
 
-	f.reloadPoller()
+	f.reloadPoller("")
 
 	go func() {
 		defer close(f.localDone)
@@ -226,7 +226,9 @@ func (f *fleetService) Close() error {
 	return f.store.Close()
 }
 
-func (f *fleetService) reloadPoller() {
+// reloadPoller polls the targets as they now are. The status of the changed one goes once its old polls have ended, as
+// it tells of a configuration that was replaced or removed.
+func (f *fleetService) reloadPoller(changed string) {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()
 	if f.pollCancel != nil {
@@ -237,6 +239,7 @@ func (f *fleetService) reloadPoller() {
 		f.pollCancel = nil
 		f.pollDone = nil
 	}
+	f.poller.Forget(changed)
 	f.mu.Lock()
 	runCtx := f.runCtx
 	remote := f.remoteTargetConfigsLocked()
@@ -451,8 +454,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	f.targets[cfg.ID] = cfg
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
-	f.poller.Forget(cfg.ID)
-	f.reloadPoller()
+	f.reloadPoller(cfg.ID)
 
 	f.logger.InfoContext(r.Context(), "fleet target saved", "target", cfg.ID, "driver", cfg.Driver, "enabled", cfg.Enabled)
 	writeJSON(w, r, http.StatusOK, cfg) // ResolvedSecrets is json:"-"
@@ -491,8 +493,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	delete(f.targets, id)
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
-	f.poller.Forget(id)
-	f.reloadPoller()
+	f.reloadPoller(id)
 
 	f.logger.InfoContext(r.Context(), "fleet target deleted", "target", id)
 	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": id})
