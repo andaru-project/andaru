@@ -59,7 +59,7 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 	personSession, _ := restoreActors(person)
 	writer := adminSession(authz.ConfigurationRead, authz.ConfigurationWrite)
 	token := adminToken([]string{authz.AdministratorRoleID}, authz.Catalog())
-	narrowToken := adminToken([]string{authz.AdministratorRoleID}, []authz.Capability{authz.TokensManageAll})
+	narrowToken := adminToken([]string{authz.AdministratorRoleID}, []authz.Capability{authz.BackupsRestore})
 	everything, err := json.Marshal(authz.Catalog())
 	if err != nil {
 		t.Fatal(err)
@@ -86,24 +86,27 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 		"SSH key": {p.configuration, token, http.MethodPost, batch, operation(`{"op":"replace","collection":"management","expectedVersion":"0","value":{"ssh":{"enabled":true,"port":22,"passwords":false,"keys":["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g a@b"]}}}`),
 			configSSHKeysForbidden},
 
-		"built-in password":         {identityAPI, personSession(authz.UsersManage), http.MethodPut, "/api/v1/users/" + p.admin.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityBuiltinPasswordRootOnly},
-		"another's password":        {identityAPI, writer, http.MethodPut, "/api/v1/users/" + service.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityPasswordNeedsUsersManage},
-		"password by a token":       {identityAPI, token, http.MethodPut, "/api/v1/users/" + service.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityReauthNeedsBrowserSession},
-		"admin's password":          {identityAPI, token, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"another-long-password-1"}`, identityAdminPasswordRootOnly},
-		"another's tokens":          {identityAPI, personSession(authz.TokensManageSelf), http.MethodGet, "/api/v1/tokens?accountId=" + service.ID, "", identityTokensListOwnOnly},
-		"another's token, revoked":  {identityAPI, personSession(authz.TokensManageSelf), http.MethodDelete, "/api/v1/tokens/" + issued.Selector, "", identityTokensRevokeOwnOnly},
-		"token of a wider scope":    {identityAPI, adminSession(authz.TokensManageSelf), http.MethodPost, "/api/v1/tokens", `{"accountId":"` + p.admin.ID + `","name":"all","scope":` + string(everything) + `,"noExpiry":true}`, identityForbidden},
-		"secrets' export":           {p.api.backups, adminSession(authz.BackupsCreate), http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
-		"secrets' export, token":    {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
-		"restore":                   {p.api.backups, narrowToken, http.MethodPost, restorePath, "", backupRestoreForbidden},
-		"recovery administrator":    {recovery, token, http.MethodPost, restorePath, "", backupRecoveryAdminRootOnly},
-		"settings history":          {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/history", `{"password":"` + password + `","head":""}`, backupSecretExportForbidden},
-		"settings signers":          {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/signers", `{"password":"` + password + `","allowedSigners":[]}`, backupSecretExportForbidden},
-		"settings identity":         {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/identity", `{"password":"` + password + `"}`, backupSecretExportForbidden},
-		"settings role by a token":  {p.api, token, http.MethodPut, "/api/v1/sync/role", `{"role":"active"}`, identityReauthNeedsBrowserSession},
-		"settings role to standby":  {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"` + password + `"}`, syncRoleApplyForbidden},
-		"OpenVPN profile's key":     {openVPN, adminSession(authz.VPNRead), http.MethodPost, openvpnAPIPrefix + "ovn_00000001-0000-4000-8000-000000000001/client-profile", `{"certId":"crt_00000001-0000-4000-8000-000000000001","includePrivateKey":true,"remoteHost":"vpn.example"}`, openvpnPrivateKeyForbidden},
-		"OpenVPN profile, imported": {openVPN, adminSession(authz.CertificatesManage), http.MethodPost, openvpnAPIPrefix + "import-profile", `{"profile":"client","preview":true}`, openvpnImportForbidden},
+		"built-in password":                         {identityAPI, personSession(authz.UsersManage), http.MethodPut, "/api/v1/users/" + p.admin.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityBuiltinPasswordRootOnly},
+		"another's password":                        {identityAPI, writer, http.MethodPut, "/api/v1/users/" + service.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityPasswordNeedsUsersManage},
+		"password by a token":                       {identityAPI, token, http.MethodPut, "/api/v1/users/" + service.ID + "/password", `{"newPassword":"another-long-password-1","expectedRevision":1}`, identityReauthNeedsBrowserSession},
+		"admin's password":                          {identityAPI, token, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"another-long-password-1"}`, identityAdminPasswordRootOnly},
+		"another's tokens":                          {identityAPI, personSession(authz.TokensManageSelf), http.MethodGet, "/api/v1/tokens?accountId=" + service.ID, "", identityTokensListOwnOnly},
+		"another's token, revoked":                  {identityAPI, personSession(authz.TokensManageSelf), http.MethodDelete, "/api/v1/tokens/" + issued.Selector, "", identityTokensRevokeOwnOnly},
+		"token of a wider scope":                    {identityAPI, adminSession(authz.TokensManageSelf), http.MethodPost, "/api/v1/tokens", `{"accountId":"` + p.admin.ID + `","name":"all","scope":` + string(everything) + `,"noExpiry":true}`, identityForbidden},
+		"secrets' export":                           {p.api.backups, adminSession(authz.BackupsCreate), http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
+		"secrets' export, token":                    {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
+		"secrets' export, token without a password": {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `"}`, backupSecretExportForbidden},
+		"factory reset":                             {p.api.backups, narrowToken, http.MethodPost, factoryResetPath, `{}`, factoryResetForbidden},
+		"factory reset, offer":                      {p.api.backups, narrowToken, http.MethodGet, factoryResetPath, "", factoryResetForbidden},
+		"restore":                                   {p.api.backups, narrowToken, http.MethodPost, restorePath, "", backupRestoreForbidden},
+		"recovery administrator":                    {recovery, token, http.MethodPost, restorePath, "", backupRecoveryAdminRootOnly},
+		"settings history":                          {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/history", `{"password":"` + password + `","head":""}`, backupSecretExportForbidden},
+		"settings signers":                          {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/signers", `{"password":"` + password + `","allowedSigners":[]}`, backupSecretExportForbidden},
+		"settings identity":                         {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/identity", `{"password":"` + password + `"}`, backupSecretExportForbidden},
+		"settings role by a token":                  {p.api, token, http.MethodPut, "/api/v1/sync/role", `{"role":"active"}`, identityReauthNeedsBrowserSession},
+		"settings role to standby":                  {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"` + password + `"}`, syncRoleApplyForbidden},
+		"OpenVPN profile's key":                     {openVPN, adminSession(authz.VPNControl), http.MethodPost, openvpnAPIPrefix + "ovn_00000001-0000-4000-8000-000000000001/client-profile", `{"certId":"crt_00000001-0000-4000-8000-000000000001","includePrivateKey":true,"remoteHost":"vpn.example"}`, openvpnPrivateKeyForbidden},
+		"OpenVPN profile, imported":                 {openVPN, adminSession(authz.CertificatesManage), http.MethodPost, openvpnAPIPrefix + "import-profile", `{"profile":"client","preview":true}`, openvpnImportForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := len(denials(t, p.audits))
@@ -128,14 +131,17 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 	}
 
 	// An actor who may, but left out the password the operation asks for, lacks no permission.
-	exporter := adminSession(authz.BackupsCreate, authz.BackupsExportSecrets)
-	before := len(denials(t, p.audits))
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/identity", strings.NewReader(`{}`))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	p.api.ServeHTTP(w, asActor(r, exporter))
-	if w.Code != http.StatusForbidden || len(denials(t, p.audits)) != before {
-		t.Fatalf("without the password: %d %s, %d refusals more", w.Code, w.Body, len(denials(t, p.audits))-before)
+	exporter := adminSession(authz.BackupsCreate, authz.BackupsRestore, authz.BackupsExportSecrets)
+	for path, handler := range map[string]http.Handler{"/api/v1/sync/identity": p.api, factoryResetPath: p.api.backups} {
+		before := len(denials(t, p.audits))
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", "refused-operation-2")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(r, exporter))
+		if w.Code != http.StatusForbidden || len(denials(t, p.audits)) != before {
+			t.Errorf("%s without the password: %d %s, %d refusals more", path, w.Code, w.Body, len(denials(t, p.audits))-before)
+		}
 	}
 }
 
@@ -164,7 +170,7 @@ func TestARefusalTheAuditCannotHoldSaysSo(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	p.configuration.ServeHTTP(w, asActor(r, session(authz.ConfigurationWrite)))
-	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"AUDIT_UNAVAILABLE"`) {
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"AUDIT_UNAVAILABLE"`) || !json.Valid(w.Body.Bytes()) { // one answer, not the refusal too
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
