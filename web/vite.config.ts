@@ -10,6 +10,8 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: false,
+    // Every bundled package with its license, which scripts/licenses.mjs takes out of the bundle.
+    license: { fileName: 'licenses.json' },
   },
   test: {
     environment: 'jsdom',

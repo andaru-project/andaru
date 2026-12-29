@@ -3,8 +3,7 @@
 
 # The browser client is rebuilt from its committed npm lockfile.
 /web/node_modules/
-/web/dist/
-/web/dist-netplane/
+/web/dist*/
 /web/*.tsbuildinfo
 /web/.vitest/
 
