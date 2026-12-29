@@ -1,0 +1,8 @@
+[Unit]
+Description=Return to the Andaru image before a failed update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/andaru-update-state back
+Restart=on-failure
+RestartSec=30s

@@ -273,10 +273,11 @@ lists are downloaded again, and an add-on loses what it stored in that time.
 
 **How it is made.** On XFS, a copy with `cp --reflink=always` to a temporary name in `/var/lib/andaru-update/`, a sync,
 and a rename, so that a copy that was cut short does not count. The attributes and SELinux labels are named in
-`--preserve=`, as `cp -a` ignores it when they cannot be copied. On btrfs, `btrfs subvolume snapshot`. It would leave
-out a subvolume inside the state, so nothing makes one there: Podman's storage driver is set to `overlay`, and an
-add-on's storage is made of plain directories. The early unit refuses a state that has one, as a snapshot that cannot be
-made. The directory is readable by root only. The snapshot then gets a random name of its own in a file inside it,
+`--preserve=`, as `cp -a` ignores it when they cannot be copied. On btrfs, `btrfs subvolume snapshot`. It leaves
+out a subvolume inside the state. Andaru makes none there: Podman's storage driver is set to `overlay`, and an add-on's
+storage is made of plain directories. But a process in an add-on's container may make one in its storage. When the state
+has one, the snapshot is a new subvolume that the state is copied into as on XFS: the copy reads through the subvolumes
+inside, shares their blocks too, and has plain directories in their place. The directory is readable by root only. The snapshot then gets a random name of its own in a file inside it,
 `.snapshot`, and the trial's record names it by that.
 
 The files of a shared copy keep their content when the originals change: XFS writes a changed block to a new place. Five

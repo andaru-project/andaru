@@ -1,0 +1,18 @@
+[Unit]
+Description=Check of an Andaru image that has not run well on this box yet
+# Not After=andaru-engine.service: an engine that does not start must not hold the check back.
+After=andaru-update-state.service
+# In shell, for an andaru that cannot start or does not end.
+OnFailure=andaru-update-back.service
+# Once the image has passed: the snapshot and what the installer left are not needed any more.
+OnSuccess=andaru-update-clean.service andaru-install-cleanup.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/andaru realize update-trial
+# The check gives up by itself after 10 minutes.
+RuntimeMaxSec=11min
+SyslogIdentifier=andaru-update-trial
+
+[Install]
+WantedBy=multi-user.target

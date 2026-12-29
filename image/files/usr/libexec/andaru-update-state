@@ -1,0 +1,292 @@
+#!/bin/sh
+# The snapshot of Andaru's state while an update is on trial, and the way back to the image before it
+# (docs/superpowers/specs/2026-12-29-update-rollback-design.md). A shell script, as Andaru's program may be what is
+# broken. It takes one of
+#   boot   before anything of Andaru starts (andaru-update-state.service): compares the record with the booted image
+#   back   after the check failed (andaru-update-back.service): restarts into the image that the trial came from
+#   passed says by its status whether the running image passed
+#   clean  once the services have started (andaru-update-clean.service): deletes the snapshots that no trial names
+# The record is JSON, which internal/update reads and writes too:
+#   passed  the images that passed the check, each as <stateroot>/deploy/<commit>.<serial>
+#   trial   from and image, the snapshot's name, boots, phase (restoring once the state is being put back), booted (when
+#           its last boot began), version, digest, checks (what fails: check and target), why and detail
+#   failed  the last update that did not pass: the trial's image, version, digest, booted, checks, why and detail, with
+#           at (when it ended) and reverted (the image before it runs again, with the state from before the update)
+# why is checks, boots (three boots without a result), left (another image was started) or snapshot (there was none).
+# shellcheck disable=SC2016 # jq's variables
+set -eu
+umask 077
+sysroot=${ANDARU_SYSROOT:-/sysroot}
+lib=${ANDARU_LIB:-/var/lib}
+state=$lib/andaru
+dir=$lib/andaru-update
+record=$dir/record.json
+snapshot=$dir/snapshot
+again=10 # table's status for an image whose three boots brought no result
+
+load() {
+	rec='{}'
+	if [ -e "$record" ]; then
+		rec=$(jq -ce 'select(type == "object")' "$record")
+	fi
+}
+get() { printf %s "$rec" | jq -r "$1 // empty"; }
+# save JQ-ARGUMENT... replaces the record as a whole. Chained, as it also runs where a failure does not end the script.
+save() {
+	new=$(printf %s "$rec" | jq -c "$@") && { [ -d "$dir" ] || mkdir "$dir"; } &&
+		printf '%s\n' "$new" >"$record.new" && sync "$record.new" && mv -T "$record.new" "$record" && sync "$dir" &&
+		rec=$new
+}
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+random() { cat /proc/sys/kernel/random/uuid; }
+passed() { printf %s "$rec" | jq -e --arg image "$1" 'any(.passed[]?; . == $image)' >/dev/null; }
+
+# The deployments on the disk in the boot loader's order, the default one first: name and index. A staged one is none yet.
+deployments() {
+	ostree admin status --json >"$tmp" # not into a pipe, which would hide its failure
+	jq -r '.deployments[] | select(.staged | not) | "\(.stateroot)/deploy/\(.checksum).\(.serial) \(.index)"' "$tmp"
+}
+# The image to go back to: the one the trial came from, else the first that passed.
+target() {
+	on_disk=$(deployments)
+	from=$(get .trial.from)
+	found=
+	while read -r name _; do
+		if [ "$name" = "$from" ]; then
+			found=$name
+			break
+		fi
+		if [ -z "$found" ] && passed "$name"; then found=$name; fi
+	done <<-END
+		$on_disk
+	END
+	echo "$found"
+}
+# set_default IMAGE has the boot loader start IMAGE. A name on the disk decides, never "the previous one".
+set_default() {
+	on_disk=$(deployments)
+	case $on_disk in
+	"$1 "*) return ;;
+	esac
+	index=$(echo "$on_disk" | awk -v name="$1" '$1 == name { print $2 }')
+	[ -n "$index" ]
+	ostree admin set-default "$index" >&2
+	on_disk=$(deployments)
+	case $on_disk in
+	"$1 "*) ;;
+	*)
+		echo "$1 is not the default image after ostree admin set-default" >&2
+		return 1
+		;;
+	esac
+}
+
+# The record's words for the image that runs.
+describe() {
+	commit=${booted##*/}
+	version=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "${ANDARU_OS_RELEASE:-/usr/lib/os-release}")
+	digest=$(ostree show --print-metadata-key=ostree.manifest-digest "${commit%.*}" 2>/dev/null | tr -d "'") || digest=
+}
+# end REVERTED closes the trial as failed.
+end() {
+	save --argjson reverted "$1" --arg at "$(now)" '.failed = (.trial
+		| {image, version, digest, booted, checks, why: (.why // "left"), detail} | with_entries(select(.value != null)))
+		+ {at: $at, reverted: $reverted} | del(.trial)'
+}
+
+is_btrfs() { [ "$(stat -f -c %T "$1")" = btrfs ]; }
+# take makes the snapshot, under another name until it is whole.
+take() {
+	new=$snapshot.new
+	[ -d "$dir" ] || mkdir "$dir"
+	if [ -e "$new" ] || [ -e "$snapshot" ]; then
+		echo "an old snapshot is in the way in $dir" >&2
+		return 1
+	fi
+	nested=
+	if is_btrfs "$state"; then
+		# A snapshot leaves out what is a subvolume of its own, which an add-on's process may make in its storage. A copy
+		# has plain directories instead.
+		nested=$(btrfs subvolume list -o "$state")
+		[ -z "$nested" ] || btrfs subvolume create "$new" >/dev/null
+	fi
+	if is_btrfs "$state" && [ -z "$nested" ]; then
+		btrfs subvolume snapshot "$state" "$new" >/dev/null
+	else
+		# Named, as cp -a goes on without an attribute or a label that it cannot copy.
+		cp -dRT --reflink=always --preserve=mode,ownership,timestamps,links,context,xattr "$state" "$new"
+	fi
+	name=$(random)
+	echo "$name" >"$new/.snapshot"
+	sync -f "$new"
+	mv -T "$new" "$snapshot"
+	sync "$dir"
+}
+# put_back exchanges the state and the snapshot, unless a cut came after that, and ends the trial.
+put_back() {
+	name=$(get .trial.snapshot)
+	[ -n "$name" ]
+	if [ "$(cat "$state/.snapshot" 2>/dev/null)" != "$name" ]; then
+		if [ "$(cat "$snapshot/.snapshot")" != "$name" ]; then
+			echo "$snapshot is not the snapshot that the record names" >&2
+			return 1
+		fi
+		mv --exchange -T "$snapshot" "$state"
+	fi
+	sync -f "$lib"
+	end true
+	leftovers || :
+}
+
+# leftovers renames each snapshot that no trial names, which is quick; clean deletes them.
+leftovers() {
+	name=$(get .trial.snapshot)
+	for left in "$snapshot.new" "$snapshot"; do
+		[ -e "$left" ] || continue
+		if [ "$left" = "$snapshot" ] && [ -n "$name" ] && [ "$(cat "$left/.snapshot" 2>/dev/null)" = "$name" ]; then
+			continue
+		fi
+		mv -T "$left" "$dir/gone.$(random)"
+	done
+}
+delete_gone() {
+	for left in "$dir"/gone.*; do
+		[ -e "$left" ] || continue
+		# rm deletes a subvolume too, but nothing in a read-only one. The root of each has the inode 256.
+		if is_btrfs "$left"; then
+			find "$left" -inum 256 -type d -exec btrfs property set -f -ts {} ro false \;
+		fi
+		rm -rf "$left"
+	done
+}
+
+# table does what the first row that fits says.
+table() {
+	while [ -n "$(get .trial.image)" ]; do
+		if [ "$(get .trial.phase)" = restoring ]; then
+			put_back
+		elif passed "$booted"; then
+			set_default "$booted"
+			save '.trial.phase = "restoring"'
+		elif [ "$(get .trial.image)" != "$booted" ]; then
+			describe
+			save --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg booted "$(now)" \
+				'.trial = {from: .trial.from, snapshot: .trial.snapshot, image: $image, boots: 1,
+				version: $version, digest: $digest, booted: $booted}'
+			return
+		elif [ "$(get .trial.boots)" -ge 3 ]; then
+			exit $again
+		else
+			save --arg booted "$(now)" '.trial |= (.boots += 1 | .booted = $booted | del(.why, .detail, .checks))'
+			return
+		fi
+	done
+	if passed "$booted"; then return; fi
+	from=$(target)
+	[ -n "$from" ] || return 0
+	take
+	describe
+	save --arg from "$from" --arg image "$booted" --arg snapshot "$name" --arg version "$version" --arg digest "$digest" \
+		--arg booted "$(now)" '.trial = {from: $from, image: $image, snapshot: $snapshot, boots: 1,
+		version: $version, digest: $digest, booted: $booted}'
+}
+
+# go_back WHY DETAIL restarts into the image that worked; it returns when there is none, with the trial ended.
+go_back() {
+	to=$(target)
+	if [ -n "$(get .trial.image)" ]; then
+		save --arg why "$1" --arg detail "$2" \
+			'.trial += ({why: $why, detail: $detail} | with_entries(select(.value != "")))' ||
+			echo "the reason is not recorded" >&2
+		if [ -z "$to" ]; then
+			echo "no image that passed is on the disk: this one goes on" >&2
+			end false
+			leftovers
+			return
+		fi
+	else
+		if [ -z "$to" ]; then
+			echo "no image that passed is on the disk" >&2
+			exit 1
+		fi
+		# Without a trial nothing was changed yet, so nothing is put back. The disk may be too full to say so.
+		describe
+		failed=$(jq -cn --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
+			--arg detail "$2" --arg at "$(now)" \
+			'{image: $image, version: $version, digest: $digest, booted: $at, why: $why, detail: $detail, at: $at, reverted: true}')
+		save --argjson failed "$failed" '.failed = $failed' || echo "the reason is not recorded" >&2
+	fi
+	set_default "$to"
+	echo "restarting into $to" >&2
+	systemctl --no-block reboot
+}
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+case ${1:-} in
+boot | table)
+	load
+	# The kernel names the image by a link, which another boot entry may have tomorrow.
+	booted=$(sed -n 's/^\(.* \)\{0,1\}ostree=\([^ ]*\).*$/\2/p' "${ANDARU_CMDLINE:-/proc/cmdline}")
+	booted=$(readlink -e "$sysroot$booted")
+	booted=${booted#"$(readlink -e "$sysroot")"/ostree/deploy/}
+	if [ "$1" = table ]; then
+		table
+		exit
+	fi
+	if [ ! -e "$state" ] && is_btrfs "$lib"; then
+		btrfs subvolume create "$state" >/dev/null
+		chmod 0711 "$state"
+	fi
+	leftovers || : # one that stays is in the way of the next snapshot only, which says so
+	# A shell of its own, which ends at the first command that fails, and whose words are the reason.
+	status=0
+	sh "$0" table 2>"$tmp" || status=$?
+	cat "$tmp" >&2
+	[ $status -ne 0 ] || exit 0
+	detail=$(tail -n 3 "$tmp")
+	load
+	if [ "$(get .trial.phase)" = restoring ] || passed "$booted"; then
+		exit 1 # emergency mode: the state is not known to be whole
+	fi
+	trap 'rm -f "$tmp"; exit 0' TERM # the restart ends this unit, which is no failure
+	if [ $status -eq $again ]; then
+		go_back boots ''
+	else
+		leftovers || :
+		delete_gone || : # makes room for the record
+		go_back snapshot "$detail"
+	fi
+	[ -n "$to" ] || exit 0
+	# The network must not start, so this unit does not either.
+	sleep infinity &
+	wait
+	;;
+passed)
+	load
+	# Not by the kernel's link: ostree replaces it when a deployment comes or goes.
+	ostree admin status --json >"$tmp"
+	passed "$(jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp")"
+	;;
+back)
+	exec 9>>"$dir/update.lock"
+	flock -w 60 9
+	load
+	[ -n "$(get .trial.image)" ] || exit 0 # nothing to go back to: the check only took note
+	# One that waits for the restart would become the default at the shutdown.
+	ostree admin status --json >"$tmp"
+	staged=$(jq -r '.deployments[] | select(.staged) | .index' "$tmp")
+	[ -z "$staged" ] || ostree admin undeploy "$staged" >&2
+	go_back checks ''
+	[ -n "$to" ] || delete_gone
+	;;
+clean)
+	load
+	leftovers
+	delete_gone
+	;;
+*)
+	echo "usage: $0 boot|back|passed|clean" >&2
+	exit 2
+	;;
+esac

@@ -1,0 +1,21 @@
+[Unit]
+Description=Andaru state before or after an update on trial
+DefaultDependencies=no
+ConditionKernelCommandLine=ostree
+RequiresMountsFor=/var /boot /sysroot
+After=local-fs.target
+# Before anything writes to the state or opens the network.
+Before=sysinit.target systemd-tmpfiles-setup.service systemd-networkd.service andaru-network-boot.service shutdown.target
+Conflicts=shutdown.target
+# The boot must not go on with a state that is half put back: as for a file system that cannot be mounted, the console is
+# the way in.
+OnFailure=emergency.target
+OnFailureJobMode=replace-irreversibly
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/andaru-update-state boot
+
+[Install]
+RequiredBy=sysinit.target systemd-tmpfiles-setup.service systemd-networkd.service andaru-network-boot.service

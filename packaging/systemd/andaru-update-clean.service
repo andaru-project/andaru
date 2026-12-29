@@ -1,0 +1,9 @@
+[Unit]
+Description=Delete the Andaru snapshots that no update needs any more
+# Deleting many files is slow, and the services come first.
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/andaru-update-state clean
+IOSchedulingClass=idle
