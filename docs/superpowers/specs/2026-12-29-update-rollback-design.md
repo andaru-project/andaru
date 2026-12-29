@@ -35,17 +35,17 @@ Without the snapshot, a rollback could exchange an engine that does not start fo
 
 ## The disk
 
-The state moves to btrfs, so that one snapshot holds all of it at one instant (owner, 2026-12-29).
+The state gets a partition of its own, and the installer asks for its file system (owner, 2026-12-29): **XFS**, the
+default, or **btrfs**.
 
 | Partition | File system | Holds |
 | --- | --- | --- |
 | root | XFS, 16 GiB | The images. Fedora CoreOS's part of one is 1.6 GB, and a box has two or three |
-| `andaru-var` | btrfs, the rest of the disk | `/var` |
+| `andaru-var` | XFS or btrfs, the rest of the disk | `/var` |
 
 An installation needs a disk of 32 GB, up from 8. `/boot` and the EFI partition stay as they are.
 
-**In `/var`** there is one more subvolume, `/var/lib/andaru`, with everything a rollback must put back, in plain
-directories:
+**One directory for the state.** Everything a rollback must put back is in `/var/lib/andaru`:
 
 | Directory | Now |
 | --- | --- |
@@ -57,7 +57,7 @@ directories:
 
 The images are inside, though they could be downloaded again: the state says which images are there, a unit never
 downloads one, and a new Podman may change the database that lies beside them. Put back together, the three always
-agree, also without the internet. It costs nothing, as a snapshot takes no longer with them and lives for minutes.
+agree, also without the internet.
 
 A new add-on or a new program of Andaru is covered by being there; no list has to name it. The top directory lets other
 users pass through (0711), and each directory below keeps the owner and the mode it has now.
@@ -69,55 +69,57 @@ users pass through (0711), and each directory below keeps the owner and the mode
 - `andaru-update`, the record of the updates and the snapshot. What the engine has in `update/` moves there.
 
 **`/var` follows the installation.** The factory reset relies on each installation (ostree stateroot) having its own
-`/var`. So each has a subvolume of its name at the top of the partition. A small systemd generator in the image reads
-the stateroot from the kernel's `ostree=` argument and mounts that subvolume. The bootloader's entry thus still decides
-on the image and its `/var` in one step. ostree writes a `var.mount` of its own, which would hide a unit in `/usr`; one
-from a generator's early directory goes before both.
+`/var`. So each has a directory of its name at the top of the partition. A small systemd generator in the image reads
+the stateroot from the kernel's `ostree=` argument and mounts that directory (`X-mount.subdir=`, on both file systems).
+The bootloader's entry thus still decides on the image and its `/var` in one step. ostree writes a `var.mount` of its
+own, which would hide a unit in `/usr`; one from a generator's early directory goes before both.
 
 **The installer** writes Fedora CoreOS as today, grows the root partition to 16 GiB instead of to the end of the disk,
-makes the second partition with the first subvolume, and puts the archive and the seed there. The Ignition file mounts
-it for the one boot that has no generator yet.
+makes the second partition with the chosen file system and the installation's directory, and puts the archive and the
+seed there. The Ignition file mounts it for the one boot that has no generator yet. An unattended installation names the
+file system with the kernel argument `andaru.fs=`, and gets XFS without one.
 
-**The factory reset** makes the new stateroot, then its subvolume, labels it and writes the seed there, and only then
-deploys, which switches. The deletion afterwards takes the old subvolumes first, the inner one before the outer, and the
-stateroot's directory last, since that directory is what tells a later start that something is left to delete. A name is
+**The factory reset** keeps the file system. It makes the new stateroot, then its directory on the partition, labels it
+and writes the seed there, and only then deploys, which switches. The deletion afterwards takes the old directory first
+and the stateroot's own last, since that one is what tells a later start that something is left to delete. A name is
 used again only when neither is there.
 
 The console refuses a backup path that the reset deletes. It compares devices with `/var` today, which `/etc` then no
-longer shares, and each subvolume has a device number of its own. So it refuses every path on the root file system and
-on the partition `andaru-var`, whatever the subvolume.
+longer shares, and a btrfs subvolume has a device number of its own. So it refuses every path on the root file system
+and on the partition `andaru-var`.
 
 **If the partition cannot be mounted**, the boot stops in systemd's emergency mode, with the network closed, as it does
 today when the root file system is damaged. The console is the way in. A failure of the early unit below ends the same
 way.
 
-A test in a VM on 2026-12-29, with stock Fedora CoreOS 45 and SELinux enforcing, had this layout: 12 GiB of XFS, btrfs
-on the rest of a 40 GB disk. The generator's mount won over ostree's, `/var/lib/andaru` was a subvolume, and no unit
-failed. The installer, the reset and the add-ons under their own users were not part of it. One finding:
-`systemd-tmpfiles` makes a plain directory where its `v` line asks for a subvolume, as the root file system is not
-btrfs. So the installer, the reset and the early unit make the subvolume themselves, and the early unit fails if it
-finds a plain directory with content.
+### The two file systems
 
-### Why btrfs
+They differ in two commands: how the snapshot is made, and that on btrfs `/var/lib/andaru` is a subvolume. That
+subvolume is made by the installer, the reset and the early unit; `systemd-tmpfiles` would make a plain directory, as the
+root file system is not btrfs. All else, the mount, the way back and the deletions, is the same code.
 
-| | XFS, shared copies | btrfs, a subvolume for each add-on | btrfs, one subvolume (chosen) |
-| --- | --- | --- | --- |
-| Snapshot of everything | File by file: 1.2 s for 1.5 GB and 20,000 files | One for each subvolume | One, 8 ms |
-| All at the same instant, programs running | No | No: a snapshot stops at a nested subvolume, and there is no `zfs snapshot -r` | Yes |
-| Putting everything back | A rename for each directory | One for each subvolume | One step |
-| One add-on alone | A copy, with the add-on stopped | A snapshot | A snapshot of everything, and a shared copy of that directory out of it: 0.3 s for 800 MB and 5,000 files |
-| Disk layout | As today | Two partitions | Two partitions |
+| | XFS (default) | btrfs |
+| --- | --- | --- |
+| Making the snapshot | A copy of each file that shares its blocks: 11 s for 100,000 files | One step: under 0.1 s |
+| Putting it back | One exchange | The same |
+| 4 KB written in place and synced | 4 KB to the disk | 146 KB (73 KB with copy-on-write off) |
+| A small SQLite commit | 12 KB to the disk | 161 KB (80 KB with copy-on-write off) |
+| A consistent copy while programs write | No | Yes |
+| Damaged data | Not noticed | Found by checksums |
 
-The rollback alone would not need btrfs, as nothing runs when its copy is made. Snapshots of single add-ons on a running
-box do, and XFS cannot be made smaller, so the layout is decided before the first release. Those snapshots are not part
-of this design; it only leaves the place for them.
+Measured on 2026-12-29 with the tools of Fedora CoreOS 45. The writes are the reason for the default: a database that
+commits once a second writes about 1 GB a day on XFS and 14 GB on btrfs, and a VM on storage that copies on write adds
+its own share to both. The installer says so in a sentence beside the choice.
+
+btrfs is there for snapshots of single add-ons on a running box, which are not part of this design. On XFS such an
+add-on would be stopped for the copy. A file system cannot be changed later without a new installation.
+
+What was tried: in a VM with stock Fedora CoreOS and SELinux enforcing, `/var` came up through the generator, on XFS as
+written here and on btrfs with the `subvol=` option; the option above was then tried on btrfs outside a VM. The installer,
+the reset and add-ons under their own users were not part of it.
 
 ZFS was not considered further: Fedora's kernel has no module for it, and the
 [appliance image design](2026-11-18-appliance-image-design.md) decided against the image that builds one.
-
-Two costs are accepted. Databases that are rewritten in place become fragmented on btrfs; Andaru's are small, and this
-is looked at only if it shows. And a file system of its own can be full while the other has room, which is why the
-system's part is generous.
 
 ## The trial
 
@@ -141,7 +143,7 @@ one.
 
 **An early unit**, `andaru-update-state.service`, compares the record with the booted deployment before anything writes
 to what the snapshot covers. A snapshot that no trial names is a leftover, of a trial that ended or of a cut before the
-record was written, and is deleted first. Then the first row that fits applies:
+record was written, and goes first. Then the first row that fits applies:
 
 | Finds | Does |
 | --- | --- |
@@ -232,7 +234,7 @@ lists are downloaded again, and an add-on loses what it stored in that time.
 
 ## The snapshot
 
-**What is in it:** the subvolume `/var/lib/andaru`, whole.
+**What is in it:** the directory `/var/lib/andaru`, whole.
 
 **What is not:**
 
@@ -242,20 +244,31 @@ lists are downloaded again, and an add-on loses what it stored in that time.
 - `/etc`, which belongs to each deployment: the previous image finds its own, as it was when the update restarted the
   box.
 
-**How it is made.** `btrfs subvolume snapshot`, to `/var/lib/andaru-update/snapshot`, in a directory that only root can
-read. It exists as a whole or not at all. The trial's record names it by its UUID.
+**How it is made.** On XFS, `cp -a --reflink=always` to a temporary name in `/var/lib/andaru-update/`, a sync, and a
+rename, so that a copy that was cut short does not count. On btrfs, `btrfs subvolume snapshot`. The directory is readable
+by root only. The snapshot then gets a random name of its own in a file inside it, `.snapshot`, and the trial's record
+names it by that.
+
+The files of a shared copy keep their content when the originals change: XFS writes a changed block to a new place. Five
+files of 100 MB were copied, then the originals overwritten at 3,000 random places, rewritten, appended to, truncated and
+deleted. After mounting again, all five copies had their old checksums.
+
+The first boot after an update takes longer by the time of the copy, on XFS some 10 seconds for 100,000 files. The
+images of large add-ons are most of them.
 
 **How it is put back.** The snapshot and the state exchange their places (`mv --exchange`), one step of the file system:
 at any moment `/var/lib/andaru` is either the state that the failed image left or the one from before the update. If the
-state already has the UUID in the record, it has been exchanged, and a cut before the end of the trial does not exchange
-it back. The file system is synced before the record ends the trial. What then lies in the snapshot's place is a
-leftover and is deleted.
+state's `.snapshot` already has the name in the record, it has been exchanged, and a cut before the end of the trial does
+not exchange it back. The file system is synced before the record ends the trial.
 
-Both were run with the tools of Fedora CoreOS 45 on 2026-12-29: the exchange took 6 ms in the VM test above, a second
-run recognized the first, and deleting the replaced state took 11 ms, as btrfs frees the space afterwards.
+This was run on both file systems: the state was the old one, with owners, hard links, attributes and device files, and
+a second run recognized the first.
+
+What then lies in the snapshot's place is a leftover. A leftover is renamed at once and deleted after the services have
+started, as deleting 100,000 files took up to 16 seconds.
 
 All of this runs before the network, the firewall's own unit and every service, so there is no moment at which the box
-is reachable without its filter. The time does not depend on how much data there is.
+is reachable without its filter. The time to put the state back does not depend on how much data there is.
 
 **When it cannot be made** (a full or damaged file system), the box restarts into the previous image at once: nothing
 was changed yet, and an update without a way back is what this design removes. The notification says what was missing.
@@ -314,7 +327,7 @@ same issue.
 ## Slices
 
 1. **The engine keeps trying.** The unit's settings alone.
-2. **The disk.** The installer, the generator, the directories' new places, the factory reset.
+2. **The disk.** The installer with its question, the generator, the directories' new places, the factory reset.
 3. **Snapshot and trial.** The record, the early unit, the check, the way back, `409 UPDATE_TRIAL`, the sync's wait.
 4. **What the user sees.** The banner, the notification, the audit event, the failed version on the update page.
 5. **A kernel that does not start.** The counter in GRUB, once its open points are settled.
@@ -327,10 +340,12 @@ By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that pro
   fault of its own; what was down before; the 60 seconds, with an injected clock; that every route and helper that
   changes something refuses.
 - **Install gate, for the disk:** on a disk of 32 GB, its present steps install, reset and run an add-on on the new
-  layout, under the enforcing policy. They also check that `/var` is the subvolume of the running installation, before
+  layout, under the enforcing policy. They also check that `/var` is the directory of the running installation, before
   and after the reset.
 - **Install gate, one new step for the rollback:** the update it already builds gets a twin whose engine cannot start
   and which changes a file in the state. The box is updated to it and left alone. It must come back by itself with the
   previous image, the file as it was, the configuration live, `admin` able to sign in, and the notification shown. The
   gate's present step gets the other half: the good update was on trial, its image is on the list, its snapshot is gone,
   and the rollback that the administrator then asks for keeps a change made after the trial.
+- **Both file systems:** the gate takes the file system as an option. It runs with XFS wherever it runs today, and with
+  btrfs as well once a day and before a release.
