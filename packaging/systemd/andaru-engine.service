@@ -19,7 +19,7 @@ StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
 RestartSec=1s
-# The delay grows to 30 s over 6 restarts.
+# The delay grows to 30 s over 6 restarts, counted since the last start by hand or by an apply, however far apart.
 RestartSteps=6
 RestartMaxDelaySec=30s
 TimeoutStopSec=5s
