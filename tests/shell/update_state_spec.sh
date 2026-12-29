@@ -669,8 +669,27 @@ END
       The value "$(head -n 1 "$work/deployments")" should equal "$old"
       The value "$(counted)" should equal andaru_starts=3
     End
+    It 'stays after the start of the image before the update'
+      left back
+      echo "$old" >"$work/booted"
+      When run sh "$script" clean
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'counts afresh before the entries change places, whoever has them do so'
+      on_trial
+      echo andaru_starts=0 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'counts on as before'
+      The value "$(data)" should equal old
+      The value "$(counted)" should equal andaru_starts=3
+    End
     It 'ends with the trial, for an update that passed'
       passed "$old" "$new"
+      on_disk "$new" "$old"
+      echo "$new" >"$work/booted"
       echo andaru_starts=3 >"$work/boot/grub2/grubenv"
       When run sh "$script" clean
       The status should be success

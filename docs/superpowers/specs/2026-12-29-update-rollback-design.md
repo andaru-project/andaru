@@ -346,8 +346,9 @@ The early unit cannot count the starts of an image whose kernel never gets to it
   recorded, as its kernel may fail while the snapshot is made or at a later start. The counting ends when the image has passed.
 - **The early unit of the image before it**, on finding `back`, records the update as undone with the reason `start`, and
   makes the running image the default one. The state goes back only if the update had begun its trial; otherwise it was
-  never touched. `back` means the second entry, which is another image once the entries have changed places. So the
-  counter is set to three before that change and removed after it: a cut in between only has the update counted again.
+  never touched. `back` means the second entry, which is another image once the entries have changed places. So
+  whenever the default entry changes, a counter is set to three before and removed after it: a cut in between only has the
+  boot loader count again.
   When the change fails, `back` stays, and every start is into the previous image.
 - **`panic=10`** in the kernel's arguments restarts a box whose kernel panics.
 

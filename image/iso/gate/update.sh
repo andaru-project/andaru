@@ -51,7 +51,7 @@ passed)
 	settled
 	cat $updates/record.json
 	# An image that cannot end the boot loader's count would be sent back by it after some starts.
-	! grub2-editenv /boot/grub2/grubenv list | grep andaru_starts
+	if grub2-editenv /boot/grub2/grubenv list | grep andaru_starts; then exit 1; fi
 	jq -e --argjson count "$2" '(.passed | length) == $count and .trial == null and .failed == null' $updates/record.json
 	;;
 trial)
@@ -91,7 +91,7 @@ unstarted)
 	# The box's own arguments, by which it restarted, and the image that runs as the first entry.
 	grep -qw panic=10 /proc/cmdline
 	ostree admin status --json | jq -e '.deployments[0].booted'
-	! grub2-editenv /boot/grub2/grubenv list | grep andaru_starts
+	if grub2-editenv /boot/grub2/grubenv list | grep andaru_starts; then exit 1; fi
 	;;
 *)
 	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS | unstarted" >&2

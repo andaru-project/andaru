@@ -84,6 +84,9 @@ set_default() {
 	esac
 	index=$(echo "$on_disk" | awk -v name="$1" '$1 == name { print $2 }')
 	[ -n "$index" ]
+	# The boot loader goes back to the second entry, which is another image after this. So it must not be about to: a cut
+	# before its count ends only has it count again.
+	[ -z "$(starts)" ] || grub_env set andaru_starts=3 || echo "the boot loader counts on as before" >&2
 	ostree admin set-default "$index" >&2
 	on_disk=$(deployments)
 	case $on_disk in
@@ -299,9 +302,6 @@ returned() {
 			'.failed = {image: $image, version: $version, digest: $digest, why: "start", at: $at, reverted: true}' ||
 			echo "the reason is not recorded" >&2
 	fi
-	# Another entry is the second one once this image is the first, so back must not outlive the change. A cut in between
-	# only has the update counted again.
-	grub_env set andaru_starts=3
 	if ! (set_default "$booted"); then
 		grub_env set andaru_starts=back
 		return 1
@@ -390,7 +390,8 @@ arm)
 clean)
 	load
 	[ -z "$(get .trial.image)" ] || exit 0 # the check was stopped, and the trial needs its reserve
-	uncount || echo "the boot loader still counts" >&2
+	booted=$(running)
+	arrived || echo "the boot loader still counts" >&2
 	leftovers
 	delete_gone
 	;;
