@@ -43,15 +43,23 @@ type Lease6View struct {
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
+// The states Kea stores for a lease.
+const (
+	keaLeaseActive = iota
+	keaLeaseDeclined
+	keaLeaseExpired
+	keaLeaseReleased
+)
+
 func keaLeaseState(state int) string {
 	switch state {
-	case 0:
+	case keaLeaseActive:
 		return "active"
-	case 1:
+	case keaLeaseDeclined:
 		return "declined"
-	case 2:
+	case keaLeaseExpired:
 		return "expired"
-	case 3:
+	case keaLeaseReleased:
 		return "released"
 	default:
 		return "unknown"

@@ -513,15 +513,21 @@ func validDUID(s string) bool {
 	if e != nil || len(raw) < 3 {
 		return false
 	}
+	const (
+		linkLayerTime = 1
+		enterprise    = 2
+		linkLayer     = 3
+		uuid          = 4
+	)
 	n := len(raw) - 2
 	switch binary.BigEndian.Uint16(raw) {
-	case 1: // hardware type, time, link-layer address
+	case linkLayerTime: // hardware type, time, link-layer address
 		return n >= 7
-	case 2: // enterprise number, identifier
+	case enterprise: // enterprise number, identifier
 		return n >= 5
-	case 3: // hardware type, link-layer address
+	case linkLayer: // hardware type, link-layer address
 		return n >= 3
-	case 4:
+	case uuid:
 		return n == 16
 	}
 	return false

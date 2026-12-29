@@ -109,9 +109,9 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 		return RestoreDocuments{}, SyncJoin{}, err
 	}
 	paths := syncPaths(own)
-	shared := syncDoc(tree, paths[0])
+	shared := syncDoc(tree, paths[docSharedConfig])
 	if shared == nil {
-		return RestoreDocuments{}, SyncJoin{}, syncInvalid(paths[0])
+		return RestoreDocuments{}, SyncJoin{}, syncInvalid(paths[docSharedConfig])
 	}
 	var d declaration
 	if err := json.Unmarshal(current.Configuration, &d); err != nil {
@@ -144,15 +144,18 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 		return RestoreDocuments{}, j, err
 	}
 	// A document either side lacks has no schema to differ: a repository without shared secrets takes a node's own.
-	for i := 0; i < 4; i += 2 {
-		if tree[paths[i]] == nil || mine[paths[i+1]] == nil {
+	for _, pair := range []struct{ shared, own string }{
+		{paths[docSharedConfig], paths[docOwnConfig]},
+		{paths[docSharedSecrets], paths[docOwnSecrets]},
+	} {
+		if tree[pair.shared] == nil || mine[pair.own] == nil {
 			continue
 		}
-		if s, o := syncSchema(tree, paths[i]), syncSchema(mine, paths[i+1]); s != o {
+		if s, o := syncSchema(tree, pair.shared), syncSchema(mine, pair.own); s != o {
 			return refuse(msg.New(syncJoinSchemaSkew).With(map[string]any{"shared": s, "own": o}))
 		}
 	}
-	ownConfig := syncDoc(mine, paths[1])
+	ownConfig := syncDoc(mine, paths[docOwnConfig])
 	// The bindings move onto the mapped segments.
 	for _, fragment := range listItems(ownConfig["segments"]) {
 		if id, _ := fragment["id"].(string); renamed[id] != "" {
@@ -217,22 +220,22 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 		delete(ownConfig, "upnp")
 	}
 	joined := maps.Clone(tree)
-	if joined[paths[1]], err = syncFormat(ownConfig); err != nil {
-		return RestoreDocuments{}, j, syncInvalid(paths[1])
+	if joined[paths[docOwnConfig]], err = syncFormat(ownConfig); err != nil {
+		return RestoreDocuments{}, j, syncInvalid(paths[docOwnConfig])
 	}
-	if ownSecrets := syncDoc(mine, paths[3]); ownSecrets != nil {
-		sharedStores, _ := syncDoc(tree, paths[2])["secrets"].(map[string]any)
+	if ownSecrets := syncDoc(mine, paths[docOwnSecrets]); ownSecrets != nil {
+		sharedStores, _ := syncDoc(tree, paths[docSharedSecrets])["secrets"].(map[string]any)
 		ownStores, _ := ownSecrets["secrets"].(map[string]any)
 		for _, store := range slices.Sorted(maps.Keys(ownStores)) {
 			named, _ := ownStores[store].(map[string]any)
 			sharedNamed, _ := sharedStores[store].(map[string]any)
 			for _, name := range slices.Sorted(maps.Keys(named)) {
 				if _, both := sharedNamed[name]; both {
-					return refuse(msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[2], "own": paths[3]}))
+					return refuse(msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[docSharedSecrets], "own": paths[docOwnSecrets]}))
 				}
 			}
 		}
-		joined[paths[3]] = mine[paths[3]]
+		joined[paths[docOwnSecrets]] = mine[paths[docOwnSecrets]]
 	}
 	// The node's manifest is the join's to write; the repository's stays as it was written.
 	written, err := joined.manifests()
