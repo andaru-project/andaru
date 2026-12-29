@@ -102,6 +102,7 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 		"restore":                                   {p.api.backups, narrowToken, http.MethodPost, restorePath, "", backupRestoreForbidden},
 		"recovery administrator":                    {recovery, token, http.MethodPost, restorePath, "", backupRecoveryAdminRootOnly},
 		"settings history":                          {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/history", `{"password":"` + password + `","head":""}`, backupSecretExportForbidden},
+		"settings, Netplane's devices":              {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/netplane", `{"password":"` + password + `","include":true}`, backupSecretExportForbidden},
 		"settings signers":                          {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/signers", `{"password":"` + password + `","allowedSigners":[]}`, backupSecretExportForbidden},
 		"settings identity":                         {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/identity", `{"password":"` + password + `"}`, backupSecretExportForbidden},
 		"settings role by a token":                  {p.api, token, http.MethodPut, "/api/v1/sync/role", `{"role":"active"}`, identityReauthNeedsBrowserSession},

@@ -421,8 +421,8 @@ func validTarget(action Action, target string) bool {
 		return safeText(target, 128)
 	case ActionSecretExported:
 		return target == "sync-identity"
-	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"
-		return target == "active" || target == "standby" || target == "reset" || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
+	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"; Netplane's devices in the repository, "netplane included" or "netplane excluded"
+		return target == "active" || target == "standby" || target == "reset" || target == "netplane included" || target == "netplane excluded" || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
 	default:
 		return false
 	}

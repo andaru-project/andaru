@@ -78,6 +78,8 @@ const (
 	// The users documents of the shared folder (config.SplitForSync leaves them to its caller).
 	syncUsersPath       = "shared/users.json"
 	syncCredentialsPath = "shared/user-credentials.json"
+	// syncNetplanePath is Netplane's devices with their credentials: the repository includes them while it is there.
+	syncNetplanePath = "shared/netplane.json"
 )
 
 // Why a change of the settings repository is refused.
@@ -119,6 +121,9 @@ type syncSettings struct {
 	Refused *syncHead `json:"refused,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
+	// Netplane is a choice to include Netplane's devices in the repository or to leave them out, until a commit makes it.
+	// Without one, the repository's head says.
+	Netplane *bool `json:"netplane,omitempty"`
 	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
 	RestoredBy string `json:"restoredBy,omitempty"`
 	// BeforeRestore is what a restore or join replaces, kept from just before it moves the branch until it commits:
@@ -688,6 +693,12 @@ func (c *syncCoordinator) reset(ctx context.Context) error {
 	}
 	// Disabling already forgot the push and a restore's retry.
 	// A restore that stopped after its commit is not finished once its history goes.
+	// The new history includes Netplane's devices if the old one did; one too damaged to say does not stop its removal.
+	if head, err := c.head(ctx); err == nil && head != "" {
+		if netplane, err := c.includesNetplane(ctx, st, head); err == nil {
+			st.Netplane = &netplane
+		}
+	}
 	st.Processed, st.ExportedRecipient, st.Accepted, st.BeforeRestore = 0, "", "", nil
 	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
@@ -892,6 +903,35 @@ func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (conf
 	return c.readTree(ctx, head, paths)
 }
 
+// includesNetplane says whether the repository includes Netplane's devices: as chosen and not committed yet, else as
+// head does.
+func (c *syncCoordinator) includesNetplane(ctx context.Context, st syncSettings, head string) (bool, error) {
+	if st.Netplane != nil || head == "" {
+		return st.Netplane != nil && *st.Netplane, nil
+	}
+	out, err := c.git(ctx, "", "ls-tree", "--name-only", "--full-tree", head, "--", syncNetplanePath)
+	return out != "", err
+}
+
+// setNetplane chooses whether the repository includes Netplane's devices, which the next commit makes so.
+func (c *syncCoordinator) setNetplane(include bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err != nil {
+		return err
+	}
+	if !st.Enabled {
+		return errSyncDisabled
+	}
+	st.Netplane = &include
+	if err = c.save(st); err != nil {
+		return err
+	}
+	c.nudge()
+	return nil
+}
+
 // readTree reads the documents at paths of commit, as gitsync.Documents listed them.
 func (c *syncCoordinator) readTree(ctx context.Context, commit string, paths []string) (config.SyncTree, error) {
 	tree := config.SyncTree{}
@@ -974,6 +1014,10 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	if err != nil {
 		return err
 	}
+	netplane, err := c.includesNetplane(ctx, *st, head)
+	if err != nil {
+		return err
+	}
 	var missed []config.Version
 	if committed && last < savedNumber {
 		if missed, err = c.versionsBetween(ctx, last, saved.SavedVersion); err != nil {
@@ -985,15 +1029,21 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
+		if !netplane {
+			docs.Netplane = nil
+		}
 		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, nil); err != nil {
 			return err
 		}
 	}
+	if !netplane {
+		saved.Netplane = nil
+	}
 	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, nil); err != nil {
 		return err
 	}
-	if st.Processed != savedNumber {
-		st.Processed = savedNumber
+	if st.Processed != savedNumber || st.Netplane != nil {
+		st.Processed, st.Netplane = savedNumber, nil
 		return c.save(*st)
 	}
 	return nil
@@ -1024,8 +1074,8 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 	return out, nil
 }
 
-// commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
-// identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
+// commitVersion writes docs into the work tree and commits them when they change it, without Netplane's devices when docs
+// has none (includesNetplane). The newest version takes the identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
 // written already, so only the users can have changed; restored, a restore's or a join's subject naming its fetched
 // head, commits even an unchanged tree. It returns the head after it, head when it made no commit.
 func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.HybridIdentity, docs config.BackupDocuments, newest, usersOnly bool, restored *msg.Error) (string, error) {
@@ -1060,6 +1110,9 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	}
 	if users.Users != nil {
 		tree[syncUsersPath], tree[syncCredentialsPath] = users.Users, users.UserCredentials
+	}
+	if docs.Netplane != nil {
+		tree[syncNetplanePath] = docs.Netplane
 	}
 	if tree, err = config.EncryptSecrets(tree, id, previous); err != nil {
 		return "", err
@@ -1097,7 +1150,7 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil || status == "" && restored == nil {
 		return head, err
 	}
-	message := c.message(ctx, docs.SavedVersion, usersOnly, restored)
+	message := c.message(ctx, docs.SavedVersion, usersOnly, docs.Netplane != nil, restored)
 	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
 		// A version already processed still writes the node's folder when an import's join changed it: its changes
 		// are in history already, so the commit names the version only.
@@ -1149,8 +1202,8 @@ func objectNames(raw json.RawMessage, path string, names map[string]string) {
 func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + string(v) + "\n" }
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
-// as the engine's messages are for logs.
-func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restored *msg.Error) string {
+// as the engine's messages are for logs. netplane says the commit holds Netplane's devices: without them it names none.
+func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly, netplane bool, restored *msg.Error) string {
 	trailer := trailerOf(v)
 	if restored != nil {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
@@ -1163,6 +1216,15 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	if err != nil {
 		c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
 		return msg.New(syncCommitVersion).With(map[string]any{"version": string(v)}).Error() + trailer
+	}
+	if !netplane {
+		kept := view.Changes[:0]
+		for _, change := range view.Changes {
+			if change.Collection != config.CollectionNetplaneDevices {
+				kept = append(kept, change)
+			}
+		}
+		view.Changes = kept
 	}
 	names := map[string]string{}
 	for _, change := range view.Changes {
