@@ -22,21 +22,18 @@ case "$1 $2" in
 'version -m')
 	shift 2
 	for program; do
-		[ "$program" != text ] || continue
+		[ "$program" != text ] || exit 1
 		printf '%s: go1.2.3\n\tpath\texample.org/%s\n\tmod\texample.org/main\t(devel)\n' "$program" "$program"
 		printf '\tdep\texample.org/a\tv1.0.0\th1:x=\n'
 		[ "$program" = one ] || printf '\tdep\texample.org/b\tv2.0.0\n\t=>\texample.org/fork\tv2.0.1\th1:x=\n'
 	done
 	;;
 'list -m')
-	shift 4
-	for module; do
-		case $module in
-		example.org/a) echo "example.org/a@v1.0.0 $WORK/a" ;;
-		example.org/b) echo "example.org/b@v2.0.0 $WORK/b" ;;
-		*) exit 1 ;;
-		esac
-	done
+	case "$4 $5" in
+	'{{.Dir}} example.org/a') echo "$WORK/a" ;;
+	'{{.Dir}} example.org/b') echo "$WORK/b" ;;
+	*) exit 1 ;;
+	esac
 	;;
 *) exit 1 ;;
 esac
@@ -65,7 +62,14 @@ GO
     The stderr should include 'example.org/a@v1.0.0 has no license file'
   End
 
-  It 'fails for a file that names no modules'
+  It 'fails for a module whose license is empty'
+    : >"$work/a/LICENSE.md"
+    When call collect one
+    The status should equal 1
+    The stderr should include 'example.org/a@v1.0.0 has no license file'
+  End
+
+  It 'fails for a file that is no Go program'
     When call collect one text
     The status should equal 1
     The stderr should include 'not every file is a Go program'
