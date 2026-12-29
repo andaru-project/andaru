@@ -23,12 +23,36 @@ const outputLimit = 1024 * 1024
 
 type commandRunner func(context.Context, string, ...string) ([]byte, error)
 
-// CheckApplyIdle refuses an update mutation while an apply is pending or active, or a realize/lease/prefix job is queued or running.
+// The address job runs every minute, mostly for about a second, and the lease job when leases change: an update waits for
+// them, as long as an administrator would, and refuses only when the box stays busy.
+const (
+	idleWait = 15 * time.Second
+	idlePoll = 250 * time.Millisecond
+)
+
+var errRealizing = errors.New("independent realization work is queued or running; retry after it completes")
+
+// CheckApplyIdle refuses an update mutation while an apply is pending or active, or while a realize/lease/prefix job is
+// queued or running and does not end within idleWait.
 func CheckApplyIdle(ctx context.Context, stateDir string, run func(context.Context, string, ...string) ([]byte, error)) error {
-	if err := CheckPendingApply(stateDir); err != nil {
-		return err
+	for end := time.Now().Add(idleWait); ; {
+		if err := CheckPendingApply(stateDir); err != nil {
+			return err
+		}
+		err := idleUnits(ctx, run, "andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service")
+		if err == nil {
+			// The job that ended may have been an apply, which now waits for its confirmation.
+			return CheckPendingApply(stateDir)
+		}
+		if !errors.Is(err, errRealizing) || !time.Now().Before(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(idlePoll):
+		}
 	}
-	return idleUnits(ctx, run, "andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service")
 }
 
 func idleUnits(ctx context.Context, run commandRunner, patterns ...string) error {
@@ -44,7 +68,7 @@ func idleUnits(ctx context.Context, run commandRunner, patterns ...string) error
 			return err
 		}
 		if len(strings.TrimSpace(string(raw))) != 0 {
-			return errors.New("independent realization work is queued or running; retry after it completes")
+			return errRealizing
 		}
 	}
 	return nil

@@ -4,27 +4,72 @@ package reset
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
-func TestCheckApplyIdleAsksForTheRealizers(t *testing.T) {
-	for running, idle := range map[string]bool{"": true, "andaru-leases.service loaded active running\n": false} {
-		var seen [][]string
-		err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
-			seen = append(seen, slices.Clone(args))
-			return []byte(running), nil
+func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		busy int // how many answers name a running job
+		want error
+		took time.Duration
+	}{"idle": {0, nil, 0}, "a job that ends": {3, nil, 3 * idlePoll}, "a job that does not end": {1 << 30, errRealizing, idleWait}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var seen [][]string
+				looks := 0
+				start := time.Now()
+				err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
+					seen = append(seen, slices.Clone(args))
+					if args[0] != "list-units" { // the job has started, so systemd's queue is empty
+						return nil, nil
+					}
+					if looks++; looks <= tc.busy {
+						return []byte("andaru-prefixes.service loaded activating start\n"), nil
+					}
+					return nil, nil
+				})
+				if took := time.Since(start); !errors.Is(err, tc.want) || took != tc.took {
+					t.Errorf("after %v: %v", took, err)
+				}
+				for _, unit := range []string{"andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service"} {
+					if !slices.Contains(seen[0], unit) {
+						t.Errorf("%s not asked for: %q", unit, seen)
+					}
+				}
+			})
 		})
-		if (err == nil) != idle {
-			t.Errorf("%q: %v", running, err)
+	}
+}
+
+// The job may be an apply, which then waits for its confirmation: it is seen although it came after the first look.
+func TestCheckApplyIdleSeesTheApplyThatEnded(t *testing.T) {
+	dir := t.TempDir()
+	err := CheckApplyIdle(t.Context(), dir, func(context.Context, string, ...string) ([]byte, error) {
+		if err := os.MkdirAll(filepath.Join(dir, "generations"), 0o700); err != nil {
+			return nil, err
 		}
-		for _, unit := range []string{"andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service"} {
-			if !slices.Contains(seen[0], unit) {
-				t.Errorf("%s not asked for: %q", unit, seen)
-			}
-		}
+		return nil, os.WriteFile(filepath.Join(dir, "generations", "pointers.json"), []byte(`{"confirmed":1,"lastKnownGood":1,"pending":2,"live":2}`), 0o600)
+	})
+	if err == nil { // without root it is refused for its owner
+		t.Error("an apply that waits for its confirmation was not seen")
+	}
+}
+
+// A systemd that does not answer is no job that ends.
+func TestCheckApplyIdleReportsAFailedQuestionAtOnce(t *testing.T) {
+	asked := 0
+	err := CheckApplyIdle(t.Context(), t.TempDir(), func(context.Context, string, ...string) ([]byte, error) {
+		asked++
+		return nil, os.ErrPermission
+	})
+	if !errors.Is(err, os.ErrPermission) || asked != 1 {
+		t.Errorf("asked %d times: %v", asked, err)
 	}
 }
 
