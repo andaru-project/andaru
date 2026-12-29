@@ -14,6 +14,7 @@ import (
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/driver/andaru"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const (
@@ -182,7 +183,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 
 		// Record bond/LAG groups and mark tagged VLANs on parent links.
 		for _, dl := range decl.Links {
-			if dl.Kind == "bond" && dl.Members != nil && len(*dl.Members) > 0 {
+			if dl.Kind == render.LinkBond && dl.Members != nil && len(*dl.Members) > 0 {
 				members := make([]string, 0, len(*dl.Members))
 				for _, mid := range *dl.Members {
 					if name := linkIfName[mid]; name != "" {
@@ -199,7 +200,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 					})
 				}
 			}
-			if dl.Kind == "vlan" && dl.VLANID != nil && dl.Parent != "" {
+			if dl.Kind == render.LinkVLAN && dl.VLANID != nil && dl.Parent != "" {
 				parentName := linkIfName[dl.Parent]
 				if idx, ok := linkIdxByName[parentName]; ok {
 					if !slices.Contains(snap.Links[idx].TaggedVLANs, *dl.VLANID) {
@@ -218,12 +219,12 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 			parentLink := ifName
 			var vlanID *int
 			adminUp := true
-			kind := "ethernet"
+			kind := string(render.LinkEthernet)
 			if idx, ok := linkByID[seg.Link]; ok {
 				dl := decl.Links[idx]
 				adminUp = dl.Enabled
-				kind = dl.Kind
-				if dl.Kind == "vlan" && dl.VLANID != nil {
+				kind = string(dl.Kind)
+				if dl.Kind == render.LinkVLAN && dl.VLANID != nil {
 					v := *dl.VLANID
 					vlanID = &v
 					if dl.Parent != "" {

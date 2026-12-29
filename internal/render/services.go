@@ -71,7 +71,7 @@ type dnsService struct {
 // served is a segment's interface name and static IPv4 address, when it has both.
 func (r *renderer) served(id string) (string, netip.Prefix, bool) {
 	for _, s := range r.d.Segments {
-		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv4.Mode != "static" {
+		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv4.Mode != IPv4Static {
 			continue
 		}
 		for _, raw := range s.Addressing.IPv4.Addresses {
@@ -85,9 +85,9 @@ func (r *renderer) served(id string) (string, netip.Prefix, bool) {
 
 // servedV6 is a usable static or delegated segment's interface name, first static IPv6 address that is not
 // link-local (the stable address the DNS service answers on, whatever prefix the upstream delegates) and mode.
-func (r *renderer) servedV6(id string) (string, netip.Prefix, string, bool) {
+func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 	for _, s := range r.d.Segments {
-		if s.ID != id || !r.usable[s.Link] || (s.Addressing.IPv6.Mode != "static" && s.Addressing.IPv6.Mode != "delegated") {
+		if s.ID != id || !r.usable[s.Link] || (s.Addressing.IPv6.Mode != IPv6Static && s.Addressing.IPv6.Mode != IPv6Delegated) {
 			continue
 		}
 		for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
@@ -211,7 +211,7 @@ func (r *renderer) services() {
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
 			lines = append(lines, "\tinterface: "+own.Addr().String())
-			if mode == "delegated" {
+			if mode == IPv6Delegated {
 				// The delegated prefix is unknown when this is written, so every source reaching the listener is
 				// allowed; applying a delegated segment requires the filter, which decides who reaches it.
 				acl = append(acl, "\tinterface-action: "+own.Addr().String()+" allow")
@@ -308,7 +308,7 @@ func subnetID(segment string, used map[uint32]bool) uint32 {
 // delegated6 is a usable delegated segment's interface, its uplink's interface and its subnet ID.
 func (r *renderer) delegated6(id string) (name, uplink, subnetID string, ok bool) {
 	for _, s := range r.d.Segments {
-		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv6.Mode != "delegated" {
+		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv6.Mode != IPv6Delegated {
 			continue
 		}
 		for _, up := range r.d.Segments {
@@ -331,7 +331,7 @@ func (r *renderer) delegatedFit() {
 		return w.Current.Prefix, true
 	}
 	for i, s := range r.d.Segments {
-		if s.Addressing.IPv6.Mode != "delegated" {
+		if s.Addressing.IPv6.Mode != IPv6Delegated {
 			continue
 		}
 		_, uplink, subnetHex, ok := r.delegated6(s.ID)
@@ -362,7 +362,7 @@ func (r *renderer) delegatedFit() {
 // served6 is a usable segment's interface and the /64 DHCPv6 serves: its first static one that is not link-local.
 func (r *renderer) served6(id string) (string, netip.Prefix, bool) {
 	for _, s := range r.d.Segments {
-		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv6.Mode != "static" {
+		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv6.Mode != IPv6Static {
 			continue
 		}
 		for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
@@ -397,7 +397,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 			name = name6
 		}
 		if len(e.Ranges) > 0 {
-			if mode := r.raMode(e.Segment); mode != "managed" && mode != "assisted" {
+			if mode := r.raMode(e.Segment); mode != RAManaged && mode != RAAssisted {
 				r.find("warning", "DHCP6_UNANNOUNCED", fmt.Sprintf("/dhcp6/%d", i), msg.New(servicesDhcp6Unannounced))
 			}
 		}
@@ -511,13 +511,13 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 }
 
 // raMode is a segment's router advertisement mode.
-func (r *renderer) raMode(id string) string {
+func (r *renderer) raMode(id string) RAMode {
 	for _, s := range r.d.Segments {
 		if s.ID == id {
 			return s.Addressing.IPv6.RA.mode()
 		}
 	}
-	return "disabled"
+	return RADisabled
 }
 
 func customDHCPOptions(opts []dhcpOption) []map[string]any {

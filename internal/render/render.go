@@ -58,7 +58,7 @@ func Network(in Input) (Result, error) {
 		if !r.rendered[l.ID] {
 			continue
 		}
-		if l.Kind == "pppoe" {
+		if l.Kind == LinkPPPoE {
 			sessions++
 			r.pppoe(i)
 		} else {

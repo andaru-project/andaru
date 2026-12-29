@@ -17,6 +17,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	identities "github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the install seed's reader.
@@ -245,11 +246,11 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		return m
 	}
 	const segmentName = "Management LAN" // the DHCP entry is named after it, as the web interface names one
-	addressing := map[string]any{"ipv4": map[string]any{"mode": "static", "addresses": []string{s.Management.Address}}, "ipv6": map[string]any{"mode": "none"}}
+	addressing := map[string]any{"ipv4": map[string]any{"mode": render.IPv4Static, "addresses": []string{s.Management.Address}}, "ipv6": map[string]any{"mode": render.IPv6None}}
 	ops := []map[string]any{
 		op(OpCreate, CollectionZones, "lan_zone", map[string]any{"name": "LAN"}),
 		op(OpCreate, CollectionZones, "", map[string]any{"name": "WAN"}),
-		op(OpCreate, CollectionLinks, "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
+		op(OpCreate, CollectionLinks, "mgmt_link", map[string]any{"name": "lan0", "kind": render.LinkEthernet, "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
 		op(OpCreate, CollectionSegments, "mgmt_seg", map[string]any{"name": segmentName, "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
 		op(OpReplace, CollectionManagement, "", map[string]any{"segment": "@mgmt_seg"}),
 		op(OpReplace, CollectionOutboundNAT, "", outbound{Mode: "automatic"}),

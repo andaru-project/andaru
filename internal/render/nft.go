@@ -176,9 +176,9 @@ func (r *renderer) filterChains() {
 		zones[s.Zone] = append(zones[s.Zone], name)
 		segmentZone[name] = s.Zone
 		l := d.Links[r.index[s.Link]]
-		if s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" ||
-			s.Addressing.IPv6.Gateway != "" || s.Addressing.IPv6.Mode == "dhcp6" || s.Addressing.IPv6.Mode == "slaac" ||
-			l.Kind == "pppoe" {
+		if s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == IPv4DHCP ||
+			s.Addressing.IPv6.Gateway != "" || s.Addressing.IPv6.Mode == IPv6DHCP6 || s.Addressing.IPv6.Mode == IPv6SLAAC ||
+			l.Kind == LinkPPPoE {
 			uplinks = append(uplinks, name)
 		}
 	}
@@ -663,12 +663,12 @@ func (r *renderer) cards(id string) []string {
 	}
 	l := r.d.Links[i]
 	switch l.Kind {
-	case "ethernet":
+	case LinkEthernet:
 		if r.rendered[id] {
 			return []string{r.name[id]}
 		}
 		return nil
-	case "bridge", "bond":
+	case LinkBridge, LinkBond:
 		var out []string
 		for _, m := range l.Members {
 			out = append(out, r.cards(m)...)
@@ -696,7 +696,7 @@ func staticAddress(s segment) string {
 func (f *filter) clampMSS() []string {
 	var lines []string
 	for _, l := range f.R.d.Links {
-		if l.Kind != "pppoe" || !f.R.usable[l.ID] {
+		if l.Kind != LinkPPPoE || !f.R.usable[l.ID] {
 			continue
 		}
 		for _, side := range []string{"iifname", "oifname"} {
@@ -716,7 +716,7 @@ func (f *filter) clampMSS() []string {
 // card is the line that names l now and its MAC, by which the realizer finds a card the kernel names differently at
 // boot; empty for a link that is no card.
 func (r *renderer) card(l link) string {
-	if l.Kind != "ethernet" || !r.rendered[l.ID] {
+	if l.Kind != LinkEthernet || !r.rendered[l.ID] {
 		return ""
 	}
 	return "# interface " + r.name[l.ID] + " " + l.PermanentMac + "\n"

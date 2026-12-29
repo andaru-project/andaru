@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // ErrNoStandby is StandbyDeclaration's refusal of a declaration without management.standby.
@@ -38,7 +40,7 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	}
 	// The other static addresses are the ones the node takes over with; the management segment carries no gateway.
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
-	seg.Addressing.IPv4 = ipv4{Mode: "static", Addresses: []string{standby.Address}}
+	seg.Addressing.IPv4 = ipv4{Mode: render.IPv4Static, Addresses: []string{standby.Address}}
 	if err = boxDefaults(&d); err != nil {
 		return nil, err
 	}

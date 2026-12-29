@@ -87,14 +87,14 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	sources = append(sources, fmt.Sprintf("/segments/%d", si))
 	v4, v6 := s.Addressing.IPv4, s.Addressing.IPv6
 	base := fmt.Sprintf("/segments/%d/addressing/ipv6", si)
-	if v6.Mode == "delegated" {
+	if v6.Mode == IPv6Delegated {
 		up, found := r.segmentByID(v6.From)
 		if !found || !r.usable[up.Link] {
 			r.find("warning", "DEPENDENCY_UNAVAILABLE", base+"/from", msg.New(segmentsUpstreamUnavailable))
-			v6 = ipv6{Mode: "none"}
+			v6 = ipv6{Mode: IPv6None}
 		}
 	}
-	dhcp := map[[2]bool]string{{true, true}: "yes", {true, false}: "ipv4", {false, true}: "ipv6"}[[2]bool{v4.Mode == "dhcp", v6.Mode == "dhcp6"}]
+	dhcp := map[[2]bool]string{{true, true}: "yes", {true, false}: "ipv4", {false, true}: "ipv6"}[[2]bool{v4.Mode == IPv4DHCP, v6.Mode == IPv6DHCP6}]
 	if dhcp != "" {
 		network = append(network, "DHCP="+dhcp)
 	}
@@ -111,7 +111,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	// A segment that learns nothing from its wire is configured without carrier, so an apply verifies with its port
 	// unplugged (#576). Losing carrier still drops its addresses and routes; until a cable is plugged in, the kernel
 	// does not use its routes (packaging/sysctl.d/50-andaru-carrier.conf), so a route through it fails over.
-	if !ppp && dhcp == "" && v6.Mode != "slaac" && v4.Gateway == "" && v6.Gateway == "" && len(addresses) > 0 {
+	if !ppp && dhcp == "" && v6.Mode != IPv6SLAAC && v4.Gateway == "" && v6.Gateway == "" && len(addresses) > 0 {
 		network = append(network, "ConfigureWithoutCarrier=yes", "IgnoreCarrierLoss=no")
 	}
 	useDNS := yesNo(r.d.DNS == nil)
@@ -130,11 +130,11 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	}
 	var dhcp4, dhcp6, accept, delegation, send []string
 	var prefixes []section
-	if v4.Mode == "dhcp" {
+	if v4.Mode == IPv4DHCP {
 		dhcp4 = append(dhcp4, offered(useDNS)...)
 	}
 	mode := v6.RA.mode()
-	sendRA := mode != "disabled"
+	sendRA := mode != RADisabled
 	// A stable /64 on a static or delegated segment is announced unless the mode announces no prefix.
 	announce := func(addresses []string) bool {
 		ok := true
@@ -152,31 +152,31 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 		return ok
 	}
 	switch v6.Mode {
-	case "none":
+	case IPv6None:
 		network = append(network, "LinkLocalAddressing=no", "IPv6AcceptRA=no")
-	case "static":
+	case IPv6Static:
 		network = append(network, "IPv6AcceptRA=no")
-		if !announce(v6.Addresses) && sendRA && mode != "router" {
+		if !announce(v6.Addresses) && sendRA && mode != RARouter {
 			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", msg.New(segmentsRaPrefixNot64))
 		}
-	case "slaac", "dhcp6":
+	case IPv6SLAAC, IPv6DHCP6:
 		network = append(network, "IPv6AcceptRA=yes")
 		accept = []string{"UseDNS=" + useDNS, "UseDomains=no"}
-		if v6.Mode == "dhcp6" {
+		if v6.Mode == IPv6DHCP6 {
 			// networkd otherwise follows the advertisement's flags, and an information request brings no prefix.
 			accept = append(accept, "DHCPv6Client=always")
 		}
-		if v6.Mode == "dhcp6" && (ppp || v6.WithoutRA) {
+		if v6.Mode == IPv6DHCP6 && (ppp || v6.WithoutRA) {
 			// Some providers send no router advertisement on PPP and expect a bare solicit.
 			dhcp6 = append(dhcp6, "WithoutRA=solicit")
 		}
-		if v6.Mode == "dhcp6" && v6.DUID != "" {
+		if v6.Mode == IPv6DHCP6 && v6.DUID != "" {
 			raw, _ := hex.DecodeString(strings.ReplaceAll(v6.DUID, ":", ""))
 			dhcp6 = append(dhcp6, fmt.Sprintf("DUIDType=%d", binary.BigEndian.Uint16(raw)), "DUIDRawData="+v6.DUID[6:])
 		}
 		// Also for SLAAC: a router advertisement with the managed or other flag starts DHCPv6 by itself.
 		dhcp6 = append(dhcp6, offered(useDNS)...)
-		if v6.Mode == "dhcp6" {
+		if v6.Mode == IPv6DHCP6 {
 			if v6.RequestPrefixLength != nil {
 				dhcp6 = append(dhcp6, fmt.Sprintf("PrefixDelegationHint=::/%d", *v6.RequestPrefixLength))
 			}
@@ -190,13 +190,13 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 			r.find("warning", "RA_PREFIX_UNSUPPORTED", base+"/ra", msg.New(segmentsRaOnUpstream))
 			sendRA = false
 		}
-	case "delegated":
+	case IPv6Delegated:
 		up, _ := r.segmentByID(v6.From)
 		network = append(network, "IPv6AcceptRA=no", "DHCPPrefixDelegation=yes")
 		announce(v6.Addresses)
-		delegation = []string{"UplinkInterface=" + r.name[up.Link], "SubnetId=0x" + v6.SubnetID, "Assign=yes", "Announce=" + yesNo(sendRA && mode != "router")}
+		delegation = []string{"UplinkInterface=" + r.name[up.Link], "SubnetId=0x" + v6.SubnetID, "Assign=yes", "Announce=" + yesNo(sendRA && mode != RARouter)}
 	}
-	if !sendRA || mode == "router" {
+	if !sendRA || mode == RARouter {
 		prefixes = nil
 	}
 	if sendRA {
@@ -205,14 +205,14 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 		send = []string{
 			"RouterPreference=" + cmp.Or(ra.Priority, "medium"),
 			fmt.Sprintf("RouterLifetimeSec=%d", deref(ra.RouterLifetime, 1800)),
-			"Managed=" + yesNo(mode == "managed" || mode == "assisted"),
-			"OtherInformation=" + yesNo(mode == "assisted" || mode == "stateless"),
+			"Managed=" + yesNo(mode == RAManaged || mode == RAAssisted),
+			"OtherInformation=" + yesNo(mode == RAAssisted || mode == RAStateless),
 		}
 		for i := range prefixes {
-			if v6.Mode == "static" {
+			if v6.Mode == IPv6Static {
 				prefixes[i].lines = append(prefixes[i].lines, fmt.Sprintf("ValidLifetimeSec=%d", deref(ra.ValidLifetime, 86400)), fmt.Sprintf("PreferredLifetimeSec=%d", deref(ra.PreferredLifetime, 14400)))
 			}
-			if mode == "managed" {
+			if mode == RAManaged {
 				prefixes[i].lines = append(prefixes[i].lines, "AddressAutoconfiguration=no")
 			}
 		}
@@ -311,7 +311,7 @@ func (r *renderer) networkd(i int) {
 	name := r.name[l.ID]
 	self := linkPath(i, "")
 	match := "Name=" + name
-	if l.Kind == "ethernet" {
+	if l.Kind == LinkEthernet {
 		// Never match or rename by kernel name: it follows the slot, not the card.
 		match = "PermanentMACAddress=" + l.PermanentMac
 		// The declared name survives a reboot once whatever named the card before (netplan) is gone.
@@ -325,9 +325,9 @@ func (r *renderer) networkd(i int) {
 	} else {
 		var kind []section
 		switch l.Kind {
-		case "vlan":
+		case LinkVLAN:
 			kind = []section{{"VLAN", []string{fmt.Sprintf("Id=%d", *l.VLANID)}}}
-		case "bridge":
+		case LinkBridge:
 			var bridge []string
 			if l.STP != nil {
 				bridge = append(bridge, "STP="+yesNo(*l.STP))
@@ -350,7 +350,7 @@ func (r *renderer) networkd(i int) {
 			if len(bridge) > 0 {
 				kind = []section{{"Bridge", bridge}}
 			}
-		case "bond":
+		case LinkBond:
 			bond := []string{"Mode=" + l.Mode}
 			if l.TransmitHashPolicy != "" {
 				bond = append(bond, "TransmitHashPolicy="+l.TransmitHashPolicy)
@@ -367,7 +367,7 @@ func (r *renderer) networkd(i int) {
 			}
 			kind = []section{{"Bond", bond}}
 		}
-		r.file(networkDir+name+".netdev", "0644", ini(append([]section{{"NetDev", []string{"Name=" + name, "Kind=" + l.Kind}}}, kind...)...), []string{self})
+		r.file(networkDir+name+".netdev", "0644", ini(append([]section{{"NetDev", []string{"Name=" + name, "Kind=" + string(l.Kind)}}}, kind...)...), []string{self})
 	}
 	settings := []string{"RequiredForOnline=no", fmt.Sprintf("MTUBytes=%d", l.MTU)}
 	if !l.Enabled {
@@ -375,7 +375,7 @@ func (r *renderer) networkd(i int) {
 	}
 	lldpValue := "no"
 	emitValue := ""
-	if l.Kind == "ethernet" {
+	if l.Kind == LinkEthernet {
 		switch l.LLDP {
 		case "receive":
 			lldpValue = "yes"
@@ -393,14 +393,14 @@ func (r *renderer) networkd(i int) {
 	}
 	var vlans []string
 	for _, child := range r.d.Links {
-		if child.Kind == "vlan" && child.Parent == l.ID && r.rendered[child.ID] {
+		if child.Kind == LinkVLAN && child.Parent == l.ID && r.rendered[child.ID] {
 			vlans = append(vlans, "VLAN="+r.name[child.ID])
 		}
 	}
 	slices.Sort(vlans)
 	network = append(network, vlans...)
 	if m, ok := r.master[l.ID]; ok && r.rendered[m] && r.usable[l.ID] {
-		key := map[string]string{"bridge": "Bridge=", "bond": "Bond="}[r.d.Links[r.index[m]].Kind]
+		key := map[LinkKind]string{LinkBridge: "Bridge=", LinkBond: "Bond="}[r.d.Links[r.index[m]].Kind]
 		network = append(network, key+r.name[m])
 	}
 	sections, sources := r.addressing(l.ID, false)

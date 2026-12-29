@@ -30,7 +30,7 @@ func (r *renderer) ownStatic() []netip.Prefix {
 	// Also declared, since the device may not exist yet or may still hold an address a change just removed.
 	out = append(out, r.held4()...)
 	for _, s := range r.d.Segments {
-		if s.Addressing.IPv4.Mode != "static" {
+		if s.Addressing.IPv4.Mode != IPv4Static {
 			continue
 		}
 		for _, raw := range s.Addressing.IPv4.Addresses {
@@ -247,7 +247,7 @@ func (r *renderer) internalSegments() (names []string, prefixes []netip.Prefix, 
 			continue
 		}
 		names = append(names, name)
-		if s.Addressing.IPv4.Mode != "static" {
+		if s.Addressing.IPv4.Mode != IPv4Static {
 			continue
 		}
 		for _, raw := range s.Addressing.IPv4.Addresses {
@@ -262,7 +262,7 @@ func (r *renderer) internalSegments() (names []string, prefixes []netip.Prefix, 
 // uplink is a segment outbound NAT leaves through: a static IPv4 gateway, DHCPv4 or a PPPoE link.
 // The configuration refuses all three on the management segment. Do not export this method.
 func (r *renderer) uplink(s segment) bool {
-	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || s.Link != "" && r.d.Links[r.index[s.Link]].Kind == "pppoe"
+	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == IPv4DHCP || s.Link != "" && r.d.Links[r.index[s.Link]].Kind == LinkPPPoE
 }
 
 func v4int(a netip.Addr) uint32 {
@@ -398,7 +398,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 		}
 	}
 	for _, s := range r.d.Segments {
-		if !r.uplink(s) || s.Addressing.IPv4.Mode != "static" {
+		if !r.uplink(s) || s.Addressing.IPv4.Mode != IPv4Static {
 			continue
 		}
 		held := false

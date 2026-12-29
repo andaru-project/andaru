@@ -15,6 +15,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of configuration changes.
@@ -926,7 +927,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 					reference["unresolved"] = true
 				}
 				f.parent[f.name] = reference
-			} else if op.Collection == CollectionLinks && value["kind"] == "pppoe" && op.Op == OpReplace {
+			} else if op.Collection == CollectionLinks && value["kind"] == string(render.LinkPPPoE) && op.Op == OpReplace {
 				if old, ok := before[key].(*link); ok && old.Password != nil {
 					value["password"] = old.Password
 				}

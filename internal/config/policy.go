@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of aliases, rules and management access.
@@ -410,7 +411,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		} else if d.Segments[i].Link == "" {
 			// The node must reach its own management path, whatever other nodes share.
 			bad("/management/segment", msg.New(policySegmentUnbound))
-		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
+		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != render.IPv4Static || len(a.Addresses) == 0 {
 			bad("/management/segment", msg.New(policyManagementStaticIPv4))
 		} else if anyUplink(d, d.Segments[i]) {
 			// A segment that reaches out would offer SSH and the web interface to the networks behind its gateway.
@@ -420,7 +421,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			// The standby keeps one of the segment's static IPv4 addresses, which the active node holds too, and reaches
 			// out through a neighbour on its subnet: the active node.
 			var static []string
-			if i >= 0 && d.Segments[i].Addressing.IPv4.Mode == "static" {
+			if i >= 0 && d.Segments[i].Addressing.IPv4.Mode == render.IPv4Static {
 				static = d.Segments[i].Addressing.IPv4.Addresses
 			}
 			address, err := netip.ParsePrefix(st.Address)
@@ -469,7 +470,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(p, msg.New(policyRecoveryManagement))
 			case d.Segments[i].Link == "":
 				bad(p, msg.New(policySegmentUnbound))
-			case anyUplink(d, d.Segments[i]) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[i].Link && l.Kind == "pppoe" }):
+			case anyUplink(d, d.Segments[i]) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[i].Link && l.Kind == render.LinkPPPoE }):
 				bad(p, msg.New(policyRecoveryUplink))
 			}
 		}

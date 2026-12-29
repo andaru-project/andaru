@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of UPnP.
@@ -54,13 +55,13 @@ type upnpRule struct {
 // ipv4Uplink says whether a segment reaches out over IPv4: a static gateway, DHCPv4 or a PPPoE link that takes IPv4.
 func ipv4Uplink(d *declaration, s segment) bool {
 	i := slices.IndexFunc(d.Links, func(l link) bool { return l.ID == s.Link })
-	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || i >= 0 && d.Links[i].Kind == "pppoe" && s.Addressing.IPv4.Mode != "none"
+	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == render.IPv4DHCP || i >= 0 && d.Links[i].Kind == render.LinkPPPoE && s.Addressing.IPv4.Mode != render.IPv4None
 }
 
 // anyUplink is ipv4Uplink plus an IPv6 uplink: a segment that reaches out in either family.
 func anyUplink(d *declaration, s segment) bool {
 	v6 := s.Addressing.IPv6
-	return ipv4Uplink(d, s) || v6.Gateway != "" || v6.Mode == "dhcp6" || v6.Mode == "slaac"
+	return ipv4Uplink(d, s) || v6.Gateway != "" || v6.Mode == render.IPv6DHCP6 || v6.Mode == render.IPv6SLAAC
 }
 
 // validateUPnP refuses a UPnP service that cannot work: miniupnpd would refuse it or never map a port. A disabled

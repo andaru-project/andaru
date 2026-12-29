@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of virtual addresses.
@@ -267,7 +268,7 @@ func claims(d *declaration) []claim {
 				server(raw, msg.New(virtualClaimSegmentDNS))
 			}
 		}
-		if s.Addressing.IPv4.Mode != "static" {
+		if s.Addressing.IPv4.Mode != render.IPv4Static {
 			continue
 		}
 		for _, raw := range s.Addressing.IPv4.Addresses {
@@ -385,7 +386,7 @@ func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefi
 		bad(p+"/address", msg.New(virtualProxyArpAddressInvalid))
 	case seg < 0:
 	// An unbound segment has no subnet on this node: the address checks below still hold.
-	case d.Segments[seg].Link != "" && d.Segments[seg].Addressing.IPv4.Mode != "static":
+	case d.Segments[seg].Link != "" && d.Segments[seg].Addressing.IPv4.Mode != render.IPv4Static:
 		bad(p+"/segment", msg.New(virtualProxyArpSegmentNotStatic))
 	case d.Segments[seg].Link != "" && !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
 		bad(p+"/address", msg.New(virtualProxyArpOffSubnet))
@@ -418,12 +419,12 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	case seg < 0:
 		bad(p+"/segment", msg.New(objectSegmentMissing))
 	case d.Segments[seg].Link == "":
-	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[seg].Link && l.Kind == "pppoe" }):
+	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[seg].Link && l.Kind == render.LinkPPPoE }):
 		// A point-to-point link has no neighbours to answer; the provider routes whatever it gives the firewall there.
 		bad(p+"/segment", msg.New(virtualNdpSegmentLink))
-	case d.Segments[seg].Addressing.IPv6.Mode == "none":
+	case d.Segments[seg].Addressing.IPv6.Mode == render.IPv6None:
 		bad(p+"/segment", msg.New(virtualNdpSegmentNoIPv6))
-	case d.Segments[seg].Addressing.IPv6.Mode == "delegated":
+	case d.Segments[seg].Addressing.IPv6.Mode == render.IPv6Delegated:
 		bad(p+"/segment", msg.New(virtualNdpSegmentDelegated))
 	}
 	switch {
@@ -432,10 +433,10 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	case v.HostSegment == v.Segment:
 		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentSame))
 	case d.Segments[host].Link == "":
-	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[host].Link && l.Kind == "pppoe" }):
+	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[host].Link && l.Kind == render.LinkPPPoE }):
 		// PPPoE links are not networkd's, so the host route would not be rendered; and a PPP peer is the provider.
 		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentLink))
-	case d.Segments[host].Addressing.IPv6.Mode != "static" && d.Segments[host].Addressing.IPv6.Mode != "delegated":
+	case d.Segments[host].Addressing.IPv6.Mode != render.IPv6Static && d.Segments[host].Addressing.IPv6.Mode != render.IPv6Delegated:
 		// SLAAC and DHCPv6 segments face upstream: the firewall sends no router advertisements there.
 		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentInside))
 	}
@@ -456,7 +457,7 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	// The kernel's proxy table holds single addresses, and the address is a host's on the uplink's prefix.
 	case e != nil || a.Zone() != "" || !a.Is6() || a.Is4In6() || !a.IsGlobalUnicast() || a.IsPrivate():
 		bad(p+"/address", msg.New(virtualNdpAddressInvalid))
-	case seg >= 0 && d.Segments[seg].Addressing.IPv6.Mode == "static" && !slices.ContainsFunc(v6(seg), func(x netip.Prefix) bool { return x.Contains(a) }):
+	case seg >= 0 && d.Segments[seg].Addressing.IPv6.Mode == render.IPv6Static && !slices.ContainsFunc(v6(seg), func(x netip.Prefix) bool { return x.Contains(a) }):
 		bad(p+"/address", msg.New(virtualNdpOffSubnet))
 	case slices.ContainsFunc(own, func(x netip.Prefix) bool { return x.Addr() == a }):
 		bad(p+"/address", msg.New(virtualNdpOwnAddress))

@@ -1113,7 +1113,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 	}
 	cursor := q.Get("cursor")
 	if cursor != "" {
-		if spec.Source.Type != "runtime" || !addonLogCursorPattern.MatchString(cursor) {
+		if spec.Source.Type != addon.LogSourceRuntime || !addonLogCursorPattern.MatchString(cursor) {
 			writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(addonsLogCursorInvalid))
 			return
 		}
@@ -1123,7 +1123,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 		format = "text"
 	}
 	switch spec.Source.Type {
-	case "runtime":
+	case addon.LogSourceRuntime:
 		readJournal := a.readJournal
 		if readJournal == nil {
 			readJournal = defaultReadSystemdJournal
@@ -1146,7 +1146,7 @@ func (a *addonsAPI) handleLogs(w http.ResponseWriter, r *http.Request, m *addon.
 			Cursor:    nextCursor,
 			Truncated: truncated,
 		})
-	case "file":
+	case addon.LogSourceFile:
 		entries, truncated, err := a.readFileLog(r.Context(), m, spec, lines)
 		if err != nil {
 			slog.WarnContext(r.Context(), "addons: read file log", "slug", m.Slug, "log", logName, "error", err)

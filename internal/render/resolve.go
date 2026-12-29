@@ -73,16 +73,17 @@ func BindingFindings(declaration json.RawMessage, links []host.LinkStatus) ([]Fi
 	return r.result.Findings, nil
 }
 
-var kernelKind = map[string]string{"vlan": "vlan", "bridge": "bridge", "bond": "bond", "pppoe": "ppp"}
-var namePrefix = map[string]string{"vlan": "vl", "bridge": "br", "bond": "bo", "pppoe": "pp"}
+var kernelKind = map[LinkKind]string{LinkVLAN: "vlan", LinkBridge: "bridge", LinkBond: "bond", LinkPPPoE: "ppp"}
+var namePrefix = map[LinkKind]string{LinkVLAN: "vl", LinkBridge: "br", LinkBond: "bo", LinkPPPoE: "pp"}
 
 // KernelKind returns the kernel link kind Andaru creates for a virtual link kind, or "".
-func KernelKind(kind string) string { return kernelKind[kind] }
+func KernelKind(kind LinkKind) string { return kernelKind[kind] }
 
 // NamedLink is what of a declared link decides its kernel name.
 type NamedLink struct {
-	ID, Kind, PermanentMAC, Parent string
-	VLANID                         *int
+	ID, PermanentMAC, Parent string
+	Kind                     LinkKind
+	VLANID                   *int
 }
 
 // KernelNames returns the kernel interface name Andaru gives each virtual link (vlan, bridge, bond, pppoe), by link
@@ -104,7 +105,7 @@ func KernelNames(links []NamedLink) map[string]string {
 		}
 		names[l.ID] = "" // a cycle of parents ends here: no saved configuration has one, but a fleet device may send one
 		hex := strings.ReplaceAll(l.ID[strings.IndexByte(l.ID, '_')+1:], "-", "")
-		if l.Kind == "vlan" {
+		if l.Kind == LinkVLAN {
 			parent := byID[l.Parent]
 			h := fnv.New64a()
 			fmt.Fprintf(h, "%d/%s/%s", deref(l.VLANID, 0), cmp.Or(name(parent), strings.ToLower(parent.PermanentMAC)), hex)
@@ -127,7 +128,7 @@ func (r *renderer) assignNames() {
 	names := KernelNames(declared)
 	derived := map[string][]int{}
 	for i, l := range r.d.Links {
-		if l.Kind != "ethernet" {
+		if l.Kind != LinkEthernet {
 			name := names[l.ID]
 			derived[name] = append(derived[name], i)
 			continue
@@ -178,17 +179,17 @@ func (r *renderer) visit(id string) bool {
 	l := r.d.Links[i]
 	named := r.name[id] != ""
 	switch l.Kind {
-	case "ethernet":
+	case LinkEthernet:
 		r.rendered[id] = named
 		r.usable[id] = named && l.Enabled
-	case "vlan":
+	case LinkVLAN:
 		parent := r.visit(l.Parent)
 		if l.Enabled && named && !parent {
 			r.find("warning", "DEPENDENCY_UNAVAILABLE", linkPath(i, "parent"), msg.New(linksParentUnavailable))
 		}
 		r.rendered[id] = l.Enabled && named && parent
 		r.usable[id] = r.rendered[id]
-	case "bridge", "bond":
+	case LinkBridge, LinkBond:
 		r.rendered[id] = l.Enabled && named
 		r.usable[id] = r.rendered[id]
 		for m, member := range l.Members {
@@ -197,7 +198,7 @@ func (r *renderer) visit(id string) bool {
 				r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/links/%d/members/%d", i, m), msg.New(linksMemberUnavailable))
 			}
 		}
-	case "pppoe":
+	case LinkPPPoE:
 		r.visitPPPoE(i, named)
 	}
 	return r.usable[id]

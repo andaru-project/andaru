@@ -323,7 +323,7 @@ func TestAdvertisementModes(t *testing.T) {
 		_ = json.Unmarshal([]byte(raw), &a)
 		v6(d, 1)["ra"] = a
 		got, e := decodeMap(t, d)
-		if e != nil || got.Segments[1].Addressing.IPv6.RA.mode() != want {
+		if e != nil || string(got.Segments[1].Addressing.IPv6.RA.mode()) != want {
 			t.Fatalf("%s: %v, mode %q, want %q", raw, e, got.Segments[1].Addressing.IPv6.RA.mode(), want)
 		}
 	}
