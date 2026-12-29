@@ -164,12 +164,14 @@ func (c TrialCheck) Run(ctx context.Context) error {
 		defer unlock()
 		excused = readBaseline(c.Dir).excused(r.Trial.From, c.Generation())
 	}
-	if err = c.healthy(ctx, excused, func(faults []Fault) error {
+	if err = c.healthy(ctx, excused, func(faults []Fault) {
 		if r.Trial == nil || slices.Equal(faults, r.Trial.Checks) {
-			return nil
+			return
 		}
 		r.Trial.Checks = faults
-		return r.write(c.Dir)
+		if err := r.write(c.Dir); err != nil {
+			slog.Warn("what fails is not recorded", "error", err) // it only tells the administrator later
+		}
 	}); err != nil {
 		return err
 	}
@@ -193,7 +195,7 @@ func (r Record) pass(image string, all []string) Record {
 
 // healthy waits until nothing but what is excused has failed, and no unit was started again, for healthyTime. note hears
 // what fails at each look.
-func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note func([]Fault) error) error {
+func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note func([]Fault)) error {
 	var since time.Time
 	var ran map[string]string
 	var faults, said []Fault
@@ -214,9 +216,7 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 				delete(units, f.Target)
 			}
 		}
-		if err := note(faults); err != nil {
-			return err
-		}
+		note(faults)
 		if len(faults) > 0 {
 			since, ran = now, nil
 		} else if !maps.Equal(units, ran) {

@@ -598,7 +598,7 @@ update stage 202 .
 until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/system/update
 rebooted "$installed" 1200
 root_shell
-as_root undone 300 'sh update.sh undone' || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
+as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
 
 if [ -z "${GATE_KEEP:-}" ]; then

@@ -54,7 +54,8 @@ func newHealthyBench(t *testing.T) *healthyBench {
 		return run(ctx, name, args...)
 	}
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic, "50-andaru-vl0.netdev": vlanDevice, "50-andaru-vl0.network": vlanNetwork,
-		unboundFile: "server:\n", nodeExporterEnv: "ARGS=a", pfblockerng.SettingsFile: "{}"})
+		unboundFile: "server:\n", nodeExporterEnv: "ARGS=a", pfblockerng.SettingsFile: "{}",
+		webConf: "ANDARU_WEB_TLS_CERT=" + webTLSCertificate + "\n"})
 	b.pfb.start()
 
 	listen := func(path string) net.Listener {
@@ -79,7 +80,6 @@ func newHealthyBench(t *testing.T) *healthyBench {
 	b.web = web.Config
 	t.Cleanup(func() { b.engine.Close(); web.Close() })
 	writeFile(t, root+RecoveryEnv, "ANDARU_WEB_LISTEN="+web.Listener.Addr().String()+"\n")
-	writeFile(t, root+webConf, "ANDARU_WEB_TLS_CERT="+webTLSCertificate+"\n")
 	writeFile(t, root+webTLSCertificate, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: web.Certificate().Raw})))
 	return b
 }
@@ -149,6 +149,16 @@ func TestHealthLooksAtKeasSockets(t *testing.T) {
 	want := []update.Fault{{Check: update.CheckAnswer, Target: "kea-dhcp4.service"}, {Check: update.CheckAnswer, Target: "kea-dhcp6.service"}}
 	if got, _ := b.r.Health(t.Context()); !reflect.DeepEqual(got, want) { // nobody listens there
 		t.Errorf("fails: %v, want %v", got, want)
+	}
+}
+
+func TestHealthWithoutAWebInterface(t *testing.T) {
+	b := newHealthyBench(t)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	b.web.Close()
+	b.stopped[webUnit] = true
+	if got, _ := b.r.Health(t.Context()); got != nil {
+		t.Errorf("fails: %v", got)
 	}
 }
 

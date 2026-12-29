@@ -40,7 +40,7 @@ func syslogUnit(units ...string) string {
 var (
 	// AndaruRootIdentifiers are the identifiers of Andaru's programs that run as root: not andaru-addon-script, the
 	// add-ons' script messages that the helpers log for them and addons.read guards.
-	AndaruRootIdentifiers = []string{"andaru", "andaru-engine", "andaru-update-check", "andaru-update-trial"}
+	AndaruRootIdentifiers = []string{"andaru", "andaru-engine", "andaru-update-check", "andaru-update-state", "andaru-update-trial"}
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service:
 	// pfBlockerNG's Core and Outpost are among them.
 	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}

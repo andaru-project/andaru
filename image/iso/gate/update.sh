@@ -11,7 +11,7 @@
 #                                     does not run, as it does for the trial of the next update
 #   update.sh over                    ends that trial
 #   update.sh before FS               leaves in the state what the failed update must not change
-#   update.sh undone                  the box came back from an update whose engine did not start: the update ran, and the
+#   update.sh undone FS               the box came back from an update whose engine did not start: the update ran, and the
 #                                     state is the one from before it
 # The first two write to /etc, so that they hold after the update. What verifies an image,
 # /etc/containers/policy.json, stays the image's own.
@@ -79,10 +79,10 @@ undone)
 	jq -e '.trial == null and .failed.why == "checks" and .failed.reverted and any(.failed.checks[]; .check == "engine")' $updates/record.json
 	[ -e /var/gate-broken ]
 	[ "$(cat /var/lib/andaru/gate)" = before ]
-	[ ! -e /var/lib/andaru/gate-subvolume ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
+	[ "$2" != btrfs ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
 	;;
 *)
-	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone" >&2
+	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS" >&2
 	exit 2
 	;;
 esac

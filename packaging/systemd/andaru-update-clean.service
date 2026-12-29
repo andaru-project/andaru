@@ -5,5 +5,6 @@ After=multi-user.target
 
 [Service]
 Type=oneshot
+SyslogIdentifier=andaru-update-state
 ExecStart=/usr/libexec/andaru-update-state clean
 IOSchedulingClass=idle

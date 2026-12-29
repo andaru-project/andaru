@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -57,14 +58,6 @@ func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string
 		if p.Live == nil || *p.Live != *p.Confirmed {
 			fault(update.CheckGeneration, "", fmt.Errorf("generation %d is confirmed and does not run", *p.Confirmed))
 		}
-		units = append(units, webUnit)
-		running, err := unitRunning(ctx, r.Run, webUnit)
-		if !running {
-			fault(update.CheckService, webUnit, err)
-			fault(update.CheckWeb, webUnit, err)
-		} else {
-			check(update.CheckWeb, webUnit, r.webAnswers(ctx))
-		}
 		if ListsEmpty(r.Root) {
 			fault(update.CheckLists, "", nil)
 		}
@@ -72,13 +65,26 @@ func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string
 		if err != nil {
 			fault(update.CheckGeneration, generationFiles, err)
 		}
+		// Without a management segment there is no web interface.
+		if _, ok := find(set, webConf); ok || err != nil {
+			units = append(units, webUnit)
+			running, err := unitRunning(ctx, r.Run, webUnit)
+			if !running {
+				fault(update.CheckService, webUnit, err)
+				fault(update.CheckWeb, webUnit, err)
+			} else {
+				check(update.CheckWeb, webUnit, r.webAnswers(ctx))
+			}
+		}
 		units = append(units, r.generationHealth(ctx, set, fault)...)
 	}
 	runs := map[string]string{}
 	for _, unit := range units {
-		// One that systemd does not answer for is a run of its own: the next look differs from it.
-		out, _ := r.Run(ctx, "/usr/bin/systemctl", "show", "-P", "InvocationID", unit)
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-P", "InvocationID", unit)
 		runs[unit] = strings.TrimSpace(string(out))
+		if err != nil {
+			runs[unit] = rand.Text() // a run of its own: the next look differs from it
+		}
 	}
 	return faults, runs
 }

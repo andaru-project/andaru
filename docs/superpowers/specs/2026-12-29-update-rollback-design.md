@@ -150,7 +150,7 @@ checked:
 - If none is, as on a new box or after a factory reset, the check runs without a snapshot and undoes nothing. It only
   puts the deployment on the list once it is healthy, which protects the next update, and is repeated until then.
 
-It follows that a rollback to the previous image is no trial, as that image passed before, and that an update started on
+It follows that a rollback to an image that passed before is no trial, one to an image that never passed is, and that an update started on
 the console with `bootc upgrade` is one.
 
 A deployment is named by its stateroot, commit and serial, as the factory reset names them. The kernel's `ostree=`
@@ -175,7 +175,7 @@ record was written, and goes first. Then the first row that fits applies:
 | No trial, and an image that passed | Nothing |
 | No trial, and none on the disk that passed | Nothing: the check runs without a snapshot |
 | No trial, and an image that has not passed | Takes the snapshot, then records the trial |
-| A trial, and the image on trial, at its second or third boot | Keeps the snapshot it has; never takes a new one |
+| A trial, and the image on trial, at its second or third boot | Keeps the snapshot it has; never takes a new one. Makes the booted image the default one, which a failed check may have changed |
 | The same, at its fourth boot | Goes back at once: the image does not get as far as a result |
 | A trial, and a third image that has not passed, installed on the console meanwhile | It becomes the image on trial. The snapshot stays the one of the last image that passed |
 
@@ -185,7 +185,7 @@ services runs. The failing image only has to restart the box.
 
 The unit is a shell script and does not use Andaru's program, as that program may be what is broken. It runs after
 `/var` is mounted and before `systemd-tmpfiles-setup.service` and networkd. For an image that passed and has nothing to
-put back it does nothing that can fail. When it fails on an image that has not passed, the box goes back as after a
+put back it only reads the record; one that is damaged stops the boot, as it may say that the state is half put back. When it fails on an image that has not passed, the box goes back as after a
 failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
 mode, as for a file system that cannot be mounted: an ordering alone would let networkd start without the filter.
 

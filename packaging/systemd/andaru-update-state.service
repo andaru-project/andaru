@@ -15,6 +15,7 @@ OnFailureJobMode=replace-irreversibly
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+SyslogIdentifier=andaru-update-state
 ExecStart=/usr/libexec/andaru-update-state boot
 
 [Install]

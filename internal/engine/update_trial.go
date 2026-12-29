@@ -9,13 +9,13 @@ import (
 	"github.com/andaru-project/andaru/internal/update"
 )
 
-// changesNothing are the operations that answer a request with a body and change nothing, which a trial leaves alone. Any
+// changesNothing are the operations that answer a request with a body and change nothing, which a trial leaves alone; not one
+// that is audited, as the event would be lost. Any
 // other that is no GET is refused, so that a new one needs no entry anywhere.
 var changesNothing = map[string]bool{
-	"/api/v1/restores/preview":                         true,
-	"/api/v1/config/upgrade/preview":                   true,
-	"/api/v1/vpn/wireguard/keypair":                    true,
-	"/api/v1/vpn/wireguard/{id}/peers/{peerId}/config": true,
+	"/api/v1/restores/preview":       true,
+	"/api/v1/config/upgrade/preview": true,
+	"/api/v1/vpn/wireguard/keypair":  true,
 }
 
 // refusedInTrial answers a request that would change something while an update is on trial: the change would be lost, or a

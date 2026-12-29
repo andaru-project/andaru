@@ -147,14 +147,12 @@ put_back() {
 	leftovers || :
 }
 
-# leftovers renames each snapshot that no trial names, which is quick; clean deletes them.
+# leftovers renames each snapshot without a trial, which is quick; clean deletes them.
 leftovers() {
-	name=$(get .trial.snapshot)
+	name=$(get .trial.snapshot) || return
 	for left in "$snapshot.new" "$snapshot"; do
 		[ -e "$left" ] || continue
-		if [ "$left" = "$snapshot" ] && [ -n "$name" ] && [ "$(cat "$left/.snapshot" 2>/dev/null)" = "$name" ]; then
-			continue
-		fi
+		if [ "$left" = "$snapshot" ] && [ -n "$name" ]; then continue; fi
 		mv -T "$left" "$dir/gone.$(random)"
 	done
 }
@@ -165,7 +163,7 @@ delete_gone() {
 		if is_btrfs "$left"; then
 			find "$left" -inum 256 -type d -exec btrfs property set -f -ts {} ro false \;
 		fi
-		rm -rf "$left"
+		rm -rf "$left" || echo "$left stays" >&2
 	done
 }
 
@@ -177,6 +175,12 @@ begin() {
 		version: $version, digest: $digest, booted: $booted}'
 }
 
+# make_room frees what take kept. Nothing between it and the use may write much.
+make_room() {
+	rm -f "$reserve"
+	sync -f "$dir"
+}
+
 # table does what the first row that fits says.
 table() {
 	while [ -n "$(get .trial.image)" ]; do
@@ -184,8 +188,7 @@ table() {
 			put_back
 		elif passed "$booted"; then
 			set_default "$booted"
-			rm -f "$reserve"
-			sync -f "$dir"
+			make_room
 			save '.trial.phase = "restoring"'
 		elif [ "$(get .trial.image)" != "$booted" ]; then
 			begin "$(get .trial.from)" "$(get .trial.snapshot)"
@@ -193,6 +196,8 @@ table() {
 		elif [ "$(get .trial.boots)" -ge 3 ]; then
 			exit $again
 		else
+			# A failed check may have made the image before it the default one. This one may still pass.
+			set_default "$booted"
 			save --arg booted "$(now)" '.trial |= (.boots += 1 | .booted = $booted | del(.why, .detail, .checks))'
 			return
 		fi
@@ -208,6 +213,7 @@ table() {
 go_back() {
 	to=$(target)
 	if [ -n "$(get .trial.image)" ]; then
+		[ -n "$to" ] || make_room
 		save --arg why "$1" --arg detail "$2" \
 			'.trial += ({why: $why, detail: $detail} | with_entries(select(.value != "")))' ||
 			echo "the reason is not recorded" >&2
@@ -300,6 +306,7 @@ back)
 	;;
 clean)
 	load
+	[ -z "$(get .trial.image)" ] || exit 0 # the check was stopped, and the trial needs its reserve
 	leftovers
 	delete_gone
 	;;

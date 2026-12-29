@@ -32,7 +32,8 @@ func updateTrialVerb(ctx context.Context, verb, stateDir string, build func(stat
 			if err != nil && ctx.Err() != nil {
 				return 0 // systemd stopped the check, which says nothing about the image
 			}
-		} else if !update.OnTrial(update.Root) {
+		} else if p, perr := generation.ReadPointers(generation.Dir(stateDir)); !update.OnTrial(update.Root) && (perr != nil || p.Pending == nil) {
+			// While an apply waits to be confirmed, what the confirmed generation lacks is no fault.
 			err = noteFaults(ctx, box, verbs, confirmed)
 		}
 	}

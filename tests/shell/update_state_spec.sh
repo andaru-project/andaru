@@ -54,7 +54,7 @@ END
 if [ "$1" = infinity ]; then
   : >"$work/waited"
   kill -TERM "$PPID" # the restart stops the early unit, whose shell waits for that
-  exec /bin/sleep 60
+  exit 0
 fi
 echo "sleep $1" >>"$work/calls"
 END
@@ -85,9 +85,9 @@ END
 #!/bin/sh
 . "$(dirname "$0")/lib"
 [ "$1" = --exchange ] || exec /bin/mv "$@"
-/bin/mv -T "$3" "$3.x" && /bin/mv -T "$4" "$3" && /bin/mv -T "$3.x" "$4"
+/bin/mv -T "$3" "$3.x" && /bin/mv -T "$4" "$3" && /bin/mv -T "$3.x" "$4" && : >"$work/exchanged"
 END
-    printf '#!/bin/sh\n. "$(dirname "$0")/lib"\nexec /bin/sync "$@"\n' >"$work/bin/sync"
+    printf '#!/bin/sh\n. "$(dirname "$0")/lib"\n[ "$(cat "$work/fail")" != exchanged ] || [ ! -e "$work/exchanged" ] || exit 1\nexec /bin/sync "$@"\n' >"$work/bin/sync"
     chmod +x "$work/bin"/*
     PATH="$work/bin:$PATH"
     export ANDARU_CMDLINE="$work/cmdline" ANDARU_SYSROOT="$work/sysroot" ANDARU_LIB="$work/lib" ANDARU_OS_RELEASE="$work/os-release"
@@ -211,6 +211,14 @@ END
       The value "$(cat "$work/$snapshot/engine/data")" should equal old
       The contents of file "$work/calls" should equal ''
     End
+    It 'is the default one again after a failed check'
+      on_trial
+      boots_again() { sh "$script" back && boots "$new"; }
+      When call boots_again
+      The status should be success
+      The stderr should include "restarting into $old"
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+    End
     It 'goes back at its fourth boot, and the image before it puts the state back'
       on_trial
       boots "$new"
@@ -331,6 +339,7 @@ systemctl --no-block reboot'
     Describe 'while the state is put back'
     cuts() {
       on_trial
+      on_disk "$third" "$new" "$old"
       echo "$1" >"$work/fail"
       if boots "$old" 2>/dev/null; then return 1; fi
       : >"$work/fail"
@@ -340,11 +349,11 @@ systemctl --no-block reboot'
       'admin set-default' "$old" # before anything
       'mv --exchange' "$old"     # noted, not exchanged
       'mv --exchange' "$new"     # and the failed image is started again
-      'sync -f' "$old"           # exchanged, the trial not ended
+      'exchanged' "$old"         # exchanged, the trial not ended
+      'exchanged' "$new"
       'mv --exchange' "$third"
     End
     It "is finished ($1, then $2)"
-      on_disk "$third" "$new" "$old"
       When call cuts "$1" "$2"
       The status should be success
       The value "$(data)" should equal old
@@ -468,10 +477,10 @@ END
     End
   End
 
-  It 'keeps the snapshot of the trial when it deletes'
+  It 'keeps the snapshot of the trial and the room when it deletes'
     on_trial
-    mkdir "$work/lib/andaru-update/gone.1"
     When run sh "$script" clean
     The value "$(left)" should equal 'snapshot '
+    The path "$work/lib/andaru-update/gone.reserve" should be exist
   End
 End
