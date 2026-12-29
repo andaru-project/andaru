@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,8 +71,8 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 		return nil, fmt.Errorf("%w: mock", driver.ErrDiagnosticBusy)
 	case req.Target == "unreachable":
 		return nil, errors.New("connection refused")
-	case req.Target == "unsaveable":
-		return &model.DiagnosticResult{Kind: req.Kind, Structured: make(chan int)}, nil // JSON encoding fails
+	case req.Target == "overflow":
+		return &model.DiagnosticResult{Kind: req.Kind, Structured: math.Inf(1)}, nil
 	}
 	return &model.DiagnosticResult{
 		Kind:       req.Kind,
@@ -84,8 +86,14 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 
 func newTestServer(t *testing.T, token string) (*Server, *events.Bus) {
 	t.Helper()
+	return newTestServerIn(t, t.TempDir(), token)
+}
+
+// newTestServerIn keeps the server's database, api.db, in dir.
+func newTestServerIn(t *testing.T, dir, token string) (*Server, *events.Bus) {
+	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
+	st, err := store.Open(ctx, filepath.Join(dir, "api.db"))
 	if err != nil {
 		t.Fatalf("Open store: %v", err)
 	}
@@ -371,13 +379,6 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		t.Fatalf("ping diag = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// History lists both diagnostic runs.
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/diagnostics?limit=10", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "fdb_lookup") {
-		t.Fatalf("list diagnostics = %d %s", rec.Code, rec.Body.String())
-	}
-
 	// Error & edge paths: static asset, unknown API route, 404 device, 404 target, bad since, bad JSON, missing fdb_lookup.
 	for _, tc := range []struct {
 		method, path, body string
@@ -398,8 +399,8 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"-bad"}`, http.StatusBadRequest},
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"unreachable"}`, http.StatusBadGateway},
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"busy"}`, http.StatusServiceUnavailable},
-		// A run whose history write fails is reported, not returned as saved.
-		{"POST", "/api/v1/diagnostics", `{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"unsaveable"}`, http.StatusInternalServerError},
+		// Results are not kept, so there are none to list.
+		{"GET", "/api/v1/diagnostics", "", http.StatusNotFound},
 	} {
 		var rBody io.Reader
 		if tc.body != "" {
@@ -426,6 +427,55 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		if got := strings.TrimSpace(w.Body.String()); got != tc.want {
 			t.Errorf("%s %s body = %s, want %s", tc.method, tc.path, got, tc.want)
 		}
+	}
+}
+
+// A result goes back to whoever ran the diagnostic and is written nowhere in the database, whatever the table.
+func TestDiagnosticResultsAreNotSaved(t *testing.T) {
+	dir := t.TempDir()
+	srv, _ := newTestServerIn(t, dir, "")
+
+	for _, body := range []string{
+		`{"kind":"fdb_lookup","target":"not-kept.example"}`,
+		`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"not-kept.example"}`,
+	} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(body)))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not-kept.example") {
+			t.Fatalf("POST %s = %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// The database and its write-ahead log hold every write so far: the device's name shows that a saved text is found.
+	files, err := filepath.Glob(filepath.Join(dir, "api.db*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []byte
+	for _, name := range files {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved = append(saved, raw...)
+	}
+	if !bytes.Contains(saved, []byte("LG510S")) {
+		t.Fatal("the saved device is not in the database files")
+	}
+	for _, text := range []string{"not-kept.example", "3/3 received"} {
+		if bytes.Contains(saved, []byte(text)) {
+			t.Errorf("the database holds %q from a diagnostic's result", text)
+		}
+	}
+}
+
+// A result that JSON cannot carry (a time that overflowed) is an error, not a 200 with no body.
+func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"overflow"}`)))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "DIAG_FAILED") {
+		t.Fatalf("POST = %d %s", rec.Code, rec.Body.String())
 	}
 }
 

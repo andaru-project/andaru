@@ -34,7 +34,6 @@ function mockFleet() {
   vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
   vi.spyOn(api, 'getVLANFlow').mockResolvedValue(emptyFlow);
   vi.spyOn(api, 'listTargets').mockResolvedValue([]);
-  vi.spyOn(api, 'listDiagnostics').mockResolvedValue([]);
 }
 
 function mockDevice() {
@@ -64,7 +63,6 @@ function mockDevice() {
     radios: [],
     wireless_uplinks: [],
     clients: [],
-    recent_diagnostics: [],
   }));
 }
 

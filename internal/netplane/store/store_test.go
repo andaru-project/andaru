@@ -2,15 +2,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
@@ -208,7 +210,7 @@ func TestStoreSnapshotRatesAndRetention(t *testing.T) {
 	}
 }
 
-func TestStoreTopologyAndDiagnostics(t *testing.T) {
+func TestStoreTopology(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -222,38 +224,6 @@ func TestStoreTopologyAndDiagnostics(t *testing.T) {
 	raw, ok, err := st.LoadTopologyRaw(ctx)
 	if err != nil || !ok || len(raw) == 0 {
 		t.Fatalf("LoadTopologyRaw = (%s, %v, %v)", raw, ok, err)
-	}
-
-	run := model.DiagnosticResult{
-		ID:         "diag-1",
-		Kind:       model.DiagPing,
-		DeviceID:   "d1",
-		Target:     "1.1.1.1",
-		OK:         true,
-		StartedAt:  now,
-		DurationMs: 14,
-		Summary:    msg.New(msg.Detail).With(map[string]any{"detail": "3/3 packets received"}),
-	}
-	if err := st.SaveDiagnosticRun(ctx, run); err != nil {
-		t.Fatalf("SaveDiagnosticRun: %v", err)
-	}
-	runs, err := st.ListDiagnosticRuns(ctx, "d1", 10)
-	if err != nil || len(runs) != 1 || runs[0].ID != "diag-1" {
-		t.Fatalf("ListDiagnosticRuns = (%+v, %v)", runs, err)
-	}
-	allRuns, err := st.ListDiagnosticRuns(ctx, "", 10)
-	if err != nil || len(allRuns) != 1 {
-		t.Fatalf("ListDiagnosticRuns(all) = (%+v, %v)", allRuns, err)
-	}
-
-	// A run saved before messages had keys holds plain strings: they read as details.
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO diagnostic_runs (id, kind, device_id, target, ok, started_at, duration_ms, result_json) VALUES ('diag-0', 'ping', 'd0', 'x', 0, 0, 1, ?)`,
-		`{"id":"diag-0","kind":"ping","summary":"ping x failed","error":"ping: bad address 'x'"}`); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := st.ListDiagnosticRuns(ctx, "d0", 10)
-	if err != nil || len(legacy) != 1 || legacy[0].Summary.Key != msg.Detail || legacy[0].Summary.Error() != "ping x failed" || legacy[0].Error.Error() != "ping: bad address 'x'" {
-		t.Fatalf("legacy run = (%+v, %v)", legacy, err)
 	}
 }
 
@@ -468,25 +438,6 @@ func TestOverlappingTargetsKeepDeviceAndCounterState(t *testing.T) {
 	}
 }
 
-func TestDiagnosticRunsAgeOut(t *testing.T) {
-	ctx := context.Background()
-	st := openTestStore(t)
-	st.SetRetention(time.Hour)
-	t0 := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
-	for id, at := range map[string]time.Time{"old": t0.Add(-2 * time.Hour), "new": t0.Add(-time.Minute)} {
-		if err := st.SaveDiagnosticRun(ctx, model.DiagnosticResult{ID: id, Kind: model.DiagPing, StartedAt: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := st.SaveSnapshot(ctx, &driver.Snapshot{TargetID: "t1", CollectedAt: t0}); err != nil {
-		t.Fatal(err)
-	}
-	runs, err := st.ListDiagnosticRuns(ctx, "", 10)
-	if err != nil || len(runs) != 1 || runs[0].ID != "new" {
-		t.Fatalf("runs = (%+v, %v), want only new", runs, err)
-	}
-}
-
 func TestSaveSnapshotCarriesUnavailableSections(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
@@ -579,5 +530,89 @@ func TestMigrateLegacyV1Database(t *testing.T) {
 	got, err := st.QueryLinkSamples(ctx, "d1", "lan1", t0.Add(-time.Second))
 	if err != nil || len(got) != 1 || got[0].RxBps != 4200 {
 		t.Fatalf("QueryLinkSamples = (%+v, %v), want post-migration sample (RxBps=4200) instead of legacy rows", got, err)
+	}
+}
+
+// Diagnostic results are not kept: opening a database an older version wrote erases those it saved, also when that
+// version ran again after the migration (a rollback).
+func TestOpenErasesSavedDiagnosticRuns(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "netplane.db")
+	const output = "output-of-a-saved-diagnostic"
+	for range 2 {
+		rawDB, err := sql.Open("sqlite3", dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rawDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS diagnostic_runs (id TEXT PRIMARY KEY, result_json TEXT NOT NULL)`); err != nil {
+			t.Fatal(err)
+		}
+		// Rows over several pages, most of them pruned as the older version did: their text stays in the free pages.
+		for i := range 40 {
+			if _, err := rawDB.ExecContext(ctx, `INSERT INTO diagnostic_runs VALUES (?, ?)`, fmt.Sprint("diag-", i), strings.Repeat(output, 50)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := rawDB.ExecContext(ctx, `DELETE FROM diagnostic_runs WHERE id <> 'diag-1'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := rawDB.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		if raw, err := os.ReadFile(dbPath); err != nil || bytes.Count(raw, []byte(output)) <= 50 {
+			t.Fatalf("the database file does not hold the pruned rows (read error: %v)", err)
+		}
+
+		st, err := Open(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		// Before Close, which would empty the write-ahead log.
+		for _, name := range []string{dbPath, dbPath + "-wal"} {
+			if raw, err := os.ReadFile(name); err != nil || bytes.Contains(raw, []byte(output)) {
+				t.Fatalf("%s still holds saved output (read error: %v)", filepath.Base(name), err)
+			}
+		}
+		var tables int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE tbl_name = 'diagnostic_runs'`).Scan(&tables); err != nil || tables != 0 {
+			t.Fatalf("diagnostic_runs entries in the schema = (%d, %v), want none", tables, err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An erasure that fails (a full disk) does not keep the database from opening, and the next open tries it again.
+func TestOpenRetriesFailedErasure(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "netplane.db")
+	rawDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rawDB.Close() }()
+	if _, err := rawDB.ExecContext(ctx, `
+		CREATE TABLE diagnostic_runs (id TEXT PRIMARY KEY);
+		INSERT INTO diagnostic_runs VALUES ('diag-1');
+		CREATE TRIGGER refuse BEFORE DELETE ON diagnostic_runs BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0} {
+		st, err := Open(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		var tables int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'diagnostic_runs'`).Scan(&tables); err != nil || tables != want {
+			t.Fatalf("diagnostic_runs tables = (%d, %v), want %d", tables, err, want)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rawDB.ExecContext(ctx, `DROP TRIGGER IF EXISTS refuse`); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

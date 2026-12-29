@@ -130,20 +130,9 @@
       }
     },
     "/api/v1/diagnostics": {
-      "get": {
-        "operationId": "listDiagnostics",
-        "summary": "List recent diagnostic runs",
-        "parameters": [
-          { "name": "device_id", "in": "query", "required": false, "schema": { "type": "string" } },
-          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer" } }
-        ],
-        "responses": {
-          "200": { "description": "DiagnosticResult list envelope" }
-        }
-      },
       "post": {
         "operationId": "runDiagnostic",
-        "summary": "Execute an on-demand diagnostic (fdb_lookup; ping and traceroute on OpenWrt; ping on pfSense and OPNsense; no driver runs cable_test yet)",
+        "summary": "Execute an on-demand diagnostic and return its result, which is not saved (fdb_lookup; ping and traceroute on OpenWrt; ping on pfSense and OPNsense; no driver runs cable_test yet)",
         "requestBody": {
           "required": true,
           "content": {
@@ -165,7 +154,7 @@
           "200": { "description": "DiagnosticResult" },
           "400": { "description": "Invalid diagnostic request" },
           "404": { "description": "Device or target not found" },
-          "500": { "description": "The stored state could not be read or the result could not be saved" },
+          "500": { "description": "The stored state could not be read" },
           "501": { "description": "The device's driver cannot run this kind" },
           "502": { "description": "The device-side diagnostic failed to run" }
         }

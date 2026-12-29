@@ -211,11 +211,9 @@ export function FleetWorkspace({
           element={
             <DiagnosticsScreen
               devices={devices}
-              diagRuns={fleet.diagRuns}
               events={fleet.events}
               sseConnected={fleet.sseConnected}
               canRunDiagnostics={canWrite}
-              onDiagnosticCompleted={fleet.handleDiagnosticCompleted}
             />
           }
         />
