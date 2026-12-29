@@ -274,7 +274,7 @@ func heldSecrets(d *declaration) []heldSecret {
 		}
 	}
 	for _, s := range d.PfBlockerNG.IPSettings.secrets() {
-		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGSettings), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
+		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGIPSettings), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
@@ -328,7 +328,7 @@ func secretKind(collection Collection) string {
 		return "metrics"
 	case CollectionOIDC:
 		return "oidc"
-	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGSettings:
+	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
 		return "pfblockerng"
 	default:
 		return "password"
@@ -358,7 +358,7 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 		return openvpnSecretFields(value)
 	case CollectionDDNS, CollectionPfBlockerNGCredentials:
 		return ddnsSecretFields(value)
-	case CollectionPfBlockerNGSettings:
+	case CollectionPfBlockerNGIPSettings:
 		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}
 		if maxmind, ok := value["maxmind"].(map[string]any); ok {
 			fields = append(fields, secretField{"/maxmind/licenseKey", maxmind, "licenseKey"})

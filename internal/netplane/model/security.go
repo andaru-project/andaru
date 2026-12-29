@@ -3,12 +3,23 @@ package model
 
 import "time"
 
+// TunnelKind is the VPN a tunnel belongs to.
+type TunnelKind string
+
+const (
+	TunnelWireGuard TunnelKind = "wireguard"
+	TunnelOpenVPN   TunnelKind = "openvpn"
+	TunnelIPsec     TunnelKind = "ipsec"
+	TunnelTailscale TunnelKind = "tailscale"
+	TunnelOther     TunnelKind = "other"
+)
+
 // VpnTunnel captures a WireGuard, OpenVPN, IPsec, or Tailscale tunnel/peer.
 type VpnTunnel struct {
 	DeviceID      string     `json:"device_id"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
-	Kind          string     `json:"kind"` // wireguard, openvpn, ipsec, tailscale, other
+	Kind          TunnelKind `json:"kind"`
 	Peer          string     `json:"peer,omitempty"`
 	Endpoint      string     `json:"endpoint,omitempty"`
 	Up            bool       `json:"up"`

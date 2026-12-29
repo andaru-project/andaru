@@ -205,6 +205,12 @@ func TestJoinNodeRefusals(t *testing.T) {
 			},
 			want: string(syncJoinSchemaSkew),
 		},
+		"another schema of the secrets alone": {
+			tree: func(t *testing.T, tree SyncTree) SyncTree {
+				return setSchema(t, tree, "shared/secrets.json", 999)
+			},
+			want: string(syncJoinSchemaSkew),
+		},
 		"another manifest form": {
 			tree: func(t *testing.T, tree SyncTree) SyncTree {
 				return editDoc(t, tree, "shared/manifest.json", func(d map[string]any) { d["formatVersion"] = 99 })

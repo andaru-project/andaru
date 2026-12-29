@@ -917,7 +917,7 @@ func orderedIDs(d *declaration, collection Collection) []string {
 		for _, o := range d.NAT.OneToOne {
 			ids = append(ids, o.ID)
 		}
-	case CollectionPfBlockerNGLists:
+	case CollectionPfBlockerNGIPLists:
 		for _, l := range d.PfBlockerNG.IPLists {
 			ids = append(ids, l.ID)
 		}

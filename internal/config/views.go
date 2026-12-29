@@ -391,7 +391,7 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			}
 		}
 		if p.IPSettings != nil {
-			v, e := viewObject(p.IPSettings, s.Versions[listKey(CollectionPfBlockerNGSettings)].Version, s.Secrets)
+			v, e := viewObject(p.IPSettings, s.Versions[listKey(CollectionPfBlockerNGIPSettings)].Version, s.Secrets)
 			if e != nil {
 				return SnapshotView{}, e
 			}

@@ -78,9 +78,9 @@ func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files ma
 		}
 	}
 	switch b.Format {
-	case addon.CertificateBundle:
+	case addon.BindFormatBundle:
 		set(b.Name+".pem", chain+key, "BUNDLE", b.BundleEnv)
-	case addon.CertificateSplit:
+	case addon.BindFormatSplit:
 		set(b.Name+".crt", chain, "CERT", b.CertEnv)
 		set(b.Name+".key", key, "KEY", b.KeyEnv)
 	default:
@@ -97,8 +97,8 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 		files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id}, certPEM, chainPEM, "")
 		return files
 	}
-	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.CertificateSplit}, certPEM, chainPEM, key)
-	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.CertificateBundle}, certPEM, chainPEM, key)
+	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.BindFormatSplit}, certPEM, chainPEM, key)
+	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: addon.BindFormatBundle}, certPEM, chainPEM, key)
 	maps.Copy(files, bundle)
 	return files
 }
@@ -476,7 +476,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			maps.Copy(envMap, env)
 			continue
 		}
-		if prop.Binding != nil && prop.Binding.Type == addon.BindFile && prop.Binding.Format == addon.FileJSON {
+		if prop.Binding != nil && prop.Binding.Type == addon.BindFile && prop.Binding.Format == addon.BindFormatJSON {
 			if prop.Type == addon.TypeObjectList {
 				val = addonListJSON(prop.Items, val, listRefs, propPath, propPath)
 			}
@@ -815,7 +815,7 @@ func bindAddonProperty(prop addon.Property, val any, envMap map[string]string, e
 		if !ok {
 			return true
 		}
-		if b.Type == addon.BindArgument && b.Style == "flag" {
+		if b.Type == addon.BindArgument && b.Style == addon.StyleFlag {
 			if bv {
 				*execArgs = append(*execArgs, b.Name)
 			}

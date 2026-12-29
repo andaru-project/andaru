@@ -655,7 +655,7 @@ func (a *analyzer) routes(s model.Segment) bool {
 		return false
 	}
 	for _, ad := range s.Addresses {
-		if !slices.Contains([]string{"dhcp", "dhcpv6", "slaac", "pppoe"}, ad.Source) {
+		if !slices.Contains([]model.AddressSource{model.SourceDHCP, model.SourceDHCPv6, model.SourceSLAAC, model.SourcePPPoE}, ad.Source) {
 			return true
 		}
 	}

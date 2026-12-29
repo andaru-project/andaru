@@ -9,13 +9,25 @@ const (
 	IPv6 IPFamily = "ipv6"
 )
 
+// AddressSource is how a Segment got an address: one of these, or a device's own word.
+type AddressSource string
+
+const (
+	SourceStatic AddressSource = "static"
+	SourceDHCP   AddressSource = "dhcp"
+	SourceDHCPv6 AddressSource = "dhcpv6"
+	SourceSLAAC  AddressSource = "slaac"
+	SourcePPPoE  AddressSource = "pppoe"
+	SourceCARP   AddressSource = "carp"
+)
+
 // IPAddress is one dual-stack address assigned to a Segment.
 type IPAddress struct {
-	Family       IPFamily `json:"family"`
-	Address      string   `json:"address"`
-	PrefixLength int      `json:"prefix_length"`
-	Scope        string   `json:"scope,omitempty"`  // global, link, host
-	Source       string   `json:"source,omitempty"` // static, dhcp, dhcpv6, slaac, pppoe, carp
+	Family       IPFamily      `json:"family"`
+	Address      string        `json:"address"`
+	PrefixLength int           `json:"prefix_length"`
+	Scope        string        `json:"scope,omitempty"` // global, link, host
+	Source       AddressSource `json:"source,omitempty"`
 }
 
 // HAState captures CARP or VRRP high-availability state on a Segment.
@@ -26,13 +38,27 @@ type HAState struct {
 	VIP      string `json:"vip"`
 }
 
+// SegmentKind is what a Segment is made of: one of these, or a device's own word.
+type SegmentKind string
+
+const (
+	SegmentEthernet  SegmentKind = "ethernet"
+	SegmentVLAN      SegmentKind = "vlan"
+	SegmentBridge    SegmentKind = "bridge"
+	SegmentLAG       SegmentKind = "lag"
+	SegmentPPPoE     SegmentKind = "pppoe"
+	SegmentWireGuard SegmentKind = "wireguard"
+	SegmentLoopback  SegmentKind = "loopback"
+	SegmentOther     SegmentKind = "other"
+)
+
 // Segment represents a VLAN or logical L3 interface (Andaru segment, pfSense/OPNsense
 // interface, OpenWrt network interface, or UniFi network).
 type Segment struct {
 	DeviceID     string      `json:"device_id"`
 	ID           string      `json:"id"`
 	Name         string      `json:"name"`
-	Kind         string      `json:"kind"` // ethernet, vlan, bridge, lag, pppoe, wireguard, loopback, other
+	Kind         SegmentKind `json:"kind"`
 	ParentLink   string      `json:"parent_link,omitempty"`
 	VLANID       *int        `json:"vlan_id,omitempty"`
 	ZoneID       string      `json:"zone_id,omitempty"`

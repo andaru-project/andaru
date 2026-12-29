@@ -326,13 +326,13 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		case colPethPsePortDetectionStatus:
 			switch pduUint64(p) {
 			case poeDisabled:
-				poe.State = "disabled"
+				poe.State = model.PoEDisabled
 			case poeSearching:
-				poe.State = "searching"
+				poe.State = model.PoESearching
 			case poeDeliveringPower:
-				poe.State = "delivering"
+				poe.State = model.PoEDelivering
 			case poeFault:
-				poe.State = "fault"
+				poe.State = model.PoEFault
 			}
 		}
 	}

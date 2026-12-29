@@ -45,10 +45,10 @@ type Lease6View struct {
 
 // The states Kea stores for a lease.
 const (
-	keaLeaseActive = iota
-	keaLeaseDeclined
-	keaLeaseExpired
-	keaLeaseReleased
+	keaLeaseActive   = 0
+	keaLeaseDeclined = 1
+	keaLeaseExpired  = 2
+	keaLeaseReleased = 3
 )
 
 func keaLeaseState(state int) string {

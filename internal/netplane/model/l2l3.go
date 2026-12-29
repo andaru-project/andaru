@@ -23,14 +23,25 @@ type LldpNeighbor struct {
 	RemoteMgmtIP  string `json:"remote_mgmt_ip,omitempty"`
 }
 
+// NeighborState is how sure a device is of a neighbor: one of these, or a device's own word.
+type NeighborState string
+
+const (
+	NeighborReachable  NeighborState = "reachable"
+	NeighborStale      NeighborState = "stale"
+	NeighborIncomplete NeighborState = "incomplete"
+	NeighborPermanent  NeighborState = "permanent"
+	NeighborUnknown    NeighborState = "unknown"
+)
+
 // NeighborEntry represents a dual-stack L3 neighbor (IPv4 ARP or IPv6 NDP).
 type NeighborEntry struct {
-	DeviceID    string   `json:"device_id"`
-	Family      IPFamily `json:"family"`
-	IP          string   `json:"ip"`
-	MAC         string   `json:"mac"`
-	SegmentName string   `json:"segment_name,omitempty"`
-	State       string   `json:"state,omitempty"` // reachable, stale, incomplete, permanent, unknown
+	DeviceID    string        `json:"device_id"`
+	Family      IPFamily      `json:"family"`
+	IP          string        `json:"ip"`
+	MAC         string        `json:"mac"`
+	SegmentName string        `json:"segment_name,omitempty"`
+	State       NeighborState `json:"state,omitempty"`
 }
 
 // DhcpLease is a DHCPv4 or DHCPv6 lease reported by a gateway/router.

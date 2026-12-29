@@ -54,7 +54,7 @@ var schemas = sync.OnceValues(func() (*schemaSet, error) {
 	if s.backupSecret, e = c.Compile("https://andaru.invalid/private/backup-config-secrets-v1"); e != nil {
 		return nil, e
 	}
-	s.objects = make(map[Collection]*jsonschema.Schema, 26)
+	s.objects = make(map[Collection]*jsonschema.Schema)
 	for collection, definition := range map[Collection]string{
 		CollectionLinks:                  "linkWrite",
 		CollectionSegments:               "segmentWrite",
@@ -88,12 +88,12 @@ var schemas = sync.OnceValues(func() (*schemaSet, error) {
 		CollectionOIDC:                   "oidcWrite",
 		CollectionOpenVPN:                "openvpnWrite",
 		CollectionDDNS:                   "ddnsWrite",
-		CollectionPfBlockerNGFeeds:       "pfbFeedWrite",
-		CollectionPfBlockerNGLists:       "pfbListWrite",
+		CollectionPfBlockerNGIPFeeds:     "pfbFeedWrite",
+		CollectionPfBlockerNGIPLists:     "pfbListWrite",
 		CollectionPfBlockerNGScripts:     "pfbScriptWrite",
 		CollectionPfBlockerNGHooks:       "pfbHookWrite",
 		CollectionPfBlockerNGCredentials: "pfbCredentialsWrite",
-		CollectionPfBlockerNGSettings:    "pfbIPSettingsWrite",
+		CollectionPfBlockerNGIPSettings:  "pfbIPSettingsWrite",
 	} {
 		object, err := c.Compile(schemaURI + "#/$defs/" + definition)
 		if err != nil {

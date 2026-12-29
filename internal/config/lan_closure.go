@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -130,7 +131,7 @@ func (c lanClosure) declaration() declaration {
 func KeptDHCP(body []byte) (ManagementDHCP, error) {
 	var doc lanClosure
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return ManagementDHCP{}, err
+		return ManagementDHCP{}, jsonprofile.PlainTypes(err)
 	}
 	if doc.DHCP != nil {
 		return *doc.DHCP, nil
@@ -218,7 +219,7 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error) {
 	var doc lanClosure
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return RestoreDocuments{}, err
+		return RestoreDocuments{}, jsonprofile.PlainTypes(err)
 	}
 	var declarationBody []byte
 	switch doc.Kind {

@@ -437,7 +437,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			Addresses:  []model.IPAddress{},
 		}
 		if r.VLAN != nil {
-			seg.Kind, seg.ParentLink = "vlan", r.VLAN.Parent
+			seg.Kind, seg.ParentLink = model.SegmentVLAN, r.VLAN.Parent
 			if v, ok := r.VLAN.Tag.int64(); ok {
 				seg.VLANID = new(int(v))
 			}
@@ -478,12 +478,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 				continue
 			}
 			ip, _, _ := strings.Cut(n.IP, "%") // NDP reports link-local addresses with a zone
-			state := ""
+			var state model.NeighborState
 			switch {
 			case n.Permanent:
-				state = "permanent"
+				state = model.NeighborPermanent
 			case family == model.IPv4 && !n.Expired:
-				state = "reachable"
+				state = model.NeighborReachable
 			}
 			snap.Neighbors = append(snap.Neighbors, model.NeighborEntry{
 				DeviceID: devID, Family: family, IP: ip, MAC: mac,
@@ -550,7 +550,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			DeviceID:      devID,
 			ID:            p.If + ":" + p.PublicKey,
 			Name:          cmp.Or(p.Name, p.If+" peer"),
-			Kind:          "wireguard",
+			Kind:          model.TunnelWireGuard,
 			Peer:          p.PublicKey,
 			Endpoint:      strings.TrimPrefix(p.Endpoint, "(none)"), // wg's text for no endpoint
 			Up:            up,
@@ -576,18 +576,21 @@ func familyOf(s string) model.IPFamily {
 
 // segmentKinds maps device name prefixes to segment kinds, longest prefix first; VLANs are
 // set from the vlan field.
-var segmentKinds = []struct{ prefix, kind string }{
-	{"pppoe", "pppoe"}, {"lagg", "lag"}, {"bridge", "bridge"}, {"wg", "wireguard"}, {"lo", "loopback"},
-	{"ppp", "other"}, {"pptp", "other"}, {"l2tp", "other"}, {"ovpn", "other"}, {"gif", "other"}, {"gre", "other"},
+var segmentKinds = []struct {
+	prefix string
+	kind   model.SegmentKind
+}{
+	{"pppoe", model.SegmentPPPoE}, {"lagg", model.SegmentLAG}, {"bridge", model.SegmentBridge}, {"wg", model.SegmentWireGuard}, {"lo", model.SegmentLoopback},
+	{"ppp", model.SegmentOther}, {"pptp", model.SegmentOther}, {"l2tp", model.SegmentOther}, {"ovpn", model.SegmentOther}, {"gif", model.SegmentOther}, {"gre", model.SegmentOther},
 }
 
-func segmentKind(device string) string {
+func segmentKind(device string) model.SegmentKind {
 	for _, k := range segmentKinds {
 		if strings.HasPrefix(device, k.prefix) {
 			return k.kind
 		}
 	}
-	return "ethernet"
+	return model.SegmentEthernet
 }
 
 // parseVersion splits "OPNsense 26.7.9-amd64" into product and version.

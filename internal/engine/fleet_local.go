@@ -219,11 +219,11 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 			parentLink := ifName
 			var vlanID *int
 			adminUp := true
-			kind := string(render.LinkEthernet)
+			kind := npmodel.SegmentEthernet
 			if idx, ok := linkByID[seg.Link]; ok {
 				dl := decl.Links[idx]
 				adminUp = dl.Enabled
-				kind = string(dl.Kind)
+				kind = npmodel.SegmentKind(dl.Kind)
 				if dl.Kind == render.LinkVLAN && dl.VLANID != nil {
 					v := *dl.VLANID
 					vlanID = &v
@@ -289,7 +289,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 			DeviceID:   fleetLocalDeviceID,
 			ID:         al.Name,
 			Name:       al.Name,
-			Kind:       al.LinkType,
+			Kind:       npmodel.SegmentKind(al.LinkType),
 			ParentLink: al.Name,
 			MTU:        &mtu,
 			AdminUp:    hasLocalFlag(al.Flags, "UP"),
