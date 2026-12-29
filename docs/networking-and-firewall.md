@@ -89,6 +89,11 @@ connect to an address that it reaches through the WAN, even a private one, or on
 a VPN that carries all your internet traffic. If you change a device's address,
 its saved credentials go to the new one, so check the address before you save.
 
+A service of its own, `andaru-netplane`, makes the connections to your devices. It runs
+without administrator rights, connects only when Andaru reads a device and only to an
+address Andaru allows, and saves nothing. It stops 15 minutes after the last device was
+read. Its messages are in the Andaru log.
+
 **Last poll** says whether Andaru could read each device and, if not, why. An RTLPlayground
 switch that refuses its password still counts as read, because its metrics need no password:
 check the password if the switch's neighbors and forwarding table are missing. It is read no more

@@ -17,6 +17,7 @@
 #   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
 #     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
+#   - the box reads another device, on the management LAN, over the network, with the credentials it was given (#749);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
@@ -43,6 +44,7 @@ WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the
 UNMATCHED=8098 # a port of the box's that no rule opens to the WAN
 REFUSED=8099 # the port services.jq's logged rule refuses the LAN client
 DISK=vda # the only disk the installer is offered
+DEVICE=$(echo "$CLIENT" | cut -d / -f 1):8097 # the other device, as the box reaches it
 REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
 REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # registry:3
 FS=${GATE_FS:-xfs}
@@ -157,13 +159,14 @@ fi
 work=$GATE_WORK
 # The console log is what a failure is read from.
 console=${GATE_LOG:-$work/console.log}
-qemu='' readers='' registry='' syslog=''
+qemu='' readers='' registry='' syslog='' device=''
 jar=$work/jar csrf='' # the web session: its cookie and CSRF token
 cleanup() {
-	# A connection's process is a child of the syslog server.
+	# A connection's process is a child of the syslog server, or of the device.
 	[ -z "$syslog" ] || pkill -P "$syslog" || :
+	[ -z "$device" ] || pkill -P "$device" || :
 	# shellcheck disable=SC2086 # process IDs
-	kill $qemu $readers $registry $syslog 2>/dev/null || :
+	kill $qemu $readers $registry $syslog $device 2>/dev/null || :
 	wait 2>/dev/null || :
 	rm -rf "$work"
 }
@@ -329,6 +332,23 @@ services() {
 		sent=$((sent + 1))
 		sleep 2
 	done
+}
+# device.sh LOG: answers one HTTP request as another Andaru firewall with one port does, and adds the request's lines to
+# LOG.
+cat >"$work/device.sh" <<'SH'
+while read -r line && line=${line%?} && [ -n "$line" ]; do echo "$line" >>"$1"; done
+body='{"items":[{"name":"gate0","linkType":"ether","linkAddress":"02:00:5e:00:53:01"}]}'
+printf 'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %s\r\n\r\n%s' "${#body}" "$body"
+SH
+# other_device: adds the device to the box and has the box read it. The engine cannot open a connection itself, so this
+# shows that andaru-netplane.socket starts the service, and that the service may do what it is for.
+other_device() {
+	token=$(openssl rand -hex 16)
+	check "another device is added" 200 '.id == "gate-device"' POST /api/v1/fleet/targets "$(jq -nc --arg endpoint "http://$DEVICE" --arg token "$token" \
+		'{id: "gate-device", name: "Gate device", driver: "andaru", endpoint: $endpoint, settings: {allow_insecure_http: true}, secrets: {api_token: $token}}')"
+	check "the box reads the other device" 200 '.consecutive_failures == 0 and .last_success' POST /api/v1/fleet/targets/gate-device/poll
+	check "the other device is shown" 200 '[.devices[] | select(.target_id == "gate-device") | .online] == [true]' GET /api/v1/fleet/state
+	grep -qx "Authorization: Bearer $token" "$work/device.log" || fail "the device was not given its credentials: $(cat "$work/device.log")"
 }
 # update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s another operation
 # runs, and checks the answer as check does.
@@ -522,7 +542,9 @@ log "the services with SELinux enforcing"
 api_failed=''
 socat -u TCP-LISTEN:514,fork,reuseaddr "OPEN:$work/syslog,creat,append" &
 syslog=$!
-(services) || api_failed=true
+socat "TCP-LISTEN:${DEVICE##*:},fork,reuseaddr" "SYSTEM:sh $work/device.sh $work/device.log" &
+device=$!
+(services && other_device) || api_failed=true
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
 

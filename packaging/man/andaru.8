@@ -9,6 +9,7 @@ andaru engine [OPTIONS]
 andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 andaru realize [\-\-state\-dir PATH] VERB [ARGUMENTS]
 andaru outbound [\-\-bus\-socket PATH] [\-\-cache\-dir PATH]
+andaru netplane
 andaru metrics [\-\-credentials DIR]
 andaru firewall\-log
 andaru addon\-sockets UNIT... \-\- COMMAND [ARGUMENTS]
@@ -23,6 +24,7 @@ Andaru is a Free Software firewall platform. The engine owns the saved configura
   ctl       Read and change the configuration through the running engine
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
+  netplane  The unprivileged service that reads the network\(aqs other devices
   metrics   The unprivileged listener that serves the box\(aqs metrics to scrapers
   firewall\-log
             The service that writes the firewall log

@@ -20,14 +20,9 @@ import (
 	npapi "github.com/andaru-project/andaru/internal/netplane/api"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/driver/andaru"
-	"github.com/andaru-project/andaru/internal/netplane/driver/openwrt"
-	"github.com/andaru-project/andaru/internal/netplane/driver/opnsense"
-	"github.com/andaru-project/andaru/internal/netplane/driver/pfsense"
-	"github.com/andaru-project/andaru/internal/netplane/driver/rtlplayground"
-	"github.com/andaru-project/andaru/internal/netplane/driver/snmp"
-	"github.com/andaru-project/andaru/internal/netplane/driver/unifi"
 	npevents "github.com/andaru-project/andaru/internal/netplane/events"
 	nppoller "github.com/andaru-project/andaru/internal/netplane/poller"
+	npproxy "github.com/andaru-project/andaru/internal/netplane/proxy"
 	npstore "github.com/andaru-project/andaru/internal/netplane/store"
 )
 
@@ -111,7 +106,8 @@ type fleetTargetRequest struct {
 	Secrets      map[string]string `json:"secrets,omitempty"`
 }
 
-func openFleetService(ctx context.Context, stateDir string, local localHostSource, logger *slog.Logger) (*fleetService, error) {
+// openFleetService opens the fleet, whose devices are read by the service at socket.
+func openFleetService(ctx context.Context, stateDir, socket string, local localHostSource, logger *slog.Logger) (*fleetService, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -125,15 +121,7 @@ func openFleetService(ctx context.Context, stateDir string, local localHostSourc
 	}
 
 	reg := npdriver.NewRegistry()
-	for _, d := range []npdriver.Driver{
-		&andaru.Driver{LocalDiagnostics: newLocalDiagnostics().Run},
-		openwrt.New(),
-		opnsense.New(),
-		pfsense.New(),
-		rtlplayground.New(),
-		snmp.New(),
-		unifi.New(),
-	} {
+	for _, d := range npproxy.Drivers(socket, newLocalDiagnostics().Run) {
 		_ = reg.Register(d)
 	}
 
@@ -235,6 +223,8 @@ func (f *fleetService) Close() error {
 
 // reloadPoller polls the targets as they now are. It does not wait for the loops it stops: one may be held up by a slow
 // manual poll, and what they still read of a changed target is dropped (Scheduler.Supersede).
+//
+// Only here do the loops start, so whether devices are polled all the time is decided here: they are.
 func (f *fleetService) reloadPoller() {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()

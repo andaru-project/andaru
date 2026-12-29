@@ -97,7 +97,7 @@ COPY --from=pfblockerng /COMMIT /usr/lib/pfblockerng/COMMIT
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /usr/lib/pfblockerng/catalog/countries.json
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 COPY packaging/man/ /usr/share/man/man8/
-COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/
+COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.socket packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/
 COPY packaging/systemd/kea-dhcp4.service.d/ /usr/lib/systemd/system/kea-dhcp4.service.d/
 COPY packaging/systemd/kea-dhcp6.service.d/ /usr/lib/systemd/system/kea-dhcp6.service.d/
 COPY packaging/systemd/unbound.service.d/ /usr/lib/systemd/system/unbound.service.d/
@@ -144,7 +144,7 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
     # Rootful Podman's images have the labels of Podman's usual place (storage.rootful.conf.d/60-andaru-rootful.conf).
     echo '/var/lib/andaru/containers /var/lib/containers' >>/etc/selinux/targeted/contexts/files/file_contexts.subs_dist && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
-    systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-firewall-log.service andaru-network-boot.service \
+    systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-netplane.socket andaru-firewall-log.service andaru-network-boot.service \
         andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
         andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service \
         pfblockerng-core.service pfblockerng-outpost.service && \

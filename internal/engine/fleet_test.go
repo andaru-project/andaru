@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
+	npproxy "github.com/andaru-project/andaru/internal/netplane/proxy"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
 	"github.com/andaru-project/andaru/internal/netplane/vlanflow"
 	"github.com/andaru-project/andaru/internal/render"
@@ -176,7 +178,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		},
 	}
 
-	fleet, err := openFleetService(ctx, dir, local, nil)
+	fleet, err := openFleetService(ctx, dir, netplaneService(t), local, nil)
 	if err != nil {
 		t.Fatalf("openFleetService: %v", err)
 	}
@@ -383,6 +385,31 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	}
 }
 
+// netplaneService runs andaru-netplane in the test, and is its socket.
+func netplaneService(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "np") // a Unix socket path must stay short
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(dir, "s")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- npproxy.Serve(ctx, l) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+		_ = os.RemoveAll(dir)
+	})
+	return socket
+}
+
 // heldDriver answers a poll only once the test releases it.
 type heldDriver struct {
 	started chan struct{}
@@ -414,7 +441,7 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 		{"removed, poll succeeds", http.MethodDelete, "/targets/sw", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{}, nil)
+			fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{}, nil)
 			if err != nil {
 				t.Fatalf("openFleetService: %v", err)
 			}
@@ -456,7 +483,7 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 // The built-in target says when this host could not be read, as a polled one does.
 func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	var readErr error
-	fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{
+	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, readErr },
 	}, nil)
 	if err != nil {
@@ -475,7 +502,7 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 
 // A save does not wait for a slow manual poll of another device, even with a polling loop queued behind it.
 func TestFleetSaveDoesNotWaitForManualPoll(t *testing.T) {
-	fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{}, nil)
+	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{}, nil)
 	if err != nil {
 		t.Fatalf("openFleetService: %v", err)
 	}

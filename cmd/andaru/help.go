@@ -16,6 +16,7 @@ const topUsage = `usage: andaru engine [OPTIONS]
        andaru ctl [--socket PATH] COMMAND [ARGUMENTS]
        andaru realize [--state-dir PATH] VERB [ARGUMENTS]
        andaru outbound [--bus-socket PATH] [--cache-dir PATH]
+       andaru netplane
        andaru metrics [--credentials DIR]
        andaru firewall-log
        andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]
@@ -32,6 +33,7 @@ Commands:
   ctl       Read and change the configuration through the running engine
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
+  netplane  The unprivileged service that reads the network's other devices
   metrics   The unprivileged listener that serves the box's metrics to scrapers
   firewall-log
             The service that writes the firewall log
@@ -185,6 +187,17 @@ Options:
                      settings repository's clone are kept
                      (default $CACHE_DIRECTORY, else /var/cache/andaru-outbound)
 `
+
+const netplaneUsage = "usage: andaru netplane\n"
+
+const netplaneHelp = `Run andaru-netplane, the unprivileged service that reads the network's other
+devices for the engine: it connects to a device only when the engine asks it to,
+with the credentials the engine sends along, and only to addresses the engine
+allows. Its systemd socket starts it as the andaru-netplane user when the engine
+first reads a device. It forgets a device 15 minutes after it last read it, and
+stops once it has forgotten them all.
+
+` + netplaneUsage
 
 const metricsUsage = "usage: andaru metrics [--credentials DIR]\n"
 

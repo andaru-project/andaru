@@ -43,7 +43,7 @@ var (
 	AndaruRootIdentifiers = []string{"andaru", "andaru-engine", "andaru-update-check"}
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service:
 	// pfBlockerNG's Core and Outpost are among them.
-	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
+	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
 )
 
 // syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say.

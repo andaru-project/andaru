@@ -167,7 +167,7 @@ func TestSavingANameWithSeveralAddresses(t *testing.T) {
 
 func openAddressFleet(t *testing.T, dir string) (fleet *fleetService, save func(body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), dir, addressFixture(), nil)
+	fleet, err := openFleetService(t.Context(), dir, netplaneService(t), addressFixture(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
