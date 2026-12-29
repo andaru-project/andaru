@@ -8,7 +8,7 @@ import { RolesScreen } from './RolesScreen';
 
 const session: Session = {
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
-  capabilities: ['users.read', 'configuration.read', 'configuration.write', 'configuration.apply'],
+  capabilities: ['users.read', 'users.manage', 'configuration.read', 'configuration.write', 'configuration.apply'],
   csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800
 };
 const saved = { state: 'saved', savedVersion: '8', items: [{ version: '8', value: { id: 'rol_one', name: 'Operator', description: '', capabilities: ['status.read'] } }] };
@@ -47,3 +47,16 @@ it('does not offer the Administrator-only backup capabilities to a custom role',
   for (const capability of ['backups.create', 'backups.exportSecrets', 'backups.restore']) expect(screen.queryByRole('checkbox', { name: capability })).not.toBeInTheDocument();
 });
 
+it.each([
+  ['configuration.write', false],
+  ['users.manage', false],
+  ['configuration.write,users.manage', true],
+])('offers to write roles only with both capabilities: %s', async (held, offered) => {
+  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities));
+  render(<RolesScreen api={new ApiClient('csrf')} session={{ ...session, capabilities: ['users.read', 'configuration.read', ...held.split(',')] }} onSessionLost={vi.fn()} />);
+  expect(await screen.findByText('Operator')).toBeInTheDocument();
+  for (const name of ['Create role', 'Edit Operator', 'Delete Operator']) {
+    expect(Boolean(screen.queryByRole('button', { name }))).toBe(offered);
+  }
+  expect(Boolean(screen.queryByText('Changing roles also takes permission to manage users.'))).toBe(held === 'configuration.write');
+});
