@@ -18,7 +18,7 @@ const administratorOnly = ['backups.create', 'backups.exportSecrets', 'backups.r
 export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScreenProps) {
   const canReadSaved = session.capabilities.includes('configuration.read');
   const canReadLive = session.capabilities.includes('users.read');
-  const canWrite = session.capabilities.includes('configuration.write');
+  const canWrite = session.capabilities.includes('configuration.write') && session.capabilities.includes('users.manage');
   const [saved, setSaved] = useState<SavedObject<Role>[]>([]);
   const [savedVersion, setSavedVersion] = useState('');
   const [live, setLive] = useState<Role[]>([]);

@@ -299,6 +299,10 @@ custom role cannot hold `backups.create`, `backups.exportSecrets` or
 and a restore replaces them, the password of `admin`, and so the console's,
 included ([#538](https://github.com/andaru-project/andaru/issues/538)).
 
+Creating, changing or deleting a custom role (`/api/v1/config/roles`, or an operation on `roles` in
+`/api/v1/config/changes`) takes root, or a signed-in session with `configuration.write` and `users.manage`; never an API
+token. Whoever writes roles could otherwise give their own `users.manage`, and so make themselves an administrator.
+
 A restore, and its preview, is an administrator's whatever stores it selects:
 even the configuration alone carries custom roles and settings that take effect
 when saved, and its uploader chooses its passphrase. Root over the local
