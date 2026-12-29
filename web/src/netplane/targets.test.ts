@@ -105,6 +105,13 @@ describe('targetWrite', () => {
     expect(targetWrite(draft).id).toBe(targetWrite(draft).id);
   });
 
+  it('keeps the sign-in of an SNMP v3 device whose version was saved with spaces, as the driver reads it', () => {
+    const v3: TargetConfig = { ...snmp, settings: { version: ' 3 ', username: 'u', auth_protocol: 'SHA', priv_protocol: 'AES' } };
+    const write = targetWrite({ ...targetDraft(v3), name: 'Renamed' }, v3);
+    expect(write.settings).toEqual({ version: '3', username: 'u', auth_protocol: 'SHA', priv_protocol: 'AES' });
+    expect(write.secrets).toBeUndefined();
+  });
+
   it('keeps the credentials and the settings the form does not know when a saved device is edited', () => {
     const write = targetWrite({ ...targetDraft(snmp), name: 'Core switch' }, snmp);
     expect(write).toEqual({ id: 'sw', name: 'Core switch', driver: 'snmp', endpoint: '192.0.2.10', enabled: true, poll_interval: '60s', settings: { version: '2c', note: 'kept' } });

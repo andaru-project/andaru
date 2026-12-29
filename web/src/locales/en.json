@@ -4736,6 +4736,7 @@
   "nav.vpn.openvpn": "OpenVPN",
   "nav.vpn.wireguard": "WireGuard",
   "netplane.api.authRequired": "HTTP 401: authentication required",
+  "netplane.api.changeTimeout": "No answer after 30 seconds. The change may still have been made: check the list before you try again.",
   "netplane.api.tokenEmpty": "Enter the API token.",
   "netplane.api.tokenRefused": "The server did not accept this token.",
   "netplane.api.tokenUnchecked": "The server could not check this token (HTTP {status}). Try again.",

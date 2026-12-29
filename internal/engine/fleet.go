@@ -178,7 +178,7 @@ func (f *fleetService) Start(ctx context.Context) {
 	f.localDone = make(chan struct{})
 	f.mu.Unlock()
 
-	f.reloadPoller("")
+	f.reloadPoller()
 
 	go func() {
 		defer close(f.localDone)
@@ -226,9 +226,7 @@ func (f *fleetService) Close() error {
 	return f.store.Close()
 }
 
-// reloadPoller polls the targets as they now are. The status of the changed one goes once its old polls have ended, as
-// it tells of a configuration that was replaced or removed.
-func (f *fleetService) reloadPoller(changed string) {
+func (f *fleetService) reloadPoller() {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()
 	if f.pollCancel != nil {
@@ -239,7 +237,6 @@ func (f *fleetService) reloadPoller(changed string) {
 		f.pollCancel = nil
 		f.pollDone = nil
 	}
-	f.poller.Forget(changed)
 	f.mu.Lock()
 	runCtx := f.runCtx
 	remote := f.remoteTargetConfigsLocked()
@@ -435,13 +432,6 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetTargetPersistFailed))
 		return
 	}
-	if !cfg.Enabled {
-		if err := f.store.ClearTargetState(opCtx, cfg.ID); err != nil {
-			f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", err)
-			writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
-			return
-		}
-	}
 	if req.Secrets != nil {
 		if err := f.secrets.Set(cfg.ID, resolvedSecrets); err != nil {
 			f.logger.ErrorContext(r.Context(), "persist fleet target secrets failed", "target", cfg.ID, "error", err)
@@ -451,10 +441,21 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	}
 
 	f.mu.Lock()
+	cfg.Generation = f.poller.Supersede(cfg.ID)
 	f.targets[cfg.ID] = cfg
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
-	f.reloadPoller(cfg.ID)
+	// Cleared only now that no poll of the old configuration can store the state again.
+	var clearErr error
+	if !cfg.Enabled {
+		clearErr = f.store.ClearTargetState(opCtx, cfg.ID)
+	}
+	f.reloadPoller()
+	if clearErr != nil {
+		f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", clearErr)
+		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
+		return
+	}
 
 	f.logger.InfoContext(r.Context(), "fleet target saved", "target", cfg.ID, "driver", cfg.Driver, "enabled", cfg.Enabled)
 	writeJSON(w, r, http.StatusOK, cfg) // ResolvedSecrets is json:"-"
@@ -490,10 +491,15 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 	}
 
 	f.mu.Lock()
+	f.poller.Supersede(id)
 	delete(f.targets, id)
 	f.api.SetTargets(f.allTargetConfigsLocked())
 	f.mu.Unlock()
-	f.reloadPoller(id)
+	// A poll that ended after the target was deleted may have stored its state again; from here on none can.
+	if err := f.store.ClearTargetState(opCtx, id); err != nil {
+		f.logger.WarnContext(r.Context(), "clear deleted fleet target state failed", "target", id, "error", err)
+	}
+	f.reloadPoller()
 
 	f.logger.InfoContext(r.Context(), "fleet target deleted", "target", id)
 	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": id})

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
+	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
 	"github.com/andaru-project/andaru/internal/netplane/topology"
 	"github.com/andaru-project/andaru/internal/netplane/vlanflow"
@@ -372,5 +374,75 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	unavail.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/topology", nil)))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("fleet unavailable status = %d, want 503", rec.Code)
+	}
+}
+
+// heldDriver answers a poll only once the test releases it.
+type heldDriver struct {
+	started chan struct{}
+	release chan error
+}
+
+func (*heldDriver) Kind() string                               { return "held" }
+func (*heldDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (d *heldDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+	d.started <- struct{}{}
+	if err := <-d.release; err != nil {
+		return nil, err
+	}
+	return &npdriver.Snapshot{Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "held-device", TargetID: cfg.ID, Online: true}}}}, nil
+}
+
+// A manual poll that ends after its target was changed or removed brings back neither its status nor its devices (#742).
+func TestFleetChangeDuringManualPoll(t *testing.T) {
+	const disabled = `{"id":"sw","driver":"held","endpoint":"192.0.2.9","enabled":false}`
+	const moved = `{"id":"sw","driver":"held","endpoint":"192.0.2.10"}`
+	for _, tc := range []struct {
+		name, method, path, body string
+		pollErr                  error
+	}{
+		{"disabled, poll fails", http.MethodPost, "/targets", disabled, errors.New("old failure")},
+		{"disabled, poll succeeds", http.MethodPost, "/targets", disabled, nil},
+		{"moved, poll fails", http.MethodPost, "/targets", moved, errors.New("old failure")},
+		{"moved, poll succeeds", http.MethodPost, "/targets", moved, nil},
+		{"removed, poll succeeds", http.MethodDelete, "/targets/sw", "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fleet, err := openFleetService(t.Context(), t.TempDir(), localHostSource{}, nil)
+			if err != nil {
+				t.Fatalf("openFleetService: %v", err)
+			}
+			defer func() { _ = fleet.Close() }()
+			held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
+			if err := fleet.reg.Register(held); err != nil {
+				t.Fatal(err)
+			}
+			call := func(method, path, body string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				fleet.ServeHTTP(rec, httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body)))
+				return rec
+			}
+			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9"}`); rec.Code != http.StatusOK {
+				t.Fatalf("add = %d: %s", rec.Code, rec.Body.String())
+			}
+			polled := make(chan struct{})
+			go func() {
+				defer close(polled)
+				call(http.MethodPost, "/targets/sw/poll", "")
+			}()
+			<-held.started
+			if rec := call(tc.method, tc.path, tc.body); rec.Code != http.StatusOK {
+				t.Fatalf("change = %d: %s", rec.Code, rec.Body.String())
+			}
+			held.release <- tc.pollErr
+			<-polled
+
+			if list := call(http.MethodGet, "/targets", "").Body.String(); strings.Contains(list, `"status"`) {
+				t.Errorf("the old poll left a status: %s", list)
+			}
+			if state := call(http.MethodGet, "/state", "").Body.String(); strings.Contains(state, "held-device") {
+				t.Errorf("the old poll stored its device: %s", state)
+			}
+		})
 	}
 }

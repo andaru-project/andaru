@@ -141,11 +141,12 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
     setBusy(true);
     try {
       await api.saveTarget(targetWrite(draft, saved));
-      onSaved();
       onClose();
     } catch (error) {
       setFailure(errorText(error));
       setBusy(false);
+    } finally {
+      onSaved(); // after a failure too: the change may have been made though its answer was lost
     }
   }
 
@@ -211,11 +212,12 @@ function RemoveDialog({ target, onClose, onRemoved }: { target: TargetConfig; on
     setFailure('');
     try {
       await api.deleteTarget(target.id);
-      onRemoved();
       onClose();
     } catch (error) {
       setFailure(errorText(error));
       setBusy(false);
+    } finally {
+      onRemoved(); // as after a save
     }
   }
 

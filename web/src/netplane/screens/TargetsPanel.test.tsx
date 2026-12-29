@@ -138,6 +138,31 @@ it('says why a device could not be removed', async () => {
   expect(await dialog.findByRole('alert')).toHaveTextContent('Failed to remove target state.');
 });
 
+it.each([
+  { button: 'Edit Attic AP', submit: 'Save', method: 'POST' },
+  { button: 'Remove Attic AP', submit: 'Remove', method: 'DELETE' },
+])('frees the dialog and reads the list again when a $method gets no answer', async ({ button, submit, method }) => {
+  const { mock } = engine([ap]);
+  const answer = mock.getMockImplementation()!;
+  const deadline = new AbortController();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  mock.mockImplementation((input, init) => init?.method === method
+    ? new Promise((_, reject) => { init.signal?.addEventListener('abort', () => reject(deadline.signal.reason as Error)); })
+    : answer(input, init));
+  open();
+  await userEvent.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.click(dialog.getByRole('button', { name: submit }));
+  expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  const lists = () => mock.mock.calls.filter(([url, init]) => url === '/api/v1/fleet/targets' && (init?.method ?? 'GET') === 'GET').length;
+  const before = lists();
+
+  deadline.abort(new DOMException('signal timed out', 'TimeoutError'));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('No answer after 30 seconds.');
+  expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  await waitFor(() => expect(lists()).toBeGreaterThan(before));
+});
+
 it('removes a device once confirmed', async () => {
   const { mock } = engine([ap]);
   open();

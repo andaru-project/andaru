@@ -2770,6 +2770,7 @@ export interface CatalogArgs {
   "nav.vpn.openvpn": Record<never, never>;
   "nav.vpn.wireguard": Record<never, never>;
   "netplane.api.authRequired": Record<never, never>;
+  "netplane.api.changeTimeout": Record<never, never>;
   "netplane.api.tokenEmpty": Record<never, never>;
   "netplane.api.tokenRefused": Record<never, never>;
   "netplane.api.tokenUnchecked": { status: string | number };

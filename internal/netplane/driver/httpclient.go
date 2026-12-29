@@ -116,15 +116,15 @@ func DoJSON(ctx context.Context, client *http.Client, method, url string, auth f
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(e.Error, &nested)
-		return &StatusError{Code: resp.StatusCode, Message: cleanMessage(cmp.Or(e.Message, e.ErrorMessage, nested.Message))}
+		return &StatusError{Code: resp.StatusCode, Message: CleanMessage(cmp.Or(e.Message, e.ErrorMessage, nested.Message))}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(out)
 }
 
-// cleanMessage makes a device's error text safe for logs and the UI: control and line or
+// CleanMessage makes a device's error text safe for logs and the UI: control and line or
 // paragraph separator characters become spaces, format characters (bidi, zero-width) go, and
 // the text is cut to 300 characters.
-func cleanMessage(s string) string {
+func CleanMessage(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case unicode.Is(unicode.Cf, r):

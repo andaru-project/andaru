@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -50,6 +49,11 @@ type Scheduler struct {
 	// mark re-solves even when nothing new went offline.
 	topoStale bool
 	status    map[string]TargetStatus
+	// generation is each target's current one; a target never changed has none, and its configuration 0.
+	generation map[string]uint64
+	// commitMu is read-held from a result's generation check until it is stored, never while a device is read, so
+	// that after Supersede no older result is stored.
+	commitMu sync.RWMutex
 
 	// pollLocks serializes polls of one target (background loop vs manual API poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
@@ -68,6 +72,7 @@ func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Lo
 		logger:     logger,
 		maxBackoff: 2 * time.Minute,
 		status:     make(map[string]TargetStatus),
+		generation: make(map[string]uint64),
 	}
 }
 
@@ -100,7 +105,8 @@ func (s *Scheduler) Run(ctx context.Context, targets []driver.TargetConfig) {
 const offlineAfterFailures = 2
 
 // PollOnce executes a single synchronous poll cycle for cfg, persisting state,
-// emitting diff events, and updating the solved topology snapshot.
+// emitting diff events, and updating the solved topology snapshot. The result of a configuration that was replaced or
+// removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, without an error.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
 	lock, _ := s.pollLocks.LoadOrStore(cfg.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -120,6 +126,11 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 	}
 	if err != nil && ctx.Err() != nil {
 		return err // shutdown or caller cancellation, not a target failure
+	}
+	s.commitMu.RLock()
+	defer s.commitMu.RUnlock()
+	if s.superseded(cfg) {
+		return nil
 	}
 	if err != nil {
 		// Retried on every failure past the threshold, so a failed mark is recovered; it
@@ -271,11 +282,22 @@ func (s *Scheduler) Status() map[string]TargetStatus {
 	return out
 }
 
-// Forget drops a target's status: it tells of a configuration that was replaced or removed.
-func (s *Scheduler) Forget(targetID string) {
+// Supersede starts a new generation of a target whose configuration is replaced or removed, and drops its status. Its
+// new configuration carries the returned generation. Once it returns, no poll of an earlier one stores anything.
+func (s *Scheduler) Supersede(targetID string) uint64 {
+	s.commitMu.Lock()
+	defer s.commitMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.status, targetID)
+	s.generation[targetID]++
+	return s.generation[targetID]
+}
+
+func (s *Scheduler) superseded(cfg driver.TargetConfig) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cfg.Generation != s.generation[cfg.ID]
 }
 
 func (s *Scheduler) runTarget(ctx context.Context, cfg driver.TargetConfig) {
@@ -360,19 +382,27 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 // reaches the log and whoever may read or poll targets.
 func withoutSecrets(err error, secrets map[string]string) error {
 	text := err.Error()
-	values := make([]secret.SecretValue, 0, len(secrets))
+	// A device's own message reaches the error cleaned (driver.DoJSON), which changes a credential with a line break or
+	// spaces around it.
+	var forms []string
 	for _, v := range secrets {
+		forms = append(forms, v, driver.CleanMessage(v))
+	}
+	values := make([]secret.SecretValue, 0, len(forms))
+	for _, v := range forms {
 		values = append(values, secret.SecretValue(v))
 	}
 	text = redact.Text(text, redact.Forms(values))
 	// Forms leaves out what is too short to look for in any text; this text is about this target alone. The longest
-	// go first, as one may hold another.
-	for _, v := range slices.SortedFunc(maps.Values(secrets), func(a, b string) int { return len(b) - len(a) }) {
+	// go first, as one may hold another, and all in one pass, so that none matches in a mark left for another.
+	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	var short []string
+	for _, v := range forms {
 		if v != "" && len(v) < redact.MinSecret {
-			text = strings.ReplaceAll(text, v, redact.Redacted)
+			short = append(short, v, redact.Redacted)
 		}
 	}
-	return errors.New(text)
+	return errors.New(strings.NewReplacer(short...).Replace(text))
 }
 
 func hasKey[K comparable, V any](m map[K]V, k K) bool {

@@ -179,11 +179,11 @@ func TestDoJSON(t *testing.T) {
 			t.Errorf("%s: err = %v, status %d", tc.path, err, HTTPStatus(wrapped))
 		}
 	}
-	if got := cleanMessage("bad\u2028key\u202e\u200bend"); got != "bad keyend" {
-		t.Errorf("cleanMessage = %q", got)
+	if got := CleanMessage("bad\u2028key\u202e\u200bend"); got != "bad keyend" {
+		t.Errorf("CleanMessage = %q", got)
 	}
-	if long := cleanMessage(strings.Repeat("x", 400)); len([]rune(long)) != 301 {
-		t.Errorf("cleanMessage kept %d runes", len([]rune(long)))
+	if long := CleanMessage(strings.Repeat("x", 400)); len([]rune(long)) != 301 {
+		t.Errorf("CleanMessage kept %d runes", len([]rune(long)))
 	}
 	if HTTPStatus(errors.New("dial")) != 0 {
 		t.Error("HTTPStatus of a non-HTTP error is not 0")

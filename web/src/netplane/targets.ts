@@ -133,7 +133,7 @@ export function driverValues(driver: string, settings: Record<string, unknown> =
   return Object.fromEntries((driverForms[driver]?.fields ?? []).map(({ key, secret, toggle, options }) => {
     const saved = secret ? undefined : settings[key];
     if (toggle) return [key, typeof saved === 'boolean' ? saved : toggle.on];
-    return [key, typeof saved === 'string' ? saved : options?.[0].value ?? ''];
+    return [key, typeof saved === 'string' ? saved.trim() : options?.[0].value ?? ''];
   }));
 }
 
