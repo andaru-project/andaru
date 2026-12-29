@@ -1,0 +1,18 @@
+[Unit]
+Description=Count the starts of an Andaru update in the boot loader
+DefaultDependencies=no
+ConditionKernelCommandLine=ostree
+RequiresMountsFor=/var /boot /sysroot
+After=local-fs.target andaru-update-state.service
+# Stopped after it, once the update is the default entry of the boot loader, or has failed to become it.
+Before=ostree-finalize-staged.service final.target
+Conflicts=final.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+SyslogIdentifier=andaru-update-state
+ExecStop=/usr/libexec/andaru-update-state arm
+
+[Install]
+WantedBy=multi-user.target

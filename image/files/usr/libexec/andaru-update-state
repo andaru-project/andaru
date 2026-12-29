@@ -5,6 +5,7 @@
 #   boot   before anything of Andaru starts (andaru-update-state.service): compares the record with the booted image
 #   back   after the check failed (andaru-update-back.service): restarts into the image that the trial came from
 #   passed says by its status whether the running image passed
+#   arm    at each shutdown (andaru-update-arm.service): has the boot loader count the starts of an update
 #   clean  once the services have started (andaru-update-clean.service): deletes the snapshots that no trial names
 # The record is JSON, which internal/update reads and writes too:
 #   passed  the images that passed the check, each as <stateroot>/deploy/<commit>.<serial>
@@ -13,7 +14,8 @@
 #   failed  the last update that did not pass: the trial's image, version, digest, booted, checks, why and detail, with
 #           at (when it ended) and reverted (the image before it runs again, with the state from before the update). Gone
 #           once an update has passed
-# why is checks, boots (three boots without a result), left (another image was started) or snapshot (there was none).
+# why is checks, boots (three boots without a result), left (another image was started), snapshot (there was none)
+# or start (it never got to this script, so that the boot loader started the image before it).
 # shellcheck disable=SC2016 # jq's variables
 set -eu
 umask 077
@@ -23,9 +25,11 @@ state=$lib/andaru
 dir=$lib/andaru-update
 record=$dir/record.json
 snapshot=$dir/snapshot
+counter=${ANDARU_COUNTER:-/usr/share/andaru/grub-custom.cfg}
 # Room for the way back on a disk that fills during the trial: noting it and the exchange itself write to the file system.
 # It is deleted with the leftovers.
 reserve=$dir/gone.reserve
+boot=${ANDARU_BOOT:-/boot}
 again=10 # table's status for an image whose three boots brought no result
 
 load() {
@@ -45,6 +49,11 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 random() { cat /proc/sys/kernel/random/uuid; }
 passed() { printf %s "$rec" | jq -e --arg image "$1" 'any(.passed[]?; . == $image)' >/dev/null; }
 
+# The image that runs. Not by the kernel's link: ostree replaces it when a deployment comes or goes.
+running() {
+	ostree admin status --json >"$tmp"
+	jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp"
+}
 # The deployments on the disk in the boot loader's order, the default one first: name and index. A staged one is none yet.
 deployments() {
 	ostree admin status --json >"$tmp" # not into a pipe, which would hide its failure
@@ -85,10 +94,10 @@ set_default() {
 	esac
 }
 
-# The record's words for the image that runs.
+# describe IMAGE: the record's words for it.
 describe() {
-	commit=${booted##*/}
-	version=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "${ANDARU_OS_RELEASE:-/usr/lib/os-release}")
+	commit=${1##*/}
+	version=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$sysroot/ostree/deploy/$1/usr/lib/os-release") || version=
 	digest=$(ostree show --print-metadata-key=ostree.manifest-digest "${commit%.*}" 2>/dev/null | tr -d "'") || digest=
 }
 # end REVERTED closes the trial as failed.
@@ -172,7 +181,7 @@ delete_gone() {
 # the next start must not be another image's with this one's state.
 begin() {
 	set_default "$booted"
-	describe
+	describe "$booted"
 	save --arg from "$1" --arg snapshot "$2" --arg image "$booted" --arg version "$version" --arg digest "$digest" \
 		--arg booted "$(now)" '.trial = {from: $from, image: $image, snapshot: $snapshot, boots: 1,
 		version: $version, digest: $digest, booted: $booted}'
@@ -232,7 +241,7 @@ go_back() {
 			exit 1
 		fi
 		# Without a trial nothing was changed yet, so nothing is put back. The disk may be too full to say so.
-		describe
+		describe "$booted"
 		rec=$(printf %s "$rec" | jq -c --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
 			--arg detail "$2" --arg booted "$began" \
 			'.trial = {image: $image, version: $version, digest: $digest, booted: $booted, why: $why, detail: $detail}')
@@ -243,17 +252,56 @@ go_back() {
 	systemctl --no-block reboot
 }
 
+# The boot loader's count of an update's starts (grub-custom.cfg): how many are left, empty when it does not count.
+starts() {
+	[ ! -e "$boot/grub2/grubenv" ] || grub2-editenv "$boot/grub2/grubenv" list | sed -n 's/^andaru_starts=//p'
+}
+# grub_env ARGUMENT... changes the boot loader's variables. /boot is mounted read-only, so it is mounted again in a mount
+# namespace of its own, as ostree does.
+grub_env() {
+	unshare -m sh -c 'mount -o remount,rw "$1" && shift && grub2-editenv "$@" && sync -f "$1"' sh "$boot" "$boot/grub2/grubenv" "$@"
+}
+# arm has the boot loader count the next starts, when they are those of an image that has not passed, and this one has.
+# Another installation, as after a factory reset, has no way back to this one.
+arm() {
+	booted=$(running)
+	next=$(deployments | sed -n '1s/ .*//p')
+	if ! passed "$booted" || passed "$next" || [ "${next%%/*}" != "${booted%%/*}" ]; then return; fi
+	if ! cmp -s "$counter" "$boot/grub2/custom.cfg"; then
+		unshare -m sh -c 'mount -o remount,rw "$1" && cp "$2" "$1/grub2/custom.cfg.new" && sync "$1/grub2/custom.cfg.new" &&
+			mv "$1/grub2/custom.cfg.new" "$1/grub2/custom.cfg"' sh "$boot" "$counter"
+	fi
+	grub_env set andaru_starts=3
+}
+# started looks at the count once an image got here. When a step fails, the count stays, and so does what the boot loader
+# starts: the next start comes here again.
+started() {
+	left=$(starts)
+	[ -n "$left" ] || return 0
+	next=$(deployments | sed -n '1s/ .*//p')
+	if [ "$next" != "$booted" ]; then
+		# Chosen in the boot menu, with starts of the update left; or it is not known to work either.
+		if [ "$left" != 0 ] || ! passed "$booted" || [ -n "$(get .trial.image)" ]; then return 0; fi
+		echo "$next did not start, so $booted runs again" >&2
+		describe "$next"
+		save --arg image "$next" --arg version "$version" --arg digest "$digest" --arg at "$(now)" \
+			'.failed = {image: $image, version: $version, digest: $digest, why: "start", at: $at, reverted: true}'
+		set_default "$booted"
+	fi
+	grub_env unset andaru_starts
+}
+
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 case ${1:-} in
-boot | table)
+boot | table | started)
 	load
 	# The kernel names the image by a link, which another boot entry may have tomorrow.
 	booted=$(sed -n 's/^\(.* \)\{0,1\}ostree=\([^ ]*\).*$/\2/p' "${ANDARU_CMDLINE:-/proc/cmdline}")
 	booted=$(readlink -e "$sysroot$booted")
 	booted=${booted#"$(readlink -e "$sysroot")"/ostree/deploy/}
-	if [ "$1" = table ]; then
-		table
+	if [ "$1" != boot ]; then
+		"$1"
 		exit
 	fi
 	began=$(now) # before the snapshot, which may take a while: from here on the logs tell of its failure
@@ -262,6 +310,9 @@ boot | table)
 		chmod 0711 "$state"
 	fi
 	leftovers || : # one that stays is in the way of the next snapshot only, which says so
+	# It is no reason to stop a boot.
+	sh "$0" started || echo "what the boot loader counted is not noted" >&2
+	load
 	# A shell of its own, which ends at the first command that fails, and whose words are the reason.
 	status=0
 	sh "$0" table 2>"$tmp" || status=$?
@@ -287,9 +338,7 @@ boot | table)
 	;;
 passed)
 	load
-	# Not by the kernel's link: ostree replaces it when a deployment comes or goes.
-	ostree admin status --json >"$tmp"
-	passed "$(jq -r '.deployments[] | select(.booted) | "\(.stateroot)/deploy/\(.checksum).\(.serial)"' "$tmp")"
+	passed "$(running)"
 	;;
 back)
 	load
@@ -308,6 +357,10 @@ back)
 	sleep 600
 	systemctl --no-block start andaru-update-trial.service
 	;;
+arm)
+	load
+	arm
+	;;
 clean)
 	load
 	[ -z "$(get .trial.image)" ] || exit 0 # the check was stopped, and the trial needs its reserve
@@ -315,7 +368,7 @@ clean)
 	delete_gone
 	;;
 *)
-	echo "usage: $0 boot|back|passed|clean" >&2
+	echo "usage: $0 boot|back|passed|arm|clean" >&2
 	exit 2
 	;;
 esac

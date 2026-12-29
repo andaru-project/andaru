@@ -3778,6 +3778,7 @@
   "engine.update.why.noResult": "The check after the reboot ended without a result.",
   "engine.update.why.other": "The reason is one that this version of Andaru does not know.",
   "engine.update.why.snapshot": "The copy of Andaru's state that is needed to go back could not be prepared. The usual cause is a full disk.",
+  "engine.update.why.start": "It did not start. After three attempts, the previous version was started.",
   "firewall.counters.attempts": "Attempts (est.)",
   "firewall.counters.bytes": "Bytes",
   "firewall.counters.packets": "Packets",

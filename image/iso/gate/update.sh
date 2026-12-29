@@ -13,6 +13,7 @@
 #   update.sh before FS               leaves in the state what the failed update must not change
 #   update.sh undone FS               the box came back from an update whose engine did not start: the update ran, and the
 #                                     state is the one from before it
+#   update.sh unstarted               the box came back from an update whose kernel panicked
 # The first two write to /etc, so that they hold after the update. What verifies an image,
 # /etc/containers/policy.json, stays the image's own.
 set -eu
@@ -81,8 +82,17 @@ undone)
 	[ "$(cat /var/lib/andaru/gate)" = before ]
 	[ "$2" != btrfs ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
 	;;
+unstarted)
+	cat $updates/record.json
+	grub2-editenv /boot/grub2/grubenv list
+	jq -e '.trial == null and .failed.why == "start" and .failed.reverted' $updates/record.json
+	# The box's own arguments, by which it restarted, and the image that runs as the first entry.
+	grep -qw panic=10 /proc/cmdline
+	ostree admin status --json | jq -e '.deployments[0].booted'
+	! grub2-editenv /boot/grub2/grubenv list | grep andaru_starts
+	;;
 *)
-	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS" >&2
+	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS | unstarted" >&2
 	exit 2
 	;;
 esac

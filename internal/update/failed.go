@@ -18,6 +18,7 @@ const (
 	whyUnknownResult msg.Key = "update.why.noResult"
 	whyBootsText     msg.Key = "update.why.boots"
 	whyLeftText      msg.Key = "update.why.left"
+	whyStartText     msg.Key = "update.why.start"
 	whySnapshotText  msg.Key = "update.why.snapshot"
 	whyOther         msg.Key = "update.why.other"
 
@@ -40,6 +41,7 @@ const (
 	WhyBoots    Why = "boots"
 	WhyLeft     Why = "left"
 	WhySnapshot Why = "snapshot"
+	WhyStart    Why = "start"
 )
 
 // Failed is the last update that did not pass, as andaru-update-state records it.
@@ -107,6 +109,8 @@ func (f Failed) Reason() *msg.Error {
 		return msg.New(whyBootsText)
 	case WhyLeft:
 		return msg.New(whyLeftText)
+	case WhyStart:
+		return msg.New(whyStartText)
 	case WhySnapshot:
 		return msg.New(whySnapshotText)
 	}

@@ -24,6 +24,7 @@
 #   - while an update is on trial, a change is refused; what fails on the box is noted for the trial of the next one;
 #   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it
 #     (#712);
+#   - after an update whose kernel panics, the boot loader starts the image before it, which stays the default one;
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
 #     chosen, on the box installed, updated and reset (var.sh);
 #   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
@@ -100,15 +101,15 @@ blob() {
 	mv "$2" "$1/blobs/sha256/$3"
 	echo "{\"digest\": \"sha256:$3\", \"size\": $4}"
 }
-# add_layer LAYOUT [DROP-IN]: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so
-# another digest, which it prints. The engine's unit gets the text DROP-IN.
+# add_layer LAYOUT [FILE TEXT]: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so
+# another digest, which it prints. FILE, below /usr/lib, gets the text TEXT.
 add_layer() {
 	tmp=$1/new
 	mkdir -p "$tmp/usr/share/andaru"
 	echo "The install gate's update" >"$tmp/usr/share/andaru/gate-update"
 	if [ -n "${2:-}" ]; then
-		mkdir -p "$tmp/usr/lib/systemd/system/andaru-engine.service.d"
-		echo "$2" >"$tmp/usr/lib/systemd/system/andaru-engine.service.d/gate.conf"
+		mkdir -p "$(dirname "$tmp/usr/lib/$2")"
+		echo "$3" >"$tmp/usr/lib/$2"
 	fi
 	tar -C "$tmp" --owner=0 --group=0 --mode=u=rwX,go=rX -cf "$tmp/layer" usr
 	diff=sha256:$(sha256sum "$tmp/layer" | cut -d ' ' -f 1)
@@ -609,10 +610,9 @@ update rollback 200 .rollbackQueued
 rebooted "$installed"
 
 log "an update whose engine cannot start"
-broken=$(add_layer "$work/image" '[Service]
+broken=$(add_layer "$work/image" systemd/system/andaru-engine.service.d/gate.conf '[Service]
 ExecStartPre=+/bin/sh -c "echo after >/var/lib/andaru/gate; touch /var/gate-broken; exit 1"')
 push_update
-rm -r "$work/image"
 root_shell
 as_root before 60 "sh update.sh before $FS" || fail "the box takes no file: $(echo "$out" | tail -n 20)"
 # Not checked for first: after a rollback, bootc goes on naming the update that it knew before as the available one.
@@ -622,6 +622,16 @@ rebooted "$installed" 1200
 root_shell
 as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
+
+log "an update whose kernel panics"
+broken=$(add_layer "$work/image" bootc/kargs.d/90-gate.toml 'kargs = ["rdinit=/nonexistent"]')
+push_update
+rm -r "$work/image"
+update stage 202 .
+until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/system/update
+rebooted "$installed" 600
+root_shell
+as_root unstarted 60 'sh update.sh unstarted' || fail "the box after the update that did not start: $(echo "$out" | tail -n 20)"
 
 if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"

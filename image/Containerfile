@@ -166,7 +166,7 @@ RUN sed -i "s|@PFBLOCKERNG@|$(cat /usr/lib/pfblockerng/COMMIT)|" /usr/share/lice
     echo '/var/lib/andaru/containers /var/lib/containers' >>/etc/selinux/targeted/contexts/files/file_contexts.subs_dist && \
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
     systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-netplane.socket andaru-firewall-log.service andaru-network-boot.service \
-        andaru-update-state.service andaru-update-trial.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
+        andaru-update-state.service andaru-update-trial.service andaru-update-arm.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
         andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service \
         pfblockerng-core.service pfblockerng-outpost.service && \
     systemctl disable sshd.service zincati.service strongswan.service miniupnpd.service prometheus-node-exporter.service rsyslog.service && \

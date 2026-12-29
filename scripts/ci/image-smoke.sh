@@ -131,7 +131,7 @@ state() {
 	got=$(systemctl is-enabled "$1" 2>/dev/null || true)
 	[ "$got" = "$2" ] || fail "$1 is $got, not $2"
 }
-for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-netplane.socket andaru-firewall-log.service andaru-network-boot.service andaru-update-state.service andaru-update-trial.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
+for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-netplane.socket andaru-firewall-log.service andaru-network-boot.service andaru-update-state.service andaru-update-trial.service andaru-update-arm.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
 	andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service \
 	pfblockerng-core.service pfblockerng-outpost.service; do
 	state "$u" enabled
@@ -155,7 +155,10 @@ done
 # The way back from a failed update is a shell script, which must not fail for a missing tool.
 u=/usr/libexec/andaru-update-state
 matchpathcon "$u" | grep -q ":bin_t:" || fail "$u is $(matchpathcon "$u")"
-command -v btrfs >/dev/null && command -v flock >/dev/null && command -v ostree >/dev/null || fail "$u lacks btrfs, flock or ostree"
+command -v btrfs >/dev/null && command -v flock >/dev/null && command -v ostree >/dev/null && command -v grub2-editenv >/dev/null ||
+	fail "$u lacks btrfs, flock, ostree or grub2-editenv"
+grub2-script-check /usr/share/andaru/grub-custom.cfg || fail "GRUB cannot read what counts an update's starts"
+grep -q custom.cfg /usr/lib/bootupd/grub2-static/configs.d/41_custom.cfg || fail "GRUB reads no custom.cfg"
 mv --help | grep -q -e --exchange || fail "mv has no --exchange"
 # /var is mounted by the generator, before the var.mount that ostree writes.
 g=/usr/lib/systemd/system-generators/andaru-var-generator
