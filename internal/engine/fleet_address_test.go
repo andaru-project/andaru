@@ -118,6 +118,9 @@ func TestDeviceAddresses(t *testing.T) {
 	if got := refusal(d.dialControl("unix", "/run/andaru/engine.sock", nil)); got != fleetUnixSocketForbidden {
 		t.Errorf("a Unix socket = %q", got)
 	}
+	if got := refusal(d.dialControl("unix", "192.168.1.20:443", nil)); got != fleetUnixSocketForbidden {
+		t.Errorf("a Unix socket = %q", got)
+	}
 	// Without the routes or the uplinks nothing can be told, so nothing is connected to.
 	noUplinks := addressFixture()
 	noUplinks.ReadUplinks = func(context.Context) ([]string, error) { return nil, errors.New("no live filter") }
