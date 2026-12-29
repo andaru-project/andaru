@@ -83,8 +83,14 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 
 func newTestServer(t *testing.T, token string) (*Server, *events.Bus) {
 	t.Helper()
+	return newTestServerIn(t, t.TempDir(), token)
+}
+
+// newTestServerIn keeps the server's database, api.db, in dir.
+func newTestServerIn(t *testing.T, dir, token string) (*Server, *events.Bus) {
+	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
+	st, err := store.Open(ctx, filepath.Join(dir, "api.db"))
 	if err != nil {
 		t.Fatalf("Open store: %v", err)
 	}
@@ -381,24 +387,8 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 
 // A result goes back to whoever ran the diagnostic and is written nowhere in the database, whatever the table.
 func TestDiagnosticResultsAreNotSaved(t *testing.T) {
-	srv, _ := newTestServer(t, "")
-	ctx := context.Background()
 	dir := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(dir, "api.db"))
-	if err != nil {
-		t.Fatalf("Open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	snap, err := apiMockDriver{}.Poll(ctx, srv.opts.Targets[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.SaveSnapshot(ctx, snap); err != nil {
-		t.Fatal(err)
-	}
-	opts := srv.opts
-	opts.Store = st
-	srv = New(opts)
+	srv, _ := newTestServerIn(t, dir, "")
 
 	for _, body := range []string{
 		`{"kind":"fdb_lookup","target":"not-kept.example"}`,

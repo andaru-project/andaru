@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -546,16 +547,32 @@ func TestOpenErasesSavedDiagnosticRuns(t *testing.T) {
 		if _, err := rawDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS diagnostic_runs (id TEXT PRIMARY KEY, result_json TEXT NOT NULL)`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := rawDB.ExecContext(ctx, `INSERT INTO diagnostic_runs VALUES ('diag-1', ?)`, output); err != nil {
+		// Rows over several pages, most of them pruned as the older version did: their text stays in the free pages.
+		for i := range 40 {
+			if _, err := rawDB.ExecContext(ctx, `INSERT INTO diagnostic_runs VALUES (?, ?)`, fmt.Sprint("diag-", i), strings.Repeat(output, 50)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := rawDB.ExecContext(ctx, `DELETE FROM diagnostic_runs WHERE id <> 'diag-1'`); err != nil {
 			t.Fatal(err)
 		}
 		if err := rawDB.Close(); err != nil {
 			t.Fatal(err)
 		}
 
+		if raw, err := os.ReadFile(dbPath); err != nil || bytes.Count(raw, []byte(output)) <= 50 {
+			t.Fatalf("the database file does not hold the pruned rows (read error: %v)", err)
+		}
+
 		st, err := Open(ctx, dbPath)
 		if err != nil {
 			t.Fatalf("Open: %v", err)
+		}
+		// Before Close, which would empty the write-ahead log.
+		for _, name := range []string{dbPath, dbPath + "-wal"} {
+			if raw, err := os.ReadFile(name); err != nil || bytes.Contains(raw, []byte(output)) {
+				t.Fatalf("%s still holds saved output (read error: %v)", filepath.Base(name), err)
+			}
 		}
 		var tables int
 		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE tbl_name = 'diagnostic_runs'`).Scan(&tables); err != nil || tables != 0 {
@@ -563,9 +580,6 @@ func TestOpenErasesSavedDiagnosticRuns(t *testing.T) {
 		}
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
-		}
-		if raw, err := os.ReadFile(dbPath); err != nil || bytes.Contains(raw, []byte(output)) {
-			t.Fatalf("the database file still holds the saved output (read error: %v)", err)
 		}
 	}
 }

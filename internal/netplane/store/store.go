@@ -132,13 +132,19 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 
-	// Applied at every open: an older version, run again after a rollback, creates and fills the table anew.
-	m3, err := migrationsFS.ReadFile("migrations/0003_drop_diagnostic_runs.sql")
-	if err != nil {
-		return fmt.Errorf("read migration 0003: %w", err)
+	// Applied whenever the table is there, not once: an older version, run again after a rollback, creates and fills it anew.
+	var hasRuns int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'diagnostic_runs'`).Scan(&hasRuns); err != nil {
+		return err
 	}
-	if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
-		return fmt.Errorf("apply migration 0003: %w", err)
+	if hasRuns > 0 {
+		m3, err := migrationsFS.ReadFile("migrations/0003_drop_diagnostic_runs.sql")
+		if err != nil {
+			return fmt.Errorf("read migration 0003: %w", err)
+		}
+		if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
+			return fmt.Errorf("apply migration 0003: %w", err)
+		}
 	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?)`,
