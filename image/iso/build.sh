@@ -95,19 +95,23 @@ coreos_installer download --image-url "$url" --directory /w
 volume=$(xorriso -indev "$work/$iso" -pvd_info 2>/dev/null | sed -n 's/^Volume Id *: //p')
 [ "$volume" = "fedora-coreos-$build" ] || fail "$iso's volume ID is '$volume', not fedora-coreos-$build"
 
-# From a BIOS, the x86_64 ISO starts with isolinux, which Fedora CoreOS takes from outside its own packages, and from
-# another Fedora release at times. The file on the ISO says from which: builds of one release have the same.
+# From a BIOS, the x86_64 ISO starts with isolinux, which Fedora CoreOS takes from outside its own packages: from the
+# syslinux that was current when it composed the ISO, at times the previous Fedora release's. The file on the ISO says
+# which, among those that Fedora's repositories hold: each release's first and its newest.
 if [ "$arch" = x86_64 ]; then
-	xorriso -osirrox on -indev "$work/$iso" -extract /isolinux/ldlinux.c32 "$work/ldlinux.c32" 2>/dev/null
+	xorriso -osirrox on -indev "$work/$iso" -extract /isolinux/ldlinux.c32 "$work/ldlinux.c32" 2>/dev/null ||
+		fail "$iso has no isolinux/ldlinux.c32"
 	# shellcheck disable=SC2016 # this script runs inside the image
 	"$engine" run --rm -v "$work:/w:z" "$repo@$amd64" sh -c '
 		. /usr/lib/os-release
 		for release in "$VERSION_ID" $((VERSION_ID - 1)); do
-			dnf -q -y --releasever="$release" download --destdir "/tmp/$release" syslinux-nonlinux >&2 || continue
-			rpm2cpio "/tmp/$release/"*.rpm | cpio -i --quiet --to-stdout ./usr/share/syslinux/ldlinux.c32 |
-				cmp -s - /w/ldlinux.c32 || continue
-			exec rpm -qp --qf "%{NEVRA} https://kojipkgs.fedoraproject.org/packages/syslinux/%{VERSION}/%{RELEASE}/src/%{SOURCERPM}\n" \
-				"/tmp/$release/"*.rpm
+			dnf -q -y --releasever="$release" download --destdir "/tmp/$release" \
+				$(dnf -q --releasever="$release" repoquery syslinux-nonlinux) >&2 || continue
+			for rpm in "/tmp/$release/"*.rpm; do
+				rpm2cpio "$rpm" | cpio -i --quiet --to-stdout ./usr/share/syslinux/ldlinux.c32 |
+					cmp -s - /w/ldlinux.c32 || continue
+				exec rpm -qp --qf "%{NEVRA} https://kojipkgs.fedoraproject.org/packages/syslinux/%{VERSION}/%{RELEASE}/src/%{SOURCERPM}\n" "$rpm"
+			done
 		done
 		exit 1
 	' >>"$work/SOURCES.txt" || fail "no syslinux of Fedora is the one on $iso"
