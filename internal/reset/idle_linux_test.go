@@ -10,16 +10,19 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
 	for name, tc := range map[string]struct {
 		busy int // how many answers name a running job
-		idle bool
-	}{"idle": {0, true}, "a job that ends": {3, true}, "a job that does not end": {1 << 30, false}} {
+		want error
+		took time.Duration
+	}{"idle": {0, nil, 0}, "a job that ends": {3, nil, 3 * idlePoll}, "a job that does not end": {1 << 30, errRealizing, idleWait}} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var seen [][]string
+				start := time.Now()
 				err := CheckApplyIdle(t.Context(), t.TempDir(), func(_ context.Context, _ string, args ...string) ([]byte, error) {
 					seen = append(seen, slices.Clone(args))
 					if len(seen) <= tc.busy {
@@ -27,8 +30,8 @@ func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
 					}
 					return nil, nil
 				})
-				if (err == nil) != tc.idle {
-					t.Error(err)
+				if took := time.Since(start); !errors.Is(err, tc.want) || took != tc.took {
+					t.Errorf("after %v: %v", took, err)
 				}
 				for _, unit := range []string{"andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service"} {
 					if !slices.Contains(seen[0], unit) {
@@ -37,6 +40,20 @@ func TestCheckApplyIdleWaitsForTheRealizers(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// The job may be an apply, which then waits for its confirmation: it is seen although it came after the first look.
+func TestCheckApplyIdleSeesTheApplyThatEnded(t *testing.T) {
+	dir := t.TempDir()
+	err := CheckApplyIdle(t.Context(), dir, func(context.Context, string, ...string) ([]byte, error) {
+		if err := os.MkdirAll(filepath.Join(dir, "generations"), 0o700); err != nil {
+			return nil, err
+		}
+		return nil, os.WriteFile(filepath.Join(dir, "generations", "pointers.json"), []byte(`{"confirmed":1,"lastKnownGood":1,"pending":2,"live":2}`), 0o600)
+	})
+	if err == nil { // without root it is refused for its owner
+		t.Error("an apply that waits for its confirmation was not seen")
 	}
 }
 

@@ -36,11 +36,14 @@ var errRealizing = errors.New("independent realization work is queued or running
 // queued or running and does not end within idleWait.
 func CheckApplyIdle(ctx context.Context, stateDir string, run func(context.Context, string, ...string) ([]byte, error)) error {
 	for end := time.Now().Add(idleWait); ; {
-		// Read again each time: the job waited for may have been an apply, which now waits for its confirmation.
 		if err := CheckPendingApply(stateDir); err != nil {
 			return err
 		}
 		err := idleUnits(ctx, run, "andaru-realize-*.service", "andaru-leases.service", "andaru-prefixes.service")
+		if err == nil {
+			// The job that ended may have been an apply, which now waits for its confirmation.
+			return CheckPendingApply(stateDir)
+		}
 		if !errors.Is(err, errRealizing) || !time.Now().Before(end) {
 			return err
 		}
