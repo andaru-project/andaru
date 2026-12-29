@@ -80,6 +80,12 @@ func TestAuthorizationChangingConfirmationRequiresNewHumanAdministrator(t *testi
 	assertAPIError(t, b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", serviceSession), http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED")
 	denied(2)
 
+	// A person who is no administrator cannot confirm by signing in again, so an old session is recorded too.
+	b.identities.accounts[accountID] = identity.Account{ID: accountID, Kind: identity.Human, Enabled: true}
+	assertAPIError(t, b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", old), http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED")
+	denied(3)
+	b.identities.accounts[accountID] = admin
+
 	fresh := identity.Principal{Account: admin, Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, Capabilities: capabilities, SessionSelector: strings.Repeat("s", 43), AuthorizationEpoch: b.authorizationState().AuthorizationEpoch}
 	response := b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", fresh)
 	if response.Code != http.StatusOK {
