@@ -1,7 +1,8 @@
 package engine
 
 import (
-	"math"
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -16,7 +18,7 @@ import (
 // denials returns the refusals for want of a permission that the security audit holds.
 func denials(t *testing.T, audits *audit.Store) []audit.Event {
 	t.Helper()
-	events, err := audits.ListEventsBefore(t.Context(), math.MaxInt64, 100)
+	events, err := audits.ListEventsBefore(t.Context(), 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +60,13 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 	writer := adminSession(authz.ConfigurationRead, authz.ConfigurationWrite)
 	token := adminToken([]string{authz.AdministratorRoleID}, authz.Catalog())
 	narrowToken := adminToken([]string{authz.AdministratorRoleID}, []authz.Capability{authz.TokensManageAll})
+	everything, err := json.Marshal(authz.Catalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovery := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.api.backups.executeRestore(w, r, backup.Documents{}, restoreOptions{OperationID: "refused-restore-1", RootAdministrator: &rootAdministratorOptions{}}, nil, "")
+	})
 	const batch = "/api/v1/config/changes"
 	operation := func(op string) string { return `{"operations":[` + op + `]}` }
 
@@ -83,10 +92,12 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 		"admin's password":          {identityAPI, token, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"another-long-password-1"}`, identityAdminPasswordRootOnly},
 		"another's tokens":          {identityAPI, personSession(authz.TokensManageSelf), http.MethodGet, "/api/v1/tokens?accountId=" + service.ID, "", identityTokensListOwnOnly},
 		"another's token, revoked":  {identityAPI, personSession(authz.TokensManageSelf), http.MethodDelete, "/api/v1/tokens/" + issued.Selector, "", identityTokensRevokeOwnOnly},
-		"token of a wider scope":    {identityAPI, adminSession(authz.TokensManageSelf), http.MethodPost, "/api/v1/tokens", `{"accountId":"` + p.admin.ID + `","name":"all","scope":["` + joinCapabilities(authz.Catalog()) + `"],"noExpiry":true}`, identityForbidden},
+		"token of a wider scope":    {identityAPI, adminSession(authz.TokensManageSelf), http.MethodPost, "/api/v1/tokens", `{"accountId":"` + p.admin.ID + `","name":"all","scope":` + string(everything) + `,"noExpiry":true}`, identityForbidden},
 		"secrets' export":           {p.api.backups, adminSession(authz.BackupsCreate), http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
 		"secrets' export, token":    {p.api.backups, token, http.MethodPost, backupPath, `{"includeSecrets":true,"passphrase":"` + syncTestPassphrase + `","password":"` + password + `"}`, backupSecretExportForbidden},
 		"restore":                   {p.api.backups, narrowToken, http.MethodPost, restorePath, "", backupRestoreForbidden},
+		"recovery administrator":    {recovery, token, http.MethodPost, restorePath, "", backupRecoveryAdminRootOnly},
+		"settings history":          {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/history", `{"password":"` + password + `","head":""}`, backupSecretExportForbidden},
 		"settings signers":          {p.api, adminSession(authz.BackupsCreate), http.MethodPut, "/api/v1/sync/signers", `{"password":"` + password + `","allowedSigners":[]}`, backupSecretExportForbidden},
 		"settings identity":         {p.api, adminSession(authz.BackupsCreate), http.MethodPost, "/api/v1/sync/identity", `{"password":"` + password + `"}`, backupSecretExportForbidden},
 		"settings role by a token":  {p.api, token, http.MethodPut, "/api/v1/sync/role", `{"role":"active"}`, identityReauthNeedsBrowserSession},
@@ -128,6 +139,20 @@ func TestRefusalsByHandlersAreAudited(t *testing.T) {
 	}
 }
 
+// A client that leaves before it is refused is audited too.
+func TestARefusalIsAuditedOnceItsClientHasGone(t *testing.T) {
+	p := withProviders(t, newSyncFixture(t))
+	session, _ := restoreActors(p.admin.ID)
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/config/roles", strings.NewReader(`{"name":"Other","capabilities":[]}`))
+	r.Header.Set("Content-Type", "application/json")
+	ctx, leave := context.WithCancel(r.Context())
+	leave()
+	p.configuration.ServeHTTP(httptest.NewRecorder(), asActor(r.WithContext(ctx), session(authz.ConfigurationWrite)))
+	if denied := len(denials(t, p.audits)); denied != 1 {
+		t.Fatalf("audited %d refusals, want 1", denied)
+	}
+}
+
 // A refusal the audit cannot hold is answered as such, not as an unrecorded refusal.
 func TestARefusalTheAuditCannotHoldSaysSo(t *testing.T) {
 	p := withProviders(t, newSyncFixture(t))
@@ -142,12 +167,4 @@ func TestARefusalTheAuditCannotHoldSaysSo(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"AUDIT_UNAVAILABLE"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-}
-
-func joinCapabilities(capabilities []authz.Capability) string {
-	names := make([]string, len(capabilities))
-	for i, c := range capabilities {
-		names[i] = string(c)
-	}
-	return strings.Join(names, `","`)
 }

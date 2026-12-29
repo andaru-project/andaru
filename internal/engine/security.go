@@ -510,14 +510,22 @@ func authorizeRequest(w http.ResponseWriter, r *http.Request) (requestActor, boo
 // denyPermission records in the security audit that actor lacks the permission for the request, and refuses it with
 // message. A handler that finds this out by itself, past the capability of its route, refuses through here.
 func denyPermission(w http.ResponseWriter, r *http.Request, audits *audit.Store, actor requestActor, message *msg.Error) {
-	if _, err := audits.Append(r.Context(), audit.Event{
+	if recordDenial(w, r, audits, actor) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", message)
+	}
+}
+
+// recordDenial records in the security audit that actor lacks the permission for the request, even once its client has
+// gone. When the audit cannot hold it, it answers so and returns false.
+func recordDenial(w http.ResponseWriter, r *http.Request, audits *audit.Store, actor requestActor) bool {
+	if _, err := audits.Append(context.WithoutCancel(r.Context()), audit.Event{
 		Actor: actor.Actor, Source: actor.Source, Action: audit.ActionPermissionDenied, Result: audit.ResultDenied,
 		Category: audit.CategoryGeneral, Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonPermissionDenied},
 	}); err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webAuthorizationUnavailable))
-		return
+		return false
 	}
-	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", message)
+	return true
 }
 
 func ownPasswordChange(actor requestActor, method, path string) bool {

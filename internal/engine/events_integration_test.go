@@ -117,6 +117,18 @@ func TestEventStreamFollowsTheSession(t *testing.T) {
 			t.Fatalf("%s: %d, want %d", refused.method, response.StatusCode, refused.status)
 		}
 	}
+	if denied := len(denials(t, audits)); denied != 1 {
+		t.Fatalf("audited %d refusals of the stream, want 1", denied)
+	}
+	// A route whose capability the session lacks is refused and audited the same way.
+	users := httptest.NewRequest(http.MethodGet, "https://router.example/api/v1/users", nil)
+	users.Header.Set(WebSourceHeader, "192.0.2.20")
+	users.AddCookie(&http.Cookie{Name: webSessionCookie, Value: none.SessionCookie})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, users.WithContext(context.WithValue(users.Context(), peerKey{}, peerIdentity{uid: 123, verified: true, web: true})))
+	if denied := len(denials(t, audits)); w.Code != http.StatusForbidden || denied != 2 {
+		t.Fatalf("users: %d %s, audited %d refusals, want 2", w.Code, w.Body, denied)
+	}
 
 	response := open(http.MethodGet, &admin)
 	defer response.Body.Close()

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
 )
@@ -50,6 +51,18 @@ func TestApplyBlocksAccountEditAcrossActivationGap(t *testing.T) {
 func TestAuthorizationChangingConfirmationRequiresNewHumanAdministrator(t *testing.T) {
 	b := newApplyBench(t)
 	applied := b.apply(applyBody)
+	audits, err := audit.Open(t.Context(), b.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { audits.Close() })
+	b.coordinator.audits = audits
+	denied := func(want int) {
+		t.Helper()
+		if got := len(denials(t, audits)); got != want {
+			t.Fatalf("audited %d refusals, want %d", got, want)
+		}
+	}
 	accountID := "00000000-0000-4000-8000-000000000001"
 	admin := identity.Account{ID: accountID, Kind: identity.Human, Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}}
 	service := identity.Account{ID: accountID, Kind: identity.Service, Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}}
@@ -57,12 +70,15 @@ func TestAuthorizationChangingConfirmationRequiresNewHumanAdministrator(t *testi
 	capabilities := []authz.Capability{authz.ConfigurationConfirm}
 	old := identity.Principal{Account: admin, Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, Capabilities: capabilities, SessionSelector: strings.Repeat("s", 43)}
 	assertAPIError(t, b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", old), http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED")
+	denied(0) // it only has to sign in again
 
 	token := identity.Principal{Account: service, Actor: authz.Actor{Kind: authz.ActorToken, ID: strings.Repeat("A", 22)}, Capabilities: capabilities}
 	assertAPIError(t, b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", token), http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED")
+	denied(1)
 
 	serviceSession := identity.Principal{Account: service, Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, Capabilities: capabilities, SessionSelector: strings.Repeat("s", 43), AuthorizationEpoch: b.authorizationState().AuthorizationEpoch}
 	assertAPIError(t, b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", serviceSession), http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED")
+	denied(2)
 
 	fresh := identity.Principal{Account: admin, Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, Capabilities: capabilities, SessionSelector: strings.Repeat("s", 43), AuthorizationEpoch: b.authorizationState().AuthorizationEpoch}
 	response := b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", fresh)

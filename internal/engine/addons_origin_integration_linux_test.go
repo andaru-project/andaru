@@ -150,7 +150,7 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 	source := addon.NewCatalogSource(testAPIAddonCatalog(t))
 	store.SetCatalog(source)
 
-	h := newConfigurationHandler(store)
+	h := newConfigurationHandlerWithPKI(store, nil)
 
 	// Create
 	req := withActor(httptest.NewRequest(http.MethodPost, "/api/v1/config/addons", bytes.NewReader([]byte(`{"id":"org.andaru.sample","enabled":false,"settings":{"uiHost":"sample.lan"}}`))), authz.ConfigurationWrite)

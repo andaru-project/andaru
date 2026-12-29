@@ -702,12 +702,12 @@ func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Re
 		denyPermission(w, r, h.security.audits, actor, forbidden)
 		return false
 	}
-	if execute && actor.Actor.Kind == authz.ActorAccount && len(password) == 0 { // it may, but left the password out
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
-		return false
-	}
 	if !execute || actor.Root || token {
 		return true
+	}
+	if len(password) == 0 { // it may, but left the password out: no denial
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
+		return false
 	}
 	return h.security.confirmPassword(w, r, actor, password)
 }

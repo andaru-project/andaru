@@ -60,7 +60,10 @@ const (
 
 var applyID = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
-var errNewAdminSessionRequired = errors.New("a new human administrator session is required")
+var (
+	errNewAdminSessionRequired = errors.New("a new human administrator session is required")
+	errAdministratorRequired   = errors.New("a human administrator's session is required")
+)
 
 var (
 	errInventory = errors.New("host inventory unavailable")
@@ -846,19 +849,27 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 				if actor.Root {
 					return nil
 				}
-				if actor.Actor.Kind != authz.ActorAccount || actor.AccountKind != identity.Human || actor.SessionSelector == "" || actor.AuthorizationEpoch != state.AuthorizationEpoch {
-					return errNewAdminSessionRequired
+				if actor.Actor.Kind != authz.ActorAccount || actor.AccountKind != identity.Human || actor.SessionSelector == "" {
+					return errAdministratorRequired
 				}
 				account, accountErr := h.identities.GetAccount(ctx, actor.AccountID)
 				if accountErr != nil {
 					return accountErr
 				}
 				if !account.Enabled || account.Kind != identity.Human || !slices.Contains(account.RoleIDs, authz.AdministratorRoleID) {
+					return errAdministratorRequired
+				}
+				if actor.AuthorizationEpoch != state.AuthorizationEpoch {
 					return errNewAdminSessionRequired
 				}
 				return nil
 			})
-			if errors.Is(err, errNewAdminSessionRequired) {
+			// An administrator whose session is too old only has to sign in again: no denial.
+			administratorRequired := errors.Is(err, errAdministratorRequired)
+			if administratorRequired && !recordDenial(w, r, h.coordinator.audits, actor) {
+				return
+			}
+			if administratorRequired || errors.Is(err, errNewAdminSessionRequired) {
 				writeMessage(w, r, http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED", msg.New(applyNewAdminSessionRequired))
 				return
 			}
