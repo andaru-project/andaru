@@ -1300,10 +1300,18 @@ main h2:focus-visible {
     background: Highlight;
   }
 
-  /* Without the system's own box behind the text, which would cover the mark. */
+  /* Without the system's own box behind the text, which would cover the mark. Mantine's own colours for a label in a
+     disabled fieldset and for the focus ring would then come through. */
   .mantine-SegmentedControl-label[data-active] {
+    --mantine-color-disabled-color: HighlightText;
+    --mantine-primary-color-filled: CanvasText;
     color: HighlightText;
     forced-color-adjust: none;
+  }
+
+  /* Mantine's tick stays white, on a box that is white in a light palette. Its rule for a disabled box weighs more. */
+  .mantine-Checkbox-icon {
+    color: CanvasText !important;
   }
 
   .mantine-Switch-track {

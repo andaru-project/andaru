@@ -138,13 +138,20 @@ it('marks the chosen tab when the system forces its colours', () => {
   expect(forced).toMatch(/\.mantine-Tabs-tab\[data-active\] \{\s*border-bottom: 4px solid Highlight;/);
 });
 
-it('fills the chosen segment and a switch that is on, and keeps the dots, when the system forces its colours', () => {
-  const css = read('src/styles.css');
-  const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
-  expect(forced).toMatch(/\.mantine-SegmentedControl-indicator \{\s*background: Highlight;/);
-  expect(forced).toMatch(/\.mantine-SegmentedControl-label\[data-active\] \{\s*color: HighlightText;\s*forced-color-adjust: none;/);
-  expect(forced).toMatch(/\.mantine-Badge-root\[data-variant="dot"\]::before,\s*\.addon-error-dot,[^}]*\{\s*forced-color-adjust: none;\s*outline: 1px solid CanvasText;/);
-  expect(forced).toMatch(/\.mantine-Switch-input:checked \+ \.mantine-Switch-track \{\s*background: Highlight;/);
+it.each([
+  ['the chosen segment', '.mantine-SegmentedControl-indicator', 'background: Highlight;'],
+  ['its text, also disabled, and its focus ring', '.mantine-SegmentedControl-label[data-active]', '--mantine-color-disabled-color: HighlightText; --mantine-primary-color-filled: CanvasText; color: HighlightText; forced-color-adjust: none;'],
+  ['the frame of the segments', '.mantine-SegmentedControl-root', 'border: 1px solid CanvasText;'],
+  ['a tick', '.mantine-Checkbox-icon', 'color: CanvasText !important;'],
+  ['the frame of a switch', '.mantine-Switch-track', 'border: 1px solid CanvasText;'],
+  ['the knob', '.mantine-Switch-thumb', 'background: CanvasText;'],
+  ['a switch that is on', '.mantine-Switch-input:checked + .mantine-Switch-track', 'background: Highlight;'],
+  ['its knob', '.mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb', 'background: HighlightText;'],
+  ['the dots', '.mantine-Badge-root[data-variant="dot"]::before, .addon-error-dot, .np-port-led, .np-vlan-swatch, .traffic-dot', 'forced-color-adjust: none; outline: 1px solid CanvasText;'],
+])('shows %s when the system forces its colours', (_, selector, declarations) => {
+  const css = read('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const forced = css.slice(css.indexOf('@media (forced-colors: active)')).replace(/\s+/g, ' ');
+  expect(forced).toContain(` ${selector} { ${declarations} }`);
 });
 
 // Mantine's own are under 4.5:1 on the tint of a light badge in the light scheme.
