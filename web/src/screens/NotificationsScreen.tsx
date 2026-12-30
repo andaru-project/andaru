@@ -40,7 +40,7 @@ const browserSupportHint: Partial<Record<BrowserNotificationSupport, string>> = 
 };
 
 function SeverityBadge({ severity }: { severity: NotificationSeverity }) {
-  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
+  return <Badge size="sm" className="plain-badge no-shrink" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
 }
 
 function ReadFailed({ notifications }: { notifications: Resource<NotificationList | undefined> }) {
@@ -290,7 +290,7 @@ export function NeedsAttention({ notifications }: { notifications: Resource<Noti
               const linked = isSafeAppLink(item.link);
               return (
                 <li key={item.id}>
-                  <Group gap="xs" wrap="nowrap" align="flex-start">
+                  <Group gap="xs" wrap="nowrap" align="baseline">
                     <SeverityBadge severity={item.severity} />
                     {linked ? <Anchor component={Link} to={item.link!} size="sm" fw={600}>{subject || t('notifications.open')} <span aria-hidden="true">→</span></Anchor> : subject && <Text size="sm" fw={600}>{subject}</Text>}
                   </Group>
