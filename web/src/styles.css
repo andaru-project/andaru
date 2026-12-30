@@ -1297,7 +1297,13 @@ main h2:focus-visible {
   }
 
   .mantine-SegmentedControl-indicator {
-    border: 3px solid Highlight;
+    background: Highlight;
+  }
+
+  /* Without the system's own box behind the text, which would cover the mark. */
+  .mantine-SegmentedControl-label[data-active] {
+    color: HighlightText;
+    forced-color-adjust: none;
   }
 
   .mantine-Badge-root[data-variant="dot"]::before,

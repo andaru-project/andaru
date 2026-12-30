@@ -1,4 +1,4 @@
-import { Checkbox, MantineProvider, Radio } from '@mantine/core';
+import { Checkbox, DEFAULT_THEME, MantineProvider, Radio } from '@mantine/core';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -136,6 +136,27 @@ it('marks the chosen tab when the system forces its colours', () => {
   const forced = /@media \(forced-colors: active\) \{\s*\.mantine-Tabs-list([\s\S]*?)\n\}/.exec(read('src/styles.css'))?.[1] ?? '';
   expect(forced).toMatch(/\.mantine-Tabs-tab:not\(\[data-active\]\) \{\s*border-bottom: 4px solid Canvas;/);
   expect(forced).toMatch(/\.mantine-Tabs-tab\[data-active\] \{\s*border-bottom: 4px solid Highlight;/);
+});
+
+it('fills the chosen segment and keeps the dots when the system forces its colours', () => {
+  const css = read('src/styles.css');
+  const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+  expect(forced).toMatch(/\.mantine-SegmentedControl-indicator \{\s*background: Highlight;/);
+  expect(forced).toMatch(/\.mantine-SegmentedControl-label\[data-active\] \{\s*color: HighlightText;\s*forced-color-adjust: none;/);
+  expect(forced).toMatch(/\.mantine-Badge-root\[data-variant="dot"\]::before,\s*\.addon-error-dot,[^}]*\{\s*forced-color-adjust: none;/);
+});
+
+// Mantine's own are under 4.5:1 on the tint of a light badge in the light scheme.
+it('writes light badges in a colour that reads on their tint', () => {
+  const css = read('src/styles.css');
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const color of ['yellow', 'orange', 'green', 'teal']) {
+    const text = new RegExp(`--mantine-color-${color}-light-color: (#[0-9a-f]{6});`).exec(css)?.[1] ?? '#ffffff';
+    expect((luminance(DEFAULT_THEME.colors[color][1]) + 0.05) / (luminance(text) + 0.05), color).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 // The blue of the focus ring is 1.8:1 on a dark yellow alert.
