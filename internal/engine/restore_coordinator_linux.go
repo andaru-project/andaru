@@ -644,7 +644,7 @@ func journalSchema(target string) int {
 
 // decodeRestoreJournal reads a journal, a settled one's record alone, and says whether a settled one holds payload.
 func decodeRestoreJournal(raw []byte) (restoreJournal, bool, error) {
-	if !jsonprofile.Valid(raw, true) {
+	if !jsonprofile.ValidAround(raw, 2) { // the documents are in the journal's configuration or identity
 		return restoreJournal{}, false, errRestoreStateConflict
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))

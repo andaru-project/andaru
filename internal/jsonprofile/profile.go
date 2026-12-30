@@ -12,8 +12,16 @@ import (
 	"slices"
 )
 
+// maxDepth is how deep the values of a document may nest.
+const maxDepth = 32
+
 // Valid reports whether raw is one complete JSON value within the application's token limits.
-func Valid(raw []byte, allowNull bool) bool {
+func Valid(raw []byte, allowNull bool) bool { return valid(raw, allowNull, maxDepth) }
+
+// ValidAround is Valid, nulls allowed, for a value that holds documents, each of them levels deep in it.
+func ValidAround(raw []byte, levels int) bool { return valid(raw, true, maxDepth+levels) }
+
+func valid(raw []byte, allowNull bool, depth int) bool {
 	decoder := jsontext.NewDecoder(bytes.NewReader(raw), jsontext.AllowDuplicateNames(false), jsontext.AllowInvalidUTF8(false))
 	complete := false
 	for {
@@ -21,7 +29,7 @@ func Valid(raw []byte, allowNull bool) bool {
 		if err == io.EOF {
 			return complete
 		}
-		if err != nil || complete || decoder.StackDepth() > 32 || token.Kind() == 'n' && !allowNull {
+		if err != nil || complete || decoder.StackDepth() > depth || token.Kind() == 'n' && !allowNull {
 			return false
 		}
 		if token.Kind() == '0' {
