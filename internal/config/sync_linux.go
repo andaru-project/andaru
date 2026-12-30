@@ -531,7 +531,7 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 // node's settings): a document of the head of a newer schema than current's, or an add-on property in the head's
 // shared folder that catalog does not know or places on the node: writing would drop it, or, for an add-on not known,
 // drop one this node does not hold, which it cannot tell from one it removed. current is
-// every document Keep writes, as it writes them (the node's saved version as SplitForSync writes it, and the users'
+// every document Keep writes or removes, as this node has them (the node's saved version as SplitForSync writes it, and the users'
 // documents); tree is the head's, encrypted or not.
 func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error {
 	for _, p := range slices.Sorted(maps.Keys(current)) {
@@ -1102,13 +1102,13 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 		}
 	case syncNetplane:
 		list, ok := obj["devices"].([]any)
-		if !ok {
+		if !ok || misnamed(obj, "devices") {
 			return syncInvalid(p)
 		}
 		for _, item := range list {
 			device, _ := item.(map[string]any)
 			id, ok := device["id"].(string)
-			if !ok {
+			if !ok || misnamed(device, "id") || misnamed(device, "secrets") {
 				return syncInvalid(p)
 			}
 			credentials, ok := device["secrets"].(map[string]any)
@@ -1123,6 +1123,17 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 		}
 	}
 	return nil
+}
+
+// misnamed says obj has a name that differs from name in case only, which encoding/json reads as name: a value under it
+// would pass this walk unseen.
+func misnamed(obj map[string]any, name string) bool {
+	for key := range obj {
+		if key != name && strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // mapSyncSecrets rewrites every document of tree with fn applied to its secret values, and its manifests.

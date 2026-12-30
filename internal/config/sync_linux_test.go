@@ -952,3 +952,22 @@ func TestSyncNetplaneDevices(t *testing.T) {
 		}
 	}
 }
+
+// A name the devices' decoder reads as another one is refused: under it, a credential could be in the clear, or go to
+// another device than the one it was encrypted for.
+func TestSyncNetplaneNames(t *testing.T) {
+	identity := syncIdentity(t, syncTestKey)
+	const device = `{"id":"sw","name":"Switch","driver":"snmp","endpoint":"192.0.2.1","enabled":true,"pollInterval":60,"secrets":{"community":"c"}%s}`
+	for name, doc := range map[string]string{
+		"as written": `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, "") + `]}`,
+		"devices":    `{"schemaVersion":1,"devices":[],"Devices":[` + fmt.Sprintf(device, "") + `]}`,
+		"device":     `{"schemaVersion":1,"devices":[],"device\u017f":[` + fmt.Sprintf(device, "") + `]}`,
+		"secrets":    `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, `,"Secrets":{"community":"clear"}`) + `]}`,
+		"id":         `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, `,"ID":"other"`) + `]}`,
+	} {
+		_, err := EncryptSecrets(SyncTree{"shared/netplane.json": []byte(doc)}, identity, nil)
+		if (err == nil) != (name == "as written") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
