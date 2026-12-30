@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbFeed, PfbIPList, PfbStatus } from '../pfblockerng';
 import { badgeColor } from '../test/badge';
@@ -110,6 +110,71 @@ describe('PfbFeedsScreen', () => {
     expect(screen.queryByRole('table', { name: 'Feeds of PRI1' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
     expect(await screen.findByText('No IPv6 feeds in the catalog')).toBeInTheDocument();
+  });
+
+  describe('finding a feed of your own', () => {
+    const own: PfbFeed = { ...feed, id: 'id-own', name: 'own', description: 'Bad hosts', source: 'https://lists.example/own.txt' };
+    const failing = { feeds: [], failures: [{ kind: 'feed', id: 'id-own', name: 'own', family: 'ipv4', since: null, reason: null }] };
+    const namesShown = () => within(screen.getByRole('table', { name: 'Your feeds' })).getAllByRole('row').slice(1).map((row) => row.querySelector('p')!.textContent);
+    const mine = { '/api/v1/config/pfblockerng/ipFeeds': saved(feed, own, { ...feed, id: 'id-six', name: 'six', family: 'ipv6' }), '/api/v1/pfblockerng/status': failing };
+
+    it('filters by name, description and address, and by failure', async () => {
+      routes(mine);
+      renderFeeds();
+      const filter = await screen.findByRole('textbox', { name: 'Filter your feeds' });
+      expect(namesShown()).toEqual(['isc', 'own']);
+      for (const text of ['OWN', 'bad hosts', 'lists.example']) {
+        fireEvent.change(filter, { target: { value: text } });
+        expect(namesShown()).toEqual(['own']);
+      }
+      expect(section('Your feeds').textContent).toContain('Showing 1 of 2 feeds');
+      // The catalog has a filter of its own.
+      expect(screen.getByRole('table', { name: 'Feeds of PRI1' })).toBeInTheDocument();
+      fireEvent.change(filter, { target: { value: 'nothing' } });
+      expect(screen.getByText('None of your feeds matches.')).toBeInTheDocument();
+      fireEvent.change(filter, { target: { value: '' } });
+      expect(section('Your feeds').textContent).not.toContain('Showing');
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Failed only' }));
+      expect(namesShown()).toEqual(['own']);
+      fireEvent.change(filter, { target: { value: 'isc' } });
+      expect(screen.getByText('None of your feeds matches.')).toBeInTheDocument();
+    });
+
+    it('offers "Failed only" only to whom may read what failed', async () => {
+      routes(mine);
+      renderFeeds(['configuration.read']);
+      expect(await screen.findByRole('textbox', { name: 'Filter your feeds' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'Failed only' })).toBeNull();
+    });
+
+    it('opens on the tab of the feed that a link names, and marks it', async () => {
+      routes(mine);
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=ipv6#feed-id-six');
+      const row = rowOf(await screen.findByRole('table', { name: 'Your feeds' }), 'six');
+      expect(screen.getByRole('tab', { name: 'IPv6' })).toHaveAttribute('aria-selected', 'true');
+      expect(row).toHaveAttribute('id', 'feed-id-six');
+      expect(row).toHaveAttribute('aria-current', 'true');
+      expect(screen.queryByText('This feed is gone')).toBeNull();
+    });
+
+    it('shows the feed that a link names although a filter hides it', async () => {
+      routes(mine);
+      const api = new ApiClient('');
+      render(<MemoryRouter initialEntries={['/pfblockerng/feeds']}><Link to="/pfblockerng/feeds?family=ipv4#feed-id-own">go</Link><PfbFeedsScreen api={api} session={session(allCaps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+      for (let i = 0; i < 2; i++) { // also the second time, when the address stays the same
+        fireEvent.change(await screen.findByRole('textbox', { name: 'Filter your feeds' }), { target: { value: 'isc' } });
+        expect(namesShown()).toEqual(['isc']);
+        fireEvent.click(screen.getByRole('link', { name: 'go' }));
+        await waitFor(() => expect(namesShown()).toEqual(['isc', 'own']));
+      }
+    });
+
+    it('says so when the feed that a link names is gone, where the link leads', async () => {
+      routes(mine);
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=ipv4#feed-id-lost');
+      expect((await screen.findByText('This feed is gone')).closest('#feed-id-lost')).toHaveTextContent('The feed that you followed a link to is no longer in the saved settings.');
+      expect(namesShown()).toEqual(['isc', 'own']);
+    });
   });
 
   it('gives the action of a group no color of a state', async () => {

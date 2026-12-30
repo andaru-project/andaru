@@ -4073,9 +4073,12 @@ export interface CatalogArgs {
   "pfb.feeds.column.lists": Record<never, never>;
   "pfb.feeds.column.updates": Record<never, never>;
   "pfb.feeds.discontinued": Record<never, never>;
+  "pfb.feeds.failedOnly": Record<never, never>;
   "pfb.feeds.feedOff": Record<never, never>;
   "pfb.feeds.filter": Record<never, never>;
   "pfb.feeds.filterPlaceholder": Record<never, never>;
+  "pfb.feeds.gone": Record<never, never>;
+  "pfb.feeds.goneText": Record<never, never>;
   "pfb.feeds.held.credentials": Record<never, never>;
   "pfb.feeds.held.discontinued": Record<never, never>;
   "pfb.feeds.held.fields": { credentials: string | number; fields: string | number };
@@ -4126,7 +4129,10 @@ export interface CatalogArgs {
   "pfb.feeds.warning": Record<never, never>;
   "pfb.feeds.what": Record<never, never>;
   "pfb.feeds.yours": Record<never, never>;
+  "pfb.feeds.yoursFilter": Record<never, never>;
+  "pfb.feeds.yoursFilterPlaceholder": Record<never, never>;
   "pfb.feeds.yoursHelp": Record<never, never>;
+  "pfb.feeds.yoursNoMatch": Record<never, never>;
   "pfb.feeds.yoursNone": Record<never, never>;
   "pfb.feeds.yoursNoneView": Record<never, never>;
   "pfb.feeds.yoursWhat": Record<never, never>;

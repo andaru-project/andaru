@@ -1,12 +1,12 @@
-import { AccordionChevron, Alert, Anchor, Badge, Button, Collapse, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { engineText, locale, t } from '../i18n';
 import {
   catalogVariant, feedOfCatalog, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
-import { familyName, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus } from '../pfblockerng';
+import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -37,12 +37,23 @@ type Editing = { list: { saved?: SavedObject<PfbIPList>; family: PfbFamily; init
 const external = (href: string) => (href.startsWith('mailto:') ? { href } : { href, target: '_blank', rel: 'noopener noreferrer' });
 const names = (all: string[]) => new Intl.ListFormat(locale).format(all);
 
-export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
+// matcher finds texts that have every word of the filter.
+function matcher(filter: string) {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  return (...texts: string[]) => words.every((w) => texts.join(' ').toLowerCase().includes(w));
+}
+
+// PfbFeedsScreen starts anew with each link that leads to it: a filter or another tab would hide the feed that it names.
+export function PfbFeedsScreen(props: PfbFeedsScreenProps) {
+  return <FeedsPage key={useLocation().key} {...props} />;
+}
+
+function FeedsPage({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
-  // pfBlockerNG › IP links to the credentials as ?tab=credentials.
+  // pfBlockerNG › IP links to the credentials as ?tab=credentials, and a failure to its feed as feedPath has it.
   const [search] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => (search.get('tab') === 'credentials' ? 'credentials' : 'ipv4'));
+  const [tab, setTab] = useState<Tab>(() => (search.get('tab') === 'credentials' ? 'credentials' : search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   const [editing, setEditing] = useState<Editing>();
   const [providing, setProviding] = useState<string>();
   const resource = useResource(useCallback(async () => {
@@ -167,7 +178,14 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const [deleting, setDeleting] = useState<SavedObject<PfbFeed>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState('');
+  const [failedOnly, setFailedOnly] = useState(false);
+  const place = useLocation().hash.slice(1);
+  const gone = place.startsWith(feedAnchor('')) && !data.feeds.some((f) => feedAnchor(f.value.id) === place);
+  const failure = (id: string) => status?.failures?.find((x) => x?.kind === 'feed' && x.id === id);
+  const matches = matcher(filter);
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
+  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '') && (!failedOnly || failure(f.id)));
   const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');
   const usedIn = (id?: string) => (id ? inLists(data.lists.items, id).map((l) => l.value.name) : []);
 
@@ -199,19 +217,28 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
       </Group>
       <Text size="sm" c="dimmed" maw={720}>{t('pfb.feeds.yoursHelp')}</Text>
       {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
-      {feeds.length === 0 ? <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.yoursNone' : 'pfb.feeds.yoursNoneView')}</Text> : (
+      {gone && <Alert role="status" id={place} title={t('pfb.feeds.gone')}>{t('pfb.feeds.goneText')}</Alert>}
+      {feeds.length > 0 && (
+        <Group align="flex-end" gap="md" wrap="wrap">
+          <TextInput label={t('pfb.feeds.yoursFilter')} placeholder={t('pfb.feeds.yoursFilterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} flex="0 1 420px" />
+          {status && <Checkbox label={t('pfb.feeds.failedOnly')} checked={failedOnly} onChange={(e) => setFailedOnly(e.currentTarget.checked)} mb={8} />}
+        </Group>
+      )}
+      {shown.length > 0 && shown.length < feeds.length && <Text size="xs" c="dimmed">{t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })}</Text>}
+      {feeds.length === 0 ? <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.yoursNone' : 'pfb.feeds.yoursNoneView')}</Text> : shown.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.yoursNoMatch')}</Text> : (
         <ScrollArea>
           <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.yours')}>
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.updates')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {feeds.map((item) => {
+              {shown.map((item) => {
                 const f = item.value;
                 const k = kind(f);
                 const used = usedIn(f.id).length > 0;
-                const failed = status?.failures?.find((x) => x?.kind === 'feed' && x.id === f.id);
+                const failed = failure(f.id);
+                const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
-                  <Table.Tr key={f.id}>
+                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} bg={linked ? 'var(--mantine-primary-color-light)' : undefined}>
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>
@@ -267,8 +294,8 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
   const groups = catalog[family];
   const lists = data.lists.items.map((i) => i.value);
   const saved = data.feeds.map((f) => f.value);
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (...texts: string[]) => words.every((w) => texts.join(' ').toLowerCase().includes(w));
+  const filtered = filter.trim() !== '';
+  const matches = matcher(filter);
   const variantOf = (g: PfbCatalogGroup, i: number) => {
     const f = g.feeds[i];
     const at = chosen.get(`${g.name}/${i}`) ?? Math.max(0, f.variants.findIndex((v) => saved.some((x) => x.id === v.id)));
@@ -295,7 +322,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
         // A list of the group's name with one of its feeds is opened in its place.
         const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name && i.value.entries?.some((e) => g.feeds.some((f) => f.variants.some((v) => v.id === e.ref))));
         const notes = g.info?.filter((i) => !i.warning) ?? [];
-        const open = !g.discontinued || words.length > 0 || opened.includes(g.name);
+        const open = !g.discontinued || filtered || opened.includes(g.name);
         return (
           <Paper key={g.name} withBorder p="md" component="section" aria-labelledby={`pfb-group-${family}-${g.name}`}>
             <Stack gap="xs">
@@ -325,7 +352,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
                 ) : canWrite && (free.length > 0 ? <Button size="xs" onClick={add}>{t('pfb.feeds.addGroup')}</Button>
                   : <Text size="xs" c="dimmed">{t(without.length > 0 ? 'pfb.feeds.nothing.credentials' : 'pfb.feeds.nothing.discontinued')}</Text>)}
               </Group>
-              {g.discontinued && words.length === 0 && (
+              {g.discontinued && !filtered && (
                 <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open} aria-controls={`pfb-group-feeds-${family}-${g.name}`} aria-label={t('pfb.feeds.table', { group: g.name })}
                   leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setOpened((all) => (open ? all.filter((n) => n !== g.name) : [...all, g.name]))}>{t('pfb.list.feeds')}</Button></div>
               )}
@@ -371,7 +398,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
     <Table.Tr>
       <Table.Td data-label={t('pfb.feeds.column.feed')}>
         <Stack gap={2} align="flex-start">
-          <Text size="sm" fw={600}>{f.website ? <Anchor {...external(f.website)} inherit>{f.provider}</Anchor> : f.provider}</Text>
+          {f.website ? <Anchor size="sm" fw={600} {...external(f.website)}>{f.provider}</Anchor> : <Text size="sm" fw={600}>{f.provider}</Text>}
           {f.discontinued && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
           {variant.script && <Text size="xs" c="dimmed">{t('pfb.feeds.script', { script: variant.script })}</Text>}
           <Info info={variant.info} />

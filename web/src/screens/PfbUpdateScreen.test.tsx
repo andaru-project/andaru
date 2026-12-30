@@ -182,6 +182,16 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
+  it('leads from a feed that failed to that feed, for whom may read it', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': status });
+    const { unmount } = renderUpdate();
+    expect(await screen.findByRole('link', { name: 'Feed drop (IPv4)' })).toHaveAttribute('href', '/pfblockerng/feeds?family=ipv4#feed-id-drop');
+    unmount();
+    renderUpdate(['status.read']);
+    expect(await screen.findByText('Feed drop (IPv4)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Feed drop (IPv4)' })).toBeNull();
+  });
+
   it('names the countries and AS numbers that failed', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }] } });
     renderUpdate();
