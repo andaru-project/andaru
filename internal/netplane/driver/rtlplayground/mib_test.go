@@ -16,9 +16,9 @@ import (
 
 // dumpOf is a complete dump of a counter set. Every 32-bit half of
 // every value tells its port, its value's number and which half it is.
-func dumpOf(set byte, ports ...byte) []byte {
-	perPort := map[byte]byte{mibSetRTL837x: 52, mibSetRTL836x: 58}[set]
-	b := append([]byte("RMIB"), 1, set, byte(len(ports)), perPort)
+func dumpOf(set mibSetID, ports ...byte) []byte {
+	perPort := map[mibSetID]byte{mibSetRTL837x: 52, mibSetRTL836x: 58}[set]
+	b := append([]byte("RMIB"), 1, byte(set), byte(len(ports)), perPort)
 	for _, p := range ports {
 		b = append(b, p)
 		for i := range perPort {
@@ -57,50 +57,60 @@ func countersOf(t *testing.T, snap *driver.Snapshot, ifName string) *model.PortC
 	return nil
 }
 
-type optional struct {
-	name string
-	got  *uint64
-	want uint64 // 0 is absent: no counter of dumpOf is 0
-}
-
-func optionals(c *model.PortCounters, want [7]uint64) []optional {
-	return []optional{
-		{"rx_pause", c.RxPause, want[0]}, {"tx_pause", c.TxPause, want[1]},
-		{"tx_collisions", c.TxCollisions, want[2]}, {"late_collisions", c.LateCollisions, want[3]},
-		{"rx_fragments", c.RxFragments, want[4]}, {"rx_jabbers", c.RxJabbers, want[5]},
-		{"symbol_errors", c.SymbolErrors, want[6]},
-	}
-}
-
-func checkOptionals(t *testing.T, c *model.PortCounters, want [7]uint64) {
+// checkOptionals compares the counters that /mib fills. One that want leaves nil must be absent.
+func checkOptionals(t *testing.T, got *model.PortCounters, want model.PortCounters) {
 	t.Helper()
-	for _, o := range optionals(c, want) {
+	for name, c := range map[string]struct{ got, want *uint64 }{
+		"rx_pause":        {got.RxPause, want.RxPause},
+		"tx_pause":        {got.TxPause, want.TxPause},
+		"tx_collisions":   {got.TxCollisions, want.TxCollisions},
+		"late_collisions": {got.LateCollisions, want.LateCollisions},
+		"rx_fragments":    {got.RxFragments, want.RxFragments},
+		"rx_jabbers":      {got.RxJabbers, want.RxJabbers},
+		"symbol_errors":   {got.SymbolErrors, want.SymbolErrors},
+	} {
 		switch {
-		case o.want == 0 && o.got != nil:
-			t.Errorf("%s = %#x, want it absent", o.name, *o.got)
-		case o.want != 0 && o.got == nil:
-			t.Errorf("%s is absent, want %#x", o.name, o.want)
-		case o.want != 0 && *o.got != o.want:
-			t.Errorf("%s = %#x, want %#x", o.name, *o.got, o.want)
+		case c.want == nil && c.got != nil:
+			t.Errorf("%s = %#x, want it absent", name, *c.got)
+		case c.want != nil && c.got == nil:
+			t.Errorf("%s is absent, want %#x", name, *c.want)
+		case c.want != nil && *c.got != *c.want:
+			t.Errorf("%s = %#x, want %#x", name, *c.got, *c.want)
 		}
 	}
 }
 
 func TestMIBCounters(t *testing.T) {
 	for name, tt := range map[string]struct {
-		set  byte
-		want [7]uint64
+		set  mibSetID
+		want model.PortCounters
 	}{
 		// By the tables of the firmware's doc/api.md
-		"RTL837x": {mibSetRTL837x, [7]uint64{half(9, 12, 0), half(9, 13, 1), half(9, 20, 1), half(9, 10, 0), half(9, 18, 0), half(9, 19, 0), half(9, 11, 0)}},
-		"RTL836x": {mibSetRTL836x, [7]uint64{half(9, 3, 0), half(9, 35, 0), half(9, 33, 0), half(9, 32, 0), half(9, 5, 0), half(9, 6, 0), half(9, 2, 0)}},
+		"RTL837x": {mibSetRTL837x, model.PortCounters{
+			RxPause:        new(half(9, 12, 0)),
+			TxPause:        new(half(9, 13, 1)),
+			TxCollisions:   new(half(9, 20, 1)),
+			LateCollisions: new(half(9, 10, 0)),
+			RxFragments:    new(half(9, 18, 0)),
+			RxJabbers:      new(half(9, 19, 0)),
+			SymbolErrors:   new(half(9, 11, 0)),
+		}},
+		"RTL836x": {mibSetRTL836x, model.PortCounters{
+			RxPause:        new(half(9, 3, 0)),
+			TxPause:        new(half(9, 35, 0)),
+			TxCollisions:   new(half(9, 33, 0)),
+			LateCollisions: new(half(9, 32, 0)),
+			RxFragments:    new(half(9, 5, 0)),
+			RxJabbers:      new(half(9, 6, 0)),
+			SymbolErrors:   new(half(9, 2, 0)),
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeSwitch(t)
 			f.setMIB(dumpOf(tt.set, 2, 9), 0) // lan1 is not in it
 			snap := pollAs(t, New(), srv, "")
 			checkOptionals(t, countersOf(t, snap, "lan9"), tt.want)
-			checkOptionals(t, countersOf(t, snap, "lan1"), [7]uint64{})
+			checkOptionals(t, countersOf(t, snap, "lan1"), model.PortCounters{})
 			if countersOf(t, snap, "lan1").RxBytes == 0 {
 				t.Error("the counters of /metrics are gone")
 			}
@@ -114,11 +124,15 @@ func TestMIBZeroIsNotAbsent(t *testing.T) {
 	body := dumpOf(mibSetRTL837x, 9)
 	clear(body[mibHeaderSize+1:])
 	f.setMIB(body, 0)
-	for _, o := range optionals(countersOf(t, pollAs(t, New(), srv, ""), "lan9"), [7]uint64{}) {
-		if o.got == nil || *o.got != 0 {
-			t.Errorf("%s = %v, want 0", o.name, o.got)
-		}
-	}
+	checkOptionals(t, countersOf(t, pollAs(t, New(), srv, ""), "lan9"), model.PortCounters{
+		RxPause:        new(uint64(0)),
+		TxPause:        new(uint64(0)),
+		TxCollisions:   new(uint64(0)),
+		LateCollisions: new(uint64(0)),
+		RxFragments:    new(uint64(0)),
+		RxJabbers:      new(uint64(0)),
+		SymbolErrors:   new(uint64(0)),
+	})
 }
 
 // Without a usable dump the fields are absent, the poll succeeds, and /mib is left alone for a
@@ -152,7 +166,7 @@ func TestMIBUnusable(t *testing.T) {
 				drv := New()
 				pollAs(t, drv, srv, "")
 				f.setMIB(tt.body, tt.code)
-				checkOptionals(t, countersOf(t, pollAs(t, drv, srv, ""), "lan9"), [7]uint64{})
+				checkOptionals(t, countersOf(t, pollAs(t, drv, srv, ""), "lan9"), model.PortCounters{})
 
 				f.setMIB(dumpOf(mibSetRTL837x, 1, 9), 0)
 				time.Sleep(tt.wait - time.Second)

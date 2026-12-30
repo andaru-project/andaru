@@ -23,14 +23,16 @@ const (
 	mibValueSize  = 8
 )
 
-// The chip's counter set, as the header gives it.
+// mibSetID is the chip's counter set, as the header gives it.
+type mibSetID byte
+
 const (
-	mibSetRTL837x = 1
-	mibSetRTL836x = 2
+	mibSetRTL837x mibSetID = 1
+	mibSetRTL836x mibSetID = 2
 )
 
 // mibValues are the values of one port. An RTL837x packs two 32-bit counters into most of
-// them; an RTL836x has one in each, in the low half.
+// them; an RTL836x has one in the low half of each, except for its 64-bit octet counters.
 type mibValues []byte
 
 func (v mibValues) high(value int) *uint64 { return v.counter(value * mibValueSize) }
@@ -46,7 +48,7 @@ type mibSet struct {
 }
 
 // mibSets has the values in the order of the firmware's doc/api.md.
-var mibSets = map[byte]mibSet{
+var mibSets = map[mibSetID]mibSet{
 	mibSetRTL837x: {52, func(c *model.PortCounters, v mibValues) {
 		c.RxPause, c.TxPause = v.low(12), v.high(13)
 		c.TxCollisions, c.LateCollisions = v.high(20), v.low(10)
@@ -82,7 +84,7 @@ func parseMIB(body []byte) (mibDump, error) {
 	if !bytes.HasPrefix(body, []byte(mibMagic)) {
 		return mibDump{}, fmt.Errorf("not a counter dump: %w", errNotServed)
 	}
-	version, setNumber, ports, perPort := body[4], body[5], int(body[6]), int(body[7])
+	version, setNumber, ports, perPort := body[4], mibSetID(body[5]), int(body[6]), int(body[7])
 	set, known := mibSets[setNumber]
 	if version != mibVersion || !known || perPort != set.perPort {
 		return mibDump{}, fmt.Errorf("version %d, set %d of %d counters: %w", version, setNumber, perPort, errNotServed)
