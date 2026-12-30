@@ -33,7 +33,7 @@ function literals(file: string, strings: Set<string>, patterns: RegExp[]) {
 it('has no key the web UI does not use', () => {
   const strings = new Set<string>();
   const patterns: RegExp[] = [];
-  // readdirSync, not globSync: CI runs Node 20. catalogArgs.ts names every key, so it proves no use.
+  // catalogArgs.ts names every key, so it proves no use.
   for (const file of readdirSync(import.meta.dirname, { recursive: true }) as string[]) {
     // Tests and their helpers prove no use: a key only a test names is still dead on the page.
     if (/\.tsx?$/.test(file) && file !== 'catalogArgs.ts' && !/\.test\.tsx?$/.test(file) && !file.startsWith('test/')) literals(resolve(import.meta.dirname, file), strings, patterns);
