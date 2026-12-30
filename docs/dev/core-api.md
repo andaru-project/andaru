@@ -462,7 +462,7 @@ sandbox can write only its state directory; the seed reaches it through a file t
 3. It creates the other installation (the stateroot `andaru`, or `andaru-2` when that one runs), then the directory of
    that name on `andaru-var`, its `/var`, on btrfs with the subvolume `lib/andaru`, writes the seed there,
    and deploys the running image's commit into the stateroot, with the kernel arguments that find the disk, mount
-   `/var` and reach the console (`keptArguments` in `internal/reset`). Writing the boot menu is the switch: before it the box starts the old
+   `/var` and reach the console, and those that every installed box has (`keptArguments` in `internal/reset`). Writing the boot menu is the switch: before it the box starts the old
    installation, after it the new one.
 4. It restarts the box, still under the lock.
 

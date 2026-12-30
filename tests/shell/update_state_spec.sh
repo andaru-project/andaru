@@ -669,6 +669,17 @@ END
       The value "$(head -n 1 "$work/deployments")" should equal "$new"
       The value "$(counted)" should equal andaru_starts=back
     End
+    It 'from a failed check does not wait for the count'
+      on_trial
+      echo "$new" >"$work/booted"
+      echo andaru_starts=3 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When run sh "$script" back
+      The status should be success
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$old"
+      The contents of file "$work/calls" should include 'systemctl --no-block reboot'
+    End
     It 'is taken again too when the update was on trial'
       on_trial
       echo andaru_starts=back >"$work/boot/grub2/grubenv"

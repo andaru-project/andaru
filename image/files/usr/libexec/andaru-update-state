@@ -89,8 +89,8 @@ set_default() {
 	# before its count ends only has it count again.
 	count=$(starts)
 	if [ -n "$count" ] && ! grub_env set andaru_starts=3; then
-		echo "$1 does not become the default image, as the boot loader's count cannot be set" >&2
-		return 1
+		echo "the boot loader's count cannot be set" >&2
+		case $count in back | 0) return 1 ;; esac # with starts left, the first entry is next
 	fi
 	ostree admin set-default "$index" >&2 || : # the disk says whether it did
 	on_disk=$(deployments) || return 1
