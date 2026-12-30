@@ -25,7 +25,7 @@ Manage updates under **System › Updates**:
 - **The previous image started during the check:** This also counts as an update that did not pass, whether someone chose the image in the boot menu or a full disk kept the result from being saved. The notification is then a warning and names both causes.
 - **Manual rollback:** If something misbehaves later, you can roll back to the previous image from **System › Updates** or the console (`bootc rollback`). This changes the image only: settings changed since the update stay. There is one exception, for versions that kept the devices under **Network › Devices** outside the settings: they cannot read settings that hold such devices.
   - **What happens after such a rollback:** If the saved settings hold devices, Andaru's engine does not start; its log says `configuration storage unavailable` and `STORE_UNAVAILABLE`. If only the applied settings hold them, the engine starts, but nobody can sign in to the web interface.
-  - **Before such a rollback:** Remove the devices, change any other setting, then apply and confirm the change. Removing the devices alone is not enough, as it leaves nothing to apply and the applied settings still hold them.
+  - **Before such a rollback:** Note each device's settings and credentials first, because removing a device deletes them. Then remove the devices, change any other setting, then apply and confirm the change. Removing the devices alone is not enough, as it leaves nothing to apply and the applied settings still hold them.
   - **If you have already rolled back:** Sign in on the console, run `sudo bootc rollback`, and reboot, to return to the newer image.
 
 ## Backups and settings sync
