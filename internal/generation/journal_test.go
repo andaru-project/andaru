@@ -40,8 +40,14 @@ func TestJournalSettings(t *testing.T) {
 			if err := b.r.Confirm(t.Context(), id); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.net.ran(j.reread); got != s.reads || b.net.ran(journals[(i+1)%len(journals)].reread) != 0 {
-				t.Errorf("%s, step %d: read %d times: %q", j.dropIn, k, got, b.net.argv)
+			for l, other := range journals {
+				want := 0
+				if l == i {
+					want = s.reads
+				}
+				if got := b.net.ran(other.reread); got != want {
+					t.Errorf("%s, step %d: %q ran %d times: %q", j.dropIn, k, other.reread, got, b.net.argv)
+				}
 			}
 		}
 	}

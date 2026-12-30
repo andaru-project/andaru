@@ -180,7 +180,11 @@ func TestLogsDNSSource(t *testing.T) {
 		{"Unbound", map[string]string{"SYSLOG_IDENTIFIER": "unbound", "_SYSTEMD_UNIT": "unbound.service"}, true},
 		{"systemd about Unbound", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "UNIT": "unbound.service"}, true},
 		{"root about Unbound", map[string]string{"_UID": "0", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, true},
-		{"Unbound's crash", map[string]string{"_UID": "995", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"Unbound's crash", map[string]string{"_UID": "978", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"Unbound's crash from root", map[string]string{"_UID": "0", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"a crash another user claims", map[string]string{"_UID": "1000", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, false},
+		{"not a crash", map[string]string{"_UID": "0", "COREDUMP_UNIT": "unbound.service"}, false},
+		{"the journal about another", map[string]string{"_SYSTEMD_UNIT": "systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT": "forger.service"}, false},
 		{"an answer", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
 		{"dropped answers", map[string]string{"_SYSTEMD_UNIT": "systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
 		{"Core about itself", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng-core", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, false},
@@ -188,7 +192,7 @@ func TestLogsDNSSource(t *testing.T) {
 		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "forger.service"}, false},
 		{"a user about Unbound", map[string]string{"_UID": "1000", "UNIT": "unbound.service", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, false},
 	} {
-		if got := journalMatch(t, logSources["dns"][1:], e.fields); got != e.want { // the first is the journals to read
+		if got := journalMatch(t, dnsMatches("0", "978")[1:], e.fields); got != e.want { // the first is the journals to read
 			t.Errorf("%s: shown %v", e.name, got)
 		}
 	}

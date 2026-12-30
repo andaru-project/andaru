@@ -310,7 +310,7 @@ func TestSyslogCASync(t *testing.T) {
 	}
 }
 
-// The two rsyslogs have their own queues: one that stops, or moves to another destination, leaves the other's alone.
+// Each rsyslog has its own queues: one that stops, or moves to another destination, leaves the others' alone.
 func TestSyslogsKeepTheirOwnState(t *testing.T) {
 	b := newBench(t)
 	const aa, bb = `action(queue.filename="forward-aa")`, `action(queue.filename="forward-bb")`
@@ -345,8 +345,10 @@ func TestSyslogsKeepTheirOwnState(t *testing.T) {
 		}
 	}
 	held(syslogUnit, syslogFirewallUnit, syslogDNSUnit)
-	step(map[string]string{syslogFirewallConf: aa})
-	held(syslogFirewallUnit)
+	step(map[string]string{syslogFirewallConf: aa, syslogDNSConf: aa})
+	held(syslogFirewallUnit, syslogDNSUnit)
+	step(map[string]string{syslogDNSConf: aa})
+	held(syslogDNSUnit)
 	step(map[string]string{syslogConf: bb})
 	held()
 }

@@ -72,7 +72,7 @@ func TestSyslogForwarding(t *testing.T) {
 		return slices.ContainsFunc(r.Files, func(f File) bool { return f.Path == path })
 	}
 	off := with(map[string]any{"enabled": false, "host": "logs.example.com", "transport": "udp", "sources": []any{"dns"}})
-	if has(off, SyslogConf) || has(off, SyslogFirewallConf) || has(off, SyslogDNSConf) || has(off, JournaldDropIn) {
+	if has(off, SyslogConf) || has(off, SyslogFirewallConf) || has(off, SyslogDNSConf) || has(off, JournaldDropIn) || has(off, JournaldDNSDropIn) {
 		t.Fatal("files for a disabled forwarding")
 	}
 	for name, c := range map[string]struct {
