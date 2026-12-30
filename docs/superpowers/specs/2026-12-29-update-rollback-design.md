@@ -310,7 +310,7 @@ is reachable without its filter. The time to put the state back does not depend 
 
 **When it cannot be made** (a full or damaged file system), the box restarts into the previous image at once: nothing
 was changed yet, and an update without a way back is what this design removes. The notification says so; what the commands
-wrote is in the record and the logs.
+wrote is in the record and the logs. If not even the record can be written, only the logs tell of it.
 
 A snapshot does not protect against a failing disk. A backup is for that.
 
@@ -321,7 +321,7 @@ A snapshot does not protect against a failing disk. A backup is for that.
   the Logs page shows that boot.
 - **Audit:** an event `update.reverted` in the restored audit log. Events recorded during the trial went with it; the
   journal still has what the services logged.
-- **System > Software updates** shows the failed version as such, with its reason, instead of offering it as new. *Try
+- **System › Updates** shows the failed version as such, with its reason, instead of offering it as new. *Try
   again* is possible, as the cause may have been outside the image. That is a trial again, also when it is asked for as
   a rollback to that image. Only the last failed version is remembered; an older one that is offered once more has its
   trial like any other. Andaru never installs an update by itself, so there is no loop.

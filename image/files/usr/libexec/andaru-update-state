@@ -234,7 +234,7 @@ go_back() {
 		# Without a trial nothing was changed yet, so nothing is put back. The disk may be too full to say so.
 		describe
 		rec=$(printf %s "$rec" | jq -c --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
-			--arg detail "$2" --arg booted "$(now)" \
+			--arg detail "$2" --arg booted "$began" \
 			'.trial = {image: $image, version: $version, digest: $digest, booted: $booted, why: $why, detail: $detail}')
 		end true || echo "the reason is not recorded" >&2
 	fi
@@ -256,6 +256,7 @@ boot | table)
 		table
 		exit
 	fi
+	began=$(now) # before the snapshot, which may take a while: from here on the logs tell of its failure
 	if [ ! -e "$state" ] && is_btrfs "$lib"; then
 		btrfs subvolume create "$state" >/dev/null
 		chmod 0711 "$state"

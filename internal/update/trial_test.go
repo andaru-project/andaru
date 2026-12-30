@@ -203,18 +203,28 @@ func TestTrialPassesInTheLastMoment(t *testing.T) {
 }
 
 func TestTrialFails(t *testing.T) {
-	for name, health := range map[string]func(at time.Duration) ([]Fault, map[string]string){
-		"never healthy": func(time.Duration) ([]Fault, map[string]string) {
+	// The checks are what the way back tells the administrator.
+	for name, c := range map[string]struct {
+		health func(at time.Duration) ([]Fault, map[string]string)
+		checks []Fault
+	}{
+		"never healthy": {func(time.Duration) ([]Fault, map[string]string) {
 			return []Fault{{"engine", "engine"}, {"network", "lan0"}}, units()
-		},
+		}, []Fault{{"engine", "engine"}, {"network", "lan0"}}},
 		// Healthy at each look, but never the same run of the unit.
-		"a unit that starts again and again": func(at time.Duration) ([]Fault, map[string]string) {
-			return nil, map[string]string{"engine": at.String()}
-		},
+		"a unit that starts again and again": {func(at time.Duration) ([]Fault, map[string]string) {
+			return nil, map[string]string{"engine": at.String(), "kea": "1"}
+		}, []Fault{{"restart", "engine"}}},
+		"that one, after another was slow to start": {func(at time.Duration) ([]Fault, map[string]string) {
+			if at < 30*time.Second {
+				return []Fault{{"web", "web"}}, units()
+			}
+			return nil, map[string]string{"engine": at.String(), "kea": "1"}
+		}, []Fault{{"restart", "engine"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				b := &box{dir: t.TempDir(), health: health}
+				b := &box{dir: t.TempDir(), health: c.health}
 				putRecord(t, b.dir, trialRecord+`}`)
 				start := time.Now()
 				if err := b.check().Run(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
@@ -227,7 +237,7 @@ func TestTrialFails(t *testing.T) {
 				if err := json.Unmarshal([]byte(trialRecord+`}`), &want); err != nil {
 					t.Fatal(err)
 				}
-				want.Trial.Checks, _ = health(0) // what the way back tells the administrator, beside all the script wrote
+				want.Trial.Checks = c.checks // beside all the script wrote
 				if got := recordOf(t, b.dir); !reflect.DeepEqual(got, want) {
 					t.Errorf("the record is %+v, want %+v", got, want)
 				}

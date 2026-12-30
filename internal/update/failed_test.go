@@ -68,6 +68,7 @@ func TestWhatTheCheckFound(t *testing.T) {
 		// One that does not run gives no answer either: one line.
 		{[]Fault{{CheckService, "kea-dhcp4.service"}, {CheckAnswer, "kea-dhcp4.service"}}, []string{string(foundService)}},
 		{[]Fault{{CheckService, "andaru-web.service"}, {CheckWeb, "andaru-web.service"}}, []string{string(foundWeb)}},
+		{[]Fault{{CheckRestart, "kea-dhcp4.service"}}, []string{string(foundRestart)}},
 		{[]Fault{{CheckService, "kea-dhcp4.service"}, {CheckAnswer, "unbound.service"}}, []string{string(foundService), string(foundAnswer)}},
 		{[]Fault{{CheckGeneration, "pointers"}, {CheckGeneration, "files"}}, []string{string(foundGeneration)}},
 		{[]Fault{{"tomorrow", "x"}, {CheckService, ""}, {"", ""}}, []string{string(foundOther), string(foundOther)}},
@@ -126,6 +127,10 @@ func TestStatusWithAFailedUpdate(t *testing.T) {
 			Status{State: StateStaged, Booted: old, Staged: bad, RebootNeeded: true, Boot: newBoot},
 			Record{Failed: json.RawMessage(undone)},
 			Status{State: StateStaged, Booted: old, Staged: bad, RebootNeeded: true}, PlaceStaged},
+		{"queued again in this boot",
+			Status{State: StateStaged, Booted: old, Rollback: bad, RollbackQueued: true, RebootNeeded: true, Boot: newBoot},
+			Record{Failed: json.RawMessage(undone)},
+			Status{State: StateStaged, Booted: old, Rollback: bad, RollbackQueued: true, RebootNeeded: true}, PlaceStaged},
 		{"still what the registry has",
 			Status{State: StateAvailable, Booted: old, Available: bad, Download: &DownloadEstimate{}, Boot: newBoot},
 			Record{Failed: json.RawMessage(undone)},

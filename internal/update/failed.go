@@ -28,6 +28,7 @@ const (
 	foundNetwork    msg.Key = "update.found.network"
 	foundService    msg.Key = "update.found.service"
 	foundAnswer     msg.Key = "update.found.answer"
+	foundRestart    msg.Key = "update.found.restart"
 	foundOther      msg.Key = "update.found.other"
 )
 
@@ -55,8 +56,8 @@ type Failed struct {
 	Reverted bool `json:"reverted"`
 }
 
-// LastFailed is the last update that did not pass, nil for none and while an update is on trial, for which it is history. A value of a kind that this Andaru does not expect, from
-// another version, is left out.
+// LastFailed is the last update that did not pass, nil for none and while an update is on trial, for which it is history.
+// A value of a kind that this Andaru does not expect, from another version, is left out.
 func (r Record) LastFailed() (*Failed, error) {
 	if len(r.Failed) == 0 || r.Trial != nil {
 		return nil, nil
@@ -148,6 +149,8 @@ func (c Fault) message() *msg.Error {
 		return msg.New(foundService).With(target)
 	case c.Check == CheckAnswer:
 		return msg.New(foundAnswer).With(target)
+	case c.Check == CheckRestart:
+		return msg.New(foundRestart).With(target)
 	}
 	if name := strings.TrimSpace(string(c.Check) + " " + c.Target); name != "" {
 		return msg.New(foundOther).With(map[string]any{"check": name})
@@ -186,8 +189,7 @@ func Time(s string) *time.Time {
 	return &at
 }
 
-// WithFailed is s as it is served in boot, with the last update that did not pass: it is shown as that, not
-// offered as new.
+// WithFailed is s as it is served in boot, with the last update that did not pass: it is shown as that, not offered as new.
 // After a return, a status from before it still has that update staged.
 func (s Status) WithFailed(r Record, boot string) (Status, error) {
 	f, err := r.LastFailed()

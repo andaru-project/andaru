@@ -286,6 +286,13 @@ function bootedIdentity(status?: UpdateStatus): string {
   return b ? `${b.digest ?? ''}|${b.version ?? ''}` : '';
 }
 
+// retryOf is the way to the failed image once more: it is on the disk still, or is what an update gets. There is none while
+// another is staged, which a rollback would discard.
+function retryOf(status: UpdateStatus): 'rollback' | 'stage' | undefined {
+  if (status.staged) return undefined;
+  return status.failed?.place === 'rollback' ? 'rollback' : status.failed?.place === 'available' ? 'stage' : undefined;
+}
+
 export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesScreenProps) {
   const timeZone = useTimeZone();
   const canManage = session.capabilities.includes(applyCapability);
@@ -310,10 +317,16 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
   const pollMs = update.data?.state === 'staging' ? 1_500 : 3_000;
   useVisiblePoll(update.refresh, pollMs, activeOp && !rebooting);
 
-  async function runAction(kind: UpdateAction) {
+  async function runAction(kind: UpdateAction, retry = false) {
     setBusy(kind);
     setActionError('');
     try {
+      // Somebody else may have tried it again or staged another since this page read the status: a second rollback takes
+      // the first back, and discards what is staged.
+      if (retry && retryOf(await api.updateStatus()) !== kind) {
+        await update.reload();
+        return;
+      }
       if (kind === 'check') await api.checkUpdate();
       else if (kind === 'stage') await api.stageUpdate();
       else if (kind === 'rollback') await api.rollbackUpdate();
@@ -388,9 +401,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
           const pendingDeployment = status.staged ?? (status.rollbackQueued ? status.rollback : undefined);
           const showAvailableCard = Boolean(status.available && !status.staged && !status.rollbackQueued);
           const failed = status.failed;
-          // The way to the failed image once more: it is on the disk still, or is what an update gets.
-          // Not while another is staged, which a rollback would discard.
-          const again = status.staged ? undefined : failed?.place === 'rollback' ? 'rollback' : failed?.place === 'available' ? 'stage' : undefined;
+          const again = retryOf(status);
           const stagedAgain = failed?.place === 'staged' && !status.staged;
           const queuedBack = Boolean(status.rollbackQueued && !status.staged && !stagedAgain);
           const stageBadge = phaseMeta(status.progress).badge;
@@ -484,7 +495,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                         variant="default"
                         loading={busy === again || (again === 'stage' && status.state === 'staging') || (again === 'rollback' && status.state === 'rolling_back')}
                         disabled={inProgress || rebooting}
-                        onClick={() => void runAction(again)}
+                        onClick={() => void runAction(again, true)}
                       >
                         {t('updates.failed.again')}
                       </Button>

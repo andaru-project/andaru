@@ -336,7 +336,9 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable))
 		return
 	}
-	writeJSON(w, r, http.StatusOK, u.shown(r.Context(), st))
+	st = u.shown(r.Context(), st)
+	st.Failed = nil // what the check found is for who may read the status, which this one may not be
+	writeJSON(w, r, http.StatusOK, st)
 }
 
 // handleStage runs `bootc upgrade` asynchronously so slow image downloads never hit the 180s web
@@ -354,6 +356,7 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 		st = update.Status{Supported: true}
 	}
 	st = u.shown(r.Context(), st)
+	st.Failed = nil // as in handleSyncAction
 	st.State = update.StateStaging
 	st.Error = nil
 	starting := update.StartingProgress(startedAt)

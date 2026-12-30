@@ -82,7 +82,12 @@ func undoneNotice(f *update.Failed) notify.Raise {
 	r.Lines = []*msg.Error{notify.Clip(f.Reason())}
 	if found := f.Found(); len(found) > 0 {
 		r.Lines = append(r.Lines, msg.New(noticeUpdateFound))
-		for _, m := range found[:min(len(found), notify.LinesMax-undoneLines)] { // the page it links to has all
+		most := notify.LinesMax - undoneLines
+		for i, m := range found {
+			if left := len(found) - i; left > 1 && i == most-1 { // the page it links to has all
+				r.Lines = append(r.Lines, msg.New(noticePfbListsMore).With(map[string]any{"count": left}))
+				break
+			}
 			r.Lines = append(r.Lines, notify.Clip(m))
 		}
 	}

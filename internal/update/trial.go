@@ -45,6 +45,7 @@ const (
 	CheckNetwork    Check = "network"
 	CheckService    Check = "service" // a unit runs
 	CheckAnswer     Check = "answer"  // and does its work
+	CheckRestart    Check = "restart" // and was not started again since the look before
 )
 
 // Fault is a check of the box's health that fails, and what it looked at: a unit or an interface.
@@ -165,7 +166,7 @@ func (c TrialCheck) Run(ctx context.Context) error {
 		excused = readBaseline(c.Dir).excused(r.Trial.From, c.Generation())
 	}
 	if err = c.healthy(ctx, excused, func(faults []Fault) {
-		// A look without a fault says nothing of why the check fails: a service may be starting again and again.
+		// A look without a fault says nothing of why the check fails.
 		if r.Trial == nil || len(faults) == 0 || slices.Equal(faults, r.Trial.Checks) {
 			return
 		}
@@ -194,7 +195,7 @@ func (r Record) pass(image string, all []string) Record {
 }
 
 // healthy waits until nothing but what is excused has failed, and no unit was started again, for healthyTime. note hears
-// what fails at each look.
+// what fails at each look, and which units were started again since the one before.
 func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note func([]Fault)) error {
 	var since time.Time
 	var ran map[string]string
@@ -216,10 +217,11 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 				delete(units, f.Target)
 			}
 		}
-		note(faults)
 		if len(faults) > 0 {
+			note(faults)
 			since, ran = now, nil
 		} else if !maps.Equal(units, ran) {
+			note(restarted(ran, units))
 			since, ran = now, units
 		}
 		if !slices.Equal(faults, said) {
@@ -234,6 +236,17 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+// restarted has a fault for each unit that runs in both, but not the same run of it.
+func restarted(before, now map[string]string) []Fault {
+	var out []Fault
+	for _, unit := range slices.Sorted(maps.Keys(now)) {
+		if run, ok := before[unit]; ok && run != now[unit] {
+			out = append(out, Fault{CheckRestart, unit})
+		}
+	}
+	return out
 }
 
 func list(faults []Fault) string {

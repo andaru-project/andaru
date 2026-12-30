@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/update"
 )
@@ -47,7 +48,7 @@ func TestAnUndoneUpdateIsToldOnce(t *testing.T) {
 	b := newNoticeBench(t)
 	writeRecord(t, b.undone.dir, undoneRecord)
 	r, ok := b.run(true)[undoneKey]
-	if !ok || r.Severity != notify.Critical || r.Link != "/system/updates" || r.Subject.Error() != "The update to 0.6.0 was undone" {
+	if !ok || r.Severity != notify.Critical || r.Link != "/system/updates" || r.Requires != string(authz.StatusRead) || r.Subject.Error() != "The update to 0.6.0 was undone" {
 		t.Fatalf("raised %+v", r)
 	}
 	body := r.Body("en")
@@ -164,8 +165,9 @@ func TestNoticeOfAFailedUpdate(t *testing.T) {
 	for _, c := range slices.Repeat([]string{"x"}, 50) {
 		many.Checks = append(many.Checks, update.Fault{Check: update.CheckNetwork, Target: c + strings.Repeat("y", len(many.Checks))})
 	}
-	if r := undoneNotice(&many); len(r.Lines) != notify.LinesMax {
-		t.Errorf("%d lines", len(r.Lines))
+	// The reason, a heading, 28 of the 50 and the logs.
+	if r := undoneNotice(&many); len(r.Lines) != notify.LinesMax || !strings.Contains(r.Body("en"), "22 more failed.") {
+		t.Errorf("%d lines: %s", len(r.Lines), r.Body("en"))
 	}
 	// Without a way back nothing was reverted, so nothing says so in the audit log.
 	b := newNoticeBench(t)
@@ -205,7 +207,7 @@ func TestUpdateStatusAfterAReturn(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/check", "/stage"} {
-		if answer := ask(http.MethodPost, path); !strings.Contains(answer, `"place":"rollback"`) || strings.Contains(answer, `"boot":`) {
+		if answer := ask(http.MethodPost, path); !strings.Contains(answer, `"rollback":`) || strings.Contains(answer, `"failed":`) || strings.Contains(answer, `"boot":`) {
 			t.Errorf("%s answers %s", path, answer)
 		}
 	}

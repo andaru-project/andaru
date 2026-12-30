@@ -432,6 +432,23 @@ it.each([
   await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url)).toEqual([path]));
 });
 
+it.each([
+  ['queued it again', { ...undone, state: 'staged' as const, rollbackQueued: true, rebootNeeded: true, failed: { ...failed, place: 'staged' as const } }],
+  ['staged another version', { ...undone, state: 'staged' as const, staged: { version: '0.5.0-a.6', digest: 'sha256:3' }, rebootNeeded: true }],
+])('shows what is new instead of trying again when somebody else %s meanwhile', async (_, now) => {
+  let status: UpdateStatus = undone;
+  const fetchMock = fetchRoutes({
+    '/api/v1/system/update': () => jsonResponse(200, status),
+    'POST /api/v1/system/update/rollback': () => jsonResponse(200, stagedStatus),
+  });
+  render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
+  const again = within(await failedCard()).getByRole('button', { name: 'Try again' });
+  status = now;
+  await userEvent.click(again);
+  expect(await screen.findByRole('region', { name: 'Staged for next boot' })).toBeVisible();
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+});
+
 it('offers a newer version as usual, and keeps the failed one closed once its image is gone', async () => {
   fetchRoutes({ '/api/v1/system/update': { ...availableStatus, available: { ...availableStatus.available, version: '0.5.0-a.6' }, failed: { ...failed, place: undefined } } });
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
