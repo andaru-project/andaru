@@ -140,7 +140,6 @@
           "200": { "description": "DiagnosticResult" },
           "400": { "description": "Invalid diagnostic request" },
           "404": { "description": "Device or target not found" },
-          "500": { "description": "The stored state could not be read" },
           "501": { "description": "The device's driver cannot run this kind" },
           "502": { "description": "The device-side diagnostic failed to run" }
         }

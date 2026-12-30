@@ -296,7 +296,7 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
 			return &driver.Snapshot{
 				Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}},
-				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes}}},
+				Links:   []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes}}},
 			}, nil
 		})
 		rate := func() *model.PortRates {
