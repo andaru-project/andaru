@@ -97,6 +97,7 @@ server:
 	access-control: 192.0.2.0/24 allow
 	interface-action: fd00:a5d:1::1 allow
 	local-zone: "home.arpa." static
+	prefer-ip4: yes
 
 ### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.

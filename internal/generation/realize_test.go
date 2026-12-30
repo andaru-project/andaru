@@ -100,6 +100,8 @@ type fakeNetworkd struct {
 	unboundState string
 	// unboundMute makes unbound-control status exit 0 without an answer.
 	unboundMute bool
+	// noIPv6Route leaves the box without an IPv6 default route.
+	noIPv6Route bool
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -252,6 +254,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		delete(f.routes, args[4])
 	case strings.HasPrefix(command, "ip -6 route del ") && len(args) >= 4:
 		delete(f.routes, args[3])
+	case command == "ip -j -6 route show default":
+		if f.noIPv6Route {
+			return []byte("[]"), nil
+		}
+		return []byte(`[{"dst":"default","gateway":"fe80::1","dev":"ens18","protocol":"ra","metric":1024,"flags":[],"pref":"medium"}]`), nil
 	case command == "ip -j -6 route show type unreachable proto dhcp":
 		routes := []map[string]any{}
 		for _, p := range f.pd {

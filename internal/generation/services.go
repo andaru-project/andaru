@@ -145,6 +145,12 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		}
 	}
 	// No sync publishes a dropped server's names again: Unbound restarts on the cleared file.
+	if unbound {
+		conf, _ := find(to, unboundFile)
+		if _, _, err := r.writeRecursion(ctx, string(conf.data)); err != nil {
+			slog.Warn("choose the DNS service's name servers", "error", err) // the sync tries again
+		}
+	}
 	if differs(from, to, unboundFile) || unbound && (dropped || r.unboundStatus(ctx) != nil) {
 		if unbound {
 			// Fedora's config names root.key, which only unbound-anchor.service creates. Its exit status does not say
