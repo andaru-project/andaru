@@ -35,7 +35,7 @@
         "operationId": "getState",
         "summary": "Merged observed/live network state across all targets",
         "responses": {
-          "200": { "description": "NetworkState. awaiting_first_read (boolean, always there) is true while an enabled target has neither been read nor failed twice in a row since the server started or the target was added, enabled or changed. While it is true, a missing device or client may only not have been read yet. old_readings (always there) lists the devices, as they were last read, that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen or earlier. The counters of a link are as getDevice describes them." }
+          "200": { "description": "NetworkState. awaiting_first_read (boolean, always there) is true while an enabled target has neither been read nor failed twice in a row since the server started or the target was added, enabled or changed. While it is true, a missing device or client may only not have been read yet. old_readings (always there) lists the devices, as they were last read, that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen or earlier. One with partial (true) was read, except for its configuration: what the state says of its names, VLANs, zones and firewall may be missing or out of date. The counters of a link are as getDevice describes them." }
         }
       }
     },

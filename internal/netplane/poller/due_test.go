@@ -184,7 +184,7 @@ func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
 						}
 					case <-local.C:
 						if tc.local {
-							if err := f.IngestSnapshot(&driver.Snapshot{TargetID: "local"}); err != nil {
+							if err := f.IngestSnapshot(&driver.Snapshot{TargetID: "local"}, nil); err != nil {
 								t.Fatal(err)
 							}
 						}

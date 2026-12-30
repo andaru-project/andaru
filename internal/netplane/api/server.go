@@ -259,9 +259,15 @@ func (s *Server) noteRead() {
 type stateView struct {
 	*store.NetworkState
 	AwaitingFirstRead bool `json:"awaiting_first_read"`
-	// OldReadings are the devices, as last read, that count as online although reading them keeps failing: in Andaru,
-	// the firewall itself.
-	OldReadings []model.Device `json:"old_readings"`
+	// OldReadings are the devices, as last read, that count as online although reading them, or a part of them, keeps
+	// failing: in Andaru, the firewall itself.
+	OldReadings []oldReading `json:"old_readings"`
+}
+
+type oldReading struct {
+	model.Device
+	// Partial says that the device itself is as it is now, and only its configuration could not be read.
+	Partial bool `json:"partial,omitempty"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
@@ -280,12 +286,16 @@ func (s *Server) loadState() (*store.NetworkState, bool) {
 
 // oldReadings asks each target for its own devices: in the merged state, another one's may stand under the same ID. A
 // poll that ends meanwhile can make it wrong, in both directions, until the next read.
-func (s *Server) oldReadings() []model.Device {
+func (s *Server) oldReadings() []oldReading {
 	statuses := s.pollStatus()
-	old := []model.Device{}
+	old := []oldReading{}
 	for _, id := range slices.Sorted(maps.Keys(statuses)) {
 		if statuses[id].KeepsFailing() {
-			old = append(old, filter(s.opts.Store.TargetDevices(id), func(d model.Device) bool { return d.Online })...)
+			for _, d := range s.opts.Store.TargetDevices(id) {
+				if d.Online {
+					old = append(old, oldReading{d, statuses[id].Partial})
+				}
+			}
 		}
 	}
 	return old

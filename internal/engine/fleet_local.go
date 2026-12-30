@@ -58,11 +58,11 @@ type localDeclaration struct {
 }
 
 // buildLocalSnapshot converts Andaru's observed links and saved configuration into a Netplane snapshot
-// without loopback HTTP polling.
-func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time) (*npdriver.Snapshot, error) {
+// without loopback HTTP polling. configErr is why the snapshot lacks what the configuration says, if it does.
+func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time) (snap *npdriver.Snapshot, configErr, err error) {
 	links, err := src.ReadLinks(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hostname := "andaru"
 	if src.Hostname != nil {
@@ -95,7 +95,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 	}
 
 	macs, primaryMAC := npdriver.CollectMACs(rawMACs)
-	snap := &npdriver.Snapshot{
+	snap = &npdriver.Snapshot{
 		TargetID:    fleetLocalTargetID,
 		CollectedAt: now,
 		Devices: []npmodel.Device{{
@@ -153,12 +153,10 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 	var decl localDeclaration
 	hasConfig := false
 	if src.ReadConfig != nil {
-		if sv, err := src.ReadConfig(ctx); err == nil {
-			if err := json.Unmarshal(sv.Value, &decl); err == nil {
-				saved = sv
-				hasConfig = true
-			}
+		if saved, configErr = src.ReadConfig(ctx); configErr == nil {
+			configErr = json.Unmarshal(saved.Value, &decl)
 		}
+		hasConfig = configErr == nil
 	}
 
 	coveredObs := map[string]bool{}
@@ -302,7 +300,7 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 		})
 	}
 
-	return snap, nil
+	return snap, configErr, nil
 }
 
 func mapLocalAddresses(in []host.AddressStatus) []npmodel.IPAddress {
