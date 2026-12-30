@@ -12378,7 +12378,7 @@
         "summary": "Read current fleet network state",
         "responses": {
           "200": {
-            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet. old_readings (always there) lists the IDs of the devices that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen."
+            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. While it is true, a missing device or client may only not have been read yet. old_readings (always there) lists the devices, as they were last read, that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen or earlier."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -12609,10 +12609,10 @@
         "summary": "Trigger an immediate poll of a fleet target",
         "responses": {
           "200": {
-            "description": "Poll completed"
+            "description": "The poll succeeded: the device's poll status, or for this firewall only target_id and ok"
           },
           "409": {
-            "description": "The device is disabled (TARGET_DISABLED), or was changed or removed during the poll (TARGET_CHANGED)"
+            "description": "The device is disabled (TARGET_DISABLED), or was changed or removed during the poll or just after it (TARGET_CHANGED)"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

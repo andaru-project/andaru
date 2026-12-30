@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -297,8 +298,9 @@ func TestAPIEndpointsAndIngressAndAuth(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer secret-api-tok")
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
-	if w.Code != http.StatusOK {
-		t.Fatalf("POST poll = %d %s", w.Code, w.Body.String())
+	var status poller.TargetStatus
+	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || w.Code != http.StatusOK || status.TargetID != "t1" || status.LastSuccess.IsZero() {
+		t.Fatalf("POST poll = %d %s (%v)", w.Code, w.Body, err)
 	}
 }
 
@@ -728,43 +730,91 @@ func TestStateOfBeforeAPollIsNotComplete(t *testing.T) {
 	}
 }
 
-// A device that failed often enough to be offline says so itself: only one that stays online has an old reading.
+// A save that lands while the state is loaded takes a device away that is read again only later.
+func TestStateDuringAChangeIsNotComplete(t *testing.T) {
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st := store.New()
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+	if err := sched.PollOnce(t.Context(), target); err != nil {
+		t.Fatal(err)
+	}
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		defer func() { sched.Supersede("sw"); st.DeleteTargets("sw") }() // just after the status is read
+		return sched.Status()
+	}
+	if devices, awaiting := readState(t, srv); devices != 0 || !awaiting {
+		t.Errorf("%d devices, awaiting %v; want none, still awaited", devices, awaiting)
+	}
+}
+
+// A device that failed often enough to be offline says so itself: only one that stays online has an old reading, also
+// when another target reports a newer device under its ID.
 func TestOldReadingsAreOfOnlineDevices(t *testing.T) {
 	st := store.New()
 	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
 	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true})
 	remote := driver.TargetConfig{ID: "remote", Driver: "missing", Enabled: true}
-	for _, id := range []string{"remote", "local"} {
-		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: id, Devices: []model.Device{{ID: "device-" + id, TargetID: id, Online: true}}}); err != nil {
+	read := time.Date(2025, 12, 31, 3, 0, 0, 0, time.UTC)
+	for _, d := range []model.Device{
+		{TargetID: "remote", ID: "device-remote", LastSeen: read},
+		{TargetID: "local", ID: "device-local", LastSeen: read},
+		{TargetID: "other", ID: "device-local", LastSeen: read.Add(time.Hour)},
+	} {
+		d.Online = true
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: d.TargetID, Devices: []model.Device{d}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for n, want := range []string{`"old_readings":[]`, `"old_readings":["device-local"]`} {
+	for n, want := range []int{0, 1} {
 		_ = sched.PollOnce(t.Context(), remote)
 		sched.RecordFailure(driver.TargetConfig{ID: "local"}, errors.New("refused"))
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
-		if !strings.Contains(rec.Body.String(), want) {
-			t.Errorf("after %d failures: %s, want %s", n+1, rec.Body, want)
+		var got struct {
+			Devices     []model.Device `json:"devices"`
+			OldReadings []model.Device `json:"old_readings"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.OldReadings == nil || len(got.OldReadings) != want || want > 0 && (got.OldReadings[0].TargetID != "local" || !got.OldReadings[0].LastSeen.Equal(read)) {
+			t.Errorf("after %d failures: old readings %+v, want %d", n+1, got.OldReadings, want)
+		}
+		if i := slices.IndexFunc(got.Devices, func(d model.Device) bool { return d.ID == "device-remote" }); i < 0 || got.Devices[i].Online != (n == 0) {
+			t.Errorf("after %d failures: devices %+v", n+1, got.Devices)
 		}
 	}
 }
 
-// A save can drop the status of a poll that has just stored its reading. The answer is then not an empty status.
+// A save can drop the status of a poll that has just stored its reading, and a poll of the new configuration can leave
+// its own. The answer is then not an empty status, nor the other's.
 func TestManualPollOfATargetChangedJustAfter(t *testing.T) {
-	reg := driver.NewRegistry()
-	_ = reg.Register(apiMockDriver{})
-	st := store.New()
-	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
-	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{{ID: "sw", Driver: "mock", Enabled: true}}, SkipBrowserGuards: true})
-	srv.pollStatus = func() map[string]poller.TargetStatus {
-		sched.Supersede("sw")
-		return sched.Status()
-	}
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/targets/sw/poll", nil))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "TARGET_CHANGED") {
-		t.Errorf("poll = %d: %s, want TARGET_CHANGED", rec.Code, rec.Body)
+	for _, readAgain := range []bool{false, true} {
+		reg := driver.NewRegistry()
+		_ = reg.Register(apiMockDriver{})
+		st := store.New()
+		sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+		target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+		srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+		srv.pollStatus = func() map[string]poller.TargetStatus {
+			next := target
+			next.Generation = sched.Supersede("sw")
+			if readAgain {
+				srv.SetTargets([]driver.TargetConfig{next})
+				if err := sched.PollOnce(t.Context(), next); err != nil {
+					t.Error(err)
+				}
+			}
+			return sched.Status()
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/targets/sw/poll", nil))
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "TARGET_CHANGED") || !strings.Contains(rec.Body.String(), string(apiTargetChanged)) {
+			t.Errorf("read again %v: poll = %d: %s, want TARGET_CHANGED", readAgain, rec.Code, rec.Body)
+		}
 	}
 }
 

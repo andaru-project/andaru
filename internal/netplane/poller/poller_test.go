@@ -208,7 +208,7 @@ func TestSupersededPollIsDropped(t *testing.T) {
 				t.Fatalf("a poll that starts with the old configuration read the device (%d polls)", polls)
 			}
 			cfg.Generation = current
-			if err := sched.PollOnce(t.Context(), cfg); !errors.Is(err, pollErr) && (err == nil || err.Error() != pollErr.Error()) {
+			if err := sched.PollOnce(t.Context(), cfg); (err == nil) != (pollErr == nil) || err != nil && err.Error() != pollErr.Error() {
 				t.Fatalf("current poll = %v, want %v", err, pollErr)
 			}
 			if _, ok := sched.Status()["t1"]; !ok {

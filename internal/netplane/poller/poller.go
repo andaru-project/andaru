@@ -281,7 +281,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
 
 // RecordFailure notes that a target whose snapshots are ingested could not be read.
 func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
-	s.recordError(cfg, time.Now().UTC(), err)
+	s.recordError(cfg, time.Now().UTC(), withoutSecrets(err, cfg.ResolvedSecrets))
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting

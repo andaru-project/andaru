@@ -603,10 +603,11 @@ describe('App with a device that could not be read', () => {
     setTimeZone('Europe/Amsterdam');
     onTestFinished(() => setTimeZone('local'));
     const devices = [{ ...device, target_id: 't2', last_seen: '2025-12-31T03:00:00Z' }, { ...device, id: 'other', name: 'Other' }];
-    serve({ ...emptyState, devices, old_readings: [device.id] }, listed ? [failed] : []);
+    serve({ ...emptyState, devices, old_readings: [devices[0]] }, listed ? [{ ...failed, id: 'a', status: { last_error: { message: 'of another' } } }, failed] : []);
     wrap(<App />, '/network/devices');
     expect(await screen.findByText('Switch could not be read')).toBeInTheDocument();
-    expect(screen.getByText(`What the pages show of it is from ${formatTimestamp('2025-12-31T03:00:00Z', 'Europe/Amsterdam')}.`)).toBeInTheDocument();
+    expect(screen.getByText(`What the pages show of it is from ${formatTimestamp('2025-12-31T03:00:00Z', 'Europe/Amsterdam')} or earlier.`)).toBeInTheDocument();
+    expect(screen.queryByText('of another')).not.toBeInTheDocument();
     expect(screen.queryAllByText(/connection refused/)).toHaveLength(errors);
     expect(screen.queryByText('Other could not be read')).not.toBeInTheDocument();
   });

@@ -134,15 +134,17 @@ func TestReadPollsAChangedTargetAtOnce(t *testing.T) {
 func TestChangeDuringADuePollIsNotLogged(t *testing.T) {
 	var log bytes.Buffer
 	var sched *Scheduler
+	polled := false
 	reg := driver.NewRegistry()
 	_ = reg.Register(&mockDriver{kind: "mock", fn: func(context.Context, driver.TargetConfig, int32) (*driver.Snapshot, error) {
 		sched.Supersede("t1")
+		polled = true
 		return nil, errors.New("old address")
 	}})
 	sched = New(reg, store.New(), nil, slog.New(slog.NewTextHandler(&log, nil)))
 	sched.PollDue(t.Context(), []driver.TargetConfig{{ID: "t1", Driver: "mock", Enabled: true}})
-	if log.Len() > 0 {
-		t.Errorf("logged: %s", &log)
+	if log.Len() > 0 || !polled {
+		t.Errorf("polled: %v, logged: %s", polled, &log)
 	}
 }
 

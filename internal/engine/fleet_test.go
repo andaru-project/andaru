@@ -483,7 +483,7 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 		}
 	}
 	// It stays online, so after a second failure the state says that its data is old.
-	for _, want := range []string{`"old_readings":[]`, `"old_readings":["` + fleetLocalDeviceID + `"]`} {
+	for _, want := range []string{`"old_readings":[]`, `"old_readings":[{"id":"` + fleetLocalDeviceID + `"`} {
 		if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, want) || !strings.Contains(got, `"online":true`) {
 			t.Errorf("state = %s, want %s of an online device", got, want)
 		}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -145,7 +146,8 @@ func New(opts Options) *Server {
 	return s
 }
 
-// SetTargets replaces the server's active target map safely at runtime.
+// SetTargets replaces the server's active target map safely at runtime. What was read of a target that moved must be
+// gone from the store before: a diagnostic takes a device that is there to be at its target's address.
 func (s *Server) SetTargets(targets []driver.TargetConfig) {
 	next := make(map[string]driver.TargetConfig, len(targets))
 	for _, t := range targets {
@@ -256,24 +258,32 @@ func (s *Server) noteRead() {
 type stateView struct {
 	*store.NetworkState
 	AwaitingFirstRead bool `json:"awaiting_first_read"`
-	// OldReadings are the devices that count as online although reading them keeps failing: in Andaru, the firewall itself.
-	OldReadings []string `json:"old_readings"`
+	// OldReadings are the devices, as last read, that count as online although reading them keeps failing: in Andaru,
+	// the firewall itself.
+	OldReadings []model.Device `json:"old_readings"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
 	// the next read, and never the other way round.
 	awaiting := s.awaitingFirstRead()
-	// A poll that ends between the two can make old_readings wrong until the next read.
-	statuses := s.pollStatus()
 	state := s.opts.Store.LoadState()
-	old := []string{}
-	for _, d := range state.Devices {
-		if d.Online && statuses[d.TargetID].KeepsFailing() {
-			old = append(old, d.ID)
+	// And after it: a save in between drops what was read of a device.
+	awaiting = awaiting || s.awaitingFirstRead()
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings()})
+}
+
+// oldReadings asks each target for its own devices: in the merged state, another one's may stand under the same ID. A
+// poll that ends meanwhile can make it wrong until the next read.
+func (s *Server) oldReadings() []model.Device {
+	statuses := s.pollStatus()
+	old := []model.Device{}
+	for _, id := range slices.Sorted(maps.Keys(statuses)) {
+		if statuses[id].KeepsFailing() {
+			old = append(old, filter(s.opts.Store.TargetDevices(id), func(d model.Device) bool { return d.Online })...)
 		}
 	}
-	writeJSON(w, http.StatusOK, stateView{state, awaiting, old})
+	return old
 }
 
 // awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
@@ -416,9 +426,12 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.opts.Poller.PollOnce(r.Context(), cfg)
 	status, known := s.pollStatus()[id]
+	s.targetsMu.RLock() // after the status: one of a later configuration is there only once that is the target's
+	changed := !known || s.targets[id].Generation != cfg.Generation
+	s.targetsMu.RUnlock()
 	switch {
-	case errors.Is(err, poller.ErrSuperseded), err == nil && !known: // changed before it answered, or just after
-		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(apiTargetChanged).With(map[string]any{"id": id}))
+	case errors.Is(err, poller.ErrSuperseded), err == nil && changed: // before it answered, or just after
+		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(apiTargetChanged))
 	case err != nil:
 		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
 	default:
