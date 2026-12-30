@@ -555,18 +555,47 @@ path.traffic-sent {
   }
 }
 
+@media (max-width: 22.4375em) {
+  .app-header:not(:has(.quiet-badge)) .app-brand img {
+    display: none;
+  }
+}
+
 /* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
-  /* The table's header row stays for assistive technology, out of sight. So does the product's name, where the
-     header has no room: the mark alone carries it. */
+  /* The table's header row stays for assistive technology, out of sight. So do the product's name, which the mark
+     carries, and the word Connected, which its dot carries: the box's name needs their room. */
   .data-table thead,
-  .app-title {
+  .app-title,
+  .quiet-badge .mantine-Badge-label {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
     position: absolute;
     width: 1px;
+  }
+
+  /* The dot stands by the name, not by the notifications. */
+  .app-session {
+    flex-grow: 1;
+    gap: 0.5rem;
+    justify-content: flex-end;
+  }
+
+  .quiet-badge {
+    margin-inline-end: auto;
+    padding-inline-start: 0;
+  }
+
+  /* A lost connection needs the room of the name, and below 360px that of the mark. It stays clear of the mark and
+     the menu button also beside a three-digit count of notifications. */
+  .app-session > [role="status"]:not(.quiet-badge) {
+    padding-inline: 0.3rem;
+  }
+
+  .app-header:not(:has(.quiet-badge)) .app-box {
+    display: none;
   }
 
   .data-table,
