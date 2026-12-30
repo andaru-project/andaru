@@ -29,6 +29,7 @@ const (
 	addonPortsPortRange          msg.Key = "config.addonPorts.portRange"
 	addonPortsPortTakenByACME    msg.Key = "config.addonPorts.portTakenByACME"
 	addonPortsPortTakenByMetrics msg.Key = "config.addonPorts.portTakenByMetrics"
+	addonPortsPortTakenByUnbound msg.Key = "config.addonPorts.portTakenByUnbound"
 	addonPortsPortTakenByService msg.Key = "config.addonPorts.portTakenByService"
 	addonPortsPortTakenByWeb     msg.Key = "config.addonPorts.portTakenByWeb"
 	addonPortsProtocolInvalid    msg.Key = "config.addonPorts.protocolInvalid"
@@ -169,6 +170,8 @@ const (
 	webListener  = "the web interface"
 	acmeListener = "the ACME HTTP-01 responder"
 	sshListener  = "SSH"
+	// Unbound behind pfB-DNS.
+	unboundListener = "Unbound"
 )
 
 // UnboundPortTaken are the services in value, a saved configuration as RealizationInput has it, on the port that Unbound has on
@@ -198,7 +201,7 @@ func hostListeners(d *declaration) []hostListener {
 		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
 	if d.reserveUnbound {
 		unbound := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
-		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, "DNS", unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, "DNS", unbound})
+		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, unboundListener, unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, unboundListener, unbound})
 	}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
@@ -267,6 +270,8 @@ func portTaken(l hostListener, protocol string) *msg.Error {
 		return msg.New(addonPortsPortTakenByACME).With(params)
 	case metricsListener:
 		return msg.New(addonPortsPortTakenByMetrics).With(params)
+	case unboundListener:
+		return msg.New(addonPortsPortTakenByUnbound).With(params)
 	}
 	params["service"] = l.what
 	return msg.New(addonPortsPortTakenByService).With(params)

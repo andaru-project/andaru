@@ -199,6 +199,19 @@ describe('DnsScreen', () => {
     expect(screen.queryByText('Powered by pfB-DNS')).not.toBeInTheDocument();
   });
 
+  it('says in recursive mode that a segment with link-local IPv4 addresses only cannot be served', async () => {
+    const segment: Segment = { ...lanSeg, addressing: { ipv4: { mode: 'static', addresses: ['169.254.7.1/24'] }, ipv6: { mode: 'none' } } };
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [segment] } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByText('169.254.7.1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Recursive' }));
+    expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x in recursive mode')).toBeInTheDocument();
+    expect(screen.queryByText('169.254.7.1')).not.toBeInTheDocument();
+  });
+
   it('disables DNS service with two-step confirmation and If-Match header', async () => {
     let deleteHeaders: HeadersInit | undefined;
     let deleted = false;

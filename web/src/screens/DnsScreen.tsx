@@ -457,6 +457,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                       <Stack gap="xs">
                         {selectableSegments.map((segment) => {
                           const addrs = dnsListenAddresses(segment);
+                          const linkLocalOnly = activeDraft.mode === 'recursive' && addrs[0]?.startsWith('169.254.');
                           const checked = selectedSegmentSet.has(segment.id);
                           const hasDefaultDhcp = dhcp4Served.has(segment.id) || dhcp6Served.has(segment.id);
                           return (
@@ -472,7 +473,9 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 }
                               />
                               <Group gap="xs" wrap="wrap">
-                                {addrs.length > 0
+                                {linkLocalOnly
+                                  ? <Text size="xs" className="warning-text">{t('dns.segments.linkLocalOnly')}</Text>
+                                  : addrs.length > 0
                                   ? <Text size="xs" c="dimmed">{checked && `${t('dns.segments.address')} `}<Text span inherit ff="monospace">{addrs.join(', ')}</Text></Text>
                                   : <Text size="xs" className="warning-text">{t('dns.segments.noListenAddress')}</Text>}
                                 {hasDefaultDhcp && (
