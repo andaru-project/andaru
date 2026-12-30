@@ -580,7 +580,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
   return (
     <div ref={formRef}>
-      <Tabs className="addon-settings-tabs" value={activeTab} onChange={(value) => value && setTab(value)}>
+      <Tabs value={activeTab} onChange={(value) => value && setTab(value)}>
         <Tabs.List>
           {tabs.map((page) => {
             const failed = failedSections.includes(page.name);

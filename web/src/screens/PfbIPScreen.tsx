@@ -185,7 +185,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         </div>
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
       </Group>
-      <Tabs className="addon-settings-tabs" value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
+      <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
           {(['ipv4', 'ipv6'] as const).map((family) => {

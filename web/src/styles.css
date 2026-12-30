@@ -478,6 +478,7 @@ path.traffic-sent {
   .mantine-Burger-root,
   .mantine-Input-input,
   .mantine-Menu-item,
+  .mantine-Tabs-tab,
   .section-toggle {
     min-height: 2.75rem;
   }
@@ -499,6 +500,31 @@ path.traffic-sent {
   /* A switch's body is a flex row already, so its height can grow; a summary keeps its display. */
   .mantine-Switch-body {
     min-height: 2.75rem;
+  }
+
+  /* The label is what a finger hits, so it takes the height; the box stays beside its first line. */
+  .mantine-Checkbox-label,
+  .mantine-Radio-label {
+    padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  .mantine-Checkbox-inner,
+  .mantine-Radio-inner {
+    margin-block: 0.75rem;
+  }
+
+  /* A link that stands alone: beside other things in a row or a column, or alone in a cell or a list. A link in a
+     sentence is as high as its line. */
+  :is(.mantine-Group-root, .mantine-Stack-root, td, .fixed-rules > li) > .mantine-Anchor-root,
+  .login-source {
+    display: inline-block;
+    padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  /* Beside a widget's title or a value it reaches over the space around it, so the two stay on one line. */
+  .widget > .mantine-Group-root .mantine-Anchor-root,
+  .facts td > .mantine-Anchor-root {
+    margin-block: calc((1lh - 2.75rem) / 2);
   }
 
   .data-table summary {
@@ -1134,9 +1160,37 @@ path.traffic-sent {
 }
 
 /* Many settings pages on a phone: the tabs stay on one line and scroll sideways. */
-.addon-settings-tabs .mantine-Tabs-list {
+/* A row of tabs is one line. Where it is cut off (tabRow.ts) it fades out. The line under the tabs is a shadow: Mantine's own would scroll away with them. */
+.mantine-Tabs-list {
+  box-shadow: inset 0 -2px var(--tab-border-color);
   flex-wrap: nowrap;
   overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mantine-Tabs-list::before {
+  content: none;
+}
+
+.mantine-Tabs-list[data-more-before] {
+  mask-image: linear-gradient(to right, transparent, #000 2rem);
+}
+
+.mantine-Tabs-list[data-more-after] {
+  mask-image: linear-gradient(to left, transparent, #000 2rem);
+}
+
+.mantine-Tabs-list[data-more-before][data-more-after] {
+  mask-image: linear-gradient(to right, transparent, #000 2rem calc(100% - 2rem), transparent);
+}
+
+.mantine-Tabs-tab {
+  flex: none;
+}
+
+/* The row clips what is outside it. */
+.mantine-Tabs-tab:focus-visible {
+  outline-offset: -2px;
 }
 
 /* A tab with a refused field: a red dot beside its title. */
@@ -1300,4 +1354,18 @@ path.traffic-sent {
 .pfb-read-only .mantine-Input-input:is(:disabled, [data-disabled], :has(input:disabled)) {
   opacity: 1;
   cursor: default;
+}
+
+/* Whoever asks for less motion gets none: Andaru's own transitions, Netplane's, and those of Mantine that
+   respectReducedMotion (theme.ts) leaves. A loader still turns: it alone says that something is under way. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
+
+  .mantine-Progress-section {
+    animation: none;
+  }
 }

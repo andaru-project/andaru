@@ -281,9 +281,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                         </Stack>
                       </Checkbox.Group>
                     )}
-                    <Text size="xs">
-                      <Anchor component={Link} to="/network/virtual-ips" size="xs">{canWrite ? t('metrics.vips.manage') : t('metrics.vips.view')}</Anchor>
-                    </Text>
+                    <Anchor component={Link} to="/network/virtual-ips" size="xs">{canWrite ? t('metrics.vips.manage') : t('metrics.vips.view')}</Anchor>
                   </Stack>
                 </Paper>
 

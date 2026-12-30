@@ -1,4 +1,5 @@
-import { DEFAULT_THEME, createTheme, defaultCssVariablesResolver, mergeMantineTheme } from '@mantine/core';
+import { DEFAULT_THEME, TabsList, createTheme, defaultCssVariablesResolver, mergeMantineTheme } from '@mantine/core';
+import { tabRow } from './tabRow';
 
 // Andaru's ink blue: links, focus and primary buttons. White is 7.8:1 on shade 6 (light scheme) and 4.9:1 on shade 5
 // (dark scheme). The amber mark stays an accent (styles.css), never text on a light surface.
@@ -18,6 +19,10 @@ export const theme = createTheme({
   defaultRadius: 'sm',
   // Mantine 9.9.3 made 'pointer' its default; controls keep the arrow they had.
   cursorType: 'default',
+  // Mantine's own transitions; styles.css does the same for the rest.
+  respectReducedMotion: true,
+  // Every row of tabs, on every page.
+  components: { TabsList: TabsList.extend({ defaultProps: { ref: tabRow } }) },
 });
 
 // themeCss is the stylesheet MantineProvider would inject for this theme, as static text: andaru-web's
