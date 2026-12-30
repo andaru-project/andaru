@@ -1,5 +1,5 @@
 import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/core';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { safeExternalHttpUrl } from './addons';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
@@ -100,7 +100,12 @@ export function App() {
     setSession(null);
     setNotice({ text, tone, stays });
   }, [api]);
-  const sessionLost = useCallback(() => endSession(t('app.sessionLost'), 'warning'), [endSession]);
+  // Each session's pages get a callback of their own, so that a late answer to an earlier session ends nothing.
+  const current = useRef(session);
+  useEffect(() => { current.current = session; }, [session]);
+  const sessionLost = useCallback(() => {
+    if (current.current === session) endSession(t('app.sessionLost'), 'warning');
+  }, [endSession, session]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
   const factoryReset = useCallback((reset: FactoryResetStarted) => endSession(<FactoryResetNotice {...reset} />, reset.certain ? 'info' : 'warning', true), [endSession]);
 

@@ -270,11 +270,12 @@ export class ApiClient {
     return new ApiError(0, 'DISCONNECTED', t('api.disconnected'));
   }
 
-  private toApiError(response: Response, body: unknown): ApiError {
+  private toApiError(response: Response, body: unknown, sentWith: string): ApiError {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
     const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
-    if (response.status === 401) this.clearSession();
+    // A late answer to an earlier session must leave the token of the one that followed it.
+    if (response.status === 401 && sentWith === this.csrfToken) this.clearSession();
     return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
   }
 
@@ -283,11 +284,12 @@ export class ApiClient {
     init: RequestInit = {},
     csrf = false,
     accept = 'application/json',
-  ): Promise<{ response: Response; carried: boolean; callerSignal?: AbortSignal; signal?: AbortSignal; cleanup(): void }> {
+  ): Promise<{ response: Response; token: string; carried: boolean; callerSignal?: AbortSignal; signal?: AbortSignal; cleanup(): void }> {
+    const token = this.csrfToken;
     const headers = new Headers(init.headers);
     headers.set('Accept', accept);
     if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-    if (csrf && this.csrfToken) headers.set('X-Andaru-CSRF', this.csrfToken);
+    if (csrf && token) headers.set('X-Andaru-CSRF', token);
     // No caller passes a signal or names GET, so a request without a method is a read.
     const read = !init.method;
     const carried = input;
@@ -314,11 +316,11 @@ export class ApiClient {
       throw this.disconnectedError();
     }
     this.onConnection?.(true);
-    return { response, carried, callerSignal, signal, cleanup };
+    return { response, token, carried, callerSignal, signal, cleanup };
   }
 
   private async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
-    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf);
+    const { response, token, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf);
     let body: unknown;
     try {
       if (response.status === 204) return undefined as T;
@@ -336,7 +338,7 @@ export class ApiClient {
     } finally {
       cleanup();
     }
-    if (!response.ok) throw this.toApiError(response, body);
+    if (!response.ok) throw this.toApiError(response, body, token);
     return body as T;
   }
 
@@ -1449,7 +1451,7 @@ export class ApiClient {
     accept: string,
     read: (response: Response) => Promise<T>,
   ): Promise<{ data: T; headers: Headers }> {
-    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf, accept);
+    const { response, token, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf, accept);
     try {
       if (!response.ok) {
         let body: unknown;
@@ -1463,7 +1465,7 @@ export class ApiClient {
           if (signal?.aborted) throw this.disconnectedError();
           body = undefined;
         }
-        throw this.toApiError(response, body);
+        throw this.toApiError(response, body, token);
       }
       let data: T;
       try {

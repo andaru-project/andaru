@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
-import { render, screen, waitFor, within } from './test/render';
+import { act, render, screen, waitFor, within } from './test/render';
 import { App } from './App';
 import { chooseLocale } from './i18n';
 
@@ -250,4 +250,36 @@ it('opens the page wanted once back from the provider', async () => {
   expect(await screen.findByRole('heading', { name: 'Security audit' })).toBeInTheDocument();
   expect(window.location.pathname).toBe('/system/audit');
   expect(stored.size).toBe(0);
+});
+
+it('keeps a new session when a request of the one before it is refused late', async () => {
+  let refuse: (response: Response) => void = () => {};
+  const held = new Promise<Response>((resolve) => { refuse = resolve; });
+  let reads = 0;
+  const fetchMock = fetchRoutes({
+    '/api/v1/session': session(['users.read']),
+    'DELETE /api/v1/session': () => new Response(null, { status: 204 }),
+    'POST /api/v1/session': { ...session(['users.read']), csrfToken: 'csrf of the new session' },
+    '/api/v1/roles': { items: [] },
+    '/api/v1/users': () => (reads++ === 0 ? held : jsonResponse(200, { items: [] })),
+  });
+  window.history.pushState({}, '', '/system/users');
+  render(<App />);
+  const signOut = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  };
+  await signOut();
+  await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
+
+  await act(async () => { refuse(signedOut()); await new Promise((resolve) => { setTimeout(resolve); }); });
+
+  expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
+  expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
+  await signOut();
+  const signOuts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  expect(new Headers(signOuts[1]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf of the new session');
 });
