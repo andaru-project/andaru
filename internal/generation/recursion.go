@@ -91,7 +91,8 @@ func (r Realizer) followIPv6Route(ctx context.Context) error {
 	if string(old) == want || err != nil && want == recursionAll {
 		return nil
 	}
-	if err := writeAtomic(path, []byte(want), 0o644); err != nil {
+	// Marked until Unbound was told, whatever ends this run early.
+	if err := writeAtomic(path, []byte(recursionUnread+want), 0o644); err != nil {
 		return err
 	}
 	running, err := r.active(ctx, "unbound.service")
@@ -103,7 +104,7 @@ func (r Realizer) followIPv6Route(ctx context.Context) error {
 		}
 	}
 	if err != nil {
-		return errors.Join(fmt.Errorf("tell the DNS service about the IPv6 route: %w", err), writeAtomic(path, []byte(recursionUnread+want), 0o644))
+		return fmt.Errorf("tell the DNS service about the IPv6 route: %w", err)
 	}
-	return nil // a stopped Unbound reads the file when it starts
+	return writeAtomic(path, []byte(want), 0o644) // a stopped Unbound reads the file when it starts
 }

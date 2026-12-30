@@ -12,6 +12,9 @@ func TestRecursionDirectives(t *testing.T) {
 	if want := "server:\n\tdo-not-query-address: ::/0\n"; recursionIPv4 != want {
 		t.Errorf("without IPv6: %q, want %q", recursionIPv4, want)
 	}
+	if want := "server:\n"; recursionAll != want {
+		t.Errorf("with IPv6: %q, want %q", recursionAll, want)
+	}
 	for _, line := range strings.Split(strings.TrimSuffix(recursionUnread, "\n"), "\n") {
 		if !strings.HasPrefix(line, "#") {
 			t.Errorf("%q is no comment", line)
@@ -59,7 +62,8 @@ func TestRecursionFollowsTheIPv6Route(t *testing.T) {
 		{"nothing new", true, "", 0, 0, recursionIPv4},
 		{"the route comes back, Unbound does not flush", false, flush, 1, 1, recursionUnread + recursionAll},
 		{"the route goes again meanwhile", true, "", 1, 0, recursionIPv4},
-		{"the route comes back", false, "", 1, 1, recursionAll},
+		{"the route comes back, Unbound does not flush again", false, flush, 1, 1, recursionUnread + recursionAll},
+		{"the next run after that", false, "", 1, 1, recursionAll},
 		{"still there", false, "", 0, 0, recursionAll},
 		{"the lookup itself fails", true, "ip -6 route get " + rootServerIPv6, 0, 0, recursionAll},
 	} {
@@ -136,6 +140,9 @@ func TestFollowingTheIPv6RouteHoldsTheLock(t *testing.T) {
 	other.LockWait = 0
 	held := map[string]bool{}
 	b.net.onRun = func(command string) {
+		if command == "unbound-control reload_keep_cache" && b.recursion(t) != recursionUnread+recursionIPv4 {
+			t.Errorf("not marked before Unbound was told: %q", b.recursion(t))
+		}
 		unlock, err := other.lock()
 		if held[command] = err != nil; err == nil {
 			unlock()
