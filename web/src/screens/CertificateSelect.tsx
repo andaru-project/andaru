@@ -1,4 +1,4 @@
-import { Alert, Anchor, Select, Stack, Text, type ComboboxItem, type ComboboxItemGroup, type SelectProps } from '@mantine/core';
+import { Alert, Anchor, Select, Stack, type ComboboxItem, type ComboboxItemGroup, type SelectProps } from '@mantine/core';
 import { useState } from 'react';
 import { t } from '../i18n';
 import type { SecretView } from '../types';
@@ -67,13 +67,11 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
       {unresolved && <Alert color="orange" role="status" title={t('certificates.select.unresolved.title')}>{t('certificates.select.unresolved.text')}</Alert>}
       {expired && <Alert color="orange" role="status" title={t('certificates.select.expired.title')}>{t('certificates.select.expired.text')}</Alert>}
       {manageLink && (
-        <Text size="xs">
-          <Anchor href={linkToCAs ? '/system/certificates?tab=cas' : '/system/certificates'} target="_blank" rel="noopener noreferrer" size="xs">
-            {linkToCAs
-              ? canManage ? t('certificates.select.manageCas') : t('certificates.select.viewCas')
-              : canManage ? t('certificates.select.manage') : t('certificates.select.view')}
-          </Anchor>
-        </Text>
+        <Anchor href={linkToCAs ? '/system/certificates?tab=cas' : '/system/certificates'} target="_blank" rel="noopener noreferrer" size="xs">
+          {linkToCAs
+            ? canManage ? t('certificates.select.manageCas') : t('certificates.select.viewCas')
+            : canManage ? t('certificates.select.manage') : t('certificates.select.view')}
+        </Anchor>
       )}
     </Stack>
   );

@@ -890,11 +890,9 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                     error={errors.get('tlsCryptKeyId')}
                     onChange={(v) => setTlsCryptKeyId(v ?? '')}
                   />
-                  <Text size="xs">
-                    <Anchor href="/system/certificates?tab=tls-crypt" target="_blank" rel="noopener noreferrer" size="xs">
-                      {t(canManageCertificates ? 'openvpn.key.manage' : 'openvpn.key.view')}
-                    </Anchor>
-                  </Text>
+                  <Anchor href="/system/certificates?tab=tls-crypt" target="_blank" rel="noopener noreferrer" size="xs">
+                    {t(canManageCertificates ? 'openvpn.key.manage' : 'openvpn.key.view')}
+                  </Anchor>
                 </Stack>
               </Group>
               {!server && (

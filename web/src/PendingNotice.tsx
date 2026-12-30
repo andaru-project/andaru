@@ -50,7 +50,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
   if (notice.kind === 'activating') return <Alert color="blue" role="status" title={t('pending.activating', { version: notice.apply.savedVersion })} />;
   if (notice.kind === 'failed' || notice.kind === 'rolled_back') {
-    return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Alert>;
+    return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
   }
   const { apply } = notice;
   return (

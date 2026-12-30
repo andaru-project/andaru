@@ -1,6 +1,10 @@
+import { Checkbox, MantineProvider, Radio } from '@mantine/core';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { theme } from './theme';
 
 // The build rewrites light-dark() into two variables that nothing sets, so a colour written with it is no
 // colour at all in production: the page's ground, error text and diff tints were lost that way. Colours for
@@ -93,4 +97,36 @@ it('keeps a side panel\'s actions at its foot', () => {
 // On a phone a row of several fields is one field per line.
 it('stacks a row of fields on a phone', () => {
   expect(/@media \(max-width: 37\.4375em\) \{\s*\.field-row \{[^}]*flex-direction: column/.test(read('src/styles.css'))).toBe(true);
+});
+
+// On a phone what a finger hits is 44px high: a tab, a checkbox's or radio button's label, and a link that stands alone.
+it('makes tabs, checkboxes, radio buttons and links that stand alone 44px high on a phone', () => {
+  const phone = /@media \(max-width: 56\.24375em\) \{\s*\.mantine-ActionIcon-root[\s\S]*?\n\}/.exec(read('src/styles.css'))?.[0];
+  const height = String.raw`padding-block: calc\(\(2\.75rem - 1lh\) / 2\);`;
+  expect(phone).toMatch(/\.mantine-Tabs-tab,[^{}]*\{\s*min-height: 2\.75rem;/);
+  expect(phone).toMatch(new RegExp(String.raw`\.mantine-Checkbox-label,\s*\.mantine-Radio-label \{\s*${height}`));
+  expect(phone).toMatch(/\.mantine-Checkbox-input::before,\s*\.mantine-Radio-radio::before \{[^}]*inset: calc\(-0\.75rem - 1px\);/);
+  for (const [control, name] of [[createElement(Checkbox), 'mantine-Checkbox-input'], [createElement(Radio), 'mantine-Radio-radio']] as const) {
+    expect(renderToStaticMarkup(createElement(MantineProvider, null, control))).toMatch(new RegExp(`<input[^>]*${name}`));
+  }
+  expect(phone).toMatch(/\.facts \.mantine-Anchor-root \{\s*margin-block: /);
+  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
+});
+
+// tabRow.ts scrolls the row and says at which side it goes on; without these rules that shows nowhere.
+it('keeps tabs on one line that scrolls, and fades it where it is cut off', () => {
+  const css = read('src/styles.css');
+  const row = /^\.mantine-Tabs-list \{[^}]*\}/m.exec(css)?.[0];
+  expect(row).toContain('flex-wrap: nowrap;');
+  expect(row).toContain('overflow-x: auto;');
+  expect(row).toContain('scroll-padding-inline: 32px;');
+  expect(row).toMatch(/mask-image: [^;]*--fade-before[^;]*--fade-after/);
+  for (const side of ['before', 'after']) expect(css).toContain(`.mantine-Tabs-list[data-more-${side}] {\n  --fade-${side}: 32px;`);
+});
+
+// Netplane's stylesheet needs no rule of its own: its page loads this one too.
+it('stops every transition for whoever asks for less motion', () => {
+  expect(read('src/styles.css')).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*::before,\s*::after \{\s*transition: none !important/);
+  expect(read('src/netplaneMain.tsx')).toContain("import './styles.css'");
+  expect(theme.respectReducedMotion).toBe(true);
 });
