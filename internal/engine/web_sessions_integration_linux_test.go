@@ -15,10 +15,12 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
-// sessionStore is an accounts store whose session writes fail with fail, and which runs signedIn after a sign-in.
+// sessionStore is an accounts store whose reads of sessions fail with fail and whose ends of them with failEnd, and
+// which runs signedIn after a sign-in.
 type sessionStore struct {
 	identity.Store
 	fail     error
+	failEnd  error
 	signedIn func()
 }
 
@@ -45,10 +47,24 @@ func (s *sessionStore) ListSessions(ctx context.Context, account string, epoch u
 
 func (s *sessionStore) AuthenticatePasswordWithIntent(ctx context.Context, login, password, source string, epoch uint64, before func(identity.Account) error) (identity.LoginResult, error) {
 	result, err := s.Store.AuthenticatePasswordWithIntent(ctx, login, password, source, epoch, before)
-	if s.signedIn != nil {
+	if err == nil && s.signedIn != nil {
 		s.signedIn()
 	}
 	return result, err
+}
+
+func (s *sessionStore) LogoutWithIntent(ctx context.Context, selector, secret string, before func(string) error) error {
+	if s.failEnd != nil {
+		return s.failEnd
+	}
+	return s.Store.LogoutWithIntent(ctx, selector, secret, before)
+}
+
+func (s *sessionStore) RevokeSessionWithIntent(ctx context.Context, account, selector string, before func() error) error {
+	if s.failEnd != nil {
+		return s.failEnd
+	}
+	return s.Store.RevokeSessionWithIntent(ctx, account, selector, before)
 }
 
 func TestSessionRequestsWhoseStorageOrBrowserFails(t *testing.T) {
@@ -110,14 +126,49 @@ func TestSessionRequestsWhoseStorageOrBrowserFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store.fail = errors.New("the disk is full")
-	for _, c := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/session"}, {http.MethodDelete, "/api/v1/session"}, {http.MethodGet, "/api/v1/sessions"},
+	full := errors.New("the disk is full")
+	selector, _, _ := splitCredential(session.SessionCookie)
+	for _, c := range []struct {
+		method, path  string
+		fail, failEnd error
+	}{
+		{http.MethodGet, "/api/v1/session", full, nil},
+		{http.MethodDelete, "/api/v1/session", full, nil}, // its CSRF check
+		{http.MethodGet, "/api/v1/sessions", full, nil},
+		{http.MethodDelete, "/api/v1/session", nil, full},
+		{http.MethodDelete, "/api/v1/sessions/" + selector, nil, full},
 	} {
+		store.fail, store.failEnd = c.fail, c.failEnd
 		logged.Reset()
 		assertAPIError(t, call(t.Context(), session, c.method, c.path, ""), http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE")
-		if !strings.Contains(logged.String(), store.fail.Error()) {
+		if !strings.Contains(logged.String(), full.Error()) {
 			t.Errorf("%s %s does not log why: %q", c.method, c.path, logged.String())
+		}
+	}
+	store.fail, store.failEnd = nil, nil
+
+	// With no audit, the answer does not tell a right password from a wrong one, and the log says why.
+	if err := browser.coordinator.audits.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var answers []string
+	for _, tried := range []string{password, "wrong"} {
+		logged.Reset()
+		w := call(t.Context(), identity.LoginResult{}, http.MethodPost, "/api/v1/session", `{"login":"rootadmin","password":"`+tried+`"}`)
+		assertAPIError(t, w, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+		answers = append(answers, w.Body.String())
+		if !strings.Contains(logged.String(), "authentication unavailable") {
+			t.Errorf("a sign-in with no audit does not log why: %q", logged.String())
+		}
+	}
+	if answers[0] != answers[1] {
+		t.Errorf("right password %s, wrong password %s", answers[0], answers[1])
+	}
+	for _, path := range []string{"/api/v1/session", "/api/v1/sessions/" + selector} {
+		logged.Reset()
+		assertAPIError(t, call(t.Context(), session, http.MethodDelete, path, ""), http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE")
+		if !strings.Contains(logged.String(), "audit unavailable") {
+			t.Errorf("DELETE %s does not log why: %q", path, logged.String())
 		}
 	}
 }

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -20,8 +21,10 @@ func TestInterruptedNamesOnlyAnEndedContext(t *testing.T) {
 	}{
 		{ended, sqlite3.INTERRUPT, true},
 		{ended, sqlite3.BUSY, true},
+		{ended, sql.ErrTxDone, true},
 		{context.Background(), sqlite3.INTERRUPT, false},
 		{context.Background(), sqlite3.BUSY, false},
+		{context.Background(), sql.ErrTxDone, false},
 		{ended, sqlite3.IOERR, false},
 		{ended, errors.New("other"), false},
 	} {

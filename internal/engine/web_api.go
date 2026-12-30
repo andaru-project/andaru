@@ -378,10 +378,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 			Actor: authz.Actor{Kind: authz.ActorAccount, ID: account.ID}, Source: source, Action: audit.ActionLoginSuccess,
 			Target: account.ID, Result: audit.ResultSuccess, Category: audit.CategoryGeneral,
 		})
-		if auditErr != nil {
-			return errors.Join(errWebAuditUnavailable, auditErr)
-		}
-		return nil
+		return auditErr
 	})
 	if err != nil {
 		h.loginError(w, r, source, err)
@@ -391,7 +388,9 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	if err != nil || confirmedEpoch != epoch {
 		if selector, secret, ok := splitCredential(result.SessionCookie); ok {
 			// A browser that left is a reason to be here, and must not keep the session that nobody holds then.
-			_ = h.identities.Logout(context.WithoutCancel(r.Context()), selector, secret)
+			if err := h.identities.Logout(context.WithoutCancel(r.Context()), selector, secret); err != nil {
+				slog.ErrorContext(r.Context(), "end the session of a sign-in that did not finish", "error", err)
+			}
 		}
 		if err == nil {
 			err = errors.New("the live authorization changed during the sign-in")
@@ -415,11 +414,9 @@ func writeIdentityUnavailable(w http.ResponseWriter, r *http.Request, message *m
 	writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", message)
 }
 
+// loginError answers a failed sign-in. Every storage failure has one answer, the audit's included: which store failed
+// first depends on whether the password was right, and no attempt is counted while the disk is full.
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
-	if errors.Is(loginErr, errWebAuditUnavailable) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable))
-		return
-	}
 	action, reason, status := audit.ActionLoginFailure, audit.ReasonInvalidCredentials, http.StatusUnauthorized
 	if errors.Is(loginErr, identity.ErrRateLimited) {
 		action, reason, status = audit.ActionLoginBackoff, audit.ReasonRateLimited, http.StatusTooManyRequests
@@ -432,7 +429,7 @@ func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source strin
 		Result: audit.ResultFailure, Category: audit.CategoryGeneral,
 		Metadata: map[string]string{audit.MetadataReasonCode: reason},
 	}); err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLoginUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(webLoginUnavailable), err)
 		return
 	}
 	writeMessage(w, r, status, "AUTHENTICATION_FAILED", msg.New(webLoginFailed))
@@ -552,6 +549,7 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		return nil
 	})
 	if errors.Is(err, errWebAuditUnavailable) {
+		slog.ErrorContext(r.Context(), "audit unavailable", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webLogoutUnavailable))
 		return
 	}
@@ -615,6 +613,7 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 		return nil
 	})
 	if errors.Is(err, errWebAuditUnavailable) {
+		slog.ErrorContext(r.Context(), "audit unavailable", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(webSessionRevokeUnavailable))
 		return
 	}
@@ -759,8 +758,9 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	return principal, selector, secret, snapshot, epoch, nil
 }
 
-// allowedInHandoff says whether a session's or an API token's request may go on while a transition that keeps the live authorization is
-// staged: a read, a preview, and the end of a session, which whoever can read with it must be able to ask for.
+// allowedInHandoff says whether a session's or an API token's request may go on while a transition that keeps the live
+// authorization is staged: a read, a preview, and the end of a session, which whoever can read with it must be able to
+// ask for.
 func allowedInHandoff(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodPost:
@@ -818,7 +818,7 @@ func (h *webAPI) withAuthorizationSnapshot(ctx context.Context, allowUnchangedTr
 			return authz.ErrTransitionInProgress
 		}
 		// During the handoff to realize, what allowedInHandoff names can use the live authorization when the
-		// staged digest matches. The session still has to authenticate against the live epoch.
+		// staged digest matches. A session still has to authenticate against the live epoch.
 		state, err := lock.Read()
 		if err != nil {
 			return err

@@ -94,7 +94,7 @@ func TestAnOlderEpochKeepsNewerSessions(t *testing.T) {
 		}
 		return splitCredential(t, login.SessionCookie)
 	}
-	older, _ := signIn(7)
+	signIn(7)
 	newer, secret := signIn(8)
 	if _, err = store.ListSessions(t.Context(), admin.ID, 7); err != nil {
 		t.Fatal(err)
@@ -102,12 +102,15 @@ func TestAnOlderEpochKeepsNewerSessions(t *testing.T) {
 	if _, err = store.AuthenticateSession(t.Context(), newer, secret, 8, true); err != nil {
 		t.Errorf("the newer session after a delayed list: %v", err)
 	}
-	signIn(7)
+	for range maxAccountSessions - 1 {
+		signIn(8)
+	}
+	signIn(7) // the account has as many sessions as it may
 	if _, err = store.AuthenticateSession(t.Context(), newer, secret, 8, true); err != nil {
 		t.Fatalf("the newer session after a delayed sign-in: %v", err)
 	}
 	sessions, err := store.ListSessions(t.Context(), admin.ID, 8)
-	if err != nil || len(sessions) != 1 || sessions[0].Selector != newer {
-		t.Fatalf("sessions %+v, %v; want only %s, not %s", sessions, err, newer, older)
+	if err != nil || len(sessions) != maxAccountSessions {
+		t.Fatalf("%d sessions, %v; want the %d newer ones", len(sessions), err, maxAccountSessions)
 	}
 }
