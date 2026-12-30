@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbFeed, PfbIPList, PfbStatus } from '../pfblockerng';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -109,6 +110,13 @@ describe('PfbFeedsScreen', () => {
     expect(screen.queryByRole('table', { name: 'Feeds of PRI1' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
     expect(await screen.findByText('No IPv6 feeds in the catalog')).toBeInTheDocument();
+  });
+
+  it('gives the action of a group no color of a state', async () => {
+    routes();
+    renderFeeds();
+    expect((await screen.findAllByText('Deny')).map(badgeColor)).toEqual(['gray', 'gray', 'gray']);
+    expect(badgeColor(screen.getByText('Permit'))).toBe('gray');
   });
 
   it('shows every feed that is there: what it is, how it updates, its state and its lists', async () => {

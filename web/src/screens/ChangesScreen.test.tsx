@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { clock, type ChangeState } from '../changes';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { apply, pointers, session } from '../test/fixtures';
 import { render, screen, within } from '../test/render';
@@ -67,6 +68,13 @@ it('shows each changed object with its live and saved value', async () => {
   expect(screen.getByText('1 changed object')).toBeInTheDocument();
   // The confirmed banner would contradict the pending changes below it.
   expect(screen.queryByRole('status', { name: 'Confirmed' })).not.toBeInTheDocument();
+});
+
+it('gives no kind of change the color of a state', async () => {
+  routes();
+  show(unapplied);
+  await screen.findByLabelText('DMZ created');
+  expect(['created', 'changed', 'deleted'].map((kind) => badgeColor(screen.getByText(kind)))).toEqual(['gray', 'gray', 'gray']);
 });
 
 it('applies the reviewed version with the chosen confirmation window', async () => {

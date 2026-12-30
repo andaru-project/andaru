@@ -9,7 +9,7 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { actionColor, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
+import { entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
 import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
@@ -175,7 +175,7 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
               return (
                 <Table.Tr key={l.id}>
                   <Table.Td data-label={t('rules.column.action')}>
-                    <Badge variant="light" color={actionColor[l.action]}>{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
+                    <Badge variant="light" color="gray">{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
                     {(['inbound', 'outbound'] as const).map((dir) => {
                       const rule = l[dir];
                       if (!rule) return null;
