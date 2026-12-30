@@ -151,7 +151,7 @@ it('omits Content-Type for FormData restore uploads and sends X-Andaru-CSRF', as
   expect(init?.body).toBeInstanceOf(FormData);
 });
 
-it('handles createBackup binary streaming, 401 session clear, and mid-stream blob disconnect', async () => {
+it('handles createBackup binary streaming, a 401 that keeps the CSRF token, and mid-stream blob disconnect', async () => {
   const connection = vi.fn();
   const brokenResponse = new Response('partial', { status: 200, headers: { 'Content-Type': 'application/zip' } });
   vi.spyOn(brokenResponse, 'blob').mockRejectedValue(new TypeError('stream aborted'));
@@ -168,9 +168,9 @@ it('handles createBackup binary streaming, 401 session clear, and mid-stream blo
   expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-tok');
 
   await expect(api.createBackup({ includeSecrets: false })).rejects.toMatchObject({ status: 401, code: 'SESSION_EXPIRED' });
-  // 401 cleared the CSRF token.
+  // A wrong password is a 401 too, and the session it was sent in goes on.
   await api.finishApply('1', 'rollback').catch(() => {});
-  expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).has('X-Andaru-CSRF')).toBe(false);
+  expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-tok');
   vi.restoreAllMocks();
 });
 
