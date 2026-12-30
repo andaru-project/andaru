@@ -316,7 +316,7 @@ jobs:
           # The release's standalone binary is the image's own.
           podman create --name netplane-bin netplane:build >/dev/null
           podman cp netplane-bin:/usr/bin/netplane "netplane-$VERSION-linux-$ARCH"
-          # So are the licenses of what is in it (#751). The same files always give the same archive.
+          # So are the licenses of what is in it (#751). A rebuild of a version with the same files gives the same archive.
           licenses=netplane-$VERSION-linux-$ARCH-licenses
           podman cp netplane-bin:/usr/share/licenses/netplane "$licenses"
           podman rm netplane-bin >/dev/null
