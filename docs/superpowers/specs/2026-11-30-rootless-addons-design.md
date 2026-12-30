@@ -225,7 +225,9 @@ not declare it. The whole journal includes every other add-on's container output
 secrets (#499): only its own programs' logs and the lines an add-on's script logs are scrubbed.
 
 The firewall log is a journal namespace of its own, `firewall` (#674). Its folder is inside the one the add-on sees,
-but a reader of the journal leaves it out unless it asks for the namespace (Vector: `journal_namespace`).
+but a reader of the journal leaves it out unless it asks for the namespace (Vector: `journal_namespace`). `journalctl
+--follow` never sees a namespace's folder that is made after it started, so the add-on's service starts the namespace's
+journald, which makes the folder, first.
 
 - **UI:** the install dialog and the add-on's details page show **Reads every log on this firewall** with the reasons,
   and say it includes other add-ons' output, which Andaru does not clear of secrets. A reviewed update that newly
