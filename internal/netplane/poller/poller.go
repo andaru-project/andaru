@@ -29,6 +29,33 @@ type TargetStatus struct {
 	ConsecutiveFailures int        `json:"consecutive_failures"`
 	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
 	Partial bool `json:"partial,omitempty"`
+	// MissingParts are the parts that the last two readings, or more, could not read, though one before them could. A
+	// part that failed ever since the status began (the start, or the target's last change) is not among them: nothing
+	// tells it from one that the device does not offer.
+	MissingParts []driver.Section `json:"missing_parts,omitempty"`
+
+	missed map[driver.Section]int // readings in a row without the part; neverRead if none had it. Never edited.
+}
+
+// neverRead marks a part that no reading had since the status began.
+const neverRead = -1
+
+// missedParts counts on from the readings before one that lacks unavailable. first says that there was none before.
+func missedParts(before map[driver.Section]int, unavailable []driver.Section, first bool) (missed map[driver.Section]int, missing []driver.Section) {
+	missed = make(map[driver.Section]int, len(unavailable))
+	for _, part := range unavailable {
+		switch n := before[part]; {
+		case first || n == neverRead:
+			missed[part] = neverRead
+		default:
+			missed[part] = n + 1
+			if n+1 >= offlineAfterFailures {
+				missing = append(missing, part)
+			}
+		}
+	}
+	slices.Sort(missing)
+	return missed, missing
 }
 
 const (
@@ -220,7 +247,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 
 	afterPause := polls.paused
 	polls.paused = false
-	s.recordSuccess(cfg, now)
+	s.recordSuccess(cfg, now, snap.Unavailable)
 	// Log when a section stops refreshing and when its carried data runs out, not on every
 	// poll of a permanent failure.
 	for _, sec := range snap.Unavailable {
@@ -277,7 +304,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 	if missing != nil {
 		s.recordError(cfg, now, missing, true)
 	} else {
-		s.recordSuccess(cfg, now)
+		s.recordSuccess(cfg, now, snap.Unavailable)
 	}
 
 	if s.bus != nil {
@@ -418,15 +445,20 @@ func backoffDuration(base time.Duration, failures int, capDur time.Duration) tim
 	return d
 }
 
-func (s *Scheduler) recordSuccess(cfg driver.TargetConfig, at time.Time) {
+// recordSuccess records a reading that lacks unavailable.
+func (s *Scheduler) recordSuccess(cfg driver.TargetConfig, at time.Time, unavailable []driver.Section) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.status[cfg.ID]
+	missed, missing := missedParts(before.missed, unavailable, before.LastSuccess.IsZero())
 	s.status[cfg.ID] = TargetStatus{
 		TargetID:            cfg.ID,
 		Driver:              cfg.Driver,
 		LastAttempt:         at,
 		LastSuccess:         at,
 		ConsecutiveFailures: 0,
+		MissingParts:        missing,
+		missed:              missed,
 	}
 }
 

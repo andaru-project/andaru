@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import './styles.css';
-import { Alert, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, List, Stack, Text } from '@mantine/core';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
@@ -32,6 +32,21 @@ export interface FleetWorkspaceProps {
   overview?: boolean;
   onConnection?: (connected: boolean) => void;
 }
+
+// The parts of a reading, by the engine's name for them.
+const partNames: Record<string, string> = {
+  clients: t('netplane.fleet.part.clients'),
+  dhcp: t('netplane.fleet.part.dhcp'),
+  fdb: t('netplane.fleet.part.fdb'),
+  firewalls: t('netplane.fleet.part.firewalls'),
+  gateways: t('netplane.fleet.part.gateways'),
+  lldp: t('netplane.fleet.part.lldp'),
+  neighbors: t('netplane.fleet.part.neighbors'),
+  radios: t('netplane.fleet.part.radios'),
+  segments: t('netplane.fleet.part.segments'),
+  vpns: t('netplane.fleet.part.vpns'),
+  zones: t('netplane.fleet.part.zones'),
+};
 
 // Standalone Netplane's paths from before its routes followed Andaru's.
 const oldPaths = ['topology', 'vlans', 'vlans/flow', 'devices', 'devices/:id', 'clients', 'diagnostics'];
@@ -138,6 +153,17 @@ export function FleetWorkspace({
           </Alert>
         );
       })}
+
+      {Boolean(fleet.state?.missing_parts?.length) && (
+        <Alert color="yellow" role="status" title={t('netplane.fleet.missingParts')}>
+          <Text size="sm">{t('netplane.fleet.missingPartsEffect')}</Text>
+          <List size="sm">
+            {fleet.state?.missing_parts?.map((target) => (
+              <List.Item key={target.target_id}>{t('netplane.fleet.missingPartsOf', { name: target.name, parts: target.parts.map((part) => partNames[part] ?? part).join(', ') })}</List.Item>
+            ))}
+          </List>
+        </Alert>
+      )}
 
       <Routes>
         {overview && oldPaths.map((path) => <Route key={path} path={path} element={<ToNetwork />} />)}

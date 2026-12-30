@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -453,5 +454,52 @@ func TestCarriedSectionDropWarns(t *testing.T) {
 	out := buf.String()
 	if strings.Count(out, "stopped refreshing") != 1 || !strings.Contains(out, "keeping_last_data=true") || strings.Count(out, "dropped its last data") != 1 {
 		t.Fatalf("log:\n%s", out)
+	}
+}
+
+// A part counts as missing after two readings in a row without it, if one before them had it.
+func TestMissingParts(t *testing.T) {
+	const fdb, vpns = driver.SectionFDB, driver.SectionVPNs
+	none := []driver.Section{}
+	steps := []struct {
+		what        string
+		unavailable []driver.Section
+		err         error
+		want        []driver.Section
+	}{
+		{"first reading, never had VPNs", []driver.Section{vpns}, nil, none},
+		{"one without the table", []driver.Section{vpns, fdb}, nil, none},
+		{"no answer in between", nil, errors.New("timeout"), none},
+		{"two without the table", []driver.Section{vpns, fdb}, nil, []driver.Section{fdb}},
+		{"three", []driver.Section{vpns, fdb}, nil, []driver.Section{fdb}},
+		{"read again", []driver.Section{vpns}, nil, none},
+		{"one after that", []driver.Section{vpns, fdb}, nil, none},
+		{"VPNs are read for once", nil, nil, none},
+		{"one without VPNs", []driver.Section{vpns}, nil, none},
+		{"two without VPNs", []driver.Section{vpns}, nil, []driver.Section{vpns}},
+	}
+	reg := driver.NewRegistry()
+	_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, cfg driver.TargetConfig, n int32) (*driver.Snapshot, error) {
+		step := steps[min(int(n), len(steps))-1]
+		if step.err != nil {
+			return nil, step.err
+		}
+		return &driver.Snapshot{TargetID: cfg.ID, Unavailable: step.unavailable}, nil
+	}})
+	sched := New(reg, store.New(), nil, slog.New(slog.DiscardHandler))
+	cfg := driver.TargetConfig{ID: "t1", Driver: "mock", Enabled: true}
+	for _, step := range steps {
+		_ = sched.PollOnce(t.Context(), cfg)
+		if got := sched.Status()["t1"].MissingParts; !slices.Equal(got, step.want) {
+			t.Errorf("%s: missing %v, want %v", step.what, got, step.want)
+		}
+	}
+	// A changed target starts anew: what it lacks may be what it does not offer now.
+	cfg.Generation = sched.Supersede("t1")
+	for range 3 {
+		_ = sched.PollOnce(t.Context(), cfg)
+		if got := sched.Status()["t1"].MissingParts; len(got) != 0 {
+			t.Errorf("after a change: missing %v", got)
+		}
 	}
 }

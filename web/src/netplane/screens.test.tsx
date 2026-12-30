@@ -707,6 +707,13 @@ describe('App with a device that could not be read', () => {
     expect(screen.queryByText(/or earlier/)).not.toBeInTheDocument();
   });
 
+  it('names the parts of each device that could not be read twice', async () => {
+    serve({ ...emptyState, missing_parts: [{ target_id: 't2', name: 'Switch', parts: ['fdb', 'lldp', 'clients', 'later'] }] }, []);
+    wrap(<App />, '/network/devices');
+    expect(await screen.findByText('Some readings could not be updated')).toBeInTheDocument();
+    expect(screen.getByText('Switch: MAC address table, LLDP neighbours, connected clients, later')).toBeInTheDocument();
+  });
+
   it('says that devices are still being read, until they were', async () => {
     serve({ ...emptyState, awaiting_first_read: true }, []);
     wrap(<App />);

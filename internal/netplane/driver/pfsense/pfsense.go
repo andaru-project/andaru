@@ -84,7 +84,9 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		return nil, fmt.Errorf("pfsense status/interfaces: %w", err)
 	}
 
-	// Best-effort calls: a failure marks its section unavailable so the store keeps the old data.
+	// Best-effort calls: a failure marks its section unavailable so the store keeps the old data. What the device does
+	// not have (404: the package is not installed) is empty instead.
+	failed := func(err error) bool { return err != nil && driver.HTTPStatus(err) != http.StatusNotFound }
 	var unavailable []driver.Section
 	var gwResp struct {
 		Data []struct {
@@ -96,7 +98,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			Default   bool    `json:"default"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/status/gateways", apiKey, &gwResp); err != nil {
+	if err := getJSON(ctx, client, baseURL+"/api/v2/status/gateways", apiKey, &gwResp); failed(err) {
 		unavailable = append(unavailable, driver.SectionGateways)
 	}
 
@@ -108,7 +110,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			Status    string `json:"status"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/diagnostics/arp_table", apiKey, &arpResp); err != nil {
+	if err := getJSON(ctx, client, baseURL+"/api/v2/diagnostics/arp_table", apiKey, &arpResp); failed(err) {
 		unavailable = append(unavailable, driver.SectionNeighbors)
 	}
 
@@ -120,7 +122,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			Type     string `json:"type"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/status/dhcp_server/leases", apiKey, &dhcpResp); err != nil {
+	if err := getJSON(ctx, client, baseURL+"/api/v2/status/dhcp_server/leases", apiKey, &dhcpResp); failed(err) {
 		unavailable = append(unavailable, driver.SectionDHCP)
 	}
 
@@ -131,7 +133,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			Status      bool   `json:"status"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/status/services", apiKey, &svcResp); err != nil {
+	if err := getJSON(ctx, client, baseURL+"/api/v2/status/services", apiKey, &svcResp); failed(err) {
 		unavailable = append(unavailable, driver.SectionFirewalls)
 	}
 
@@ -146,7 +148,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			TransferTx uint64 `json:"transfer_tx"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/status/wireguard/peers", apiKey, &wgResp); err != nil {
+	if err := getJSON(ctx, client, baseURL+"/api/v2/status/wireguard/peers", apiKey, &wgResp); failed(err) {
 		unavailable = append(unavailable, driver.SectionVPNs)
 	}
 

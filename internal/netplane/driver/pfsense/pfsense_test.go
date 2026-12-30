@@ -132,3 +132,30 @@ func TestPfSenseFailedCallsMarkSections(t *testing.T) {
 		}
 	}
 }
+
+// pfSense answers 404 for a package that is not installed: there is nothing to read, so nothing is missing.
+func TestPollMissingPackageIsNotAFailure(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusNotFound: false, http.StatusInternalServerError: true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v2/status/wireguard/peers" {
+				w.WriteHeader(status)
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		snap, err := New().Poll(t.Context(), driver.TargetConfig{
+			ID:              "pf",
+			Driver:          "pfsense",
+			Endpoint:        srv.URL,
+			Settings:        map[string]any{"allow_insecure_http": true},
+			ResolvedSecrets: map[string]string{"api_key": "k"},
+		})
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(snap.Unavailable, driver.SectionVPNs); got != want {
+			t.Errorf("status %d: VPNs unavailable = %v, want %v", status, got, want)
+		}
+	}
+}

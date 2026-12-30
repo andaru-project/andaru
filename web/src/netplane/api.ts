@@ -274,6 +274,8 @@ export interface NetworkState {
    * is. One with partial was read, except for its configuration.
    */
   old_readings?: (Device & { partial?: boolean })[];
+  /** Targets that answer, but whose last two readings lack parts that one before had. */
+  missing_parts?: { target_id: string; name: string; parts: string[] }[];
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];

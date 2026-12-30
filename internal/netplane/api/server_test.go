@@ -876,3 +876,43 @@ func TestAnswersBeforeTheFirstRead(t *testing.T) {
 	}
 	check(http.StatusNotFound, apiDeviceNotFound, diagnosticFdbNoMatch)
 }
+
+type partsDriver struct {
+	driver.Driver
+	polls int
+	err   error
+}
+
+func (d *partsDriver) Kind() string                   { return "parts" }
+func (d *partsDriver) MinPollInterval() time.Duration { return 0 }
+func (d *partsDriver) Poll(_ context.Context, cfg driver.TargetConfig) (*driver.Snapshot, error) {
+	d.polls++
+	snap := &driver.Snapshot{TargetID: cfg.ID}
+	if d.polls > 1 {
+		snap.MarkUnavailable(driver.SectionFDB)
+	}
+	return snap, d.err
+}
+
+// The state names the parts of a target that keep failing, but not while the target gives no answer at all.
+func TestStateNamesMissingParts(t *testing.T) {
+	st, reg, drv := store.New(), driver.NewRegistry(), &partsDriver{}
+	if err := reg.Register(drv); err != nil {
+		t.Fatal(err)
+	}
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Name: "office-switch", Driver: "parts", Enabled: true}
+	srv := New(Options{Store: st, Poller: sched, Registry: reg, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+	const none = `"missing_parts":[]`
+	for n, want := range []string{none, none, `"missing_parts":[{"target_id":"sw","name":"office-switch","parts":["fdb"]}]`, `"parts":["fdb"]`, none} {
+		if n == 3 {
+			drv.err = errors.New("timeout")
+		}
+		_ = sched.PollOnce(t.Context(), target)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("after poll %d: %s, want %s", n+1, rec.Body, want)
+		}
+	}
+}
