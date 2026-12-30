@@ -16,7 +16,7 @@ const failure = (status: number, code: string, message: string) => () => jsonRes
 function show(canChange = true, onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<UnlocksSection api={api} canChange={canChange} onSessionLost={onSessionLost} />);
+  return render(<UnlocksSection shown api={api} canChange={canChange} onSessionLost={onSessionLost} />);
 }
 
 const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => `${String(url)} ${String(init?.body ?? '')}`);
@@ -242,5 +242,16 @@ describe('UnlocksSection', () => {
     show();
     expect(await screen.findByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(2);
+  });
+
+  it('reads again when it is shown again, also while a read from before is still out', async () => {
+    const fetch = fetchRoutes({ [path]: () => new Promise<Response>(() => {}) });
+    const [api, onSessionLost] = [new ApiClient(''), vi.fn()];
+    const section = (shown: boolean) => <UnlocksSection shown={shown} api={api} canChange onSessionLost={onSessionLost} />;
+    const { rerender } = render(section(true));
+    rerender(section(false));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    rerender(section(true));
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

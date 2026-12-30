@@ -7,28 +7,45 @@ import type { SavedObject } from './types';
 // The saved settings of all lists as one read gave them, with the read's place in the order of reads.
 export interface LoadedSettings { saved: SavedObject<PfbIPSettings> | null; seq: number }
 
+// A form on one of several tabs: whether its tab is shown, and what hears that a refusal stands in it, or no longer.
+export interface FormOnTab { shown: boolean; onRefused(refused: boolean): void }
+
 // useFocusRefused brings the first refused field of a form into view and focuses it, each time tick grows; with no field
-// refused, it brings the first alert into view (the failure above the form, or one beside a control).
-export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number) {
+// refused, it brings the first alert into view (the failure above the form, or one beside a control). When that happens
+// while the form is not shown, the alert comes into view once it is, and the focus stays where the person has it.
+export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number, shown = true) {
+  const handled = useRef(0);
+  const missed = useRef(0);
   useEffect(() => {
-    if (tick === 0) return;
+    if (tick === handled.current) return;
+    if (!shown) {
+      missed.current = tick;
+      return;
+    }
+    handled.current = tick;
     const form = formRef.current;
+    if (missed.current === tick) {
+      form?.querySelector('[role="alert"]')?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
     (field ?? form?.querySelector<HTMLElement>('[role="alert"]'))?.scrollIntoView?.({ block: 'center' });
     field?.focus();
-  }, [formRef, tick]);
+  }, [formRef, tick, shown]);
 }
 
 // usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
 // survive a read and a refused save; what a save answered stands until a read made after it supersedes it, and onSaved
-// gets it with the place of the last read before it, so a form shown before that read lands starts from it too.
-export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
+// gets it with the place of the last read before it, so a form shown before that read lands starts from it too. A change
+// elsewhere counts as one only when it changes what draftOf gives: a save writes the rest as it was last read. So draftOf
+// has to give all that the form saves, also which secret is stored.
+export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, onRefused, onSaved, onConflict, onSessionLost }: Partial<FormOnTab> & {
   api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const [seen, setSeen] = useState(loaded);
   const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
   const [draft, setDraft] = useState(() => draftOf(loaded.saved?.value ?? null));
-  const [baseVersion, setBaseVersion] = useState(loaded.saved?.version ?? '0');
+  const [base, setBase] = useState(loaded.saved); // what the draft started from
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -37,19 +54,24 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [focusTick, setFocusTick] = useState(0);
+  const refused = errors.size > 0 || failure !== '';
+  // A refusal stands until the next save is answered.
+  useEffect(() => { if (!busy) onRefused?.(refused); }, [busy, onRefused, refused]);
 
   if (loaded !== seen && !busy) {
     setSeen(loaded);
     if (!savedOverride || loaded.seq > savedOverride.afterSeq) {
       if (savedOverride) setSavedOverride(undefined);
-      if (!dirty) {
-        setDraft(draftOf(loaded.saved?.value ?? null));
-        setBaseVersion(loaded.saved?.version ?? '0');
-      }
+      const shown = (s: SavedObject<PfbIPSettings> | null) => JSON.stringify(draftOf(s?.value ?? null));
+      const same = shown(loaded.saved) === shown(base);
+      if (!dirty) setDraft(draftOf(loaded.saved?.value ?? null));
+      if (!dirty || same) setBase(loaded.saved);
+      if (!same) setDone(false); // "Saved" is about other values than the form now shows
     }
   }
   const current = savedOverride ? savedOverride.value : loaded.saved;
   const saved = current?.value ?? null;
+  const baseVersion = base?.version ?? '0';
 
   const patch = (change: Partial<D>) => {
     setDraft((d) => ({ ...d, ...change }));
@@ -58,7 +80,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
   };
   const reset = () => {
     setDraft(draftOf(saved));
-    setBaseVersion(current?.version ?? '0');
+    setBase(current);
     setDirty(false);
     setErrors(new Map());
     setFailure('');
@@ -80,14 +102,15 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
     setErrors(new Map());
     setFailure('');
     try {
-      const result = await api.savePfbSettings(settingsPayload(saved, changes), baseVersion);
+      // From base, not saved: its version belongs to these values, so a change made elsewhere is refused, not undone.
+      const result = await api.savePfbSettings(settingsPayload(base?.value ?? null, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
-      // The parent reads again also when the form is gone, such as after a change of tab.
+      // The parent reads again also when the form is gone, such as after a change of page.
       onSaved({ saved: result, seq: afterSeq });
       if (!mounted.current) return;
       setSavedOverride({ value: result, afterSeq });
       setDraft(draftOf(result.value));
-      setBaseVersion(result.version);
+      setBase(result);
       setDirty(false);
       setDone(true);
     } catch (error) {
@@ -113,6 +136,6 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
 
   return {
     draft, patch, saved, err: (k: string) => errors.get(k), setErrors, submit,
-    frame: { focusTick, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
+    frame: { focusTick, shown, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
   };
 }
