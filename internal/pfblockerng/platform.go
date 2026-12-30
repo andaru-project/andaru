@@ -24,9 +24,10 @@ const (
 type Platform struct {
 	// Listen are the addresses it is served on, beside loopback, where Core always serves.
 	Listen []string
-	// Clients are the networks that may ask. Core refuses all others.
-	Clients []string
-	Domain  string
+	// Clients are the networks that may ask on every address. Core refuses all others, but on the addresses in Open, of Listen,
+	// where everyone may ask whom the filter lets through.
+	Clients, Open []string
+	Domain        string
 	// Upstreams are the servers to forward to; none is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
@@ -102,7 +103,8 @@ type document struct {
 		Overrides docSection `json:"overrides"`
 		ACLs      struct {
 			docSection
-			Rows []aclRow `json:"rows"`
+			Rows          []aclRow `json:"rows"`
+			OpenListeners []string `json:"openListeners"`
 		} `json:"acls"`
 		DHCP struct {
 			Static struct {
@@ -143,6 +145,7 @@ func (p Platform) Document() []byte {
 			dns.ACLs.Rows = append(dns.ACLs.Rows, row)
 		}
 	}
+	dns.ACLs.OpenListeners = append([]string{}, p.Open...)
 	dns.DHCP.Static.docSection = loaded
 	dns.DHCP.Static.Maps = append([]Name{}, p.Static...)
 	d.setLeases(nil)

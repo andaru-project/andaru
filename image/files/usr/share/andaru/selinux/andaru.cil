@@ -6,6 +6,10 @@
 ; allows it, which Fedora's does not: without this every command of the unit (unbound, unbound-checkconf,
 ; unbound-control) fails to run.
 (allow init_t named_t (process2 (nnp_transition)))
+; Behind pfB-DNS, Unbound answers on port 10053 of the loopback address. named_t may bind any unreserved UDP port, and of
+; the TCP ones only DNS's.
+(portcon tcp 10053 (system_u object_r dns_port_t ((s0) (s0))))
+(portcon udp 10053 (system_u object_r dns_port_t ((s0) (s0))))
 ; pppd runs as pppd_t, which reads its configuration type. Andaru writes each PPPoE session's options here.
 (filecon "/run/andaru-ppp(/.*)?" any (system_u object_r pppd_etc_t ((s0) (s0))))
 ; Add-on containers run as container_t and connect to the token-authenticated add-on event bus socket bind-mounted
