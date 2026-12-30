@@ -261,5 +261,7 @@ systemd-analyze verify --man=no --recursive-errors=no pfblockerng-core.service p
 	fail "the pfBlockerNG units do not load cleanly"
 scores=$(systemd-analyze security --offline=yes --threshold=20 --no-pager pfblockerng-core.service pfblockerng-outpost.service 2>&1) ||
 	fail "pfBlockerNG is not sandboxed: $(echo "$scores" | grep Overall)"
+f=/usr/share/licenses/andaru/web/qr-code-generator/LICENSE
+grep -q "Copyright (c) Project Nayuki" "$f" || fail "$f, the notice of the QR code encoder, is missing"
 echo "image-smoke: $VERSION ok"
 '

@@ -94,6 +94,8 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
 
 COPY --from=go /out/andaru /out/andaru-web /out/andaru-addon-script /usr/bin/
 COPY --from=web /src/web/dist/ /usr/share/andaru/web/
+# The notices of others' code that was adapted into the web interface's own sources.
+COPY web/licenses/ /usr/share/licenses/andaru/web/
 # Core finds its data, with the catalog of known feeds, in share beside its bin.
 COPY --from=pfblockerng /out/ /usr/lib/pfblockerng/bin/
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/pfblockerng/share/
