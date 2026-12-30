@@ -633,6 +633,8 @@
 /* A device and its port are as long as they are named: the button takes another line rather than leave its card. On a
    phone styles.css sets how high it is at least. */
 .np-port-button {
+  align-content: center;
+  display: inline-grid;
   height: auto;
   max-width: 100%;
   padding-block: 2px;
