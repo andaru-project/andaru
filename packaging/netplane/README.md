@@ -97,7 +97,7 @@ all the time. When nobody asks, Netplane opens no connection to them, also not a
   and traffic rates return with the second read. A program that asks less often than every few intervals gets no
   traffic rates.
 - Listening to the event stream (`/api/v1/events/stream`) or asking for `/api/v1/health` or `/api/v1/targets` is not
-  asking for the devices: a program that only listens gets no events.
+  asking for the devices: a program that only listens gets events only while a page is open or another program asks.
 - `POST /api/v1/targets/{id}/poll` reads one device now and answers when that is done.
 
 ## Drivers
