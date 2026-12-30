@@ -182,6 +182,42 @@ it('lists the findings of a refused apply', async () => {
   const refused = screen.getByRole('alert', { name: 'The engine refused the apply' });
   expect(refused).toHaveTextContent('Applying would unconfigure enp1s0.');
   expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
+  // By the button, as the top of a long page is out of sight there, and with the focus the button lost.
+  expect(refused).toHaveFocus();
+  expect(refused.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
+});
+
+it('does not call it a refusal when the connection is lost during the apply', async () => {
+  routes({ 'POST /api/v1/applies': () => new TypeError('Failed to fetch') });
+  show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost during the apply.');
+  expect(screen.queryByText('The engine refused the apply')).not.toBeInTheDocument();
+});
+
+it('keeps the refusal on the page when the review it reloads has nothing left to apply', async () => {
+  let applied = false;
+  routes({
+    '/api/v1/applies': () => jsonResponse(200, applied ? { ...live, unapplied: false } : live),
+    'POST /api/v1/applies': () => { applied = true; return failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')(); },
+  });
+  show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
+  expect(screen.getByRole('alert', { name: 'The engine refused the apply' })).toHaveTextContent('The saved configuration changed since this review.');
+});
+
+it('drops the refusal of an apply when the review is reloaded', async () => {
+  routes({ 'POST /api/v1/applies': failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.') });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  rerender({ ...unapplied, head: '6' });
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('keeps Apply disabled when a reload of the review fails', async () => {

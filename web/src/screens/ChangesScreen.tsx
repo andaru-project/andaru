@@ -33,6 +33,32 @@ function FindingsList({ findings }: { findings: Finding[] }) {
   return <List>{findings.map((finding, index) => <List.Item key={index}>{finding.message}{finding.path && <> <Code>{finding.path}</Code></>}</List.Item>)}</List>;
 }
 
+// Refusal is why the last press of Apply applied nothing, as far as this page knows.
+interface Refusal {
+  message: string;
+  // refused says the engine answered no, which a lost connection or a fault is not.
+  refused: boolean;
+  findings: Finding[];
+  // standby says the engine refused because this node is a standby: the message links to its role.
+  standby: boolean;
+}
+
+// RefusalAlert stands by the Apply button and takes the focus, which the button lost while it was disabled: the page
+// is long, and its top is out of sight there.
+function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeRole: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+    ref.current?.focus();
+  }, []);
+  return (
+    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.refused && t('changes.refused')}>
+      {refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}
+      {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
+    </Alert>
+  );
+}
+
 export function ChangesScreen({ api, session, state, stateError, connected, onChanged, onSessionLost }: ChangesScreenProps) {
   const timeZone = useTimeZone();
   const canApply = session.capabilities.includes('configuration.apply');
@@ -46,9 +72,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
   const [applying, setApplying] = useState('');
   const [message, setMessage] = useState('');
-  const [refused, setRefused] = useState<Finding[]>([]);
-  // standby says the engine refused the apply because this node is a standby: the message links to its role.
-  const [standby, setStandby] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
 
@@ -87,14 +111,14 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // A reload the user asks for starts over: old answers no longer describe the review.
   const asked = { loading: review.loading, reload: () => {
     setMessage('');
-    setRefused([]);
+    setRefusal(null);
     onChanged();
     return reloadReview();
   } };
 
   const reconnect = useCallback(() => {
     setMessage('');
-    setRefused([]);
+    setRefusal(null);
     refreshReview();
   }, [refreshReview]);
 
@@ -108,23 +132,20 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     setBusy('apply');
     setApplying(reviewed);
     setMessage('');
-    setRefused([]);
-    setStandby(false);
+    setRefusal(null);
     try {
       setMessage(describe(await api.apply(reviewed, Number(confirmWindow))));
       void reloadReview();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412 && error.code === 'PRECONDITION_FAILED') {
-        setMessage(t('changes.reviewOutdated'));
+      const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
+      const refuse = (message: string) => setRefusal({ message, refused: status >= 400 && status < 500, findings, standby: status === 409 && code === 'STANDBY' });
+      if (status === 412 && code === 'PRECONDITION_FAILED') {
+        refuse(t('changes.reviewOutdated'));
         void reloadReview();
-      } else if (error instanceof ApiError && error.status === 0) {
-        setMessage(t('changes.applyConnectionLost'));
+      } else if (error instanceof ApiError && status === 0) {
+        refuse(t('changes.applyConnectionLost'));
       } else {
-        reportError(error, onSessionLost, setMessage);
-        if (error instanceof ApiError) {
-          setRefused(error.findings);
-          setStandby(error.status === 409 && error.code === 'STANDBY');
-        }
+        reportError(error, onSessionLost, refuse);
       }
     } finally {
       setBusy('');
@@ -136,8 +157,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   async function finish(id: string, action: 'confirmation' | 'rollback') {
     setBusy(action);
     setMessage('');
-    setRefused([]);
-    setStandby(false);
+    setRefusal(null);
     try {
       setMessage(describe(await api.finishApply(id, action)));
     } catch (error) {
@@ -160,6 +180,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : liveMoved ? t('changes.stale.live') : '';
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
+  const applyShown = detail && changes;
+  const refusalAlert = refusal && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -179,8 +201,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Stack>
         </Alert>
       )}
-      {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
-      {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
+      {message && <Alert color="blue" role="status">{message}</Alert>}
+      {!applyShown && refusalAlert}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {busy === 'apply' && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: applying })}</Text></Group></Alert>}
@@ -236,13 +258,14 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         </Paper>
       )}
 
-      {detail && changes && (
+      {applyShown && (
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.preview.title')}</Title>
             {changes.preview.findings.length === 0 && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
             {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
             {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
+            {refusalAlert}
             {canApply && (
               <Group align="flex-end">
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
