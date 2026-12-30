@@ -288,7 +288,8 @@ describe('PfbFeedsScreen', () => {
     expect(within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('p')!.textContent)).toEqual(['isc', 'names', 'own', 'typed', 'version']);
     await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
     expect(rowOf(table, 'isc').textContent).toContain('MineOffList offWithoutFeed off');
-    expect(rowOf(table, 'own').textContent).toMatch(/ownOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
+    // The state stands beside the name on a phone, and with the rest of it on a wide screen: the styles show one of the two.
+    expect(rowOf(table, 'own').textContent).toMatch(/ownOwn feedFailedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
     expect(rowOf(table, 'version').textContent).toContain('Own versionDailyFlex');
     expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');

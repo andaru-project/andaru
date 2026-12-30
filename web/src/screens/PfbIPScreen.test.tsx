@@ -80,7 +80,8 @@ describe('PfbIPScreen', () => {
     await screen.findByText('Drop', { selector: 'p' });
     const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
-    expect(badgeColor(await within(rowOf('Drop')).findByText('Failed'))).toBe('red');
+    // Once beside the name, for a phone, and once in the state: the styles show one of the two.
+    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b)])).toEqual([['Name', 'red'], ['State', 'red']]);
   });
 
   it('lists a family in Core\'s order with what the status knows of each list', async () => {
@@ -88,7 +89,7 @@ describe('PfbIPScreen', () => {
     renderIP();
     await screen.findByText('Drop');
     const rows = within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
-    expect(rows.map((r) => cell(r, 'Name').textContent)).toEqual(['Drop', 'Fresh', 'Later']);
+    expect(rows.map((r) => cell(r, 'Name').querySelector('p')!.textContent)).toEqual(['Drop', 'Fresh', 'Later']);
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
@@ -596,10 +597,10 @@ describe('PfbIPScreen', () => {
     // The IPv6 list keeps its place among them.
     await waitFor(() => expect(order).toEqual(['ipl_1', 'ipl_3', 'ipl_4', 'ipl_2']));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).toHaveAttribute('data-disabled'));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].querySelector('p')!.textContent)).toEqual(['Drop', 'Later', 'Fresh']);
     read(jsonResponse(200, ordered(deny, v6, unsaved, fresh)));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).not.toHaveAttribute('data-disabled'));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].querySelector('p')!.textContent)).toEqual(['Drop', 'Later', 'Fresh']);
   });
 
   it('turns a list off as it is saved, and deletes one once asked', async () => {

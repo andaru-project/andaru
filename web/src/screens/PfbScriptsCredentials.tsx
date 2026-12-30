@@ -255,7 +255,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
       {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.scripts.none')}</Text> : (
         <ScrollArea>
-          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.scripts.title')}>
+          <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.scripts.title')}>
             <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
@@ -264,7 +264,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
                     <Table.Td data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
-                    <Table.Td>
+                    <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
@@ -305,7 +305,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
       {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.credentials.none')}</Text> : (
         <ScrollArea>
-          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.credentials.title')}>
+          <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.credentials.title')}>
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.credentials.fields')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
@@ -319,7 +319,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
                     </Table.Td>
                     <Table.Td data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
                     {canWrite && (
-                      <Table.Td>
+                      <Table.Td className="row-actions">
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
                           <Button size="compact-xs" variant="subtle" color="red"

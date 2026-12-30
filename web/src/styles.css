@@ -566,6 +566,12 @@ path.traffic-sent {
   }
 }
 
+@media (min-width: 37.5em) {
+  .narrow-only {
+    display: none;
+  }
+}
+
 /* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
@@ -658,6 +664,119 @@ path.traffic-sent {
   .rules td[data-column="action"]::before,
   .rules td[data-column="name"]::before {
     content: none;
+  }
+
+  /* A compact row on a narrow screen: its name and state on the first line, with its buttons beside
+     them, then its values. The headings stay for assistive technology; a value that does not explain itself shows its own before it. */
+  .compact tr {
+    column-gap: var(--mantine-spacing-xs);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 0.4rem;
+    row-gap: 0;
+  }
+
+  .compact td {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    padding-block: 0.1rem;
+    position: relative;
+  }
+
+  .compact td:first-child {
+    align-self: center;
+    grid-column: 1;
+  }
+
+  .compact td.row-actions {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: 11rem;
+  }
+
+  .compact td:first-child .mantine-Group-root {
+    row-gap: 0;
+  }
+
+  /* A short value goes beside the one before it. */
+  .compact td:has(+ .beside) {
+    align-self: center;
+    grid-column: 1;
+  }
+
+  .compact td.beside {
+    align-self: center;
+    grid-column: 2;
+  }
+
+  /* A link reaches over the lines around it, so that it adds no height. */
+  .compact td .mantine-Anchor-root {
+    margin-block: calc((1lh - 2.75rem) / 2);
+  }
+
+  .compact td[data-label][data-label]::before {
+    content: attr(data-label);
+    clip-path: inset(50%);
+    position: absolute;
+  }
+
+  .compact td.labelled {
+    font-size: var(--mantine-font-size-xs);
+  }
+
+  .compact td.labelled[data-label]::before {
+    clip-path: none;
+    display: inline;
+    letter-spacing: normal;
+    margin-inline-end: 0.35em;
+    position: static;
+    text-transform: none;
+  }
+
+  .compact td.labelled > * {
+    display: inline;
+    font-size: inherit;
+  }
+
+  .compact td.one-line {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--mantine-spacing-xs);
+  }
+
+  /* A list: its place and switch before its name, and its buttons beside what it does. */
+  .compact.rules tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+
+  .compact.rules td[data-column="does"] {
+    grid-column: 1 / 4;
+  }
+
+  .compact.rules td[data-column="position"],
+  .compact.rules td[data-column="enabled"] {
+    align-self: center;
+    grid-column: auto;
+  }
+
+  .compact .mantine-Switch-body {
+    align-items: center;
+  }
+
+  .compact.rules td[data-column="name"] {
+    align-self: center;
+    grid-column: 3 / -1;
+    grid-row: 1;
+  }
+
+  .compact.rules td.row-actions {
+    grid-column: 4;
+    grid-row: 2 / span 2;
+  }
+
+  .wide-only {
+    display: none;
   }
 
   /* An interface on a narrow screen: its name and state on one line, then the device and the addresses. */

@@ -64,7 +64,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
       {failures.map((f, i) => (
         <Stack key={`${f.kind}/${f.id}/${i}`} gap={0}>
           <Group gap={4} wrap="wrap">
-            <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
+            <Badge className="wide-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
             {f.kind === 'feed' ? <Anchor component={Link} to={feedPath(f)} size="xs">{failedPart(f)}</Anchor> : <Text size="xs" c="dimmed">{failedPart(f)}</Text>}
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
@@ -125,17 +125,20 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         {canWrite && !unlocked ? <Switch checked={list.enabled} disabled={busy} onChange={onToggle} aria-label={t('pfb.lists.row.enable', { title })} /> : <Text size="sm">{t(list.enabled ? 'common.on' : 'common.off')}</Text>}
       </Table.Td>
       <Table.Td data-label={t('common.name')} data-column="name">
-        <Text size="sm" fw={600} ff="monospace">{list.name}</Text>
+        <Group gap="xs">
+          <Text size="sm" fw={600} ff="monospace">{list.name}</Text>
+          {listFailures(status, list).length > 0 && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
+        </Group>
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>
-      <Table.Td data-label={t('pfb.list.action')}>
+      <Table.Td className="one-line" data-label={t('pfb.list.action')} data-column="does">
         <Badge variant="light" color="gray">{t(`pfb.action.${action}`)}</Badge>
         <Text size="xs" c="dimmed">{directions(list)}</Text>
       </Table.Td>
-      <Table.Td data-label={t('pfb.list.entries')}><Text size="sm">{contents(list)}</Text></Table.Td>
+      <Table.Td data-label={t('pfb.list.entries')} data-column="does"><Text size="sm">{contents(list)}</Text></Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
       {counters && <Table.Td data-label={t('pfb.lists.column.firewall')}><InFirewall list={list} counters={counters} /></Table.Td>}
-      <Table.Td className="rule-actions">
+      <Table.Td className="rule-actions row-actions">
         {canWrite ? (
           <Group gap="xs" wrap="nowrap">
             <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={t('pfb.lists.row.edit', { title })} onClick={onEdit}>{t('common.edit')}</Button>
@@ -335,7 +338,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: { draggable: t('pfb.lists.drag.instructions') } }}>
             <SortableContext items={order} strategy={verticalListSortingStrategy}>
               <ScrollArea>
-                <Table className="data-table rules" verticalSpacing="xs" aria-label={t('pfb.lists.table', { family: familyName[family] })}>
+                <Table className="data-table rules compact" verticalSpacing="xs" aria-label={t('pfb.lists.table', { family: familyName[family] })}>
                   <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.list.entries')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th>{counters && <Table.Th>{t('pfb.lists.column.firewall')}</Table.Th>}<Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (

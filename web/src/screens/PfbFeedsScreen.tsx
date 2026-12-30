@@ -243,7 +243,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
       )}
       {shown.length > 0 && (
         <ScrollArea>
-          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.yours')}>
+          <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.feeds.yours')}>
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.updates')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {shown.map((item) => {
@@ -259,6 +259,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>
                         <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>
+                        {failed && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
                       </Group>
                       {f.description && <Text size="xs" c="dimmed">{f.description}</Text>}
                     </Table.Td>
@@ -268,7 +269,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">
-                            <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
+                            <Badge className="wide-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
                             {failed.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(failed.since, timeZone) })}</Text>}
                             <Anchor component={Link} to="/pfblockerng/update" size="xs">{t('page.pfblockerng.update')}</Anchor>
                           </Group>
@@ -277,8 +278,8 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       )}
                       {checked && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>}
                     </Table.Td>
-                    <Table.Td data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
-                    <Table.Td>
+                    <Table.Td className={failed ? undefined : 'beside'} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
+                    <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: f.name })} onClick={() => onEdit({ feed: f, saved: item })}>{t('common.edit')}</Button>
@@ -374,7 +375,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
               )}
               <Collapse id={`pfb-group-feeds-${family}-${g.name}`} expanded={open}>
                 <ScrollArea>
-                  <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.table', { group: g.name })}>
+                  <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.feeds.table', { group: g.name })}>
                     <Table.Thead><Table.Tr><Table.Th>{t('pfb.feeds.column.feed')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {feeds.map(({ f, i }) => (
@@ -438,7 +439,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
             data={f.variants.map((v, n) => ({ value: String(n), label: v.name }))} onChange={(e) => onChoose(Number(e.currentTarget.value))} />
         ) : <Text size="sm" ff="monospace">{variant.name}</Text>}
       </Table.Td>
-      <Table.Td data-label={t('pfb.feeds.column.lists')}>
+      <Table.Td className={there.length === 0 ? 'beside labelled' : undefined} data-label={t('pfb.feeds.column.lists')}>
         {there.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text> : (
           <Stack gap={2}>
             {there.map((x) => (
@@ -451,7 +452,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
         )}
       </Table.Td>
       {canWrite && (
-        <Table.Td>
+        <Table.Td className={held ? undefined : 'row-actions'}>
           <Group gap="xs" wrap="wrap">
             {there.map((x) => (
               <Button key={x.value.id} size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: x.value.name })} onClick={() => onEdit({ feed: x.value, saved: x })}>
@@ -492,7 +493,7 @@ function Providers({ catalog, credentials, canWrite, onProvide }: { catalog: Pfb
         <Title order={3} size="h5" id="pfb-providers">{t('pfb.feeds.providers.title')}</Title>
         <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.providers.intro' : 'pfb.feeds.providers.introView')}</Text>
         <ScrollArea>
-          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.providers.title')}>
+          <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.feeds.providers.title')}>
             <Table.Thead><Table.Tr><Table.Th>{t('pfb.feeds.providers.provider')}</Table.Th><Table.Th>{t('pfb.credentials.fields')}</Table.Th><Table.Th>{t('pfb.feeds.providers.state')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {ids.map((id) => {
@@ -504,8 +505,8 @@ function Providers({ catalog, credentials, canWrite, onProvide }: { catalog: Pfb
                       <Text size="sm" fw={600}>{set.label}</Text>
                       {set.register && <Anchor size="xs" {...external(set.register)}>{t('pfb.feeds.register', { provider: set.label })}</Anchor>}
                     </Table.Td>
-                    <Table.Td data-label={t('pfb.credentials.fields')}><Text size="sm">{names(set.fields.map((f) => f.label))}</Text></Table.Td>
-                    <Table.Td data-label={t('pfb.feeds.providers.state')}>
+                    <Table.Td className="labelled" data-label={t('pfb.credentials.fields')}><Text size="sm">{names(set.fields.map((f) => f.label))}</Text></Table.Td>
+                    <Table.Td className="row-actions" data-label={t('pfb.feeds.providers.state')}>
                       {stored ? <Text size="sm">{t('pfb.feeds.providers.saved', { name: stored.value.name })}</Text>
                         : canWrite ? <Button size="compact-xs" variant="default" onClick={() => onProvide(id)} aria-label={t('pfb.feeds.addCredentialsFor', { provider: set.label })}>{t('pfb.feeds.addCredentials')}</Button>
                           : <Text size="sm" c="dimmed">{t('pfb.feeds.providers.none')}</Text>}
