@@ -432,6 +432,16 @@ describe('PfbFeedsScreen', () => {
     expect(await screen.findByRole('tab', { name: 'Credentials', selected: true })).toBeInTheDocument();
   });
 
+  it('keeps the buttons of a saved feed beside its name when the catalog holds it back, and labels its lists', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-gone', name: 'Gone' }), '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, entries: has('id-gone') }) });
+    renderFeeds();
+    const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    expect(within(table).getByRole('button', { name: 'Edit Gone' }).closest('td')).toHaveClass('row-actions');
+    expect(within(table).getByRole('button', { name: 'Open list Mine' }).closest('td')).toHaveClass('labelled');
+    // One that is not saved has a sentence there, which needs the width of the row.
+    expect(within(rowOf(table, 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add credentials for Q-Feeds' }).closest('td')).not.toHaveClass('row-actions');
+  });
+
   it('adds a group as a new list beside a list of its name that has none of its feeds', async () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'PRI1', entries: [] }) });
     renderFeeds();
@@ -518,7 +528,10 @@ describe('PfbFeedsScreen', () => {
     const fetch = vi.mocked(globalThis.fetch);
     renderFeeds();
     fireEvent.click(await screen.findByRole('tab', { name: 'Credentials' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Vendor' }));
+    const row = (await screen.findByRole('button', { name: 'Delete Vendor' })).closest('tr')!;
+    expect(within(row).getByText('key').closest('td')).toHaveClass('labelled');
+    expect(within(row).getByText('isc (IPv4)').closest('td')).toHaveClass('labelled');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Vendor' }));
     const ask = await screen.findByRole('dialog', { name: 'Delete credentials' });
     expect(ask).toHaveTextContent('isc (IPv4)');
     expect(within(ask).queryByRole('button', { name: 'Delete credentials' })).toBeNull();

@@ -263,7 +263,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
                 return (
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
-                    <Table.Td data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
+                    <Table.Td className="labelled" data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
                     <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
@@ -314,10 +314,10 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
                 return (
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('common.name')}><Text size="sm" fw={600}>{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
-                    <Table.Td data-label={t('pfb.credentials.fields')}>
+                    <Table.Td className="labelled" data-label={t('pfb.credentials.fields')}>
                       <Group gap={4}>{secrets.map(([field, view]) => <Badge key={field} variant="light" color={view?.isSet ? 'gray' : 'orange'} tt="none" ff="monospace">{view?.isSet ? field : t('pfb.credentials.unresolved', { field })}</Badge>)}</Group>
                     </Table.Td>
-                    <Table.Td data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
+                    <Table.Td className="labelled" data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
                     {canWrite && (
                       <Table.Td className="row-actions">
                         <Group gap="xs" wrap="nowrap">

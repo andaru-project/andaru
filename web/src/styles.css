@@ -566,13 +566,13 @@ path.traffic-sent {
   }
 }
 
-@media (min-width: 37.5em) {
+@media not all and (max-width: 37.4375em) {
   .narrow-only {
     display: none;
   }
 }
 
-/* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
+/* Below 600px a table row becomes a block, one labelled field per line, or a few lines with `compact`. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
   /* The table's header row stays for assistive technology, out of sight. So do the product's name, which the mark
@@ -672,7 +672,7 @@ path.traffic-sent {
   .compact tr {
     column-gap: var(--mantine-spacing-xs);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
     padding-block: 0.4rem;
     position: relative;
     row-gap: 0;
@@ -700,7 +700,6 @@ path.traffic-sent {
   .compact td.row-actions {
     grid-column: 2;
     grid-row: 1;
-    max-width: 11rem;
   }
 
   /* A button that names what it opens shows the whole name. */
@@ -713,8 +712,8 @@ path.traffic-sent {
     white-space: normal;
   }
 
-  /* The buttons of a rule or list are single words, which must not break. */
-  .compact.rules .row-actions .mantine-Button-label {
+  /* Edit and Delete are single words, which must not break. */
+  .compact .row-actions .mantine-Group-root:has(> [data-variant="subtle"]) .mantine-Button-label {
     white-space: nowrap;
   }
 
@@ -744,6 +743,11 @@ path.traffic-sent {
     row-gap: 1.75rem;
   }
 
+  /* So does a link below another, or below the buttons. */
+  .compact td .mantine-Stack-root > .mantine-Stack-root:has(> .mantine-Group-root > .mantine-Anchor-root) {
+    margin-top: 0.5rem;
+  }
+
   /* So does a link at the end of the first cell from a field below it. */
   .compact td:first-child .mantine-Group-root:has(> .mantine-Anchor-root) {
     margin-bottom: 0.75rem;
@@ -770,7 +774,7 @@ path.traffic-sent {
     text-transform: none;
   }
 
-  .compact td.labelled > .mantine-Text-root {
+  .compact td.labelled .mantine-Text-root {
     font-size: inherit;
   }
 

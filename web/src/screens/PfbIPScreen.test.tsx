@@ -83,6 +83,7 @@ describe('PfbIPScreen', () => {
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
     // Once in the state, and once beside the name, where the styles show it on a phone only.
     expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b), b.closest('.narrow-only') !== null])).toEqual([['Name', 'red', true], ['State', 'red', false]]);
+    expect(within(rowOf('Fresh')).queryByText('Failed')).toBeNull();
     // A list that is off shares the feed that failed, and its state says only that it is off.
     expect(within(rowOf('Resting')).queryByText('Failed')).toBeNull();
   });
@@ -641,6 +642,7 @@ describe('PfbIPScreen', () => {
     });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect((await screen.findByText('drop (IPv4)')).closest('td')).toHaveClass('labelled');
     // The button answers with the reason, which a hint on a button that is off would keep from touch and keyboard.
     fireEvent.click(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' }));
     const ask = await screen.findByRole('dialog');

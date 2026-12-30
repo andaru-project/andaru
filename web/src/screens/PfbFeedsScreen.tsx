@@ -439,7 +439,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
             data={f.variants.map((v, n) => ({ value: String(n), label: v.name }))} onChange={(e) => onChoose(Number(e.currentTarget.value))} />
         ) : <Text size="sm" ff="monospace">{variant.name}</Text>}
       </Table.Td>
-      <Table.Td className={there.length === 0 ? 'beside labelled' : undefined} data-label={t('pfb.feeds.column.lists')}>
+      <Table.Td className={there.length === 0 ? 'beside labelled' : 'labelled'} data-label={t('pfb.feeds.column.lists')}>
         {there.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text> : (
           <Stack gap={2}>
             {there.map((x) => (
@@ -452,7 +452,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
         )}
       </Table.Td>
       {canWrite && (
-        <Table.Td className={held ? undefined : 'row-actions'}>
+        <Table.Td className={!saved && held ? undefined : 'row-actions'}>
           <Group gap="xs" wrap="wrap">
             {there.map((x) => (
               <Button key={x.value.id} size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: x.value.name })} onClick={() => onEdit({ feed: x.value, saved: x })}>
