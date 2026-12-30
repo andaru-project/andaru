@@ -17,6 +17,7 @@
 #   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
 #     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
+#   - the report of a crash of Unbound reaches the syslog server, and one that an ordinary user makes up does not (#832);
 #   - the box reads another device, on the management LAN, over the network, with the credentials it was given (#749);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration, a change
@@ -580,6 +581,19 @@ as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2
 	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel &&
 	journalctl --namespace=firewall -q -o cat | grep 'max 512M'" ||
 	fail "a service's <3> line is not an error, the kernel's log holds logged packets, or the firewall log's journal does not have the size that services.jq sets: $(echo "$out" | tail -n 20)"
+
+log "a service's crash report at the syslog server"
+# The made-up report is written first, and rsyslog sends in the journal's order: once the crash's has arrived, the
+# other one would have too. The server's file is emptied for that: no earlier crash is taken for this one.
+: >"$work/syslog"
+as_root crash 60 "runuser -u nobody -- logger --journald <<'EOF' && journalctl --sync && journalctl -q -o cat COREDUMP_UNIT=unbound.service | grep -x gate-made-up && systemctl kill --kill-whom=main -s SEGV unbound\rMESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1\rCOREDUMP_UNIT=unbound.service\rMESSAGE=gate-made-up\rEOF" ||
+	fail "the made-up crash report is not in the journal, or Unbound does not crash: $(echo "$out" | tail -n 20)"
+end=$(($(date +%s) + 120))
+until grep -aqs 'Process [0-9]* (unbound) of user [0-9]* .*dumped core' "$work/syslog"; do
+	[ "$(date +%s)" -lt "$end" ] || fail "the report of Unbound's crash is not at the syslog server: $(tail -c 2000 "$work/syslog")"
+	sleep 2
+done
+! grep -aq gate-made-up "$work/syslog" || fail "a crash report that an ordinary user made up is at the syslog server"
 
 log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens
