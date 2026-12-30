@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"math/rand/v2"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -513,6 +514,50 @@ func TestDHCPWithoutDNS(t *testing.T) {
 		if strings.Contains(f.Content, "domain-name-servers") || f.Path == unboundPath || f.Path == resolvedPath {
 			t.Fatalf("%s rendered without the DNS service", f.Path)
 		}
+	}
+}
+
+// DNS is served on a segment's first address that is not link-local, which DHCP hands out, to the clients of both networks. A
+// segment with link-local addresses only is refused in recursive mode, where pfB-DNS answers.
+func TestDNSAvoidsLinkLocal(t *testing.T) {
+	const linkLocal, other = "169.254.7.1/24", "192.168.40.1/24"
+	for name, c := range map[string]struct {
+		addresses []any
+		forward   bool
+		on        string
+		refused   bool
+	}{
+		"beside another":             {[]any{linkLocal, other}, false, "192.168.40.1", false},
+		"beside another, forwarding": {[]any{linkLocal, other}, true, "192.168.40.1", false},
+		"alone":                      {[]any{linkLocal}, false, "169.254.7.1", true},
+		"alone, forwarding":          {[]any{linkLocal}, true, "169.254.7.1", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) {
+				item(d, "segments", 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = c.addresses
+				delete(item(d, "dhcp", 0), "ranges")
+				if c.forward {
+					forwards(d)
+				}
+			}))
+			platform := []byte(fileContent(t, got, pfblockerng.PlatformFile))
+			listen, err := pfblockerng.ListenAddresses(platform)
+			if err != nil || !slices.Equal(listen, []netip.Addr{netip.MustParseAddr(c.on)}) {
+				t.Errorf("listens on %v, %v", listen, err)
+			}
+			for _, address := range c.addresses {
+				if network := netip.MustParsePrefix(address.(string)).Masked().String(); !strings.Contains(string(platform), network) {
+					t.Errorf("clients of %s may not ask", network)
+				}
+			}
+			if kea := strings.Join(strings.Fields(fileContent(t, got, keaPath)), " "); !strings.Contains(kea, `"data": "`+c.on+`", "name": "domain-name-servers"`) {
+				t.Errorf("DHCP does not hand out %s: %s", c.on, kea)
+			}
+			i := slices.IndexFunc(got.Findings, func(f Finding) bool { return f.Severity == "error" })
+			if (i >= 0) != c.refused || i >= 0 && (got.Findings[i].Path != "/dns/segments/0" || !strings.Contains(got.Findings[i].Message, "segment lan,")) {
+				t.Errorf("findings %+v", got.Findings)
+			}
+		})
 	}
 }
 

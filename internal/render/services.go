@@ -25,6 +25,7 @@ const (
 	servicesDhcpWithoutDns               msg.Key = "render.services.dhcpWithoutDns"
 	servicesDnsNotApplied                msg.Key = "render.services.dnsNotApplied"
 	servicesKea6Missing                  msg.Key = "render.services.kea6Missing"
+	servicesDnsLinkLocal                 msg.Key = "render.services.dnsLinkLocal"
 	servicesKeaMissing                   msg.Key = "render.services.keaMissing"
 	servicesUnboundMissing               msg.Key = "render.services.unboundMissing"
 )
@@ -84,6 +85,22 @@ func (r *renderer) served(id string) (string, netip.Prefix, bool) {
 	return "", netip.Prefix{}, false
 }
 
+// dnsV4 is the static IPv4 address that the DNS service has on a segment: the first that is not link-local, on which pfB-DNS
+// does not serve, and a link-local one when there is no other.
+func (r *renderer) dnsV4(id string) (netip.Prefix, bool) {
+	_, first, ok := r.served(id)
+	if !ok || !first.Addr().IsLinkLocalUnicast() {
+		return first, ok
+	}
+	i := slices.IndexFunc(r.d.Segments, func(s segment) bool { return s.ID == id })
+	for _, raw := range r.d.Segments[i].Addressing.IPv4.Addresses {
+		if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is4() && !p.Addr().IsLinkLocalUnicast() {
+			return p, true
+		}
+	}
+	return first, true
+}
+
 // servedV6 is a usable static or delegated segment's interface name, first static IPv6 address that is not
 // link-local (the stable address the DNS service answers on, whatever prefix the upstream delegates) and mode.
 func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
@@ -130,7 +147,8 @@ func (r *renderer) services() {
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
 		if len(servers) == 0 && dnsServes(e.Segment) {
-			servers = []string{own.Addr().String()}
+			dns, _ := r.dnsV4(e.Segment)
+			servers = []string{dns.Addr().String()}
 		}
 		if len(servers) == 0 {
 			r.find("warning", "DHCP_WITHOUT_DNS", fmt.Sprintf("/dhcp/%d/dnsServers", i), msg.New(servicesDhcpWithoutDns))
@@ -224,10 +242,18 @@ func (r *renderer) services() {
 	}
 	allow("127.0.0.0/8")
 	allow("::1/128")
-	for _, id := range d.DNS.Segments {
-		if _, own, ok := r.served(id); ok {
+	for i, id := range d.DNS.Segments {
+		if own, ok := r.dnsV4(id); ok {
+			if r.pfbDNS() && own.Addr().IsLinkLocalUnicast() {
+				at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
+				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
+			}
 			listen(own.Addr().String())
 			allow(own.Masked().String())
+			// The DHCP server's clients are in the first address's network.
+			if _, first, _ := r.served(id); first != own {
+				allow(first.Masked().String())
+			}
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
 			listen(own.Addr().String())
