@@ -272,3 +272,27 @@ it('keeps a dismissal whose save a later layout save overtook', async () => {
   await waitFor(() => expect(saves()).toHaveLength(2));
   expect(saves()[1]).toMatchObject({ gettingStartedDismissed: true, dashboard: { hidden: ['interfaces', 'resources'] } });
 });
+
+it('leaves alone what another tab saved since, also after a save of its own', async () => {
+  let stored: Record<string, unknown> = {};
+  const fetchMock = fetchRoutes({
+    '/api/v1/session/preferences': () => jsonResponse(200, stored),
+    'PUT /api/v1/session/preferences': (init) => { stored = JSON.parse(String(init?.body)) as Record<string, unknown>; return jsonResponse(200, stored); },
+    '/api/v1/config': { state: 'saved', savedVersion: '3', value: fresh },
+    '/api/v1/preview/network': { state: 'preview', savedVersion: '3', realizable: true, resolved: [], findings: [] },
+    '/api/v1/status/links': { items: [] },
+    '/api/v1/status/prefixes': { wans: [] },
+  });
+  mount(confirmed);
+  const region = await card();
+  await userEvent.click(screen.getByRole('button', { name: 'Edit layout' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
+  const saves = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
+  await waitFor(() => expect(saves()).toHaveLength(1));
+
+  const other = { language: 'pt', dashboard: { hidden: ['firewall'] } };
+  stored = other;
+  await userEvent.click(within(region).getByRole('button', { name: 'Dismiss getting started' }));
+  await waitFor(() => expect(saves()).toHaveLength(2));
+  expect(stored).toEqual({ ...other, gettingStartedDismissed: true });
+});

@@ -4,12 +4,13 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyFlow, emptyState, emptyTopology } from '../../test/fleet';
 import { FakeEventSource } from '../../test/events';
-import { fetchRoutes, jsonResponse } from '../../test/fetch';
-import { act, render, screen, waitFor, within } from '../../test/render';
+import { answered, fetchRoutes, jsonResponse } from '../../test/fetch';
+import { act, render, renderHook, screen, waitFor, within } from '../../test/render';
 import { formatTimestamp } from '../../timezone';
 import { configureNetplaneApi, type TargetConfig } from '../api';
 import { FleetWorkspace } from '../FleetWorkspace';
 import { setRoutePrefix } from '../routing';
+import { useFleetData } from '../useFleetData';
 
 const local: TargetConfig = { id: 'local', name: 'Local Andaru Host', driver: 'andaru', endpoint: 'local://engine', enabled: true, poll_interval: 15e9, status: {} };
 const ap: TargetConfig = {
@@ -125,6 +126,65 @@ it('reads nothing while the page is hidden, and reads again when it is shown', a
   await waitFor(() => expect(reads()).toBe(before + 1));
   polled();
   await waitFor(() => expect(reads()).toBe(before + 2));
+});
+
+// In Andaru the stream that opens again may be of another sign-in, which only a read can tell.
+it('reads when the event stream opens again, on a hidden page too, but not when it first opens on one', async () => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const before = reads();
+  act(() => stream.open());
+  expect(reads()).toBe(before);
+  act(() => { stream.fail(false); stream.open(); });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  expect(reads()).toBe(before + 1);
+});
+
+it.each([['answered', 200], ['failed', 500]])('uses nothing that a stream which opened again says before the read is %s', async (_, status) => {
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const polled = () => act(async () => { stream.dispatchEvent(new MessageEvent('topology.updated', { data: '{"type":"topology.updated"}' })); });
+  const first = reads();
+  act(() => stream.open());
+  await waitFor(() => expect(reads()).toBe(first + 1));
+  await answered();
+
+  let answer: (response: Response) => void = () => {};
+  mock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  act(() => { stream.fail(false); stream.open(); });
+  await polled();
+  expect(reads()).toBe(first + 2);
+  await act(async () => { answer(new Response('{}', { status })); });
+  await waitFor(() => expect(reads()).toBe(first + 3));
+  await answered();
+  await polled();
+  await waitFor(() => expect(reads()).toBe(first + 4));
+});
+
+it('keeps no event of a stream that opened again before the read is answered', async () => {
+  const { mock } = engine([local, ap]);
+  configureNetplaneApi({ apiPrefix: '/api/v1/fleet', csrfToken: 'csrf' });
+  const { result } = renderHook(() => useFleetData());
+  await answered();
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const say = (id: string) => act(() => { stream.dispatchEvent(new MessageEvent('link.up', { data: JSON.stringify({ id, type: 'link.up' }) })); });
+  act(() => stream.open());
+  await answered();
+  let answer: () => void = () => {};
+  mock.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(jsonResponse(200, emptyState)); }));
+  act(() => { stream.fail(false); stream.open(); });
+  say('before');
+  act(() => { answer(); });
+  await answered();
+  say('after');
+  expect(result.current.events.map((event) => event.id)).toEqual(['after']);
 });
 
 it('reads again when the event stream opens, as the poll of its first read may have ended before', async () => {

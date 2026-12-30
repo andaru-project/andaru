@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 
 export function jsonResponse(status: number, body: unknown, headers?: HeadersInit) {
@@ -20,6 +21,10 @@ export function fetchQueue(...responses: Array<Response | Error>) {
 // What the engine answers for a singleton that is not set.
 export const unsetSingleton = () => jsonResponse(200, { value: null, version: '0' });
 const singletons = ['management', 'nat/outbound', 'dns', 'upnp', 'metrics', 'logs', 'system', 'oidc', 'pfblockerng/ipSettings'].map((path) => `GET /api/v1/config/${path}`);
+
+// answered lets everything run that already has its answer: its own turn comes behind all of that. After it, a test can
+// check that an answer did nothing. An answer that a test still holds open is not waited for.
+export const answered = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve); }); });
 
 type Route = Response | Error | object | ((init: RequestInit | undefined) => Response | Error | Promise<Response>);
 

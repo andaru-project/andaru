@@ -40,10 +40,11 @@ describe('ApiClient', () => {
     expect(preview.hardwareFindings.map((f) => f.message)).toEqual(['The instance is not running; apply it first.', 'unkeyed finding']);
   });
 
-  it('uses same-origin cookies and the rotated CSRF token only for state changes', async () => {
+  it('uses same-origin cookies and the CSRF token of the session it read, for reads too', async () => {
     const fetchMock = fetchQueue(
       jsonResponse(200, session),
       jsonResponse(200, { operationId: 'op', result: 'success', target: 'id', metadata: {} }),
+      jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Reload the page.', details: [] } }),
     );
     const api = new ApiClient();
 
@@ -54,6 +55,9 @@ describe('ApiClient', () => {
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).has('X-Andaru-CSRF')).toBe(false);
     expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-secret');
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ credentials: 'same-origin', method: 'PATCH' });
+    // The browser holds another session by now: this one is over.
+    await expect(api.config()).rejects.toMatchObject({ status: 401, code: 'CSRF_FAILED' });
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-secret');
   });
 
   it('does not expose response internals and classifies a lost session', async () => {

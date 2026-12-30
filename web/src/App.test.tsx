@@ -1,11 +1,13 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
+import { answered, fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
+import { openStreams } from './test/events';
 import { act, render, screen, waitFor, within } from './test/render';
+import { pointers } from './test/fixtures';
 import { App } from './App';
 import { chooseLocale } from './i18n';
 
-vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), chooseLocale: vi.fn() }));
+vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), locales: ['en', 'de'], chooseLocale: vi.fn() }));
 
 const account = { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' };
 const session = (capabilities: string[]) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800 });
@@ -19,11 +21,11 @@ beforeEach(() => {
 });
 
 it('shows a session-expiry state instead of leaving stale privileged controls', async () => {
-  fetchQueue(
-    jsonResponse(200, session(['audit.read'])),
-    jsonResponse(200, {}),
-    jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.', details: [] } }),
-  );
+  let expired = false;
+  fetchRoutes({
+    '/api/v1/session': () => (expired ? signedOut() : jsonResponse(200, session(['audit.read']))),
+    '/api/v1/audit/events': () => { expired = true; return jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.', details: [] } }); },
+  });
   window.history.pushState({}, '', '/system/audit');
   render(<App />);
 
@@ -171,9 +173,63 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('keeps the token of a sign-in that overtakes the answer to the sign-out before', async () => {
+  let over = false;
+  let signOut: () => void = () => {};
+  let signIn: () => void = () => {};
+  const fetch = fetchRoutes({
+    '/api/v1/session': () => (over ? signedOut() : jsonResponse(200, session(['configuration.read']))),
+    'DELETE /api/v1/session': () => { over = true; return new Promise((resolve) => { signOut = () => resolve(new Response(null, { status: 204 })); }); },
+    'POST /api/v1/session': () => new Promise((resolve) => { signIn = () => { over = false; resolve(jsonResponse(200, { ...session(['configuration.read']), csrfToken: 'csrf-next' })); }; }),
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  act(() => { openStreams()[0].message(); });
+  await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  act(() => { signOut(); });
+  await answered();
+  const before = fetch.mock.calls.length;
+  await act(async () => { signIn(); });
+  expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+  const applies = () => fetch.mock.calls.slice(before).filter(([url]) => String(url).startsWith('/api/v1/applies'));
+  await waitFor(() => expect(applies()).not.toHaveLength(0));
+  expect(applies().map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(applies().map(() => 'csrf-next'));
+});
+
+it('says so also when a read is refused before the answer to the sign-out arrives', async () => {
+  let over = false;
+  let answer: () => void = () => {};
+  let refuse: () => void = () => {};
+  fetchRoutes({
+    '/api/v1/session': () => (over ? new Promise((resolve) => { refuse = () => resolve(signedOut()); }) : jsonResponse(200, session(['configuration.read']))),
+    'DELETE /api/v1/session': () => { over = true; return new Promise((resolve) => { answer = () => resolve(new Response(null, { status: 204 })); }); },
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  act(() => { openStreams()[0].message(); });
+  expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
+  await act(async () => { answer(); });
+  expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
+  act(() => { refuse(); });
+  await answered();
+  expect(screen.getByRole('status')).toHaveTextContent('You signed out.');
+  expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
+});
+
 async function signOutAnswers(first: () => Response | Error | Promise<Response>) {
   let answer = first;
-  const fetchMock = fetchRoutes({ '/api/v1/session': session([]), 'DELETE /api/v1/session': () => answer() });
+  let held = 'csrf';
+  const fetchMock = fetchRoutes({ '/api/v1/session': () => jsonResponse(200, { ...session([]), csrfToken: held }), 'DELETE /api/v1/session': () => answer() });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   render(<App />);
   const signOut = async () => {
@@ -186,7 +242,7 @@ async function signOutAnswers(first: () => Response | Error | Promise<Response>)
     const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
     expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
   };
-  return { fetchMock, signOut, signedOut, next: (then: () => Response | Error | Promise<Response>) => { answer = then; } };
+  return { fetchMock, signOut, signedOut, signInElsewhere: () => { held = 'csrf-next'; }, next: (then: () => Response | Error | Promise<Response>) => { answer = then; } };
 }
 const refusedSignOut = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } });
 
@@ -219,8 +275,8 @@ it.each([
   await signedOut();
 });
 
-it('sends one sign-out at a time, and opens what the browser holds when another tab signed in meanwhile', async () => {
-  const { fetchMock, next } = await signOutAnswers(() => new TypeError('offline'));
+it('sends one sign-out at a time, and says so when another tab signed in meanwhile', async () => {
+  const { fetchMock, signInElsewhere, next } = await signOutAnswers(() => new TypeError('offline'));
   const retry = await screen.findByRole('button', { name: 'Try again' });
   let answer!: (response: Response) => void;
   next(() => new Promise<Response>((resolve) => { answer = resolve; }));
@@ -230,8 +286,9 @@ it('sends one sign-out at a time, and opens what the browser holds when another 
   expect(retry).toHaveFocus();
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(2);
 
+  signInElsewhere();
   answer(jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Refused.', details: [] } }));
-  expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+  expect(await screen.findByRole('group', { name: 'This page belongs to an earlier sign-in' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
@@ -262,8 +319,9 @@ it('leaves the next session alone when the answer to an earlier sign-out comes l
 
 it('opens the sign-in form when the engine says that the session is over after a sign-out without an answer', async () => {
   let answer!: (response: Response) => void;
+  let over = false;
   fetchRoutes({
-    '/api/v1/session': session(['users.read']),
+    '/api/v1/session': () => (over ? signedOut() : jsonResponse(200, session(['users.read']))),
     '/api/v1/session/oidc': { configured: false },
     'DELETE /api/v1/session': () => new TypeError('offline'),
     [`/api/v1/users/${account.id}`]: () => new Promise<Response>((resolve) => { answer = resolve; }),
@@ -275,7 +333,8 @@ it('opens the sign-in form when the engine says that the session is over after a
   }
   await screen.findByRole('alert', { name: 'Andaru did not confirm that you signed out' });
 
-  answer(jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }));
+  over = true;
+  answer(signedOut());
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
 });
 
@@ -291,12 +350,13 @@ it('offers a retry instead of the sign-in form when the service cannot answer ye
   expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
 });
 
-async function resetBox(answer: () => Response, offer: object) {
+async function resetBox(answer: () => Response | Promise<Response>, offer: object, routes = {}) {
   fetchRoutes({
     '/api/v1/session': session(['backups.restore', 'backups.exportSecrets']),
     '/api/v1/system/factory-reset': offer,
     'POST /api/v1/system/factory-reset': answer,
     'POST /api/v1/session': () => jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'Wrong login or password.', details: [] } }),
+    ...routes,
   });
   window.history.pushState({}, '', '/system/backups');
   render(<App />);
@@ -340,6 +400,26 @@ it('says what an old password that still works means when the connection was los
   expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
 });
 
+it('keeps saying how to come back when reads were refused before the answer to the reset, and the box is gone after it', async () => {
+  let over = false;
+  let restarting: (response: Response) => void = () => {};
+  let gone: (error: Error) => void = () => {};
+  await resetBox(() => { over = true; return new Promise((resolve) => { restarting = resolve; }); }, { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443' }, {
+    '/api/v1/session': () => (over ? new Promise((_, reject) => { gone = reject; }) : jsonResponse(200, session(['backups.restore', 'backups.exportSecrets', 'configuration.read']))),
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  await waitFor(() => expect(over).toBe(true));
+  act(() => { openStreams()[0].message(); });
+  expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
+  await act(async () => { restarting(jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' })); });
+  expect(await screen.findByRole('status')).toHaveTextContent('The box is restarting.');
+  act(() => { gone(new TypeError('connection refused')); });
+  await answered();
+  expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
+});
+
 const signedOut = () => jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.', details: [] } });
 
 it.each([
@@ -378,7 +458,7 @@ it('keeps a new session when a request of the one before it is refused late, and
   let reads = 0;
   let expired = false;
   fetchRoutes({
-    '/api/v1/session': session(['users.read']),
+    '/api/v1/session': () => (expired ? signedOut() : jsonResponse(200, session(['users.read']))),
     'DELETE /api/v1/session': () => new Response(null, { status: 204 }),
     'POST /api/v1/session': session(['users.read']),
     '/api/v1/capabilities': { items: [] },
@@ -395,11 +475,151 @@ it('keeps a new session when a request of the one before it is refused late, and
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
 
-  await act(async () => { refuse(signedOut()); await new Promise((resolve) => { setTimeout(resolve); }); });
+  act(() => { refuse(signedOut()); });
+  await answered();
 
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
   expired = true;
   await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
   expect(await screen.findByText(/^Your session expired/)).toBeInTheDocument();
+});
+
+// The browser's session, as the engine sees it: a request with the token of another one is refused, whoever is signed in.
+function tabs(...logins: string[]) {
+  const signIns = logins.map((login, index) => ({ ...session(['users.read']), account: { ...account, login }, csrfToken: `csrf-${index}` }));
+  const engine = { now: 0, down: false, refuseAll: false, capabilities: ['users.read'] };
+  const answer = (init: RequestInit | undefined, body: () => unknown) => {
+    if (engine.down) return new TypeError('connection refused');
+    const token = new Headers(init?.headers).get('X-Andaru-CSRF');
+    if (token !== null && (engine.refuseAll || token !== `csrf-${engine.now}`)) return jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Reload the page.', details: [] } });
+    return jsonResponse(200, body());
+  };
+  const fetch = fetchRoutes({
+    '/api/v1/session': (init) => answer(init, () => ({ ...signIns[engine.now], capabilities: engine.capabilities })),
+    '/api/v1/session/preferences': (init) => answer(init, () => ({})),
+    'PUT /api/v1/session/preferences': (init) => answer(init, () => ({})),
+    '/api/v1/capabilities': (init) => answer(init, () => ({ items: [] })),
+    '/api/v1/roles': (init) => answer(init, () => ({ items: [] })),
+    '/api/v1/users': (init) => answer(init, () => ({ items: [] })),
+  });
+  window.history.pushState({}, '', '/system/users');
+  return { engine, fetch };
+}
+
+it('says that another tab signed in anew, and opens as that account only when asked to', async () => {
+  const { engine } = tabs('admin', 'viewer', 'auditor');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
+
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  expect(await screen.findByRole('group', { name: 'This page belongs to an earlier sign-in' })).toHaveTextContent('This page belongs to an earlier sign-inAnother tab is now signed in as viewer. Any unsaved changes on this page were lost.');
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.getByText('This page belongs to an earlier sign-in')).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
+
+  // Yet another sign-in before the click: it opens as whoever is signed in then.
+  engine.now = 2;
+  await userEvent.click(screen.getByRole('button', { name: 'Open Andaru as viewer' }));
+  expect(await screen.findByRole('button', { name: 'Account (auditor)' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
+});
+
+it('asks for the choice also after the engine could not be reached', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  const asked = globalThis.fetch;
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof globalThis.fetch>) => {
+    const response = await asked(...request);
+    if (response.status === 403) engine.down = true;
+    return response;
+  });
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  const retry = await screen.findByRole('button', { name: 'Retry connection' });
+  engine.down = false;
+  await userEvent.click(retry);
+  expect(await screen.findByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
+});
+
+it('does not open again by itself when the engine refuses a session it still has', async () => {
+  const { engine, fetch } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.refuseAll = true;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Andaru could not be opened');
+  const asked = fetch.mock.calls.length;
+  await answered();
+  expect(fetch.mock.calls.length).toBe(asked);
+  engine.refuseAll = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
+
+  // The same, but another account signs in before the click.
+  engine.refuseAll = true;
+  await userEvent.click(screen.getByRole('link', { name: 'Users' }));
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  engine.refuseAll = false;
+  engine.now = 1;
+  await userEvent.click(again);
+  expect(await screen.findByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
+});
+
+it('never saves for the next account what the page of the one before began to save', async () => {
+  const { engine, fetch } = tabs('admin', 'viewer');
+  window.history.pushState({}, '', '/system/session');
+  render(<App />);
+  await userEvent.click(await screen.findByRole('combobox', { name: /language/i }));
+  // The save reads the preferences first, and that answer is slow.
+  let send: () => void = () => {};
+  const held = new Promise<void>((resolve) => { send = resolve; });
+  const answers = globalThis.fetch;
+  let holding = true;
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof globalThis.fetch>) => {
+    const response = await answers(...request);
+    if (holding && request[0] === '/api/v1/session/preferences') { holding = false; await held; }
+    return response;
+  });
+  await userEvent.click(await screen.findByRole('option', { name: 'Deutsch' }));
+  await waitFor(() => expect(holding).toBe(false));
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('button', { name: 'System' }));
+  await userEvent.click(screen.getByRole('link', { name: 'Users' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as viewer' }));
+  await screen.findByRole('button', { name: 'Account (viewer)' });
+  act(() => { send(); });
+  await answered();
+
+  const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/v1/session/preferences' && init?.method === 'PUT');
+  expect(saves.map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(['csrf-0']);
+  expect(screen.getByRole('button', { name: 'Account (viewer)' })).toBeInTheDocument();
+  expect(chooseLocale).not.toHaveBeenCalledWith('de');
+});
+
+it('shows the sign-in form when nobody is signed in any more at the click', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  const open = await screen.findByRole('button', { name: 'Open Andaru as viewer' });
+  vi.stubGlobal('fetch', async () => signedOut());
+  await userEvent.click(open);
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+});
+
+it('opens on the dashboard when the account may not open the page', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  engine.capabilities = ['audit.read'];
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as viewer' }));
+  expect(await screen.findByRole('button', { name: 'Account (viewer)' })).toBeInTheDocument();
+  await waitFor(() => expect(window.location.pathname).toBe('/'));
 });

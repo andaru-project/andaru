@@ -344,7 +344,7 @@ func TestOnePollOfATargetAtATime(t *testing.T) {
 func TestCanceledPingIsRemoved(t *testing.T) {
 	socket, _ := service(t, time.Hour)
 	ctx, cancel := context.WithCancel(t.Context())
-	removed := make(chan struct{})
+	removed := make(chan struct{}, 1) // the ping may be removed before the test waits for it
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/ping/set"):

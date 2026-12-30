@@ -195,6 +195,15 @@ describe('Ingress base href routing', () => {
       await expect(api.getState()).rejects.toThrow('HTTP 401');
       expect(onUnauthorized).toHaveBeenCalledTimes(1);
       expect(promptSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenLastCalledWith('/api/v1/fleet/state', expect.objectContaining({ headers: expect.objectContaining({ 'X-Andaru-CSRF': 'tok-csrf' }) }));
+
+      // Another tab signed in anew. Any other refusal leaves the session open.
+      fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'CSRF_FAILED', message: 'Reload the page.' } }), { status: 403 }));
+      await expect(api.getState()).rejects.toThrow();
+      expect(onUnauthorized).toHaveBeenCalledTimes(2);
+      fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: 'Not allowed.' } }), { status: 403 }));
+      await expect(api.getState()).rejects.toThrow('Not allowed.');
+      expect(onUnauthorized).toHaveBeenCalledTimes(2);
 
       // A 401 arriving after configureNetplaneApi(null) must still use the request's snapshot config, never prompt.
       let resolveDelayed!: (r: Response) => void;
@@ -203,7 +212,7 @@ describe('Ingress base href routing', () => {
       configureNetplaneApi(null);
       resolveDelayed(new Response('unauthorized', { status: 401 }));
       await expect(pending).rejects.toThrow('HTTP 401');
-      expect(onUnauthorized).toHaveBeenCalledTimes(2);
+      expect(onUnauthorized).toHaveBeenCalledTimes(3);
       expect(promptSpy).not.toHaveBeenCalled();
 
       // Structured JSON error responses surface their message field instead of raw JSON.
