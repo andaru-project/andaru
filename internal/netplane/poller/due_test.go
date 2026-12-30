@@ -133,6 +133,57 @@ func TestReadPollsAChangedTargetAtOnce(t *testing.T) {
 	})
 }
 
+// A page reads again at each topology.updated, which every poll publishes. That read starts no poll of its own, so the
+// two do not keep each other going; with updates from elsewhere, such as this host's own, polls keep to the interval.
+func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
+	const s = time.Second
+	for _, tc := range []struct {
+		name  string
+		takes time.Duration
+		local bool // this host's own snapshot is stored every 15 seconds, as the engine does
+		polls int  // within the hour
+	}{
+		{"a quick device", s, false, 1},
+		{"a device slower than its interval", 40 * s, false, 1},
+		{"with this host's own updates", s, true, 120},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
+					time.Sleep(tc.takes)
+					return &driver.Snapshot{}, nil
+				})
+				reads := 0
+				ctx, stop := context.WithTimeout(t.Context(), time.Hour-s)
+				defer stop()
+				local := time.NewTicker(15 * s)
+				defer local.Stop()
+				f.read(t)
+				for ctx.Err() == nil {
+					select {
+					case ev := <-f.events:
+						if ev.Type == events.TopologyUpdated {
+							reads++
+							f.read(t)
+						}
+					case <-local.C:
+						if tc.local {
+							if err := f.IngestSnapshot(t.Context(), &driver.Snapshot{TargetID: "local"}); err != nil {
+								t.Fatal(err)
+							}
+						}
+					case <-ctx.Done():
+					}
+				}
+				time.Sleep(time.Minute) // the last poll ends
+				if reads < tc.polls || len(f.polls) != tc.polls {
+					t.Errorf("%d polls after %d reads, want %d: %v", len(f.polls), reads, tc.polls, f.polls)
+				}
+			})
+		})
+	}
+}
+
 // What happened while nobody looked is not reported as if it happened at the first poll after it, and no bit rate is
 // worked out across the pause. Both work again from the next poll on.
 func TestFirstPollAfterAPause(t *testing.T) {
