@@ -306,6 +306,59 @@ func TestSyncNetplaneKeep(t *testing.T) {
 	}
 }
 
+// A keep that the engine's stop ends once the branch moved, or that fails, still has this node's own choice: the next
+// commit takes it, and not the held head's, whose devices would bring this node's credentials into the repository.
+func TestSyncNetplaneKeepInterrupted(t *testing.T) {
+	for _, mine := range []bool{true, false} {
+		for _, stops := range []bool{true, false} {
+			f := newImportFixture(t)
+			f.saveDevice(t, "mine", "0", "my-community")
+			f.sync.cycle(t.Context())
+			if mine {
+				f.include(t, true)
+			}
+			theirs := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) {
+				if !mine {
+					tree[syncNetplanePath] = []byte(syncNetplaneOf)
+				}
+			})
+			f.pull(t, f.remote, false)
+			f.sync.crash = func(point string) error {
+				if point != "keep-moved" {
+					return nil
+				}
+				if stops {
+					panic(point)
+				}
+				return errors.New(point)
+			}
+			func() {
+				defer func() { _ = recover() }()
+				if err := f.sync.keep(t.Context(), theirs); err == nil {
+					t.Error("kept")
+				}
+			}()
+			f.sync.crash = nil
+			if moved := f.head(t) == theirs; moved != stops {
+				t.Fatalf("the branch moved: %v", moved)
+			}
+			f.sync.cycle(t.Context())
+			if doc := f.committed(t); strings.Contains(doc, `"mine"`) != mine || strings.Contains(doc, "theirs") {
+				t.Errorf("included %v, stopped %v: committed %q", mine, stops, doc)
+			}
+			if code, body := f.keep(t, theirs); code != http.StatusOK {
+				t.Fatalf("keep again: %d %s", code, body)
+			}
+			if doc := f.committed(t); strings.Contains(doc, `"mine"`) != mine || strings.Contains(doc, "theirs") {
+				t.Errorf("included %v, stopped %v: kept %q", mine, stops, doc)
+			}
+			if st := f.state(t); st.Netplane != nil {
+				t.Errorf("included %v, stopped %v: the choice outlived its commit", mine, stops)
+			}
+		}
+	}
+}
+
 // A new history starts with the devices when the old one had them; a node that joins a repository follows that one.
 func TestSyncNetplaneReset(t *testing.T) {
 	f := newSyncFixture(t)

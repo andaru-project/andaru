@@ -411,16 +411,19 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	processed := st.Processed
-	st.Processed = n
+	st.Processed, st.Netplane = n, &netplane // stored before the branch moves: the held head says another node's choice
 	if err = c.save(st); err != nil {
 		return err
 	}
 	if err = c.moveBranch(ctx, local, head); err == nil {
+		err = c.crashAt("keep-moved")
+	}
+	if err == nil {
 		_, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, nil)
 	}
 	if err != nil {
 		// Nothing was kept: the branch goes back from wherever the failure left it, and the versions after processed
-		// are still to commit.
+		// are still to commit. The choice stays stored: it is what the branch says, or would if it did not go back.
 		now, back := c.head(ctx)
 		if back == nil && now != local {
 			back = c.moveBranch(ctx, now, local)
@@ -434,7 +437,7 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		}
 		return err
 	}
-	st.Accepted, st.Held, st.Refused = head, nil, nil
+	st.Accepted, st.Held, st.Refused, st.Netplane = head, nil, nil, nil
 	if err = c.savePull(st); err != nil {
 		return err
 	}

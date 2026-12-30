@@ -121,8 +121,9 @@ type syncSettings struct {
 	Refused *syncHead `json:"refused,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
-	// Netplane is a choice to include Netplane's devices in the repository or to leave them out, until a commit makes it.
-	// Without one, the repository's head says.
+	// Netplane is a choice to include Netplane's devices in the repository or to leave them out. Without one, the
+	// repository's head says. It is stored before the branch leaves the history that says it, and goes once a commit
+	// holds it or this node takes another history: an accepted import, a restore.
 	Netplane *bool `json:"netplane,omitempty"`
 	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
 	RestoredBy string `json:"restoredBy,omitempty"`
