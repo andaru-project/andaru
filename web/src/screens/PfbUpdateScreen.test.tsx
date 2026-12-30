@@ -109,10 +109,11 @@ describe('PfbUpdateScreen', () => {
     const view = renderUpdate();
     view.change(undefined);
     expect(await screen.findByText(saved)).toBeInTheDocument();
-    view.unmount();
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, applyPending: true }, ...off });
-    renderUpdate();
-    expect(await screen.findByText(saved)).toBeInTheDocument();
+    // An apply that waits to be confirmed leaves nothing unapplied, and the status may be older than it.
+    view.change({ head: '8', applies: { pointers: { live: '8', pending: '8' }, items: [], unapplied: false } } as unknown as ChangeState);
+    expect(screen.getByText(saved)).toBeInTheDocument();
+    view.change(changeState('8'));
+    expect(screen.queryByText(saved)).toBeNull();
   });
 
   it('starts a plain Update with Update now, and each other kind from More options', async () => {

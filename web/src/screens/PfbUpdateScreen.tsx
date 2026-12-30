@@ -116,7 +116,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
   const [error, setError] = useState('');
   const unapplied = Boolean(changes?.applies.unapplied);
   // The schedule is only a saved one while an apply waits to be confirmed, or while it is not known whether it is applied.
-  const savedOnly = !changes || unapplied || Boolean(status.data?.applyPending);
+  const savedOnly = !changes || unapplied || Boolean(changes.applies.pointers.pending);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
