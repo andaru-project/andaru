@@ -281,7 +281,7 @@ func (r *renderer) services() {
 	} else {
 		// IPv6 that leads nowhere would delay names, or fail them for a minute when a DNSSEC key is asked for over it
 		// (#791). The realizer knows recursive mode by this line, and there has Unbound leave IPv6 name servers alone
-		// while the box has no IPv6 default route.
+		// while the box has no route for them.
 		lines = append(lines, "\tprefer-ip4: yes")
 	}
 	r.file(unboundPath, "0644", strings.Join(lines, "\n")+"\n", []string{"/dhcp", "/dns"})

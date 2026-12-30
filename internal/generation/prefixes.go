@@ -286,8 +286,8 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 // delegated-prefix routes, so a route whose install failed is retried within a minute, not at the router's renewal.
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
-	// limit refuses the zones' restart too. SSH follows after the zones' listeners, which it shares. An IPv6 default
-	// route comes and goes with them as well.
+	// limit refuses the zones' restart too. SSH follows after the zones' listeners, which it shares. The route to
+	// the IPv6 internet comes and goes with them as well.
 	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.followSSH(ctx), r.followIPv6Route(ctx), r.syncDelegated(ctx))
 }
 
