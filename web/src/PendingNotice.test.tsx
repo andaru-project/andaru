@@ -25,6 +25,13 @@ it('says saved changes are not applied when the engine reports unapplied changes
   expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
 });
 
+// The page is open to every account that may read the configuration; it holds back Apply by itself.
+it('shows the way to the changes to an account that may not apply', () => {
+  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }, session(['configuration.read'])));
+  expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');
+  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+});
+
 it('trusts applies.unapplied even when head is not newer than the newest apply (e.g. boot fallback)', () => {
   // Apply 2 of version 5 is confirmed, but a boot fell back to apply 1 of version 3.
   render(notice({ applies: { pointers: { ...pointers, confirmed: '2', live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '5' }), apply({})] }, head: '5' }));
@@ -149,6 +156,19 @@ it('hides Confirm without configuration.confirm', () => {
   render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read', 'configuration.apply'])));
   expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
+});
+
+it('hides Roll back without configuration.apply', () => {
+  render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read', 'configuration.confirm'])));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument();
+});
+
+it('shows a reader when an awaited confirmation ends, without Confirm and Roll back', () => {
+  render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read'])));
+  expect(screen.getByRole('status')).toHaveTextContent('Applied, awaiting confirmation');
+  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
 it.each([

@@ -714,8 +714,9 @@ path.traffic-sent {
   color: var(--andaru-warning-text);
 }
 
-/* A link inside an alert takes the alert's text colour, underlined: the link colour is under 4:1 on dark tints. */
-.mantine-Alert-root a {
+/* A link inside an alert takes the alert's text colour, underlined: the link colour is under 4:1 on dark tints. A
+   link drawn as a button keeps the button's colours. */
+.mantine-Alert-root a:not(.mantine-Button-root) {
   color: inherit;
   text-decoration: underline;
 }

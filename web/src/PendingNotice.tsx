@@ -37,7 +37,16 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
 
   if (!notice) return null;
-  if (notice.kind === 'unapplied') return <Alert color="yellow" role="status" title={t('pending.unapplied')}><Anchor component={Link} to="/changes">{t('pending.review')}</Anchor></Alert>;
+  if (notice.kind === 'unapplied') {
+    return (
+      <Alert color="yellow" role="status" py="xs">
+        <Group justify="space-between" wrap="nowrap">
+          <Text size="sm" fw={700}>{t('pending.unapplied')}</Text>
+          <Button component={Link} to="/changes" size="xs" flex="none">{t('pending.review')}</Button>
+        </Group>
+      </Alert>
+    );
+  }
   if (notice.kind === 'activating') return <Alert color="blue" role="status" title={t('pending.activating', { version: notice.apply.savedVersion })} />;
   if (notice.kind === 'failed' || notice.kind === 'rolled_back') {
     return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Alert>;
