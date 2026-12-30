@@ -2,6 +2,7 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -127,6 +128,24 @@ func TestReadPollsAChangedTargetAtOnce(t *testing.T) {
 			t.Errorf("polls at %v, want two at once", f.polls)
 		}
 	})
+}
+
+// A scheduled poll whose target changes meanwhile is no failure to log.
+func TestChangeDuringADuePollIsNotLogged(t *testing.T) {
+	var log bytes.Buffer
+	var sched *Scheduler
+	polled := false
+	reg := driver.NewRegistry()
+	_ = reg.Register(&mockDriver{kind: "mock", fn: func(context.Context, driver.TargetConfig, int32) (*driver.Snapshot, error) {
+		sched.Supersede("t1")
+		polled = true
+		return nil, errors.New("old address")
+	}})
+	sched = New(reg, store.New(), nil, slog.New(slog.NewTextHandler(&log, nil)))
+	sched.PollDue(t.Context(), []driver.TargetConfig{{ID: "t1", Driver: "mock", Enabled: true}})
+	if log.Len() > 0 || !polled {
+		t.Errorf("polled: %v, logged: %s", polled, &log)
+	}
 }
 
 // A page reads again at each topology.updated, which every poll publishes. With one device, that read starts no poll, so

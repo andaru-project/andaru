@@ -446,17 +446,16 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9","expected_version":"0"}`); rec.Code != http.StatusOK {
 				t.Fatalf("add = %d: %s", rec.Code, rec.Body.String())
 			}
-			polled := make(chan struct{})
-			go func() {
-				defer close(polled)
-				call(http.MethodPost, "/targets/sw/poll", "")
-			}()
+			polled := make(chan *httptest.ResponseRecorder, 1)
+			go func() { polled <- call(http.MethodPost, "/targets/sw/poll", "") }()
 			<-held.started
 			if rec := call(tc.method, tc.path, tc.body); rec.Code != http.StatusOK {
 				t.Fatalf("change = %d: %s", rec.Code, rec.Body.String())
 			}
 			held.release <- tc.pollErr
-			<-polled
+			if rec := <-polled; rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "TARGET_CHANGED") {
+				t.Errorf("the old poll = %d: %s, want TARGET_CHANGED", rec.Code, rec.Body)
+			}
 
 			if list := call(http.MethodGet, "/targets", "").Body.String(); strings.Contains(list, `"status"`) {
 				t.Errorf("the old poll left a status: %s", list)
@@ -482,6 +481,13 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 		if got := fleet.poller.Status()[fleetLocalTargetID]; (got.ConsecutiveFailures != 0) != (readErr != nil) {
 			t.Errorf("status with links error %v = %+v", readErr, got)
 		}
+	}
+	// It stays online, so after a second failure the state says that its data is old.
+	for _, want := range []string{`"old_readings":[]`, `"old_readings":[{"id":"` + fleetLocalDeviceID + `"`} {
+		if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, want) || !strings.Contains(got, `"online":true`) {
+			t.Errorf("state = %s, want %s of an online device", got, want)
+		}
+		_ = fleet.refreshLocal(t.Context())
 	}
 }
 

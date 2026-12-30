@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -37,6 +38,7 @@ const (
 	apiPollFailed                    msg.Key = "netplane.api.pollFailed"
 	apiNotReadYet                    msg.Key = "netplane.api.notReadYet"
 	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
+	apiTargetChanged                 msg.Key = "netplane.api.targetChanged"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
 	diagnosticFdbMatched             msg.Key = "netplane.diagnostics.fdbMatched"
@@ -144,7 +146,8 @@ func New(opts Options) *Server {
 	return s
 }
 
-// SetTargets replaces the server's active target map safely at runtime.
+// SetTargets replaces the server's active target map safely at runtime. What was read of a target that moved must be
+// gone from the store before: a diagnostic takes a device that is there to be at its target's address.
 func (s *Server) SetTargets(targets []driver.TargetConfig) {
 	next := make(map[string]driver.TargetConfig, len(targets))
 	for _, t := range targets {
@@ -255,13 +258,36 @@ func (s *Server) noteRead() {
 type stateView struct {
 	*store.NetworkState
 	AwaitingFirstRead bool `json:"awaiting_first_read"`
+	// OldReadings are the devices, as last read, that count as online although reading them keeps failing: in Andaru,
+	// the firewall itself.
+	OldReadings []model.Device `json:"old_readings"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
-	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
-	// the next read, and never the other way round.
+	state, awaiting := s.loadState()
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings()})
+}
+
+// loadState also says whether what the state lacks may only not have been read yet.
+func (s *Server) loadState() (*store.NetworkState, bool) {
+	// Asked before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete
+	// until the next read, and never the other way round. And after it: a save in between drops what was read of a device.
 	awaiting := s.awaitingFirstRead()
-	writeJSON(w, http.StatusOK, stateView{s.opts.Store.LoadState(), awaiting})
+	state := s.opts.Store.LoadState()
+	return state, awaiting || s.awaitingFirstRead()
+}
+
+// oldReadings asks each target for its own devices: in the merged state, another one's may stand under the same ID. A
+// poll that ends meanwhile can make it wrong, in both directions, until the next read.
+func (s *Server) oldReadings() []model.Device {
+	statuses := s.pollStatus()
+	old := []model.Device{}
+	for _, id := range slices.Sorted(maps.Keys(statuses)) {
+		if statuses[id].KeepsFailing() {
+			old = append(old, filter(s.opts.Store.TargetDevices(id), func(d model.Device) bool { return d.Online })...)
+		}
+	}
+	return old
 }
 
 // awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
@@ -277,7 +303,7 @@ func (s *Server) awaitingFirstRead() bool {
 	return false
 }
 
-// writeNoDevice answers for a device that the state lacks. awaiting is from before the state was loaded: then the device
+// writeNoDevice answers for a device that the state lacks. awaiting is as of loadState: then the device
 // may only not have been read yet.
 func writeNoDevice(w http.ResponseWriter, id string, awaiting bool) {
 	if awaiting {
@@ -294,8 +320,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	awaiting := s.awaitingFirstRead()
-	state := s.opts.Store.LoadState()
+	state, awaiting := s.loadState()
 	found := state.Device(id)
 	if found == nil {
 		writeNoDevice(w, id, awaiting)
@@ -402,11 +427,19 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusServiceUnavailable, "POLLER_UNAVAILABLE", msg.New(apiPollerUnavailable))
 		return
 	}
-	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
+	err := s.opts.Poller.PollOnce(r.Context(), cfg)
+	status, known := s.pollStatus()[id]
+	s.targetsMu.RLock() // after the status: one of a later configuration is there only once that is the target's
+	changed := !known || s.targets[id].Generation != cfg.Generation
+	s.targetsMu.RUnlock()
+	switch {
+	case errors.Is(err, poller.ErrSuperseded), err == nil && changed: // before it answered, or just after
+		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(apiTargetChanged))
+	case err != nil:
 		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
-		return
+	default:
+		writeJSON(w, http.StatusOK, status)
 	}
-	writeJSON(w, http.StatusOK, s.opts.Poller.Status()[id])
 }
 
 // handleRunDiagnostic returns the result to the caller and keeps no copy of it.
@@ -450,15 +483,19 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	awaiting := s.awaitingFirstRead()
+	// Together: a target that moves loses its devices before it is replaced here, and none is read at its new address
+	// before that. So a device found under the lock was read at the address its target has here.
+	s.targetsMu.RLock()
 	dev := s.opts.Store.LoadState().Device(req.DeviceID)
+	targets := s.targets // replaced as a whole, never edited
+	s.targetsMu.RUnlock()
 	if dev == nil {
-		s.noteRead() // which reads the devices, so that asking again finds it
+		awaiting = awaiting || s.awaitingFirstRead() // as in loadState
+		s.noteRead()                                 // which reads the devices, so that asking again finds it
 		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
-	s.targetsMu.RLock()
-	cfg, hasTarget := s.targets[dev.TargetID]
-	s.targetsMu.RUnlock()
+	cfg, hasTarget := targets[dev.TargetID]
 	if !hasTarget {
 		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(diagnosticsDeviceTargetNotFound).With(map[string]any{"target": dev.TargetID, "device": req.DeviceID}))
 		return
@@ -522,8 +559,7 @@ func sameIP(a, b string) bool {
 }
 
 func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *model.DiagnosticResult {
-	awaiting := s.awaitingFirstRead()
-	state := s.opts.Store.LoadState()
+	state, awaiting := s.loadState()
 
 	query := strings.TrimSpace(req.Target)
 	targetMAC, macErr := model.NormalizeMAC(query)

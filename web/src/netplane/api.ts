@@ -267,6 +267,8 @@ export interface DeviceDetail {
 export interface NetworkState {
   /** Whether what is missing may only not have been read yet. */
   awaiting_first_read?: boolean;
+  /** Devices, as last read, that are online although reading them keeps failing, as the firewall that serves the page is. */
+  old_readings?: Device[];
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];

@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
+import { formatTimestamp, useTimeZone } from '../timezone';
 import { configureNetplaneApi } from './api';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
@@ -60,6 +61,7 @@ export function FleetWorkspace({
     consumeActivity: consumeUserActivity,
   });
   const base = overview ? 'network/' : '';
+  const timeZone = useTimeZone();
 
   const fleet = useFleetData({ canReadTargets, canPoll: canWrite });
   const {
@@ -122,6 +124,16 @@ export function FleetWorkspace({
       {fleet.state?.awaiting_first_read && (
         <Alert color="gray" role="status">{t('netplane.fleet.awaitingFirstRead')}</Alert>
       )}
+
+      {fleet.state?.old_readings?.map((device) => {
+        const error = fleet.targets.find((target) => target.id === device.target_id)?.status?.last_error;
+        return (
+          <Alert key={device.id} color="yellow" role="status" title={t('netplane.fleet.oldReading', { name: device.name })}>
+            <Text size="sm">{t('netplane.fleet.oldReadingFrom', { time: formatTimestamp(device.last_seen, timeZone) })}</Text>
+            {error && <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{engineText(error)}</Text>}
+          </Alert>
+        );
+      })}
 
       <Routes>
         {overview && oldPaths.map((path) => <Route key={path} path={path} element={<ToNetwork />} />)}
