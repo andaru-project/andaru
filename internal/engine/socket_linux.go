@@ -29,6 +29,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/kept"
 	"github.com/andaru-project/andaru/internal/metrics"
+	npproxy "github.com/andaru-project/andaru/internal/netplane/proxy"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/reset"
@@ -398,7 +399,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	go func() { defer close(sampled); sampleTraffic(lifetime, traffic, systemRoot) }()
 	defer func() { cancel(context.Canceled); <-sampled }()
 	var fleetAPI http.Handler
-	fleet, err := openFleetService(lifetime, stateDir, localHostSource{
+	fleet, err := openFleetService(lifetime, stateDir, npproxy.Socket, localHostSource{
 		ReadLinks:   host.ReadLinks,
 		ReadConfig:  store.Snapshot,
 		ReadRoute:   host.ReadRoute,

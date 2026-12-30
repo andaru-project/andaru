@@ -122,7 +122,7 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 func TestEveryHelpTextFitsIn80Columns(t *testing.T) {
 	var list bytes.Buffer
 	ctlHelp(&list)
-	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, metricsHelp, firewallLogHelp, list.String()} {
+	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, metricsHelp, firewallLogHelp, netplaneHelp, list.String()} {
 		checkWidth(t, "help", text)
 	}
 	for _, c := range ctlCommands {

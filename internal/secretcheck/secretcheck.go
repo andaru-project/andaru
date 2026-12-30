@@ -94,16 +94,17 @@ var allowed = map[string][]string{
 		"internal/config.coreValue",          // the secret store, reading a core secret for render and the PKI
 	},
 	opConvert: slices.Concat([]string{
-		"internal/engine.secretsFile.replace",     // writes the secrets file andaru-outbound reads
-		"internal/gitsync.Key.MarshalJSON",        // the deploy key, into a settings repository job
-		"internal/outbound.Service.remoteGit",     // writes the deploy key for ssh, for one run
-		"internal/dnsapi.Bearer",                  // a DNS provider's Authorization header
-		"internal/dnsapi.PorkbunKeys",             // Porkbun's keys, in its requests' bodies
-		"internal/redact.forms",                   // the forms the outputs scrub
-		"internal/engine.keyWrite",                // a PKI key, into the secret write that stores it
-		"internal/config.acmeCertificateChanges",  // an issued certificate's key, into the secret write that stores it
-		"internal/engine.identityAPI.createToken", // the account's password, into the check of it
-		"internal/engine.inlineKey",               // a client's private and tls-crypt keys, into the profile it downloads
+		"internal/engine.secretsFile.replace",       // writes the secrets file andaru-outbound reads
+		"internal/gitsync.Key.MarshalJSON",          // the deploy key, into a settings repository job
+		"internal/netplane/proxy.credentials.plain", // a target's credentials, for the service's drivers and the job that takes them there
+		"internal/outbound.Service.remoteGit",       // writes the deploy key for ssh, for one run
+		"internal/dnsapi.Bearer",                    // a DNS provider's Authorization header
+		"internal/dnsapi.PorkbunKeys",               // Porkbun's keys, in its requests' bodies
+		"internal/redact.forms",                     // the forms the outputs scrub
+		"internal/engine.keyWrite",                  // a PKI key, into the secret write that stores it
+		"internal/config.acmeCertificateChanges",    // an issued certificate's key, into the secret write that stores it
+		"internal/engine.identityAPI.createToken",   // the account's password, into the check of it
+		"internal/engine.inlineKey",                 // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters, signIns),
 	opBuild: slices.Concat([]string{
 		"internal/engine.syncCoordinator.remote",      // the deploy key, read from the sync state directory
@@ -113,6 +114,7 @@ var allowed = map[string][]string{
 		"internal/oidc.random",                        // the random values of a sign-in through the provider
 		"internal/engine.webAPI.endProviderSessions",  // the logout token a request of the provider carries
 		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
+		"internal/netplane/proxy.typed",               // a target's credentials, for a job of andaru-netplane's and out of it
 		"internal/netplane/poller.withoutSecrets",     // a target's credentials, for the error of its poll to scrub
 	}, pkiMakers),
 	opKeep:    {},

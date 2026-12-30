@@ -1,0 +1,12 @@
+[Unit]
+Description=Socket the Andaru engine reaches the Netplane service through
+
+[Socket]
+ListenStream=/run/andaru-netplane.sock
+# For the engine alone, which is root without capabilities: the owner needs none.
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+
+[Install]
+WantedBy=sockets.target

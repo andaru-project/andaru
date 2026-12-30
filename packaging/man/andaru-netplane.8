@@ -1,0 +1,11 @@
+.TH ANDARU\-NETPLANE 8 "" "Andaru" "Andaru Manual"
+.nh
+.ad l
+.SH NAME
+andaru\-netplane \- the service that reads the network\(aqs other devices for Andaru
+.SH SYNOPSIS
+.nf
+andaru netplane
+.fi
+.SH DESCRIPTION
+Run andaru\-netplane, the unprivileged service that reads the network\(aqs other devices for the engine: it connects to a device only when the engine asks it to, with the credentials the engine sends along, and only to addresses the engine allows. Its systemd socket starts it as the andaru\-netplane user when the engine first reads a device. It forgets a device 15 minutes after it last read it, and stops once it has forgotten them all.

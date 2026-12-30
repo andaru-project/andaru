@@ -93,4 +93,4 @@ Every Andaru component ships with manual pages installed on the appliance:
 
 - `man andaru` — overview
 - `man andaru-ctl` — CLI for inspecting status, editing/applying configuration, managing users, backups, and resets
-- `man andaru-engine`, `man andaru-realize`, `man andaru-web`, `man andaru-firewall-log`, `man andaru-metrics`, `man andaru-outbound` — service references
+- `man andaru-engine`, `man andaru-realize`, `man andaru-web`, `man andaru-firewall-log`, `man andaru-metrics`, `man andaru-netplane`, `man andaru-outbound` — service references

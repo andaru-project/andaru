@@ -69,7 +69,7 @@ const apiKey: TargetField = { key: 'api_key', label: t('netplane.targets.field.a
 const none = { value: '', label: t('common.none') };
 const same = (value: string) => ({ value, label: value });
 
-/** What each driver the engine registers (internal/engine/fleet.go) reads from a target's settings and secrets. */
+/** What each driver the engine registers (internal/netplane/proxy/proxy.go) reads from a target's settings and secrets. */
 export const driverForms: Record<string, DriverForm> = {
   andaru: {
     name: 'Andaru',

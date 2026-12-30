@@ -4,6 +4,7 @@
 enable systemd-networkd.service
 enable andaru-engine.service
 enable andaru-outbound.service
+enable andaru-netplane.socket
 enable andaru-firewall-log.service
 enable andaru-network-boot.service
 enable andaru-update-state.service

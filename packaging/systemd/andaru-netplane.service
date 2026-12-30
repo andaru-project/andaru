@@ -1,0 +1,44 @@
+[Unit]
+Description=Andaru Netplane service: reads the other devices of the network for the engine
+# A limit reached would fail the socket too, and no device be read until someone starts it again.
+StartLimitIntervalSec=0
+
+[Service]
+# andaru-netplane.socket starts it when the engine first reads a device. It stops once no device was read for a while.
+Type=exec
+User=andaru-netplane
+Group=andaru-netplane
+ExecStart=/usr/bin/andaru netplane
+UMask=0077
+# With a delay, or the socket would start it again at once, and give up after a few times.
+Restart=on-failure
+RestartSec=1s
+# The network, and nothing else: no capabilities, no secret store and none of Andaru's files. The engine sends a
+# device's credentials with each request, and judges each address before this connects to it.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=andaru-netplane
