@@ -1,16 +1,17 @@
-import { Alert, Anchor, Badge, Button, Group, Paper, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Collapse, Group, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from '../api';
+import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
-import { familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
+import { familyName, feedCheck, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
-interface PfbUpdateScreenProps { api: ApiClient; session: Session; onSessionLost(): void }
+interface PfbUpdateScreenProps { api: ApiClient; session: Session; changes?: ChangeState; onSessionLost(): void }
 
 const triggers = ['scheduled', 'retry', 'manual', 'apply'] as const;
 const triggerLabel = (trigger: string) => ((triggers as readonly string[]).includes(trigger) ? t(`pfb.update.trigger.${trigger as typeof triggers[number]}`) : t('pfb.update.trigger.other'));
@@ -29,16 +30,24 @@ function failureSubject(f: PfbFailure): string {
   }
 }
 
-function FailuresTable({ failures, timeZone }: { failures: PfbFailure[]; timeZone: string }) {
+// lastCheck is when a feed that fails was last checked with success. The status knows it of feeds alone.
+function lastCheck(status: PfbStatus, f: PfbFailure, timeZone: string): string {
+  if (f.kind !== 'feed') return '—';
+  const checked = feedCheck(status, f.id);
+  return checked ? formatTimestamp(checked, timeZone) : t('pfb.failures.neverChecked');
+}
+
+function FailuresTable({ status, timeZone }: { status: PfbStatus; timeZone: string }) {
   return (
     <ScrollArea>
       <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.failures.title')}>
-        <Table.Thead><Table.Tr><Table.Th>{t('pfb.failures.column.what')}</Table.Th><Table.Th>{t('pfb.failures.column.since')}</Table.Th><Table.Th>{t('pfb.failures.column.reason')}</Table.Th></Table.Tr></Table.Thead>
+        <Table.Thead><Table.Tr><Table.Th>{t('pfb.failures.column.what')}</Table.Th><Table.Th>{t('pfb.failures.column.since')}</Table.Th><Table.Th>{t('pfb.failures.column.checked')}</Table.Th><Table.Th>{t('pfb.failures.column.reason')}</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>
-          {failures.map((f, i) => (
+          {status.failures.map((f, i) => (
             <Table.Tr key={`${f.kind}/${f.id}/${f.name}/${f.family}/${i}`}>
               <Table.Td data-label={t('pfb.failures.column.what')}><Text size="sm" fw={600}>{failureSubject(f)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
+              <Table.Td data-label={t('pfb.failures.column.checked')}><Text size="sm" className="tabular">{lastCheck(status, f, timeZone)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
                 <Text size="sm">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
               </Table.Td>
@@ -69,27 +78,48 @@ function result(s: PfbStatus): { key: 'success' | 'failed' | 'skipped' | 'partly
   return { key: 'unknown', color: 'gray' };
 }
 
-export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreenProps) {
+// states are the sentences that the page opens with: one, or both parts that are down. What is wrong with pfBlockerNG
+// itself comes first, then what goes on, then how the last Update ended.
+function states(s: PfbStatus): string[] {
+  const down = (['core', 'outpost'] as const).filter((part) => !s[part]);
+  if (down.length > 0) return down.map((part) => t(`pfb.update.state.${part}Off`));
+  if (s.updating) return [t('pfb.update.state.updating')];
+  if (s.waiting) return [t('pfb.update.state.waiting')];
+  if (!s.update) return [t('pfb.update.last.none')];
+  const { key } = result(s);
+  return [t(key === 'success' ? 'pfb.update.state.current' : `pfb.update.state.${key}`)];
+}
+
+// failed says how much fails now: of feeds when nothing else does.
+function failed(failures: PfbFailure[]): string {
+  return t(failures.every((f) => f.kind === 'feed') ? 'pfb.update.failedFeeds' : 'pfb.update.failures', { count: failures.length });
+}
+
+export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpdateScreenProps) {
   const timeZone = useTimeZone();
   const canWrite = session.capabilities.includes('configuration.write');
   const canReadStatus = session.capabilities.includes('status.read');
   const canReadConfig = session.capabilities.includes('configuration.read');
   const status = useResource(useCallback(() => (canReadStatus ? api.pfbStatus() : Promise.resolve(undefined)), [api, canReadStatus]), onSessionLost);
-  const settings = useResource(useCallback(() => (canReadConfig ? api.pfbSettings() : Promise.resolve(undefined)), [api, canReadConfig]), onSessionLost);
+  // Read again when the saved configuration changes.
+  const head = changes?.head;
+  const settings = useResource(useCallback(() => (canReadConfig ? api.pfbSettings() : Promise.resolve(undefined)), [api, canReadConfig, head]), onSessionLost); // eslint-disable-line react/exhaustive-deps
   const updating = Boolean(status.data?.updating);
   useVisiblePoll(status.refresh, updating ? 3_000 : 15_000, canReadStatus);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<PfbForced | 'plain'>();
+  const [more, setMore] = useState(false);
+  const [forced, setForced] = useState<PfbForced>('scheduled');
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  async function updateNow() {
-    setAsking(true);
+  async function updateNow(kind?: PfbForced) {
+    setAsking(kind ?? 'plain');
     setAsked(false);
     setError('');
     try {
-      await api.pfbUpdateNow();
+      await api.pfbUpdateNow(kind);
       if (!mounted.current) return;
       setAsked(true);
       // Busy until the state shows the Update, so a second click does not ask again.
@@ -97,99 +127,90 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
     } catch (requestError) {
       if (mounted.current) reportError(requestError, onSessionLost, setError);
     } finally {
-      if (mounted.current) setAsking(false);
+      if (mounted.current) setAsking(undefined);
     }
   }
 
   const ip = settings.data === undefined ? undefined : settings.data?.value ?? pfbDefaultSettings;
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
-        <div>
-          <Title order={2}>{t('pfb.update.title')}</Title>
-          <Text c="dimmed">{t('pfb.update.intro')}</Text>
-        </div>
-        <Button size="xs" variant="default" loading={status.loading && canReadStatus} onClick={() => { void status.reload(); void settings.reload(); }}>{t('common.refresh')}</Button>
-      </Group>
+      <Title order={2}>{t('pfb.update.title')}</Title>
       {error && <Alert color="red" role="alert" title={t('pfb.update.now.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
       {canReadStatus && (
         <Loaded resource={status} what={t('pfb.update.what')}>
-          {(s) => s && (
+          {(s) => {
+            if (!s) return null;
+            const failures = s.failures ?? [];
+            const held = s.applyPending || s.updating;
+            return (
             <Stack>
               {!s.enabled ? (
                 <Alert role="status" title={t('pfb.update.off.title')}>{t('pfb.update.off.text')} {canReadConfig && <Anchor component={Link} to="/pfblockerng/ip">{t('pfb.update.off.link')}</Anchor>}</Alert>
               ) : (
-                <Paper withBorder p="md" component="section" aria-labelledby="pfb-state">
+                <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">
-                    <Title order={3} size="h5" id="pfb-state">{t('pfb.update.state.title')}</Title>
-                    {s.core && s.outpost ? <Group><Badge variant="light" color="green">{t('pfb.update.state.running')}</Badge></Group> : (
-                      (['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => (
-                        <Stack key={part} gap={2}>
-                          <Group><Badge variant="light" color="red">{t(`pfb.update.state.${part}Off`)}</Badge></Group>
-                          <Text size="sm" c="dimmed">{t(`pfb.update.state.${part}OffText`)}</Text>
-                        </Stack>
-                      ))
-                    )}
-                    <Text size="sm">
-                      {s.update
-                        ? t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })
-                        : t('pfb.update.last.none')}
-                    </Text>
-                    {s.update && !s.updating && (
+                    {states(s).map((sentence) => <Title order={3} size="h4" key={sentence}>{sentence}</Title>)}
+                    {(['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
+                    {s.waiting && <Text size="sm">{waitReason(s, timeZone)}</Text>}
+                    {s.update && (
                       <Group gap="xs">
-                        <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>
-                        {s.update.finishedAt && <Text size="xs" c="dimmed" className="tabular">{t('pfb.update.last.finished', { time: formatTimestamp(s.update.finishedAt, timeZone) })}</Text>}
+                        <Text size="sm">{t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>
+                        {!s.updating && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
                       </Group>
                     )}
-                    {s.update?.result === 'skipped' && !s.updating && <Text size="xs" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
-                    {s.update?.result === 'failed' && !s.updating && <Text size="xs" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
-                    {s.waiting ? (
-                      <Alert color="yellow" role="status" title={t('pfb.update.wait.title')}>{waitReason(s, timeZone)}</Alert>
-                    ) : s.core && <Text size="sm">{t('pfb.update.current')}</Text>}
-                    {s.nextScheduled && <Text size="sm" className="tabular">{t('pfb.update.nextScheduled', { time: formatTimestamp(s.nextScheduled, timeZone) })}</Text>}
+                    {s.update?.result === 'skipped' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
+                    {s.update?.result === 'failed' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
                     {canWrite && (
-                      <Stack gap={4} align="flex-start">
-                        <Button size="xs" loading={asking} disabled={s.applyPending || s.updating} onClick={() => void updateNow()}>{t('pfb.update.now.button')}</Button>
-                        <Text size="xs" c="dimmed">
-                          {s.applyPending ? t('pfb.update.now.pending') : s.updating ? t('pfb.update.now.running') : s.waiting ? t('pfb.update.now.waiting') : t('pfb.update.now.all')}
-                        </Text>
+                      <Stack gap="xs" mt="xs">
+                        <Group gap="sm">
+                          <Button loading={asking === 'plain'} disabled={held || asking !== undefined} onClick={() => void updateNow()}>{t('pfb.update.now.button')}</Button>
+                          <Button variant="default" aria-expanded={more} aria-controls="pfb-more" onClick={() => setMore(!more)}>{t('pfb.update.more')}</Button>
+                          {failures.length > 0 && <Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor>}
+                        </Group>
+                        <Text size="sm" c="dimmed">{t(s.applyPending ? 'pfb.update.now.pending' : s.updating ? 'pfb.update.now.running' : 'pfb.update.now.all')}</Text>
+                        {changes?.applies.unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
+                        <Collapse expanded={more} id="pfb-more">
+                          <Stack gap="sm" align="flex-start">
+                            <Radio.Group label={t('pfb.update.kind')} value={forced} onChange={(v) => setForced(v as PfbForced)}>
+                              <Stack gap="xs" mt="xs">
+                                {pfbForced.map((kind) => <Radio key={kind} value={kind} label={t(`pfb.update.kind.${kind}`)} description={t(`pfb.update.kind.${kind}.help`)} />)}
+                              </Stack>
+                            </Radio.Group>
+                            <Button loading={asking === forced} disabled={held || asking !== undefined} onClick={() => void updateNow(forced)}>{t('pfb.update.kind.start')}</Button>
+                          </Stack>
+                        </Collapse>
                       </Stack>
                     )}
                   </Stack>
                 </Paper>
               )}
               {/* Without Core no failure is known: say none only when Core answers. */}
-              {(s.core || (s.failures ?? []).length > 0) && <section aria-labelledby="pfb-failures">
+              {(s.core || failures.length > 0) && <section aria-labelledby="pfb-failures">
                 <Title order={3} size="h5" id="pfb-failures" mb="xs">{t('pfb.failures.title')}</Title>
-                {(s.failures ?? []).length === 0 ? <Text size="sm" c="dimmed">{t('pfb.failures.none')}</Text> : (
+                {failures.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.failures.none')}</Text> : (
                   <Stack gap="xs">
                     <Text size="sm" c="dimmed">{t('pfb.failures.kept')}</Text>
-                    <FailuresTable failures={s.failures} timeZone={timeZone} />
+                    <FailuresTable status={s} timeZone={timeZone} />
                   </Stack>
                 )}
               </section>}
             </Stack>
-          )}
+            );
+          }}
         </Loaded>
       )}
       {!canReadStatus && <Text size="sm" c="dimmed">{t('pfb.update.noStatus')}</Text>}
       {canReadConfig && (
-        <Paper withBorder p="md" component="section" aria-labelledby="pfb-schedule">
-          <Stack gap="xs">
-            <Title order={3} size="h5" id="pfb-schedule">{t('pfb.update.schedule.title')}</Title>
-            <Loaded resource={settings} what={t('pfb.update.schedule.what')}>
-              {() => ip && (
-                <Stack gap={4}>
-                  <Text size="sm">{ip.scheduledUpdates ? t('pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t('pfb.update.schedule.off')}</Text>
-                  <Text size="sm" c="dimmed">{t('pfb.update.schedule.lists')}</Text>
-                  <Text size="sm" c="dimmed">{t('pfb.update.schedule.saved')}</Text>
-                  <Text size="sm"><Anchor component={Link} to="/pfblockerng/general">{t('pfb.update.schedule.change')}</Anchor></Text>
-                </Stack>
-              )}
-            </Loaded>
-          </Stack>
-        </Paper>
+        <Loaded resource={settings} what={t('pfb.update.schedule.what')}>
+          {() => ip && (
+            <Text size="sm">
+              {ip.scheduledUpdates ? t('pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t('pfb.update.schedule.off')}
+              {ip.scheduledUpdates && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
+              {' '}<Anchor component={Link} to="/pfblockerng/general" inherit>{t('pfb.update.schedule.change')}</Anchor>
+            </Text>
+          )}
+        </Loaded>
       )}
     </Stack>
   );

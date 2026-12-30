@@ -178,6 +178,10 @@ export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): str
   return (status?.feeds ?? []).filter((f) => refs.includes(f?.id)).map((f) => f.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
 }
 
+// The kinds of Update that do more than what is new or failed before.
+export const pfbForced = ['scheduled', 'feeds', 'all', 'parse'] as const;
+export type PfbForced = typeof pfbForced[number];
+
 // feedCheck is the last time a feed was checked with success, or ''.
 export const feedCheck = (status: PfbStatus | undefined, id: string) => status?.feeds?.find((f) => f?.id === id)?.checkedAt ?? '';
 
