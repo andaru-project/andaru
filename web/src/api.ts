@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
+import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -781,8 +781,9 @@ export class ApiClient {
     return this.request<PfbStatus>('/api/v1/pfblockerng/status');
   }
 
-  pfbUpdateNow() {
-    return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST' }, true);
+  pfbUpdateNow(forced?: PfbForced) {
+    const body = forced && JSON.stringify(forced === 'parse' ? { forceParse: true } : { forceDownload: forced });
+    return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST', body }, true);
   }
 
   pfbUnlocks() {

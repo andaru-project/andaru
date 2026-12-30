@@ -312,7 +312,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     ['/firewall/zones', <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/pfblockerng/general', <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/pfblockerng/ip', <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/pfblockerng/update', <PfbUpdateScreen api={api} session={session} onSessionLost={onSessionLost} />],
+    ['/pfblockerng/update', <PfbUpdateScreen api={api} session={session} changes={changes.data} onSessionLost={onSessionLost} />],
     ['/pfblockerng/feeds', <PfbFeedsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],

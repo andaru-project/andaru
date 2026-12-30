@@ -392,10 +392,11 @@ lists change in an Update only.
   feeds gets it again, also when its source changed, and only that or a forced parse uses a changed script.
 - **"Update now"** (`POST /api/v1/pfblockerng/update`, `andaru ctl pfblockerng update`) is a `manual` Update of the IP and DNS
   lists. It builds the lists at once, and downloads the feeds that are new or whose last download failed. Two options
-  force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it leaves
-  the changed domain names of a Custom Source to the next Update without it), and `forceDownload` downloads again
+  force more, in Core's own terms: `forceParse` reads every feed's last download again (alone, it does
+  not try a feed that failed again if that has a download, and it leaves the changed domain names of a Custom Source to
+  the next Update without it), and `forceDownload` downloads again
   whether due or not: `none` (the default), `scheduled` (all but those that have their list and are on hold or never
-  updated), `feeds` (all) or `all` (the country data too). The Update page offers neither option yet.
+  updated), `feeds` (all) or `all` (the country data too). The Update page offers them under "More options".
 - **A feed whose download failed** is tried again by Core at a quarter hour, up to `maxFailures` times a day and only while
   scheduled Updates are on. "Update now" tries it at once.
 - **One feed that fails does not make the Update fail,** also not when it is the only one: Core's result is `success` (tried).
