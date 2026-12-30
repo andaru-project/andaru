@@ -182,9 +182,9 @@ export function saveFailure(error: unknown, fields: Map<string, string>, what: s
   return t('api.fieldsRefused');
 }
 
-// withoutAnswer says that the engine itself did not answer, so a request that changes something may have worked. The web
-// proxy answers 502 when the engine has not answered for three minutes, while the request goes on; the engine itself never
-// answers one. A proxy in front of the box may give up with 504.
+// withoutAnswer says that the engine itself did not answer, so the request may have worked. It is only for requests that
+// the engine never answers with 502 itself, such as a sign-out: the web proxy answers 502 when the engine has not
+// answered for three minutes, while the request goes on. A proxy in front of the box may give up with 504.
 export function withoutAnswer(error: unknown) {
   return error instanceof ApiError && [0, 502, 504].includes(error.status);
 }
