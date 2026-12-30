@@ -555,6 +555,17 @@ path.traffic-sent {
   }
 }
 
+@media (max-width: 22.4375em) {
+  /* Clear of the menu button. */
+  .app-session > [role="status"]:not(.quiet-badge) {
+    padding-inline: 0.3rem;
+  }
+
+  .app-header:has(.app-session > [role="status"]:not(.quiet-badge)) .app-brand img {
+    display: none;
+  }
+}
+
 /* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
@@ -578,6 +589,12 @@ path.traffic-sent {
 
   .quiet-badge {
     margin-inline-end: auto;
+    padding-inline-start: 0;
+  }
+
+  /* A lost connection needs the room of the name, and on the narrowest screens that of the mark. */
+  .app-header:has(.app-session > [role="status"]:not(.quiet-badge)) .app-box {
+    display: none;
   }
 
   .data-table,
