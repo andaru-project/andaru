@@ -46,11 +46,10 @@ func createSessionCredentials() (sessionCredentials, error) {
 // csrfCredentials are the CSRF token of the session with this secret: one for all its pages, so that loading one does
 // not take it from another. The secret does not follow from the token, nor one part of the token from the other.
 func csrfCredentials(sessionSecret []byte) (selector, secret [sha256.Size]byte) {
-	part := func(name string) (out [sha256.Size]byte) {
+	part := func(name string) [sha256.Size]byte {
 		mac := hmac.New(sha256.New, sessionSecret)
 		mac.Write([]byte(name))
-		mac.Sum(out[:0])
-		return out
+		return [sha256.Size]byte(mac.Sum(nil))
 	}
 	return part("andaru csrf selector"), part("andaru csrf secret")
 }
@@ -397,35 +396,20 @@ func (s *store) ValidateCSRF(ctx context.Context, sessionSelector, sessionSecret
 	return nil
 }
 
-// SessionCSRF returns the session's CSRF token, which a page asks for when it loads. That counts as activity.
+// SessionCSRF returns the session's CSRF token, which a page asks for when it loads. That counts as activity. A session
+// from before the token followed from its secret has another one stored and must sign in again to write: an update of
+// the box ends every session.
 func (s *store) SessionCSRF(ctx context.Context, sessionSelector, sessionSecret string, authorizationEpoch uint64) (string, error) {
 	if _, err := s.AuthenticateSession(ctx, sessionSelector, sessionSecret, authorizationEpoch, true); err != nil {
 		return "", err
-	}
-	selectorBytes, err := decodeSessionPart(sessionSelector)
-	if err != nil {
-		return "", ErrAuthentication
 	}
 	secretBytes, err := decodeSessionPart(sessionSecret)
 	if err != nil {
 		return "", ErrAuthentication
 	}
 	defer clear(secretBytes)
-	sessionHash := sha256.Sum256(secretBytes)
 	csrfSelector, csrfSecret := csrfCredentials(secretBytes)
 	defer clear(csrfSecret[:])
-	csrfHash := sha256.Sum256(csrfSecret[:])
-	now := time.Now().Unix()
-	result, err := s.db.ExecContext(ctx, `UPDATE sessions SET csrf_selector=?,csrf_hash=?,last_seen_at=?
-		WHERE session_selector=? AND session_hash=? AND expires_at>? AND last_seen_at>?`, csrfSelector[:], csrfHash[:], now, selectorBytes, sessionHash[:], now, now-sessionIdleSeconds)
-	if err != nil {
-		return "", err
-	}
-	if rows, err := result.RowsAffected(); err != nil {
-		return "", err
-	} else if rows != 1 {
-		return "", ErrAuthentication
-	}
 	return credentialPair(csrfSelector[:], csrfSecret[:]), nil
 }
 

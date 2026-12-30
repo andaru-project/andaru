@@ -351,6 +351,10 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 	if token, err := s.SessionCSRF(ctx, sessionSelector, sessionSecret, 7); err != nil || token != csrfSelector+"."+csrfSecret {
 		t.Fatalf("a second page's CSRF token differs from the first one's, or: %v", err)
 	}
+	// It follows from the session's secret, not from its selector, which others may see.
+	if selector, secret := csrfCredentials(secretBytes); csrfSelector+"."+csrfSecret != credentialPair(selector[:], secret[:]) {
+		t.Fatal("the CSRF token does not follow from the session's secret")
+	}
 	if csrfSelector == csrfSecret || csrfSelector == sessionSecret || csrfSecret == sessionSecret {
 		t.Fatal("two of the session secret and the CSRF token's parts are the same")
 	}

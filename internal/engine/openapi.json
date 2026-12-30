@@ -44,7 +44,7 @@
         "responses": {
           "200": {"description": "Current session with its CSRF token, the same for every page of the session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSession"}}}},
           "401": {"description": "Session cookie is absent or invalid"},
-          "403": {"description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED): the browser has signed in again since the page loaded"}
+          "403": {"$ref": "#/components/responses/OtherSession"}
         }
       },
       "delete": {
@@ -66,7 +66,7 @@
         "responses": {
           "200": {"description": "At most five active sessions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSessionPage"}}}},
           "401": {"description": "Session cookie is absent or invalid"},
-          "403": {"description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED): the browser has signed in again since the page loaded"}
+          "403": {"$ref": "#/components/responses/OtherSession"}
         }
       }
     },
@@ -79,6 +79,7 @@
           "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
+          "403": {"$ref": "#/components/responses/OtherSession"},
           "503": {"description": "Identity or authorization is unavailable"}
         }
       }
@@ -92,7 +93,7 @@
           "200": {"description": "The stored document; an empty object when nothing was stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebPreferences"}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
-          "403": {"description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED): the browser has signed in again since the page loaded"},
+          "403": {"$ref": "#/components/responses/OtherSession"},
           "503": {"description": "Identity or the preference store is unavailable"}
         }
       },
@@ -15815,6 +15816,16 @@
       }
     },
     "responses": {
+      "OtherSession": {
+        "description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED): the browser has signed in again since the page loaded",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
       "Forbidden": {
         "description": "Missing, unverified or non-root Unix peer; JSON error for GET, no body for HEAD",
         "content": {
