@@ -16,6 +16,8 @@ const (
 	// SyslogFirewallConf is the firewall log's, which andaru-syslog@firewall.service runs on while it exists: an rsyslog
 	// reads one journal, and that log has its own.
 	SyslogFirewallConf = "/run/andaru-syslog/firewall.conf"
+	// SyslogDNSConf is the same for the DNS log, for andaru-syslog@dns.service.
+	SyslogDNSConf = "/run/andaru-syslog/dns.conf"
 	// SyslogCA is the CA a TLS forwarding checks its server against; without one rsyslog uses the system trust store.
 	SyslogCA         = "/run/andaru-syslog/ca.crt"
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
@@ -60,12 +62,14 @@ func syslogAndaru() string {
 }
 
 // syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
-// internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
-var syslogSources = []struct{ name, match string }{
-	{"firewall", syslogUnit("andaru-firewall-log.service")},
-	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
-	{"dns", syslogUnit("unbound.service")},
-	{"andaru", syslogAndaru()},
+// internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order. The entries are in
+// the journal that the rsyslog of conf reads; the DNS source has some in two.
+var syslogSources = []struct{ name, conf, match string }{
+	{"firewall", SyslogFirewallConf, syslogUnit("andaru-firewall-log.service")},
+	{"dhcp", SyslogConf, syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
+	{"dns", SyslogConf, syslogUnit("unbound.service")},
+	{"dns", SyslogDNSConf, syslogUnit("pfblockerng-core.service")},
+	{"andaru", SyslogConf, syslogAndaru()},
 }
 
 // syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.
@@ -74,8 +78,8 @@ var syslogDefaultPorts = map[string]int{"udp": 514, "tcp": 514, "tls": 6514}
 // syslog renders rsyslog's configuration for an enabled forwarding: imjournal reads the journal from where it stopped,
 // and omfwd sends the sources' entries in RFC 5424. A server that is down holds them in a queue that spills to disk,
 // retried until it answers; each destination has its own queue, so entries never go to a server they were not queued
-// for. rsyslog writes no local log and listens nowhere. The firewall log, a journal of its own, has an rsyslog of its
-// own, with its own position and queue.
+// for. rsyslog writes no local log and listens nowhere. The firewall log and the DNS log, journals of their own, have an
+// rsyslog each, with its own position and queue.
 func (r *renderer) syslog() {
 	if r.d.Logs == nil || r.d.Logs.Forwarding == nil || !r.d.Logs.Forwarding.Enabled {
 		return
@@ -113,16 +117,14 @@ func (r *renderer) syslog() {
 	// rsyslog 8.2604 loses the entries it is sending if it stops while the server is down, so it sends one at a time.
 	action = append(action, `queue.type="LinkedList"`, `queue.dequeueBatchSize="1"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
 		`queue.maxDiskSpace="256m"`, `queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
-	for _, c := range []struct {
-		path, unit, state string
-		firewall          bool
-	}{
-		{SyslogConf, "rsyslog.service", "/var/lib/rsyslog", false},
-		{SyslogFirewallConf, "andaru-syslog@firewall.service", "/var/lib/rsyslog/firewall", true},
+	for _, c := range []struct{ path, unit, state string }{
+		{SyslogConf, "rsyslog.service", "/var/lib/rsyslog"},
+		{SyslogFirewallConf, "andaru-syslog@firewall.service", "/var/lib/rsyslog/firewall"},
+		{SyslogDNSConf, "andaru-syslog@dns.service", "/var/lib/rsyslog/dns"},
 	} {
 		var match []string
 		for _, s := range syslogSources {
-			if slices.Contains(f.Sources, s.name) && (s.name == "firewall") == c.firewall {
+			if slices.Contains(f.Sources, s.name) && s.conf == c.path {
 				match = append(match, s.match)
 			}
 		}

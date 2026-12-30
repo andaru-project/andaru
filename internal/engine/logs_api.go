@@ -41,12 +41,26 @@ var logSources = map[string][]string{
 	// The packets that rules log are in a journal of their own (internal/firewalllog).
 	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
-	"dns":      {"--unit=unbound.service"},
+	"dns":      dnsMatches(),
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
 	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>, cert-sync in
 	// andaru-realize-cert-sync), which it would expand to thousands of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
 	// (journalctl(1)).
 	"andaru": andaruMatches(),
+}
+
+// dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, those that --unit would
+// give, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
+// Andaru source, so its unit alone does not tell.
+func dnsMatches() []string {
+	const unbound, core = "unbound.service", "pfblockerng-core.service"
+	return []string{"--namespace=+dns", "_SYSTEMD_UNIT=" + unbound,
+		"+", "_PID=1", "UNIT=" + unbound,
+		"+", "_UID=0", "OBJECT_SYSTEMD_UNIT=" + unbound,
+		"+", "_UID=0", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",
+		"+", "_SYSTEMD_UNIT=" + core, "SYSLOG_IDENTIFIER=pfblockerng",
+		// journald's count of what its rate limit dropped.
+		"+", "_SYSTEMD_UNIT=systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT=" + core}
 }
 
 // andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, and each of

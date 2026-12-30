@@ -68,6 +68,10 @@ func TestLogsAPI(t *testing.T) {
 	if limit != defaultLogsLimit || !slices.Contains(args, "--namespace=firewall") || !slices.Contains(args, "--unit=andaru-firewall-log.service") {
 		t.Errorf("firewall args %q limit %d", args, limit)
 	}
+	// DNS is in two journals, told apart by the fields of its entries.
+	if get("?source=dns"); !slices.Equal(args[len(args)-len(logSources["dns"]):], logSources["dns"]) || !slices.Contains(args, "--namespace=+dns") {
+		t.Errorf("dns args %q", args)
+	}
 
 	for _, query := range []string{"", "?source=kernel", "?source=dns&limit=0", "?source=dns&limit=501", "?source=dns&limit=01", "?source=dns&since=yesterday",
 		"?source=dns&cursor=-x", "?source=dns&source=dhcp", "?source=dns&grep=x", "?source=dns&until=",

@@ -22,17 +22,27 @@ const (
 	// The firewall log's: an rsyslog reads one journal, and that log has its own.
 	syslogFirewallConf = "/run/andaru-syslog/firewall.conf"
 	syslogFirewallUnit = "andaru-syslog@firewall.service"
+	// The DNS log's, the same.
+	syslogDNSConf = "/run/andaru-syslog/dns.conf"
+	syslogDNSUnit = "andaru-syslog@dns.service"
 	// syslogRestartPending says a CA was written but rsyslog not yet asked to restart on it.
 	syslogRestartPending = "/run/andaru-syslog/.restart-pending"
 	// syslogState holds imjournal's position in the journal and each destination's queue (forward-<digest>.*).
 	syslogState         = "/var/lib/rsyslog/"
 	syslogFirewallState = syslogState + "firewall/"
+	syslogDNSState      = syslogState + "dns/"
 )
 
 // syslogs are the rsyslogs, each with the file it runs on and its state.
 var syslogs = []struct{ unit, conf, state string }{
 	{syslogUnit, syslogConf, syslogState},
 	{syslogFirewallUnit, syslogFirewallConf, syslogFirewallState},
+	{syslogDNSUnit, syslogDNSConf, syslogDNSState},
+}
+
+// isSyslogConf says whether path is the file one of the rsyslogs runs on.
+func isSyslogConf(path string) bool {
+	return slices.ContainsFunc(syslogs, func(s struct{ unit, conf, state string }) bool { return s.conf == path })
 }
 
 var syslogQueue = regexp.MustCompile(`queue\.filename="(forward-[0-9a-f]+)"`)
@@ -105,7 +115,7 @@ func (r Realizer) clearSyslogState(want bool, path, state string, replaced []byt
 	return errors.Join(errs...)
 }
 
-// syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts both rsyslogs, which read it only as they
+// syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts the rsyslogs, which read it only as they
 // start. A live generation that forwards without a chosen CA has no file to rewrite. A marker written before the CA
 // keeps the restart due until it is asked for, so a failed request is retried though the file already matches.
 func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
@@ -131,7 +141,7 @@ func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
 		}
 	}
 	// try-restart leaves a stopped rsyslog stopped: it reads the file when it next starts.
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit, syslogFirewallUnit); err != nil {
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit, syslogFirewallUnit, syslogDNSUnit); err != nil {
 		return fmt.Errorf("restart rsyslog: %w", err)
 	}
 	return os.Remove(r.Root + syslogRestartPending)

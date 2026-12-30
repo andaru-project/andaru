@@ -18,7 +18,7 @@ import (
 
 // heldRoots are the directories under /run, besides /run/andaru-*, that hold files allowed names.
 var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/systemd/resolved.conf.d",
-	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/containers/systemd", "/run/pfblockerng"}
+	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/systemd/journald@dns.conf.d", "/run/containers/systemd", "/run/pfblockerng"}
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
 // digest, and its content for swanctl.conf and the CRLs. A rootless add-on's user owns its runtime directory, so that
@@ -60,7 +60,7 @@ func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 			}
 			// IPsec tells changed connections apart by swanctl.conf's and the CRLs' content, and syslog keeps the queue
 			// rsyslog's configurations name; nothing else needs it.
-			f, err := heldFile(root, rel, name == ipsecConf || name == syslogConf || name == syslogFirewallConf || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
+			f, err := heldFile(root, rel, name == ipsecConf || isSyslogConf(name) || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			} else if err != nil {
