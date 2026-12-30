@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyFlow, emptyState, emptyTopology } from '../../test/fleet';
+import { FakeEventSource } from '../../test/events';
 import { fetchRoutes, jsonResponse } from '../../test/fetch';
-import { render, screen, waitFor, within } from '../../test/render';
+import { act, render, screen, waitFor, within } from '../../test/render';
+import { formatTimestamp } from '../../timezone';
 import { configureNetplaneApi, type TargetConfig } from '../api';
 import { FleetWorkspace } from '../FleetWorkspace';
 import { setRoutePrefix } from '../routing';
@@ -12,7 +14,7 @@ import { setRoutePrefix } from '../routing';
 const local: TargetConfig = { id: 'local', name: 'Local Andaru Host', driver: 'andaru', endpoint: 'local://engine', enabled: true, poll_interval: 15e9, status: {} };
 const ap: TargetConfig = {
   id: 'ap', name: 'Attic AP', driver: 'openwrt', endpoint: 'https://192.0.2.7', enabled: true, poll_interval: 30e9,
-  status: { last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
+  status: { last_attempt: '2026-01-02T03:04:05Z', last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
 };
 
 // An engine that keeps the targets it is sent, but not their secrets, as the real one never answers with them.
@@ -54,6 +56,7 @@ afterEach(() => {
   configureNetplaneApi(null);
   setRoutePrefix('');
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it('adds a device with the credentials its type needs', async () => {
@@ -89,6 +92,7 @@ it('says why a device could not be polled, and edits it without asking for its c
   const { writes } = engine([local, ap]);
   open();
   expect(await screen.findByText('Polling the target failed: connection refused')).toBeInTheDocument();
+  expect(screen.getByText(formatTimestamp('2026-01-02T03:04:05Z', 'local'))).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: 'Edit Attic AP' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Edit Attic AP' }));
@@ -101,6 +105,35 @@ it('says why a device could not be polled, and edits it without asking for its c
   expect(screen.queryByText(/connection refused/)).not.toBeInTheDocument();
   expect(writes[0]).toMatchObject({ id: 'ap', enabled: false });
   expect(writes[0].secrets).toBeUndefined();
+});
+
+it('reads nothing while the page is hidden, and reads again when it is shown', async () => {
+  let visibility = 'visible';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility as DocumentVisibilityState);
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const streams = () => FakeEventSource.opened.filter((source) => source.url.endsWith('/fleet/events/stream'));
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const polled = () => act(() => { streams()[0].dispatchEvent(new MessageEvent('topology.updated', { data: '{"type":"topology.updated"}' })); });
+  const before = reads();
+  visibility = 'hidden';
+  polled();
+  expect(reads()).toBe(before);
+  visibility = 'visible';
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  polled();
+  await waitFor(() => expect(reads()).toBe(before + 2));
+});
+
+it.each([[5e9, 5_000], [30e9, 15_000]])('reads as often as the shortest interval of a device needs: %d ns', async (interval, milliseconds) => {
+  const timers = vi.spyOn(globalThis, 'setInterval');
+  engine([local, { ...ap, poll_interval: interval }, { ...ap, id: 'off', name: 'Off', enabled: false, poll_interval: 7e9 }]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  await waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), milliseconds));
+  expect(timers).not.toHaveBeenCalledWith(expect.any(Function), 7_000);
 });
 
 it('keeps the form open on the reason the engine refuses it', async () => {

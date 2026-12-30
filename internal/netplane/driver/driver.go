@@ -178,30 +178,7 @@ func (s *Snapshot) CarryOver(prev *Snapshot, maxAge time.Duration) {
 		if age := s.CollectedAt.Sub(freshAt); age < 0 || age > limit {
 			continue
 		}
-		switch sec {
-		case SectionSegments:
-			s.Segments = prev.Segments
-		case SectionZones:
-			s.Zones = prev.Zones
-		case SectionFDB:
-			s.FDB = prev.FDB
-		case SectionLLDP:
-			s.LLDP = prev.LLDP
-		case SectionNeighbors:
-			s.Neighbors = prev.Neighbors
-		case SectionDHCP:
-			s.DHCP = prev.DHCP
-		case SectionGateways:
-			s.Gateways = prev.Gateways
-		case SectionVPNs:
-			s.VPNs = prev.VPNs
-		case SectionFirewalls:
-			s.Firewalls = prev.Firewalls
-		case SectionRadios:
-			s.Radios = prev.Radios
-		case SectionClients:
-			s.Clients = prev.Clients
-		default:
+		if !s.TakeSection(prev, sec) {
 			continue
 		}
 		if s.Stale == nil {
@@ -209,6 +186,37 @@ func (s *Snapshot) CarryOver(prev *Snapshot, maxAge time.Duration) {
 		}
 		s.Stale[sec] = freshAt
 	}
+}
+
+// TakeSection replaces sec of s by that of from; ok is false when there is no such section.
+func (s *Snapshot) TakeSection(from *Snapshot, sec Section) (ok bool) {
+	switch sec {
+	case SectionSegments:
+		s.Segments = from.Segments
+	case SectionZones:
+		s.Zones = from.Zones
+	case SectionFDB:
+		s.FDB = from.FDB
+	case SectionLLDP:
+		s.LLDP = from.LLDP
+	case SectionNeighbors:
+		s.Neighbors = from.Neighbors
+	case SectionDHCP:
+		s.DHCP = from.DHCP
+	case SectionGateways:
+		s.Gateways = from.Gateways
+	case SectionVPNs:
+		s.VPNs = from.VPNs
+	case SectionFirewalls:
+		s.Firewalls = from.Firewalls
+	case SectionRadios:
+		s.Radios = from.Radios
+	case SectionClients:
+		s.Clients = from.Clients
+	default:
+		return false
+	}
+	return true
 }
 
 // Normalize canonicalizes MAC addresses, SFP alert defaults, and non-nil slices across the snapshot.

@@ -81,8 +81,25 @@ To add a device:
 3. Enter the credentials that type of device needs, such as an API key or a user name and
    password. An account that can only read is enough for most devices. Andaru never shows
    the credentials again.
-4. Choose how often to read it, and save. This takes effect at once; there are no changes
-   to apply.
+4. Choose how often to read it while someone is looking, and save. This takes effect at
+   once; there are no changes to apply.
+
+Andaru reads your other devices only while someone looks at them: while one of these pages
+is open and visible, or when a program asks Andaru's API for the devices. The rest of the
+time it leaves them alone and opens no connection to them. When you open a page after a
+while, it first shows what Andaru saw last, and updates by itself when the devices have
+answered, usually within a few seconds. A device that has gone away in the meantime shows as
+offline after two failed reads, usually within a minute. What changed
+while nobody was looking shows on the pages, but not in the list of events, and traffic rates
+return with the second read.
+
+If you write a program that uses the API, let it ask for the devices as often as it needs
+fresh data. After a while without questions, the first answer is what Andaru saw last, and
+the `last_seen` of a device usually says when that was (a UniFi controller gives its own
+times); ask again a few seconds later for what the devices say now. Listening to the event
+stream does not make Andaru read the devices: a program that only listens gets events about
+them only while a page is open or another program asks. One that asks less often than every
+few intervals gets no traffic rates.
 
 A device's address must be on one of your own networks or behind a VPN. Andaru does not
 connect to an address that it reaches through the WAN, even a private one, or only through
@@ -93,12 +110,13 @@ A service of its own, `andaru-netplane`, makes the connections to your devices. 
 without administrator rights, connects only when Andaru reads a device or runs a diagnostic
 on it, and saves nothing. Andaru approves the address of each connection to a device. To
 look up a device's name, the service also asks the name server Andaru itself uses. It stops
-15 minutes after the last device was read. Its messages are in the Andaru log.
+15 minutes after the last device was read, and starts again when it is needed. Its
+messages are in the Andaru log.
 
-**Last poll** says whether Andaru could read each device and, if not, why. An RTLPlayground
-switch that refuses its password still counts as read, because its metrics need no password:
-check the password if the switch's neighbors and forwarding table are missing. It is read no more
-often than every 30 seconds.
+**Last poll** says when Andaru last read each device, whether it could and, if not, why. An
+RTLPlayground switch that refuses its password still counts as read, because its metrics need no password:
+check the password if the switch's neighbors and forwarding table are missing. It is read about
+every 30 seconds at most.
 
 Use **Edit** to change a device or replace its credentials, and **Remove** to take it off
 the screens. You need the `status.read` and `configuration.read` permissions to see this

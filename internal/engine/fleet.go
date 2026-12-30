@@ -87,10 +87,11 @@ type fleetService struct {
 	mutateMu    sync.Mutex // serializes target upsert/delete across store, secrets, map, and poller
 	mu          sync.Mutex
 	targets     map[string]npdriver.TargetConfig
-	runCtx      context.Context
-	pollMu      sync.Mutex
+	pollMu      sync.Mutex      // taken before mu
+	runCtx      context.Context // nil before Start and after Close, as pollCtx is
+	pollCtx     context.Context // of the polls that reads start
 	pollCancel  context.CancelFunc
-	pollers     sync.WaitGroup // the polling loops, replaced ones that are still ending included
+	pollers     sync.WaitGroup // the polls that reads started, canceled ones that are still ending included
 	localCancel context.CancelFunc
 	localDone   chan struct{}
 }
@@ -165,19 +166,22 @@ func openFleetService(ctx context.Context, stateDir, socket string, local localH
 		Targets:           fs.allTargetConfigsLocked(),
 		SkipBrowserGuards: true,
 		Logger:            logger,
+		OnRead:            fs.pollDue,
 	})
 	return fs, nil
 }
 
 func (f *fleetService) Start(ctx context.Context) {
-	f.mu.Lock()
-	f.runCtx = ctx
 	localCtx, localCancel := context.WithCancel(ctx)
+	f.mu.Lock()
 	f.localCancel = localCancel
 	f.localDone = make(chan struct{})
 	f.mu.Unlock()
 
-	f.reloadPoller()
+	f.pollMu.Lock()
+	f.pollCtx, f.pollCancel = context.WithCancel(ctx)
+	f.runCtx = ctx
+	f.pollMu.Unlock()
 
 	go func() {
 		defer close(f.localDone)
@@ -211,7 +215,7 @@ func (f *fleetService) Close() error {
 	if f.pollCancel != nil {
 		f.pollCancel()
 	}
-	f.pollCancel = nil
+	f.runCtx, f.pollCtx, f.pollCancel = nil, nil, nil
 	f.pollMu.Unlock()
 
 	if localDone != nil {
@@ -221,27 +225,35 @@ func (f *fleetService) Close() error {
 	return f.store.Close()
 }
 
-// reloadPoller polls the targets as they now are. It does not wait for the loops it stops: one may be held up by a slow
-// manual poll, and what they still read of a changed target is dropped (Scheduler.Supersede).
-//
-// Only here do the loops start, so whether devices are polled all the time is decided here: they are.
-func (f *fleetService) reloadPoller() {
+// changeTargets has change edit the targets, and ends the polls that run. It does not wait for them: one may be held up by
+// a slow device, and what they still read of a changed target is dropped (Scheduler.Supersede). A read of the devices
+// once they have ended starts new ones; none can start between the two, with the new targets and the ended context.
+func (f *fleetService) changeTargets(change func()) {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()
-	if f.pollCancel != nil {
-		f.pollCancel()
-		f.pollCancel = nil
-	}
 	f.mu.Lock()
-	runCtx := f.runCtx
+	change()
+	f.api.SetTargets(f.allTargetConfigsLocked())
+	f.mu.Unlock()
+	if f.runCtx != nil {
+		f.pollCancel()
+		f.pollCtx, f.pollCancel = context.WithCancel(f.runCtx)
+	}
+}
+
+// pollDue starts a poll of the devices whose next one is due, and does not wait for it. It is called at each read of the
+// devices, and nothing else polls them: while nobody looks, no device is polled and the service that reads them stays off.
+func (f *fleetService) pollDue() {
+	f.pollMu.Lock()
+	defer f.pollMu.Unlock()
+	if f.pollCtx == nil {
+		return // not started, or closed
+	}
+	ctx := f.pollCtx
+	f.mu.Lock()
 	remote := f.remoteTargetConfigsLocked()
 	f.mu.Unlock()
-	if runCtx == nil || runCtx.Err() != nil || len(remote) == 0 {
-		return
-	}
-	pollCtx, cancel := context.WithCancel(runCtx)
-	f.pollCancel = cancel
-	f.pollers.Go(func() { f.poller.Run(pollCtx, remote) })
+	f.pollers.Go(func() { f.poller.PollDue(ctx, remote) })
 }
 
 func (f *fleetService) remoteTargetConfigsLocked() []npdriver.TargetConfig {
@@ -452,17 +464,15 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	f.mu.Lock()
-	cfg.Generation = f.poller.Supersede(cfg.ID)
-	f.targets[cfg.ID] = cfg
-	f.api.SetTargets(f.allTargetConfigsLocked())
-	f.mu.Unlock()
+	f.changeTargets(func() {
+		cfg.Generation = f.poller.Supersede(cfg.ID)
+		f.targets[cfg.ID] = cfg
+	})
 	// Cleared only now that no poll of the old configuration can store the state again.
 	var clearErr error
 	if !cfg.Enabled {
 		clearErr = f.store.ClearTargetState(opCtx, cfg.ID)
 	}
-	f.reloadPoller()
 	if clearErr != nil {
 		f.logger.ErrorContext(r.Context(), "clear disabled fleet target state failed", "target", cfg.ID, "error", clearErr)
 		writeMessage(w, r, http.StatusInternalServerError, "STORE_ERROR", msg.New(fleetDisabledStateClearFailed))
@@ -502,16 +512,14 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 		f.logger.WarnContext(r.Context(), "delete fleet target secrets failed", "target", id, "error", err)
 	}
 
-	f.mu.Lock()
-	f.poller.Supersede(id)
-	delete(f.targets, id)
-	f.api.SetTargets(f.allTargetConfigsLocked())
-	f.mu.Unlock()
+	f.changeTargets(func() {
+		f.poller.Supersede(id)
+		delete(f.targets, id)
+	})
 	// A poll that ended after the target was deleted may have stored its state again; from here on none can.
 	if err := f.store.ClearTargetState(opCtx, id); err != nil {
 		f.logger.WarnContext(r.Context(), "clear deleted fleet target state failed", "target", id, "error", err)
 	}
-	f.reloadPoller()
 
 	f.logger.InfoContext(r.Context(), "fleet target deleted", "target", id)
 	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": id})

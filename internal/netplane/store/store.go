@@ -27,14 +27,17 @@ type LinkSample struct {
 	DeviceID string    `json:"device_id"`
 	IfName   string    `json:"if_name"`
 	Time     time.Time `json:"time"`
-	RxBps    float64   `json:"rx_bps"`
-	TxBps    float64   `json:"tx_bps"`
+	RxBps    *float64  `json:"rx_bps,omitempty"` // nil when unknown, as at a port's first reading
+	TxBps    *float64  `json:"tx_bps,omitempty"`
 	RxErrors uint64    `json:"rx_errors"`
 	TxErrors uint64    `json:"tx_errors"`
 	SfpRxDbm *float64  `json:"sfp_rx_dbm,omitempty"`
 	SfpTempC *float64  `json:"sfp_temp_c,omitempty"`
 	PoEWatts *float64  `json:"poe_watts,omitempty"`
 }
+
+// noRate stands in link_samples, whose bitrates cannot be NULL, for a bitrate that is not known.
+const noRate = -1
 
 // NetworkState aggregates the latest snapshots across all polled targets.
 type NetworkState struct {
@@ -329,6 +332,13 @@ func (s *Store) PruneTargets(ctx context.Context, keep map[string]bool) error {
 	return nil
 }
 
+// ForgetCounters drops the target's counter readings, so that no bitrate is worked out from them: each link has one
+// again from its second reading on.
+func (s *Store) ForgetCounters(ctx context.Context, targetID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM link_counter_state WHERE target_id = ?`, targetID)
+	return err
+}
+
 // SaveSnapshot normalizes snap, computes positive link bitrates from previous counter state,
 // persists the target's snapshot and indexed devices transactionally, records link_samples,
 // and prunes samples older than retention. Returns the previous snapshot for diffing (nil on first poll).
@@ -368,8 +378,8 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 	// Compute bitrates from persisted counter state and record rolling samples.
 	for i := range snap.Links {
 		l := &snap.Links[i]
-		var rxBps, txBps float64
 		if l.Counters != nil {
+			l.Rates = nil // known only from two readings that can be compared
 			var prevTs, prevRx, prevTx int64
 			var prev32 bool
 			err := tx.QueryRowContext(ctx,
@@ -379,10 +389,11 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			// A counter width change (e.g. SNMP falling back from ifXTable) makes the delta meaningless.
 			elapsed := time.Duration(tsNano - prevTs)
 			if err == nil && elapsed > 0 && elapsed <= maxCounterGap && prev32 == l.Counters.Counter32 {
-				rxBps = model.ComputeBitrate(uint64(prevRx), l.Counters.RxBytes, elapsed, l.Counters.Counter32)
-				txBps = model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32)
+				l.Rates = &model.PortRates{
+					RxBps: model.ComputeBitrate(uint64(prevRx), l.Counters.RxBytes, elapsed, l.Counters.Counter32),
+					TxBps: model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32),
+				}
 			}
-			l.Rates = &model.PortRates{RxBps: rxBps, TxBps: txBps}
 
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO link_counter_state (target_id, device_id, if_name, collected_at, rx_bytes, tx_bytes, counter32)
@@ -395,9 +406,10 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			`, snap.TargetID, l.DeviceID, l.IfName, tsNano, int64(l.Counters.RxBytes), int64(l.Counters.TxBytes), l.Counters.Counter32); err != nil {
 				return nil, err
 			}
-		} else if l.Rates != nil {
-			rxBps = l.Rates.RxBps
-			txBps = l.Rates.TxBps
+		}
+		rates := model.PortRates{RxBps: noRate, TxBps: noRate}
+		if l.Rates != nil {
+			rates = *l.Rates
 		}
 
 		var rxErr, txErr uint64
@@ -422,7 +434,7 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO link_samples (target_id, device_id, if_name, ts, rx_bps, tx_bps, rx_errors, tx_errors, sfp_rx_dbm, sfp_temp_c, poe_watts)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, snap.TargetID, l.DeviceID, l.IfName, tsNano, rxBps, txBps, int64(rxErr), int64(txErr), sfpRx, sfpTemp, poeW); err != nil {
+			`, snap.TargetID, l.DeviceID, l.IfName, tsNano, rates.RxBps, rates.TxBps, int64(rxErr), int64(txErr), sfpRx, sfpTemp, poeW); err != nil {
 				return nil, err
 			}
 		}
@@ -671,11 +683,15 @@ func (s *Store) QueryLinkSamples(ctx context.Context, deviceID, ifName string, s
 		// Error counters are stored as int64 bit patterns (SQLite integers are signed), so a
 		// counter at or above 1<<63 reads back negative and must convert, not scan, to uint64.
 		var ts, rxErr, txErr int64
+		var rxBps, txBps float64
 		sample := LinkSample{DeviceID: deviceID, IfName: ifName}
-		if err := rows.Scan(&ts, &sample.RxBps, &sample.TxBps, &rxErr, &txErr, &sample.SfpRxDbm, &sample.SfpTempC, &sample.PoEWatts); err != nil {
+		if err := rows.Scan(&ts, &rxBps, &txBps, &rxErr, &txErr, &sample.SfpRxDbm, &sample.SfpTempC, &sample.PoEWatts); err != nil {
 			return nil, err
 		}
 		sample.Time = time.Unix(0, ts).UTC()
+		if rxBps != noRate {
+			sample.RxBps, sample.TxBps = &rxBps, &txBps
+		}
 		sample.RxErrors, sample.TxErrors = uint64(rxErr), uint64(txErr)
 		out = append(out, sample)
 	}

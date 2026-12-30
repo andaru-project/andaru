@@ -389,7 +389,7 @@ export interface TargetConfig {
   poll_interval: number;
   settings?: Record<string, unknown>;
   /** How its last poll went; absent until it was polled. */
-  status?: { last_error?: EngineMessage };
+  status?: { last_attempt?: string; last_error?: EngineMessage };
 }
 
 /** A target to save. Without `secrets`, the engine keeps those it has. */
