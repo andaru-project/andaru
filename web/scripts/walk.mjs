@@ -7,7 +7,8 @@
 // show the System card, and the box must have no upgrade question open, which would take the dashboard's place.
 //
 // The walk does not check the box's certificate, which an installation signs itself: the password goes to whoever
-// answers at the address. Walk a box whose password is for tests, over a network or a tunnel that is trusted.
+// answers at the address. Walk a box whose password is for tests, over a network or a tunnel that is trusted. A pin
+// of the box's certificate is proposed in https://github.com/andaru-project/andaru/issues/845.
 //
 //   npm run build
 //   npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium
