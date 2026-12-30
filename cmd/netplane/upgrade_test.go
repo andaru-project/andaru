@@ -32,19 +32,28 @@ func TestAddonDeletesOldDatabaseFirst(t *testing.T) {
 	}
 }
 
-// Outside the add-on, --ha-options gives credentials only: the configuration file that the options name is not read.
+// Outside the add-on, --ha-options gives credentials only: the configuration file that the options name is not read, and
+// no old database beside them is deleted.
 func TestOptionsAloneNameNoConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	broken, options := filepath.Join(dir, "broken.yaml"), filepath.Join(dir, "options.json")
 	writeText(t, broken, "targets: none")
 	writeText(t, options, `{"config_file":"`+broken+`"}`)
 	for flag, value := range map[string]string{"--ha-options": options, "--ha-addon": dir} {
+		for _, file := range oldDatabase {
+			writeText(t, filepath.Join(dir, file), "of an older version")
+		}
 		err := runServe([]string{flag, value, "--listen", "127.0.0.1:no-port"})
 		if err == nil {
 			t.Fatalf("%s: serves on no port", flag)
 		}
 		if read := strings.Contains(err.Error(), "parse YAML config"); read != (flag == "--ha-addon") {
 			t.Errorf("%s: %v", flag, err)
+		}
+		for _, file := range oldDatabase {
+			if _, err := os.Stat(filepath.Join(dir, file)); (err == nil) != (flag == "--ha-options") {
+				t.Errorf("%s: %s: %v", flag, file, err)
+			}
 		}
 	}
 }
