@@ -44,7 +44,8 @@
         "responses": {
           "200": {"description": "Current session with its CSRF token, the same for every page of the session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSession"}}}},
           "401": {"description": "Session cookie is absent or invalid"},
-          "403": {"$ref": "#/components/responses/OtherSession"}
+          "403": {"$ref": "#/components/responses/OtherSession"},
+          "503": {"description": "Authorization or identity is unavailable; a read is refused for a moment while an apply that changes roles is handed over"}
         }
       },
       "delete": {
@@ -66,7 +67,8 @@
         "responses": {
           "200": {"description": "At most five active sessions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSessionPage"}}}},
           "401": {"description": "Session cookie is absent or invalid"},
-          "403": {"$ref": "#/components/responses/OtherSession"}
+          "403": {"$ref": "#/components/responses/OtherSession"},
+          "503": {"description": "Authorization or identity is unavailable; a read is refused for a moment while an apply that changes roles is handed over"}
         }
       }
     },

@@ -390,7 +390,8 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	confirmed, confirmedEpoch, err := h.readLiveAuthorization(r.Context())
 	if err != nil || confirmedEpoch != epoch {
 		if selector, secret, ok := splitCredential(result.SessionCookie); ok {
-			_ = h.identities.Logout(r.Context(), selector, secret)
+			// A browser that left is a reason to be here, and must not keep the session that nobody holds then.
+			_ = h.identities.Logout(context.WithoutCancel(r.Context()), selector, secret)
 		}
 		if err == nil {
 			err = errors.New("the live authorization changed during the sign-in")
@@ -407,6 +408,11 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 func writeAuthenticationUnavailable(w http.ResponseWriter, r *http.Request, message *msg.Error, err error) {
 	slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
 	writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", message)
+}
+
+func writeIdentityUnavailable(w http.ResponseWriter, r *http.Request, message *msg.Error, err error) {
+	slog.ErrorContext(r.Context(), "identity unavailable", "error", err)
+	writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", message)
 }
 
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
@@ -445,7 +451,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 		if errors.Is(err, identity.ErrAuthentication) {
 			writeAuthenticationFailure(w, r)
 		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRefreshUnavailable))
+			writeIdentityUnavailable(w, r, msg.New(webSessionRefreshUnavailable), err)
 		}
 		return
 	}
@@ -550,7 +556,7 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		return
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webLogoutUnavailable))
+		writeIdentityUnavailable(w, r, msg.New(webLogoutUnavailable), err)
 		return
 	}
 	clearSessionCookie(w)
@@ -572,7 +578,7 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 		}
 		items, err := h.identities.ListSessions(r.Context(), principal.Account.ID, epoch)
 		if err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionsUnavailable))
+			writeIdentityUnavailable(w, r, msg.New(webSessionsUnavailable), err)
 			return
 		}
 		views := make([]webSessionView, 0, len(items))
@@ -616,7 +622,7 @@ func (h *webAPI) sessions(w http.ResponseWriter, r *http.Request, source string)
 		if errors.Is(err, identity.ErrNotFound) {
 			writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(webSessionNotFound))
 		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webSessionRevokeUnavailable))
+			writeIdentityUnavailable(w, r, msg.New(webSessionRevokeUnavailable), err)
 		}
 		return
 	}
@@ -753,7 +759,7 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	return principal, selector, secret, snapshot, epoch, nil
 }
 
-// allowedInHandoff says whether a session's request may go on while a transition that keeps the live authorization is
+// allowedInHandoff says whether a session's or an API token's request may go on while a transition that keeps the live authorization is
 // staged: a read, a preview, and the end of a session, which whoever can read with it must be able to ask for.
 func allowedInHandoff(r *http.Request) bool {
 	switch r.Method {
@@ -772,7 +778,7 @@ func (h *webAPI) readTokenPrincipal(r *http.Request) (identity.Principal, error)
 		return identity.Principal{}, identity.ErrAuthentication
 	}
 	var principal identity.Principal
-	err := h.withLiveAuthorization(r.Context(), func(live authz.Snapshot, _ uint64) error {
+	err := h.withAuthorizationSnapshot(r.Context(), allowedInHandoff(r), func(live authz.Snapshot, _ uint64) error {
 		var authErr error
 		principal, authErr = h.identities.AuthenticateToken(r.Context(), selector, secret, live)
 		return authErr
@@ -855,7 +861,7 @@ func (h *webAPI) validateCSRF(w http.ResponseWriter, r *http.Request, sessionSel
 		return false
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", msg.New(webCsrfUnavailable))
+		writeIdentityUnavailable(w, r, msg.New(webCsrfUnavailable), err)
 		return false
 	}
 	return true

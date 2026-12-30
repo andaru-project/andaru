@@ -205,7 +205,8 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 			}
 			t.Cleanup(func() { store.Close() })
 			const password = "unique-test-admin-password-73"
-			if _, _, err = store.BootstrapAdmin(ctx, "rootadmin", "Administrator", []byte(password)); err != nil {
+			admin, _, err := store.BootstrapAdmin(ctx, "rootadmin", "Administrator", []byte(password))
+			if err != nil {
 				t.Fatal(err)
 			}
 
@@ -282,11 +283,28 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 					assertAPIError(t, list(end.ended), http.StatusUnauthorized, "AUTHENTICATION_FAILED")
 				}
 			}
+			scope := []authz.Capability{authz.ConfigurationRead, authz.ConfigurationWrite}
+			token, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, scope, scope, identity.TokenIssue{AccountID: admin.ID, Name: "script", Scope: scope})
+			if err != nil {
+				t.Fatal(err)
+			}
+			script := func(method, path, body string) *httptest.ResponseRecorder {
+				t.Helper()
+				r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
+				r.Header.Set(WebSourceHeader, "192.0.2.21")
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Authorization", "Bearer "+token.Selector+"."+token.Secret)
+				w := httptest.NewRecorder()
+				browser.ServeHTTP(w, r.WithContext(context.WithValue(ctx, peerKey{}, peerIdentity{uid: 123, verified: true, web: true})))
+				return w
+			}
 			session := signIn()
 			requireOK("before apply", list(session))
+			requireOK("a script before apply", script(http.MethodGet, appliesPath, ""))
 			b.beforeVerb = func() {
 				if rolesChange {
 					before := logged.Len()
+					assertAPIError(t, script(http.MethodGet, appliesPath, ""), http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
 					assertAPIError(t, list(session), http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
 					newLogs := logged.String()[before:]
 					if !strings.Contains(newLogs, authz.ErrTransitionInProgress.Error()) {
@@ -298,6 +316,8 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 					}
 				} else {
 					requireOK("during activation of unchanged roles", list(session))
+					requireOK("a script during activation of unchanged roles", script(http.MethodGet, appliesPath, ""))
+					assertAPIError(t, script(http.MethodPost, "/api/v1/config/changes", `{"operations":[]}`), http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
 					requireOK("upgrade preview during activation", call(session, http.MethodPost, "/api/v1/config/upgrade/preview", `{}`))
 					assertAPIError(t, call(session, http.MethodPost, "/api/v1/config/roles", `{"name":"New role","capabilities":["configuration.read"]}`),
 						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")

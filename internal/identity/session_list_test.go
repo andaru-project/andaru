@@ -47,3 +47,67 @@ func TestPasswordIntentPrecedesSessionAndOwnSessionLifecycle(t *testing.T) {
 		t.Fatalf("missing session revocation = %v", err)
 	}
 }
+
+// A limiter that cannot be read or written is a storage failure, not too many attempts.
+func TestSignInReportsAStorageFailureOfItsLimiter(t *testing.T) {
+	const password = "unique-admin-password-41"
+	refuse := func(event string) string {
+		return "CREATE TRIGGER full BEFORE " + event + " ON login_limits BEGIN SELECT RAISE(ABORT,'disk full'); END"
+	}
+	for _, c := range []struct{ name, breaks, password string }{
+		{"before the password", "DROP TABLE source_limits", password},
+		{"counting a wrong password", refuse("UPDATE"), "wrong"},
+		{"clearing after the right one", refuse("DELETE"), password},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store, _ := openTestStore(t)
+			admin, _, err := store.BootstrapAdmin(t.Context(), "rootadmin", "Administrator", []byte(password))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = store.AuthenticatePassword(t.Context(), admin.Login, "wrong", "192.0.2.10", 1); !errors.Is(err, ErrAuthentication) {
+				t.Fatal(err)
+			}
+			if _, err = store.db.ExecContext(t.Context(), c.breaks); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = store.AuthenticatePassword(t.Context(), admin.Login, c.password, "192.0.2.10", 1); err == nil || errors.Is(err, ErrRateLimited) || errors.Is(err, ErrAuthentication) {
+				t.Fatalf("sign-in = %v, want the storage failure", err)
+			}
+		})
+	}
+}
+
+// A request that read the authorization before an apply changed it does not end the sessions started since.
+func TestAnOlderEpochKeepsNewerSessions(t *testing.T) {
+	const password = "unique-admin-password-41"
+	store, _ := openTestStore(t)
+	admin, _, err := store.BootstrapAdmin(t.Context(), "rootadmin", "Administrator", []byte(password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := func(epoch uint64) (selector, secret string) {
+		t.Helper()
+		login, err := store.AuthenticatePassword(t.Context(), admin.Login, password, "192.0.2.10", epoch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return splitCredential(t, login.SessionCookie)
+	}
+	older, _ := signIn(7)
+	newer, secret := signIn(8)
+	if _, err = store.ListSessions(t.Context(), admin.ID, 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.AuthenticateSession(t.Context(), newer, secret, 8, true); err != nil {
+		t.Errorf("the newer session after a delayed list: %v", err)
+	}
+	signIn(7)
+	if _, err = store.AuthenticateSession(t.Context(), newer, secret, 8, true); err != nil {
+		t.Fatalf("the newer session after a delayed sign-in: %v", err)
+	}
+	sessions, err := store.ListSessions(t.Context(), admin.ID, 8)
+	if err != nil || len(sessions) != 1 || sessions[0].Selector != newer {
+		t.Fatalf("sessions %+v, %v; want only %s, not %s", sessions, err, newer, older)
+	}
+}

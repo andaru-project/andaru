@@ -111,13 +111,7 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 		return LoginResult{}, ErrAuthentication
 	}
 	if err = s.beginLogin(ctx, loginHash, sources, sourceCount, time.Now().Unix()); err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return LoginResult{}, err
-		}
-		if interrupted(ctx, err) {
-			return LoginResult{}, ctx.Err()
-		}
-		return LoginResult{}, ErrRateLimited
+		return LoginResult{}, whyEnded(ctx, err)
 	}
 	canonical, canonicalErr := canonicalLogin(login)
 	account, accountErr := Account{}, canonicalErr
@@ -163,18 +157,12 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 	}
 	if !valid || accountErr != nil || account.Kind != Human || !account.Enabled {
 		if err = s.recordLoginFailure(ctx, loginHash, sources, sourceCount, time.Now().Unix()); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return LoginResult{}, err
-			}
-			if interrupted(ctx, err) {
-				return LoginResult{}, ctx.Err()
-			}
-			return LoginResult{}, ErrRateLimited
+			return LoginResult{}, whyEnded(ctx, err)
 		}
 		return LoginResult{}, ErrAuthentication
 	}
 	if err = s.recordLoginSuccess(ctx, loginHash, time.Now().Unix()); err != nil {
-		return LoginResult{}, ErrRateLimited
+		return LoginResult{}, whyEnded(ctx, err)
 	}
 	if beforeSession != nil {
 		if err = beforeSession(account); err != nil {
@@ -250,7 +238,7 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 		return LoginResult{}, ErrAuthentication
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<>?)`, accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
+		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`, accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return LoginResult{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND session_selector IN
@@ -475,7 +463,7 @@ func (s *store) ListSessions(ctx context.Context, accountID string, authorizatio
 	}
 	now := time.Now().Unix()
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<>?)`,
+		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`,
 		accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return nil, err
 	}
@@ -570,4 +558,12 @@ func (s *store) RevokeAllSessions(ctx context.Context) (int64, error) {
 // BUSY, not as ctx.Err().
 func interrupted(ctx context.Context, err error) bool {
 	return ctx.Err() != nil && (errors.Is(err, sqlite3.INTERRUPT) || errors.Is(err, sqlite3.BUSY))
+}
+
+// whyEnded is err, or ctx's own error when that is what interrupted the statement.
+func whyEnded(ctx context.Context, err error) error {
+	if interrupted(ctx, err) {
+		return ctx.Err()
+	}
+	return err
 }

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -21,9 +22,13 @@ import (
 func journal(t *testing.T) *strings.Builder {
 	t.Helper()
 	var out strings.Builder
-	previous := slog.Default()
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
 	slog.SetDefault(slog.New(redact.Handler(slog.NewTextHandler(&out, nil))))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer) // which SetDefault redirected, and does not give back
+		log.SetFlags(flags)
+	})
 	return &out
 }
 
