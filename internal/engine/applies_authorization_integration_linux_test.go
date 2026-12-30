@@ -130,7 +130,7 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 			b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
 			next := baselineApply
 			if rolesChange {
-				change, err := config.ObjectChange("create", "roles", "", nil, []byte(`{"name":"Operator","capabilities":["configuration.confirm"]}`))
+				change, err := config.ObjectChange(config.OpCreate, config.CollectionRoles, "", nil, []byte(`{"name":"Operator","capabilities":["configuration.confirm"]}`))
 				if err != nil {
 					t.Fatal(err)
 				}
