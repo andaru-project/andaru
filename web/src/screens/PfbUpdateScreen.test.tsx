@@ -55,7 +55,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
-    expect(screen.getByText('The lists do not use the settings in effect yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
+    expect(screen.getByText('The lists do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
     expect(screen.getByText(/Scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
