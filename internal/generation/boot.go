@@ -112,7 +112,8 @@ func (r Realizer) copyKeptFirst(ctx context.Context, id int, seed bool) {
 	}
 }
 
-// Boot puts the confirmed generation into /run before networkd starts. It renders nothing.
+// Boot puts the confirmed generation into /run before networkd starts. It renders nothing. What it cannot read or write
+// beside the generations it reports, and goes on. One that ends with no generation and no filter fences the host.
 func (r Realizer) Boot(ctx context.Context) (result error) {
 	r.applySafeModeOnBoot()
 	// Before any .link file applies, what each Ethernet device runs is its driver's default. It runs before the lock,
@@ -124,9 +125,19 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	if _, statErr := os.Lstat(r.StateDir); os.IsNotExist(statErr) {
 		return r.disasterBoot(ctx)
 	}
-	if _, statErr := os.Lstat(filepath.Join(r.dir(), "pointers.json")); os.IsNotExist(statErr) {
-		return r.disasterBoot(ctx)
-	} else if statErr != nil {
+	_, statErr := os.Lstat(filepath.Join(r.dir(), "pointers.json"))
+	if os.IsNotExist(statErr) {
+		return errors.Join(r.dropTransition(ctx), r.disasterBoot(ctx))
+	}
+	unbounded, filtered := ctx, false
+	var noted []error
+	defer func() {
+		if !filtered {
+			noted = append(noted, r.fence(unbounded))
+		}
+		result = errors.Join(append(noted, result)...)
+	}()
+	if statErr != nil {
 		return statErr
 	}
 	unlock, err := r.lock()
@@ -136,15 +147,12 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	defer unlock()
 	authorization, err := r.authorization(ctx)
 	if err != nil {
-		return err
+		noted = append(noted, err) // the engine's start records the live digest too
 	}
 	if authorization != nil {
 		defer authorization.Close()
-		if pending, found, pendingErr := authorization.Pending(); pendingErr != nil {
-			return pendingErr
-		} else if found {
-			defer func() { result = errors.Join(result, authorization.ClearPending(pending.GenerationID, pending.Phase)) }()
-		}
+		// First, as this helper may be ended at any step after it.
+		noted = append(noted, authorization.DropPending())
 	}
 	ctx, cancel := context.WithTimeout(ctx, restoreLimit)
 	defer cancel()
@@ -162,7 +170,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		g, err := read(dir, id, p)
 		p.Pending = nil
 		if e := r.writePointers("boot:pointers-pending", p); e != nil {
-			return e
+			noted = append(noted, e) // the pointers are written again below
 		}
 		if err == nil {
 			err = r.writeState("boot:state", id, State{State: RolledBack, Previous: g.Previous, Reason: msg.New(ReasonReboot)})
@@ -174,6 +182,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	if p.Confirmed == nil {
 		p.Live = nil
 		// Fenced first, so no failure below can leave the host without a filter; a failure still records the pointers.
+		filtered = true
 		fenced := r.fence(ctx)
 		if err = advanceAuthorization(authorization, ""); err != nil {
 			return errors.Join(fenced, err)
@@ -226,6 +235,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			r.applyOffloads(ctx, nil)
 			continue
 		}
+		filtered = true
 		r.renameMetrics(ctx, g, set)
 		if err := r.place(nil, set); err != nil {
 			return err
@@ -266,9 +276,23 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	// No generation is usable: the host still gets its bare filter, and the catch-all once set up. No generation
 	// runs, so the pointers and the authorization say so.
 	p.Live = nil
+	filtered = true
 	failures = append(failures, r.fence(ctx), errors.New("no generation is usable; the host has no managed interface"))
 	if err = advanceAuthorization(authorization, ""); err != nil {
 		return errors.Join(append(failures, err)...)
 	}
 	return errors.Join(append(failures, r.writePointers("boot:pointers", p))...)
+}
+
+// dropTransition removes the authorization transition staged for a first activation that wrote no pointers.
+func (r Realizer) dropTransition(ctx context.Context) error {
+	if !authz.Staged(r.StateDir) {
+		return nil
+	}
+	authorization, err := r.authorization(ctx)
+	if err != nil || authorization == nil {
+		return err
+	}
+	defer authorization.Close()
+	return authorization.DropPending()
 }
