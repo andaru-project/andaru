@@ -203,7 +203,7 @@ func TestSplitArguments(t *testing.T) {
 		{"rw $ignition_firstboot ostree=/ostree/boot.0/a/b/0 ignition.platform.id=metal", "rw ignition.platform.id=metal", ""},
 		{"root=UUID=a rootflags=prjquota rootfstype=xfs boot=UUID=b", "root=UUID=a rootflags=prjquota rootfstype=xfs boot=UUID=b", ""},
 		{"rd.luks.name=a=luks rd.luks.options=tpm2-device=auto rd.md.uuid=c rd.lvm.lv=v/l rd.dm=0 rd.auto", "rd.luks.name=a=luks rd.luks.options=tpm2-device=auto rd.md.uuid=c rd.lvm.lv=v/l rd.dm=0 rd.auto", ""},
-		{"console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt", "console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt", ""},
+		{"console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt panic=10", "console=tty0 console=ttyS0,115200n8 mitigations=auto,nosmt panic=10", ""},
 		{"andaru.fs=btrfs andaru.btrfs.compress=lzo andaru.btrfs.atime=on andaru.btrfs.autodefrag=on", "andaru.fs=btrfs andaru.btrfs.compress=lzo andaru.btrfs.atime=on andaru.btrfs.autodefrag=on", ""},
 		{"andaru.disk=/dev/vda andaru.btrfs=x", "", "andaru.disk=/dev/vda andaru.btrfs=x"},
 		{"quiet rd.break rootwait roothash=x selinux=0 systemd.unit=rescue.target rd.luksish=1 consoleblank=0", "", "quiet rd.break rootwait roothash=x selinux=0 systemd.unit=rescue.target rd.luksish=1 consoleblank=0"},

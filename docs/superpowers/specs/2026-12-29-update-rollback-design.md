@@ -185,8 +185,9 @@ services runs. The failing image only has to restart the box.
 
 The unit is a shell script and does not use Andaru's program, as that program may be what is broken. It runs after
 `/var` is mounted and before `systemd-tmpfiles-setup.service` and networkd. For an image that passed and has nothing to
-put back it only reads the record; one that is damaged stops the boot, as it may say that the state is half put back. When it fails on an image that has not passed, the box goes back as after a
-failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
+put back it only reads the record and ends what the boot loader counted ([below](#a-kernel-that-does-not-start)); a
+record that is damaged stops the boot, as it may say that the state is half put back. When the unit fails on an image
+that has not passed, the box goes back as after a failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
 mode, as for a file system that cannot be mounted: an ordering alone would let networkd start without the filter.
 
 **The check**, `andaru-update-trial.service`, holds the update lock from start to end of a trial. When it fails in a trial, for
@@ -330,6 +331,32 @@ A snapshot does not protect against a failing disk. A backup is for that.
 If the previous image does not work either, the box stays up with whatever runs. It does not restart again, because that
 image is no trial.
 
+## A kernel that does not start
+
+The early unit cannot count the starts of an image whose kernel never gets to it. The boot loader does:
+
+- **Counting begins at the shutdown** (`andaru-update-arm.service`), after ostree has made the update the default entry,
+  when the running image has passed and is the second entry, and the default one has not. It sets `andaru_starts=3` in GRUB's `grubenv`. The
+  update page, `bootc upgrade` on the console and a rollback to an image that did not pass are all covered. An update
+  that did not become the default entry is not counted.
+- **GRUB counts down** at each start and, once none is left, notes `back` and starts the second entry, the image before
+  the update. These lines are in `/boot/grub2/custom.cfg`, which Fedora CoreOS's configuration reads. The same script
+  writes the file, so it is as new as the image, and the installer has no part in it. It uses none of GRUB's modules,
+  which Secure Boot could refuse.
+- **The early unit of the update** sets the counter to three again at each start of its trial, once that start is
+  recorded, as its kernel may fail while the snapshot is made or at a later start. The counting ends when the image has passed.
+- **The early unit of the image before it**, on finding `back`, records the update as undone with the reason `start`, and
+  makes the running image the default one. The state goes back only if the update had begun its trial; otherwise it was
+  never touched. `back` means the second entry, which is another image once the entries have changed places. So
+  whenever Andaru's script changes the default entry, it first sets a counter that is there to three: a cut then only has
+  the boot loader count again. The count ends at the next start or shutdown of an image that has passed.
+  When the change fails, `back` stays, and every start is into the previous image.
+- **`panic=10`** in the kernel's arguments restarts a box whose kernel panics. The installer sets it, as bootc adds of an
+  image's arguments only those that the running image does not have. Updates and a factory reset keep it.
+
+Somebody who picks the previous image in the boot menu before the update began its trial changes nothing: the update
+stays the default entry and is counted again. After that, the choice ends the trial, as above.
+
 ## The engine keeps trying
 
 `andaru-engine.service` stops for good after five starts in ten seconds. It gets `StartLimitIntervalSec=0` and a delay
@@ -340,16 +367,13 @@ could not be started at all, the start of the web service fails with it and is n
 
 ## What this does not cover
 
-**A kernel that panics or hangs before the early unit runs.** Nobody restarts such a box, and the boot loader would
-start the same image again. Someone has to pick the previous image in the boot menu on the console; the state is still
-untouched if the early unit never ran, and goes back by itself if it did.
+**A kernel that hangs before the early unit runs.** Nothing restarts such a box: a hardware watchdog is not running yet
+that early, and a software one needs the kernel. Someone has to switch it off and on, at most three times, and then it
+starts the previous image.
 
-Closing this gap takes a counter in GRUB, which starts the previous entry after so many boots without a result, and
-`panic=` and a watchdog, so that the box restarts at all. The boot loader's configuration on our image has no such
-counter. greenboot has one for this layout, `08_greenboot.cfg`, which the installer can write into
-`/boot/grub2/custom.cfg`. Two points are open: whether GRUB can write its counter on real arm64 firmware; and races
-around the restart, which greenboot is still fixing. It is a slice of its own, right after the others and part of the
-same issue.
+**Firmware on which GRUB cannot write its counter.** Each start is then as the first, as it would be without a counter,
+and the previous image has to be picked in the boot menu. This is not known of any box; it could not be tried on real
+arm64 firmware.
 
 ## Others' work
 
@@ -372,7 +396,7 @@ same issue.
 2. **The disk.** The installer with its question, the generator, the directories' new places, the factory reset.
 3. **Snapshot and trial.** The record, the early unit, the check, the way back, `409 UPDATE_TRIAL`, the sync's wait.
 4. **What the user sees.** The banner, the notification, the audit event, the failed version on the update page.
-5. **A kernel that does not start.** The counter in GRUB, once its open points are settled.
+5. **A kernel that does not start.** The counter in GRUB.
 
 ## Tests
 
@@ -390,5 +414,7 @@ By the [VM gate's rule](2026-12-18-vm-gate-design.md), the lowest level that pro
   `admin` able to sign in, and the notification shown. The gate's present step gets the other half: the good update was
   on trial, its image is on the list, its snapshot is gone, and the rollback that the administrator then asks for keeps
   a change made after the trial.
+- **Install gate, for the kernel:** one more twin has an argument with which its kernel panics. The box must come back by
+  itself with the previous image as the default one and the reason recorded.
 - **Both file systems:** the gate takes the file system as an option. It runs with XFS wherever it runs today, and with
   btrfs as well once a day and before a release.

@@ -13,9 +13,13 @@ Describe 'andaru-update-state'
   setup() {
     work=$(mktemp -d)
     mkdir -p "$work/bin" "$work/lib/andaru/engine" "$work/lib/andaru-update" "$work/sysroot/ostree/boot.1/fedora-coreos/k"
-    for image in "$old" "$new" "$third"; do mkdir -p "$work/sysroot/ostree/deploy/$image"; done
+    for image in "$old" "$new" "$third"; do
+      mkdir -p "$work/sysroot/ostree/deploy/$image/usr/lib"
+      printf 'NAME="Andaru"\nPRETTY_NAME="Andaru 2 (Fedora CoreOS 45)"\n' >"$work/sysroot/ostree/deploy/$image/usr/lib/os-release"
+    done
+    mkdir -p "$work/boot/grub2"
+    echo '# counts' >"$work/counter"
     echo old >"$work/lib/andaru/engine/data"
-    printf 'NAME="Andaru"\nPRETTY_NAME="Andaru 2 (Fedora CoreOS 45)"\n' >"$work/os-release"
     printf '%s\n' "$old" >"$work/deployments"
     : >"$work/calls"; : >"$work/fail"; echo xfs >"$work/fs"; echo "$old" >"$work/booted"
     cat >"$work/bin/lib" <<'END'
@@ -38,6 +42,7 @@ case "$*" in
     line=$(sed -n "$(($3 + 1))p" "$work/deployments")
     { echo "$line"; grep -Fxv "$line" "$work/deployments"; } >"$work/d" || :
     mv "$work/d" "$work/deployments"
+    rm -rf "$work/sysroot/ostree/boot.1" # it makes boot.0 instead, and the kernel's link leads nowhere
   fi ;;
 "show --print-metadata-key=ostree.manifest-digest "*) echo "'sha256:$3'" ;;
 *) exit 9 ;;
@@ -87,10 +92,29 @@ END
 [ "$1" = --exchange ] || exec /bin/mv "$@"
 /bin/mv -T "$3" "$3.x" && /bin/mv -T "$4" "$3" && /bin/mv -T "$3.x" "$4" && : >"$work/exchanged"
 END
+    cat >"$work/bin/unshare" <<'END'
+#!/bin/sh
+shift
+exec "$@"
+END
+    cat >"$work/bin/mount" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+echo "mount $*" >>"$work/calls"
+END
+    cat >"$work/bin/grub2-editenv" <<'END'
+#!/bin/sh
+. "$(dirname "$0")/lib"
+case $2 in
+list) cat "$1" ;;
+set) echo "$3" >"$1" ;;
+unset) : >"$1" ;;
+esac
+END
     printf '#!/bin/sh\n. "$(dirname "$0")/lib"\n[ "$(cat "$work/fail")" != exchanged ] || [ ! -e "$work/exchanged" ] || exit 1\nexec /bin/sync "$@"\n' >"$work/bin/sync"
     chmod +x "$work/bin"/*
     PATH="$work/bin:$PATH"
-    export ANDARU_CMDLINE="$work/cmdline" ANDARU_SYSROOT="$work/sysroot" ANDARU_LIB="$work/lib" ANDARU_OS_RELEASE="$work/os-release"
+    export ANDARU_CMDLINE="$work/cmdline" ANDARU_SYSROOT="$work/sysroot" ANDARU_LIB="$work/lib" ANDARU_BOOT="$work/boot" ANDARU_COUNTER="$work/counter"
   }
   cleanup() { rm -rf "$work"; }
   BeforeEach 'setup'
@@ -100,6 +124,7 @@ END
   snapshot="lib/andaru-update/snapshot"
   # boots IMAGE is the start of the early unit when the boot loader's entry leads to IMAGE.
   boots() {
+    mkdir -p "$work/sysroot/ostree/boot.1/fedora-coreos/k"
     ln -sfn "../../../deploy/$1" "$work/sysroot/ostree/boot.1/fedora-coreos/k/0"
     echo "console=tty0 ostree=/ostree/boot.1/fedora-coreos/k/0 rw" >"$work/cmdline"
     echo "$1" >"$work/booted"
@@ -495,5 +520,237 @@ END
     When run sh "$script" clean
     The value "$(left)" should equal 'snapshot '
     The path "$work/lib/andaru-update/gone.reserve" should be exist
+  End
+
+  Describe 'the count of an update'"'"'s starts'
+    counted() { cat "$work/boot/grub2/grubenv" 2>/dev/null; }
+    # stops IMAGE is the shutdown of IMAGE, once the boot loader has its entries for the next start.
+    stops() { echo "$1" >"$work/booted"; sh "$script" arm; }
+
+    It 'begins at the shutdown into an image that has not passed'
+      passed "$old"
+      on_disk "$new" "$old"
+      When call stops "$old"
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=3
+      The contents of file "$work/boot/grub2/custom.cfg" should equal '# counts'
+    End
+    Parameters
+      'the same image' "$old" "$old" "$old"
+      'an image that passed' "$old $new" "$new" "$old"
+      'the way back from a trial' "$old" "$old" "$new"
+      'no image that passed' "" "$new" "$old"
+      'another installation' "$old" fedora-coreos-2/deploy/bbbb.0 "$old"
+    End
+    It "does not begin for $1"
+      # shellcheck disable=SC2086 # a list
+      passed $2
+      on_disk "$3" "$4"
+      When call stops "$4"
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+  End
+
+  Describe 'a shutdown with a count'
+    It 'does not begin one when the second entry is another image'
+      passed "$old"
+      on_disk "$new" "$third" "$old"
+      echo "$old" >"$work/booted"
+      When run sh "$script" arm
+      The status should be success
+      The path "$work/boot/grub2/grubenv" should not be exist
+    End
+    counted() { cat "$work/boot/grub2/grubenv"; }
+    left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; echo "$old" >"$work/booted"; }
+
+    It 'ends it when the next image has passed'
+      left 0
+      passed "$old" "$new"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+    It 'ends it when a factory reset comes before the image has passed'
+      left 2
+      on_disk fedora-coreos-2/deploy/bbbb.0 "$new" "$old"
+      echo "$new" >"$work/booted"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+    It 'leaves the way back alone that could not be made to stay'
+      left back
+      jq -c --arg new "$new" '.failed = {image: $new}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'counts another update afresh'
+      left back
+      jq -c --arg third "$third" '.failed = {image: $third}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=3
+    End
+  End
+
+  Describe 'a counted start'
+    counted() { cat "$work/boot/grub2/grubenv"; }
+    left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; }
+
+    It 'of the update begins its trial, and is counted until it has passed'
+      left 0
+      When call boots "$new"
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=3
+      The value "$(get .trial.boots)" should equal 1
+    End
+    It 'of an image without a way back ends the count'
+      left 0
+      passed
+      When call boots "$new"
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+    It 'of an image that passed ends the count'
+      left 0
+      passed "$new"
+      When call boots "$new"
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
+    It 'of the image before it, once none is left, says that the update did not start'
+      left back
+      When call boots "$old"
+      The status should be success
+      The error should include "$new did not start"
+      The value "$(get '[.trial, .failed.image, .failed.version, .failed.digest, .failed.why, .failed.reverted, .failed.booted]')" \
+        should equal "[null,\"$new\",\"Andaru 2 (Fedora CoreOS 45)\",\"sha256:bbbb\",\"start\",true,null]"
+      The value "$(head -n 1 "$work/deployments")" should equal "$old"
+      The value "$(counted)" should equal ''
+      The value "$(data)" should equal old
+    End
+    It 'of the update that ends while the snapshot is made is one of the three'
+      left 1
+      # The count is looked at while the copy is made. That the copy fails then ends the test's boot soon.
+      printf '#!/bin/sh\ncat "$(dirname "$0")/../boot/grub2/grubenv" >"$(dirname "$0")/../seen"\nexit 1\n' >"$work/bin/cp"
+      chmod +x "$work/bin/cp"
+      When call boots "$new"
+      The status should be success
+      The error should include 'restarting into'
+      The contents of file "$work/seen" should equal andaru_starts=1
+    End
+    It 'puts the state back when the kernel failed at a later start of the trial'
+      on_trial
+      jq -c '.trial += {checks: [{check: "engine"}], detail: "x"}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
+      echo andaru_starts=back >"$work/boot/grub2/grubenv"
+      When call boots "$old"
+      The status should be success
+      The error should include "$new did not start"
+      The value "$(get '[.trial, .failed.image, .failed.why, .failed.reverted, .failed.checks, .failed.detail]')" \
+        should equal "[null,\"$new\",\"start\",true,null,null]"
+      The value "$(data)" should equal old
+      The value "$(counted)" should equal ''
+    End
+    Parameters
+      2
+      0
+    End
+    It "of the image before it changes nothing when somebody chose it in the boot menu with $1 left"
+      left "$1"
+      When call boots "$old"
+      The status should be success
+      The value "$(counted)" should equal "andaru_starts=$1"
+      The value "$(get .failed)" should equal null
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+    End
+  End
+
+  Describe 'a counted way back'
+    counted() { cat "$work/boot/grub2/grubenv"; }
+    left() { passed "$old"; on_disk "$new" "$old"; echo "andaru_starts=$1" >"$work/boot/grub2/grubenv"; }
+
+    It 'is taken again at the next start when it cannot be made to stay'
+      left back
+      echo 'admin set-default' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'not noted'
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'does not become the default image when the count cannot be set'
+      left back
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'does not follow a choice in the boot menu when the last start is counted and that cannot be changed'
+      on_trial
+      echo andaru_starts=0 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When call boots "$old"
+      The status should be failure
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
+    End
+    It 'from a failed check does not wait for the count'
+      on_trial
+      echo "$new" >"$work/booted"
+      echo andaru_starts=3 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When run sh "$script" back
+      The status should be success
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$old"
+      The contents of file "$work/calls" should include 'systemctl --no-block reboot'
+    End
+    It 'is taken again too when the update was on trial'
+      on_trial
+      echo andaru_starts=back >"$work/boot/grub2/grubenv"
+      echo 'admin set-default' >"$work/fail"
+      When call boots "$old"
+      The status should be failure
+      The error should include 'is not the default image'
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'never leaves "back" once the entries have changed places'
+      left back
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'counts on as before'
+      The value "$(head -n 1 "$work/deployments")" should equal "$old"
+      The value "$(counted)" should equal andaru_starts=3
+    End
+    It 'stays after the start of the image before the update'
+      left back
+      echo "$old" >"$work/booted"
+      When run sh "$script" clean
+      The status should be success
+      The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'counts afresh before the entries change places, whoever has them do so'
+      on_trial
+      echo andaru_starts=0 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' unset' >"$work/fail"
+      When call boots "$old"
+      The status should be success
+      The error should include 'counts on as before'
+      The value "$(data)" should equal old
+      The value "$(counted)" should equal andaru_starts=3
+    End
+    It 'ends with the trial, for an update that passed'
+      passed "$old" "$new"
+      on_disk "$new" "$old"
+      echo "$new" >"$work/booted"
+      echo andaru_starts=3 >"$work/boot/grub2/grubenv"
+      When run sh "$script" clean
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
   End
 End

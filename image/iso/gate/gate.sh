@@ -22,8 +22,9 @@
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration, a change
 #     made on the update included (update.sh);
 #   - while an update is on trial, a change is refused; what fails on the box is noted for the trial of the next one;
-#   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it
-#     (#712);
+#   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it,
+#     and a notification says so (#712);
+#   - after an update whose kernel panics, the boot loader starts the image before it, which stays the default one;
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
 #     chosen, on the box installed, updated and reset (var.sh);
 #   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
@@ -100,15 +101,15 @@ blob() {
 	mv "$2" "$1/blobs/sha256/$3"
 	echo "{\"digest\": \"sha256:$3\", \"size\": $4}"
 }
-# add_layer LAYOUT [DROP-IN]: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so
-# another digest, which it prints. The engine's unit gets the text DROP-IN.
+# add_layer LAYOUT [FILE TEXT]: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so
+# another digest, which it prints. FILE, below /usr/lib, gets the text TEXT.
 add_layer() {
 	tmp=$1/new
 	mkdir -p "$tmp/usr/share/andaru"
 	echo "The install gate's update" >"$tmp/usr/share/andaru/gate-update"
 	if [ -n "${2:-}" ]; then
-		mkdir -p "$tmp/usr/lib/systemd/system/andaru-engine.service.d"
-		echo "$2" >"$tmp/usr/lib/systemd/system/andaru-engine.service.d/gate.conf"
+		mkdir -p "$(dirname "$tmp/usr/lib/$2")"
+		echo "$3" >"$tmp/usr/lib/$2"
 	fi
 	tar -C "$tmp" --owner=0 --group=0 --mode=u=rwX,go=rX -cf "$tmp/layer" usr
 	diff=sha256:$(sha256sum "$tmp/layer" | cut -d ' ' -f 1)
@@ -295,6 +296,11 @@ until_check() {
 		sleep 2
 	done
 }
+# told REASON: waits for the notification that an update was undone, for the reason of this message key.
+told() {
+	until_check "no notification tells of the update" \
+		".items | any(.link == \"/system/updates\" and any(.lines[]; .key == \"$1\"))" /api/v1/notifications
+}
 # generate KIND BODY: generates a PKI object and prints its ID.
 generate() {
 	check "generates one of the PKI's $1" 201 '.value.id' POST "/api/v1/pki/$1/generate" "$2"
@@ -382,18 +388,20 @@ same_box() {
 	sign_in "$password"
 	check "the configuration confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
 }
-# rebooted DIGEST [SECONDS]: reboots the box through the web API, and checks that it is the same box on the image DIGEST;
-# with SECONDS, once it has restarted by itself within that time.
+# rebooted DIGEST [SECONDS [TIMES]]: reboots the box through the web API, and checks that it is the same box on the image DIGEST;
+# with SECONDS, once it has restarted by itself TIMES times, once unless given, within that time each.
 rebooted() {
 	mark=$(wc -c <"$console")
 	update reboot 202 .
 	expect 'BdsDxe: starting' 300 # the firmware: the login screen shows the fingerprint too, before the reboot
 	mark=$(wc -c <"$console")
-	if [ -n "${2:-}" ]; then
+	[ -z "${2:-}" ] || for _ in $(seq "${3:-1}"); do
 		expect 'BdsDxe: starting' "$2"
 		mark=$(wc -c <"$console")
-	fi
+	done
+	started=$mark
 	same_box
+	[ -z "${2:-}" ] || ! tail -c "+$((started + 1))" "$console" | grep -aq 'BdsDxe: starting' || fail "the box restarted once more"
 	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
 	update check 200 ".booted.digest == \"$1\" and .staged == null"
 }
@@ -609,10 +617,10 @@ update rollback 200 .rollbackQueued
 rebooted "$installed"
 
 log "an update whose engine cannot start"
-broken=$(add_layer "$work/image" '[Service]
+cp "$work/image/index.json" "$work/healthy.json"
+broken=$(add_layer "$work/image" systemd/system/andaru-engine.service.d/gate.conf '[Service]
 ExecStartPre=+/bin/sh -c "echo after >/var/lib/andaru/gate; touch /var/gate-broken; exit 1"')
 push_update
-rm -r "$work/image"
 root_shell
 as_root before 60 "sh update.sh before $FS" || fail "the box takes no file: $(echo "$out" | tail -n 20)"
 # Not checked for first: after a rollback, bootc goes on naming the update that it knew before as the available one.
@@ -621,7 +629,20 @@ until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/s
 rebooted "$installed" 1200
 root_shell
 as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
+told update.why.checks
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
+
+log "an update whose kernel panics"
+mv "$work/healthy.json" "$work/image/index.json"
+broken=$(add_layer "$work/image" bootc/kargs.d/90-gate.toml 'kargs = ["rdinit=/nonexistent"]')
+push_update
+rm -r "$work/image"
+update stage 202 .
+until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/system/update
+rebooted "$installed" 300 3
+root_shell
+as_root unstarted 60 'sh update.sh unstarted' || fail "the box after the update that did not start: $(echo "$out" | tail -n 20)"
+told update.why.start
 
 if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"

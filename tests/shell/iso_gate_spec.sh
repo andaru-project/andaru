@@ -202,8 +202,8 @@ one
 usr/share/andaru/gate-update
 same'
   End
-  It 'gives the engine of an image that must fail a drop-in'
-    When call layered '[Service]'
+  It 'gives an image that must fail a file more'
+    When call layered systemd/system/andaru-engine.service.d/gate.conf '[Service]'
     The output should include usr/lib/systemd/system/andaru-engine.service.d/gate.conf
     The output should end with same
   End

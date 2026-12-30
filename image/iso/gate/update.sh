@@ -13,6 +13,7 @@
 #   update.sh before FS               leaves in the state what the failed update must not change
 #   update.sh undone FS               the box came back from an update whose engine did not start: the update ran, and the
 #                                     state is the one from before it
+#   update.sh unstarted               the box came back from an update whose kernel panicked
 # The first two write to /etc, so that they hold after the update. What verifies an image,
 # /etc/containers/policy.json, stays the image's own.
 set -eu
@@ -24,11 +25,17 @@ updates=/var/lib/andaru-update
 settled() {
 	while [ -n "$(find $updates -mindepth 1 -maxdepth 1 \( -name 'snapshot*' -o -name 'gone.*' \))" ]; do sleep 2; done
 }
+uncounted() {
+	counter=$(grub2-editenv /boot/grub2/grubenv list) # not into a pipe, which would hide a failure
+	echo "$counter"
+	case $counter in *andaru_starts*) return 1 ;; esac
+}
+# The box's own check for updates, up to 16 minutes after a boot, holds the lock that staging an update needs. The API
+# refuses to stage during one, but one that starts just after the API's 202 still fails the staging.
+no_check() { systemctl stop andaru-update-check.timer andaru-update-check.service; }
 case $1 in
 registry)
-	# A check of its own, up to 16 minutes after the boot, holds the lock that staging an update needs. The API refuses
-	# to stage during one, but one that starts just after the API's 202 still fails the staging.
-	systemctl stop andaru-update-check.timer andaru-update-check.service
+	no_check
 	# In place of the file that names the Quay mirror: a second entry for REPO would not take its mirror away.
 	cat >/etc/containers/registries.conf.d/50-andaru-mirror.conf <<CONF
 [[registry]]
@@ -49,6 +56,8 @@ passed)
 	until /usr/libexec/andaru-update-state passed; do sleep 2; done
 	settled
 	cat $updates/record.json
+	# An image that cannot end the boot loader's count would be sent back by it after some starts.
+	uncounted
 	jq -e --argjson count "$2" '(.passed | length) == $count and .trial == null and .failed == null' $updates/record.json
 	;;
 trial)
@@ -63,8 +72,7 @@ over)
 	mv $updates/record.gate $updates/record.json
 	;;
 before)
-	# The box's own check could take the lock, as at registry.
-	systemctl stop andaru-update-check.timer andaru-update-check.service
+	no_check
 	echo before >/var/lib/andaru/gate
 	# On btrfs, what a process of an add-on may make in its storage.
 	if [ "$2" = btrfs ]; then
@@ -75,14 +83,24 @@ before)
 	;;
 undone)
 	settled
+	no_check # for the update after this one
 	cat $updates/record.json
 	jq -e '.trial == null and .failed.why == "checks" and .failed.reverted and any(.failed.checks[]; .check == "engine")' $updates/record.json
 	[ -e /var/gate-broken ]
 	[ "$(cat /var/lib/andaru/gate)" = before ]
 	[ "$2" != btrfs ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
 	;;
+unstarted)
+	no_check # it could take the lock from the factory reset too
+	cat $updates/record.json
+	jq -e '.trial == null and .failed.why == "start" and .failed.reverted' $updates/record.json
+	# The box's own arguments, by which it restarted, and the image that runs as the first entry.
+	grep -qw panic=10 /proc/cmdline
+	ostree admin status --json | jq -e '.deployments[0].booted'
+	uncounted
+	;;
 *)
-	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS" >&2
+	echo "usage: update.sh registry REPO ADDRESS | trust REPO | passed COUNT | trial | over | before FS | undone FS | unstarted" >&2
 	exit 2
 	;;
 esac

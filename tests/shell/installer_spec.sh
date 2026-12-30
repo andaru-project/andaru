@@ -511,7 +511,7 @@ enp2s0 52:54:00:aa:bb:02'
       The status should equal 0
       The output should include 'andaru-install: coreos-installer install /dev/sda'
       # 1050624 units of 512 bytes are 525312 KiB; 12 GiB on is 13108224.
-      The contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --ignition-file $DEST_IGN
+      The contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --append-karg panic=10 --ignition-file $DEST_IGN
 sgdisk --disk-guid=R --move-second-header /dev/sda
 udevadm settle
 sgdisk --new=5:13108224K:0 --change-name=5:andaru-var /dev/sda
@@ -539,7 +539,7 @@ umount MNT"
       When call write_install
       The status should equal 0
       The output should include 'andaru-install: mkfs.btrfs'
-      The line 1 of contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --append-karg andaru.fs=btrfs --append-karg andaru.btrfs.compress=lzo --append-karg andaru.btrfs.atime=on --append-karg andaru.btrfs.autodefrag=on --ignition-file $DEST_IGN"
+      The line 1 of contents of file "$work/log" should equal "coreos-installer install /dev/sda --console tty0 --console ttyS0,115200n8 --append-karg panic=10 --append-karg andaru.fs=btrfs --append-karg andaru.btrfs.compress=lzo --append-karg andaru.btrfs.atime=on --append-karg andaru.btrfs.autodefrag=on --ignition-file $DEST_IGN"
       The contents of file "$work/log" should end with "mkfs.btrfs -q -f /dev/sda5
 mount -o rw /dev/sda4 MNT
 xfs_growfs MNT

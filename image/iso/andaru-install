@@ -503,9 +503,10 @@ write_install() {
 	stray=$(other_partitions "$block" "$DISK_NAME")
 	[ -z "$stray" ] || { echo "andaru-install: remove the disk with $(spaced "$stray"): the installed system could take it for its own" >&2; return 1; }
 	serial=$(serial_console)
-	set --
+	# A kernel that panics restarts the box, after time to read why: the boot loader counts the starts of an update.
+	set -- --append-karg panic=10
 	# The installed system's own arguments: the generator that mounts /var reads them, and a factory reset keeps them.
-	[ "$FS" != btrfs ] || set -- --append-karg andaru.fs=btrfs --append-karg "andaru.btrfs.compress=$BTRFS_COMPRESS" \
+	[ "$FS" != btrfs ] || set -- "$@" --append-karg andaru.fs=btrfs --append-karg "andaru.btrfs.compress=$BTRFS_COMPRESS" \
 		--append-karg "andaru.btrfs.atime=$BTRFS_ATIME" --append-karg "andaru.btrfs.autodefrag=$BTRFS_AUTODEFRAG"
 	step coreos-installer install "$DISK" --console tty0 --console "$serial,115200n8" "$@" --ignition-file "$DEST_IGN" || return
 	# Fedora CoreOS's first boot does this while the disk GUID is still the image's; once the root partition is grown,

@@ -37,6 +37,7 @@ func TestReasonOfAFailedUpdate(t *testing.T) {
 		`{"image":"i","why":"checks","checks":[{"check":"engine"}]}`:         whyChecksText,
 		`{"image":"i","why":"checks"}`:                                       whyUnknownResult,
 		`{"image":"i","why":"boots"}`:                                        whyBootsText,
+		`{"image":"i","why":"start"}`:                                        whyStartText,
 		`{"image":"i","why":"left","checks":[{"check":"engine"}]}`:           whyLeftText,
 		`{"image":"i","why":"snapshot","detail":"cp: No space left"}`:        whySnapshotText,
 		`{"image":"i","why":"snapshot"}`:                                     whySnapshotText,
