@@ -10,12 +10,14 @@ set -eu
 version=${1:?version}
 base=${2:?package database of the base}
 koji=https://kojipkgs.fedoraproject.org/packages
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 # with_source: PACKAGE SOURCE_RPM lines as PACKAGE URL. The path at Koji is the source RPM's name, version and release.
 # The keys that sign packages are in the database too, as gpg-pubkey.
 with_source() {
 	LC_ALL=C sort | awk -v koji="$koji" '
-		!NF || $1 ~ /^gpg-pubkey-/ { next }
+		$1 ~ /^gpg-pubkey-/ { next }
 		!match($2, /-[^-]+-[^-]+\.src\.rpm$/) { print "sources.sh: " $1 " names no source RPM" >"/dev/stderr"; bad = 1; next }
 		{
 			split(substr($2, RSTART + 1, RLENGTH - 1 - length(".src.rpm")), v, "-")
@@ -47,17 +49,19 @@ The Go modules and npm packages built into them are in the image, by name and ve
 https://proxy.golang.org/<module>/@v/<version>.zip, and that of Go itself https://go.dev/dl/<version>.src.tar.gz.
 https://registry.npmjs.org/<package>/<version> names the archive of an npm package.
 
-All other packages are Fedora's, unchanged. The source of each is the source RPM at the address after its name, on the
+All other packages are Fedora's. The source of each is the source RPM at the address after its name, on the
 servers of the Fedora project. A release that is not a prerelease has copies of them among its files:
 https://github.com/andaru-project/andaru/releases
 
 TEXT
 
-image=$(rpm -qa --qf '%{NEVRA} %{SOURCERPM}\n')
-printf '%s\n' "$image" | with_source
+rpm -qa --qf '%{NEVRA} %{SOURCERPM}\n' >"$work/image"
+with_source <"$work/image" >"$work/shipped"
+cat "$work/shipped"
 
 echo
 echo "Only on the install ISO, in the live system that runs the installer:"
-live=$(rpm --dbpath "$base" -qa --qf '%{NEVRA} %{SOURCERPM}\n')
-live=$(printf '%s\n' "$live" | grep -vxF "$image" || :)
-printf '%s\n' "$live" | with_source
+rpm --dbpath "$base" -qa --qf '%{NEVRA} %{SOURCERPM}\n' >"$work/base"
+with_source <"$work/base" >"$work/live"
+# grep exits with 1 when the image has every package of the base.
+grep -vxFf "$work/shipped" "$work/live" || [ $? = 1 ]

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Archives the source RPMs that the notices of a release name (image/sources.sh, #770), with the notices: Fedora may
 # remove old ones. GitHub refuses a release asset of 2 GiB, so the archive is in parts, OUT.00 and on:
-#   cat OUT.* | tar -x
-# Needs curl and rpm, and about 6 GB beside OUT.
+#   cat OUT.* | tar -xf -
+# Needs curl and rpm, and beside OUT twice the space of the source RPMs.
 #   source-rpms.sh OUT NOTICE...
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 OUT NOTICE..." >&2; exit 2; }

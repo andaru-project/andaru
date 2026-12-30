@@ -520,7 +520,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends rpm
           mkdir "$RUNNER_TEMP/sources"
-          sh scripts/ci/source-rpms.sh "$RUNNER_TEMP/sources/andaru-$VERSION-sources.tar" "$RUNNER_TEMP/notices/"*
+          sh scripts/ci/source-rpms.sh "$RUNNER_TEMP/sources/andaru-$VERSION-sources.tar" \
+            "$RUNNER_TEMP/notices/andaru-$VERSION-x86_64-SOURCES.txt" "$RUNNER_TEMP/notices/andaru-$VERSION-aarch64-SOURCES.txt"
           ls -l "$RUNNER_TEMP/sources" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep the archive
@@ -693,5 +694,7 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --verify-tag --title "Andaru $VERSION" --notes "$notes"
           # Every file that was summed.
-          cut -d' ' -f3- SHA256SUMS | xargs gh release upload "$TAG" --clobber SHA256SUMS SHA256SUMS.cosign.bundle
+          files=$(cut -d' ' -f3- SHA256SUMS)
+          # shellcheck disable=SC2086 # one argument per file
+          gh release upload "$TAG" --clobber $files SHA256SUMS SHA256SUMS.cosign.bundle
           gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"

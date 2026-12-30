@@ -53,6 +53,13 @@ moby-engine-29.1-1.fc45.x86_64 $koji/moby-engine/29.1/1.fc45/src/moby-engine-29.
     End
   End
 
+  It 'names no package twice when the image has all of its base'
+    cp "$work/image" "$work/base"
+    last() { notice | tail -1; }
+    When call last
+    The output should start with 'Only on the install ISO'
+  End
+
   It 'fails for a package without a source RPM'
     echo 'odd-1-1.x86_64 (none)' >>"$work/image"
     When call notice

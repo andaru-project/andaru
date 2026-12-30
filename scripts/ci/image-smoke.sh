@@ -250,13 +250,14 @@ for d in andaru/go andaru/npm pfblockerng/go; do
 	[ -n "$(ls "/usr/share/licenses/$d")" ] || fail "/usr/share/licenses/$d is empty"
 done
 # The license files of each package, by the names image/rpm-licenses.sh looks for (#771).
-rpm -qa --qf "[%{=NAME} %{FILENAMES}\n]" >/tmp/files
+rpm -qa --qf "[%{FILENAMES}\n]" >/tmp/files
 missing=$(grep -iE "/usr/share/(doc|licenses)/.*/([^/]*(licen[cs]e|copying|copyright)[^/]*|notice[^/]*|l?gpl[^/]*|bsd)\$" /tmp/files |
-	while read -r p f; do [ -e "$f" ] || [ -s "/usr/share/licenses/$p/${f##*/}" ] || echo "$f"; done)
+	while read -r f; do [ -e "$f" ] || echo "$f"; done)
 [ -z "$missing" ] || fail "license files are missing: $missing"
 # The notice of where the source is (#770) names the source RPM of each package, and the commit of pfBlockerNG.
 notice=/usr/share/licenses/andaru/SOURCES.txt
-rpm -qa --qf "%{NEVRA} %{SOURCERPM}\n" | grep -v "^gpg-pubkey-" >/tmp/packages || fail "the image has no packages"
+rpm -qa --qf "%{NEVRA} %{SOURCERPM}\n" >/tmp/all
+grep -v "^gpg-pubkey-" /tmp/all >/tmp/packages || fail "the image has no packages"
 sed -n "s| https://.*/| |p" "$notice" >/tmp/named
 left=$(grep -vxFf /tmp/named /tmp/packages) || :
 [ -z "$left" ] || fail "$notice does not say where the source is of: $left"
