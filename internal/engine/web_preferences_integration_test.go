@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,8 +47,8 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	// A session needs a live generation to take its authorization from.
 	liveGenerationFixture(t, ctx, stateDir, configuration)
 	const origin = "https://router.example"
-	onTrial := false
-	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
+	onTrial, unreadable := false, false
+	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }, trialUnreadable: func() bool { return unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
 	signIn := func(name string) identity.LoginResult {
 		t.Helper()
 		var login identity.LoginResult
@@ -118,7 +119,9 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	expect(call(http.MethodPut, `{}`), http.StatusConflict, "UPDATE_TRIAL")
 	trial := func(r *http.Request) { r.URL.Path = updateTrialPath }
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true}`)
-	onTrial = false
+	unreadable = true
+	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true,"recordUnreadable":true}`)
+	onTrial, unreadable = false, false
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":false}`)
 	expect(call(http.MethodGet, "", trial, without("Cookie")), http.StatusUnauthorized, "")
 	expect(call(http.MethodPost, `{}`, trial), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
@@ -145,6 +148,35 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	if !slices.Equal(sessions.activity, []bool{false, true}) {
 		t.Fatalf("a poll, then a read, authenticated as activity %v", sessions.activity)
 	}
+
+	// The account is deleted, its document with it, while a save of its own is past every check.
+	login = signIn("second")
+	handler.identities = &deletedDuringSave{Store: store, delete: func() {
+		revision, err := store.Revision(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.DeleteAccount(ctx, second.ID, revision); err != nil {
+			t.Fatal(err)
+		}
+		removePreferences(stateDir, second.ID)
+	}}
+	expect(call(http.MethodPut, `{"mine":true}`), http.StatusUnauthorized, "")
+	if _, err = os.Lstat(filepath.Join(stateDir, "preferences", second.ID+".json")); !os.IsNotExist(err) {
+		t.Errorf("the deleted account's document is back: %v", err)
+	}
+}
+
+// deletedDuringSave deletes the account once a save's token has been checked, the last check before it writes.
+type deletedDuringSave struct {
+	identity.Store
+	delete func()
+}
+
+func (s *deletedDuringSave) ValidateCSRF(ctx context.Context, selector, secret, csrfSelector, csrfSecret string) error {
+	err := s.Store.ValidateCSRF(ctx, selector, secret, csrfSelector, csrfSecret)
+	s.delete()
+	return err
 }
 
 // sessionActivity records whether each session check counts as the session's activity.

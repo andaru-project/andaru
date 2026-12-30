@@ -48,7 +48,11 @@ func (h *webAPI) updateTrial(w http.ResponseWriter, r *http.Request, source stri
 	if _, _, _, _, _, ok := h.cookiePrincipal(w, r, source); !ok {
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]bool{"onTrial": h.coordinator.onTrial != nil && h.coordinator.onTrial()})
+	answer := map[string]bool{"onTrial": h.coordinator.onTrial != nil && h.coordinator.onTrial()}
+	if h.coordinator.trialUnreadable != nil && h.coordinator.trialUnreadable() {
+		answer["recordUnreadable"] = true // changes are refused, and maybe no check runs that would end that
+	}
+	writeJSON(w, r, http.StatusOK, answer)
 }
 
 // noteFaults has PID 1 write down each minute what fails on the box, which a later update's trial leaves out: the engine's

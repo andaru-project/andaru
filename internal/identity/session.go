@@ -20,8 +20,11 @@ const (
 	sessionSelectorBytes = 32
 	sessionSecretBytes   = 32
 	sessionIdleSeconds   = int64(30 * 60)
-	sessionAbsolute      = 12 * time.Hour
-	maxAccountSessions   = 5
+	// A session last used later than this from now is over: the clock was set back, and nothing says how long it went
+	// unused. A clock that is kept right goes back by less.
+	sessionAheadSeconds = int64(60)
+	sessionAbsolute     = 12 * time.Hour
+	maxAccountSessions  = 5
 )
 
 type sessionCredentials struct {
@@ -240,7 +243,7 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 		return LoginResult{}, ErrAuthentication
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`, accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
+		(expires_at<=? OR last_seen_at<=? OR last_seen_at>? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`, accountID, now, now-sessionIdleSeconds, now+sessionAheadSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return LoginResult{}, err
 	}
 	// Never a session of a newer epoch, which a sign-in that a change of the authorization overtook would end otherwise.
@@ -261,6 +264,11 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 		CSRFSecret:    credentialPair(credentials.csrfSelector[:], credentials.csrfSecret[:]),
 		ExpiresAt:     expires,
 	}, nil
+}
+
+// sessionOver says whether a session's time is over; the deletes of over sessions in SQL say the same.
+func sessionOver(now, lastSeen, expires int64) bool {
+	return expires <= now || lastSeen <= now-sessionIdleSeconds || lastSeen > now+sessionAheadSeconds
 }
 
 // AuthenticateSession checks a browser session. A request that is not activity (a poll) leaves its idle time running.
@@ -297,7 +305,7 @@ func (s *store) AuthenticateSession(ctx context.Context, selector, secret string
 		return Principal{}, err
 	}
 	now := time.Now().Unix()
-	if len(storedHash) != sha256.Size || storedAuthEpoch < 0 || storedAccountEpoch < 0 || storedPasswordEpoch < 0 || expires <= now || lastSeen <= now-sessionIdleSeconds {
+	if len(storedHash) != sha256.Size || storedAuthEpoch < 0 || storedAccountEpoch < 0 || storedPasswordEpoch < 0 || sessionOver(now, lastSeen, expires) {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE session_selector=?", selectorBytes); err != nil {
 			return Principal{}, err
 		}
@@ -383,7 +391,7 @@ func (s *store) ValidateCSRF(ctx context.Context, sessionSelector, sessionSecret
 	if len(storedSessionHash) != sha256.Size || len(storedCSRFSelector) != sessionSelectorBytes || len(storedCSRFHash) != sha256.Size ||
 		subtle.ConstantTimeCompare(providedSessionHash[:], storedSessionHash) != 1 ||
 		subtle.ConstantTimeCompare(csrfSelectorBytes, storedCSRFSelector) != 1 ||
-		subtle.ConstantTimeCompare(providedCSRFHash[:], storedCSRFHash) != 1 || expires <= now || lastSeen <= now-sessionIdleSeconds {
+		subtle.ConstantTimeCompare(providedCSRFHash[:], storedCSRFHash) != 1 || sessionOver(now, lastSeen, expires) {
 		return ErrAuthentication
 	}
 	return nil
@@ -470,8 +478,8 @@ func (s *store) ListSessions(ctx context.Context, accountID string, authorizatio
 	}
 	now := time.Now().Unix()
 	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`,
-		accountID, now, now-sessionIdleSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
+		(expires_at<=? OR last_seen_at<=? OR last_seen_at>? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`,
+		accountID, now, now-sessionIdleSeconds, now+sessionAheadSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT session_selector,created_at,last_seen_at,expires_at

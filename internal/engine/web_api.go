@@ -508,6 +508,12 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			unavailable(err)
 			return
 		}
+		// A deletion of the account removes its document, maybe before this wrote it.
+		if _, err = h.identities.GetAccount(r.Context(), principal.Account.ID); errors.Is(err, identity.ErrNotFound) {
+			removePreferences(h.stateDir, principal.Account.ID)
+			writeAuthenticationFailure(w, r)
+			return
+		}
 	default:
 		methodNotAllowed(w, r, "GET, PUT")
 		return
@@ -523,7 +529,7 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 	}
 	principal, selector, secret, _, _, err := h.readCookiePrincipal(r, userActivity(r))
 	if errors.Is(err, identity.ErrAuthentication) {
-		clearSessionCookie(w)
+		// The cookie stays: by the time this arrives, the browser may hold that of a newer session. A dead one is harmless.
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

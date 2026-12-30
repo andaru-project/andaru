@@ -78,7 +78,7 @@
         "summary": "Whether an update is on trial, during which every change is refused with 409 UPDATE_TRIAL",
         "x-andaru-web-auth-route": true,
         "responses": {
-          "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
+          "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean", "description": "Every change is refused"}, "recordUnreadable": {"type": "boolean", "description": "Present and true when changes are refused because the record of the updates cannot be read, which no check may ever end"}}}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
           "403": {"$ref": "#/components/responses/OtherSession"},
