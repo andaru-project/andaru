@@ -203,25 +203,87 @@ func halfPlaced(t *testing.T, files map[string]string) *bench {
 	return b
 }
 
-// The catch-all does not wait for nft, which may fail or hang: without it, the factory network's DHCP would run on every
-// port, WAN's too.
-func TestFenceKeepsThePortsDownWithoutNft(t *testing.T) {
+// The catch-all comes before anything that may hang or fail, a command or a write: without it, the factory network's DHCP
+// would run on every port, WAN's too, once the boot unit's time is over.
+func TestBootKeepsThePortsDownFirst(t *testing.T) {
 	b := newBench(t)
 	b.live(filtered(one, "11"))
-	b.reboot()
-	if err := os.MkdirAll(filepath.Join(b.net.root, "run"), 0o755); err != nil {
+	if err := b.r.Activate(t.Context(), b.gen(filtered(two, "22"))); err != nil {
 		t.Fatal(err)
 	}
-	b.net.fail = "nft"
-	ran := false
-	b.net.onRun = func(command string) {
-		ran = true
+	b.reboot()
+	steps := 0
+	check := func(step string) {
+		steps++
 		if !b.exists(catchAllPath[1:]) {
-			t.Errorf("no catch-all before %q", command)
+			t.Errorf("no catch-all before %q", step)
 		}
 	}
-	if err := b.r.fence(t.Context()); err == nil || !ran {
-		t.Errorf("fence with nft failing: %v, ran a command: %v", err, ran)
+	b.net.fail = "nft"
+	b.net.onRun = check
+	b.r.failAt = func(step string) error {
+		check(step)
+		return nil
+	}
+	if err := b.r.Boot(t.Context()); err == nil || steps == 0 {
+		t.Errorf("boot with nft failing: %v after %d steps", err, steps)
+	}
+	check("the end")
+}
+
+// A generation keeps the catch-all only if it has one.
+func TestBootLeavesOnlyTheGenerationsFiles(t *testing.T) {
+	for _, files := range []map[string]string{one, withCatchAll(one)} {
+		b := newBench(t)
+		b.live(files)
+		b.reboot()
+		if err := b.r.Boot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		b.wantDisk(files)
+	}
+}
+
+// A filter that is completed as it is loaded, as one with management zones is, needs no disk that takes writes.
+func TestBootLoadsACompletedFilterFromAReadOnlyDisk(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a directory without the permission")
+	}
+	b := newBench(t)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: `# management-zones ["tailscale0"]` + "\n" + script("11")})
+	b.reboot()
+	if err := os.WriteFile(filepath.Join(b.dir, "lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(b.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(b.dir, 0o700) })
+	_ = b.r.Boot(t.Context()) // what it cannot write, it reports
+	b.wantRestored()
+}
+
+// An apply that the reboot undid is recorded so also when only the last write of the pointers goes through.
+func TestBootRecordsTheUndoneApplyOnceItCan(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	b.r.failAt = func(step string) error {
+		if step == "boot:pointers-pending" {
+			return errors.New("input/output error")
+		}
+		return nil
+	}
+	if err := b.r.Boot(t.Context()); err == nil || !strings.Contains(err.Error(), "input/output error") {
+		t.Errorf("boot does not say that a write failed: %v", err)
+	}
+	b.wantPointers(1, 0, 0, 1)
+	if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonReboot) {
+		t.Errorf("state = %+v", g.State)
 	}
 }
 

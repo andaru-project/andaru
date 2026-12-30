@@ -93,10 +93,3 @@ func (r Realizer) bare() []placed {
 	}
 	return nil
 }
-
-// fence leaves a host on which no generation runs with its bare filter and, once set up, the catch-all:
-// DHCPv4 uses packet sockets that bypass the filter, so only the catch-all keeps WAN from taking a lease. It comes first:
-// nft may hang until the boot unit's time is over.
-func (r Realizer) fence(ctx context.Context) error {
-	return errors.Join(r.place(nil, r.bare()), r.bareFilter(ctx))
-}

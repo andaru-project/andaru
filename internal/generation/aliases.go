@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -144,6 +145,9 @@ func (r Realizer) FillAliases(ctx context.Context) error {
 // loadScript runs nft -f on a script written beside the generations.
 func (r Realizer) loadScript(ctx context.Context, script []byte) error {
 	f, err := os.CreateTemp(r.dir(), "filter-*.nft")
+	if err != nil { // a disk mounted read-only, from which a boot still restores
+		f, err = os.CreateTemp(filepath.Join(r.Root, "/run"), "andaru-filter-*.nft")
+	}
 	if err != nil {
 		return err
 	}

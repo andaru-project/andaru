@@ -168,7 +168,7 @@ func TestBootWithoutConfirmed(t *testing.T) {
 }
 
 // Every candidate fails on a tree with no baseline to go back to, as on the image. A confirmed generation means the
-// box was set up even without kept copies (uplink management keeps none), so it is fenced either way.
+// box was set up even without kept copies (uplink management keeps none), so it gets deny-all and the catch-all either way.
 func TestBootWithEveryCandidateFailing(t *testing.T) {
 	for _, setUp := range []bool{false, true} {
 		b := newBench(t)
