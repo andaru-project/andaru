@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
@@ -160,10 +160,10 @@ describe('PfbUpdateScreen', () => {
     // An answer that refuses the next one is known again.
     updating = false;
     answer = () => jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.', details: [] } });
-    cleanup();
-    renderUpdate();
-    fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The Update was not started');
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByText('The Update was not started')).toBeInTheDocument();
     expect(screen.queryByText('The Update may have started')).toBeNull();
   });
 
