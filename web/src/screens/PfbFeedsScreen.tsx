@@ -278,7 +278,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       )}
                       {checked && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>}
                     </Table.Td>
-                    <Table.Td className={`${used ? 'labelled' : ''} ${failed ? '' : 'beside'}`} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
+                    <Table.Td className={used ? 'labelled' : failed ? undefined : 'beside'} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
                     <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">

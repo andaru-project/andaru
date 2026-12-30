@@ -127,7 +127,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
       <Table.Td data-label={t('common.name')} data-column="name">
         <Group gap="xs">
           <Text size="sm" fw={600} ff="monospace">{list.name}</Text>
-          {listFailures(status, list).length > 0 && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
+          {list.enabled && listFailures(status, list).length > 0 && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
         </Group>
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>

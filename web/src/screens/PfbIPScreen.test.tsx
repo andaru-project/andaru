@@ -75,13 +75,16 @@ describe('PfbIPScreen', () => {
   it('colors a state and not an action, so that red means a failure', async () => {
     const exempt: PfbIPList = { ...unsaved, id: 'ipl_5', name: 'Spare', action: 'exempt', outbound: undefined };
     const alias: PfbIPList = { ...unsaved, id: 'ipl_6', name: 'Mine', action: 'alias', outbound: undefined };
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, unsaved, exempt, alias) });
+    const off: PfbIPList = { ...deny, id: 'ipl_7', name: 'Resting', enabled: false };
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, unsaved, exempt, alias, off) });
     renderIP();
     await screen.findByText('Drop', { selector: 'p' });
     const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
     // Once in the state, and once beside the name, where the styles show it on a phone only.
-    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b)])).toEqual([['Name', 'red'], ['State', 'red']]);
+    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b), b.closest('.narrow-only') !== null])).toEqual([['Name', 'red', true], ['State', 'red', false]]);
+    // A list that is off shares the feed that failed, and its state says only that it is off.
+    expect(within(rowOf('Resting')).queryByText('Failed')).toBeNull();
   });
 
   it('lists a family in Core\'s order with what the status knows of each list', async () => {

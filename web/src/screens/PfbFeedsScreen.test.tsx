@@ -289,6 +289,10 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
     expect(rowOf(table, 'isc').textContent).toContain('MineOffList offWithoutFeed off');
     // The state stands beside the name on a phone too, where the styles show it.
+    expect(within(rowOf(table, 'own')).getAllByText('Failed').map((b) => b.closest('.narrow-only') !== null)).toEqual([true, false]);
+    // A list has any name, so it stands on a line of its own.
+    expect(within(rowOf(table, 'isc')).getByRole('button', { name: 'Open list Mine' }).closest('td')).not.toHaveClass('beside');
+    expect(within(rowOf(table, 'own')).getByText('In no list')).toBeInTheDocument();
     expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
     expect(rowOf(table, 'version').textContent).toContain('Own versionDailyFlex');

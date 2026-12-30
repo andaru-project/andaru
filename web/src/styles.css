@@ -667,12 +667,14 @@ path.traffic-sent {
   }
 
   /* A compact row on a narrow screen: its name and state on the first line, with its buttons beside
-     them, then its values. The headings stay for assistive technology; a value that does not explain itself shows its own before it. */
+     them, then its values. The headings stay for assistive technology; a value that does not explain itself shows
+     its own before it. */
   .compact tr {
     column-gap: var(--mantine-spacing-xs);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     padding-block: 0.4rem;
+    position: relative;
     row-gap: 0;
   }
 
@@ -680,22 +682,29 @@ path.traffic-sent {
     grid-column: 1 / -1;
     overflow-wrap: anywhere;
     padding-block: 0.1rem;
-    position: relative;
   }
 
   .compact td:first-child {
     align-self: center;
-    grid-column: 1;
   }
 
-  .compact td:first-child:not(:has(~ .row-actions)) {
-    grid-column: 1 / -1;
+  .compact td:first-child:has(~ .row-actions) {
+    grid-column: 1;
   }
 
   .compact td.row-actions {
     grid-column: 2;
     grid-row: 1;
     max-width: 11rem;
+  }
+
+  /* A button that names what it opens shows the whole name. */
+  .compact .row-actions .mantine-Button-root {
+    height: auto;
+  }
+
+  .compact .row-actions .mantine-Button-label {
+    white-space: normal;
   }
 
   .compact td:first-child .mantine-Group-root {
@@ -713,9 +722,20 @@ path.traffic-sent {
     grid-column: 2;
   }
 
-  /* A link reaches over the lines around it, so that it adds no height. */
+  /* A link reaches over the lines around it, and lies above them, so that it adds no height. Two links that wrap keep
+     clear of each other. */
   .compact td .mantine-Anchor-root {
     margin-block: calc((1lh - 2.75rem) / 2);
+    position: relative;
+  }
+
+  .compact td .mantine-Group-root:has(> .mantine-Anchor-root + .mantine-Anchor-root) {
+    row-gap: calc(2.75rem - 1lh);
+  }
+
+  /* So does a link at the end of the first cell from a field below it. */
+  .compact td:first-child .mantine-Group-root:has(> .mantine-Anchor-root) {
+    margin-bottom: 0.75rem;
   }
 
   .compact td[data-label][data-label]::before {
