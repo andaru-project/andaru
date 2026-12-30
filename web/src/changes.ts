@@ -117,10 +117,18 @@ export function differences(live: Declaration, head: Declaration, changes: Array
 }
 
 // useCountdown shows the time left until end, on the clock of performance.now(). It is display only: the server owns
-// the end and what happens then. The clock is an external store: its time is taken when an end appears and on each tick, so the first
-// render is already right and every snapshot read between ticks returns the same value. Seconds left round down, so a
-// countdown never shows time that is not left.
+// the end and what happens then.
 export function useCountdown(end: number | undefined) {
+  const seconds = useSecondsLeft(end);
+  if (seconds === undefined) return '';
+  const two = (n: number) => String(n).padStart(2, '0');
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}:${two(seconds % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
+}
+
+// The clock is an external store: its time is taken when an end appears and on each tick, so the first render is already right
+// and every snapshot read between ticks returns the same value. Seconds left round down, so that no time shows that is not left.
+export function useSecondsLeft(end: number | undefined) {
   const clock = useRef({ end: NaN, now: 0 });
   const subscribe = useCallback((tick: () => void) => {
     if (end === undefined) return () => {};
@@ -136,16 +144,7 @@ export function useCountdown(end: number | undefined) {
     return clock.current.now;
   };
   const now = useSyncExternalStore(subscribe, snapshot);
-  if (end === undefined) return '';
-  const seconds = Math.max(0, Math.floor((end - now) / 1000));
-  const two = (n: number) => String(n).padStart(2, '0');
-  const minutes = Math.floor(seconds / 60);
-  return minutes < 60 ? `${minutes}:${two(seconds % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
-}
-
-// windowOver says that a countdown has ended: the engine confirms nothing after it.
-export function windowOver(remaining: string) {
-  return remaining === '0:00';
+  return end === undefined ? undefined : Math.max(0, Math.floor((end - now) / 1000));
 }
 
 // fieldChanges lists the top-level fields that differ between two versions of one object, for display only.

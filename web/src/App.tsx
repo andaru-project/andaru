@@ -49,7 +49,7 @@ export function App() {
   const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
   // Why the page could not ask for the session when it started; the person may still be signed in.
-  const [unreachable, setUnreachable] = useState<{ title: string; text: string } | null>(null);
+  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: string } | null>(null);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -83,9 +83,9 @@ export function App() {
       if (error instanceof ApiError && error.status === 401) {
         setSession(null);
       } else if (error instanceof ApiError && error.status === 0) {
-        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text') });
+        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry: t('app.disconnected.retry') });
       } else {
-        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error) });
+        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry: t('app.unavailable.retry') });
       }
     } finally {
       setLoading(false);
@@ -127,7 +127,7 @@ export function App() {
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={() => void connect()}>{unreachable.retry}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

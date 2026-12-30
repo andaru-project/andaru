@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Menu, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ApiClient, reportError } from './api';
+import { ApiClient, ApiError, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
@@ -124,7 +124,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const navigate = useNavigate();
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
   const [accountError, setAccountError] = useState('');
-  const [signOutError, setSignOutError] = useState('');
+  const [signOutError, setSignOutError] = useState<{ title: string; text: string } | null>(null);
   // WireGuard client private keys generated in this authenticated session stay strictly in memory (never persisted or sent to the appliance) and are cleared on logout/session loss.
   const [wgClientPrivateKeys, setWgClientPrivateKeys] = useState<Record<string, string>>({});
 
@@ -293,11 +293,13 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   };
 
   async function signOut() {
-    setSignOutError('');
+    setSignOutError(null);
     try {
       await onLogout();
     } catch (error) {
-      reportError(error, onSessionLost, setSignOutError);
+      // Without the engine's own answer (none at all, or the web server's 502) the sign-out may have worked.
+      const refused = error instanceof ApiError && error.status !== 0 && error.status !== 502;
+      reportError(error, onSessionLost, (text) => setSignOutError({ title: refused ? t('shell.signOutFailed') : t('shell.signOutUnknown'), text }));
       window.scrollTo(0, 0); // the message is at the top of the page, the menu at hand everywhere
     }
   }
@@ -383,7 +385,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
       navBadges={navBadges}
     >
       <Stack>
-        {signOutError && <Alert color="red" role="alert" title={t('shell.signOutFailed')}>{signOutError}</Alert>}
+        {signOutError && <Alert color="red" role="alert" title={signOutError.title}>{signOutError.text}</Alert>}
         {accountError && <Alert color="red" role="alert" title={t('shell.accountFailed')}>{accountError}</Alert>}
         {/* Review and apply owns these controls on its own page. */}
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}

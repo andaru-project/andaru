@@ -171,11 +171,15 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-it('keeps the session and says so when the sign-out is refused, and signs out on the next try', async () => {
+it.each([
+  ['the engine refuses it', () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } }), 'You are still signed in', 'Try again later.'],
+  ['the engine does not answer the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } }), 'Andaru did not confirm that you signed out', 'Not available.'],
+  ['no answer comes', () => new TypeError('offline'), 'Andaru did not confirm that you signed out', 'Cannot reach the Andaru service.'],
+])('keeps the page and says so when %s on a sign-out, and signs out on the next try', async (_, failed, title, text) => {
   let ready = false;
   const fetchMock = fetchRoutes({
     '/api/v1/session': session([]),
-    'DELETE /api/v1/session': () => (ready ? new Response(null, { status: 204 }) : jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } })),
+    'DELETE /api/v1/session': () => (ready ? new Response(null, { status: 204 }) : failed()),
   });
   render(<App />);
   const signOut = async () => {
@@ -185,7 +189,7 @@ it('keeps the session and says so when the sign-out is refused, and signs out on
 
   const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   await signOut();
-  expect(await screen.findByRole('alert', { name: 'You are still signed in' })).toHaveTextContent('Try again later.');
+  expect(await screen.findByRole('alert', { name: title })).toHaveTextContent(text);
   expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
   ready = true;
   await signOut();
@@ -199,10 +203,10 @@ it('offers a retry instead of the sign-in form when the service cannot answer ye
   fetchRoutes({ '/api/v1/session': () => (ready ? jsonResponse(200, session([])) : jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } })) });
   render(<App />);
 
-  expect(await screen.findByRole('alert', { name: 'The Andaru service is not ready' })).toHaveTextContent('Try again later.');
+  expect(await screen.findByRole('alert', { name: 'Andaru could not be opened' })).toHaveTextContent('Try again later.');
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   ready = true;
-  await userEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
 });
 
