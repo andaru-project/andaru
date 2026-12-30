@@ -115,6 +115,21 @@ func TestBackupReadsTheAddOnsCredentials(t *testing.T) {
 	}
 }
 
+func TestBackupNamesTheSettingItCannotHold(t *testing.T) {
+	dir := t.TempDir()
+	for setting, value := range map[string]string{"note": "", "retry_factor": "1.5"} {
+		cfg := filepath.Join(dir, setting)
+		source := "targets:\n  - {id: sw-1, driver: snmp, endpoint: 192.0.2.1, settings: {version: 2c, " + setting + ": " + value + "}}\n"
+		if err := os.WriteFile(cfg, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := runBackup([]string{"--config", cfg, "--output", cfg + ".age"})
+		if err == nil || !strings.Contains(err.Error(), `device "sw-1"`) || !strings.Contains(err.Error(), `setting "`+setting+`"`) {
+			t.Errorf("%s: %v", setting, err)
+		}
+	}
+}
+
 func TestRestoreRefusesALineBreak(t *testing.T) {
 	_, _, err := configurationOf([]devices.Device{{ID: "sw", Secrets: map[string]string{"key": "one\ntwo=three"}}})
 	if err == nil || strings.Contains(err.Error(), "three") {

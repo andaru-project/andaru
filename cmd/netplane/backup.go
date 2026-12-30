@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/netplane/config"
 	"github.com/andaru-project/andaru/internal/netplane/devices"
 )
@@ -44,6 +45,9 @@ func runBackup(args []string) error {
 	}
 	list := make([]devices.Device, 0, len(cfg.Targets))
 	for _, t := range cfg.Targets {
+		if key, unfit := jsonprofile.Unfit(t.Settings); unfit {
+			return fmt.Errorf("device %q: a backup cannot hold its setting %q, which has an empty value, or a number that is not whole or is too long", t.ID, key)
+		}
 		for key, ref := range t.SecretRefs {
 			if t.ResolvedSecrets[key] == "" { // a device that is on fails to load without it
 				fmt.Fprintf(os.Stderr, "device %q goes without its %s: %s is not set\n", t.ID, key, ref.Secret)
