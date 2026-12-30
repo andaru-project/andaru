@@ -7,8 +7,28 @@ import (
 	"testing"
 )
 
-// A clock that is set back must not lengthen a session: how long it went unused is unknown then. A minute is allowed, as a
-// clock that is kept right is set back a little now and then.
+func TestSessionOver(t *testing.T) {
+	const now, later = int64(1_800_000_000), int64(1_800_040_000)
+	for _, c := range []struct {
+		name              string
+		lastSeen, expires int64
+		over              bool
+	}{
+		{"just used", now, later, false},
+		{"one second of its idle time left", now - 1799, later, false},
+		{"idle", now - 1800, later, true},
+		{"one second left at all", now, now + 1, false},
+		{"expired", now, now, true},
+		{"used just before the clock went back a little", now + 60, later, false},
+		{"last used in the future", now + 61, later, true},
+	} {
+		if sessionOver(now, c.lastSeen, c.expires) != c.over {
+			t.Errorf("%s: over = %v", c.name, !c.over)
+		}
+	}
+}
+
+// A clock that is set back ends the sessions used just before, wherever a session is looked at.
 func TestASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	ctx := t.Context()
 	store, _ := openTestStore(t)
@@ -16,38 +36,44 @@ func TestASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signIn := func(ahead int) (selector, secret, csrfSelector, csrfSecret string) {
+	signIn := func() LoginResult {
 		t.Helper()
 		login, err := store.AuthenticatePassword(ctx, admin.Login, "unique-admin-password-41", "192.0.2.10", 7)
 		if err != nil {
 			t.Fatal(err)
 		}
-		selector, secret = splitCredential(t, login.SessionCookie)
-		csrfSelector, csrfSecret = splitCredential(t, login.CSRFSecret)
-		selectorBytes, _ := base64.RawURLEncoding.DecodeString(selector)
-		if _, err = store.db.ExecContext(ctx, "UPDATE sessions SET last_seen_at=unixepoch()+? WHERE session_selector=?", ahead, selectorBytes); err != nil {
-			t.Fatal(err)
+		return login
+	}
+	setBack := func(sessions ...LoginResult) {
+		t.Helper()
+		for _, login := range sessions {
+			selector, _ := splitCredential(t, login.SessionCookie)
+			selectorBytes, _ := base64.RawURLEncoding.DecodeString(selector)
+			if _, err := store.db.ExecContext(ctx, "UPDATE sessions SET last_seen_at=last_seen_at+3600 WHERE session_selector=?", selectorBytes); err != nil {
+				t.Fatal(err)
+			}
 		}
-		return selector, secret, csrfSelector, csrfSecret
 	}
-	// Set back by half the allowance, which leaves the test's own time out of it.
-	selector, secret, csrfSelector, csrfSecret := signIn(30)
-	if err = store.ValidateCSRF(ctx, selector, secret, csrfSelector, csrfSecret); err != nil {
-		t.Errorf("a token after a small correction: %v", err)
-	}
+	// A sign-in drops them before it counts, or they would push out the session that is not over.
+	kept := signIn()
+	setBack(signIn(), signIn(), signIn(), signIn())
+	last := signIn()
+	selector, secret := splitCredential(t, kept.SessionCookie)
 	if _, err = store.AuthenticateSession(ctx, selector, secret, 7, false); err != nil {
-		t.Errorf("a session after a small correction: %v", err)
+		t.Errorf("a sign-in pushed out a live session: %v", err)
 	}
-	selector, secret, csrfSelector, csrfSecret = signIn(3600)
+	setBack(last)
+	selector, secret = splitCredential(t, last.SessionCookie)
+	csrfSelector, csrfSecret := splitCredential(t, last.CSRFSecret)
 	if err = store.ValidateCSRF(ctx, selector, secret, csrfSelector, csrfSecret); !errors.Is(err, ErrAuthentication) {
-		t.Errorf("a token of a session last used an hour from now: %v", err)
+		t.Errorf("its token: %v", err)
 	}
 	if _, err = store.AuthenticateSession(ctx, selector, secret, 7, true); !errors.Is(err, ErrAuthentication) {
-		t.Errorf("a session last used an hour from now: %v", err)
+		t.Errorf("a request with it: %v", err)
 	}
-	signIn(3600)
+	setBack(signIn())
 	if sessions, err := store.ListSessions(ctx, admin.ID, 7); err != nil || len(sessions) != 1 {
-		t.Errorf("sessions listed: %+v, %v; want the first alone", sessions, err)
+		t.Errorf("sessions listed: %+v, %v; want the live one alone", sessions, err)
 	}
 }
 

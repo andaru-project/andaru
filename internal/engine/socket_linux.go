@@ -273,10 +273,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	coordinator.standby = settingsRepository.standby
 	onTrial := func() bool { return update.OnTrial(update.Root) }
 	coordinator.onTrial, settingsRepository.onTrial = onTrial, onTrial
-	coordinator.trialUnreadable = func() bool {
-		_, err := update.ReadRecord(update.Root)
-		return err != nil
-	}
+	coordinator.readTrial = func() (bool, error) { return update.ReadTrial(update.Root) }
 	reconcileAccounts := func(ctx context.Context) error { return coordinator.reconcileProviderAccounts(ctx, store) }
 	// The settings and the role as they are, whose accounts a crash, or a change while this node stood by, left behind.
 	catchUpAccounts := func() {

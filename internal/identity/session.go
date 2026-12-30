@@ -21,7 +21,8 @@ const (
 	sessionSecretBytes   = 32
 	sessionIdleSeconds   = int64(30 * 60)
 	// A session last used later than this from now is over: the clock was set back, and nothing says how long it went
-	// unused. A clock that is kept right goes back by less.
+	// unused. A clock that is kept right goes back by less. A step back that the session's idle time hides goes unseen,
+	// so a session may go unused for up to twice its idle time and this.
 	sessionAheadSeconds = int64(60)
 	sessionAbsolute     = 12 * time.Hour
 	maxAccountSessions  = 5
@@ -242,8 +243,7 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 	if currentAccountEpoch != accountEpoch || currentPasswordEpoch != passwordEpoch {
 		return LoginResult{}, ErrAuthentication
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR last_seen_at>? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`, accountID, now, now-sessionIdleSeconds, now+sessionAheadSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
+	if err = deleteOverSessions(ctx, tx, accountID, now, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return LoginResult{}, err
 	}
 	// Never a session of a newer epoch, which a sign-in that a change of the authorization overtook would end otherwise.
@@ -266,9 +266,17 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 	}, nil
 }
 
-// sessionOver says whether a session's time is over; the deletes of over sessions in SQL say the same.
+// sessionOver says whether a session's time is over; deleteOverSessions says the same in SQL.
 func sessionOver(now, lastSeen, expires int64) bool {
 	return expires <= now || lastSeen <= now-sessionIdleSeconds || lastSeen > now+sessionAheadSeconds
+}
+
+// deleteOverSessions deletes the account's sessions whose time is over or whose epochs have passed.
+func deleteOverSessions(ctx context.Context, tx *sql.Tx, accountID string, now int64, accountEpoch, passwordEpoch, authorizationEpoch uint64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
+		(expires_at<=? OR last_seen_at<=? OR last_seen_at>? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`,
+		accountID, now, now-sessionIdleSeconds, now+sessionAheadSeconds, accountEpoch, passwordEpoch, authorizationEpoch)
+	return err
 }
 
 // AuthenticateSession checks a browser session. A request that is not activity (a poll) leaves its idle time running.
@@ -477,9 +485,7 @@ func (s *store) ListSessions(ctx context.Context, accountID string, authorizatio
 		return nil, err
 	}
 	now := time.Now().Unix()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id=? AND
-		(expires_at<=? OR last_seen_at<=? OR last_seen_at>? OR account_epoch<>? OR password_epoch<>? OR auth_epoch<?)`,
-		accountID, now, now-sessionIdleSeconds, now+sessionAheadSeconds, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
+	if err = deleteOverSessions(ctx, tx, accountID, now, accountEpoch, passwordEpoch, authorizationEpoch); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT session_selector,created_at,last_seen_at,expires_at

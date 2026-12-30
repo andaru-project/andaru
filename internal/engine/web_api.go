@@ -508,8 +508,9 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			unavailable(err)
 			return
 		}
-		// A deletion of the account removes its document, maybe before this wrote it.
-		if _, err = h.identities.GetAccount(r.Context(), principal.Account.ID); errors.Is(err, identity.ErrNotFound) {
+		// A deletion of the account removes its document, maybe before this wrote it. A browser that has left does not
+		// change that, and a store that cannot tell is no reason to lose the document.
+		if _, err = h.identities.GetAccount(context.WithoutCancel(r.Context()), principal.Account.ID); errors.Is(err, identity.ErrNotFound) {
 			removePreferences(h.stateDir, principal.Account.ID)
 			writeAuthenticationFailure(w, r)
 			return
@@ -544,7 +545,9 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 	if !h.validateCSRF(w, r, selector, secret) {
 		return
 	}
+	ended := false // by this request, not by another that came first
 	err = h.identities.LogoutWithIntent(r.Context(), selector, secret, func(target string) error {
+		ended = true
 		_, auditErr := h.coordinator.audits.Append(r.Context(), audit.Event{
 			Actor: principal.Actor, Source: source, Action: audit.ActionSessionLogout, Target: target,
 			Result: audit.ResultSuccess, Category: audit.CategoryGeneral,
@@ -563,7 +566,9 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		writeIdentityUnavailable(w, r, msg.New(webLogoutUnavailable), err)
 		return
 	}
-	clearSessionCookie(w)
+	if ended {
+		clearSessionCookie(w)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

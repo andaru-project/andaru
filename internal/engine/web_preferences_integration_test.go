@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,8 +48,8 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	// A session needs a live generation to take its authorization from.
 	liveGenerationFixture(t, ctx, stateDir, configuration)
 	const origin = "https://router.example"
-	onTrial, unreadable := false, false
-	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }, trialUnreadable: func() bool { return unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
+	onTrial, unreadable := false, error(nil)
+	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }, readTrial: func() (bool, error) { return onTrial, unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
 	signIn := func(name string) identity.LoginResult {
 		t.Helper()
 		var login identity.LoginResult
@@ -119,9 +120,9 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	expect(call(http.MethodPut, `{}`), http.StatusConflict, "UPDATE_TRIAL")
 	trial := func(r *http.Request) { r.URL.Path = updateTrialPath }
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true}`)
-	unreadable = true
-	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true,"recordUnreadable":true}`)
-	onTrial, unreadable = false, false
+	unreadable = errors.New("the record is damaged")
+	expect(call(http.MethodGet, "", trial), http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE")
+	onTrial, unreadable = false, nil
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":false}`)
 	expect(call(http.MethodGet, "", trial, without("Cookie")), http.StatusUnauthorized, "")
 	expect(call(http.MethodPost, `{}`, trial), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
@@ -149,9 +150,17 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 		t.Fatalf("a poll, then a read, authenticated as activity %v", sessions.activity)
 	}
 
-	// The account is deleted, its document with it, while a save of its own is past every check.
+	// A save that cannot tell whether the account still exists keeps the document.
 	login = signIn("second")
-	handler.identities = &deletedDuringSave{Store: store, delete: func() {
+	handler.identities = &duringSave{Store: store, account: errors.New("the store is busy"), checked: func() {}}
+	expect(call(http.MethodPut, `{"kept":true}`), http.StatusOK, `{"kept":true}`)
+	handler.identities = store
+	expect(call(http.MethodGet, ""), http.StatusOK, `{"kept":true}`)
+
+	// The account is deleted, its document with it, and its browser leaves, while a save of its own is past every check.
+	leaving, leave := context.WithCancel(ctx)
+	handler.identities = &duringSave{Store: store, checked: func() {
+		defer leave()
 		revision, err := store.Revision(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -161,21 +170,30 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 		}
 		removePreferences(stateDir, second.ID)
 	}}
-	expect(call(http.MethodPut, `{"mine":true}`), http.StatusUnauthorized, "")
+	expect(call(http.MethodPut, `{"mine":true}`, func(r *http.Request) { *r = *r.WithContext(leaving) }), http.StatusUnauthorized, "")
 	if _, err = os.Lstat(filepath.Join(stateDir, "preferences", second.ID+".json")); !os.IsNotExist(err) {
 		t.Errorf("the deleted account's document is back: %v", err)
 	}
 }
 
-// deletedDuringSave deletes the account once a save's token has been checked, the last check before it writes.
-type deletedDuringSave struct {
+// duringSave calls checked once a save's token has been checked, the last check before it writes, and then fails the look
+// for its account with account, if that is an error.
+type duringSave struct {
 	identity.Store
-	delete func()
+	checked func()
+	account error
 }
 
-func (s *deletedDuringSave) ValidateCSRF(ctx context.Context, selector, secret, csrfSelector, csrfSecret string) error {
+func (s *duringSave) GetAccount(ctx context.Context, id string) (identity.Account, error) {
+	if s.account != nil {
+		return identity.Account{}, s.account
+	}
+	return s.Store.GetAccount(ctx, id)
+}
+
+func (s *duringSave) ValidateCSRF(ctx context.Context, selector, secret, csrfSelector, csrfSecret string) error {
 	err := s.Store.ValidateCSRF(ctx, selector, secret, csrfSelector, csrfSecret)
-	s.delete()
+	s.checked()
 	return err
 }
 
