@@ -80,7 +80,7 @@ func TestStoreSnapshotRates(t *testing.T) {
 		t.Fatalf("unexpected computed rates: %+v", snap2.Links[0].Rates)
 	}
 
-	// Verify indexed device lookup & merged state.
+	// A device is found by its ID in the merged state.
 	state := st.LoadState()
 	if dev := state.Device("openwrt:02:51:0a:00:00:01"); dev == nil || dev.PrimaryMAC != "02:51:0a:00:00:01" || len(state.Devices) != 1 || len(state.Links) != 1 {
 		t.Fatalf("state = %+v", state)
@@ -354,7 +354,7 @@ func TestDeleteTargetDropsWhatWasReadOfIt(t *testing.T) {
 	}
 	save("kept", t0)
 	save("gone", t0)
-	st.DeleteTarget("gone")
+	st.DeleteTargets("gone")
 	if state := st.LoadState(); len(state.Devices) != 1 || state.Device("seen-by-kept") == nil {
 		t.Fatalf("devices = %+v, want only the kept target's", state.Devices)
 	}
@@ -416,5 +416,75 @@ func TestRefusedSnapshotKeepsTheLastState(t *testing.T) {
 	}
 	if _, err := st.SaveSnapshot(bad); err == nil || st.LoadState().Device("d") == nil {
 		t.Errorf("err = %v, state = %+v", err, st.LoadState())
+	}
+}
+
+// counted is a reading of t of one second per n, of links that have received rx bytes.
+func counted(n int, rx uint64, links ...string) *driver.Snapshot {
+	snap := &driver.Snapshot{TargetID: "t", CollectedAt: time.Date(2026, 1, 2, 3, 4, 5+n, 0, time.UTC)}
+	for _, name := range links {
+		snap.Links = append(snap.Links, model.Link{DeviceID: "d", IfName: name, Counters: &model.PortCounters{RxBytes: rx}})
+	}
+	return snap
+}
+
+// The next bitrate is worked out from the last reading that was kept, not from a refused one after it.
+func TestRefusedSnapshotKeepsTheCounterReadings(t *testing.T) {
+	st := New()
+	if _, err := st.SaveSnapshot(counted(0, 1000, "p1")); err != nil {
+		t.Fatal(err)
+	}
+	bad, nan := counted(30, 4000, "p1"), math.NaN()
+	bad.Links[0].SFP = &model.SfpDom{Present: true, TempC: &nan}
+	if _, err := st.SaveSnapshot(bad); err == nil {
+		t.Fatal("no error")
+	}
+	next := counted(40, 5000, "p1")
+	if _, err := st.SaveSnapshot(next); err != nil {
+		t.Fatal(err)
+	}
+	if rates := next.Links[0].Rates; rates == nil || rates.RxBps != 800 { // 4000 bytes in 40 seconds
+		t.Errorf("rates = %+v, want 800 bit/s", rates)
+	}
+}
+
+// Counter readings are kept of the links in the last snapshot only, so that a device that names its links anew at each
+// poll does not fill the memory. One poll without its counters does not cost a link its bitrate at the next.
+func TestCounterReadingsAreOfTheLastLinks(t *testing.T) {
+	st := New()
+	uncounted := counted(3, 0, "p3", "p4")
+	uncounted.Links[0].Counters = nil
+	last := counted(4, 1500, "p1", "p3")
+	for i, snap := range []*driver.Snapshot{counted(0, 1000, "p1", "p2"), counted(1, 1000, "p2", "p3"), counted(2, 1000, "p3"), uncounted, last} {
+		if _, err := st.SaveSnapshot(snap); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(st.targets["t"].counters); got != len(snap.Links) {
+			t.Errorf("snapshot %d has %d links, and %d counter readings are kept", i, len(snap.Links), got)
+		}
+	}
+	if last.Links[0].Rates != nil || last.Links[1].Rates == nil || last.Links[1].Rates.RxBps != 2000 {
+		t.Errorf("rates: a link that was gone %+v, one without counters once %+v", last.Links[0].Rates, last.Links[1].Rates)
+	}
+}
+
+// Two targets that saw one device at the same moment give the same answer at every read.
+func TestStateIsMergedInTheOrderOfTheTargets(t *testing.T) {
+	st := New()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, id := range []string{"e", "b", "d", "a", "c"} {
+		if _, err := st.SaveSnapshot(&driver.Snapshot{TargetID: id, Devices: []model.Device{{ID: "dev", Name: id, LastSeen: at}}, Links: []model.Link{{DeviceID: "dev", IfName: id}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 20 {
+		state := st.LoadState()
+		order := ""
+		for _, l := range state.Links {
+			order += l.IfName
+		}
+		if order != "abcde" || len(state.Devices) != 1 || state.Devices[0].Name != "a" {
+			t.Fatalf("links %s, devices %+v", order, state.Devices)
+		}
 	}
 }

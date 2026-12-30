@@ -58,6 +58,13 @@ type Scheduler struct {
 	// pollLocks serializes polls of one target (one a read started vs a manual API poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
 	pollLocks sync.Map // target ID -> *targetPolls
+
+	// topologyMu guards the last solved graph and the state it is of, and keeps topology.updated events in the order of
+	// the states they tell of.
+	topologyMu sync.Mutex
+	solved     topology.Graph
+	solvedFrom *store.NetworkState // nil before the first
+	solvedAt   uint64              // the store's revision
 }
 
 // targetPolls is held while its target is polled, and guards what is known of the target's polls.
@@ -169,10 +176,10 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		// A failure like any other: the target's retained devices must still go offline.
 		err = fmt.Errorf("unknown driver %q", cfg.Driver)
 	}
+	if ctx.Err() != nil {
+		return ctx.Err() // shutdown or caller cancellation: no failure of the target, and what was read may lack parts
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err() // shutdown or caller cancellation, not a target failure
-		}
 		err = withoutSecrets(err, cfg.ResolvedSecrets)
 	}
 	polls.began, polls.ended = began, time.Now()
@@ -181,24 +188,22 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	if s.superseded(cfg) {
 		return nil
 	}
+	var prev *driver.Snapshot
+	if err == nil {
+		if snap.TargetID == "" {
+			snap.TargetID = cfg.ID
+		}
+		if snap.CollectedAt.IsZero() {
+			snap.CollectedAt = now
+		}
+		snap.PollInterval = s.pollInterval(cfg)
+		prev, err = s.store.SaveSnapshot(snap) // an answer that cannot be kept is a failure too
+	}
 	if err != nil {
 		// On every failure past the threshold, as a mark could fail.
 		if s.recordError(cfg, now, err) >= offlineAfterFailures {
 			s.markOffline(cfg, now, polls)
 		}
-		return err
-	}
-	if snap.TargetID == "" {
-		snap.TargetID = cfg.ID
-	}
-	if snap.CollectedAt.IsZero() {
-		snap.CollectedAt = now
-	}
-
-	snap.PollInterval = s.pollInterval(cfg)
-	prev, err := s.store.SaveSnapshot(snap)
-	if err != nil {
-		s.recordError(cfg, now, err)
 		return err
 	}
 
@@ -251,11 +256,6 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
 	defer polls.Unlock()
 
 	now := time.Now().UTC()
-	if snap.CollectedAt.IsZero() {
-		snap.CollectedAt = now
-	}
-	snap.Normalize()
-
 	cfg := driver.TargetConfig{ID: snap.TargetID, Driver: "andaru"}
 	prev, err := s.store.SaveSnapshot(snap)
 	if err != nil {
@@ -300,17 +300,35 @@ func (s *Scheduler) markOffline(cfg driver.TargetConfig, now time.Time, polls *t
 	}
 }
 
-// publishTopology says that the topology, which is solved when it is read, may have changed.
+// Topology is the graph of the devices and the state it was solved from, which callers share and do not change. It is
+// solved once for each change of the state, however often it is read: one device can report enough neighbors to make
+// that slow.
+func (s *Scheduler) Topology() (*store.NetworkState, topology.Graph) {
+	s.topologyMu.Lock()
+	defer s.topologyMu.Unlock()
+	return s.topologyLocked()
+}
+
+func (s *Scheduler) topologyLocked() (*store.NetworkState, topology.Graph) {
+	if revision := s.store.Revision(); s.solvedFrom == nil || s.solvedAt != revision {
+		s.solvedFrom, s.solvedAt = s.store.LoadState(), revision
+		s.solved = topology.Solve(s.solvedFrom, time.Now().UTC())
+	}
+	return s.solvedFrom, s.solved
+}
+
+// publishTopology says that the topology may have changed.
 func (s *Scheduler) publishTopology(targetID string) {
 	if s.bus == nil {
 		return
 	}
-	now := time.Now().UTC()
-	graph := topology.Solve(s.store.LoadState(), now)
+	s.topologyMu.Lock()
+	defer s.topologyMu.Unlock()
+	_, graph := s.topologyLocked()
 	s.bus.Publish(events.Event{
 		Type:      events.TopologyUpdated,
 		Severity:  events.SeverityInfo,
-		Timestamp: now,
+		Timestamp: time.Now().UTC(),
 		TargetID:  targetID,
 		Summary:   msg.New(pollerTopologyUpdated).With(map[string]any{"nodes": len(graph.Nodes), "edges": len(graph.Edges)}),
 	})

@@ -31,13 +31,14 @@ func (n *NetworkState) Device(id string) *model.Device {
 // Store holds what was last read of each target, in memory only: it starts empty, and the first read of the devices
 // after a start fills it again (Scheduler.PollDue).
 type Store struct {
-	mu      sync.Mutex
-	targets map[string]*targetState
+	mu       sync.Mutex
+	targets  map[string]*targetState
+	revision uint64
 }
 
 type targetState struct {
-	snapshot []byte // JSON, so that nobody who changes a snapshot after a save or a load changes this one
-	counters map[linkID]counterReading
+	snapshot []byte                    // JSON, so that nobody who changes a snapshot after a save or a load changes this one
+	counters map[linkID]counterReading // of the snapshot's links only
 }
 
 type linkID struct{ deviceID, ifName string }
@@ -54,11 +55,21 @@ func New() *Store {
 	return &Store{targets: map[string]*targetState{}}
 }
 
-// DeleteTarget drops everything read of a target.
-func (s *Store) DeleteTarget(id string) {
+// DeleteTargets drops everything read of the targets, of all at once.
+func (s *Store) DeleteTargets(ids ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.targets, id)
+	for _, id := range ids {
+		delete(s.targets, id)
+	}
+	s.revision++
+}
+
+// Revision changes with every change of the state: a state loaded after a revision was read is of that one or later.
+func (s *Store) Revision() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.revision
 }
 
 // maxCounterGap bounds the time between two counter readings used for a bitrate; after a
@@ -80,7 +91,8 @@ func (s *Store) ForgetCounters(targetID string) {
 }
 
 // SaveSnapshot normalizes snap, computes its links' bitrates from their previous counter readings, and keeps a copy of
-// it as the target's last state. Returns the previous snapshot for diffing (nil on first poll).
+// it as the target's last state. Returns the previous snapshot for diffing (nil on first poll). A snapshot that it
+// refuses changes nothing.
 func (s *Store) SaveSnapshot(snap *driver.Snapshot) (*driver.Snapshot, error) {
 	if snap == nil || snap.TargetID == "" {
 		return nil, errors.New("snapshot and target_id are required")
@@ -92,12 +104,10 @@ func (s *Store) SaveSnapshot(snap *driver.Snapshot) (*driver.Snapshot, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t := s.targets[snap.TargetID]
 	var prev *driver.Snapshot
-	if t == nil {
-		t = &targetState{counters: map[linkID]counterReading{}}
-	} else {
-		prev = decode(t.snapshot)
+	var readings map[linkID]counterReading
+	if t := s.targets[snap.TargetID]; t != nil {
+		prev, readings = decode(t.snapshot), t.counters
 	}
 
 	// Sections the driver could not refresh keep their last data for a while, so a failed
@@ -105,16 +115,20 @@ func (s *Store) SaveSnapshot(snap *driver.Snapshot) (*driver.Snapshot, error) {
 	snap.CarryOver(prev, maxCarryOver)
 
 	at := snap.CollectedAt.Round(0) // the wall clock: the monotonic one stands still while the machine is suspended
-	maps.DeleteFunc(t.counters, func(_ linkID, last counterReading) bool { return at.Sub(last.at) > maxCounterGap })
+	counters := map[linkID]counterReading{}
 	for i := range snap.Links {
 		l := &snap.Links[i]
+		link := linkID{l.DeviceID, l.IfName}
+		last, known := readings[link]
+		elapsed := at.Sub(last.at)
+		known = known && elapsed <= maxCounterGap
 		if l.Counters == nil {
+			if known {
+				counters[link] = last
+			}
 			continue
 		}
 		l.Rates = nil // known only from two readings that can be compared
-		link := linkID{l.DeviceID, l.IfName}
-		last, known := t.counters[link]
-		elapsed := at.Sub(last.at)
 		// At the link's speed, a 32-bit counter may have wrapped more than once: no telling how many times.
 		ambiguous := l.Counters.Counter32 && float64(l.SpeedMbps)*1e6/8*elapsed.Seconds() >= 1<<32
 		// A counter width change (e.g. SNMP falling back from ifXTable) makes the delta meaningless.
@@ -124,15 +138,15 @@ func (s *Store) SaveSnapshot(snap *driver.Snapshot) (*driver.Snapshot, error) {
 				TxBps: model.ComputeBitrate(last.txBytes, l.Counters.TxBytes, elapsed, l.Counters.Counter32),
 			}
 		}
-		t.counters[link] = counterReading{at: at, rxBytes: l.Counters.RxBytes, txBytes: l.Counters.TxBytes, counter32: l.Counters.Counter32}
+		counters[link] = counterReading{at: at, rxBytes: l.Counters.RxBytes, txBytes: l.Counters.TxBytes, counter32: l.Counters.Counter32}
 	}
 
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return nil, fmt.Errorf("marshal snapshot: %w", err)
 	}
-	t.snapshot = raw
-	s.targets[snap.TargetID] = t
+	s.targets[snap.TargetID] = &targetState{snapshot: raw, counters: counters}
+	s.revision++
 	return prev, nil
 }
 
@@ -170,6 +184,7 @@ func (s *Store) MarkTargetOffline(targetID string, at time.Time) (prev, curr *dr
 		return nil, nil, err
 	}
 	t.snapshot = raw
+	s.revision++
 	return prev, curr, nil
 }
 

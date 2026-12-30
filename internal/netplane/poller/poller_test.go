@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -263,12 +264,18 @@ func TestFailingTargetGoesOffline(t *testing.T) {
 	if state := st.LoadState(); len(state.Devices) != 1 || state.Devices[0].Online {
 		t.Fatalf("state devices = %+v", state.Devices)
 	}
-	offline := 0
+	offline, updated := 0, 0
 	for done := false; !done; {
 		select {
 		case ev := <-evCh:
-			if ev.Type == events.DeviceOffline {
+			switch ev.Type {
+			case events.DeviceOffline:
 				offline++
+			case events.TopologyUpdated:
+				updated++
+				if nodes := ev.Summary.Params["nodes"]; nodes != 1 {
+					t.Errorf("topology.updated tells of %v nodes, want 1", nodes)
+				}
 			}
 		default:
 			done = true
@@ -277,20 +284,87 @@ func TestFailingTargetGoesOffline(t *testing.T) {
 	if offline != 1 {
 		t.Fatalf("device.offline events = %d, want 1", offline)
 	}
+	if updated != 2 { // when it was read, and when it went offline
+		t.Errorf("topology.updated events = %d, want 2", updated)
+	}
 }
 
+// Nor is it a success: a driver can answer with what it read before the cancellation, which may lack parts.
 func TestCancelledPollIsNotAFailure(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	for name, answer := range map[string]func(context.Context) (*driver.Snapshot, error){
+		"nothing read": func(ctx context.Context) (*driver.Snapshot, error) { return nil, ctx.Err() },
+		"partly read": func(context.Context) (*driver.Snapshot, error) {
+			return &driver.Snapshot{Devices: []model.Device{{ID: "d"}}}, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			st := store.New()
+			reg := driver.NewRegistry()
+			_ = reg.Register(&mockDriver{kind: "mock", fn: func(c context.Context, _ driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
+				cancel()
+				return answer(c)
+			}})
+			sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
+			err := sched.PollOnce(ctx, driver.TargetConfig{ID: "t1", Driver: "mock", Enabled: true})
+			if status, known := sched.Status()["t1"]; !errors.Is(err, context.Canceled) || known || len(st.LoadState().Devices) != 0 {
+				t.Fatalf("err %v, status %+v, state %+v", err, status, st.LoadState())
+			}
+		})
+	}
+}
+
+// An answer that cannot be kept is a failure like any other: what is shown from before it does not stay online.
+func TestAnswerThatCannotBeKeptIsAFailure(t *testing.T) {
 	st := store.New()
 	reg := driver.NewRegistry()
-	_ = reg.Register(&mockDriver{kind: "mock", fn: func(c context.Context, _ driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
-		cancel()
-		return nil, c.Err()
+	_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, _ driver.TargetConfig, n int32) (*driver.Snapshot, error) {
+		snap := &driver.Snapshot{Devices: []model.Device{{ID: "d", Online: true}}}
+		if n > 1 {
+			nan := math.NaN()
+			snap.Links = []model.Link{{DeviceID: "d", IfName: "p1", SFP: &model.SfpDom{Present: true, TempC: &nan}}}
+		}
+		return snap, nil
 	}})
-	sched := New(reg, st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	_ = sched.PollOnce(ctx, driver.TargetConfig{ID: "t1", Driver: "mock", Enabled: true})
-	if st := sched.Status()["t1"]; st.ConsecutiveFailures != 0 {
-		t.Fatalf("cancellation recorded as failure: %+v", st)
+	sched := New(reg, st, nil, slog.New(slog.DiscardHandler))
+	cfg := driver.TargetConfig{ID: "t1", Driver: "mock", Enabled: true}
+	for n, online := range []bool{true, true, false} {
+		err := sched.PollOnce(t.Context(), cfg)
+		status := sched.Status()["t1"]
+		if (err != nil) != (n > 0) || status.ConsecutiveFailures != n || (status.LastError != nil) != (n > 0) || st.LoadState().Device("d").Online != online {
+			t.Errorf("poll %d: err %v, status %+v, online %v", n+1, err, status, !online)
+		}
+	}
+}
+
+// The topology is solved once for each change of the state, not at each read.
+func TestTopologyIsSolvedOnceForEachChange(t *testing.T) {
+	st := store.New()
+	sched := New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
+	ingest := func(target string) {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: target, Devices: []model.Device{{ID: target, Online: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offline := func() {
+		if _, _, err := st.MarkTargetOffline("a", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last, _ := sched.Topology()
+	for i, step := range []struct {
+		change func()
+		nodes  int
+	}{{func() { ingest("a") }, 1}, {func() { ingest("b") }, 2}, {offline, 2}, {func() { st.DeleteTargets("a", "b") }, 0}} {
+		step.change()
+		state, graph := sched.Topology()
+		if state == last || len(graph.Nodes) != step.nodes {
+			t.Errorf("change %d is not in the topology: %d nodes, want %d", i, len(graph.Nodes), step.nodes)
+		}
+		if again, _ := sched.Topology(); again != state {
+			t.Errorf("solved again without a change after %d", i)
+		}
+		last = state
 	}
 }
 
