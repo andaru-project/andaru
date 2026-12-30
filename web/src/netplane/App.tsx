@@ -37,7 +37,7 @@ export function App() {
   }, []);
 
   // The fetch result is external state. The rule treats the request's setState as derived state.
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
+  // eslint-disable-next-line react/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
   const sessionLost = useCallback(() => {

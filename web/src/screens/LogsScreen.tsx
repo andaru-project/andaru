@@ -90,7 +90,7 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
     return read('', from);
   }, [period, read]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount and on a new filter, not derived state
+  // eslint-disable-next-line react/set-state-in-effect -- fetch on mount and on a new filter, not derived state
   useEffect(() => { void load(); }, [load]);
 
   const periodLabels: Record<Period, string> = { hour: t('logs.period.hour'), day: t('logs.period.day'), week: t('logs.period.week'), all: t('logs.period.all') };
@@ -165,7 +165,7 @@ function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSe
       .finally(() => { if (id === readId.current) setReading(false); });
     readCAs();
   }, [api, onSessionLost, readCAs]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- read on mount, not derived state
+  // eslint-disable-next-line react/set-state-in-effect -- read on mount, not derived state
   useEffect(() => { read(); }, [read]);
 
   const panel = { api, canWrite, onSessionLost, saved, reading, onReload: read, onSaved: (result: SavedObject<LogSettings>) => { setSaved(result); onSaved(); } };

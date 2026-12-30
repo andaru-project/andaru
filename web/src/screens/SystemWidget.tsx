@@ -53,7 +53,7 @@ export interface UpdateNotice {
   navLabel?: string;
 }
 
-// eslint-disable-next-line react-refresh/only-export-components -- shared helper for SystemWidget and Shell
+// eslint-disable-next-line react/only-export-components -- shared helper for SystemWidget and Shell
 export function updateNotice(update?: UpdateStatus): UpdateNotice | null {
   if (!update || !update.supported) return null;
   if (update.rebootNeeded) {
@@ -87,7 +87,7 @@ const safeModeReasonLabel: Record<SafeModeReason, string> = {
   settingsHold: t('system.safeMode.settingsHold'),
 };
 
-// eslint-disable-next-line react-refresh/only-export-components -- shared helper for SystemWidget and Shell
+// eslint-disable-next-line react/only-export-components -- shared helper for SystemWidget and Shell
 export function formatSafeModeReasons(safeMode: SafeModeStatus): string {
   return safeMode.reasons.map((r) => safeModeReasonLabel[r] ?? r).join(', ');
 }

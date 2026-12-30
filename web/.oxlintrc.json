@@ -25,7 +25,8 @@
         "varsIgnorePattern": null,
         "argsIgnorePattern": null,
         "caughtErrorsIgnorePattern": null,
-        "destructuredArrayIgnorePattern": null
+        "destructuredArrayIgnorePattern": null,
+        "reportVarsOnlyUsedAsTypes": true
       }
     ],
     "typescript/ban-ts-comment": "error",
@@ -82,7 +83,7 @@
     }
   ],
   "ignorePatterns": [
-    "dist",
-    "dist-*"
+    "/dist",
+    "/dist-*"
   ]
 }

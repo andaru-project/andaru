@@ -181,7 +181,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   // An upgrade that brings decisions for the same saved head moves no head, so a new build or boot reads it again too.
   const head = changes.data?.head;
   const build = system.data ? `${system.data.info.version} ${system.data.info.bootedAt ?? ''}` : '';
-  const loadUpgrade = useCallback(() => (canReadChanges && head !== undefined ? api.upgradePreview() : Promise.resolve(undefined)), [api, canReadChanges, head, build]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadUpgrade = useCallback(() => (canReadChanges && head !== undefined ? api.upgradePreview() : Promise.resolve(undefined)), [api, canReadChanges, head, build]); // eslint-disable-line react/exhaustive-deps
   const upgrade = useResource(loadUpgrade, onSessionLost);
   const upgradeError = upgrade.error;
   const refreshUpgrade = upgrade.refresh;

@@ -54,7 +54,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
     }
   }, [api, canReadLive, canReadSaved, handleError, session.capabilities]);
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
+  // eslint-disable-next-line react/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void load(); }, [load]);
 
   async function saveRole(input: Omit<Role, 'id' | 'builtIn'>) {
