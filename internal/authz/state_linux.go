@@ -291,22 +291,16 @@ func (l *StateLock) ClearPending(generationID int, phase string) error {
 	if pending.GenerationID != generationID || phase != "" && pending.Phase != phase {
 		return ErrTransitionInProgress
 	}
-	return l.DropPending()
+	return DropPending(l.stateDir)
 }
 
-// DropPending removes whatever transition is staged, readable or not. Only a boot may: the helper and the rollback timer
-// of any it finds went with the reboot.
-func (l *StateLock) DropPending() error {
-	err := os.Remove(filepath.Join(l.stateDir, authorizationTransitionName))
+// DropPending removes whatever transition is staged in stateDir, readable or not. Only a boot may: the helper and the
+// rollback timer of any it finds went with the reboot. It takes no lock, so it makes none where there is none and an
+// unusable one is no obstacle.
+func DropPending(stateDir string) error {
+	err := os.Remove(filepath.Join(stateDir, authorizationTransitionName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return errors.Join(err, syncAuthorizationDir(l.stateDir))
-}
-
-// Staged reports whether a transition is staged in stateDir, readable or not, without taking the lock, which would make
-// one where there is none.
-func Staged(stateDir string) bool {
-	_, err := os.Lstat(filepath.Join(stateDir, authorizationTransitionName))
-	return !errors.Is(err, fs.ErrNotExist)
+	return errors.Join(err, syncAuthorizationDir(stateDir))
 }

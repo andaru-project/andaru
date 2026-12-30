@@ -181,7 +181,9 @@ func TestRollbackQueuedBehindConfirm(t *testing.T) {
 
 func TestConfirmKilledBetweenWrites(t *testing.T) {
 	b := newBench(t)
+	b.r.KeptRoot = filepath.Join(b.net.root, kept.Root)
 	id := b.first()
+	writeFile(t, LANClosurePath(b.dir, id), "lan")
 	killed := errors.New("killed")
 	b.r.failAt = func(step string) error {
 		if step == "confirm:state" {
@@ -201,6 +203,10 @@ func TestConfirmKilledBetweenWrites(t *testing.T) {
 	b.wantPointers(1, 0, 0, 1)
 	if g := b.read(id); g.State.State != Confirmed {
 		t.Fatalf("a confirmed apply was undone by the reboot: %+v", g.State)
+	}
+	// The confirmation had not kept its LAN yet, so the boot does.
+	if got, err := os.ReadFile(filepath.Join(b.r.KeptRoot, "first", "first.json")); string(got) != "lan" {
+		t.Fatalf("first LAN %q, %v", got, err)
 	}
 }
 

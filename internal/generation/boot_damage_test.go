@@ -8,24 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/andaru-project/andaru/internal/authz"
-	"github.com/andaru-project/andaru/internal/kept"
+	"testing/synctest"
 )
 
 const transitionFile = "authorization-transition.json"
 
-// stage stages phase of generation id, as the engine does before it runs the helper.
-func (b *bench) stage(id int, phase string) {
+// stage stages a transition no one can read: a boot removes what it finds without looking at it.
+func (b *bench) stage() {
 	b.t.Helper()
-	lock, err := authz.Acquire(b.t.Context(), b.r.StateDir)
-	if err != nil {
-		b.t.Fatal(err)
-	}
-	defer lock.Close()
-	if err = lock.SetPending(authz.PendingTransition{GenerationID: id, Phase: phase, IdentityRevision: 1, AuthorizationDigest: strings.Repeat("ab", 32)}); err != nil {
-		b.t.Fatal(err)
-	}
+	writeFile(b.t, filepath.Join(b.r.StateDir, transitionFile), "{")
 }
 
 func (b *bench) wantNoTransition() {
@@ -39,113 +30,171 @@ func (b *bench) wantNoTransition() {
 func TestBootEndsAStagedTransition(t *testing.T) {
 	t.Run("before the first pointers", func(t *testing.T) {
 		b := newBench(t)
-		initializeAuthorization(t, b.r.StateDir, "")
-		b.stage(b.gen(one), authz.TransitionActivate)
-		b.reboot()
+		b.gen(one)
+		b.stage()
 		if err := b.r.Boot(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		b.wantNoTransition()
 		b.wantBare(false)
+		// The engine takes a new lock for a box with no authorization state yet.
+		if _, err := os.Lstat(filepath.Join(b.r.StateDir, "authorization.lock")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the boot made the authorization's lock: %v", err)
+		}
 	})
-	t.Run("of an unconfirmed generation", func(t *testing.T) {
+	t.Run("before it restores", func(t *testing.T) {
 		b := newBench(t)
 		b.live(one)
-		initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
-		id := b.gen(two)
-		if err := b.r.Activate(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
-		b.stage(id, authz.TransitionConfirm)
-		b.reboot()
-		if err := b.r.Boot(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		b.wantNoTransition()
-		b.wantDisk(one)
-	})
-	t.Run("that cannot be read", func(t *testing.T) {
-		b := newBench(t)
-		b.live(one)
-		initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
-		if err := os.WriteFile(filepath.Join(b.r.StateDir, transitionFile), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		b.reboot()
-		if err := b.r.Boot(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		b.wantNoTransition()
-		b.wantDisk(one)
-	})
-	t.Run("and the boot is cut short", func(t *testing.T) {
-		b := newBench(t)
-		b.live(one)
-		initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
-		b.stage(1, authz.TransitionConfirm)
+		b.stage()
 		b.reboot()
 		// A boot that the unit's time limit ends while it restores runs no deferred call.
 		restoring := false
-		run := b.r.Run
-		b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if !restoring && filepath.Base(name) == "nft" {
+		b.net.onRun = func(command string) {
+			if !restoring && strings.HasPrefix(command, "nft") {
 				restoring = true
 				b.wantNoTransition()
 			}
-			return run(ctx, name, args...)
 		}
 		if err := b.r.Boot(t.Context()); err != nil || !restoring {
 			t.Fatalf("boot: %v, ran a command: %v", err, restoring)
 		}
+		b.wantDisk(one)
 	})
-}
-
-// A boot that finds no pointers must not make the authorization's lock: the engine takes a new one for a box with no
-// authorization state yet.
-func TestBootWithoutPointersMakesNoAuthorizationLock(t *testing.T) {
-	b := newBench(t)
-	if err := b.r.Boot(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(filepath.Join(b.r.StateDir, "authorization.lock")); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("authorization lock: %v", err)
-	}
 }
 
 // Damage to what a boot reads beside the generations does not keep the confirmed one from coming back.
 func TestBootRestoresDespiteDamage(t *testing.T) {
 	for _, c := range []struct {
-		name   string
-		damage func(b *bench)
+		name, file string
+		damage     func(path string) error
 	}{
-		{"the authorization's lock is not usable", func(b *bench) {
-			if err := os.Chmod(filepath.Join(b.r.StateDir, "authorization.lock"), 0o666); err != nil {
-				b.t.Fatal(err)
-			}
-		}},
-		{"the unconfirmed generation cannot be recorded", func(b *bench) {
-			if err := b.r.Activate(b.t.Context(), b.gen(two)); err != nil {
-				b.t.Fatal(err)
-			}
-			b.r.failAt = func(step string) error {
-				if step == "boot:pointers-pending" {
-					return errors.New("the disk is full")
-				}
-				return nil
-			}
-		}},
+		{"the authorization's lock is not usable", "authorization.lock", func(path string) error { return os.Chmod(path, 0o666) }},
+		{"the authorization's state is not readable", "authorization.json", func(path string) error { return os.WriteFile(path, []byte("{"), 0o600) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
-			b.live(one)
+			b.live(filtered(one, "11"))
 			initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
-			c.damage(b)
+			if err := b.r.Activate(t.Context(), b.gen(filtered(two, "22"))); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.damage(filepath.Join(b.r.StateDir, c.file)); err != nil {
+				t.Fatal(err)
+			}
+			b.stage()
 			b.reboot()
 			if err := b.r.Boot(t.Context()); err == nil {
 				t.Error("boot says nothing of the damage")
 			}
-			b.wantDisk(one)
+			b.wantRestored()
+			b.wantNoTransition()
+			b.wantPointers(1, 0, 0, 1)
 		})
+	}
+}
+
+// wantRestored checks that generation 1 runs, its filter included.
+func (b *bench) wantRestored() {
+	b.t.Helper()
+	b.wantDisk(one)
+	if b.net.table != "sha256:11" {
+		b.t.Fatalf("filter %q, want the generation's", b.net.table)
+	}
+}
+
+// A disk that takes no pointers keeps the confirmed generation from nothing, and the unconfirmed one can still be rolled
+// back once it takes them again.
+func TestBootRestoresOnAFullDisk(t *testing.T) {
+	b := newBench(t)
+	b.live(filtered(one, "11"))
+	id := b.gen(filtered(two, "22"))
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	b.r.failAt = func(step string) error {
+		if strings.HasPrefix(step, "boot:pointers") {
+			return errors.New("the disk is full")
+		}
+		return nil
+	}
+	if err := b.r.Boot(t.Context()); err == nil {
+		t.Error("boot says nothing of the damage")
+	}
+	b.wantRestored()
+	if got := b.read(id).State.State; got != Awaiting {
+		t.Errorf("generation %d is %s while the pointers name it as pending", id, got)
+	}
+}
+
+// The first write of a boot's pointers may be its last: they name the confirmed generation, whose roles the engine takes.
+func TestBootNamesNoUnconfirmedGenerationAsLive(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	if err := b.r.Activate(t.Context(), b.gen(filtered(two, "22"))); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	b.r.failAt = func(step string) error {
+		if step == "boot:pointers" {
+			return errors.New("the disk is full")
+		}
+		return nil
+	}
+	if err := b.r.Boot(t.Context()); err != nil { // nothing is left for the last write to change
+		t.Fatal(err)
+	}
+	b.wantPointers(1, 0, 0, 1)
+}
+
+// A restore that uses up its time leaves the bare filter its own.
+func TestBootFencesAfterTheRestoreTimedOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		b.live(filtered(one, "11"))
+		b.reboot()
+		run := b.r.Run
+		b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if len(args) > 1 && args[0] == "-f" && strings.HasPrefix(args[1], b.dir) {
+				<-ctx.Done()
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return run(ctx, name, args...)
+		}
+		if err := b.r.Boot(t.Context()); err == nil {
+			t.Error("boot says nothing of the generation it did not restore")
+		}
+		b.wantBare(true)
+	})
+}
+
+// A generation without a filter whose files cannot be placed leaves no host without both.
+func TestBootFencesAGenerationHalfPlaced(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.reboot()
+	if err := os.MkdirAll(filepath.Join(b.net.root, netDir, "50-andaru-eth0.network", "in-the-way"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Boot(t.Context()); err == nil {
+		t.Error("boot says nothing of the generation it did not restore")
+	}
+	b.wantBare(true)
+}
+
+// The catch-all needs no nft: without it, the factory network's DHCP would run on every port, WAN's too.
+func TestFenceKeepsThePortsDownWithoutNft(t *testing.T) {
+	b := newBench(t)
+	b.live(filtered(one, "11"))
+	b.reboot()
+	b.net.fail = "nft"
+	if err := b.r.Boot(t.Context()); err == nil {
+		t.Error("boot says nothing of the filter that does not load")
+	}
+	if !b.exists(catchAllPath[1:]) {
+		t.Error("no catch-all")
 	}
 }
 
@@ -159,29 +208,4 @@ func TestBootWithDamagedPointersFences(t *testing.T) {
 		t.Error("boot says nothing of the damage")
 	}
 	b.wantBare(true)
-}
-
-// A confirmation killed once its pointers were written has kept no LAN yet, so a boot does.
-func TestBootKeepsTheLANOfAConfirmationThatWasKilled(t *testing.T) {
-	b := newBench(t)
-	b.r.KeptRoot = filepath.Join(b.net.root, kept.Root)
-	id := b.first()
-	writeFile(t, LANClosurePath(b.dir, id), "lan")
-	b.r.failAt = func(step string) error {
-		if step == "confirm:state" {
-			return errors.New("killed")
-		}
-		return nil
-	}
-	if err := b.r.Confirm(t.Context(), id); err == nil {
-		t.Fatal("the confirmation was not killed")
-	}
-	b.r.failAt = nil
-	b.reboot()
-	if err := b.r.Boot(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := os.ReadFile(filepath.Join(b.r.KeptRoot, "first", "first.json")); string(got) != "lan" {
-		t.Fatalf("first LAN %q, %v", got, err)
-	}
 }
