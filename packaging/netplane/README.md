@@ -69,13 +69,17 @@ docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
 ```
 
 - With rootless `podman`, add `--userns=keep-id` to both commands: without it, they can neither read nor write the files
-  of your directory.
+  of your directory. On a host with SELinux enforcing, mount the directory with `-v "$PWD:/work:Z"`.
 - Neither command overwrites a file. A backup that `restore` could not read back is not written: the message names the
   device.
 - `restored.yaml` holds the targets alone: add your `server` section to it. `restored.env` holds their secrets: add
   `NETPLANE_API_TOKEN` to it. The backup has neither, nor the history in `/data`.
-- An Andaru firewall refuses a target with a `unix://` or `local://` address, a poll interval below 5 seconds or above
-  10 minutes, or an ID with characters other than letters, digits, `.`, `_` and `-`, and says which one it is.
+- Both files can be read by you alone. Before you run the image with `restored.yaml` as its configuration, let the
+  image's user read it too: `chmod 644 restored.yaml`. Leave `restored.env` as it is: `docker` reads it, not the image.
+- An Andaru firewall refuses a backup that has more than 256 targets, or a target with one of these, and says which target
+  it is: a `unix://` or `local://` address, credentials in its address, a poll interval below 5 seconds or above
+  10 minutes, a name longer than 128 characters, or an ID that is `local` or has characters other than letters, digits,
+  `.`, `_` and `-`.
 
 ## Drivers
 

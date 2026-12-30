@@ -55,8 +55,8 @@ func Encode(devices []Device) (json.RawMessage, error) {
 	return json.Marshal(doc)
 }
 
-// Decode reads a document from outside. Its errors quote nothing but a device's ID. Whether a device may be polled is for the caller. The
-// numbers of the settings are json.Number, as written.
+// Decode reads a document from outside. Its errors quote nothing but a device's ID. Whether a device may be polled is
+// for the caller. The numbers of the settings are json.Number, as written.
 func Decode(raw []byte) ([]Device, error) {
 	if !jsonprofile.Valid(raw, false) {
 		return nil, errors.New("the devices are not valid JSON")

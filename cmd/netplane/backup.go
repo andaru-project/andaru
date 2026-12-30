@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -37,6 +38,7 @@ func runBackup(args []string) error {
 	if err := parseAll(fs, args, "ha-options"); err != nil {
 		return err
 	}
+	passphrase := os.Getenv(passphraseEnv) // before the options, which may set a variable of any name
 	if *haOptions != "" {
 		if err := config.ApplyHAOptions(*haOptions); err != nil {
 			return err
@@ -51,9 +53,10 @@ func runBackup(args []string) error {
 		if key, unfit := jsonprofile.Unfit(t.Settings); unfit {
 			return fmt.Errorf("device %q: a backup cannot hold its setting %q, which has an empty value, or a number that is not whole or is too long", t.ID, key)
 		}
-		for key, ref := range t.SecretRefs {
+		for key := range t.SecretRefs {
 			if t.ResolvedSecrets[key] == "" { // a device that is on fails to load without it
-				fmt.Fprintf(os.Stderr, "device %q goes without its %s: %s is not set\n", t.ID, key, ref.Secret)
+				// Not the variable's name: a credential may be written in its place.
+				fmt.Fprintf(os.Stderr, "device %q goes without its %s: the environment variable it names is not set\n", t.ID, key)
 			}
 		}
 		secrets := make(map[string]secret.SecretValue, len(t.ResolvedSecrets))
@@ -64,13 +67,13 @@ func runBackup(args []string) error {
 			secrets[key] = secret.SecretValue(v)
 		}
 		list = append(list, devices.Device{ID: t.ID, Name: t.Name, Driver: t.Driver, Endpoint: t.Endpoint, Enabled: t.Enabled,
-			PollInterval: int64((t.PollInterval + time.Second - 1) / time.Second), Settings: t.Settings, Secrets: secrets})
+			// Rounded up, within what a time.Duration holds.
+			PollInterval: int64(min((t.PollInterval-1)/time.Second+1, math.MaxInt64/time.Second)), Settings: t.Settings, Secrets: secrets})
 	}
 	document, err := devices.Encode(list)
 	if err != nil {
 		return err
 	}
-	passphrase := os.Getenv(passphraseEnv)
 	if backup.ValidateNewPassphrase(passphrase) != nil {
 		return fmt.Errorf("set %s to a passphrase of at least %d characters: the backup is encrypted with it", passphraseEnv, backup.MinPassphraseChars)
 	}

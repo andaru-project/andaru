@@ -179,7 +179,8 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 		if val, ok := lookupEnv(envName); ok && val != "" {
 			fc.Server.ResolvedAPIToken = val
 		} else {
-			return nil, fmt.Errorf("missing environment variable %q for server.api_token_secret", envName)
+			// Without the name: a token may be written in its place. So too for a target's below.
+			return nil, errors.New("the environment variable that server.api_token_secret names is not set")
 		}
 	} else if val, ok := lookupEnv(TokenEnv); ok {
 		fc.Server.ResolvedAPIToken = val
@@ -222,7 +223,7 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 			if val, ok := lookupEnv(envName); ok {
 				resolved[k] = val
 			} else if enabled {
-				return nil, fmt.Errorf("target %q: missing env var %q for secret %q", ty.ID, envName, k)
+				return nil, fmt.Errorf("target %q: the environment variable that its secret %q names is not set", ty.ID, k)
 			}
 		}
 
