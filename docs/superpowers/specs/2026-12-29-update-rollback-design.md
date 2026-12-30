@@ -185,8 +185,9 @@ services runs. The failing image only has to restart the box.
 
 The unit is a shell script and does not use Andaru's program, as that program may be what is broken. It runs after
 `/var` is mounted and before `systemd-tmpfiles-setup.service` and networkd. For an image that passed and has nothing to
-put back it only reads the record; one that is damaged stops the boot, as it may say that the state is half put back. When it fails on an image that has not passed, the box goes back as after a
-failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
+put back it only reads the record and ends what the boot loader counted ([below](#a-kernel-that-does-not-start)); a
+record that is damaged stops the boot, as it may say that the state is half put back. When the unit fails on an image
+that has not passed, the box goes back as after a failed check. When that is not possible either, or it fails while it puts the state back, the boot stops in emergency
 mode, as for a file system that cannot be mounted: an ordering alone would let networkd start without the filter.
 
 **The check**, `andaru-update-trial.service`, holds the update lock from start to end of a trial. When it fails in a trial, for
@@ -347,14 +348,14 @@ The early unit cannot count the starts of an image whose kernel never gets to it
 - **The early unit of the image before it**, on finding `back`, records the update as undone with the reason `start`, and
   makes the running image the default one. The state goes back only if the update had begun its trial; otherwise it was
   never touched. `back` means the second entry, which is another image once the entries have changed places. So
-  whenever the default entry changes, a counter is set to three before and removed after it: a cut in between only has the
-  boot loader count again.
+  whenever Andaru's script changes the default entry, it first sets a counter that is there to three: a cut then only has
+  the boot loader count again. The count ends at the next start or shutdown of an image that has passed.
   When the change fails, `back` stays, and every start is into the previous image.
 - **`panic=10`** in the kernel's arguments restarts a box whose kernel panics. The installer sets it, as bootc adds of an
   image's arguments only those that the running image does not have. Updates and a factory reset keep it.
 
-Somebody who picks the previous image in the boot menu while starts are left changes nothing: the update stays the
-default entry and is counted again.
+Somebody who picks the previous image in the boot menu before the update began its trial changes nothing: the update
+stays the default entry and is counted again. After that, the choice ends the trial, as above.
 
 ## The engine keeps trying
 

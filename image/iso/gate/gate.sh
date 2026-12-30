@@ -399,7 +399,9 @@ rebooted() {
 		expect 'BdsDxe: starting' "$2"
 		mark=$(wc -c <"$console")
 	done
+	started=$mark
 	same_box
+	[ -z "${2:-}" ] || ! tail -c "+$((started + 1))" "$console" | grep -aq 'BdsDxe: starting' || fail "the box restarted once more"
 	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
 	update check 200 ".booted.digest == \"$1\" and .staged == null"
 }

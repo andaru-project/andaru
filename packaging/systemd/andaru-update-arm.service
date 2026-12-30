@@ -13,6 +13,8 @@ Type=oneshot
 RemainAfterExit=yes
 SyslogIdentifier=andaru-update-state
 ExecStop=/usr/libexec/andaru-update-state arm
+# As ostree-finalize-staged.service, whose work may have left the disk busy.
+TimeoutStopSec=5min
 
 [Install]
 WantedBy=multi-user.target

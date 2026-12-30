@@ -42,6 +42,7 @@ case "$*" in
     line=$(sed -n "$(($3 + 1))p" "$work/deployments")
     { echo "$line"; grep -Fxv "$line" "$work/deployments"; } >"$work/d" || :
     mv "$work/d" "$work/deployments"
+    rm -rf "$work/sysroot/ostree/boot.1" # it makes boot.0 instead, and the kernel's link leads nowhere
   fi ;;
 "show --print-metadata-key=ostree.manifest-digest "*) echo "'sha256:$3'" ;;
 *) exit 9 ;;
@@ -123,6 +124,7 @@ END
   snapshot="lib/andaru-update/snapshot"
   # boots IMAGE is the start of the early unit when the boot loader's entry leads to IMAGE.
   boots() {
+    mkdir -p "$work/sysroot/ostree/boot.1/fedora-coreos/k"
     ln -sfn "../../../deploy/$1" "$work/sysroot/ostree/boot.1/fedora-coreos/k/0"
     echo "console=tty0 ostree=/ostree/boot.1/fedora-coreos/k/0 rw" >"$work/cmdline"
     echo "$1" >"$work/booted"
@@ -569,6 +571,14 @@ END
       The status should be success
       The value "$(counted)" should equal ''
     End
+    It 'ends it when a factory reset comes before the image has passed'
+      left 2
+      on_disk fedora-coreos-2/deploy/bbbb.0 "$new" "$old"
+      echo "$new" >"$work/booted"
+      When run sh "$script" arm
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
     It 'leaves the way back alone that could not be made to stay'
       left back
       jq -c --arg new "$new" '.failed = {image: $new}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
@@ -616,7 +626,7 @@ END
     End
     It 'of the update that ends while the snapshot is made is one of the three'
       left 1
-      # A crash: the failure of cp ends all, not only its own shell.
+      # The count is looked at while the copy is made. That the copy fails then ends the test's boot soon.
       printf '#!/bin/sh\ncat "$(dirname "$0")/../boot/grub2/grubenv" >"$(dirname "$0")/../seen"\nexit 1\n' >"$work/bin/cp"
       chmod +x "$work/bin/cp"
       When call boots "$new"
@@ -626,11 +636,13 @@ END
     End
     It 'puts the state back when the kernel failed at a later start of the trial'
       on_trial
+      jq -c '.trial += {checks: [{check: "engine"}], detail: "x"}' "$work/$record" >"$work/r" && mv "$work/r" "$work/$record"
       echo andaru_starts=back >"$work/boot/grub2/grubenv"
       When call boots "$old"
       The status should be success
       The error should include "$new did not start"
-      The value "$(get '[.trial, .failed.image, .failed.why, .failed.reverted]')" should equal "[null,\"$new\",\"start\",true]"
+      The value "$(get '[.trial, .failed.image, .failed.why, .failed.reverted, .failed.checks, .failed.detail]')" \
+        should equal "[null,\"$new\",\"start\",true,null,null]"
       The value "$(data)" should equal old
       The value "$(counted)" should equal ''
     End
@@ -668,6 +680,15 @@ END
       The error should include 'cannot be set'
       The value "$(head -n 1 "$work/deployments")" should equal "$new"
       The value "$(counted)" should equal andaru_starts=back
+    End
+    It 'does not follow a choice in the boot menu when the last start is counted and that cannot be changed'
+      on_trial
+      echo andaru_starts=0 >"$work/boot/grub2/grubenv"
+      echo 'grub2-editenv '"$work/boot/grub2/grubenv"' set' >"$work/fail"
+      When call boots "$old"
+      The status should be failure
+      The error should include 'cannot be set'
+      The value "$(head -n 1 "$work/deployments")" should equal "$new"
     End
     It 'from a failed check does not wait for the count'
       on_trial
