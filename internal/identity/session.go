@@ -22,7 +22,7 @@ const (
 	sessionIdleSeconds   = int64(30 * 60)
 	// A session last used later than this from now is over: the clock was set back, and nothing says how long it went
 	// unused. A clock that is kept right goes back by less. A step back that the session's idle time hides goes unseen,
-	// so a session may go unused for up to twice its idle time and this.
+	// and so does a larger one if nothing looks at the session until the clock has caught up.
 	sessionAheadSeconds = int64(60)
 	sessionAbsolute     = 12 * time.Hour
 	maxAccountSessions  = 5

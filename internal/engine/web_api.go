@@ -514,6 +514,8 @@ func (h *webAPI) preferences(w http.ResponseWriter, r *http.Request, source stri
 			removePreferences(h.stateDir, principal.Account.ID)
 			writeAuthenticationFailure(w, r)
 			return
+		} else if err != nil {
+			slog.WarnContext(r.Context(), "whether the account of saved preferences still exists cannot be told", "error", err)
 		}
 	default:
 		methodNotAllowed(w, r, "GET, PUT")
