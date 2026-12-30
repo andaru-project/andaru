@@ -21,6 +21,11 @@
   --mantine-color-text: #17212c;
   --mantine-color-dimmed: #526171;
   --mantine-color-default-border: #c9d0d8;
+  /* The text of a light badge or button on its tint: Mantine's is 2.7:1 (yellow) to 4.3:1 (teal), these are 4.8:1. */
+  --mantine-color-yellow-light-color: #a55500;
+  --mantine-color-orange-light-color: #b73d0d;
+  --mantine-color-green-light-color: #257736;
+  --mantine-color-teal-light-color: #077655;
 }
 
 /* Mantine's dark dimmed text is 4.0:1 on its dark surfaces; this is 5.4:1 and still reads as secondary. */
@@ -1284,6 +1289,23 @@ main h2:focus-visible {
   /* As specific as Mantine's rule for a tab under the pointer, which would give it the chosen tab's line. */
   .mantine-Tabs-tab:not([data-active]) {
     border-bottom: 4px solid Canvas;
+  }
+
+  /* A background marks the chosen segment, and draws these dots: both would be gone. */
+  .mantine-SegmentedControl-root {
+    border: 1px solid CanvasText;
+  }
+
+  .mantine-SegmentedControl-indicator {
+    border: 3px solid Highlight;
+  }
+
+  .mantine-Badge-root[data-variant="dot"]::before,
+  .addon-error-dot,
+  .np-port-led,
+  .np-vlan-swatch,
+  .traffic-dot {
+    forced-color-adjust: none;
   }
 }
 
