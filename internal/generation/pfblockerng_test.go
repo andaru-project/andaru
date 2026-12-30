@@ -568,20 +568,20 @@ func TestPfBlockerNGOrder(t *testing.T) {
 		}
 		return run(ctx, name, args...)
 	}
-	first := func(what, want string) {
+	inOrder := func(what string) {
 		t.Helper()
-		if got := f.took(); !strings.HasPrefix(got, want) || !strings.Contains(got, "a later service") {
+		if got := f.took(); !strings.HasPrefix(got, "GetVersion with DNS; SettingsChanged with DNS; GetDNSStatus with DNS; a later service") {
 			t.Fatalf("%s: %q", what, got)
 		}
 	}
 	other := withDNS()
 	other[syslogs[0].conf] = "x"
 	id := b.applied(other)
-	first("an apply", "GetVersion")
+	inOrder("an apply")
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
-	first("a restore", "GetVersion")
+	inOrder("a restore")
 }
 
 // Core leaves port 53 before Unbound takes it, in an apply and in a rollback, and takes it after Unbound left it.
