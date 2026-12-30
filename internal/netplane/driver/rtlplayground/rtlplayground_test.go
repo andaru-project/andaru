@@ -42,6 +42,7 @@ type fakeSwitch struct {
 	onStream    func() // called while /fdb is answered
 	mib         []byte // the /mib reply; nil answers 404, like firmware without it
 	mibCode     int    // answer /mib with this status instead
+	onMIB       func() // called instead of answering /mib, then the connection closes
 }
 
 func newFakeSwitch(t *testing.T) (*fakeSwitch, *httptest.Server) {
@@ -82,8 +83,12 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/mib" {
 		f.mu.Lock()
-		body, code := f.mib, f.mibCode
+		body, code, hook := f.mib, f.mibCode, f.onMIB
 		f.mu.Unlock()
+		if hook != nil {
+			hook()
+			panic(http.ErrAbortHandler)
+		}
 		if code == 0 && body == nil {
 			code = http.StatusNotFound
 		}

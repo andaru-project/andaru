@@ -278,17 +278,31 @@ describe('PortFaceplate', () => {
 
   const counters = { rx_bytes: 1, tx_bytes: 1, rx_errors: 0, tx_errors: 0, rx_dropped: 0, tx_dropped: 0 };
 
-  it('shows the hardware counters a port reports, and what those above 0 point to', () => {
-    wrap(faceplate([port(10, { counters: { ...counters, rx_pause: 0, tx_collisions: 1234, late_collisions: 5, symbol_errors: 7 } })]));
-    expect(screen.getByText('Pause frames received 0')).toBeInTheDocument();
-    expect(screen.getByText('Collisions 1,234')).toBeInTheDocument();
-    expect(screen.getByText('Late collisions 5')).toBeInTheDocument();
-    expect(screen.getByText('Signal errors 7')).toBeInTheDocument();
-    // One hint for both collision counters, none for a counter at 0, no row for one the device does not report.
+  it('shows every hardware counter a port reports', () => {
+    wrap(faceplate([port(10, {
+      counters: { ...counters, rx_pause: 1, tx_pause: 2, tx_collisions: 1234, late_collisions: 4, rx_fragments: 5, rx_jabbers: 6, symbol_errors: 7 },
+    })]));
+    expect(screen.getByText('Since start-up:')).toBeInTheDocument();
+    for (const text of [
+      'Pause frames received 1',
+      'Pause frames sent 2',
+      'Collisions 1,234',
+      'Late collisions 4',
+      'Damaged short frames 5',
+      'Damaged long frames 6',
+      'Signal errors 7',
+    ]) expect(screen.getByText(text)).toBeInTheDocument();
+    // One hint for the counters that point to the same thing.
+    expect(screen.getAllByText(/cannot keep up/)).toHaveLength(1);
     expect(screen.getAllByText(/same speed and duplex/)).toHaveLength(1);
-    expect(screen.getByText(/usually point to the cable/)).toBeInTheDocument();
+    expect(screen.getAllByText(/usually point to the cable/)).toHaveLength(1);
+  });
+
+  it('explains no hardware counter at 0 and leaves out one the device does not report', () => {
+    wrap(faceplate([port(10, { counters: { ...counters, rx_pause: 0 } })]));
+    expect(screen.getByText('Pause frames received 0')).toBeInTheDocument();
     expect(screen.queryByText(/cannot keep up/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Oversize/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pause frames sent/)).not.toBeInTheDocument();
   });
 
   it('shows nothing of the hardware counters for a port without them', () => {

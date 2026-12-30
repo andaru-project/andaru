@@ -94,7 +94,6 @@ export interface Link {
     late_collisions?: number;
     rx_fragments?: number;
     rx_jabbers?: number;
-    rx_oversize?: number;
     symbol_errors?: number;
   };
   rates?: { rx_bps: number; tx_bps: number };

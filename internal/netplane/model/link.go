@@ -165,7 +165,6 @@ type PortCounters struct {
 	LateCollisions *uint64 `json:"late_collisions,omitempty"`
 	RxFragments    *uint64 `json:"rx_fragments,omitempty"`  // shorter than a frame can be, with a bad checksum
 	RxJabbers      *uint64 `json:"rx_jabbers,omitempty"`    // longer than a frame can be, with a bad checksum
-	RxOversize     *uint64 `json:"rx_oversize,omitempty"`   // longer than the port accepts, otherwise intact
 	SymbolErrors   *uint64 `json:"symbol_errors,omitempty"` // invalid signals on the wire
 }
 

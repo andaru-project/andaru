@@ -3049,8 +3049,6 @@ export interface CatalogArgs {
   "netplane.port.hw.fragments": { value: string | number };
   "netplane.port.hw.jabbers": { value: string | number };
   "netplane.port.hw.lateCollisions": { value: string | number };
-  "netplane.port.hw.oversize": { value: string | number };
-  "netplane.port.hw.oversizeHint": Record<never, never>;
   "netplane.port.hw.pauseHint": Record<never, never>;
   "netplane.port.hw.rxPause": { value: string | number };
   "netplane.port.hw.symbolErrors": { value: string | number };

@@ -43,19 +43,19 @@ const number = new Intl.NumberFormat(locale);
 
 /** The counters only some devices report, each with what a value other than 0 points to. */
 function hardwareCounters(c: NonNullable<Link['counters']>) {
-  const pause = () => t('netplane.port.hw.pauseHint');
-  const collisions = () => t('netplane.port.hw.collisionsHint');
-  const damaged = () => t('netplane.port.hw.damagedHint');
-  return [
-    { value: c.rx_pause, label: (value: string) => t('netplane.port.hw.rxPause', { value }), hint: pause },
-    { value: c.tx_pause, label: (value: string) => t('netplane.port.hw.txPause', { value }), hint: pause },
-    { value: c.tx_collisions, label: (value: string) => t('netplane.port.hw.collisions', { value }), hint: collisions },
-    { value: c.late_collisions, label: (value: string) => t('netplane.port.hw.lateCollisions', { value }), hint: collisions },
-    { value: c.rx_fragments, label: (value: string) => t('netplane.port.hw.fragments', { value }), hint: damaged },
-    { value: c.rx_jabbers, label: (value: string) => t('netplane.port.hw.jabbers', { value }), hint: damaged },
-    { value: c.symbol_errors, label: (value: string) => t('netplane.port.hw.symbolErrors', { value }), hint: damaged },
-    { value: c.rx_oversize, label: (value: string) => t('netplane.port.hw.oversize', { value }), hint: () => t('netplane.port.hw.oversizeHint') },
-  ].flatMap(({ value, label, hint }) => (value == null ? [] : [{ text: label(number.format(value)), hint: value > 0 ? hint() : null }]));
+  const pause = t('netplane.port.hw.pauseHint');
+  const collisions = t('netplane.port.hw.collisionsHint');
+  const damaged = t('netplane.port.hw.damagedHint');
+  return ([
+    [c.rx_pause, 'netplane.port.hw.rxPause', pause],
+    [c.tx_pause, 'netplane.port.hw.txPause', pause],
+    [c.tx_collisions, 'netplane.port.hw.collisions', collisions],
+    [c.late_collisions, 'netplane.port.hw.lateCollisions', collisions],
+    [c.rx_fragments, 'netplane.port.hw.fragments', damaged],
+    [c.rx_jabbers, 'netplane.port.hw.jabbers', damaged],
+    [c.symbol_errors, 'netplane.port.hw.symbolErrors', damaged],
+  ] as const).flatMap(([value, key, hint]) =>
+    value == null ? [] : [{ text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
 }
 
 interface Props {
@@ -354,7 +354,7 @@ export function PortFaceplate({
 
               {selHardware.length > 0 && (
                 <Stack gap={4} pt="xs" style={{ borderTop: '1px solid var(--np-border)' }}>
-                  <Group gap="xs" wrap="wrap">
+                  <Group gap="4px 16px" wrap="wrap">
                     <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.hw.title')}</Text>
                     {selHardware.map(({ text }) => (
                       <Text key={text} size="xs" ff="monospace">{text}</Text>

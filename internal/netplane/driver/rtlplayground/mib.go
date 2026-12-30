@@ -23,56 +23,53 @@ const (
 	mibValueSize  = 8
 )
 
-// mibCounter is a 32-bit counter of the dump that the model has a field for.
-type mibCounter struct {
-	offset int // of its 4 bytes in the counters of a port
-	field  func(*model.PortCounters) **uint64
+// The chip's counter set, as the header gives it.
+const (
+	mibSetRTL837x = 1
+	mibSetRTL836x = 2
+)
+
+// mibValues are the values of one port. An RTL837x packs two 32-bit counters into most of
+// them; an RTL836x has one in each, in the low half.
+type mibValues []byte
+
+func (v mibValues) high(value int) *uint64 { return v.counter(value * mibValueSize) }
+func (v mibValues) low(value int) *uint64  { return v.counter(value*mibValueSize + 4) }
+
+func (v mibValues) counter(offset int) *uint64 {
+	return new(uint64(binary.BigEndian.Uint32(v[offset:])))
 }
-
-// An RTL837x packs two 32-bit counters into most values; an RTL836x has one in each.
-func high(value int) int { return value * mibValueSize }
-func low(value int) int  { return value*mibValueSize + 4 }
-
-func rxPause(c *model.PortCounters) **uint64        { return &c.RxPause }
-func txPause(c *model.PortCounters) **uint64        { return &c.TxPause }
-func txCollisions(c *model.PortCounters) **uint64   { return &c.TxCollisions }
-func lateCollisions(c *model.PortCounters) **uint64 { return &c.LateCollisions }
-func rxFragments(c *model.PortCounters) **uint64    { return &c.RxFragments }
-func rxJabbers(c *model.PortCounters) **uint64      { return &c.RxJabbers }
-func rxOversize(c *model.PortCounters) **uint64     { return &c.RxOversize }
-func symbolErrors(c *model.PortCounters) **uint64   { return &c.SymbolErrors }
 
 type mibSet struct {
-	perPort  int // values for each port
-	counters []mibCounter
+	perPort int // values for each port
+	fill    func(*model.PortCounters, mibValues)
 }
 
-// mibSets are the counter sets by their number, with the values in the order of the
-// firmware's doc/api.md.
+// mibSets has the values in the order of the firmware's doc/api.md.
 var mibSets = map[byte]mibSet{
-	1: {52, []mibCounter{ // RTL837x
-		{low(12), rxPause}, {high(13), txPause}, {high(20), txCollisions}, {low(10), lateCollisions},
-		{low(18), rxFragments}, {low(19), rxJabbers}, {low(17), rxOversize}, {low(11), symbolErrors},
+	mibSetRTL837x: {52, func(c *model.PortCounters, v mibValues) {
+		c.RxPause, c.TxPause = v.low(12), v.high(13)
+		c.TxCollisions, c.LateCollisions = v.high(20), v.low(10)
+		c.RxFragments, c.RxJabbers = v.low(18), v.low(19)
+		c.SymbolErrors = v.low(11)
 	}},
-	2: {58, []mibCounter{ // RTL836x: it counts oversize frames of both directions together only
-		{low(3), rxPause}, {low(35), txPause}, {low(33), txCollisions}, {low(32), lateCollisions},
-		{low(5), rxFragments}, {low(6), rxJabbers}, {low(2), symbolErrors},
+	mibSetRTL836x: {58, func(c *model.PortCounters, v mibValues) {
+		c.RxPause, c.TxPause = v.low(3), v.low(35)
+		c.TxCollisions, c.LateCollisions = v.low(33), v.low(32)
+		c.RxFragments, c.RxJabbers = v.low(5), v.low(6)
+		c.SymbolErrors = v.low(2)
 	}},
 }
 
 type mibDump struct {
-	counters []mibCounter
-	ports    map[int][]byte
+	set   mibSet
+	ports map[int]mibValues
 }
 
 // fill sets the counters the dump has for port and leaves the others absent.
 func (d mibDump) fill(port int, c *model.PortCounters) {
-	values, ok := d.ports[port]
-	if !ok {
-		return
-	}
-	for _, m := range d.counters {
-		*m.field(c) = new(uint64(binary.BigEndian.Uint32(values[m.offset:])))
+	if v, ok := d.ports[port]; ok {
+		d.set.fill(c, v)
 	}
 }
 
@@ -94,7 +91,7 @@ func parseMIB(body []byte) (mibDump, error) {
 	if len(body) != mibHeaderSize+ports*record {
 		return mibDump{}, errors.New("incomplete dump")
 	}
-	d := mibDump{set.counters, make(map[int][]byte, ports)}
+	d := mibDump{set, make(map[int]mibValues, ports)}
 	for at := mibHeaderSize; at < len(body); at += record {
 		d.ports[int(body[at])] = body[at+1 : at+record]
 	}

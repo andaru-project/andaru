@@ -61,7 +61,7 @@ const (
 	infoEvery = 10 * time.Minute
 	fdbEvery  = 15 * time.Minute
 	// A refused login or unreachable web server pauses all JSON work this long, and a failed
-	// /fdb waits as long; another data set that fails waits half its period, at least this long.
+	// /mib or /fdb waits as long; another data set that fails waits half its period, at least this long.
 	retryAfter = 2 * time.Minute
 	// A full forwarding table is 4096 entries at about 29 per page.
 	maxFdbPages = 160
@@ -90,7 +90,7 @@ type schedule struct{ ok, next time.Time }
 // netplane takes a new login slot; the old one ages out on the switch (session_timeout).
 type target struct {
 	base     string    // the endpoint this state belongs to
-	metrics  string    // the metrics URL the forwarding table belongs to
+	metrics  string    // the metrics URL that /mib and /fdb were asked beside
 	password string    // the password last used
 	session  string    // "session" cookie value
 	jsonNext time.Time // after a global failure, no JSON request (or login) before this
@@ -185,8 +185,8 @@ func (d *Driver) state(id string) *target {
 	return t
 }
 
-// Poll scrapes /metrics, reads the forwarding table from /fdb when it is due and, when a
-// password is configured, refreshes the slow JSON data.
+// Poll scrapes /metrics and /mib, reads the forwarding table from /fdb when it is due and,
+// when a password is configured, refreshes the slow JSON data.
 func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Snapshot, error) {
 	if err := d.ValidateConfig(cfg); err != nil {
 		return nil, err
