@@ -581,7 +581,8 @@ path.traffic-sent {
     width: 1px;
   }
 
-  /* The dot stands by the name, not by the notifications. */
+  /* The dot stands by the name, not by the notifications. Forced colours would draw an empty frame around it, and need
+     1px for its ring. */
   .app-session {
     flex-grow: 1;
     gap: 0.5rem;
@@ -589,8 +590,9 @@ path.traffic-sent {
   }
 
   .quiet-badge {
+    border: 0;
     margin-inline-end: auto;
-    padding-inline-start: 0;
+    padding-inline-start: 1px;
   }
 
   /* A lost connection needs the room of the name, and below 360px that of the mark. It stays clear of the mark and
