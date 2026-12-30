@@ -87,8 +87,9 @@ Netplane reads a device only while someone looks at it: while one of its pages i
 asks the API for the devices. Home Assistant asks as long as its integration is set up, so with it the devices are read
 all the time. When nobody asks, Netplane opens no connection to them, also not at its start.
 
-- `poll_interval` is how often a device is read while someone asks. A program that asks less often than that gets data
-  as old as the time between its questions.
+- `poll_interval` is the shortest time between two reads of a device. The next one starts when someone asks after that
+  time, so how often they ask matters too: Home Assistant asks at least every 15 seconds, and with it alone, a device
+  set to `15s` is read every 15 to 30 seconds.
 - An answer comes at once, with what was read last; devices whose next read is due are then read in the background.
   After a while without questions, the first answer is therefore old: the `last_seen` of each device says when it was
   read. A page updates by itself when the devices have answered, and a program can ask again a few seconds later.
