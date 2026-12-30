@@ -219,10 +219,12 @@ describe('Reload', () => {
     window.history.pushState({}, '', path);
     onTestFinished(() => { window.history.pushState({}, '', '/'); });
     const api = new ApiClient('csrf');
-    const shell = (connected: boolean) => <BrowserRouter><Navigator /><Shell api={api} session={admin} connected={connected} onLogout={nothing} onSessionLost={nothing} onFactoryReset={nothing} /></BrowserRouter>;
+    const shell = (connected: boolean) => <BrowserRouter><Navigator /><Shell api={api} session={admin} connected={connected} onLogout={async () => {}} onSessionLost={nothing} onFactoryReset={nothing} /></BrowserRouter>;
     const { rerender } = render(shell(true));
     if (tab) await userEvent.click(await screen.findByRole('tab', { name: tab }));
     const reload = await screen.findByRole('button', { name });
+    // The button is there before its effects have run; nobody presses it that fast.
+    await act(async () => {});
     const reads = () => fetch.mock.calls.filter(([url]) => failing.endsWith(String(url))).length;
     // A browser takes the focus from a button that is disabled; jsdom does not.
     const press = async () => { const before = reads(); act(() => reload.focus()); fireEvent.click(reload); act(() => reload.blur()); await waitFor(() => expect(reads()).toBeGreaterThan(before)); };
