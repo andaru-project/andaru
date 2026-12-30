@@ -72,18 +72,27 @@ export function App() {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }, []);
 
-  // connect opens the page for the session this browser holds. lost is the one the page had until the engine refused it:
-  // after a new sign-in in another tab, the page opens only for the session the person chose.
-  const connect = useCallback(async function connect(lost?: Session, chosen?: Session) {
+  // begin leaves the session this page had for a client of its own. What an earlier connect still waits for is over.
+  const latest = useRef(api);
+  const begin = useCallback(() => {
     const client = new ApiClient('', setConnected);
+    latest.current = client;
     setApi(client);
-    setLoading(true);
     setUnreachable(null);
     setReplaced(null);
     setSession(null);
+    return client;
+  }, []);
+
+  // connect opens the page for the session this browser holds. lost is the one the page had until the engine refused it:
+  // after a new sign-in in another tab, the page opens only for the session the person chose.
+  const connect = useCallback(async function connect(lost?: Session, chosen?: Session) {
+    const client = begin();
+    setLoading(true);
     let asked = chosen;
     try {
       const current = await client.currentSession();
+      if (latest.current !== client) return;
       if (lost && current.csrfToken !== chosen?.csrfToken) {
         // The same session, though it was just refused: opening the page by itself would only go round in circles.
         if (current.csrfToken === lost.csrfToken) {
@@ -95,9 +104,11 @@ export function App() {
       }
       openReturnPath(); // before the account's language, which may reload the page
       await applyAccountLanguage(client);
+      if (latest.current !== client) return;
       setSession(current);
       setNotice(null);
     } catch (error) {
+      if (latest.current !== client) return;
       const retry = () => { void connect(lost, asked); };
       if (error instanceof ApiError && error.status === 401) {
         if (lost) setNotice({ text: t('app.sessionLost'), tone: 'warning' });
@@ -107,26 +118,24 @@ export function App() {
         setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry, label: t('app.unavailable.retry') });
       }
     } finally {
-      setLoading(false);
+      if (latest.current === client) setLoading(false);
     }
-  }, [applyAccountLanguage]);
+  }, [applyAccountLanguage, begin]);
 
   // The fetch result is external state. The rule treats the request's setState as derived state.
   // eslint-disable-next-line react/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
   const endSession = useCallback((text: ReactNode, tone: 'info' | 'warning', stays = false) => {
-    setApi(new ApiClient('', setConnected));
-    setSession(null);
+    begin();
+    setLoading(false);
     setNotice({ text, tone, stays });
-  }, []);
+  }, [begin]);
   // Each session's pages get a callback of their own, so that a late answer to an earlier session ends nothing.
   const current = useRef(session);
   useEffect(() => { current.current = session; }, [session]);
   const sessionLost = useCallback(() => {
-    if (!session || current.current !== session) return;
-    current.current = null; // once, however many requests are refused
-    void connect(session);
+    if (session && current.current === session) void connect(session);
   }, [connect, session]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
   const factoryReset = useCallback((reset: FactoryResetStarted) => endSession(<FactoryResetNotice {...reset} />, reset.certain ? 'info' : 'warning', true), [endSession]);

@@ -127,6 +127,43 @@ it('reads nothing while the page is hidden, and reads again when it is shown', a
   await waitFor(() => expect(reads()).toBe(before + 2));
 });
 
+// In Andaru the stream that opens again may be of another sign-in, which only a read can tell.
+it('reads when the event stream opens again, on a hidden page too, but not when it first opens on one', async () => {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const before = reads();
+  act(() => stream.open());
+  expect(reads()).toBe(before);
+  act(() => { stream.fail(false); stream.open(); });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  expect(reads()).toBe(before + 1);
+});
+
+it('uses nothing that a stream which opened again says before the read is answered', async () => {
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const polled = () => act(async () => { stream.dispatchEvent(new MessageEvent('topology.updated', { data: '{"type":"topology.updated"}' })); });
+  const first = reads();
+  act(() => stream.open());
+  await waitFor(() => expect(reads()).toBe(first + 1));
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+
+  let answer: (response: Response) => void = () => {};
+  mock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  act(() => { stream.fail(false); stream.open(); });
+  await polled();
+  expect(reads()).toBe(first + 2);
+  await act(async () => { answer(new Response('{}', { status: 200 })); });
+  await waitFor(() => expect(reads()).toBe(first + 3));
+});
+
 it('reads again when the event stream opens, as the poll of its first read may have ended before', async () => {
   const { mock } = engine([local, ap]);
   open();

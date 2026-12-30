@@ -1,7 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
+import { openStreams } from './test/events';
 import { act, render, screen, waitFor, within } from './test/render';
+import { pointers } from './test/fixtures';
 import { App } from './App';
 import { chooseLocale } from './i18n';
 
@@ -171,6 +173,29 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('says so also when a read is refused before the answer to the sign-out arrives', async () => {
+  let over = false;
+  let answer: () => void = () => {};
+  let refuse: () => void = () => {};
+  fetchRoutes({
+    '/api/v1/session': () => (over ? new Promise((resolve) => { refuse = () => resolve(signedOut()); }) : jsonResponse(200, session(['configuration.read']))),
+    'DELETE /api/v1/session': () => { over = true; return new Promise((resolve) => { answer = () => resolve(new Response(null, { status: 204 })); }); },
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  act(() => { openStreams()[0].message(); });
+  expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
+  await act(async () => { answer(); });
+  expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
+  await act(async () => { refuse(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  expect(screen.getByRole('status')).toHaveTextContent('You signed out.');
+  expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
+});
+
 it.each([
   ['the engine refuses it', () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } }), 'You are still signed in', 'Try again later.'],
   ['the engine does not answer the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } }), 'Andaru did not confirm that you signed out', 'Not available.'],
@@ -210,12 +235,13 @@ it('offers a retry instead of the sign-in form when the service cannot answer ye
   expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
 });
 
-async function resetBox(answer: () => Response, offer: object) {
+async function resetBox(answer: () => Response | Promise<Response>, offer: object, routes = {}) {
   fetchRoutes({
     '/api/v1/session': session(['backups.restore', 'backups.exportSecrets']),
     '/api/v1/system/factory-reset': offer,
     'POST /api/v1/system/factory-reset': answer,
     'POST /api/v1/session': () => jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'Wrong login or password.', details: [] } }),
+    ...routes,
   });
   window.history.pushState({}, '', '/system/backups');
   render(<App />);
@@ -257,6 +283,25 @@ it('says what an old password that still works means when the connection was los
   const notice = await screen.findByRole('alert');
   expect(notice).toHaveTextContent('If you are still signed in there, or your previous account and password work, the box was not reset.');
   expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
+});
+
+it('keeps saying how to come back when reads were refused before the answer to the reset, and the box is gone after it', async () => {
+  let over = false;
+  let restarting: (response: Response) => void = () => {};
+  let gone: (error: Error) => void = () => {};
+  await resetBox(() => { over = true; return new Promise((resolve) => { restarting = resolve; }); }, { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443' }, {
+    '/api/v1/session': () => (over ? new Promise((_, reject) => { gone = reject; }) : jsonResponse(200, session(['backups.restore', 'backups.exportSecrets', 'configuration.read']))),
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  await waitFor(() => expect(over).toBe(true));
+  act(() => { openStreams()[0].message(); });
+  expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
+  await act(async () => { restarting(jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' })); });
+  expect(await screen.findByRole('status')).toHaveTextContent('The box is restarting.');
+  await act(async () => { gone(new TypeError('connection refused')); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
 });
 
 const signedOut = () => jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.', details: [] } });
