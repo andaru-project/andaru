@@ -128,6 +128,9 @@ secrets. An appliance that kept them in files of their own (`fleet-secrets.enc` 
 moved, the log of the engine names it and says why, and the files stay. Add that device
 again, and drop the old one with `DELETE /api/v1/fleet/targets/<id>`.
 
+A [portable backup](operations.md#portable-backups-system--backups) and a
+[settings repository](settings-sync.md) leave the devices out.
+
 You need the `status.read` and `configuration.read` permissions to see this
 list, and `configuration.write` to change it.
 

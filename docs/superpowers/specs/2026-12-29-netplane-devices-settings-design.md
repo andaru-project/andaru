@@ -90,7 +90,8 @@ The service follows the saved head. After its own saves, and whenever another sa
 import) changes the head, it reads the devices and compares each with the one it is polling, credentials included. A
 device that is new, changed or removed is replaced in the poller, and results of polls still running then are dropped,
 as they are today. What was observed through a device that was removed or turned off is deleted, whichever save did it,
-so its last state is not shown as current. One that did not change keeps its state and its schedule.
+so its last state is not shown as current. One that did not change keeps its state. Its polling starts over with the
+others, as it did before: it is polled at once, and then at its interval.
 
 `netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
 it.
@@ -246,7 +247,7 @@ more.
 
 - Store: a device and its credential are saved together; when the secrets cannot be written neither is; a stale, a
   missing and a zero version; a removed ID used again; credentials dropped with their device; no apply asked for.
-- Service: a restored, changed or removed device reaches the poller; an unchanged one is not disturbed.
+- Service: a restored, changed or removed device reaches the poller; an unchanged one keeps its state.
 - Move: complete; interrupted after each step; a failed save, then a retry; a device removed while its old row stays; a
   refused device; an unreadable file; an engine that starts through all of them.
 - Export: no export's configuration names a device; a restore without the part keeps devices; one with it replaces
