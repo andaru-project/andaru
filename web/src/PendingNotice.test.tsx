@@ -170,7 +170,7 @@ it('hides Roll back without configuration.apply', () => {
 it('shows a reader when an awaited confirmation ends, without Confirm and Roll back', () => {
   render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read'])));
   expect(screen.getByRole('status')).toHaveTextContent(`Applied, awaiting confirmation: rolls back at ${clock('2026-11-21T12:00:00Z')}`);
-  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+  expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/changes');
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 

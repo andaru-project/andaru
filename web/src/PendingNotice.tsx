@@ -37,12 +37,13 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
 
   if (!notice) return null;
+  const review = t(session.capabilities.includes('configuration.apply') ? 'pending.review' : 'pending.reviewOnly');
   if (notice.kind === 'unapplied') {
     return (
       <Alert color="yellow" role="status" aria-label={t('pending.unapplied')} py="xs">
         <Group justify="space-between" wrap="nowrap">
           <Text size="sm" fw={700}>{t('pending.unapplied')}</Text>
-          <Button component={Link} to="/changes" size="xs" flex="none">{t(session.capabilities.includes('configuration.apply') ? 'pending.review' : 'pending.reviewOnly')}</Button>
+          <Button component={Link} to="/changes" size="xs" flex="none">{review}</Button>
         </Group>
       </Alert>
     );
@@ -58,7 +59,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
         {remaining && <Text size="sm" className="tabular">{t('pending.remaining', { remaining })}</Text>}
         {session.capabilities.includes('configuration.confirm') && <Button size="xs" disabled={busy} onClick={() => void finish(apply.id, 'confirmation')}>{t('pending.confirm')}</Button>}
         {session.capabilities.includes('configuration.apply') && <Button size="xs" color="red" variant="default" disabled={busy} onClick={() => void finish(apply.id, 'rollback')}>{t('pending.rollBack')}</Button>}
-        <Anchor component={Link} to="/changes">{t('pending.review')}</Anchor>
+        <Anchor component={Link} to="/changes">{review}</Anchor>
       </Group>
       {error.apply === apply.id && <Text className="error-text" size="sm" role="alert" mt="xs">{error.message}</Text>}
     </Alert>
