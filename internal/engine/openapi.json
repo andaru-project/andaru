@@ -12779,7 +12779,7 @@
         },
         "responses": {
           "429": {"$ref": "#/components/responses/PasswordLimited"},
-          "202": { "description": "The new installation is ready; the box restarts shortly" },
+          "202": { "description": "The new installation is ready; the box restarts shortly. url is the address at which the web interface answers afterwards, that of the kept management LAN the reset used; absent when that LAN has no IPv4 address.", "content": { "application/json": { "schema": { "type": "object", "required": ["state"], "properties": { "state": { "const": "resetting" }, "url": { "type": "string", "format": "uri" } } } } } },
           "400": { "description": "Invalid request (a dhcp off with addresses included), or a new password the policy refuses (PASSWORD_POLICY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },

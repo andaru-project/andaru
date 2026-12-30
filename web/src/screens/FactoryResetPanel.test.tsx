@@ -30,14 +30,28 @@ async function fill(current: string, confirmation: string, before?: (dialog: HTM
   return dialog;
 }
 
-it('says what is lost and sends both passwords, then ends the session', async () => {
+const elsewhere = 'https://10.9.8.1:8443';
+
+it('says what is lost and sends both passwords, then ends the session where the reset says the box comes back', async () => {
   const api = newApi();
-  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting', url: elsewhere });
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026');
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered);
-  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url, certain: true });
+  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url: elsewhere, certain: true });
+});
+
+it.each([
+  { what: 'names no address when the reset gives none', answer: { state: 'resetting' as const }, want: '' },
+  { what: 'names the offer\'s address when the answer did not arrive whole', answer: undefined, want: url },
+])('$what', async ({ answer, want }) => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockResolvedValue(answer);
+  const onStarted = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url: want, certain: true });
 });
 
 it('says before the passwords what is kept and where the box comes back, and starts at the current password', async () => {
@@ -266,8 +280,8 @@ it('drops the answer to an offer asked for before the dialog was closed', async 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   const dialog = await openDialog();
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
-  fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []));
-  await Promise.resolve();
+  // act returns once React has rendered what the refusal led to, so an answer that was not dropped shows by then.
+  await act(async () => { fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', [])); });
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
 });
 

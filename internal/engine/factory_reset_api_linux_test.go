@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,6 +262,26 @@ func TestFactoryResetOffer(t *testing.T) {
 	}
 	if w := offer(nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":null,"droppedKernelArguments":null}` {
 		t.Fatalf("neither can be read: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestFactoryResetAnswersWhereTheBoxComesBack: the reset answers with the address of the LAN it seeded, which is not
+// the offer's once the kept LAN has changed in between.
+func TestFactoryResetAnswersWhereTheBoxComesBack(t *testing.T) {
+	f, handler, _, box := factoryResetFixture(t)
+	offer := httptest.NewRecorder()
+	handler.ServeHTTP(offer, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), nil))
+	if !strings.Contains(offer.Body.String(), `"url":"https://192.168.1.1:8443"`) {
+		t.Fatalf("offer: %d %s", offer.Code, offer.Body)
+	}
+	box.keep(bytes.ReplaceAll(factoryResetLAN(t), []byte("192.168.1.1/24"), []byte("10.9.8.1/24")))
+	session, _ := restoreActors(f.admin.ID)
+	w := factoryResetCall(handler, session(restoreCaps...), factoryResetBody("unique-admin-password-41", factoryResetNewPassword))
+	if w.Code != http.StatusAccepted || strings.TrimSpace(w.Body.String()) != `{"state":"resetting","url":"https://10.9.8.1:8443"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if len(box.taken) != 1 || config.KeptAddress(box.taken[0].LAN) != "10.9.8.1" {
+		t.Fatalf("seeds %+v", box.taken)
 	}
 }
 

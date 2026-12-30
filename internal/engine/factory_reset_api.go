@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -22,6 +23,8 @@ const (
 const (
 	factoryResetPath    = "/api/v1/system/factory-reset"
 	factoryResetBodyMax = 4 << 10
+	// webInterfacePort is where andaru-web listens, as the renderer has it.
+	webInterfacePort = "8443"
 )
 
 // factoryResetRequest carries the caller's password, which the restore's rule asks of a session, admin's password on
@@ -55,9 +58,7 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 		var dhcp config.ManagementDHCP
 		if dhcp, err = config.KeptDHCP(body); err == nil {
 			offer.DHCP = &dhcp
-			if address := config.KeptAddress(body); address != "" {
-				offer.URL = "https://" + address + ":8443"
-			}
+			offer.URL = keptURL(body)
 		}
 	}
 	if err != nil {
@@ -70,8 +71,8 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 }
 
 // factoryReset starts a factory reset from the web UI: an administrator's, by the restore's rule, as it replaces
-// everything a restore does and more. It answers once the box is about to restart. admin's new password is checked and
-// hashed here; only its hashes go on.
+// everything a restore does and more. It answers once the box is about to restart, with where the web interface
+// answers afterwards. admin's new password is checked and hashed here; only its hashes go on.
 func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
@@ -139,5 +140,19 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	finish(audit.ResultSuccess)
-	writeJSON(w, r, http.StatusAccepted, map[string]string{"state": "resetting"})
+	// The address is that of the LAN the seed carries: the kept one may have changed since the offer.
+	writeJSON(w, r, http.StatusAccepted, struct {
+		State string `json:"state"`
+		URL   string `json:"url,omitempty"`
+	}{State: "resetting", URL: keptURL(lan)})
+}
+
+// keptURL is where the web interface answers once a reset has brought the box back on the kept LAN lan, or "" when it
+// has no IPv4 address.
+func keptURL(lan []byte) string {
+	address := config.KeptAddress(lan)
+	if address == "" {
+		return ""
+	}
+	return "https://" + net.JoinHostPort(address, webInterfacePort)
 }

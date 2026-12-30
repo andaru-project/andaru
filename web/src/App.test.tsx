@@ -192,7 +192,7 @@ async function resetBox(answer: () => Response, offer: object) {
 }
 
 it('says after a factory reset how to come back, at the address, also after a try to sign in', async () => {
-  await resetBox(() => jsonResponse(202, { state: 'resetting' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
+  await resetBox(() => jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443' });
   const notice = await screen.findByRole('status');
   expect(notice).toHaveTextContent('The box is restarting.');
   expect(notice).toHaveFocus();
@@ -204,6 +204,13 @@ it('says after a factory reset how to come back, at the address, also after a tr
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Wrong login or password.');
   expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
+});
+
+it('says after a factory reset whose answer did not arrive whole how to come back, at the offer\'s address', async () => {
+  await resetBox(() => new Response('{"state":', { status: 202 }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveTextContent('The box is restarting.');
+  expect(within(notice).getByRole('link', { name: 'Open the box at https://192.168.1.1:8443' })).toHaveAttribute('href', 'https://192.168.1.1:8443/');
 });
 
 it('says what an old password that still works means when the connection was lost, without a link it cannot make', async () => {
