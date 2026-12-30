@@ -922,3 +922,46 @@ func TestStateNamesMissingParts(t *testing.T) {
 		}
 	}
 }
+
+// A look-up without a match says that not everything was read only when what is missing could have held the answer.
+func TestLookupNamesWhatIsMissing(t *testing.T) {
+	const mac, host = "02:00:5e:00:53:01", "printer"
+	for _, tc := range []struct {
+		name    string
+		part    driver.Section
+		partial bool
+		byMAC   bool
+		byName  bool
+	}{
+		{"clients", driver.SectionClients, false, true, true},
+		{"neighbours", driver.SectionNeighbors, false, false, true},
+		{"DHCP leases", driver.SectionDHCP, false, false, true},
+		{"VPNs", driver.SectionVPNs, false, false, false},
+		{"the configuration of this device", "", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, reg := store.New(), driver.NewRegistry()
+			sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+			srv := New(Options{Store: st, Poller: sched, Registry: reg, Targets: []driver.TargetConfig{{ID: "local", Enabled: true}}, SkipBrowserGuards: true})
+			for n := range 3 { // read once, then missing twice
+				snap := &driver.Snapshot{TargetID: "local"}
+				var missing error
+				if tc.partial {
+					missing = errors.New("unreadable")
+				} else if n > 0 {
+					snap.MarkUnavailable(tc.part)
+				}
+				if err := sched.IngestSnapshot(snap, missing); !errors.Is(err, missing) {
+					t.Fatal(err)
+				}
+			}
+			for query, want := range map[string]bool{mac: tc.byMAC, host: tc.byName} {
+				rec := httptest.NewRecorder()
+				srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(`{"kind":"fdb_lookup","target":"`+query+`"}`)))
+				if got := strings.Contains(rec.Body.String(), `"netplane.diagnostics.fdbNoMatchKnown"`); got != want {
+					t.Errorf("%s: %s, want the notice %v", query, rec.Body, want)
+				}
+			}
+		})
+	}
+}

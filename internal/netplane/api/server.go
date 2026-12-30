@@ -324,13 +324,14 @@ func (s *Server) missingParts() []missingParts {
 	return out
 }
 
-// failsToRead says whether a target keeps failing, or keeps failing to give one of parts.
+// failsToRead says whether a target keeps failing, or keeps failing to give one of parts. A partial failure is only
+// about the target's configuration.
 func (s *Server) failsToRead(parts []driver.Section) bool {
 	s.targetsMu.RLock()
 	defer s.targetsMu.RUnlock()
 	statuses := s.pollStatus()
 	for id := range s.targets {
-		if statuses[id].KeepsFailing() || slices.ContainsFunc(statuses[id].MissingParts(), func(p driver.Section) bool { return slices.Contains(parts, p) }) {
+		if statuses[id].KeepsFailing() && !statuses[id].Partial || slices.ContainsFunc(statuses[id].MissingParts(), func(p driver.Section) bool { return slices.Contains(parts, p) }) {
 			return true
 		}
 	}

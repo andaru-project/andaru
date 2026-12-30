@@ -114,7 +114,7 @@ describe('OverviewScreen', () => {
     );
     expect(badgeColor(screen.getByText('Some readings not up to date'))).toBe('gray');
     expect(screen.getByText(line)).toBeInTheDocument();
-    expect(screen.getByText(flow ? 'No problems found' : 'Unavailable')).toBeInTheDocument();
+    expect(screen.getByText(flow ? 'No problems found' : 'Unavailable').getAttribute('style')).toContain('dimmed');
     for (const text of ['All clear', 'Clean']) expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 });
