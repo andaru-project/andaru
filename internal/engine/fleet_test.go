@@ -811,8 +811,10 @@ func TestFleetClearsTheReadingsOfUnpolledDevices(t *testing.T) {
 		return len(state.Devices)
 	}
 	fleet := open()
-	if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: "sw", CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen"}}}}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"sw", "gone"} { // the engine stopped before it deleted those of a removed device
+		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := fleet.Close(); err != nil {
 		t.Fatal(err)
@@ -820,11 +822,14 @@ func TestFleetClearsTheReadingsOfUnpolledDevices(t *testing.T) {
 	devices.readErr = errors.New("the store is busy")
 	fleet = open()
 	defer func() { _ = fleet.Close() }()
-	if shown(fleet) != 1 {
+	if shown(fleet) != 2 {
 		t.Fatal("deleted without knowing the saved devices")
 	}
 	devices.readErr = nil
 	fleet.catchUp(t.Context())
+	if shown(fleet) != 1 {
+		t.Fatal("a removed device is still shown once the saved devices are known")
+	}
 
 	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "netplane.db"))
 	if err != nil {

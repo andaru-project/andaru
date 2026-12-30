@@ -79,7 +79,8 @@ type fleetService struct {
 	saved chan struct{}
 	old   *oldTargets // what older versions left, nil once it is moved
 
-	idle map[string]bool // devices removed or disabled whose last state is still to be deleted; mutateMu guards it
+	idle   map[string]bool // devices removed or disabled whose last state is still to be deleted; mutateMu guards it
+	pruned bool            // pruneState ran, once the saved devices were first known; mutateMu guards it
 
 	mutateMu    sync.Mutex // serializes changes of the devices, across the saved configuration, targets and the poller
 	mu          sync.Mutex
@@ -150,9 +151,7 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		Logger:            logger,
 		OnRead:            fs.pollDue,
 	})
-	if fs.catchUp(ctx) { // else which devices are still polled is unknown
-		fs.pruneState(ctx)
-	}
+	fs.catchUp(ctx)
 	return fs, nil
 }
 
@@ -227,6 +226,10 @@ func (f *fleetService) catchUp(ctx context.Context) bool {
 	err := f.followLocked(ctx)
 	if err != nil && ctx.Err() == nil {
 		f.logger.Error("the saved devices could not be read: those of before stay", "error", err)
+	}
+	if err == nil && !f.pruned {
+		f.pruneState(ctx)
+		f.pruned = true
 	}
 	return err == nil
 }
