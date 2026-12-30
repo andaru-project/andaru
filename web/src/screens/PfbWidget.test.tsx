@@ -36,6 +36,8 @@ describe('PfbWidget', () => {
     mount({});
     expect(await screen.findByText('The last Update succeeded.')).toBeInTheDocument();
     expect(screen.getByText('Started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText(/^Loading/)).toBeNull());
+    expect(screen.queryByText(/unlock/i)).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
