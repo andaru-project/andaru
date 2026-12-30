@@ -73,6 +73,9 @@ func runServe(args []string) error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	if *haOptions != "" {
+		if *haOptions == addonOptions {
+			deleteAddonDatabase(filepath.Dir(addonOptions), logger)
+		}
 		named, err := config.ApplyHAOptions(*haOptions)
 		if err != nil {
 			return err
@@ -80,7 +83,6 @@ func runServe(args []string) error {
 		if *cfgPath == "" {
 			*cfgPath = addonConfig(named)
 		}
-		deleteAddonDatabase(filepath.Dir(*haOptions), logger)
 	}
 
 	var cfg *config.Config
@@ -217,8 +219,12 @@ func isLoopbackListen(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// addonConfigFile is the add-on's configuration file when its options name none.
-const addonConfigFile = "/config/netplane.yaml"
+// addonOptions is where Supervisor writes the add-on's options, and addonConfigFile the add-on's configuration file when
+// they name none. Tests replace them.
+var (
+	addonOptions    = "/data/options.json"
+	addonConfigFile = "/config/netplane.yaml"
+)
 
 // addonConfig is the configuration file of the add-on, whose options name one, or "" while there is no such file: the
 // add-on starts without devices until it is written.

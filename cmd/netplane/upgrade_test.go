@@ -14,6 +14,32 @@ import (
 	"testing"
 )
 
+var oldDatabase = []string{"netplane.db", "netplane.db-wal", "netplane.db-shm"}
+
+// asAddon makes dir the add-on's folder, and is the path of its options there.
+func asAddon(t *testing.T, dir string) string {
+	was := addonOptions
+	t.Cleanup(func() { addonOptions = was })
+	addonOptions = filepath.Join(dir, "options.json")
+	return addonOptions
+}
+
+// The add-on deletes the old database even when its options are refused.
+func TestAddonDeletesOldDatabaseFirst(t *testing.T) {
+	dir := t.TempDir()
+	options := asAddon(t, dir)
+	writeText(t, options, `{"secrets":[{"name":"","value":"x"}]}`)
+	for _, file := range oldDatabase {
+		writeText(t, filepath.Join(dir, file), "of an older version")
+	}
+	if err := runServe([]string{"--ha-options", options}); err == nil {
+		t.Error("the options were taken")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Errorf("files %v, %v", files, err)
+	}
+}
+
 // The devices are in the configuration file, and their credentials in the environment or the add-on's options, as they
 // were in every older version: the devices are read with them, and no file changes. The old database stays too, but in
 // the add-on, whose folder it is in.
@@ -38,19 +64,27 @@ func TestUpgradeKeepsDevicesAndCredentials(t *testing.T) {
 		}, nil},
 		{"add-on", func(t *testing.T, dir, cfg string) []string {
 			unset(t, name)
-			options := filepath.Join(dir, "options.json")
+			options := asAddon(t, dir)
 			writeText(t, options, `{"config_file":"`+cfg+`","api_token":"","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
 			// The add-on without a token serves only Home Assistant's proxy, which no test can be.
 			return []string{"--ha-options", options, "--allow-unauthenticated"}
-		}, []string{"netplane.db", "netplane.db-wal", "netplane.db-shm"}},
+		}, oldDatabase},
+		{"options that are not the add-on's, which --config overrides", func(t *testing.T, dir, cfg string) []string {
+			unset(t, name)
+			asAddon(t, dir)
+			options, other := filepath.Join(dir, "other.json"), filepath.Join(dir, "other.yaml")
+			writeText(t, other, "targets: none")
+			writeText(t, options, `{"config_file":"`+other+`","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
+			return []string{"--ha-options", options, "--config", cfg, "--allow-unauthenticated"}
+		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, database := filepath.Join(dir, "netplane.yaml"), filepath.Join(dir, "netplane.db")
 			args := tc.args(t, dir, cfg)
 			writeText(t, cfg, `targets: [{id: fw, driver: andaru, endpoint: "`+device.URL+`", settings: {allow_insecure_http: true}, secrets: {api_token: "${`+name+`}"}}]`)
-			for _, suffix := range []string{"", "-wal", "-shm"} {
-				writeText(t, database+suffix, "of an older version")
+			for _, file := range oldDatabase {
+				writeText(t, filepath.Join(dir, file), "of an older version")
 			}
 			kept := map[string]string{}
 			files, err := os.ReadDir(dir)

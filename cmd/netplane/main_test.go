@@ -40,7 +40,10 @@ func TestAddonConfig(t *testing.T) {
 	dir := t.TempDir()
 	written := filepath.Join(dir, "written.yaml")
 	writeText(t, written, "")
+	defer func(path string) { addonConfigFile = path }(addonConfigFile)
+	addonConfigFile = written
 	for named, want := range map[string]string{
+		"":                               written,
 		written:                          written,
 		filepath.Join(dir, "later.yaml"): "",
 		dir:                              "",
