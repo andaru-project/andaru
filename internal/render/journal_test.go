@@ -132,6 +132,8 @@ func TestSyslogAndaruByTrustedFields(t *testing.T) {
 		{"systemd about Core", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, true},
 		{"systemd about another service", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "unbound.service"}, false},
 		{"a user as systemd", map[string]string{"_PID": "4242", "_UID": "1000", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
+		{"another program of root's as systemd", map[string]string{"_PID": "4242", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
+		{"systemd about the engine", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-engine.service"}, true},
 	} {
 		if got := rsyslogMatch(t, syslogSources[i].match, e.fields); got != e.want {
 			t.Errorf("%s: forwarded %v", e.name, got)

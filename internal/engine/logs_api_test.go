@@ -144,7 +144,7 @@ func TestParseJournalJSON(t *testing.T) {
 	}
 }
 
-// The Andaru source is its programs' entries, told by the fields journald sets: not another program's that names itself
+// The Andaru source is its programs' entries and systemd's about its services, told by the fields journald sets: not another program's that names itself
 // as one of Andaru's, nor the add-ons' scripts, which log as andaru-addon-script.
 func TestLogsAndaruByTrustedFields(t *testing.T) {
 	for _, e := range []struct {
@@ -167,6 +167,8 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		{"systemd about Core", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, true},
 		{"systemd about another service", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "unbound.service"}, false},
 		{"a user as systemd", map[string]string{"_SYSTEMD_CGROUP": "/user.slice/user-1000.slice/session-1.scope", "_UID": "1000", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
+		{"another program of root's as systemd", map[string]string{"_SYSTEMD_CGROUP": "/system.slice/other.service", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
+		{"systemd about the engine", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-engine.service"}, true},
 	} {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
 			t.Errorf("%s: shown %v", e.name, got)

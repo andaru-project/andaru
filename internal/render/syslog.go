@@ -51,20 +51,24 @@ var (
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service:
 	// pfBlockerNG's Core and Outpost are among them.
 	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
+	// AndaruReported are the services whose systemd messages are Andaru's too: one that is killed says nothing itself.
+	AndaruReported = append([]string{"andaru-engine"}, AndaruServices...)
 )
 
-// syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say, and systemd's about those
-// services, which name the unit in a field any program can send: a service that fails may say nothing itself, and
-// systemd writes to the main journal whatever journal the service has.
+// syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say, and systemd's about
+// AndaruReported. Any program can send UNIT, so its writer must be PID 1. systemd writes to the main journal even about
+// a service that logs to one of its own.
 func syslogAndaru() string {
 	var ids []string
 	for _, id := range AndaruRootIdentifiers {
 		ids = append(ids, fmt.Sprintf("$!SYSLOG_IDENTIFIER == %q", id))
 	}
 	out := []string{`($!_UID == "0" and (` + strings.Join(ids, " or ") + "))"}
-	var units []string
 	for _, s := range AndaruServices {
 		out = append(out, fmt.Sprintf("($!_SYSTEMD_UNIT == %q and $!SYSLOG_IDENTIFIER == %q)", s+".service", s))
+	}
+	var units []string
+	for _, s := range AndaruReported {
 		units = append(units, fmt.Sprintf("$!UNIT == %q", s+".service"))
 	}
 	out = append(out, `($!_PID == "1" and (`+strings.Join(units, " or ")+"))")
