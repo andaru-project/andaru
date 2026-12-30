@@ -89,6 +89,7 @@ export function App() {
     setUnreachable(null);
     setReplaced(null);
     setSession(null);
+    setWaiting(false);
     return client;
   }, []);
 
@@ -173,7 +174,7 @@ export function App() {
       await api.logout();
       endSession(t('app.signedOut'), 'info');
     } catch (error) {
-      if (current.current !== session) return;
+      if (latest.current !== api) return;
       if (!again && !withoutAnswer(error)) throw error;
       if (error instanceof ApiError && error.status === 401) sessionLost();
       else setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
