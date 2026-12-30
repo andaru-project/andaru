@@ -74,7 +74,6 @@ export function FleetWorkspace({
     hasCrit,
     enabledTargets,
     unreadTargets,
-    oldReadings,
   } = useFleetLookups(fleet.state, fleet.flow, fleet.targets);
 
   const canPollTargets = canWrite && enabledTargets.length > 0;
@@ -126,12 +125,15 @@ export function FleetWorkspace({
         <Alert color="gray" role="status">{t('netplane.fleet.awaitingFirstRead')}</Alert>
       )}
 
-      {oldReadings.map(({ device, error }) => (
-        <Alert key={device.id} color="yellow" role="status" title={t('netplane.fleet.oldReading', { name: device.name })}>
-          <Text size="sm">{t('netplane.fleet.oldReadingFrom', { time: formatTimestamp(device.last_seen, timeZone) })}</Text>
-          <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{engineText(error)}</Text>
-        </Alert>
-      ))}
+      {devices.filter((device) => fleet.state?.old_readings?.includes(device.id)).map((device) => {
+        const error = fleet.targets.find((target) => target.id === device.target_id)?.status?.last_error;
+        return (
+          <Alert key={device.id} color="yellow" role="status" title={t('netplane.fleet.oldReading', { name: device.name })}>
+            <Text size="sm">{t('netplane.fleet.oldReadingFrom', { time: formatTimestamp(device.last_seen, timeZone) })}</Text>
+            {error && <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{engineText(error)}</Text>}
+          </Alert>
+        );
+      })}
 
       <Routes>
         {overview && oldPaths.map((path) => <Route key={path} path={path} element={<ToNetwork />} />)}

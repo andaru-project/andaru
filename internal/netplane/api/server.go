@@ -256,13 +256,23 @@ func (s *Server) noteRead() {
 type stateView struct {
 	*store.NetworkState
 	AwaitingFirstRead bool `json:"awaiting_first_read"`
+	// OldReadings are the devices that count as online although reading them keeps failing: in Andaru, the firewall itself.
+	OldReadings []string `json:"old_readings"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
 	// the next read, and never the other way round.
 	awaiting := s.awaitingFirstRead()
-	writeJSON(w, http.StatusOK, stateView{s.opts.Store.LoadState(), awaiting})
+	statuses := s.pollStatus()
+	state := s.opts.Store.LoadState()
+	old := []string{}
+	for _, d := range state.Devices {
+		if d.Online && statuses[d.TargetID].KeepsFailing() {
+			old = append(old, d.ID)
+		}
+	}
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, old})
 }
 
 // awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
@@ -403,14 +413,16 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusServiceUnavailable, "POLLER_UNAVAILABLE", msg.New(apiPollerUnavailable))
 		return
 	}
-	if err := s.opts.Poller.PollOnce(r.Context(), cfg); errors.Is(err, poller.ErrSuperseded) {
+	err := s.opts.Poller.PollOnce(r.Context(), cfg)
+	status, known := s.pollStatus()[id]
+	switch {
+	case errors.Is(err, poller.ErrSuperseded), err == nil && !known: // changed before it answered, or just after
 		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(apiTargetChanged).With(map[string]any{"id": id}))
-		return
-	} else if err != nil {
+	case err != nil:
 		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
-		return
+	default:
+		writeJSON(w, http.StatusOK, status)
 	}
-	writeJSON(w, http.StatusOK, s.opts.Poller.Status()[id])
 }
 
 // handleRunDiagnostic returns the result to the caller and keeps no copy of it.
@@ -458,17 +470,14 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	// before that. So a device found under the lock was read at the address its target has here.
 	s.targetsMu.RLock()
 	dev := s.opts.Store.LoadState().Device(req.DeviceID)
-	var cfg driver.TargetConfig
-	var hasTarget bool
-	if dev != nil {
-		cfg, hasTarget = s.targets[dev.TargetID]
-	}
+	targets := s.targets // replaced as a whole, never edited
 	s.targetsMu.RUnlock()
 	if dev == nil {
 		s.noteRead() // which reads the devices, so that asking again finds it
 		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
+	cfg, hasTarget := targets[dev.TargetID]
 	if !hasTarget {
 		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(diagnosticsDeviceTargetNotFound).With(map[string]any{"target": dev.TargetID, "device": req.DeviceID}))
 		return

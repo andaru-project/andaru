@@ -12378,7 +12378,7 @@
         "summary": "Read current fleet network state",
         "responses": {
           "200": {
-            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet."
+            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet. old_readings (always there) lists the IDs of the devices that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -12610,6 +12610,9 @@
         "responses": {
           "200": {
             "description": "Poll completed"
+          },
+          "409": {
+            "description": "The device is disabled (TARGET_DISABLED), or was changed or removed while it was read, so that the reading was dropped (TARGET_CHANGED)"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

@@ -598,15 +598,17 @@ describe('App with a device that could not be read', () => {
     expect(screen.getByText('0 / 1')).toBeInTheDocument();
   });
 
-  // The firewall that serves the page is not offline, but its links are no longer current.
-  it.each([[1, false], [2, true]])('after %i failed polls in a row, says of a device still online that its data is old: %s', async (failures, shown) => {
-    serve({ ...emptyState, devices: [{ ...device, target_id: 't2', online: true }] }, [{ ...failed, status: { ...failed.status, consecutive_failures: failures } }]);
+  // The firewall that serves the page stays online. Whoever may not list the targets learns it too, without the error.
+  it.each([[true, 1], [false, 0]])('says from when an old reading is; the targets are listed: %s', async (listed, errors) => {
+    setTimeZone('Europe/Amsterdam');
+    onTestFinished(() => setTimeZone('local'));
+    const devices = [{ ...device, target_id: 't2', last_seen: '2025-12-31T03:00:00Z' }, { ...device, id: 'other', name: 'Other' }];
+    serve({ ...emptyState, devices, old_readings: [device.id] }, listed ? [failed] : []);
     wrap(<App />, '/network/devices');
-    await waitFor(() => expect(api.listTargets).toHaveBeenCalled());
-    expect(await screen.findByText('Online')).toBeInTheDocument();
-    expect(screen.queryAllByText('Switch could not be read')).toHaveLength(shown ? 1 : 0);
-    expect(screen.queryAllByText(/What the pages show of it is from/)).toHaveLength(shown ? 1 : 0);
-    expect(screen.queryAllByText(/connection refused/)).toHaveLength(shown ? 1 : 0);
+    expect(await screen.findByText('Switch could not be read')).toBeInTheDocument();
+    expect(screen.getByText(`What the pages show of it is from ${formatTimestamp('2025-12-31T03:00:00Z', 'Europe/Amsterdam')}.`)).toBeInTheDocument();
+    expect(screen.queryAllByText(/connection refused/)).toHaveLength(errors);
+    expect(screen.queryByText('Other could not be read')).not.toBeInTheDocument();
   });
 
   it('says that devices are still being read, until they were', async () => {

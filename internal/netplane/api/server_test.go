@@ -728,6 +728,46 @@ func TestStateOfBeforeAPollIsNotComplete(t *testing.T) {
 	}
 }
 
+// A device that failed often enough to be offline says so itself: only one that stays online has an old reading.
+func TestOldReadingsAreOfOnlineDevices(t *testing.T) {
+	st := store.New()
+	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
+	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true})
+	remote := driver.TargetConfig{ID: "remote", Driver: "missing", Enabled: true}
+	for _, id := range []string{"remote", "local"} {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: id, Devices: []model.Device{{ID: "device-" + id, TargetID: id, Online: true}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n, want := range []string{`"old_readings":[]`, `"old_readings":["device-local"]`} {
+		_ = sched.PollOnce(t.Context(), remote)
+		sched.RecordFailure(driver.TargetConfig{ID: "local"}, errors.New("refused"))
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("after %d failures: %s, want %s", n+1, rec.Body, want)
+		}
+	}
+}
+
+// A save can drop the status of a poll that has just stored its reading. The answer is then not an empty status.
+func TestManualPollOfATargetChangedJustAfter(t *testing.T) {
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st := store.New()
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{{ID: "sw", Driver: "mock", Enabled: true}}, SkipBrowserGuards: true})
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		sched.Supersede("sw")
+		return sched.Status()
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/targets/sw/poll", nil))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "TARGET_CHANGED") {
+		t.Errorf("poll = %d: %s, want TARGET_CHANGED", rec.Code, rec.Body)
+	}
+}
+
 func readState(t *testing.T, srv *Server) (devices int, awaiting bool) {
 	t.Helper()
 	rec := httptest.NewRecorder()

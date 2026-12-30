@@ -46,15 +46,6 @@ export interface UnreadTarget {
   error: EngineMessage;
 }
 
-/** After as many failed polls in a row the engine marks a polled device offline: one alone is often a short timeout. */
-const offlineAfterFailures = 2;
-
-/** A device that stays online although reading it keeps failing, as the firewall that serves the page does. */
-export interface OldReading {
-  device: Device;
-  error: EngineMessage;
-}
-
 export function useFleetLookups(
   state: NetworkState | null,
   flow: VLANFlow | null,
@@ -84,14 +75,6 @@ export function useFleetLookups(
     }),
     [enabledTargets, devices],
   );
-  const oldReadings = useMemo(
-    () => enabledTargets.flatMap(({ id, status }): OldReading[] => {
-      const device = devices.find((d) => d.target_id === id && d.online);
-      const error = status?.last_error;
-      return device && error && (status.consecutive_failures ?? 0) >= offlineAfterFailures ? [{ device, error }] : [];
-    }),
-    [enabledTargets, devices],
-  );
 
   return {
     devices,
@@ -104,7 +87,6 @@ export function useFleetLookups(
     hasCrit,
     enabledTargets,
     unreadTargets,
-    oldReadings,
   };
 }
 

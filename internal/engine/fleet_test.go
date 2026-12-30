@@ -482,6 +482,13 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 			t.Errorf("status with links error %v = %+v", readErr, got)
 		}
 	}
+	// It stays online, so after a second failure the state says that its data is old.
+	for _, want := range []string{`"old_readings":[]`, `"old_readings":["` + fleetLocalDeviceID + `"]`} {
+		if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, want) || !strings.Contains(got, `"online":true`) {
+			t.Errorf("state = %s, want %s of an online device", got, want)
+		}
+		_ = fleet.refreshLocal(t.Context())
+	}
 }
 
 // A save does not wait for a slow poll of another device, whoever started it.

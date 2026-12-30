@@ -37,8 +37,11 @@ const (
 // ReadOrGivenUp says that the target was read since its status began (the start, or its last change), or failed often
 // enough to count as down. Until then, what the store lacks of it says nothing about it.
 func (t TargetStatus) ReadOrGivenUp() bool {
-	return !t.LastSuccess.IsZero() || t.ConsecutiveFailures >= offlineAfterFailures
+	return !t.LastSuccess.IsZero() || t.KeepsFailing()
 }
+
+// KeepsFailing says that the target failed often enough in a row to count as down.
+func (t TargetStatus) KeepsFailing() bool { return t.ConsecutiveFailures >= offlineAfterFailures }
 
 // Scheduler polls the configured targets, each on its own.
 type Scheduler struct {
@@ -149,8 +152,8 @@ const offlineAfterFailures = 2
 var ErrSuperseded = errors.New("the target was changed or removed while it was read")
 
 // PollOnce executes a single synchronous poll cycle for cfg, keeping what it read and emitting diff events and
-// topology.updated. The result of a configuration that was replaced or
-// removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, and the error is ErrSuperseded.
+// topology.updated. The result of a configuration that was replaced or removed meanwhile (Supersede), good or bad, says
+// nothing about the target now: it is dropped, and the error is ErrSuperseded.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
 	polls := s.targetPolls(cfg.ID)
 	polls.Lock()

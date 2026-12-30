@@ -259,6 +259,8 @@ export interface DeviceDetail {
 export interface NetworkState {
   /** Whether what is missing may only not have been read yet. */
   awaiting_first_read?: boolean;
+  /** Devices that are online although reading them keeps failing, as the firewall that serves the page is. */
+  old_readings?: string[];
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];
@@ -391,7 +393,7 @@ export interface TargetConfig {
   poll_interval: number;
   settings?: Record<string, unknown>;
   /** How its last poll went; absent until it was polled. */
-  status?: { last_attempt?: string; last_error?: EngineMessage; consecutive_failures?: number };
+  status?: { last_attempt?: string; last_error?: EngineMessage };
   /** Which save of the device this is: a change names the one it was made from. This firewall itself has none. */
   version?: string;
 }
