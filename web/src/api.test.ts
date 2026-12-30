@@ -168,7 +168,7 @@ it('handles createBackup binary streaming, a 401 that keeps the CSRF token, and 
   expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-tok');
 
   await expect(api.createBackup({ includeSecrets: false })).rejects.toMatchObject({ status: 401, code: 'SESSION_EXPIRED' });
-  // A wrong password is a 401 too, and the session it was sent in goes on.
+  // The client cannot tell whether a 401 ends the session: a wrong password in a password change is one too.
   await api.finishApply('1', 'rollback').catch(() => {});
   expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf-tok');
   vi.restoreAllMocks();
