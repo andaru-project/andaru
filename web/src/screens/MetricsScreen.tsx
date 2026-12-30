@@ -14,6 +14,7 @@ import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Sess
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { CertificateSelect } from './CertificateSelect';
+import { ReloadButton } from './ReloadButton';
 import { SegmentCheckboxes } from './SegmentCheckboxes';
 import { BreakableUrl, UrlRow } from './UrlRow';
 
@@ -87,7 +88,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
 
   if (!resource.data) {
     return resource.error
-      ? <Stack><Title order={2}>{t('metrics.title')}</Title><Alert color="red" role="alert" title={t('metrics.requestFailed')}><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Group></Stack></Alert></Stack>
+      ? <Stack><Title order={2}>{t('metrics.title')}</Title><Alert color="red" role="alert" title={t('metrics.requestFailed')}><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><ReloadButton resource={resource} /></Group></Stack></Alert></Stack>
       : <Loader aria-label={t('metrics.loading')} />;
   }
 

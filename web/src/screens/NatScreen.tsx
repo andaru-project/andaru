@@ -356,7 +356,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
   }
 
   function switchTab(next: string | null) {
-    if (!next || busy) return;
+    if (!next || next === tab || busy) return;
     setTab(next);
     setFilter('');
     setUnlocked(false);

@@ -7,6 +7,7 @@ import { t } from '../i18n';
 import { checkOidc, newOidcRole, oidcDraftOf, oidcErrors, oidcPayload, oidcUrls, storedClientSecret, type OidcDraft } from '../oidcEdit';
 import type { OidcSettings, Role, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
+import { ReloadButton } from './ReloadButton';
 import { UrlRow } from './UrlRow';
 
 const mono = { input: 'mono-input' };
@@ -28,7 +29,7 @@ export function SingleSignOnPanel({ api, session, onSaved, onSessionLost }: Sing
   const resource = useResource(load, onSessionLost);
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title={t('oidc.loadFailed')}><Stack gap="xs" align="flex-start">{resource.error}<Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Stack></Alert>
+      ? <Alert color="red" role="alert" title={t('oidc.loadFailed')}><Stack gap="xs" align="flex-start">{resource.error}<ReloadButton resource={resource} /></Stack></Alert>
       : <Loader aria-label={t('oidc.loading')} />;
   }
   const { oidc, roles, redirectUris, logoutUrl } = resource.data;

@@ -143,7 +143,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     <Stack>
       <Title order={2}>{t('pfb.update.title')}</Title>
       {error && <Alert color="red" role="alert" title={t('pfb.update.now.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
-      {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
+      {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
       {canReadStatus && (
         <Loaded resource={status} what={t('pfb.update.what')}>
           {(s) => {

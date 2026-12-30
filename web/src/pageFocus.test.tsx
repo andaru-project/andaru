@@ -1,13 +1,13 @@
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
-import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router';
+import { BrowserRouter, MemoryRouter, useNavigate, type NavigateFunction } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from './api';
 import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
 import { Shell as NetplaneShell } from './netplane/Shell';
 import { Shell } from './Shell';
-import { fetchRoutes, jsonResponse } from './test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from './test/fetch';
 import { apply, pointers, session } from './test/fixtures';
 import { emptyFleet } from './test/fleet';
 import { act, fireEvent, render, screen, waitFor } from './test/render';
@@ -206,5 +206,83 @@ describe('a page that is still loading', () => {
       act(() => { void navigate('/network/clients'); });
       await heading('Clients');
     }
+  });
+});
+
+describe('Reload', () => {
+  const notNow = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Not now.' } });
+  // Opens the page, whose own read of failing answers as answer() says, and hands out what the tests press and count.
+  async function open(path: string, failing: string, name = 'Reload', tab?: string) {
+    const page = { answer: notNow as () => Response | Error | Promise<Response> };
+    const fetch = fetchRoutes({ ...routes, '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } }, '/api/v1/users': { items: [] }, '/api/v1/roles': { items: [] }, '/api/v1/config/roles': { items: [] }, [failing]: () => page.answer() });
+    window.history.pushState({}, '', '/network/clients');
+    window.history.pushState({}, '', path);
+    onTestFinished(() => { window.history.pushState({}, '', '/'); });
+    const api = new ApiClient('csrf');
+    const shell = (connected: boolean) => <BrowserRouter><Navigator /><Shell api={api} session={admin} connected={connected} onLogout={nothing} onSessionLost={nothing} onFactoryReset={nothing} /></BrowserRouter>;
+    const { rerender } = render(shell(true));
+    if (tab) await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    const reload = await screen.findByRole('button', { name });
+    const reads = () => fetch.mock.calls.filter(([url]) => failing.endsWith(String(url))).length;
+    // A browser takes the focus from a button that is disabled; jsdom does not.
+    const press = async () => { const before = reads(); act(() => reload.focus()); fireEvent.click(reload); act(() => reload.blur()); await waitFor(() => expect(reads()).toBeGreaterThan(before)); };
+    return { page, reload, press, connect: (connected: boolean) => rerender(shell(connected)) };
+  }
+  const admin = session(['configuration.read', 'status.read', 'users.read', 'users.manage', 'roles.read', 'configuration.write']);
+  const nothing = () => {};
+  const held = () => { let send: (response: Response) => void = () => {}; const answer = new Promise<Response>((resolve) => { send = resolve; }); return { answer, send }; };
+  const pageHeading = () => screen.getByRole('heading', { level: 2 });
+
+  it.each([
+    ['/system/metrics', '/api/v1/config/metrics', unsetSingleton],
+    ['/services/upnp', '/api/v1/config/upnp', unsetSingleton],
+    ['/system/users', '/api/v1/config/oidc', unsetSingleton, 'Reload', 'SSO'],
+    ['/system/upgrade', 'POST /api/v1/config/upgrade/preview', () => jsonResponse(200, { savedVersion: '1', questions: [] }), 'Try again'],
+  ])('gets the focus again while %s cannot be read, and the heading gets it once it can', async (path, failing, read, name?, tab?) => {
+    const { page, reload, press } = await open(path, failing, name, tab);
+    await press();
+    await waitFor(() => expect(reload).toHaveFocus());
+    page.answer = read;
+    await press();
+    await waitFor(() => expect(reload).not.toBeInTheDocument());
+    await waitFor(() => expect(pageHeading()).toHaveFocus());
+  });
+
+  it('leaves the focus where the person took it meanwhile', async () => {
+    const { page, reload, press } = await open('/system/metrics', '/api/v1/config/metrics');
+    const link = screen.getByRole('link', { name: 'Metrics' });
+    for (const answer of [notNow, unsetSingleton]) {
+      const { answer: pending, send } = held();
+      page.answer = () => pending;
+      await press();
+      link.focus();
+      await act(async () => { send(answer()); });
+      await waitFor(() => (answer === notNow ? expect(reload).toBeEnabled() : expect(reload).not.toBeInTheDocument()));
+      expect(link).toHaveFocus();
+    }
+  });
+
+  it('stays until the answer when that brings the connection back', async () => {
+    const { page, reload, press, connect } = await open('/system/metrics', '/api/v1/config/metrics');
+    page.answer = () => new TypeError('connection refused');
+    await press();
+    await screen.findByText(/^Cannot reach the Andaru service/);
+    connect(false);
+    const { answer, send } = held();
+    page.answer = () => answer;
+    await press();
+    connect(true);
+    expect(reload).toBeInTheDocument();
+    await act(async () => { send(unsetSingleton()); });
+    await waitFor(() => expect(reload).not.toBeInTheDocument());
+    expect(pageHeading()).toHaveFocus();
+  });
+
+  it('leaves the focus to the browser when the person goes back meanwhile', async () => {
+    const { page, press } = await open('/system/metrics', '/api/v1/config/metrics');
+    page.answer = () => held().answer;
+    await press();
+    act(() => { void navigate(-1); });
+    expect(await heading('Clients')).not.toHaveFocus();
   });
 });
