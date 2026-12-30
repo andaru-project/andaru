@@ -35,9 +35,9 @@ function FindingsList({ findings }: { findings: Finding[] }) {
 
 // Refusal is why the last press of Apply applied nothing, as far as this page knows.
 interface Refusal {
+  title: string;
+  // message is empty when the findings say it all.
   message: string;
-  // refused says the engine answered no, which a lost connection or a fault is not.
-  refused: boolean;
   findings: Finding[];
   // standby says the engine refused because this node is a standby: the message links to its role.
   standby: boolean;
@@ -53,9 +53,9 @@ function RefusalAlert({ refusal, canChangeRole, button }: { refusal: Refusal; ca
     ref.current?.focus();
   }, [button]);
   return (
-    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.refused && t('changes.refused')}>
+    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.title}>
       <Stack gap="xs">
-        <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>
+        {refusal.message && <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>}
         {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
       </Stack>
     </Alert>
@@ -142,12 +142,14 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       void reloadReview();
     } catch (error) {
       const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
-      const refuse = (message: string) => setRefusal({ message, refused: status >= 400 && status < 500, findings, standby: status === 409 && code === 'STANDBY' });
+      // An answer that cannot be read says as little about the apply as none.
+      const lost = !(error instanceof ApiError) || withoutAnswer(error);
+      const refuse = (message: string) => setRefusal({ title: lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: reviewed }), message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
-      } else if (withoutAnswer(error)) {
-        refuse(t('changes.applyConnectionLost'));
+      } else if (lost) {
+        refuse(t('changes.applyLost.text'));
       } else {
         reportError(error, onSessionLost, refuse);
       }
@@ -266,7 +268,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.preview.title')}</Title>
-            {changes.preview.findings.length === 0 && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
+            {changes.preview.findings.length === 0 && !refusal && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
             {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
             {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
             {refusalAlert}

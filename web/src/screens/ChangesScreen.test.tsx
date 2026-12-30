@@ -179,9 +179,11 @@ it('lists the findings of a refused apply', async () => {
   const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByText('This configuration cannot be applied to this firewall as it stands.')).toBeInTheDocument();
-  const refused = screen.getByRole('alert', { name: 'The engine refused the apply' });
+  const refused = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
   expect(refused).toHaveTextContent('Applying would unconfigure enp1s0.');
+  // The title and the findings say it, and the preview's "nothing to report" would contradict them.
+  expect(refused).not.toHaveTextContent('as it stands');
+  expect(screen.queryByText(/found nothing to report/)).not.toBeInTheDocument();
   expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
   // By the button, as the top of a long page is out of sight there, and with the focus the button lost.
   expect(refused).toHaveFocus();
@@ -201,7 +203,7 @@ it('shows a refusal without taking the focus from whoever went elsewhere, also w
   const elsewhere = screen.getByRole('radio', { name: '300 seconds' });
   act(() => elsewhere.focus());
   await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
-  expect(await screen.findByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   expect(elsewhere).toHaveFocus();
 
   // The card with the button goes, as the review it reloads has nothing left to apply.
@@ -212,29 +214,20 @@ it('shows a refusal without taking the focus from whoever went elsewhere, also w
   applied = true;
   await act(async () => { refuse(failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')()); });
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
-  expect(screen.getByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   expect(link).toHaveFocus();
-});
-
-it('titles a fault of the engine as no refusal', async () => {
-  routes({ 'POST /api/v1/applies': failure(503, 'UNAVAILABLE', 'The store is busy.') });
-  show(unapplied);
-
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('The store is busy.');
-  expect(screen.queryByText('The engine refused the apply')).not.toBeInTheDocument();
 });
 
 it.each([
   ['the connection is lost', () => new TypeError('Failed to fetch')],
   ['a proxy gives up waiting for the engine', () => new Response('<html>', { status: 504 })],
-])('does not call it a refusal when %s during the apply', async (_, answer) => {
+  ['the answer breaks off', () => new Response('{"id":', { status: 200 })],
+])('says that the state is unknown when %s during the apply', async (_, answer) => {
   routes({ 'POST /api/v1/applies': answer });
   show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost during the apply.');
-  expect(screen.queryByText('The engine refused the apply')).not.toBeInTheDocument();
+  expect(await screen.findByRole('alert', { name: 'Connection lost during the apply' })).toHaveTextContent('Its state is unknown until the firewall answers again.');
 });
 
 it('keeps the refusal on the page when the review it reloads has nothing left to apply', async () => {
@@ -247,7 +240,7 @@ it('keeps the refusal on the page when the review it reloads has nothing left to
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
-  expect(screen.getByRole('alert', { name: 'The engine refused the apply' })).toHaveTextContent('The saved configuration changed since this review.');
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toHaveTextContent('The saved configuration changed since this review.');
 });
 
 it('drops the refusal of an apply when the review is reloaded', async () => {
@@ -255,7 +248,7 @@ it('drops the refusal of an apply when the review is reloaded', async () => {
   const { rerender } = show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   rerender({ ...unapplied, head: '6' });
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();

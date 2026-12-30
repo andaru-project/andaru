@@ -1119,7 +1119,8 @@ export interface CatalogArgs {
   "certificates.what.tlsCrypt": Record<never, never>;
   "changes.activating": { version: string | number };
   "changes.apply": { version: string | number };
-  "changes.applyConnectionLost": Record<never, never>;
+  "changes.applyLost.text": Record<never, never>;
+  "changes.applyLost.title": Record<never, never>;
   "changes.applyOf": { id: string | number; version: string | number };
   "changes.applyResult": { id: string | number; state: string | number };
   "changes.applying.text": { version: string | number };
@@ -1154,12 +1155,12 @@ export interface CatalogArgs {
   "changes.live.text": { id: string | number; state: string | number; version: string | number };
   "changes.live.title": Record<never, never>;
   "changes.loading": Record<never, never>;
+  "changes.notApplied": { version: string | number };
   "changes.notSet": Record<never, never>;
   "changes.preview.clean": { version: string | number };
   "changes.preview.errors": Record<never, never>;
   "changes.preview.title": Record<never, never>;
   "changes.preview.warnings": Record<never, never>;
-  "changes.refused": Record<never, never>;
   "changes.requestFailed": Record<never, never>;
   "changes.retention.countFailed": Record<never, never>;
   "changes.retention.description": Record<never, never>;
