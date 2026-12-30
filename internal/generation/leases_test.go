@@ -181,6 +181,8 @@ func TestLeaseFileLoadsInUnbound(t *testing.T) {
 	if err := b.r.SyncLeases(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	names := filepath.Join(b.net.root, leasesDir, "leases.conf")
+	writeFile(t, names, b.leaseNames()+"\tlocal-data: \"nas.home.arpa. 1333 IN AAAA fd00:1::1002\""+staticMark+"\n")
 	main := filepath.Join(t.TempDir(), "unbound.conf")
 	writeFile(t, main, "server:\n\tchroot: \"\"\n\tlocal-zone: \"home.arpa.\" static\ninclude: \""+filepath.Join(b.net.root, leasesDir, "leases.conf")+"\"\n")
 	if out, err := exec.Command("unbound-checkconf", main).CombinedOutput(); err != nil {

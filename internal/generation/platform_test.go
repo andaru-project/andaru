@@ -278,6 +278,31 @@ func TestLeaseNames(t *testing.T) {
 	}
 }
 
+// A static lease's name stays a static one in the document while the DHCPv6 server does not answer.
+func TestStaticNameSurvivesADeadDHCPv6(t *testing.T) {
+	b := newBench(t)
+	newFakePfBlockerNG(b) // Core's group
+	b.live(withPlatform("192.168.40.1"))
+	b.kea(laptopLease)
+	writeFile(t, b.net.root+kea6File, kea6Served)
+	const record = `local-data: "nas.home.arpa. 1333 IN AAAA fd00:1::1002"` + staticMark
+	writeFile(t, b.net.root+leaseNamesFile, "server:\n\t"+record+"\n")
+	if err := b.r.SyncLeases(t.Context()); err == nil {
+		t.Fatal("a dead DHCPv6 server went unreported")
+	}
+	if !strings.Contains(b.leaseNames(), "\t"+record+"\n") {
+		t.Fatalf("the record changed:\n%s", b.leaseNames())
+	}
+	want, err := pfblockerng.WithLeases(platformDocument("192.168.40.1"),
+		[]pfblockerng.Name{{Hostname: "nas", Domain: "home.arpa", Address: "fd00:1::1002"}}, []pfblockerng.Name{laptop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := b.platform(); got != string(want) {
+		t.Fatalf("the document: %s", got)
+	}
+}
+
 // Without a DNS service the address sync tells Core nothing.
 func TestAddressSyncWithoutPlatformDocument(t *testing.T) {
 	b := newBench(t)
