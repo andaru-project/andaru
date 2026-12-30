@@ -26,6 +26,7 @@ type fakePfBlockerNG struct {
 	outpost bool         // runs
 	calls   []string
 	refuses string // the method Core answers with an error
+	hangs   string // the method Core never answers
 	// dead are the units that start and never listen.
 	dead string
 }
@@ -94,6 +95,10 @@ func (f *fakePfBlockerNG) start() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.calls = append(f.calls, method+" "+string(content))
+		if method == f.hangs {
+			<-r.Context().Done()
+			return
+		}
 		if method == f.refuses {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "unavailable", "message": "a s3cret"}})

@@ -12,7 +12,7 @@ import (
 func TestWithLeases(t *testing.T) {
 	base := Platform{Listen: []string{"192.0.2.1"}, Clients: []string{"192.0.2.0/24", "192.0.2.0/24"}, Domain: "lan",
 		Static: []Name{{"nas", "lan", "192.0.2.10"}}}.Document()
-	got, err := WithLeases(base, []Name{{"phone", "lan", "192.0.2.130"}, {"phone", "lan", "2001:db8::130"}, {"nas", "lan", "2001:db8::10"}})
+	got, err := WithLeases(base, []Name{{"phone", "lan", "192.0.2.130"}, {"phone", "lan", "2001:db8::130"}, {"NAS", "lan", "2001:db8::10"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestWithLeases(t *testing.T) {
 		t.Fatal(err)
 	}
 	dhcp := d.DNS.DHCP
-	if want := []Name{{"nas", "lan", "192.0.2.10"}, {"nas", "lan", "2001:db8::10"}}; !reflect.DeepEqual(dhcp.Static.Maps, want) {
+	if want := []Name{{"nas", "lan", "192.0.2.10"}, {"NAS", "lan", "2001:db8::10"}}; !reflect.DeepEqual(dhcp.Static.Maps, want) {
 		t.Errorf("static %+v", dhcp.Static.Maps)
 	}
 	if want := []lease{{"phone.lan", "192.0.2.130"}}; !reflect.DeepEqual(dhcp.Leases.V4.Leases, want) {

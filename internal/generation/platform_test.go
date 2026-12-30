@@ -1,7 +1,7 @@
 package generation
 
 import (
-	"maps"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -54,6 +54,12 @@ func (f *fakePfBlockerNG) refuse(method string) {
 	f.refuses = method
 }
 
+func (f *fakePfBlockerNG) hang(method string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hangs = method
+}
+
 func (f *fakePfBlockerNG) runs(run bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -62,7 +68,7 @@ func (f *fakePfBlockerNG) runs(run bool) {
 	}
 }
 
-// An apply places the document for Core's group and tells a Core that runs when it changed. A rollback brings the one before
+// An apply places the document for Core's group and tells a Core that runs. A rollback brings the one before
 // back, and it goes with the DNS service. The DHCP clients' names stay through all of it while a DHCP server runs.
 func TestPlatformDocumentFollowsTheGeneration(t *testing.T) {
 	b := newBench(t)
@@ -103,9 +109,22 @@ func TestPlatformDocumentFollowsTheGeneration(t *testing.T) {
 	same["50-andaru-eth0.network"] = uplinkStatic
 	confirm(b.applied(same))
 	b.wantPlatform("another change", "192.168.40.1", laptop)
-	step("another change", "")
+	step("another change", platformChanged)
 
+	// A Core that reads the document in the middle of an apply finds the names too.
+	run, looks := b.r.Run, 0
+	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if on := b.platform(); strings.Contains(on, "192.168.40.2") {
+			if looks++; !strings.Contains(on, laptop.Address) {
+				t.Errorf("no names in the document at %s %q", name, args)
+			}
+		}
+		return run(ctx, name, args...)
+	}
 	id := b.applied(withPlatform("192.168.40.2"))
+	if b.r.Run = run; looks == 0 {
+		t.Fatal("nothing ran while the document was new")
+	}
 	b.wantPlatform("another address", "192.168.40.2", laptop)
 	step("another address", platformChanged)
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
@@ -154,27 +173,37 @@ func TestPlatformDocumentAtBootAndReset(t *testing.T) {
 	}
 }
 
-// A Core that refuses, or does not answer, that the platform changed fails no apply.
+// A Core that refuses that the platform changed, or never answers, fails no apply.
 func TestPlatformChangeRefusedInAnApply(t *testing.T) {
-	b := newBench(t)
-	f := newFakePfBlockerNG(b)
-	b.live(one)
-	f.runs(true)
-	f.refuse("PlatformChanged")
-	b.applied(withPlatform("192.168.40.1"))
-	b.wantPlatform("refused", "192.168.40.1")
+	for name, breaks := range map[string]func(*fakePfBlockerNG){
+		"refuses":       func(f *fakePfBlockerNG) { f.refuse("PlatformChanged") },
+		"never answers": func(f *fakePfBlockerNG) { f.hang("PlatformChanged") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			f := newFakePfBlockerNG(b)
+			b.live(one)
+			f.runs(true)
+			breaks(f)
+			b.applied(withPlatform("192.168.40.1"))
+			b.wantPlatform("applied", "192.168.40.1")
+			if got := f.took(); got != platformChanged {
+				t.Fatalf("Core was asked %q", got)
+			}
+		})
+	}
 }
 
-// The lease sync writes the names that Unbound gets into the document and tells Core once for each change. A Core that does
-// not run, or refuses, changes nothing for Unbound; one that refused is told again by the next sync.
+// The lease sync writes the names that Unbound gets into the document, which it leaves alone when they are the same, and
+// tells a Core that runs. A Core that does not run, or refuses, changes nothing for Unbound.
 func TestLeaseSyncFollowsThePlatformDocument(t *testing.T) {
 	for name, c := range map[string]struct {
-		core       func(*fakePfBlockerNG)
-		first, one string // what Core is asked by a sync that changes the names, and by the next one, which does not
+		core func(*fakePfBlockerNG)
+		want string // what Core is asked by each sync
 	}{
-		"runs":    {func(f *fakePfBlockerNG) { f.runs(true) }, platformChanged, ""},
-		"absent":  {func(*fakePfBlockerNG) {}, "", ""},
-		"refuses": {func(f *fakePfBlockerNG) { f.runs(true); f.refuse("PlatformChanged") }, platformChanged, platformChanged},
+		"runs":    {func(f *fakePfBlockerNG) { f.runs(true) }, platformChanged},
+		"absent":  {func(*fakePfBlockerNG) {}, ""},
+		"refuses": {func(f *fakePfBlockerNG) { f.runs(true); f.refuse("PlatformChanged") }, platformChanged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -182,7 +211,7 @@ func TestLeaseSyncFollowsThePlatformDocument(t *testing.T) {
 			b.live(withPlatform("192.168.40.1"))
 			b.kea(laptopLease)
 			c.core(f)
-			for i, want := range []string{c.first, c.one} {
+			for i := range 2 {
 				before, _ := os.Stat(b.net.root + pfblockerng.PlatformFile)
 				if err := b.r.SyncLeases(t.Context()); err != nil {
 					t.Fatal(err)
@@ -191,64 +220,43 @@ func TestLeaseSyncFollowsThePlatformDocument(t *testing.T) {
 				if !strings.Contains(b.leaseNames(), "laptop.home.arpa.") || b.net.ran("unbound-control reload_keep_cache") != 1 {
 					t.Fatalf("Unbound: %q %q", b.leaseNames(), b.net.argv)
 				}
-				if got := f.took(); got != want {
-					t.Fatalf("sync %d: Core was asked %q, not %q", i, got, want)
+				if got := f.took(); got != c.want {
+					t.Fatalf("sync %d: Core was asked %q, not %q", i, got, c.want)
 				}
 				if after, _ := os.Stat(b.net.root + pfblockerng.PlatformFile); os.SameFile(before, after) != (i == 1) {
 					t.Fatalf("sync %d: replaced %v", i, i == 1)
 				}
 			}
-			f.refuse("")
-			f.runs(true)
-			f.took()
-			if err := b.r.SyncLeases(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if got := f.took(); (got == "") != (name == "runs") {
-				t.Fatalf("once Core runs and takes it: %q", got)
-			}
 		})
 	}
 }
 
-// The address sync tells Core when the box has an address that DNS is served on and that it lacked, although the document is
-// the same: one that IPv6 still checks for a duplicate cannot be bound. Another address is nothing to Core.
-func TestAddressSyncTellsCoreOfUsableListeners(t *testing.T) {
-	const listener = "fd00:1::1"
+// Each address sync tells Core, though the document is the same: Core does not see by itself that the box got an address it
+// could not bind, and a Core that started anew may lack one that the Core before it had.
+func TestAddressSyncTellsCore(t *testing.T) {
 	b := newBench(t)
 	f := newFakePfBlockerNG(b)
-	b.live(withPlatform(listener))
-	f.runs(true)
-	b.net.held = map[string][]string{"ens19": {listener}}
-	b.net.tentative = map[string]bool{listener: true}
-	if err := os.MkdirAll(b.net.root+leasesDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	b.live(withPlatform("192.168.40.1"))
 	was := b.platform()
-	for _, step := range []struct {
-		what   string
-		change func()
-		want   string
-	}{
-		{"the first sync", func() {}, platformChanged},
-		{"nothing new", func() {}, ""},
-		{"another address", func() { b.net.held["ens18"] = []string{"192.0.2.7"} }, ""},
-		{"usable", func() { maps.DeleteFunc(b.net.tentative, func(string, bool) bool { return true }) }, platformChanged},
-		{"still usable", func() {}, ""},
-	} {
-		b.net.mu.Lock()
-		step.change()
-		b.net.mu.Unlock()
+	for i, run := range []bool{true, true, false, true} {
+		f.runs(run)
 		if err := b.r.SyncPrefixes(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.took(); got != step.want || b.platform() != was {
-			t.Fatalf("%s: Core was asked %q, not %q", step.what, got, step.want)
+		if got := f.took(); (got == platformChanged) != run || b.platform() != was {
+			t.Fatalf("sync %d: Core was asked %q", i, got)
 		}
+	}
+	// What keeps the document from being brought up to date is an error of the sync's.
+	if err := os.MkdirAll(b.net.root+leaseNamesFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.SyncPrefixes(t.Context()); err == nil || !strings.Contains(err.Error(), "follow the platform document") {
+		t.Fatalf("%v", err)
 	}
 }
 
-// Without a DNS service the address sync does not look at the box's addresses for one.
+// Without a DNS service the address sync tells Core nothing.
 func TestAddressSyncWithoutPlatformDocument(t *testing.T) {
 	b := newBench(t)
 	f := newFakePfBlockerNG(b)
@@ -257,7 +265,7 @@ func TestAddressSyncWithoutPlatformDocument(t *testing.T) {
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.took(); got != "" || b.net.ran("ip -j address show") != 0 {
-		t.Fatalf("%q %q", got, b.net.argv)
+	if got := f.took(); got != "" {
+		t.Fatalf("Core was asked %q", got)
 	}
 }

@@ -47,15 +47,17 @@ type Name struct {
 }
 
 // The states of a section. An absent one says that the box has nothing of the kind.
+type sectionState string
+
 const (
-	sectionLoaded = "loaded"
-	sectionAbsent = "absent"
+	sectionLoaded sectionState = "loaded"
+	sectionAbsent sectionState = "absent"
 )
 
 const documentVersion = 1
 
 type docSection struct {
-	State string `json:"state"`
+	State sectionState `json:"state"`
 }
 
 type listenInterface struct {
@@ -192,13 +194,4 @@ func WithLeases(raw []byte, names []Name) ([]byte, error) {
 	}
 	d.setLeases(names)
 	return d.encode(), nil
-}
-
-// Listeners are the addresses that the document raw has DNS served on, beside loopback.
-func Listeners(raw []byte) ([]string, error) {
-	var d document
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return nil, fmt.Errorf("read the platform document: %w", err)
-	}
-	return d.DNS.Interfaces.Interfaces["all"].Addresses, nil
 }

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,6 +72,16 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	ip("address", "add", coreClient+"/24", "dev", "lan")
 	ip("address", "add", coreStranger+"/32", "dev", "lan")
 	unbound := standInUnbound(t)
+	asked := func() (questions []string) { // since the last call
+		for {
+			select {
+			case q := <-unbound:
+				questions = append(questions, q)
+			default:
+				return questions
+			}
+		}
+	}
 
 	b := newBench(t)
 	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
@@ -97,11 +108,13 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 		answer, _, err := (&dns.Client{Dialer: d, Timeout: time.Second}).Exchange(m, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)))
 		return answer, err
 	}
+	each := func() {} // done before each question
 	// Core answers PlatformChanged before it serves the change.
 	until := func(what, from, server, name string, kind uint16, want string) {
 		t.Helper()
 		var got string
 		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			each()
 			answer, err := ask(from, server, name, kind)
 			if err != nil {
 				got = err.Error()
@@ -124,29 +137,19 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	// once no other host has it.
 	ip("address", "add", coreListener4+"/24", "dev", "lan")
 	ip("address", "add", coreListener6+"/64", "dev", "lan")
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	each = func() {
 		if err := b.r.SyncPrefixes(t.Context()); err != nil {
 			t.Fatal(err)
-		}
-		if told, _ := os.ReadFile(b.net.root + platformTold); strings.Contains(string(told), coreListener6) {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the IPv6 address never became usable")
 		}
 	}
 	until("the IPv4 listener", coreClient, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
 	until("the IPv6 listener", coreListener6, coreListener6, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
+	each = func() {}
 
 	// Unbound answers what the document does not name, and learns who asked.
 	until("an unknown local name", coreClient, coreListener4, "laptop.home.arpa.", dns.TypeA, "NXDOMAIN")
-	select {
-	case q := <-unbound:
-		if q != coreClient+" laptop.home.arpa." {
-			t.Fatalf("Unbound was asked %q", q)
-		}
-	default:
-		t.Fatal("Unbound was not asked")
+	if got := asked(); !slices.Contains(got, coreClient+" laptop.home.arpa.") {
+		t.Fatalf("Unbound was asked %q", got)
 	}
 	until("a client that may not ask", coreStranger, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "REFUSED")
 
@@ -156,10 +159,11 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	}
 	until("a DHCP client", coreClient, coreListener4, "laptop.home.arpa.", dns.TypeA, "192.0.2.130")
 	until("its address", coreClient, coreListener4, mustReverse(t, "192.0.2.130"), dns.TypePTR, "laptop.home.arpa")
-	select {
-	case q := <-unbound:
-		t.Fatalf("Unbound was asked %q", q)
-	default:
+	// Until Core served the name, it asked Unbound. Now it does no more.
+	asked()
+	until("a DHCP client again", coreClient, coreListener4, "laptop.home.arpa.", dns.TypeA, "192.0.2.130")
+	if got := asked(); len(got) > 0 {
+		t.Fatalf("Unbound was asked %q", got)
 	}
 }
 
@@ -227,12 +231,12 @@ func standInUnbound(t *testing.T) <-chan string {
 				asked <- "what does not read"
 				continue
 			}
-			answer, _ := new(dns.Msg).SetRcode(&q, dns.RcodeNameError).Pack()
-			_, _ = conn.WriteTo(answer, from)
 			if name := q.Question[0].Name; name != "." { // Core's own check of whether Unbound answers
 				client, _ := netip.AddrFromSlice(packet[header : header+4])
-				asked <- client.String() + " " + name
+				asked <- client.String() + " " + name // before the answer, after which the test looks
 			}
+			answer, _ := new(dns.Msg).SetRcode(&q, dns.RcodeNameError).Pack()
+			_, _ = conn.WriteTo(answer, from)
 		}
 	}()
 	return asked

@@ -574,10 +574,10 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	// The services may have changed the DHCP clients' names.
-	if document, err := r.placePlatform(to); err != nil {
+	if served, err := r.placePlatform(to); err != nil {
 		return err
-	} else if document != nil {
-		r.tellPlatform(ctx, document)
+	} else if served {
+		r.tellPlatform(ctx)
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
 	return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })

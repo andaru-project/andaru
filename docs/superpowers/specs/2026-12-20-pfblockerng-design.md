@@ -683,8 +683,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   answer. Andaru's recursive mode promises that no outside resolver is used, so this has to be off.
 
 - **The platform document** tells Core the addresses to listen on, the local domain, the static leases, the DHCP
-  clients' names, who may ask and, in forward mode, the upstream servers. `andaru realize` writes it by a rename when it
-  changed, and then sends `PlatformChanged` to a Core that runs. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
+  clients' names, who may ask and, in forward mode, the upstream servers. `andaru realize` writes it by a rename and sends
+  `PlatformChanged` to a Core that runs, in each apply and at each sync, changed or not: only Core knows what it has read and
+  bound since its start, and a repeated notice costs it next to nothing. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
   state folder, where Core looks today, the document of an unconfirmed generation would outlive a reboot.
 - **What changes outside an apply** is written by the jobs that write Unbound's files today: the lease sync, and the sync
   of delegated prefixes. The DHCP clients' names in it are read from the file that the lease sync writes for Unbound. A Core
