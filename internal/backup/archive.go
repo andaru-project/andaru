@@ -39,40 +39,47 @@ type Documents struct {
 	Configuration, ConfigurationSecrets, Users, UserCredentials, Netplane json.RawMessage
 }
 
-// scope is a part of an archive, with the member that holds it.
-type scope struct {
-	name, file string
-	maximum    int  // the newest form
-	secret     bool // only ever in an encrypted archive
+// Scope names a part of an archive.
+type Scope string
+
+const (
+	ScopeConfiguration        Scope = "configuration"
+	ScopeUsers                Scope = "users"
+	ScopeConfigurationSecrets Scope = "configurationSecrets"
+	ScopeUserCredentials      Scope = "userCredentials"
+	ScopeNetplane             Scope = "netplane"
+)
+
+// Member is the name of a file in an archive.
+type Member string
+
+const (
+	memberManifest Member = "manifest.json"
+	memberConfig   Member = "config.json"
+	memberUsers    Member = "users.json"
+)
+
+// part is a part of an archive.
+type part struct {
+	scope    Scope
+	member   Member // the file that holds it
+	document func(*Documents) *json.RawMessage
+	maximum  int  // the newest form
+	secret   bool // only ever in an encrypted archive
 }
 
-// scopes are the parts, in their order.
-var scopes = []scope{
-	{"configuration", "config.json", MaximumConfigSchema, false},
-	{"users", "users.json", 1, false},
-	{"configurationSecrets", "configuration-secrets.json", 1, true},
-	{"userCredentials", "user-credentials.json", 1, true},
-	{"netplane", "netplane.json", devices.SchemaVersion, true},
-}
-
-// part is the document of the member file.
-func (d *Documents) part(file string) *json.RawMessage {
-	switch file {
-	case "config.json":
-		return &d.Configuration
-	case "users.json":
-		return &d.Users
-	case "configuration-secrets.json":
-		return &d.ConfigurationSecrets
-	case "user-credentials.json":
-		return &d.UserCredentials
-	}
-	return &d.Netplane
+// parts are in their order.
+var parts = []part{
+	{ScopeConfiguration, memberConfig, func(d *Documents) *json.RawMessage { return &d.Configuration }, MaximumConfigSchema, false},
+	{ScopeUsers, memberUsers, func(d *Documents) *json.RawMessage { return &d.Users }, 1, false},
+	{ScopeConfigurationSecrets, "configuration-secrets.json", func(d *Documents) *json.RawMessage { return &d.ConfigurationSecrets }, 1, true},
+	{ScopeUserCredentials, "user-credentials.json", func(d *Documents) *json.RawMessage { return &d.UserCredentials }, 1, true},
+	{ScopeNetplane, "netplane.json", func(d *Documents) *json.RawMessage { return &d.Netplane }, devices.SchemaVersion, true},
 }
 
 // whole says which parts make an archive: the configuration and the users, with any others, or the devices alone.
-func whole(names []string) bool {
-	return len(names) >= 2 && names[0] == "configuration" && names[1] == "users" || slices.Equal(names, []string{"netplane"})
+func whole(scopes []Scope) bool {
+	return len(scopes) >= 2 && scopes[0] == ScopeConfiguration && scopes[1] == ScopeUsers || slices.Equal(scopes, []Scope{ScopeNetplane})
 }
 
 type NetworkObservation struct {
@@ -105,8 +112,8 @@ type Manifest struct {
 	CreatedAt              time.Time          `json:"createdAt"`
 	AndaruVersion          string             `json:"andaruVersion"`
 	SavedVersion           string             `json:"savedVersion"`
-	Scopes                 []string           `json:"scopes"`
-	Payloads               map[string]Payload `json:"payloads"`
+	Scopes                 []Scope            `json:"scopes"`
+	Payloads               map[Member]Payload `json:"payloads"`
 	Network                NetworkObservation `json:"network"`
 	SavedButUnappliedAreas []string           `json:"savedButUnappliedAreas"`
 }
@@ -142,9 +149,9 @@ func validSource(source Source) bool {
 }
 
 // unapplied are the areas whose saved settings were not live. The devices Netplane polls need no apply.
-func unapplied(source Source, parts []string) []string {
+func unapplied(source Source, scopes []Scope) []string {
 	network := source.Network
-	if slices.Contains(parts, "configuration") && (network.Live == nil || network.LiveStandby || network.LiveSavedVersion != source.SavedVersion && !network.LiveRealizesSaved) {
+	if slices.Contains(scopes, ScopeConfiguration) && (network.Live == nil || network.LiveStandby || network.LiveSavedVersion != source.SavedVersion && !network.LiveRealizesSaved) {
 		return []string{"network"}
 	}
 	return []string{}
@@ -177,13 +184,13 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	names, secret := []string{}, false
-	for _, scope := range scopes {
-		if *docs.part(scope.file) != nil {
-			names, secret = append(names, scope.name), secret || scope.secret
+	scopes, secret := []Scope{}, false
+	for _, part := range parts {
+		if *part.document(&docs) != nil {
+			scopes, secret = append(scopes, part.scope), secret || part.secret
 		}
 	}
-	if !validSource(source) || !whole(names) {
+	if !validSource(source) || !whole(scopes) {
 		return nil, &Error{Code: "INVALID_ARCHIVE"}
 	}
 	if secret {
@@ -193,24 +200,24 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	} else if passphrase != "" {
 		return nil, &Error{Code: "PASSPHRASE_INVALID"}
 	}
-	manifest := Manifest{FormatVersion: 1, CreatedAt: source.CapturedAt.UTC(), AndaruVersion: source.AndaruVersion, SavedVersion: source.SavedVersion, Scopes: names, Payloads: map[string]Payload{}, Network: source.Network, SavedButUnappliedAreas: unapplied(source, names)}
+	manifest := Manifest{FormatVersion: 1, CreatedAt: source.CapturedAt.UTC(), AndaruVersion: source.AndaruVersion, SavedVersion: source.SavedVersion, Scopes: scopes, Payloads: map[Member]Payload{}, Network: source.Network, SavedButUnappliedAreas: unapplied(source, scopes)}
 	var identity [16]byte
 	if _, err := rand.Read(identity[:]); err != nil {
 		return nil, &Error{Code: "ENCRYPTION_FAILED"}
 	}
 	manifest.BackupID = hex.EncodeToString(identity[:])
 	size := 1024
-	for _, scope := range scopes {
-		data := *docs.part(scope.file)
+	for _, part := range parts {
+		data := *part.document(&docs)
 		if data == nil {
 			continue
 		}
-		schema, err := documentSchema(data, scope.maximum)
+		schema, err := documentSchema(data, part.maximum)
 		if err != nil {
 			return nil, err
 		}
 		digest := sha256.Sum256(data)
-		manifest.Payloads[scope.file] = Payload{SchemaVersion: schema, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:])}
+		manifest.Payloads[part.member] = Payload{SchemaVersion: schema, Size: int64(len(data)), SHA256: hex.EncodeToString(digest[:])}
 		size += len(data)
 	}
 	rawManifest, err := json.Marshal(manifest)
@@ -223,15 +230,15 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	var buffer bytes.Buffer
 	buffer.Grow(len(rawManifest) + size)
 	writer := zip.NewWriter(&buffer)
-	for i := -1; i < len(scopes); i++ {
-		name, data := "manifest.json", rawManifest
+	for i := -1; i < len(parts); i++ {
+		name, data := memberManifest, rawManifest
 		if i >= 0 {
-			name, data = scopes[i].file, *docs.part(scopes[i].file)
+			name, data = parts[i].member, *parts[i].document(&docs)
 		}
 		if data == nil {
 			continue
 		}
-		header := &zip.FileHeader{Name: name, Method: zip.Store}
+		header := &zip.FileHeader{Name: string(name), Method: zip.Store}
 		header.SetMode(0600)
 		file, err := writer.CreateHeader(header)
 		if err != nil {
@@ -276,13 +283,13 @@ func (m Manifest) CheckParts() error {
 		return invalid
 	}
 	last := -1
-	for _, name := range m.Scopes {
-		at := slices.IndexFunc(scopes, func(s scope) bool { return s.name == name })
+	for _, scope := range m.Scopes {
+		at := slices.IndexFunc(parts, func(p part) bool { return p.scope == scope })
 		if at <= last {
 			return &Error{Code: "UNSUPPORTED_SCHEMA"}
 		}
 		last = at
-		payload, exists := m.Payloads[scopes[at].file]
+		payload, exists := m.Payloads[parts[at].member]
 		if !exists {
 			return invalid
 		}
@@ -293,7 +300,7 @@ func (m Manifest) CheckParts() error {
 		if payload.Size > MaxDocumentSize {
 			return &Error{Code: "ARCHIVE_LIMIT"}
 		}
-		if payload.SchemaVersion < 1 || payload.SchemaVersion > scopes[at].maximum {
+		if payload.SchemaVersion < 1 || payload.SchemaVersion > parts[at].maximum {
 			return &Error{Code: "UNSUPPORTED_SCHEMA"}
 		}
 	}
@@ -509,16 +516,17 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 	if len(reader.File) != layout.count {
 		return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 	}
-	files := make(map[string]*zip.File, len(reader.File))
+	files := make(map[Member]*zip.File, len(reader.File))
 	var expanded uint64
 	for i, file := range reader.File {
 		if !localHeaderAgrees(zipBytes, layout.directory, file, layout.localOffsets[i]) {
 			return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 		}
-		if !slices.Contains([]string{"manifest.json", "config.json", "configuration-secrets.json", "users.json", "user-credentials.json", "netplane.json"}, file.Name) {
+		name := Member(file.Name)
+		if name != memberManifest && !slices.ContainsFunc(parts, func(p part) bool { return p.member == name }) {
 			return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 		}
-		if files[file.Name] != nil || !file.Mode().IsRegular() || file.Flags&1 != 0 {
+		if files[name] != nil || !file.Mode().IsRegular() || file.Flags&1 != 0 {
 			return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 		}
 		// FileMode does not represent every possible Unix type encoded in ZIP attributes.
@@ -532,7 +540,7 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 			return Archive{}, &Error{Code: "UNSUPPORTED_ARCHIVE"}
 		}
 		limit := uint64(MaxDocumentSize)
-		if file.Name == "manifest.json" {
+		if name == memberManifest {
 			limit = MaxManifestSize
 		}
 		if file.UncompressedSize64 > limit || file.CompressedSize64 > uint64(len(zipBytes)) {
@@ -545,9 +553,9 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 		if expanded > MaxExpandedSize {
 			return Archive{}, &Error{Code: "ARCHIVE_LIMIT"}
 		}
-		files[file.Name] = file
+		files[name] = file
 	}
-	manifestFile := files["manifest.json"]
+	manifestFile := files[memberManifest]
 	if manifestFile == nil {
 		return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 	}
@@ -562,14 +570,14 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 	if len(files) != len(manifest.Payloads)+1 {
 		return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 	}
-	for _, scope := range scopes {
-		if _, held := manifest.Payloads[scope.file]; held && scope.secret && !encrypted {
+	for _, part := range parts {
+		if _, held := manifest.Payloads[part.member]; held && part.secret && !encrypted {
 			return Archive{}, &Error{Code: "SECRET_ENCRYPTION_REQUIRED"}
 		}
 	}
 	var docs Documents
-	for _, scope := range scopes {
-		name := scope.file
+	for _, part := range parts {
+		name := part.member
 		payload, declared := manifest.Payloads[name]
 		file := files[name]
 		if !declared {
@@ -590,14 +598,14 @@ func Decode(ctx context.Context, raw []byte, passphrase string) (Archive, error)
 		if !bytes.Equal(digest[:], expected) {
 			return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 		}
-		version, err := documentSchema(data, scope.maximum)
+		version, err := documentSchema(data, part.maximum)
 		if err != nil {
 			return Archive{}, err
 		}
 		if version != payload.SchemaVersion {
 			return Archive{}, &Error{Code: "INVALID_ARCHIVE"}
 		}
-		*docs.part(name) = data
+		*part.document(&docs) = data
 	}
 	return Archive{Manifest: manifest, Documents: docs}, nil
 }

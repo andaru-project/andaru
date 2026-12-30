@@ -71,10 +71,10 @@ func TestValidManifestFormat(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	payload := backup.Payload{SchemaVersion: 1, Size: 10, SHA256: digest}
 	live := 3
-	manifest := func(format int, scopes ...string) backup.Manifest {
-		payloads := map[string]backup.Payload{}
+	manifest := func(format int, scopes ...backup.Scope) backup.Manifest {
+		payloads := map[backup.Member]backup.Payload{}
 		for _, s := range scopes {
-			payloads[map[string]string{"configuration": "config.json", "users": "users.json"}[s]] = payload
+			payloads[map[backup.Scope]backup.Member{backup.ScopeConfiguration: "config.json", backup.ScopeUsers: "users.json"}[s]] = payload
 		}
 		return backup.Manifest{FormatVersion: format, BackupID: strings.Repeat("1", 32), CreatedAt: time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC),
 			AndaruVersion: "1.0.0", SavedVersion: "7", Scopes: scopes, Payloads: payloads,

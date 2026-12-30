@@ -73,6 +73,9 @@ type restorePreview struct {
 	RequiresRootAdministrator bool                    `json:"requiresRootAdministrator"`
 	RecoveryAdministrators    []recoveryAdministrator `json:"recoveryAdministrators"`
 	HardwareFindings          []hardwareFinding       `json:"hardwareFindings"`
+	Changes                   json.RawMessage         `json:"changes,omitempty"` // printed as they came, as the accounts are
+	ChangeCount               int                     `json:"changeCount"`
+	Accounts                  json.RawMessage         `json:"accounts,omitempty"`
 }
 
 type restoreReply struct {
@@ -234,7 +237,7 @@ func runBackup(ctx context.Context, socket string, args []string, _ io.Reader, s
 		fmt.Fprintln(stderr, "restore cancelled; type RESTORE exactly on a controlling terminal")
 		return 1
 	}
-	if slices.Contains(cmd.stores, "configuration") || slices.Contains(cmd.stores, "configurationSecrets") || slices.Contains(cmd.stores, "netplane") {
+	if savesConfiguration(cmd.stores) {
 		options.ExpectedSavedVersion = preview.ExpectedSavedVersion
 	}
 	if slices.Contains(cmd.stores, "users") || slices.Contains(cmd.stores, "userCredentials") {
@@ -329,7 +332,7 @@ func backupCreate(ctx context.Context, socket string, cmd backupCommand, stdout,
 	}
 	archive, err := backup.Decode(ctx, raw, passphrase)
 	if err != nil || archive.Manifest.SavedVersion != savedVersion || !archive.Manifest.CreatedAt.Equal(captured) ||
-		slices.Contains(archive.Manifest.Scopes, "configurationSecrets") != cmd.includeSecrets || slices.Contains(archive.Manifest.Scopes, "userCredentials") != cmd.includeCredentials || slices.Contains(archive.Manifest.Scopes, "netplane") != cmd.includeNetplane {
+		slices.Contains(archive.Manifest.Scopes, backup.ScopeConfigurationSecrets) != cmd.includeSecrets || slices.Contains(archive.Manifest.Scopes, backup.ScopeUserCredentials) != cmd.includeCredentials || slices.Contains(archive.Manifest.Scopes, backup.ScopeNetplane) != cmd.includeNetplane {
 		fmt.Fprintln(stderr, "engine returned an invalid backup archive")
 		return 1
 	}
@@ -387,6 +390,12 @@ type backupResponseError struct {
 
 func (e *backupResponseError) Error() string { return e.message }
 
+// savesConfiguration says whether a restore of stores makes a saved version: all but the users do, whose store has
+// revisions of its own.
+func savesConfiguration(stores []string) bool {
+	return slices.ContainsFunc(stores, func(store string) bool { return store != "users" && store != "userCredentials" })
+}
+
 func requestRestorePreview(ctx context.Context, socket string, raw []byte, options restoreOptions) (restorePreview, []byte, error) {
 	body, contentType, err := multipartBackup(raw, options)
 	if err != nil {
@@ -412,7 +421,7 @@ func requestRestorePreview(ctx context.Context, socket string, raw []byte, optio
 		}
 		preview.State, preview.Manifest = inspection.State, inspection.Manifest
 	} else {
-		configSelected := slices.Contains(options.Stores, "configuration") || slices.Contains(options.Stores, "configurationSecrets")
+		configSelected := savesConfiguration(options.Stores)
 		identitySelected := slices.Contains(options.Stores, "users") || slices.Contains(options.Stores, "userCredentials")
 		if decodeStrict(data, &preview) != nil || preview.State != "restore-preview" || !validManifest(preview.Manifest) ||
 			configSelected && !validVersion(config.Version(preview.ExpectedSavedVersion)) || !configSelected && preview.ExpectedSavedVersion != "" ||
@@ -441,7 +450,7 @@ func requestRestoreCommit(ctx context.Context, socket string, raw []byte, option
 		return nil, err
 	}
 	var reply restoreReply
-	configSelected := slices.Contains(options.Stores, "configuration") || slices.Contains(options.Stores, "configurationSecrets")
+	configSelected := savesConfiguration(options.Stores)
 	identitySelected := slices.Contains(options.Stores, "users") || slices.Contains(options.Stores, "userCredentials")
 	if decodeStrict(data, &reply) != nil || reply.State != "saved" || configSelected && !validVersion(config.Version(reply.SavedVersion)) || !configSelected && reply.SavedVersion != "" ||
 		identitySelected && reply.IdentityRevision < 1 || !identitySelected && reply.IdentityRevision != 0 || reply.UnresolvedSecrets == nil {

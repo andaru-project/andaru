@@ -608,7 +608,7 @@ func TestBackupAndRestoreOfNetplaneDevices(t *testing.T) {
 		t.Fatalf("the devices came without being chosen: %v", secrets.Manifest.Scopes)
 	}
 	chosen := create(`{"includeSecrets":false,"includeNetplane":true,"passphrase":"` + passphrase + `"}`)
-	if !slices.Equal(chosen.Manifest.Scopes, []string{"configuration", "users", "netplane"}) || !strings.Contains(string(chosen.Documents.Netplane), "TEST_ONLY_COMMUNITY") {
+	if !slices.Equal(chosen.Manifest.Scopes, []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeNetplane}) || !strings.Contains(string(chosen.Documents.Netplane), "TEST_ONLY_COMMUNITY") {
 		t.Fatalf("parts %v", chosen.Manifest.Scopes)
 	}
 
