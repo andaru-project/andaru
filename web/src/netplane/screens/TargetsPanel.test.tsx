@@ -5,11 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { emptyFlow, emptyState, emptyTopology } from '../../test/fleet';
 import { FakeEventSource } from '../../test/events';
 import { answered, fetchRoutes, jsonResponse } from '../../test/fetch';
-import { act, render, screen, waitFor, within } from '../../test/render';
+import { act, render, renderHook, screen, waitFor, within } from '../../test/render';
 import { formatTimestamp } from '../../timezone';
 import { configureNetplaneApi, type TargetConfig } from '../api';
 import { FleetWorkspace } from '../FleetWorkspace';
 import { setRoutePrefix } from '../routing';
+import { useFleetData } from '../useFleetData';
 
 const local: TargetConfig = { id: 'local', name: 'Local Andaru Host', driver: 'andaru', endpoint: 'local://engine', enabled: true, poll_interval: 15e9, status: {} };
 const ap: TargetConfig = {
@@ -165,6 +166,25 @@ it.each([['answered', 200], ['failed', 500]])('uses nothing that a stream which 
   await answered();
   await polled();
   await waitFor(() => expect(reads()).toBe(first + 4));
+});
+
+it('keeps no event of a stream that opened again before the read is answered', async () => {
+  const { mock } = engine([local, ap]);
+  configureNetplaneApi({ apiPrefix: '/api/v1/fleet', csrfToken: 'csrf' });
+  const { result } = renderHook(() => useFleetData());
+  await answered();
+  const stream = FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!;
+  const say = (id: string) => act(() => { stream.dispatchEvent(new MessageEvent('link.up', { data: JSON.stringify({ id, type: 'link.up' }) })); });
+  act(() => stream.open());
+  await answered();
+  let answer: () => void = () => {};
+  mock.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(jsonResponse(200, emptyState)); }));
+  act(() => { stream.fail(false); stream.open(); });
+  say('before');
+  act(() => { answer(); });
+  await answered();
+  say('after');
+  expect(result.current.events.map((event) => event.id)).toEqual(['after']);
 });
 
 it('reads again when the event stream opens, as the poll of its first read may have ended before', async () => {
