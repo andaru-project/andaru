@@ -52,6 +52,9 @@ export function App() {
   // sign-out.
   const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
 
+  // The session whose sign-out waits for its answer.
+  const [signingOut, setSigningOut] = useState<Session | null>(null);
+
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
   const applyAccountLanguage = useCallback(async () => {
@@ -123,21 +126,29 @@ export function App() {
 
   // A refused sign-out leaves the session open, here too: the shell says so. Without an answer it may have worked, so
   // nothing of the session stays in view, and a later refusal does not tell either.
+  // One request at a time, and an answer that comes after its session ends nothing.
   async function logout(again = false) {
+    if (signingOut === session) return;
+    setSigningOut(session);
     try {
       await api.logout();
+      if (current.current !== session) return;
+      setUnreachable(null);
+      setNotice({ text: t('app.signedOut'), tone: 'info' });
+      setSession(null);
     } catch (error) {
+      if (current.current !== session) return;
       if (!again && !withoutAnswer(error)) throw error;
-      setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
-      return;
+      // Another tab holds the browser's session now: no try with this page's own can work.
+      if (error instanceof ApiError && error.code === 'CSRF_FAILED') void connect();
+      else setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
+    } finally {
+      setSigningOut((of) => (of === session ? null : of));
     }
-    setUnreachable(null);
-    setNotice({ text: t('app.signedOut'), tone: 'info' });
-    setSession(null);
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button loading={signingOut !== null} onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

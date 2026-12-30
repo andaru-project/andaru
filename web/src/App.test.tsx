@@ -171,7 +171,7 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-async function signOutAnswers(first: () => Response | Error) {
+async function signOutAnswers(first: () => Response | Error | Promise<Response>) {
   let answer = first;
   const fetchMock = fetchRoutes({ '/api/v1/session': session([]), 'DELETE /api/v1/session': () => answer() });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -186,7 +186,7 @@ async function signOutAnswers(first: () => Response | Error) {
     const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
     expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
   };
-  return { signOut, signedOut, next: (then: () => Response | Error) => { answer = then; } };
+  return { fetchMock, signOut, signedOut, next: (then: () => Response | Error | Promise<Response>) => { answer = then; } };
 }
 const refusedSignOut = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } });
 
@@ -201,6 +201,7 @@ it('keeps the page and says so when a sign-out is refused, and signs out on the 
 
 it.each([
   ['the engine does not answer the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } }), 'Not available.'],
+  ['a proxy in front gives up', () => jsonResponse(504, { error: { code: 'TIMEOUT', message: 'Took too long.', details: [] } }), 'Took too long.'],
   ['no answer comes', () => new TypeError('offline'), 'Cannot reach the Andaru service.'],
 ])('closes the page and says that it is not certain when %s on a sign-out, until a try is answered', async (_, lost, text) => {
   const { signedOut, next } = await signOutAnswers(lost);
@@ -216,6 +217,45 @@ it.each([
   next(() => new Response(null, { status: 204 }));
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await signedOut();
+});
+
+it('sends one sign-out at a time, and opens what the browser holds when another tab signed in meanwhile', async () => {
+  const { fetchMock, next } = await signOutAnswers(() => new TypeError('offline'));
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  let answer!: (response: Response) => void;
+  next(() => new Promise<Response>((resolve) => { answer = resolve; }));
+  await userEvent.click(retry);
+  await userEvent.click(retry);
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(2);
+
+  answer(jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Refused.', details: [] } }));
+  expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('leaves the next session alone when the answer to an earlier sign-out comes late', async () => {
+  let answer!: (response: Response) => void;
+  let lost = false;
+  fetchRoutes({
+    '/api/v1/session': () => (lost ? jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }) : jsonResponse(200, session(['audit.read']))),
+    '/api/v1/session/oidc': { configured: false },
+    'POST /api/v1/session': () => jsonResponse(200, session([])),
+    'DELETE /api/v1/session': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    '/api/v1/audit/events': () => (lost ? jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }) : jsonResponse(200, { items: [], nextCursor: '5' })),
+  });
+  window.history.pushState({}, '', '/system/audit');
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  lost = true;
+  await userEvent.click(await screen.findByRole('button', { name: 'Load older events' }));
+  await userEvent.type(await screen.findByLabelText(/Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/), 'password');
+  lost = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await screen.findByRole('button', { name: 'Account (admin)' });
+  await act(async () => { answer(jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } })); });
+  expect(screen.getByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
 });
 
 it('offers a retry instead of the sign-in form when the service cannot answer yet, and keeps the session', async () => {
