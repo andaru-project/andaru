@@ -479,6 +479,40 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 	}
 }
 
+// Only a read that is let in counts as one: Home Assistant's, with the token, and its ingress page's.
+func TestOnlyAnAllowedReadCounts(t *testing.T) {
+	srv, _ := newTestServer(t, "test-token")
+	reads := 0
+	srv.opts.OnRead = func() { reads++ }
+	for _, tc := range []struct {
+		name, path, token, from string
+		want                    int
+	}{
+		{"with the token", "/api/v1/state", "test-token", "192.0.2.7:4000", 1},
+		{"through ingress", "/api/v1/state", "", "172.30.32.2:4000", 1},
+		{"without either", "/api/v1/state", "", "192.0.2.7:4000", 0},
+		{"with a wrong token", "/api/v1/state", "wrong", "192.0.2.7:4000", 0},
+		{"the health check", "/api/v1/health", "test-token", "192.0.2.7:4000", 0},
+		{"the page itself", "/", "test-token", "192.0.2.7:4000", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads = 0
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.RemoteAddr = tc.from
+			if tc.name == "through ingress" {
+				req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abc123")
+			}
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			srv.ServeHTTP(httptest.NewRecorder(), req)
+			if reads != tc.want {
+				t.Errorf("%d reads, want %d", reads, tc.want)
+			}
+		})
+	}
+}
+
 func TestSSEEventStream(t *testing.T) {
 	srv, bus := newTestServer(t, "")
 	ts := httptest.NewServer(srv)

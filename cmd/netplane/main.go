@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -147,6 +148,7 @@ func runServe(args []string) error {
 	bus := events.NewBus()
 	sched := poller.New(reg, st, bus, logger)
 
+	var polls sync.WaitGroup // those that reads started
 	srv := api.New(api.Options{
 		Version:             Version,
 		Store:               st,
@@ -162,6 +164,12 @@ func runServe(args []string) error {
 		TrustedOrigins:      cfg.Server.TrustedOrigins,
 		WebFS:               embeddedWebFS(),
 		Logger:              logger,
+		// Nothing else polls the devices: while nobody reads them, they are left alone.
+		OnRead: func() {
+			if ctx.Err() == nil {
+				polls.Go(func() { sched.PollDue(ctx, cfg.Targets) })
+			}
+		},
 	})
 
 	httpSrv := &http.Server{
@@ -172,12 +180,6 @@ func runServe(args []string) error {
 		// Request contexts end on SIGTERM so open SSE streams don't stall Shutdown for its full timeout.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-
-	pollDone := make(chan struct{})
-	go func() {
-		sched.Run(ctx, cfg.Targets)
-		close(pollDone)
-	}()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -194,11 +196,11 @@ func runServe(args []string) error {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
-		<-pollDone
+		polls.Wait()
 		return nil
 	case err := <-errCh:
 		stop()
-		<-pollDone
+		polls.Wait()
 		return err
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -35,11 +36,12 @@ func (m *mockDriver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver
 	return m.fn(ctx, cfg, n)
 }
 
-func TestSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
-	synctest.Test(t, testSchedulerConcurrentIsolationAndShutdown)
+// A target that fails or takes long holds up no other, and one that is disabled is left alone.
+func TestTargetsArePolledIndependently(t *testing.T) {
+	synctest.Test(t, testTargetsArePolledIndependently)
 }
 
-func testSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
+func testTargetsArePolledIndependently(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -74,6 +76,10 @@ func testSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
 	}
 	_ = reg.Register(goodDrv)
 	_ = reg.Register(badDrv)
+	_ = reg.Register(&mockDriver{kind: "mock-stuck", fn: func(ctx context.Context, _ driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}})
 
 	bus := events.NewBus()
 	evCh, unsub := bus.Subscribe(32)
@@ -81,43 +87,34 @@ func testSchedulerConcurrentIsolationAndShutdown(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sched := New(reg, st, bus, logger)
-	sched.SetMaxBackoff(80 * time.Millisecond)
 
 	targets := []driver.TargetConfig{
-		{ID: "t-good", Name: "Good", Driver: "mock-good", Enabled: true, PollInterval: 20 * time.Millisecond},
-		{ID: "t-bad", Name: "Bad", Driver: "mock-bad", Enabled: true, PollInterval: 20 * time.Millisecond},
-		{ID: "t-disabled", Name: "Disabled", Driver: "mock-good", Enabled: false, PollInterval: 20 * time.Millisecond},
+		{ID: "t-good", Name: "Good", Driver: "mock-good", Enabled: true, PollInterval: 20 * time.Second},
+		{ID: "t-bad", Name: "Bad", Driver: "mock-bad", Enabled: true, PollInterval: 20 * time.Second},
+		{ID: "t-stuck", Name: "Stuck", Driver: "mock-stuck", Enabled: true, PollInterval: 20 * time.Second},
+		{ID: "t-disabled", Name: "Disabled", Driver: "mock-good", Enabled: false, PollInterval: 20 * time.Second},
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		sched.Run(runCtx, targets)
-		close(done)
-	}()
-	// Runs before the store closes (cleanups run last-in first-out), also when a check fails.
-	t.Cleanup(func() { cancel(); <-done })
-
-	// Wait until the good target's second poll has committed its link transition.
-	timeout := time.After(2 * time.Second)
-	for gotDown := false; !gotDown; {
-		select {
-		case ev := <-evCh:
-			gotDown = ev.Type == events.LinkDown && ev.TargetID == "t-good"
-		case <-timeout:
-			t.Fatalf("no link.down event for t-good after %d polls", goodDrv.calls.Load())
-		}
+	defer cancel()
+	var reads sync.WaitGroup
+	read := func() {
+		reads.Go(func() { sched.PollDue(runCtx, targets) })
+		synctest.Wait()
 	}
-
-	// Shutdown waits out no poll interval nor backoff: synctest.Wait does not move the bubble's clock, so a shutdown
-	// waiting on a timer would leave done open.
-	cancel()
-	synctest.Wait()
-	select {
-	case <-done:
-	default:
-		t.Fatal("scheduler did not shut down without waiting on a timer")
+	read()
+	time.Sleep(20 * time.Second)
+	read()
+	gotDown := false
+	for len(evCh) > 0 {
+		ev := <-evCh
+		gotDown = gotDown || ev.Type == events.LinkDown && ev.TargetID == "t-good"
 	}
+	if !gotDown {
+		t.Errorf("no link.down event for t-good after %d polls", goodDrv.calls.Load())
+	}
+	cancel() // ends the poll that is stuck
+	reads.Wait()
 
 	// Verify failure isolation: good target succeeded while bad target recorded errors.
 	statuses := sched.Status()
