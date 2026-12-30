@@ -118,18 +118,19 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	}); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core is not answering: %w", err)
 	}
-	// One just started has read the file; being told again changes nothing. What it refuses it would refuse again.
+	// One just started has read the file; being told again changes nothing. Settings that it
+	// finds invalid stay so.
 	var told pfblockerng.DNSChange
-	var refused error
+	var invalid error
 	err := r.waitFor(ctx, func() (err error) {
 		told, err = core.SettingsChanged(ctx)
-		if _, ok := errors.AsType[pfblockerng.Refusal](err); ok {
-			refused = err
+		if errors.Is(err, pfblockerng.InvalidArgument) {
+			invalid = err
 			return nil
 		}
 		return err
 	})
-	if err = cmp.Or(err, refused); err != nil {
+	if err = cmp.Or(err, invalid); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core does not take its settings: %w", err)
 	}
 	if !dns {

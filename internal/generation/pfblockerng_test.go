@@ -28,6 +28,8 @@ type fakePfBlockerNG struct {
 	outpost bool         // runs
 	calls   []string
 	refuses string // the method Core answers with an error
+	invalid bool   // that error is that the settings are not valid
+	once    bool   // it answers so once
 	hangs   string // the method Core never answers
 	// dead are the units that start and never listen.
 	dead string
@@ -128,8 +130,15 @@ func (f *fakePfBlockerNG) start(units ...string) {
 			return
 		}
 		if method == f.refuses {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "unavailable", "message": "a s3cret"}})
+			status, code := http.StatusServiceUnavailable, "unavailable"
+			if f.invalid {
+				status, code = http.StatusBadRequest, "invalid_argument"
+			}
+			if f.once {
+				f.refuses = ""
+			}
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": "a s3cret"}})
 			return
 		}
 		answer := map[string]any{}
@@ -315,6 +324,7 @@ func TestPfBlockerNGFails(t *testing.T) {
 		"no answer":     {func(f *fakePfBlockerNG) { f.dead = coreUnit }, "Core is not answering"},
 		"only refusals": {func(f *fakePfBlockerNG) { f.refuses = "GetVersion" }, "Core is not answering: unavailable"},
 		"not taken":     {func(f *fakePfBlockerNG) { f.refuses = "SettingsChanged" }, "does not take its settings: unavailable"},
+		"not valid":     {func(f *fakePfBlockerNG) { f.refuses, f.invalid = "SettingsChanged", true }, "does not take its settings: invalid_argument"},
 		"no job socket": {func(f *fakePfBlockerNG) { f.dead = OutpostUnit }, "Outpost is not ready"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -327,13 +337,25 @@ func TestPfBlockerNGFails(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "s3cret") {
 				t.Fatalf("%v", err)
 			}
-			if asked := strings.Count(f.took(), "SettingsChanged"); asked > 1 {
-				t.Errorf("asked %d times to take what it refuses", asked)
+			if asked := strings.Count(f.took(), "SettingsChanged"); f.invalid && asked != 1 {
+				t.Errorf("asked %d times to take what is not valid", asked)
 			}
 			if f.outpost || f.server != nil || b.exists(pfblockerng.SettingsFile[1:]) {
 				t.Fatal("what failed still runs")
 			}
 		})
+	}
+}
+
+// A Core that cannot read its settings just then is told of them again.
+func TestPfBlockerNGRefusesOnce(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	b.live(one)
+	f.refuses, f.once = "SettingsChanged", true
+	b.applied(withSettings("A"))
+	if got := strings.Count(f.took(), "SettingsChanged"); got != 2 {
+		t.Fatalf("told %d times", got)
 	}
 }
 
@@ -491,8 +513,7 @@ func TestPfBlockerNGServesDNS(t *testing.T) {
 			f.dns = c.states
 			f.mu.Unlock()
 			b.applied(withDNS())
-			// Once for the platform document, and once for the settings.
-			if got, want := f.took(), strings.Join(append([]string{told, "GetVersion with DNS", told}, c.wait...), "; "); got != want {
+			if got, want := f.took(), strings.Join(append([]string{"GetVersion with DNS", told}, c.wait...), "; "); got != want {
 				t.Fatalf("%q, not %q", got, want)
 			}
 		})
@@ -531,8 +552,8 @@ func TestSyncTellsARefusingCoreOfThePlatform(t *testing.T) {
 	}
 }
 
-// An apply has Core serve before it goes on to the later services, and a restore has those first, which a Core that hangs would
-// hold up.
+// Core serves before the later services are gone on to, in an apply and in a restore: one of them that fails, or takes all the
+// time a restore has, leaves the box its DNS.
 func TestPfBlockerNGOrder(t *testing.T) {
 	b := newBench(t)
 	f := newFakePfBlockerNG(b)
@@ -556,11 +577,11 @@ func TestPfBlockerNGOrder(t *testing.T) {
 	other := withDNS()
 	other[syslogs[0].conf] = "x"
 	id := b.applied(other)
-	first("an apply", "SettingsChanged")
+	first("an apply", "GetVersion")
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
-	first("a restore", "a later service")
+	first("a restore", "GetVersion")
 }
 
 // Core leaves port 53 before Unbound takes it, in an apply and in a rollback, and takes it after Unbound left it.
@@ -607,8 +628,8 @@ func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
 			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 				t.Fatal(err)
 			}
-			if settings != "" { // Core runs, for the lists, and is told of the platform document too
-				took("rolled back to pfB-DNS", strings.Replace(serves, "restart "+bothUnits+" with the file", "SettingsChanged with DNS", 1))
+			if settings != "" { // Core runs, for the lists
+				took("rolled back to pfB-DNS", strings.Replace(serves, "restart "+bothUnits+" with the file; ", "", 1))
 			} else {
 				took("rolled back to pfB-DNS", serves)
 			}

@@ -15580,6 +15580,7 @@
               "APPLY_UNSUPPORTED",
               "WOULD_UNCONFIGURE",
               "NETDEV_CHANGE_UNSUPPORTED",
+              "DNS_PORT_TAKEN",
               "FOREIGN_FILTER",
               "MANAGEMENT_REQUIRED",
               "DHCP_WITHOUT_DNS",
