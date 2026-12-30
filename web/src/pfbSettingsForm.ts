@@ -21,14 +21,15 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
 
 // usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
 // survive a read and a refused save; what a save answered stands until a read made after it supersedes it, and onSaved
-// gets it with the place of the last read before it, so a form shown before that read lands starts from it too.
+// gets it with the place of the last read before it, so a form shown before that read lands starts from it too. A change
+// elsewhere counts as one only when it changes what this form shows: a save writes the rest as it was last read.
 export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
   api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const [seen, setSeen] = useState(loaded);
   const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
   const [draft, setDraft] = useState(() => draftOf(loaded.saved?.value ?? null));
-  const [baseVersion, setBaseVersion] = useState(loaded.saved?.version ?? '0');
+  const [base, setBase] = useState(loaded.saved); // what the draft started from
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -42,14 +43,14 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
     setSeen(loaded);
     if (!savedOverride || loaded.seq > savedOverride.afterSeq) {
       if (savedOverride) setSavedOverride(undefined);
-      if (!dirty) {
-        setDraft(draftOf(loaded.saved?.value ?? null));
-        setBaseVersion(loaded.saved?.version ?? '0');
-      }
+      const shown = (s: SavedObject<PfbIPSettings> | null) => JSON.stringify(draftOf(s?.value ?? null));
+      if (!dirty) setDraft(draftOf(loaded.saved?.value ?? null));
+      if (!dirty || shown(loaded.saved) === shown(base)) setBase(loaded.saved);
     }
   }
   const current = savedOverride ? savedOverride.value : loaded.saved;
   const saved = current?.value ?? null;
+  const baseVersion = base?.version ?? '0';
 
   const patch = (change: Partial<D>) => {
     setDraft((d) => ({ ...d, ...change }));
@@ -58,7 +59,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
   };
   const reset = () => {
     setDraft(draftOf(saved));
-    setBaseVersion(current?.version ?? '0');
+    setBase(current);
     setDirty(false);
     setErrors(new Map());
     setFailure('');
@@ -87,7 +88,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
       if (!mounted.current) return;
       setSavedOverride({ value: result, afterSeq });
       setDraft(draftOf(result.value));
-      setBaseVersion(result.version);
+      setBase(result);
       setDirty(false);
       setDone(true);
     } catch (error) {

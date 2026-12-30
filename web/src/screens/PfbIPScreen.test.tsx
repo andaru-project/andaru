@@ -8,6 +8,7 @@ import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
+import { fakePolls } from '../test/timers';
 import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbIPScreen } from './PfbIPScreen';
@@ -723,6 +724,59 @@ describe('PfbIPScreen', () => {
     answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it('keeps the edits of each tab, which a save on another tab does not hold up', async () => {
+    let now = { value: { ...base, reputation: { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 } }, version: '4' };
+    const saves: { match: string | null; body: Record<string, unknown> }[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        saves.push({ match: new Headers(init.headers).get('If-Match'), body });
+        now = { value: body, version: String(4 + saves.length) };
+        return jsonResponse(200, now);
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reputation' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Block whole /24s within one feed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await screen.findByText('Saved');
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByRole('radio', { name: 'Your own rules first' })).toBeChecked();
+    expect(screen.queryByText('Changed elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(saves).toMatchObject([
+      { match: '"pfblockerng.ipSettings.4"', body: { place: 'listsFirst', reputation: { max: true } } },
+      { match: '"pfblockerng.ipSettings.5"', body: { place: 'ownFirst', reputation: { max: true } } },
+    ]));
+  });
+
+  it('says on return to a tab that its save was refused meanwhile, and reads no unlocks while it is away', async () => {
+    let answer: (r: Response) => void = () => {};
+    const fetch = routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: base, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    const { polled, stopped } = fakePolls();
+    const reads = () => fetch.mock.calls.filter(([url]) => String(url) === '/api/v1/pfblockerng/unlocks').length;
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    await screen.findByLabelText('Blocked address');
+    await polled(10_000, () => expect(reads()).toBe(2));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save IP settings' })).toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: 'GeoIP' }));
+    await stopped(10_000);
+    answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/place', message: 'Not this place.' }] } }));
+    await waitFor(() => expect(screen.getByText('Not this place.')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByText('Not this place.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Your own rules first' })).toBeChecked();
   });
 
   // A form shown after a save but before the read after it lands starts from what the save answered, so its own save

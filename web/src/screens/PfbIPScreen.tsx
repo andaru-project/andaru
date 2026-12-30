@@ -155,6 +155,9 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [search] = useSearchParams();
   const [linked, setLinked] = useState(() => search.get('list') ?? undefined);
   const [tab, setTab] = useState<Tab>(() => (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
+  // A settings form stays once its tab was opened: its edits, and a refused save, are there when the tab is shown again.
+  const [opened, setOpened] = useState([tab]);
+  if (!opened.includes(tab)) setOpened([...opened, tab]);
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
     const seq = ++readSeq.current;
@@ -185,7 +188,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         </div>
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
       </Group>
-      <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
+      <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false} keepMountedMode="display-none">
         <Tabs.List>
           <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
           {(['ipv4', 'ipv6'] as const).map((family) => {
@@ -195,11 +198,11 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Tabs.Tab value="geoip">{t('pfb.ip.tab.geoip')}</Tabs.Tab>
           <Tabs.Tab value="reputation">{t('pfb.ip.tab.reputation')}</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="general" pt="md">
+        <Tabs.Panel value="general" pt="md" keepMounted={opened.includes('general')}>
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                <UnlocksSection ref={unlocks} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />
+                {tab === 'general' && <UnlocksSection ref={unlocks} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />}
                 <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} feeds={data.feeds} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
@@ -207,13 +210,13 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             )}
           </Loaded>
         </Tabs.Panel>
-        <Tabs.Panel value="geoip" pt="md">
+        <Tabs.Panel value="geoip" pt="md" keepMounted={opened.includes('geoip')}>
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => <GeoIPForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
-        <Tabs.Panel value="reputation" pt="md">
+        <Tabs.Panel value="reputation" pt="md" keepMounted={opened.includes('reputation')}>
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => <ReputationForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
