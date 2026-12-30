@@ -72,6 +72,11 @@ func (c Client) SettingsChanged(ctx context.Context) error {
 	return c.call(ctx, "SettingsChanged", nil, nil)
 }
 
+// PlatformChanged has Core read the platform document again, and try each of its listeners that it could not bind.
+func (c Client) PlatformChanged(ctx context.Context) error {
+	return c.call(ctx, "PlatformChanged", nil, nil)
+}
+
 // The feeds that an Update downloads although nothing says that they changed.
 const (
 	DownloadNone      = "none"
@@ -191,7 +196,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 }
 
 // noID are the methods that take no ID of the request.
-var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
+var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
 	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {

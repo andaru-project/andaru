@@ -235,7 +235,11 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 		return err
 	}
 	recreateWG := r.changedWireGuard(held, target)
-	if err := r.place(held, target); err != nil {
+	named, err := r.withLeaseNames(target)
+	if err != nil {
+		return err
+	}
+	if err := r.place(held, named); err != nil {
 		return err
 	}
 	return r.settle(ctx, held, target, recreateWG)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/delegation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of service findings.
@@ -116,7 +117,7 @@ func (r *renderer) services() {
 
 	var interfaces []string
 	var subnets []map[string]any
-	var names []string // static lease records, published by the DNS service
+	var names []pfblockerng.Name // of static leases, published by the DNS service
 	ids := map[uint32]bool{}
 	for i, e := range d.DHCP {
 		name, own, ok := r.served(e.Segment)
@@ -159,8 +160,7 @@ func (r *renderer) services() {
 			if l.Hostname != "" {
 				res["hostname"] = l.Hostname
 				if dnsServes(e.Segment) {
-					fqdn := l.Hostname + "." + domain + "."
-					names = append(names, fmt.Sprintf("local-data: %q", fqdn+" 3600 IN A "+l.Address), fmt.Sprintf("local-data-ptr: %q", l.Address+" 3600 "+fqdn))
+					names = append(names, pfblockerng.Name{Hostname: l.Hostname, Domain: domain, Address: l.Address})
 				}
 			}
 			reservations = append(reservations, res)
@@ -203,18 +203,35 @@ func (r *renderer) services() {
 		return
 	}
 	lines := []string{"server:", "\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
-	acl := []string{"\taccess-control: 127.0.0.0/8 allow", "\taccess-control: ::1/128 allow"}
+	var acl []string
+	platform := pfblockerng.Platform{Domain: d.DNS.LocalDomain, Static: names}
+	listen := func(address string) {
+		lines = append(lines, "\tinterface: "+address)
+		platform.Listen = append(platform.Listen, address)
+	}
+	allow := func(network string) {
+		acl = append(acl, "\taccess-control: "+network+" allow")
+		platform.Clients = append(platform.Clients, network)
+	}
+	// open is a listener where every source the filter lets through may ask.
+	filtered := false
+	open := func(address string) {
+		acl = append(acl, "\tinterface-action: "+address+" allow")
+		filtered = true
+	}
+	allow("127.0.0.0/8")
+	allow("::1/128")
 	for _, id := range d.DNS.Segments {
 		if _, own, ok := r.served(id); ok {
-			lines = append(lines, "\tinterface: "+own.Addr().String())
-			acl = append(acl, "\taccess-control: "+own.Masked().String()+" allow")
+			listen(own.Addr().String())
+			allow(own.Masked().String())
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
-			lines = append(lines, "\tinterface: "+own.Addr().String())
+			listen(own.Addr().String())
 			if mode == IPv6Delegated {
 				// The delegated prefix is unknown when this is written, so every source reaching the listener is
 				// allowed; applying a delegated segment requires the filter, which decides who reaches it.
-				acl = append(acl, "\tinterface-action: "+own.Addr().String()+" allow")
+				open(own.Addr().String())
 			} else {
 				// Every static subnet is advertised, so each one's clients may ask.
 				for _, s := range r.d.Segments {
@@ -223,7 +240,7 @@ func (r *renderer) services() {
 					}
 					for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
 						if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() {
-							acl = append(acl, "\taccess-control: "+p.Masked().String()+" allow")
+							allow(p.Masked().String())
 						}
 					}
 				}
@@ -234,21 +251,29 @@ func (r *renderer) services() {
 	for _, id := range d.DNS.VirtualAddresses {
 		for _, v := range d.VirtualAddresses {
 			if v.ID == id {
-				lines = append(lines, "\tinterface: "+v.Address)
-				acl = append(acl, "\tinterface-action: "+v.Address+" allow")
+				listen(v.Address)
+				open(v.Address)
 			}
 		}
 	}
 	// Hosts behind a downstream router are numbered from the segment's delegation pool.
 	for _, e := range d.DHCP6 {
 		if _, _, _, ok := r.servedV6(e.Segment); ok && slices.Contains(d.DNS.Segments, e.Segment) && e.PrefixDelegation != nil && e.PrefixDelegation.Prefix != "" {
-			acl = append(acl, "\taccess-control: "+e.PrefixDelegation.Prefix+" allow")
+			allow(e.PrefixDelegation.Prefix)
 		}
+	}
+	if filtered {
+		// Core judges the client's address only, not the one it asked: the filter decides for every listener.
+		platform.Clients = []string{"0.0.0.0/0", "::/0"}
 	}
 	lines = append(lines, acl...)
 	lines = append(lines, fmt.Sprintf("\tlocal-zone: %q static", d.DNS.LocalDomain+"."))
 	for _, n := range names {
-		lines = append(lines, "\t"+n)
+		record, fqdn := "A", n.Hostname+"."+n.Domain+"."
+		if strings.Contains(n.Address, ":") {
+			record = "AAAA"
+		}
+		lines = append(lines, fmt.Sprintf("\tlocal-data: %q", fqdn+" 3600 IN "+record+" "+n.Address), fmt.Sprintf("\tlocal-data-ptr: %q", n.Address+" 3600 "+fqdn))
 	}
 	if d.DNS.Mode == "forward" {
 		tls := d.DNS.Upstreams[0].Protocol == "dot"
@@ -268,13 +293,16 @@ func (r *renderer) services() {
 		}
 		lines = append(lines, "forward-zone:", `	name: "."`)
 		for _, u := range d.DNS.Upstreams {
+			upstream := pfblockerng.Upstream{Address: u.Address}
 			addr := u.Address
 			if ap, err := netip.ParseAddrPort(u.Address); err == nil {
 				addr = fmt.Sprintf("%s@%d", ap.Addr(), ap.Port())
 			}
 			if tls {
 				addr += "#" + u.TLSName
+				upstream.Host = u.TLSName
 			}
+			platform.Upstreams = append(platform.Upstreams, upstream)
 			lines = append(lines, "\tforward-addr: "+addr)
 		}
 		lines = append(lines, "\tforward-tls-upstream: "+yesNo(tls))
@@ -285,6 +313,8 @@ func (r *renderer) services() {
 		lines = append(lines, "\tprefer-ip4: yes")
 	}
 	r.file(unboundPath, "0644", strings.Join(lines, "\n")+"\n", []string{"/dhcp", "/dns"})
+	r.result.Files = append(r.result.Files, File{Path: pfblockerng.PlatformFile, Mode: "0640", Owner: "root:pfb-core",
+		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns"}})
 
 	// The firewall resolves through the DNS service; links stop taking servers from DHCP.
 	resolve := []string{"DNS=127.0.0.1 ::1"}
@@ -380,7 +410,7 @@ func (r *renderer) served6(id string) (string, netip.Prefix, bool) {
 }
 
 // dhcp6 renders Kea's DHCPv6 configuration and returns the static lease names the DNS service publishes.
-func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []string) {
+func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []pfblockerng.Name) {
 	d := r.d
 	if len(d.DHCP6) == 0 {
 		return nil
@@ -475,8 +505,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 			if l.Hostname != "" {
 				res["hostname"] = l.Hostname
 				if l.Address != "" && dnsServes(e.Segment) {
-					fqdn := l.Hostname + "." + domain + "."
-					names = append(names, fmt.Sprintf("local-data: %q", fqdn+" 3600 IN AAAA "+l.Address), fmt.Sprintf("local-data-ptr: %q", l.Address+" 3600 "+fqdn))
+					names = append(names, pfblockerng.Name{Hostname: l.Hostname, Domain: domain, Address: l.Address})
 				}
 			}
 			reservations = append(reservations, res)

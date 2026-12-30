@@ -121,6 +121,9 @@ COPY --from=go /licenses/ /usr/share/licenses/andaru/
 COPY --from=web /src/web/dist-licenses/ /usr/share/licenses/andaru/npm/
 COPY packaging/man/ /usr/share/man/man8/
 COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.socket packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/
+# A Core that does not know a flag of its unit would not start on the box.
+RUN core=$(sed -n '/^ExecStart=/,/[^\\]$/{s/^ExecStart=//;s/\\$//;p}' /usr/lib/systemd/system/pfblockerng-core.service | tr -d '\n') && \
+    out=$($core -h 2>&1 || :) && case $out in "Usage of pfb-core:"*) ;; *) echo "$out" | head -n 1 >&2; exit 1 ;; esac
 COPY packaging/systemd/kea-dhcp4.service.d/ /usr/lib/systemd/system/kea-dhcp4.service.d/
 COPY packaging/systemd/kea-dhcp6.service.d/ /usr/lib/systemd/system/kea-dhcp6.service.d/
 COPY packaging/systemd/unbound.service.d/ /usr/lib/systemd/system/unbound.service.d/

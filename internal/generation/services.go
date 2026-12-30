@@ -121,7 +121,7 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 	dropped := !kea && hadKea || !kea6 && hadKea6
 	if dropped {
 		// No sync answers for a server that is gone, so its clients' names go now, before Unbound starts again.
-		if err := writeAtomic(r.Root+leasesDir+"/leases.conf", []byte("server:\n"), 0o644); err != nil {
+		if err := writeAtomic(r.Root+leaseNamesFile, []byte("server:\n"), 0o644); err != nil {
 			return err
 		}
 		// Drop any stopped family's leases immediately instead of waiting for the async lease sync.

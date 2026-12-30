@@ -130,6 +130,7 @@ func (r Realizer) SyncLeases(ctx context.Context) error {
 			stamp = r.markerStamp()
 			return r.syncLeases(ctx)
 		})
+		err = errors.Join(err, r.followPlatform(ctx))
 		if r.markerStamp() == stamp {
 			return err
 		}
@@ -142,7 +143,7 @@ func (r Realizer) SyncLeases(ctx context.Context) error {
 // publishedNames returns the records of one family that the published file holds, for a server that does not
 // answer.
 func (r Realizer) publishedNames(v6 bool) []string {
-	data, _ := os.ReadFile(r.Root + leasesDir + "/leases.conf")
+	data, _ := os.ReadFile(r.Root + leaseNamesFile)
 	var out []string
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -237,7 +238,7 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	for _, line := range records {
 		body += "\t" + line + "\n"
 	}
-	path := r.Root + leasesDir + "/leases.conf"
+	path := r.Root + leaseNamesFile
 	old, oldErr := os.ReadFile(path)
 	if oldErr == nil && string(old) == body {
 		return failed

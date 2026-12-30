@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -46,6 +47,13 @@ func standbyBench(t *testing.T) (*applyBench, *syncCoordinator) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(anchor, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The group that reads the DNS service's platform document: the test's own, as only root gives a file to another.
+	if err := os.Mkdir(filepath.Join(b.root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.root, "etc/group"), fmt.Appendf(nil, "pfb-core:x:%d:\n", os.Getgid()), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	webCertificate(t, b.root, "10.0.1.19", "10.0.1.20")
