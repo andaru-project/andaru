@@ -82,7 +82,7 @@ type schedule struct{ ok, next time.Time }
 // target, so its fields need no lock of their own. It lives in memory only, so each start of
 // netplane takes a new login slot; the old one ages out on the switch (session_timeout).
 type target struct {
-	base     string    // the endpoint this state belongs to
+	base     string    // the endpoint and metrics URL this state belongs to
 	password string    // the password last used
 	session  string    // "session" cookie value
 	jsonNext time.Time // after a global failure, no JSON request (or login) before this
@@ -184,12 +184,13 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 
 	st := d.state(cfg.ID)
+	base := c.base + " " + mURL
 	now := time.Now()
 	switch {
-	case c.base != st.base || (c.password == "" && st.password != ""):
+	case base != st.base || (c.password == "" && st.password != ""):
 		// Another switch, or the password removed: start over. A dropped session keeps its
 		// slot on the switch until it ages out (the firmware has no logout).
-		*st = target{base: c.base}
+		*st = target{base: base}
 	case c.password != st.password:
 		st.jsonNext = time.Time{} // a corrected password need not wait out the old pause
 	}
@@ -201,10 +202,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			st.fdbS.ok, st.fdbS.next = done, done.Add(fdbEvery)
 			st.streamNext, st.fdbCounts = st.fdbS.next, counts
 		} else if ctx.Err() == nil {
-			st.streamNext, st.fdbCounts = done.Add(fdbEvery/2), ""
-			if !errors.Is(err, errNoFDBStream) {
+			st.streamNext, st.fdbCounts = done.Add(retryAfter), ""
+			if errors.Is(err, errNoFDBStream) {
+				st.streamNext = done.Add(fdbEvery)
+			} else {
 				// Only firmware without /fdb falls back to the paged walk, which costs the
-				// switch hundreds of requests.
+				// switch up to maxFdbPages requests.
 				st.fdbS.next = st.streamNext
 			}
 		}
@@ -568,7 +571,7 @@ func parseFDB(body string) ([]l2Entry, error) {
 	entries := make([]l2Entry, 0, last)
 	for _, line := range lines[:last] {
 		f := strings.Fields(line)
-		if len(f) != 4 {
+		if len(f) != 4 || (f[3] != "d" && f[3] != "s") {
 			return nil, fmt.Errorf("bad line %q", line)
 		}
 		mac, err := model.NormalizeMAC(f[0])

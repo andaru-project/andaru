@@ -567,7 +567,7 @@ func TestEndpointChangeResetsState(t *testing.T) {
 	if _, err := drv.Poll(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if st.base != srv2.URL || st.session == "" || (st.session == old && st.lldpS.ok.IsZero()) {
+	if !strings.HasPrefix(st.base, srv2.URL+" ") || st.session == "" || (st.session == old && st.lldpS.ok.IsZero()) {
 		t.Fatalf("state not rebuilt for the new endpoint: base=%q", st.base)
 	}
 }
@@ -680,13 +680,33 @@ func TestFdbStream(t *testing.T) {
 	}
 }
 
+func TestMetricsURLChangeReadsTheNewTable(t *testing.T) {
+	f1, srv1 := newFakeSwitch(t)
+	f1.setStream("02005e005310 1 2 d\nend 1\n", 1)
+	f2, srv2 := newFakeSwitch(t)
+	f2.setStream("02005e005311 1 2 d\nend 1\n", 1)
+	drv := New()
+	cfg := cfgFor(srv1, "")
+	if _, err := drv.Poll(context.Background(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Settings["metrics_url"] = srv2.URL + "/metrics"
+	snap, err := drv.Poll(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:11" {
+		t.Fatalf("fdb = %+v", snap.FDB)
+	}
+}
+
 func TestParseFDB(t *testing.T) {
 	if e, err := parseFDB("end 0\n"); err != nil || len(e) != 0 {
 		t.Fatalf("empty table = %v, %v", e, err)
 	}
 	for _, body := range []string{
 		"", "\n", "end 0", "end 1\n", "02005e005310 1 2 d\n", "02005e005310 1 2 d\nend 2\n",
-		"02005e0053 1 2 d\nend 1\n", "02005e005310 5000 2 d\nend 1\n", "02005e005310 1 x d\nend 1\n", "02005e005310 1 2\nend 1\n",
+		"02005e0053 1 2 d\nend 1\n", "02005e005310 5000 2 d\nend 1\n", "02005e005310 1 x d\nend 1\n", "02005e005310 1 2\nend 1\n", "02005e005310 1 2 x\nend 1\n",
 	} {
 		if e, err := parseFDB(body); err == nil {
 			t.Errorf("parseFDB(%q) = %v, want an error", body, e)
