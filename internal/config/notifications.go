@@ -107,11 +107,15 @@ func (s *Store) OutboundSecrets(ctx context.Context) (out Outbound, err error) {
 }
 
 // SecretValues are the values of every secret of the saved head, the core's and the add-ons': what no notification
-// may carry (notify.Scrub).
+// may carry (notify.Scrub). Those of netplaneOpen are no secrets.
 func (s *Store) SecretValues(ctx context.Context) (values []secret.SecretValue, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		for _, entries := range state.Secrets.Scopes {
+		open := netplaneOpen(&state)
+		for scope, entries := range state.Secrets.Scopes {
 			for name := range entries {
+				if scope == "core" && open[name] {
+					continue
+				}
 				v, _ := secret.Ref(name, true).Reveal(scopeStore(entries))
 				values = append(values, v)
 			}

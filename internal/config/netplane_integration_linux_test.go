@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,21 @@ func TestNetplaneDeviceLifecycle(t *testing.T) {
 	view, err := s.Snapshot(ctx)
 	if err != nil || !strings.Contains(string(view.Value), `"netplane"`) || strings.Contains(string(view.Value), "five") {
 		t.Fatalf("snapshot %v: %s", err, view.Value)
+	}
+}
+
+// The texts scrubbed of secrets keep a device's user name and a well-known community, which are ordinary words.
+func TestSecretValuesLeaveOutNetplanesOrdinaryWords(t *testing.T) {
+	s := openTestStore(t, ownedDir(t))
+	router := testDevice("router", "0", "")
+	router.Secrets = map[string]secret.SecretValue{"username": "andaru", "password": "a-password"}
+	if err := s.SaveNetplaneDevices(context.Background(), systemRootActor, router, testDevice("a", "0", "public"), testDevice("b", "0", "private"), testDevice("c", "0", "a-community")); err != nil {
+		t.Fatal(err)
+	}
+	values, err := s.SecretValues(context.Background())
+	slices.Sort(values)
+	if err != nil || !slices.Equal(values, []secret.SecretValue{"a-community", "a-password"}) {
+		t.Fatalf("%d values, %v", len(values), err)
 	}
 }
 
