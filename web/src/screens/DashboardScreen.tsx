@@ -18,6 +18,7 @@ import { EditMark, Grip } from './Marks';
 import { FirewallWidget } from './FirewallCounters';
 import { GettingStartedCard } from './GettingStartedCard';
 import { NotificationsWidget } from './NotificationsScreen';
+import { PfbWidget } from './PfbWidget';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { SystemWidget } from './SystemWidget';
@@ -189,6 +190,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
     { id: 'traffic', title: t('dashboard.traffic.title'), capability: 'status.read', body: <TrafficWidget api={api} zones={zones} zoneColors={zoneColors} names={names} zonesKnown={zonesKnown} choice={trafficChoice} onSessionLost={onSessionLost} /> },
     { id: 'prefixes', title: t('dashboard.prefixes.title'), capability: 'status.read', body: <PrefixesWidget api={api} zones={zones} zoneColors={zoneColors} names={names} onSessionLost={onSessionLost} /> },
     { id: 'firewall', title: t('dashboard.firewall.title'), ...(canReadConfig && { to: '/firewall/rules', more: t('dashboard.firewall.more') }), capability: 'status.read', body: <FirewallWidget api={api} onSessionLost={onSessionLost} /> },
+    { id: 'pfblockerng', title: t('dashboard.pfb.title'), to: '/pfblockerng/update', more: t('dashboard.pfb.more'), capability: 'status.read', body: <PfbWidget api={api} session={session} onSessionLost={onSessionLost} /> },
     { id: 'activity', title: t('dashboard.activity.title'), to: '/system/audit', more: t('dashboard.activity.more'), capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'notifications', title: t('dashboard.notifications.title'), to: '/system/notifications', more: t('dashboard.notifications.more'), capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
   ];
