@@ -2,8 +2,6 @@
 # Example netplane configuration (copy and customize; never commit real secrets)
 server:
   listen: ":8099"
-  db_path: "/data/netplane.db"
-  retention: "24h"
   trust_ingress_proxy: true
   # Bearer token required for API access outside Home Assistant Ingress (export
   # NETPLANE_API_TOKEN before starting; in the add-on, set the api_token option).

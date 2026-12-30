@@ -42,11 +42,7 @@ type Scheduler struct {
 	logger   *slog.Logger
 
 	mu     sync.RWMutex
-	topoMu sync.Mutex
-	// topoStale (guarded by topoMu) records a failed topology save, so the next offline
-	// mark re-solves even when nothing new went offline.
-	topoStale bool
-	status    map[string]TargetStatus
+	status map[string]TargetStatus
 	// generation is each target's current one; a target never changed has none, and its configuration 0.
 	generation map[string]uint64
 	// commitMu is read-held from a result's generation check until it is stored, never while a device is read, so
@@ -136,8 +132,8 @@ func (s *Scheduler) targetPolls(targetID string) *targetPolls {
 // one failure alone is often a transient timeout.
 const offlineAfterFailures = 2
 
-// PollOnce executes a single synchronous poll cycle for cfg, persisting state,
-// emitting diff events, and updating the solved topology snapshot. The result of a configuration that was replaced or
+// PollOnce executes a single synchronous poll cycle for cfg, keeping what it read and emitting diff events and
+// topology.updated. The result of a configuration that was replaced or
 // removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, without an error.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
 	polls := s.targetPolls(cfg.ID)
@@ -155,9 +151,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	if time.Since(polls.ended) >= max(pausedIntervals*s.pollWait(cfg), minPause) { // true before the first: nothing says how long ago
 		polls.paused, polls.resumed = true, began
 		// A bitrate worked out from the readings of before would be an average over the pause.
-		if err := s.store.ForgetCounters(ctx, cfg.ID); err != nil && ctx.Err() == nil {
-			s.logger.Warn("the next bitrates of a target may be averages over the time it was not polled", "target_id", cfg.ID, "err", err)
-		}
+		s.store.ForgetCounters(cfg.ID)
 	}
 
 	now := began.UTC()
@@ -182,10 +176,9 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		return nil
 	}
 	if err != nil {
-		// Retried on every failure past the threshold, so a failed mark is recovered; it
-		// re-solves the topology when something went offline or a previous save failed.
+		// On every failure past the threshold, as a mark could fail.
 		if s.recordError(cfg, now, err) >= offlineAfterFailures {
-			s.markOffline(ctx, cfg, now, polls)
+			s.markOffline(cfg, now, polls)
 		}
 		return err
 	}
@@ -197,11 +190,8 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	}
 
 	snap.PollInterval = s.pollInterval(cfg)
-	prev, err := s.store.SaveSnapshot(ctx, snap)
+	prev, err := s.store.SaveSnapshot(snap)
 	if err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
 		s.recordError(cfg, now, err)
 		return err
 	}
@@ -240,13 +230,13 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		}
 	}
 
-	s.recomputeTopology(ctx, cfg.ID)
+	s.publishTopology(cfg.ID)
 	return nil
 }
 
-// IngestSnapshot persists a pre-built snapshot (such as an in-process local host observation)
-// through the same per-target lock, diff/event publication, and topology recomputation path as PollOnce.
-func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) error {
+// IngestSnapshot keeps a pre-built snapshot (such as an in-process local host observation)
+// through the same per-target lock and event publication as PollOnce.
+func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
 	if snap == nil || snap.TargetID == "" {
 		return fmt.Errorf("snapshot target_id is required")
 	}
@@ -261,11 +251,8 @@ func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) e
 	snap.Normalize()
 
 	cfg := driver.TargetConfig{ID: snap.TargetID, Driver: "andaru"}
-	prev, err := s.store.SaveSnapshot(ctx, snap)
+	prev, err := s.store.SaveSnapshot(snap)
 	if err != nil {
-		if ctx.Err() != nil {
-			return err
-		}
 		s.recordError(cfg, now, err)
 		return fmt.Errorf("save snapshot %s: %w", snap.TargetID, err)
 	}
@@ -276,7 +263,7 @@ func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) e
 			s.bus.Publish(ev)
 		}
 	}
-	s.recomputeTopology(ctx, snap.TargetID)
+	s.publishTopology(snap.TargetID)
 	return nil
 }
 
@@ -286,9 +273,9 @@ func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
-// device.offline / client.left events unless they may be from a pause, and re-solves the topology.
-func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, now time.Time, polls *targetPolls) {
-	prev, curr, err := s.store.MarkTargetOffline(ctx, cfg.ID, now)
+// device.offline / client.left events unless they may be from a pause, and topology.updated.
+func (s *Scheduler) markOffline(cfg driver.TargetConfig, now time.Time, polls *targetPolls) {
+	prev, curr, err := s.store.MarkTargetOffline(cfg.ID, now)
 	if err != nil {
 		s.logger.Warn("mark target offline failed", "target_id", cfg.ID, "err", err)
 		return
@@ -302,42 +289,25 @@ func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, no
 			s.bus.Publish(ev)
 		}
 	}
-	s.topoMu.Lock()
-	stale := s.topoStale
-	s.topoMu.Unlock()
-	if len(evs) > 0 || stale {
-		s.recomputeTopology(ctx, cfg.ID)
+	if len(evs) > 0 {
+		s.publishTopology(cfg.ID)
 	}
 }
 
-func (s *Scheduler) recomputeTopology(ctx context.Context, targetID string) {
-	// Serialize LoadState -> Solve -> SaveTopology so concurrent target pollers
-	// never overwrite a fresher topology snapshot with stale state; the generation time is
-	// taken under the lock so the saved generated_at never goes backwards.
-	s.topoMu.Lock()
-	now := time.Now().UTC()
-	state, loadErr := s.store.LoadState(ctx)
-	if loadErr != nil {
-		s.topoStale = true
-		s.topoMu.Unlock()
-		s.logger.Warn("load state for topology failed", "target_id", targetID, "err", loadErr)
+// publishTopology says that the topology, which is solved when it is read, may have changed.
+func (s *Scheduler) publishTopology(targetID string) {
+	if s.bus == nil {
 		return
 	}
-	graph := topology.Solve(state, now)
-	saveErr := s.store.SaveTopology(ctx, now, graph)
-	s.topoStale = saveErr != nil
-	s.topoMu.Unlock()
-	if saveErr != nil {
-		s.logger.Warn("save topology failed", "target_id", targetID, "err", saveErr)
-	} else if s.bus != nil {
-		s.bus.Publish(events.Event{
-			Type:      events.TopologyUpdated,
-			Severity:  events.SeverityInfo,
-			Timestamp: now,
-			TargetID:  targetID,
-			Summary:   msg.New(pollerTopologyUpdated).With(map[string]any{"nodes": len(graph.Nodes), "edges": len(graph.Edges)}),
-		})
-	}
+	now := time.Now().UTC()
+	graph := topology.Solve(s.store.LoadState(), now)
+	s.bus.Publish(events.Event{
+		Type:      events.TopologyUpdated,
+		Severity:  events.SeverityInfo,
+		Timestamp: now,
+		TargetID:  targetID,
+		Summary:   msg.New(pollerTopologyUpdated).With(map[string]any{"nodes": len(graph.Nodes), "edges": len(graph.Edges)}),
+	})
 }
 
 // Status returns a copy of all target polling statuses.

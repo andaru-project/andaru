@@ -5,25 +5,25 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/config"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
-	npstore "github.com/andaru-project/andaru/internal/netplane/store"
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
-// oldTargets are the devices as older versions kept them: the list in Netplane's own store, and the credentials
-// encrypted in fleet-secrets.enc with the key beside it, fleet.key.
+// oldTargets are the devices as older versions kept them: the list in Netplane's own database, which also held
+// what it had read from them, and the credentials encrypted in fleet-secrets.enc with the key beside it, fleet.key.
 type oldTargets struct {
-	store *npstore.Store
-	dir   string
+	dir string
 	// settled are the IDs the saved configuration has, or had since the engine started. Their old copies are only
 	// deleted, so that a device removed after its move does not come back when deleting its copy had failed.
 	settled map[string]bool
@@ -35,14 +35,64 @@ const settleOld = "add it again, and drop the old one with DELETE /api/v1/fleet/
 
 func (o *oldTargets) secretsFile() string { return filepath.Join(o.dir, "fleet-secrets.enc") }
 func (o *oldTargets) keyFile() string     { return filepath.Join(o.dir, "fleet.key") }
+func (o *oldTargets) databaseFile() string {
+	return filepath.Join(o.dir, "netplane.db")
+}
 
-// move puts the devices in the saved configuration with their credentials, and then removes them and the files. Every
-// step can be repeated, so the next call finishes an interrupted one. done says nothing is left. A device the
-// configuration already has was moved, or saved again since. One it refuses stays, with the files, and is in err.
+// targets reads the devices from the old database, which the caller closes; nil when there is none.
+func (o *oldTargets) targets(ctx context.Context) (*sql.DB, []npdriver.TargetConfig, error) {
+	if _, err := os.Stat(o.databaseFile()); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: o.databaseFile()}).EscapedPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, nil, err
+	}
+	targets, err := readTargets(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, fmt.Errorf("read the devices in %s: %w", o.databaseFile(), err)
+	}
+	return db, targets, nil
+}
+
+func readTargets(ctx context.Context, db *sql.DB) ([]npdriver.TargetConfig, error) {
+	rows, err := db.QueryContext(ctx, `SELECT config_json FROM targets ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []npdriver.TargetConfig
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var target npdriver.TargetConfig
+		if err := json.Unmarshal(raw, &target); err != nil {
+			return nil, err
+		}
+		out = append(out, target)
+	}
+	return out, rows.Err()
+}
+
+func deleteTarget(ctx context.Context, db *sql.DB, id string) error {
+	_, err := db.ExecContext(ctx, `DELETE FROM targets WHERE id = ?`, id)
+	return err
+}
+
+// move puts the devices in the saved configuration with their credentials, and then removes them and the files, with
+// all that older versions kept of what they read from the devices. Every step can be repeated, so the next call
+// finishes an interrupted one. done says nothing is left. A device the configuration already has was moved, or saved
+// again since. One it refuses stays, with the files, and is in err.
 func (o *oldTargets) move(ctx context.Context, devices fleetDevices) (done bool, err error) {
-	targets, err := o.store.ListTargets(ctx)
+	db, targets, err := o.targets(ctx)
 	if err != nil {
 		return false, err
+	}
+	if db != nil {
+		defer func() { _ = db.Close() }()
 	}
 	saved, err := devices.NetplaneDevices(ctx)
 	if err != nil {
@@ -90,7 +140,7 @@ func (o *oldTargets) move(ctx context.Context, devices fleetDevices) (done bool,
 	}
 	for _, t := range targets {
 		if o.settled[t.ID] {
-			if err := o.store.DeleteTargetConfig(ctx, t.ID); err != nil {
+			if err := deleteTarget(ctx, db, t.ID); err != nil {
 				return false, err
 			}
 		}
@@ -98,8 +148,14 @@ func (o *oldTargets) move(ctx context.Context, devices fleetDevices) (done bool,
 	if len(refused) > 0 {
 		return false, errors.Join(refused...)
 	}
+	if db != nil {
+		if err := db.Close(); err != nil {
+			return false, err
+		}
+	}
 	// The key last: without it, a file left by an interruption here could not be read.
-	for _, path := range []string{o.secretsFile(), o.keyFile()} {
+	database := o.databaseFile()
+	for _, path := range []string{database, database + "-wal", database + "-shm", o.secretsFile(), o.keyFile()} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
@@ -191,13 +247,14 @@ func (o *oldTargets) drop(ctx context.Context, id string) (bool, error) {
 	if o == nil {
 		return false, nil
 	}
-	targets, err := o.store.ListTargets(ctx)
-	if err != nil {
+	db, targets, err := o.targets(ctx)
+	if db == nil {
 		return false, err
 	}
+	defer func() { _ = db.Close() }()
 	for _, t := range targets {
 		if t.ID == id {
-			return true, o.store.DeleteTarget(ctx, id)
+			return true, deleteTarget(ctx, db, id)
 		}
 	}
 	return false, nil

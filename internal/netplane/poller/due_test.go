@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -31,11 +30,7 @@ type readFixture struct {
 
 func newReadFixture(t *testing.T, poll func(ctx context.Context) (*driver.Snapshot, error)) *readFixture {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := store.New()
 	f := &readFixture{store: st, began: time.Now(), target: driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true, PollInterval: 30 * time.Second}}
 	reg := driver.NewRegistry()
 	if err := reg.Register(&mockDriver{kind: "mock", fn: func(ctx context.Context, _ driver.TargetConfig, _ int32) (*driver.Snapshot, error) {
@@ -170,7 +165,7 @@ func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
 						}
 					case <-local.C:
 						if tc.local {
-							if err := f.IngestSnapshot(t.Context(), &driver.Snapshot{TargetID: "local"}); err != nil {
+							if err := f.IngestSnapshot(&driver.Snapshot{TargetID: "local"}); err != nil {
 								t.Fatal(err)
 							}
 						}
@@ -305,24 +300,19 @@ func TestFirstPollAfterAPause(t *testing.T) {
 					SFP: &model.SfpDom{Present: true, TempC: &temperature}}},
 			}, nil
 		})
-		// rate reads the link's rate and the last sample kept of it.
-		rate := func() (*model.PortRates, store.LinkSample) {
+		rate := func() *model.PortRates {
 			t.Helper()
-			state, err := f.store.LoadState(t.Context())
-			if err != nil || len(state.Links) != 1 {
-				t.Fatalf("state = %+v, %v", state, err)
+			state := f.store.LoadState()
+			if len(state.Links) != 1 {
+				t.Fatalf("state = %+v", state)
 			}
-			samples, err := f.store.QueryLinkSamples(t.Context(), "d", "lan1", f.began)
-			if err != nil || len(samples) == 0 {
-				t.Fatalf("samples = %v, %v", samples, err)
-			}
-			return state.Links[0].Rates, samples[len(samples)-1]
+			return state.Links[0].Rates
 		}
 		f.read(t)
 		time.Sleep(30 * time.Second)
 		bytes += 3750
 		f.read(t)
-		if r, _ := rate(); r == nil || r.RxBps != 1000 {
+		if r := rate(); r == nil || r.RxBps != 1000 {
 			t.Fatalf("rate while polled = %+v, want 1000", r)
 		}
 		f.seen()
@@ -333,12 +323,8 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		if got := f.seen(); len(got) != 0 {
 			t.Errorf("events at the first poll after a pause: %v", got)
 		}
-		r, sample := rate()
-		if r != nil || sample.RxBps != nil {
-			t.Errorf("at the first poll after a pause: rate %+v, sample %+v, want no rate", r, sample)
-		}
-		if !sample.Time.Equal(time.Now()) || sample.SfpTempC == nil {
-			t.Errorf("sample %+v, want one of now with the temperature", sample)
+		if r := rate(); r != nil {
+			t.Errorf("at the first poll after a pause: rate %+v, want none", r)
 		}
 
 		time.Sleep(30 * time.Second)
@@ -347,8 +333,8 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		if got := f.seen(); !slices.Equal(got, []events.Type{events.LinkUp}) {
 			t.Errorf("events at the second poll = %v, want link.up", got)
 		}
-		if r, sample := rate(); r == nil || r.RxBps != 1000 || sample.RxBps == nil || *sample.RxBps != 1000 {
-			t.Errorf("at the second poll: rate %+v, sample %+v, want 1000", r, sample)
+		if r := rate(); r == nil || r.RxBps != 1000 {
+			t.Errorf("at the second poll: rate %+v, want 1000", r)
 		}
 	})
 }
@@ -371,9 +357,9 @@ func TestNoRateAcrossAPauseWhateverComesFirst(t *testing.T) {
 				})
 				rate := func() *model.PortRates {
 					t.Helper()
-					state, err := f.store.LoadState(t.Context())
-					if err != nil || len(state.Links) != 1 {
-						t.Fatalf("state = %+v, %v", state, err)
+					state := f.store.LoadState()
+					if len(state.Links) != 1 {
+						t.Fatalf("state = %+v", state)
 					}
 					return state.Links[0].Rates
 				}
@@ -499,9 +485,9 @@ func TestWhatCountsAsAPause(t *testing.T) {
 				} else {
 					f.read(t)
 				}
-				state, err := f.store.LoadState(t.Context())
-				if err != nil || len(state.Links) != 1 || state.Links[0].LinkUp {
-					t.Fatalf("state = %+v, %v", state, err)
+				state := f.store.LoadState()
+				if len(state.Links) != 1 || state.Links[0].LinkUp {
+					t.Fatalf("state = %+v", state)
 				}
 				if got := f.seen(); (len(got) == 0) != tc.paused {
 					t.Errorf("events = %v, pause %v", got, tc.paused)
@@ -525,9 +511,9 @@ func TestDeviceGoneDuringAPause(t *testing.T) {
 				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up}}}, gone
 		})
 		online := func() bool {
-			d, ok, err := f.store.GetDevice(t.Context(), "d")
-			if err != nil || !ok {
-				t.Fatalf("GetDevice: %v, %v", ok, err)
+			d := f.store.LoadState().Device("d")
+			if d == nil {
+				t.Fatal("the device is gone")
 			}
 			return d.Online
 		}

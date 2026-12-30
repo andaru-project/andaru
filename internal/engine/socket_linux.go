@@ -403,27 +403,16 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	sampled := make(chan struct{})
 	go func() { defer close(sampled); sampleTraffic(lifetime, traffic, systemRoot) }()
 	defer func() { cancel(context.Canceled); <-sampled }()
-	var fleetAPI http.Handler
-	polling, err := openFleetService(lifetime, stateDir, npproxy.Socket, store, localHostSource{
+	polling := openFleetService(lifetime, stateDir, npproxy.Socket, store, localHostSource{
 		ReadLinks:   host.ReadLinks,
 		ReadConfig:  store.Snapshot,
 		ReadRoute:   host.ReadRoute,
 		ReadUplinks: generation.Realizer{StateDir: stateDir, Run: runCommand}.Uplinks,
 	}, slog.Default())
-	if err != nil {
-		slog.Error("fleet service unavailable; continuing without fleet API", "error", err)
-		fleetAPI = fleetUnavailableHandler()
-	} else {
-		polling.Start(lifetime)
-		fleet.Store(polling)
-		polling.nudge() // a save since it read the devices nudged nothing
-		defer func() {
-			if err := polling.Close(); err != nil && result == nil {
-				result = err
-			}
-		}()
-		fleetAPI = polling
-	}
+	polling.Start(lifetime)
+	fleet.Store(polling)
+	polling.nudge() // a save since it read the devices nudged nothing
+	defer polling.Close()
 	hostnameAPI := newHostnameHandler(nil)
 	updateAPI := newUpdateAPI(stateDir, update.Root, nil)
 	var webOrigins []string
@@ -465,7 +454,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		configuration:    configuration,
 		identityAPI:      identityAPI,
 		auditAPI:         auditAPI,
-		fleetAPI:         fleetAPI,
+		fleetAPI:         polling,
 		updateAPI:        updateAPI,
 		hostnameAPI:      hostnameAPI,
 		notificationsAPI: notificationsHandler,

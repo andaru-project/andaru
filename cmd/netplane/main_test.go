@@ -2,13 +2,12 @@
 package main
 
 import (
+	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/andaru-project/andaru/internal/netplane/driver"
-	"github.com/andaru-project/andaru/internal/netplane/model"
-	"github.com/andaru-project/andaru/internal/netplane/store"
+	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
 func TestIsLoopbackListen(t *testing.T) {
@@ -40,40 +39,53 @@ func TestIngressOnlyMode(t *testing.T) {
 	}
 }
 
-// A target keeps what was read of it over a restart, but not when its ID now stands for another device.
-func TestOnlyTheSameDeviceKeepsItsReadings(t *testing.T) {
-	was := driver.TargetConfig{ID: "sw", Driver: "mock", Endpoint: "192.0.2.1", Enabled: true}
-	for _, tc := range []struct {
-		name   string
-		change func(*driver.TargetConfig)
-		want   int
-	}{
-		{"unchanged", func(*driver.TargetConfig) {}, 1},
-		{"another name", func(c *driver.TargetConfig) { c.Name = "Attic" }, 1},
-		{"another address", func(c *driver.TargetConfig) { c.Endpoint = "192.0.2.2" }, 0},
-		{"another driver", func(c *driver.TargetConfig) { c.Driver = "other" }, 0},
-		{"disabled", func(c *driver.TargetConfig) { c.Enabled = false }, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "netplane.db"))
+// What an older version kept of its readings is deleted. Another file at that path is not Netplane's to delete.
+func TestRemoveOldDatabase(t *testing.T) {
+	database := func(statement string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			t.Helper()
+			db, err := sql.Open("sqlite3", "file:"+path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = st.Close() }()
-			if err := st.UpsertTarget(t.Context(), was); err != nil {
+			if _, err := db.ExecContext(t.Context(), statement); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "sw", CollectedAt: time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC),
-				Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}}}); err != nil {
+			if err := db.Close(); err != nil {
 				t.Fatal(err)
 			}
-			now := was
-			tc.change(&now)
-			if err := pruneTargets(t.Context(), st, []driver.TargetConfig{now}); err != nil {
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		write func(*testing.T, string)
+		left  int
+	}{
+		{"nothing there", func(*testing.T, string) {}, 0},
+		{"an older version's", func(t *testing.T, path string) {
+			database("CREATE TABLE IF NOT EXISTS target_snapshots (target_id TEXT PRIMARY KEY)")(t, path)
+			for _, suffix := range []string{"-wal", "-shm"} { // as a killed server leaves them
+				if err := os.WriteFile(path+suffix, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, 0},
+		{"another program's database", database("CREATE TABLE notes (text TEXT)"), 1},
+		{"another file", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("CREATE TABLE target_snapshots"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if state, err := st.LoadState(t.Context()); err != nil || len(state.Devices) != tc.want {
-				t.Errorf("state = %+v, %v, want %d devices", state, err, tc.want)
+		}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "netplane.db")
+			tc.write(t, path)
+			if err := removeOldDatabase(path); err != nil {
+				t.Fatal(err)
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) != tc.left {
+				t.Errorf("left %v, %v, want %d files", left, err, tc.left)
 			}
 		})
 	}

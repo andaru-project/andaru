@@ -96,8 +96,8 @@ Following the saved head polls nothing: as before, a device is polled when someo
 is due, which a new or changed one's is. A save that changes a device ends the polls that run, and the next read starts
 them again. Other saves leave them alone.
 
-`netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
-it.
+What was observed is kept in memory ([#790](https://github.com/andaru-project/andaru/issues/790)). `netplane.db` is no
+longer written, and only the move (section 3) reads its `targets` table.
 
 If the devices cannot be read, the service keeps polling those it has, logs the reason, and reads them again 15 seconds
 later.
@@ -112,7 +112,8 @@ At start, after the engine has finished an interrupted restore and before any de
 3. Save the rest, with their credentials, as one change made by the system. When it is refused, each device is
    saved by itself. An interval outside 5 seconds to 10 minutes, or with a fraction of a second, which old
    versions accepted, becomes the nearest one allowed.
-4. Delete the moved rows, but nothing observed of the devices, then `fleet-secrets.enc`, then `fleet.key`.
+4. Delete the moved rows. When none is left, delete `netplane.db`, with all that was observed of the devices, then
+   `fleet-secrets.enc`, then `fleet.key`.
 
 Every step can be repeated, so an interruption at any point is finished by the next attempt. If any step fails, the
 engine starts all the same, polls what is saved, logs the failure without any credential, and tries again after the

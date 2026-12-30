@@ -54,9 +54,7 @@ func TestFleetSavesInTheConfiguration(t *testing.T) {
 	if err != nil || strings.Contains(string(docs.Configuration)+string(docs.ConfigurationSecrets), "two") {
 		t.Fatalf("export: %v %s", err, docs.Configuration)
 	}
-	if err := fleet.Close(); err != nil {
-		t.Fatal(err)
-	}
+	fleet.Close()
 	fleet = openMoved(t, stateDir, configuration, log)
 	ids := []string{}
 	for id := range fleet.targets {

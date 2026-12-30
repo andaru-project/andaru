@@ -11,6 +11,7 @@ if [ -f /data/options.json ]; then
   fi
 fi
 
+# --db is where earlier versions kept their database, which is deleted.
 OPTS=""
 if [ -f /data/options.json ]; then
   OPTS="--ha-options /data/options.json"

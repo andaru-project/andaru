@@ -21,7 +21,6 @@ printf 'NETPLANE_API_TOKEN=%s\n' "$(openssl rand -hex 32)" >secrets.env
 echo 'PFSENSE_API_KEY=...' >>secrets.env   # one line per ${NAME} in netplane.yaml
 docker run -d --name netplane -p 8099:8099 \
   -v "$PWD/netplane.yaml:/config/netplane.yaml:ro" \
-  -v netplane-data:/data \
   --env-file secrets.env \
   ghcr.io/andaru-project/netplane:latest
 ```
@@ -30,14 +29,16 @@ Then open `http://<host>:8099/` and sign in with the token from `secrets.env`. `
 host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z` so the container may read it.
 
 - **`/config`** holds `netplane.yaml`, read once at start; mount it read-only. The image runs
-  `netplane serve --config /config/netplane.yaml --db /data/netplane.db --listen :8099`, so these flags override the
-  file's `server.listen` and `server.db_path`. Arguments after the image name replace all three flags.
+  `netplane serve --config /config/netplane.yaml --db /data/netplane.db --listen :8099`, so `--listen` overrides the
+  file's `server.listen`. Arguments after the image name replace all three flags.
 - **Removing it:** `docker rm -fv netplane`. The image declares `/config` a volume too, and `-v` removes the empty
-  one each run leaves; `netplane-data` stays.
-- **`/data`** holds the SQLite database: keep it on a volume, or every restart starts from an empty history. A named
-  volume is writable as created. A bind-mounted directory must be writable by the image's user, UID and GID 65532
-  (`chown 65532:65532 <dir>`; under rootless podman, whose container UIDs map elsewhere on the host,
-  `podman unshare chown 65532:65532 <dir>`).
+  one each run leaves.
+- **Nothing is written to disk.** What Netplane reads from the devices is kept in memory. After a restart it shows
+  nothing until the first read of the page or of the API, which polls the devices, and bit rates come with the poll
+  after that.
+- **`/data`** is where earlier versions kept a database. With the volume still mounted, Netplane deletes that database
+  at its next start (`--db`, or `server.db_path`, says where it is). After that you can remove the volume. In the
+  configuration file, `server.db_path` and `server.retention` are still accepted, and have no other effect.
 - **The token** is required: the server listens on all addresses, and without a token it refuses to start. Pass it
   as `NETPLANE_API_TOKEN`, in the env file rather than with `-e`, which shows it in the process list. The example config names it with `api_token_secret: "${NETPLANE_API_TOKEN}"`; point that
   at another variable to read the token from there. Clients send it as `Authorization: Bearer <token>`.
@@ -73,7 +74,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
 - Neither command overwrites a file. A backup that `restore` could not read back is not written: the message names the
   device.
 - `restored.yaml` holds the targets alone: add your `server` section to it. `restored.env` holds their secrets: add
-  `NETPLANE_API_TOKEN` to it. The backup has neither, nor the history in `/data`.
+  `NETPLANE_API_TOKEN` to it. The backup has neither.
 - Both files can be read by you alone. Before you run the image with `restored.yaml` as its configuration, let the
   image's user read it too: `chmod 644 restored.yaml`. Leave `restored.env` as it is: `docker` reads it, not the image.
 - An Andaru firewall refuses a backup that has more than 256 targets, or a target with one of these, and says which target
@@ -237,7 +238,7 @@ sh scripts/ci/netplane-smoke.sh netplane:dev 0.0.0-dev netplane-ha:dev   # ENGIN
 ```
 
 The smoke test runs the image with the example config, made as above, and a token. It fetches the app and
-`/api/v1/state`, checks that it refuses to start with no token configured, that its database is on the volume, and
-that a new container starts on that volume. Given the add-on's image, it checks its labels and runs it as Supervisor
+`/api/v1/state`, checks that it refuses to start with no token configured, and
+that it runs on a read-only file system. Given the add-on's image, it checks its labels and runs it as Supervisor
 does: with the default options and no config (the API refuses anything but the ingress proxy), then with a token and
 the config. CI runs it on every pull request.

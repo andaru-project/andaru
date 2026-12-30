@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks a built Netplane image: its version, that it refuses to listen without a token, that it serves the app and
 # the API with cmd/netplane/netplane.example.yaml as its config (made for a container, as the README makes it: no
-# trust in Home Assistant's ingress proxy), that it holds the licenses of what it links and bundles, and that a new container finds the first one's database on the volume.
+# trust in Home Assistant's ingress proxy), that it holds the licenses of what it links and bundles, and that it runs on a read-only file system.
 # Given HA_IMAGE, it checks the Home Assistant add-on's image too: its labels, and that it serves as Supervisor runs
 # it: with the manifest's default options (no token: only the ingress proxy may use the API) and no netplane.yaml,
 # then with a token and the config file the options name.
@@ -15,7 +15,6 @@ version=${2:?version}
 ha=${3:-}
 engine=${ENGINE:-podman}
 token=smoke-$$-token
-volume=netplane-smoke-$$
 name=netplane-smoke-$$
 work=$(mktemp -d)
 
@@ -26,10 +25,6 @@ fail() {
 }
 cleanup() {
 	"$engine" rm -fv "$name" >/dev/null 2>&1 || true
-	"$engine" volume rm -f "$volume" >/dev/null 2>&1 || true
-	# The add-on's root wrote its database there; its own image removes it, whoever runs this.
-	[ -z "$ha" ] || [ ! -d "$work/ha" ] ||
-		"$engine" run --rm --entrypoint /bin/sh -v "$work/ha:/data:Z" "$ha" -c 'rm -rf /data/*' >/dev/null 2>&1 || true
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -79,7 +74,8 @@ serve() {
 	done
 }
 start() {
-	serve "$image" -e NETPLANE_API_TOKEN="$token" "$@" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z" -v "$volume:/data"
+	# Read-only: it keeps nothing on disk.
+	serve "$image" --read-only -e NETPLANE_API_TOKEN="$token" "$@" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z"
 }
 check() {
 	curl -fsS "$base/" | grep -q '<title>[^<]*Netplane</title>' || fail "GET / does not serve the app"
@@ -95,12 +91,6 @@ check() {
 	done
 }
 
-start "$@"
-check
-"$engine" stop "$name" >/dev/null
-# The database is on the volume, not in the container: it is there to copy out once the container stops.
-"$engine" cp "$name:/data/netplane.db" "$work/netplane.db" && [ -s "$work/netplane.db" ] || fail "no database on /data"
-# A new container on the same volume: the database the first one wrote must open again.
 start "$@"
 check
 echo "netplane-smoke: $image $version passed"

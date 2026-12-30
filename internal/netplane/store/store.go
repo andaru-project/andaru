@@ -2,273 +2,63 @@
 package store
 
 import (
-	"context"
-	"database/sql"
-	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
-	"net/url"
+	"maps"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/model"
-
-	_ "github.com/ncruces/go-sqlite3/driver"
 )
-
-//go:embed migrations/*.sql
-var migrationsFS embed.FS
-
-// LinkSample is one rolling time-series measurement for a physical link.
-type LinkSample struct {
-	DeviceID string    `json:"device_id"`
-	IfName   string    `json:"if_name"`
-	Time     time.Time `json:"time"`
-	RxBps    *float64  `json:"rx_bps,omitempty"` // nil when unknown, as at a port's first reading
-	TxBps    *float64  `json:"tx_bps,omitempty"`
-	RxErrors uint64    `json:"rx_errors"`
-	TxErrors uint64    `json:"tx_errors"`
-	SfpRxDbm *float64  `json:"sfp_rx_dbm,omitempty"`
-	SfpTempC *float64  `json:"sfp_temp_c,omitempty"`
-	PoEWatts *float64  `json:"poe_watts,omitempty"`
-}
-
-// noRate stands in link_samples, whose bitrates cannot be NULL, for a bitrate that is not known.
-const noRate = -1
 
 // NetworkState aggregates the latest snapshots across all polled targets.
 type NetworkState struct {
 	driver.Inventory
 }
 
-// Store provides SQLite WAL persistence for targets, snapshots, samples, and topology.
+// Device returns the device of that ID, or nil.
+func (n *NetworkState) Device(id string) *model.Device {
+	if i := slices.IndexFunc(n.Devices, func(d model.Device) bool { return d.ID == id }); i >= 0 {
+		return &n.Devices[i]
+	}
+	return nil
+}
+
+// Store holds what was last read of each target, in memory only: it starts empty, and the first read of the devices
+// after a start fills it again (Scheduler.PollDue).
 type Store struct {
-	db        *sql.DB
-	retention time.Duration
+	mu      sync.Mutex
+	targets map[string]*targetState
 }
 
-// Open opens (or creates) a SQLite database at path in WAL mode and runs embedded migrations.
-func Open(ctx context.Context, path string) (*Store, error) {
-	// A deferred BEGIN, as before: the driver's default is IMMEDIATE.
-	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_txlock=deferred")
-	if err != nil {
-		return nil, fmt.Errorf("open sqlite %q: %w", path, err)
-	}
-	// Single connection eliminates SQLITE_BUSY under concurrent poller goroutines.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-
-	for _, pragma := range []string{
-		"PRAGMA journal_mode = WAL;",
-		"PRAGMA foreign_keys = ON;",
-		"PRAGMA busy_timeout = 5000;",
-	} {
-		if _, err := db.ExecContext(ctx, pragma); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("apply %q: %w", pragma, err)
-		}
-	}
-
-	s := &Store{
-		db:        db,
-		retention: 24 * time.Hour,
-	}
-	if err := s.migrate(ctx); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return s, nil
+type targetState struct {
+	snapshot []byte // JSON, so that nobody who changes a snapshot after a save or a load changes this one
+	counters map[linkID]counterReading
 }
 
-// Retention is how long link samples are kept. A save removes older ones, so without polls they stay until the next.
-func (s *Store) Retention() time.Duration { return s.retention }
+type linkID struct{ deviceID, ifName string }
 
-// SetRetention configures rolling link_samples retention duration.
-func (s *Store) SetRetention(d time.Duration) {
-	if d > 0 {
-		s.retention = d
-	}
+// counterReading is what a link's next bitrate is worked out from.
+type counterReading struct {
+	at               time.Time
+	rxBytes, txBytes uint64
+	counter32        bool
 }
 
-// Close closes the underlying database connection.
-func (s *Store) Close() error {
-	return s.db.Close()
+// New returns an empty store.
+func New() *Store {
+	return &Store{targets: map[string]*targetState{}}
 }
 
-func (s *Store) migrate(ctx context.Context) error {
-	sqlBytes, err := migrationsFS.ReadFile("migrations/0001_init.sql")
-	if err != nil {
-		return fmt.Errorf("read migration 0001: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, string(sqlBytes)); err != nil {
-		return fmt.Errorf("apply migration 0001: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?)`,
-		time.Now().UTC().UnixNano(),
-	); err != nil {
-		return err
-	}
-
-	var v2 int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = 2`).Scan(&v2); err != nil {
-		return err
-	}
-	if v2 == 0 {
-		hasCol, err := s.hasColumn(ctx, "link_samples", "target_id")
-		if err != nil {
-			return err
-		}
-		if !hasCol {
-			m2, err := migrationsFS.ReadFile("migrations/0002_link_samples_target.sql")
-			if err != nil {
-				return fmt.Errorf("read migration 0002: %w", err)
-			}
-			if _, err := s.db.ExecContext(ctx, string(m2)); err != nil {
-				return fmt.Errorf("apply migration 0002: %w", err)
-			}
-		}
-		if _, err := s.db.ExecContext(ctx,
-			`INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?)`,
-			time.Now().UTC().UnixNano(),
-		); err != nil {
-			return err
-		}
-	}
-
-	// Applied whenever the table is there, not once: an older version, run again after a rollback, creates and fills it anew.
-	var hasRuns int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'diagnostic_runs'`).Scan(&hasRuns); err != nil {
-		return err
-	}
-	if hasRuns > 0 {
-		m3, err := migrationsFS.ReadFile("migrations/0003_drop_diagnostic_runs.sql")
-		if err != nil {
-			return fmt.Errorf("read migration 0003: %w", err)
-		}
-		if _, err := s.db.ExecContext(ctx, string(m3)); err != nil {
-			// Such as no room for VACUUM's copy: the devices still show, and the table left there brings this back at the next open.
-			slog.Warn("netplane: saved diagnostic results not erased, trying again at the next start", "error", err)
-			// A VACUUM that ran out of room leaves its pages in the write-ahead log: give that space back now, not at close.
-			_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-			return nil
-		}
-	}
-	_, err = s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?)`,
-		time.Now().UTC().UnixNano(),
-	)
-	return err
-}
-
-func (s *Store) hasColumn(ctx context.Context, table, column string) (bool, error) {
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`PRAGMA table_info(%s)`, table))
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid int
-		var name, colType string
-		var notNull, pk int
-		var dflt any
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			return false, err
-		}
-		if name == column {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
-}
-
-// UpsertTarget saves a target configuration (excluding runtime ResolvedSecrets).
-func (s *Store) UpsertTarget(ctx context.Context, cfg driver.TargetConfig) error {
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal target %s: %w", cfg.ID, err)
-	}
-	enabled := 0
-	if cfg.Enabled {
-		enabled = 1
-	}
-	pollMs := cfg.PollInterval.Milliseconds()
-	if pollMs <= 0 {
-		pollMs = 15000
-	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO targets (id, name, driver, endpoint, enabled, poll_interval_ms, config_json, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			name = excluded.name,
-			driver = excluded.driver,
-			endpoint = excluded.endpoint,
-			enabled = excluded.enabled,
-			poll_interval_ms = excluded.poll_interval_ms,
-			config_json = excluded.config_json,
-			updated_at = excluded.updated_at
-	`, cfg.ID, cfg.Name, cfg.Driver, cfg.Endpoint, enabled, pollMs, string(raw), time.Now().UTC().UnixNano())
-	return err
-}
-
-// ListTargets returns all stored target configurations ordered by ID.
-func (s *Store) ListTargets(ctx context.Context) ([]driver.TargetConfig, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT config_json FROM targets ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []driver.TargetConfig{}
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var cfg driver.TargetConfig
-		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-			return nil, err
-		}
-		out = append(out, cfg)
-	}
-	return out, rows.Err()
-}
-
-// DeleteTarget removes a target and its cached snapshot, devices and counter baselines; link
-// history ages out via retention.
-func (s *Store) DeleteTarget(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM targets WHERE id = ?`, id); err != nil {
-		return err
-	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM target_snapshots WHERE target_id = ?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM devices WHERE target_id = ?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM link_counter_state WHERE target_id = ?`, id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM topology_snapshots`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// DeleteTargetConfig removes a target's configuration alone; what was observed of it stays.
-func (s *Store) DeleteTargetConfig(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM targets WHERE id = ?`, id)
-	return err
+// DeleteTarget drops everything read of a target.
+func (s *Store) DeleteTarget(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.targets, id)
 }
 
 // maxCounterGap bounds the time between two counter readings used for a bitrate; after a
@@ -279,230 +69,91 @@ const maxCounterGap = 15 * time.Minute
 // maxCarryOver bounds how long a section the driver keeps failing to refresh is carried over.
 const maxCarryOver = 15 * time.Minute
 
-// PruneTargets deletes the stored config, snapshot and devices of every target whose ID is
-// not in keep, so removed or disabled targets stop showing stale (online) devices.
-func (s *Store) PruneTargets(ctx context.Context, keep map[string]bool) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM targets UNION SELECT target_id FROM target_snapshots UNION SELECT target_id FROM devices`)
-	if err != nil {
-		return err
-	}
-	var stale []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		if !keep[id] {
-			stale = append(stale, id)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if len(stale) == 0 {
-		return nil
-	}
-	// Wipe the stored graph first: it may show the pruned devices, readers re-solve without
-	// it, and a failure here leaves the stale IDs in place so the next start retries.
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM topology_snapshots`); err != nil {
-		return err
-	}
-	for _, id := range stale {
-		if err := s.DeleteTarget(ctx, id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // ForgetCounters drops the target's counter readings, so that no bitrate is worked out from them: each link has one
 // again from its second reading on.
-func (s *Store) ForgetCounters(ctx context.Context, targetID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM link_counter_state WHERE target_id = ?`, targetID)
-	return err
+func (s *Store) ForgetCounters(targetID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := s.targets[targetID]; t != nil {
+		clear(t.counters)
+	}
 }
 
-// SaveSnapshot normalizes snap, computes positive link bitrates from previous counter state,
-// persists the target's snapshot and indexed devices transactionally, records link_samples,
-// and prunes samples older than retention. Returns the previous snapshot for diffing (nil on first poll).
-func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*driver.Snapshot, error) {
+// SaveSnapshot normalizes snap, computes its links' bitrates from their previous counter readings, and keeps a copy of
+// it as the target's last state. Returns the previous snapshot for diffing (nil on first poll).
+func (s *Store) SaveSnapshot(snap *driver.Snapshot) (*driver.Snapshot, error) {
 	if snap == nil || snap.TargetID == "" {
-		return nil, fmt.Errorf("snapshot and target_id are required")
+		return nil, errors.New("snapshot and target_id are required")
 	}
 	if snap.CollectedAt.IsZero() {
 		snap.CollectedAt = time.Now().UTC()
 	}
 	snap.Normalize()
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.targets[snap.TargetID]
 	var prev *driver.Snapshot
-	var prevRaw string
-	err = tx.QueryRowContext(ctx, `SELECT snapshot_json FROM target_snapshots WHERE target_id = ?`, snap.TargetID).Scan(&prevRaw)
-	if err == nil {
-		var ps driver.Snapshot
-		if uerr := json.Unmarshal([]byte(prevRaw), &ps); uerr == nil {
-			prev = &ps
-		}
-	} else if err != sql.ErrNoRows {
-		return nil, err
+	if t == nil {
+		t = &targetState{counters: map[linkID]counterReading{}}
+	} else {
+		prev = decode(t.snapshot)
 	}
 
 	// Sections the driver could not refresh keep their last data for a while, so a failed
 	// best-effort call does not look like every client or neighbour leaving.
 	snap.CarryOver(prev, maxCarryOver)
 
-	tsNano := snap.CollectedAt.UTC().UnixNano()
-
-	// Compute bitrates from persisted counter state and record rolling samples.
+	at := snap.CollectedAt.Round(0) // the wall clock: the monotonic one stands still while the machine is suspended
+	maps.DeleteFunc(t.counters, func(_ linkID, last counterReading) bool { return at.Sub(last.at) > maxCounterGap })
 	for i := range snap.Links {
 		l := &snap.Links[i]
-		if l.Counters != nil {
-			l.Rates = nil // known only from two readings that can be compared
-			var prevTs, prevRx, prevTx int64
-			var prev32 bool
-			err := tx.QueryRowContext(ctx,
-				`SELECT collected_at, rx_bytes, tx_bytes, counter32 FROM link_counter_state WHERE target_id = ? AND device_id = ? AND if_name = ?`,
-				snap.TargetID, l.DeviceID, l.IfName,
-			).Scan(&prevTs, &prevRx, &prevTx, &prev32)
-			// A counter width change (e.g. SNMP falling back from ifXTable) makes the delta meaningless.
-			elapsed := time.Duration(tsNano - prevTs)
-			// At the link's speed, a 32-bit counter may have wrapped more than once: no telling how many times.
-			ambiguous := l.Counters.Counter32 && float64(l.SpeedMbps)*1e6/8*elapsed.Seconds() >= 1<<32
-			if err == nil && elapsed > 0 && elapsed <= maxCounterGap && prev32 == l.Counters.Counter32 && !ambiguous {
-				l.Rates = &model.PortRates{
-					RxBps: model.ComputeBitrate(uint64(prevRx), l.Counters.RxBytes, elapsed, l.Counters.Counter32),
-					TxBps: model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32),
-				}
-			}
-
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO link_counter_state (target_id, device_id, if_name, collected_at, rx_bytes, tx_bytes, counter32)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT(target_id, device_id, if_name) DO UPDATE SET
-					collected_at = excluded.collected_at,
-					rx_bytes = excluded.rx_bytes,
-					tx_bytes = excluded.tx_bytes,
-					counter32 = excluded.counter32
-			`, snap.TargetID, l.DeviceID, l.IfName, tsNano, int64(l.Counters.RxBytes), int64(l.Counters.TxBytes), l.Counters.Counter32); err != nil {
-				return nil, err
+		if l.Counters == nil {
+			continue
+		}
+		l.Rates = nil // known only from two readings that can be compared
+		link := linkID{l.DeviceID, l.IfName}
+		last, known := t.counters[link]
+		elapsed := at.Sub(last.at)
+		// At the link's speed, a 32-bit counter may have wrapped more than once: no telling how many times.
+		ambiguous := l.Counters.Counter32 && float64(l.SpeedMbps)*1e6/8*elapsed.Seconds() >= 1<<32
+		// A counter width change (e.g. SNMP falling back from ifXTable) makes the delta meaningless.
+		if known && elapsed > 0 && last.counter32 == l.Counters.Counter32 && !ambiguous {
+			l.Rates = &model.PortRates{
+				RxBps: model.ComputeBitrate(last.rxBytes, l.Counters.RxBytes, elapsed, l.Counters.Counter32),
+				TxBps: model.ComputeBitrate(last.txBytes, l.Counters.TxBytes, elapsed, l.Counters.Counter32),
 			}
 		}
-		rates := model.PortRates{RxBps: noRate, TxBps: noRate}
-		if l.Rates != nil {
-			rates = *l.Rates
-		}
-
-		var rxErr, txErr uint64
-		if l.Counters != nil {
-			rxErr = l.Counters.RxErrors
-			txErr = l.Counters.TxErrors
-		}
-		var sfpRx, sfpTemp, poeW any
-		if l.SFP != nil && l.SFP.Present {
-			if l.SFP.RxPowerDbm != nil {
-				sfpRx = *l.SFP.RxPowerDbm
-			}
-			if l.SFP.TempC != nil {
-				sfpTemp = *l.SFP.TempC
-			}
-		}
-		if l.PoE != nil && l.PoE.Supported {
-			poeW = l.PoE.Watts
-		}
-
-		if l.Counters != nil || l.Rates != nil || sfpRx != nil || sfpTemp != nil || poeW != nil {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO link_samples (target_id, device_id, if_name, ts, rx_bps, tx_bps, rx_errors, tx_errors, sfp_rx_dbm, sfp_temp_c, poe_watts)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, snap.TargetID, l.DeviceID, l.IfName, tsNano, rates.RxBps, rates.TxBps, int64(rxErr), int64(txErr), sfpRx, sfpTemp, poeW); err != nil {
-				return nil, err
-			}
-		}
+		t.counters[link] = counterReading{at: at, rxBytes: l.Counters.RxBytes, txBytes: l.Counters.TxBytes, counter32: l.Counters.Counter32}
 	}
 
-	snapRaw, err := json.Marshal(snap)
+	raw, err := json.Marshal(snap)
 	if err != nil {
 		return nil, fmt.Errorf("marshal snapshot: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO target_snapshots (target_id, collected_at, snapshot_json)
-		VALUES (?, ?, ?)
-		ON CONFLICT(target_id) DO UPDATE SET
-			collected_at = excluded.collected_at,
-			snapshot_json = excluded.snapshot_json
-	`, snap.TargetID, tsNano, string(snapRaw)); err != nil {
-		return nil, err
-	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM devices WHERE target_id = ?`, snap.TargetID); err != nil {
-		return nil, err
-	}
-	for _, d := range snap.Devices {
-		devRaw, err := json.Marshal(d)
-		if err != nil {
-			return nil, err
-		}
-		online := 0
-		if d.Online {
-			online = 1
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO devices (id, target_id, driver, name, role, primary_mac, mgmt_ip, online, last_seen, data_json)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(id, target_id) DO UPDATE SET
-				driver = excluded.driver,
-				name = excluded.name,
-				role = excluded.role,
-				primary_mac = excluded.primary_mac,
-				mgmt_ip = excluded.mgmt_ip,
-				online = excluded.online,
-				last_seen = excluded.last_seen,
-				data_json = excluded.data_json
-		`, d.ID, snap.TargetID, d.Driver, d.Name, string(d.Role), d.PrimaryMAC, d.MgmtIP, online, d.LastSeen.UTC().UnixNano(), string(devRaw)); err != nil {
-			return nil, err
-		}
-	}
-
-	cutoff := snap.CollectedAt.UTC().Add(-s.retention).UnixNano()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM link_samples WHERE ts < ?`, cutoff); err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
+	t.snapshot = raw
+	s.targets[snap.TargetID] = t
 	return prev, nil
 }
 
-// MarkTargetOffline flags every device and client in the target's stored snapshot offline,
-// for a target that stopped answering. It returns the snapshot before and after the change
-// for diffing, or nil, nil when the target has no stored snapshot.
-func (s *Store) MarkTargetOffline(ctx context.Context, targetID string, at time.Time) (prev, curr *driver.Snapshot, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
+// decode returns a new copy of a kept snapshot.
+func decode(raw []byte) *driver.Snapshot {
+	snap := &driver.Snapshot{}
+	_ = json.Unmarshal(raw, snap) // SaveSnapshot encoded it
+	return snap
+}
 
-	var raw string
-	err = tx.QueryRowContext(ctx, `SELECT snapshot_json FROM target_snapshots WHERE target_id = ?`, targetID).Scan(&raw)
-	if err == sql.ErrNoRows {
+// MarkTargetOffline flags every device and client in the target's last snapshot offline,
+// for a target that stopped answering. It returns the snapshot before and after the change
+// for diffing, or nil, nil when nothing was read of the target.
+func (s *Store) MarkTargetOffline(targetID string, at time.Time) (prev, curr *driver.Snapshot, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.targets[targetID]
+	if t == nil {
 		return nil, nil, nil
-	} else if err != nil {
-		return nil, nil, err
 	}
-	prev, curr = &driver.Snapshot{}, &driver.Snapshot{}
-	if err := json.Unmarshal([]byte(raw), prev); err != nil {
-		return nil, nil, err
-	}
-	_ = json.Unmarshal([]byte(raw), curr) // same bytes, cannot fail now
+	prev, curr = decode(t.snapshot), decode(t.snapshot)
 	curr.CollectedAt = at.UTC()
 	curr.MarkedOffline = true // its sections are not fresh: never carry them over
 	for i := range curr.Links {
@@ -514,58 +165,32 @@ func (s *Store) MarkTargetOffline(ctx context.Context, targetID string, at time.
 	for i := range curr.Clients {
 		curr.Clients[i].Online = false
 	}
-	currRaw, err := json.Marshal(curr)
+	raw, err := json.Marshal(curr)
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE target_snapshots SET snapshot_json = ? WHERE target_id = ?`, string(currRaw), targetID); err != nil {
-		return nil, nil, err
-	}
-	for _, d := range curr.Devices {
-		devRaw, err := json.Marshal(d)
-		if err != nil {
-			return nil, nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET online = 0, data_json = ? WHERE id = ? AND target_id = ?`, string(devRaw), d.ID, targetID); err != nil {
-			return nil, nil, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, nil, err
-	}
+	t.snapshot = raw
 	return prev, curr, nil
 }
 
-// LoadState merges all stored target snapshots into one sorted NetworkState.
-func (s *Store) LoadState(ctx context.Context) (*NetworkState, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT snapshot_json FROM target_snapshots ORDER BY target_id`)
-	if err != nil {
-		return nil, err
+// LoadState merges the last snapshots of all targets into one sorted NetworkState.
+func (s *Store) LoadState() *NetworkState {
+	s.mu.Lock()
+	var snapshots [][]byte
+	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
+		snapshots = append(snapshots, s.targets[id].snapshot)
 	}
-	defer rows.Close()
+	s.mu.Unlock()
 
 	state := &NetworkState{}
-
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var snap driver.Snapshot
-		if err := json.Unmarshal([]byte(raw), &snap); err != nil {
-			return nil, err
-		}
-		state.Append(snap.Inventory)
+	for _, raw := range snapshots {
+		state.Append(decode(raw).Inventory)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
 	state.FillNil()
 	state.Devices = dedupeDevices(state.Devices)
 	state.Clients = mergeClients(state.Clients)
 	sort.Slice(state.Devices, func(i, j int) bool { return state.Devices[i].ID < state.Devices[j].ID })
-	return state, nil
+	return state
 }
 
 // dedupeDevices keeps one device per ID (the most recently seen) when targets overlap.
@@ -627,92 +252,4 @@ func mergeClients(in []model.Client) []model.Client {
 		}
 	}
 	return out
-}
-
-// GetDevice returns one indexed Device by ID: when several targets report it, the most
-// recently seen record, ties going to the lowest target ID (the same pick as LoadState).
-func (s *Store) GetDevice(ctx context.Context, id string) (*model.Device, bool, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT data_json FROM devices WHERE id = ? ORDER BY last_seen DESC, target_id LIMIT 1`, id).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	var d model.Device
-	if err := json.Unmarshal([]byte(raw), &d); err != nil {
-		return nil, false, err
-	}
-	return &d, true, nil
-}
-
-// QueryLinkSamples returns rolling telemetry samples for a link since the given time.
-func (s *Store) QueryLinkSamples(ctx context.Context, deviceID, ifName string, since time.Time) ([]LinkSample, error) {
-	sinceNano := since.UTC().UnixNano()
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT ts, rx_bps, tx_bps, rx_errors, tx_errors, sfp_rx_dbm, sfp_temp_c, poe_watts
-		FROM link_samples
-		WHERE device_id = ? AND if_name = ? AND ts >= ?
-		  AND target_id = (
-			SELECT target_id FROM link_samples
-			WHERE device_id = ? AND if_name = ? AND ts >= ?
-			GROUP BY target_id
-			ORDER BY (target_id != '') DESC, COUNT(*) DESC, MAX(ts) DESC, target_id ASC
-			LIMIT 1
-		  )
-		ORDER BY ts ASC
-	`, deviceID, ifName, sinceNano, deviceID, ifName, sinceNano)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []LinkSample{}
-	for rows.Next() {
-		// Error counters are stored as int64 bit patterns (SQLite integers are signed), so a
-		// counter at or above 1<<63 reads back negative and must convert, not scan, to uint64.
-		var ts, rxErr, txErr int64
-		var rxBps, txBps float64
-		sample := LinkSample{DeviceID: deviceID, IfName: ifName}
-		if err := rows.Scan(&ts, &rxBps, &txBps, &rxErr, &txErr, &sample.SfpRxDbm, &sample.SfpTempC, &sample.PoEWatts); err != nil {
-			return nil, err
-		}
-		sample.Time = time.Unix(0, ts).UTC()
-		if rxBps != noRate {
-			sample.RxBps, sample.TxBps = &rxBps, &txBps
-		}
-		sample.RxErrors, sample.TxErrors = uint64(rxErr), uint64(txErr)
-		out = append(out, sample)
-	}
-	return out, rows.Err()
-}
-
-// SaveTopology persists the latest solved topology JSON document.
-func (s *Store) SaveTopology(ctx context.Context, generatedAt time.Time, graph any) error {
-	raw, err := json.Marshal(graph)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO topology_snapshots (id, generated_at, graph_json)
-		VALUES (1, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET
-			generated_at = excluded.generated_at,
-			graph_json = excluded.graph_json
-	`, generatedAt.UTC().UnixNano(), string(raw))
-	return err
-}
-
-// LoadTopologyRaw returns the latest persisted topology JSON bytes (nil if none saved yet).
-func (s *Store) LoadTopologyRaw(ctx context.Context) ([]byte, bool, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT graph_json FROM topology_snapshots WHERE id = 1`).Scan(&raw)
-	if err == sql.ErrNoRows {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	return []byte(raw), true, nil
 }

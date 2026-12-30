@@ -2,16 +2,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -62,7 +63,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Path to netplane YAML configuration file")
 	listen := fs.String("listen", "", "Override HTTP listen address (default 127.0.0.1:8099 without token, :8099 with token)")
-	dbPath := fs.String("db", "", "Override SQLite database path")
+	dbPath := fs.String("db", "", "Where an older version kept its database, which is deleted; nothing is stored there")
 	haOptions := fs.String("ha-options", "", "Home Assistant add-on options.json to export as environment (api_token, secrets)")
 	allowUnauth := fs.Bool("allow-unauthenticated", false, "Allow serving the API without a token on non-loopback addresses")
 	if err := fs.Parse(args); err != nil {
@@ -97,7 +98,6 @@ func runServe(args []string) error {
 				TrustIngressProxy: *haOptions != "",
 				ResolvedAPIToken:  token,
 			},
-			Retention: 24 * time.Hour,
 		}
 	}
 	if *listen != "" {
@@ -118,27 +118,10 @@ func runServe(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	st, err := store.Open(ctx, cfg.Server.DBPath)
-	if err != nil {
-		return err
+	if err := removeOldDatabase(cfg.Server.DBPath); err != nil {
+		logger.Warn("the database of an older version, no longer used, was not removed", "err", err)
 	}
-	defer func() { _ = st.Close() }()
-	st.SetRetention(cfg.Retention)
-
-	if *cfgPath != "" {
-		if err := pruneTargets(ctx, st, cfg.Targets); err != nil {
-			return fmt.Errorf("prune stale targets: %w", err)
-		}
-		for _, t := range cfg.Targets {
-			if !t.Enabled {
-				continue // disabled targets keep no stored state
-			}
-			if err := st.UpsertTarget(ctx, t); err != nil {
-				return fmt.Errorf("persist target %s: %w", t.ID, err)
-			}
-		}
-	}
-
+	st := store.New()
 	reg := driver.NewRegistry()
 	registerDrivers(reg)
 
@@ -202,20 +185,36 @@ func runServe(args []string) error {
 	}
 }
 
-// pruneTargets drops what is stored of every target that is gone, disabled, or has another address or driver now: a
-// read gets what is stored, and that would be another device's.
-func pruneTargets(ctx context.Context, st *store.Store, targets []driver.TargetConfig) error {
-	stored, err := st.ListTargets(ctx)
+// oldSchema is in the database of every older version, and in its first pages, as it was written first.
+const (
+	oldSchema     = "CREATE TABLE target_snapshots"
+	oldSchemaSpan = 64 << 10
+)
+
+// removeOldDatabase deletes the database at path in which older versions kept what they had read from the devices: it
+// is kept in memory now, and nothing reads that file. Another file there stays.
+func removeOldDatabase(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	keep := map[string]bool{}
-	for _, t := range targets {
-		keep[t.ID] = t.Enabled && !slices.ContainsFunc(stored, func(old driver.TargetConfig) bool {
-			return old.ID == t.ID && (old.Driver != t.Driver || old.Endpoint != t.Endpoint)
-		})
+	head, err := io.ReadAll(io.LimitReader(file, oldSchemaSpan))
+	_ = file.Close()
+	if err != nil {
+		return err
 	}
-	return st.PruneTargets(ctx, keep)
+	if !bytes.HasPrefix(head, []byte("SQLite format 3\x00")) || !bytes.Contains(head, []byte(oldSchema)) {
+		return nil
+	}
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func registerDrivers(reg *driver.Registry) {

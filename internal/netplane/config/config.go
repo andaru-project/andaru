@@ -21,9 +21,11 @@ import (
 
 // ServerConfig configures the HTTP/SSE server and Home Assistant Ingress behavior.
 type ServerConfig struct {
-	Listen              string   `yaml:"listen"`
-	DBPath              string   `yaml:"db_path"`
-	Retention           string   `yaml:"retention"`
+	Listen string `yaml:"listen"`
+	// DBPath is where older versions kept what they read from the devices. That file is only deleted now (cmd/netplane).
+	DBPath string `yaml:"db_path"`
+	// Retention had a meaning only for that file: accepted, so that older configurations still load.
+	Retention           any      `yaml:"retention"`
 	TrustIngressProxy   bool     `yaml:"trust_ingress_proxy"`
 	TrustedIngressCIDRs []string `yaml:"trusted_ingress_cidrs"`
 	AllowedHosts        []string `yaml:"allowed_hosts"`
@@ -56,9 +58,8 @@ type FileConfig struct {
 
 // Config is the validated runtime configuration with resolved secrets (never serialized).
 type Config struct {
-	Server    ServerConfig
-	Retention time.Duration
-	Targets   []driver.TargetConfig
+	Server  ServerConfig
+	Targets []driver.TargetConfig
 }
 
 // LoadFile reads and validates a YAML configuration file, resolving secret references from getenv.
@@ -174,14 +175,6 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 	if fc.Server.DBPath == "" {
 		fc.Server.DBPath = "netplane.db"
 	}
-	retention := 24 * time.Hour
-	if fc.Server.Retention != "" {
-		d, err := time.ParseDuration(fc.Server.Retention)
-		if err != nil || d <= 0 {
-			return nil, fmt.Errorf("invalid server.retention %q", fc.Server.Retention)
-		}
-		retention = d
-	}
 	for i, h := range fc.Server.AllowedHosts {
 		n := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
 		if !hostNameRe.MatchString(n) {
@@ -266,9 +259,8 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 	}
 
 	return &Config{
-		Server:    fc.Server,
-		Retention: retention,
-		Targets:   targets,
+		Server:  fc.Server,
+		Targets: targets,
 	}, nil
 }
 

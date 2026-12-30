@@ -12450,32 +12450,6 @@
         }
       }
     },
-    "/api/v1/fleet/devices/{id}/links/{ifName}/samples": {
-      "get": {
-        "operationId": "listFleetLinkSamples",
-        "summary": "Read link telemetry samples",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "head": {
-        "operationId": "headListFleetLinkSamples",
-        "summary": "Check read link telemetry samples",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
     "/api/v1/fleet/topology": {
       "get": {
         "operationId": "getFleetTopology",

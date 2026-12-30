@@ -61,20 +61,6 @@
         }
       }
     },
-    "/api/v1/devices/{id}/links/{ifName}/samples": {
-      "get": {
-        "operationId": "getLinkSamples",
-        "summary": "Rolling telemetry samples for one physical link",
-        "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "ifName", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "since", "in": "query", "required": false, "schema": { "type": "string" } }
-        ],
-        "responses": {
-          "200": { "description": "LinkSample list envelope" }
-        }
-      }
-    },
     "/api/v1/topology": {
       "get": {
         "operationId": "getTopology",

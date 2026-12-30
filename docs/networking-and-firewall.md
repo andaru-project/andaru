@@ -89,7 +89,8 @@ is open and visible, or when a program asks Andaru's API for the devices. The re
 time it leaves them alone and opens no connection to them. When you open a page after a
 while, it first shows what Andaru saw last, and updates by itself when the devices have
 answered, usually within a few seconds. A device that has gone away in the meantime shows as
-offline after two failed reads, usually within a minute. What changed
+offline after two failed reads, usually within a minute. Andaru keeps what it reads in memory
+only: after a restart, the pages are empty until the devices have answered. What changed
 while nobody was looking shows on the pages, but not in the list of events, and traffic rates
 return with the second read.
 
@@ -128,7 +129,8 @@ change instead of undoing theirs: close the form, open it again, and repeat your
 
 Devices are saved with the rest of Andaru's settings, and their credentials with its other
 secrets. An appliance that kept them in files of their own (`fleet-secrets.enc` and
-`fleet.key`) moves them when it starts and then deletes those files. If a device cannot be
+`fleet.key`) moves them when it starts and then deletes those files, together with the
+database in which it kept what it had read from the devices (`netplane.db`). If a device cannot be
 moved, the log of the engine names it and says why, and the files stay with every
 credential they hold, also those you change or remove later. Add that device again, and drop
 the old one with `DELETE /api/v1/fleet/targets/<id>`.

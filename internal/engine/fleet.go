@@ -4,12 +4,10 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -37,7 +35,6 @@ const (
 	fleetTargetNotFound       msg.Key = "api.fleet.targetNotFound"
 	fleetTargetPayloadInvalid msg.Key = "api.fleet.targetPayloadInvalid"
 	fleetTargetTrailingData   msg.Key = "api.fleet.targetTrailingData"
-	fleetUnavailable          msg.Key = "api.fleet.unavailable"
 	fleetUnknownDriver        msg.Key = "api.fleet.unknownDriver"
 )
 
@@ -49,14 +46,6 @@ const (
 	maxFleetTargetBodySz = 64 * 1024
 )
 
-// fleetUnavailableHandler returns 503 on /api/v1/fleet/* when the fleet store failed to initialize,
-// so a corrupt fleet DB never prevents the core firewall engine from starting.
-func fleetUnavailableHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "FLEET_UNAVAILABLE", msg.New(fleetUnavailable))
-	})
-}
-
 // fleetDevices is where the devices Netplane polls are saved: the configuration store.
 type fleetDevices interface {
 	NetplaneDevices(context.Context) ([]config.NetplaneDevice, error)
@@ -64,7 +53,7 @@ type fleetDevices interface {
 	DeleteNetplaneDevice(ctx context.Context, actor authz.Actor, id string, expected *config.Version) error
 }
 
-// fleetService polls the devices of the saved configuration, and keeps what it observes in its own store.
+// fleetService polls the devices of the saved configuration, and keeps what it observes in memory.
 type fleetService struct {
 	store   *npstore.Store
 	reg     *npdriver.Registry
@@ -78,9 +67,6 @@ type fleetService struct {
 	// saved asks for the devices to be read again: a save may have changed them.
 	saved chan struct{}
 	old   *oldTargets // what older versions left, nil once it is moved
-
-	idle   map[string]bool // devices removed, disabled or moved to another address whose last state is still to be deleted; mutateMu guards it
-	pruned bool            // pruneState ran, once the saved devices were first known; mutateMu guards it
 
 	mutateMu    sync.Mutex // serializes changes of the devices, across the saved configuration, targets and the poller
 	mu          sync.Mutex
@@ -109,15 +95,11 @@ type fleetTargetRequest struct {
 }
 
 // openFleetService opens the fleet, whose devices are read by the service at socket.
-func openFleetService(ctx context.Context, stateDir, socket string, devices fleetDevices, local localHostSource, logger *slog.Logger) (*fleetService, error) {
+func openFleetService(ctx context.Context, stateDir, socket string, devices fleetDevices, local localHostSource, logger *slog.Logger) *fleetService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	st, err := npstore.Open(ctx, filepath.Join(stateDir, "netplane.db"))
-	if err != nil {
-		return nil, fmt.Errorf("open fleet store: %w", err)
-	}
-
+	st := npstore.New()
 	reg := npdriver.NewRegistry()
 	for _, d := range npproxy.Drivers(socket, newLocalDiagnostics().Run) {
 		_ = reg.Register(d)
@@ -136,9 +118,8 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		addrs:   deviceAddresses{local: local, lookup: net.DefaultResolver.LookupNetIP},
 		logger:  logger,
 		targets: map[string]npdriver.TargetConfig{},
-		idle:    map[string]bool{},
 		saved:   make(chan struct{}, 1),
-		old:     &oldTargets{store: st, dir: stateDir},
+		old:     &oldTargets{dir: stateDir},
 	}
 	fs.api = npapi.New(npapi.Options{
 		Version:           buildVersion,
@@ -152,7 +133,7 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		OnRead:            fs.pollDue,
 	})
 	fs.catchUp(ctx)
-	return fs, nil
+	return fs
 }
 
 func (f *fleetService) Start(ctx context.Context) {
@@ -227,10 +208,6 @@ func (f *fleetService) catchUp(ctx context.Context) bool {
 	if err != nil && ctx.Err() == nil {
 		f.logger.Error("the saved devices could not be read: those of before stay", "error", err)
 	}
-	if err == nil && !f.pruned {
-		f.pruneState(ctx)
-		f.pruned = true
-	}
 	return err == nil
 }
 
@@ -247,15 +224,13 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 		for _, device := range devices {
 			cfg := targetConfig(device, f.addrs)
 			old, known := f.targets[cfg.ID]
-			if cfg.Enabled {
-				delete(f.idle, cfg.ID)
-			}
 			if cfg.Generation = old.Generation; !known || !sameTarget(old, cfg) {
 				changed = true
 				cfg.Generation = f.poller.Supersede(cfg.ID)
-				// Another device may answer at a new address, such as one a restore brings under this ID.
+				// Its last state goes, now that no poll of the old configuration can store it again. Another device may
+				// answer at a new address, such as one a restore brings under this ID.
 				if !cfg.Enabled || known && (old.Driver != cfg.Driver || old.Endpoint != cfg.Endpoint) {
-					f.idle[cfg.ID] = true
+					f.store.DeleteTarget(cfg.ID)
 				}
 			}
 			next[cfg.ID] = cfg
@@ -264,39 +239,13 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 			if _, saved := next[id]; !saved {
 				changed = true
 				f.poller.Supersede(id)
-				f.idle[id] = true
+				f.store.DeleteTarget(id)
 			}
 		}
 		f.targets = next
 		return changed
 	})
-	// Cleared only now that no poll of the old configuration can store the state again.
-	for id := range f.idle {
-		if err := f.store.DeleteTarget(context.WithoutCancel(ctx), id); err != nil {
-			f.logger.Error("the last state of a device no longer polled, or polled elsewhere, stays until the next save or start", "target", id, "error", err)
-			continue
-		}
-		delete(f.idle, id)
-	}
 	return nil
-}
-
-// pruneState drops the state of devices that were removed or disabled while nothing followed the configuration.
-func (f *fleetService) pruneState(ctx context.Context) {
-	keep := map[string]bool{fleetLocalTargetID: true}
-	old, err := f.store.ListTargets(ctx)
-	for _, t := range old { // not moved yet
-		keep[t.ID] = true
-	}
-	for id, t := range f.targets {
-		keep[id] = keep[id] || t.Enabled
-	}
-	if err == nil {
-		err = f.store.PruneTargets(ctx, keep)
-	}
-	if err != nil {
-		f.logger.Warn("devices no longer polled may still be shown", "error", err)
-	}
 }
 
 // targetConfig is a saved device as its driver takes it.
@@ -316,7 +265,7 @@ func sameTarget(a, b npdriver.TargetConfig) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-func (f *fleetService) Close() error {
+func (f *fleetService) Close() {
 	f.mu.Lock()
 	if f.localCancel != nil {
 		f.localCancel()
@@ -336,7 +285,6 @@ func (f *fleetService) Close() error {
 	}
 	f.following.Wait()
 	f.pollers.Wait()
-	return f.store.Close()
 }
 
 // changeTargets has change edit the targets, and ends the polls that run if it says that a device changed: most saves of
@@ -404,7 +352,7 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 		return err
 	}
 	snap.PollInterval = fleetLocalInterval
-	return f.poller.IngestSnapshot(ctx, snap)
+	return f.poller.IngestSnapshot(snap)
 }
 
 func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
