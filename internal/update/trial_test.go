@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -215,6 +216,13 @@ func TestTrialFails(t *testing.T) {
 		"a unit that starts again and again": {func(at time.Duration) ([]Fault, map[string]string) {
 			return nil, map[string]string{"engine": at.String(), "kea": "1"}
 		}, []Fault{{"restart", "engine"}}},
+		"two that take turns": {func(at time.Duration) ([]Fault, map[string]string) {
+			n := int(at / lookEvery)
+			return nil, map[string]string{"engine": strconv.Itoa(n / 2), "kea": strconv.Itoa((n + 1) / 2)}
+		}, []Fault{{"restart", "kea"}, {"restart", "engine"}}},
+		"runs that cannot be read": {func(at time.Duration) ([]Fault, map[string]string) {
+			return nil, map[string]string{"engine": UnknownRun + at.String()}
+		}, nil},
 		"that one, after another was slow to start": {func(at time.Duration) ([]Fault, map[string]string) {
 			if at < 30*time.Second {
 				return []Fault{{"web", "web"}}, units()

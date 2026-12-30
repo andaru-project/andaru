@@ -3489,6 +3489,8 @@
   "engine.notify.test.detail": "A test of the notification channel {channel}.",
   "engine.notify.test.subject": "Test notification from Andaru",
   "engine.notify.update.found": "What the check last found failing:",
+  "engine.notify.update.foundMore.one": "{count} more failed.",
+  "engine.notify.update.foundMore.other": "{count} more failed.",
   "engine.notify.update.logs": "System › Logs shows what happened during that boot, starting at {time}.",
   "engine.notify.update.stays.detail": "There is no earlier version to go back to, so it keeps running. Changes are possible, and Andaru goes on checking it.",
   "engine.notify.update.stays.subject": "Version {version} did not pass its check",

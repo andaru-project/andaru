@@ -89,6 +89,7 @@ const (
 	noticeUpdateStaysSubject  msg.Key = "notify.update.stays.subject"
 	noticeUpdateStaysDetail   msg.Key = "notify.update.stays.detail"
 	noticeUpdateFound         msg.Key = "notify.update.found"
+	noticeUpdateFoundMore     msg.Key = "notify.update.foundMore"
 	noticeUpdateLogs          msg.Key = "notify.update.logs"
 )
 

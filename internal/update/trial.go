@@ -128,12 +128,16 @@ func Lock(dir string) (func(), error) {
 	return unlock, err
 }
 
+// UnknownRun begins the name of a unit's run that could not be read.
+const UnknownRun = "unknown "
+
 // TrialCheck watches the running image after a start.
 type TrialCheck struct {
 	Dir string
 	// Images are the deployments on the disk, and the one that runs.
 	Images func(ctx context.Context) (booted string, all []string, err error)
-	// Health is what fails on the box, and the units it looked at with what tells one run of a unit from the next.
+	// Health is what fails on the box, and the units it looked at with what tells one run of a unit from the next: an
+	// UnknownRun is like no other, and says nothing of the unit.
 	Health func(ctx context.Context) ([]Fault, map[string]string)
 	// Generation is the confirmed generation, 0 for none.
 	Generation func() int
@@ -195,19 +199,19 @@ func (r Record) pass(image string, all []string) Record {
 }
 
 // healthy waits until nothing but what is excused has failed, and no unit was started again, for healthyTime. note hears
-// what fails at each look, and which units were started again since the one before.
+// what fails at each look, and while nothing does, which units were started again since.
 func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note func([]Fault)) error {
 	var since time.Time
 	var ran map[string]string
-	var faults, said []Fault
+	var failing, restarts, said []Fault
 	for {
 		start := time.Now()
 		found, units := c.Health(ctx)
 		if ctx.Err() != nil {
-			return fmt.Errorf("the image is not healthy: %s: %w", list(faults), ctx.Err())
+			return fmt.Errorf("the image is not healthy: %s: %w", list(failing), ctx.Err())
 		}
 		now := time.Now()
-		faults = slices.DeleteFunc(found, func(f Fault) bool {
+		faults := slices.DeleteFunc(found, func(f Fault) bool {
 			return excused[f]
 		})
 		// Also at a look that finds it running: it may be starting again and again, as before. One that ran and only gave
@@ -218,15 +222,19 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 			}
 		}
 		if len(faults) > 0 {
-			note(faults)
+			failing, restarts = faults, nil
 			since, ran = now, nil
-		} else if !maps.Equal(units, ran) {
-			note(restarted(ran, units))
-			since, ran = now, units
+		} else {
+			if !maps.Equal(units, ran) {
+				restarts = restarted(restarts, ran, units)
+				since, ran = now, units
+			}
+			failing = restarts
 		}
-		if !slices.Equal(faults, said) {
-			slog.Info("the image is being checked", "failing", list(faults))
-			said = faults
+		note(failing)
+		if !slices.Equal(failing, said) {
+			slog.Info("the image is being checked", "failing", list(failing))
+			said = failing
 		}
 		if len(faults) == 0 && start.Sub(since) >= healthyTime {
 			return nil
@@ -238,15 +246,19 @@ func (c TrialCheck) healthy(ctx context.Context, excused map[Fault]bool, note fu
 	}
 }
 
-// restarted has a fault for each unit that runs in both, but not the same run of it.
-func restarted(before, now map[string]string) []Fault {
-	var out []Fault
+// restarted is known with a fault for each other unit that runs in both, but not the same run of it.
+func restarted(known []Fault, before, now map[string]string) []Fault {
+	known = slices.Clone(known)
 	for _, unit := range slices.Sorted(maps.Keys(now)) {
-		if run, ok := before[unit]; ok && run != now[unit] {
-			out = append(out, Fault{CheckRestart, unit})
+		run, ok := before[unit]
+		if !ok || run == now[unit] || strings.HasPrefix(run, UnknownRun) || strings.HasPrefix(now[unit], UnknownRun) {
+			continue
+		}
+		if f := (Fault{CheckRestart, unit}); !slices.Contains(known, f) {
+			known = append(known, f)
 		}
 	}
-	return out
+	return known
 }
 
 func list(faults []Fault) string {
