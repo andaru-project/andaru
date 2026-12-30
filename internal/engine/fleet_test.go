@@ -446,17 +446,16 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 			if rec := call(http.MethodPost, "/targets", `{"id":"sw","driver":"held","endpoint":"192.0.2.9","expected_version":"0"}`); rec.Code != http.StatusOK {
 				t.Fatalf("add = %d: %s", rec.Code, rec.Body.String())
 			}
-			polled := make(chan struct{})
-			go func() {
-				defer close(polled)
-				call(http.MethodPost, "/targets/sw/poll", "")
-			}()
+			polled := make(chan *httptest.ResponseRecorder, 1)
+			go func() { polled <- call(http.MethodPost, "/targets/sw/poll", "") }()
 			<-held.started
 			if rec := call(tc.method, tc.path, tc.body); rec.Code != http.StatusOK {
 				t.Fatalf("change = %d: %s", rec.Code, rec.Body.String())
 			}
 			held.release <- tc.pollErr
-			<-polled
+			if rec := <-polled; rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "TARGET_CHANGED") {
+				t.Errorf("the old poll = %d: %s, want TARGET_CHANGED", rec.Code, rec.Body)
+			}
 
 			if list := call(http.MethodGet, "/targets", "").Body.String(); strings.Contains(list, `"status"`) {
 				t.Errorf("the old poll left a status: %s", list)

@@ -598,6 +598,17 @@ describe('App with a device that could not be read', () => {
     expect(screen.getByText('0 / 1')).toBeInTheDocument();
   });
 
+  // The firewall that serves the page is not offline, but its links are no longer current.
+  it.each([[1, false], [2, true]])('after %i failed polls in a row, says of a device still online that its data is old: %s', async (failures, shown) => {
+    serve({ ...emptyState, devices: [{ ...device, target_id: 't2', online: true }] }, [{ ...failed, status: { ...failed.status, consecutive_failures: failures } }]);
+    wrap(<App />, '/network/devices');
+    await waitFor(() => expect(api.listTargets).toHaveBeenCalled());
+    expect(await screen.findByText('Online')).toBeInTheDocument();
+    expect(screen.queryAllByText('Switch could not be read')).toHaveLength(shown ? 1 : 0);
+    expect(screen.queryAllByText(/What the pages show of it is from/)).toHaveLength(shown ? 1 : 0);
+    expect(screen.queryAllByText(/connection refused/)).toHaveLength(shown ? 1 : 0);
+  });
+
   it('says that devices are still being read, until they were', async () => {
     serve({ ...emptyState, awaiting_first_read: true }, []);
     wrap(<App />);

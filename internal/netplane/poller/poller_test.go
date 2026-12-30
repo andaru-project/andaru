@@ -194,8 +194,8 @@ func TestSupersededPollIsDropped(t *testing.T) {
 			sched = New(reg, st, nil, slog.New(slog.DiscardHandler))
 			cfg := driver.TargetConfig{ID: "t1", Driver: "mock"}
 			for range 2 {
-				if err := sched.PollOnce(t.Context(), cfg); err != nil {
-					t.Fatalf("superseded poll = %v, want it dropped", err)
+				if err := sched.PollOnce(t.Context(), cfg); !errors.Is(err, ErrSuperseded) {
+					t.Fatalf("superseded poll = %v, want ErrSuperseded", err)
 				}
 				if got, ok := sched.Status()["t1"]; ok {
 					t.Fatalf("superseded poll left status %+v", got)

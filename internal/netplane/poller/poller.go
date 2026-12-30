@@ -131,7 +131,7 @@ func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
 	if known && (time.Since(polls.began) < max(wait-dueTolerance, s.minInterval(cfg)) || time.Since(polls.ended) < wait/2) {
 		return
 	}
-	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil {
+	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil && !errors.Is(err, ErrSuperseded) {
 		s.logger.Warn("target poll failed", "target", cfg, "failures", st.ConsecutiveFailures+1, "err", err)
 	}
 }
@@ -145,9 +145,12 @@ func (s *Scheduler) targetPolls(targetID string) *targetPolls {
 // one failure alone is often a transient timeout.
 const offlineAfterFailures = 2
 
+// ErrSuperseded says that the target was changed or removed before its poll ended, so that what it read was dropped.
+var ErrSuperseded = errors.New("the target was changed or removed while it was read")
+
 // PollOnce executes a single synchronous poll cycle for cfg, keeping what it read and emitting diff events and
 // topology.updated. The result of a configuration that was replaced or
-// removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, without an error.
+// removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, and the error is ErrSuperseded.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
 	polls := s.targetPolls(cfg.ID)
 	polls.Lock()
@@ -158,7 +161,7 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 // poll is PollOnce for a caller that holds polls, the target's own.
 func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *targetPolls) error {
 	if s.superseded(cfg) {
-		return nil // replaced while it waited: its credentials are not sent to its address any more
+		return ErrSuperseded // replaced while it waited: its credentials are not sent to its address any more
 	}
 	began := time.Now()
 	if time.Since(polls.ended) >= max(pausedIntervals*s.pollWait(cfg), minPause) { // true before the first: nothing says how long ago
@@ -186,7 +189,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	s.commitMu.RLock()
 	defer s.commitMu.RUnlock()
 	if s.superseded(cfg) {
-		return nil
+		return ErrSuperseded
 	}
 	var prev *driver.Snapshot
 	if err == nil {

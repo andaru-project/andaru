@@ -391,7 +391,7 @@ export interface TargetConfig {
   poll_interval: number;
   settings?: Record<string, unknown>;
   /** How its last poll went; absent until it was polled. */
-  status?: { last_attempt?: string; last_error?: EngineMessage };
+  status?: { last_attempt?: string; last_error?: EngineMessage; consecutive_failures?: number };
   /** Which save of the device this is: a change names the one it was made from. This firewall itself has none. */
   version?: string;
 }

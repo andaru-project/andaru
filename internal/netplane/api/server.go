@@ -37,6 +37,7 @@ const (
 	apiPollFailed                    msg.Key = "netplane.api.pollFailed"
 	apiNotReadYet                    msg.Key = "netplane.api.notReadYet"
 	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
+	apiTargetChanged                 msg.Key = "netplane.api.targetChanged"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
 	diagnosticFdbMatched             msg.Key = "netplane.diagnostics.fdbMatched"
@@ -402,7 +403,10 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusServiceUnavailable, "POLLER_UNAVAILABLE", msg.New(apiPollerUnavailable))
 		return
 	}
-	if err := s.opts.Poller.PollOnce(r.Context(), cfg); err != nil {
+	if err := s.opts.Poller.PollOnce(r.Context(), cfg); errors.Is(err, poller.ErrSuperseded) {
+		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(apiTargetChanged).With(map[string]any{"id": id}))
+		return
+	} else if err != nil {
 		writeKeyed(w, http.StatusBadGateway, "POLL_FAILED", msg.Keep(apiPollFailed, err))
 		return
 	}
@@ -450,15 +454,21 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	awaiting := s.awaitingFirstRead()
+	// Together: a target that moves loses its devices before it is replaced here, and none is read at its new address
+	// before that. So a device found under the lock was read at the address its target has here.
+	s.targetsMu.RLock()
 	dev := s.opts.Store.LoadState().Device(req.DeviceID)
+	var cfg driver.TargetConfig
+	var hasTarget bool
+	if dev != nil {
+		cfg, hasTarget = s.targets[dev.TargetID]
+	}
+	s.targetsMu.RUnlock()
 	if dev == nil {
 		s.noteRead() // which reads the devices, so that asking again finds it
 		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
-	s.targetsMu.RLock()
-	cfg, hasTarget := s.targets[dev.TargetID]
-	s.targetsMu.RUnlock()
 	if !hasTarget {
 		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(diagnosticsDeviceTargetNotFound).With(map[string]any{"target": dev.TargetID, "device": req.DeviceID}))
 		return
