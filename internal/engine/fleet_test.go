@@ -496,7 +496,7 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 	const good = `{"zones":[{"id":"z1","name":"LAN"}]}`
 	for name, broken := range map[string]localHostSource{
 		"read": {ReadConfig: func(context.Context) (config.SnapshotView, error) {
-			return config.SnapshotView{}, errors.New("database is locked")
+			return config.SnapshotView{}, &config.Fault{Code: "STORE_UNAVAILABLE"}
 		}},
 		"decode": {ReadConfig: func(context.Context) (config.SnapshotView, error) {
 			return config.SnapshotView{Value: json.RawMessage(`{"zones":{}}`)}, nil
@@ -533,6 +533,12 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 			}
 			if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, `"mtu":9000`) {
 				t.Errorf("the ports are not current: %s", got)
+			}
+			if got := fleet.poller.Status()[fleetLocalTargetID].LastError; got == nil || got.Key != configSavedUnavailable {
+				t.Errorf("last error = %v", got)
+			}
+			if rec := callFleet(fleet, http.MethodPost, "/targets/local/poll", "", ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Saved configuration is unavailable") {
+				t.Errorf("asked to poll = %d: %s", rec.Code, rec.Body)
 			}
 			linksErr = errors.New("netlink refused")
 			_ = fleet.refreshLocal(t.Context())

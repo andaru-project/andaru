@@ -267,8 +267,10 @@ export interface DeviceDetail {
 export interface NetworkState {
   /** Whether what is missing may only not have been read yet. */
   awaiting_first_read?: boolean;
-  /** Devices, as last read, that are online although reading them keeps failing, as the firewall that serves the page is. */
-  /** partial: only the configuration of the device could not be read. */
+  /**
+   * Devices, as last read, that are online although reading them keeps failing, as the firewall that serves the page
+   * is. One with partial was read, except for its configuration.
+   */
   old_readings?: (Device & { partial?: boolean })[];
   devices: Device[];
   links: Link[];

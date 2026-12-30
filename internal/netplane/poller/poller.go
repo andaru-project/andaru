@@ -255,7 +255,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 
 // IngestSnapshot keeps a pre-built snapshot (such as an in-process local host observation)
 // through the same per-target lock and event publication as PollOnce. missing is why a part of the target could not be
-// read, or nil: the rest is kept, and the attempt counts as a failure.
+// read, or nil: the rest is kept, and the attempt counts as a failure and returns it.
 func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 	if snap == nil || snap.TargetID == "" {
 		return fmt.Errorf("snapshot target_id is required")
@@ -272,7 +272,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 		return fmt.Errorf("save snapshot %s: %w", snap.TargetID, err)
 	}
 	if missing != nil {
-		s.recordError(cfg, now, withoutSecrets(missing, nil), true)
+		s.recordError(cfg, now, missing, true)
 	} else {
 		s.recordSuccess(cfg, now)
 	}
@@ -283,7 +283,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 		}
 	}
 	s.publishTopology(snap.TargetID)
-	return nil
+	return missing
 }
 
 // RecordFailure notes that a target whose snapshots are ingested could not be read.

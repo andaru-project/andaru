@@ -4,7 +4,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -362,7 +361,11 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 		return err
 	}
 	snap.PollInterval = fleetLocalInterval
-	return errors.Join(f.poller.IngestSnapshot(snap, configErr), configErr)
+	if configErr != nil {
+		f.logger.Warn("local host fleet snapshot lacks the saved configuration", "error", configErr)
+		configErr = msg.New(configSavedUnavailable)
+	}
+	return f.poller.IngestSnapshot(snap, configErr)
 }
 
 func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
