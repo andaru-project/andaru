@@ -3043,6 +3043,17 @@ export interface CatalogArgs {
   "netplane.port.highlight": Record<never, never>;
   "netplane.port.highlightNone": Record<never, never>;
   "netplane.port.hint": Record<never, never>;
+  "netplane.port.hw.collisions": { value: string | number };
+  "netplane.port.hw.collisionsHint": Record<never, never>;
+  "netplane.port.hw.damagedHint": Record<never, never>;
+  "netplane.port.hw.fragments": { value: string | number };
+  "netplane.port.hw.jabbers": { value: string | number };
+  "netplane.port.hw.lateCollisions": { value: string | number };
+  "netplane.port.hw.pauseHint": Record<never, never>;
+  "netplane.port.hw.rxPause": { value: string | number };
+  "netplane.port.hw.symbolErrors": { value: string | number };
+  "netplane.port.hw.title": Record<never, never>;
+  "netplane.port.hw.txPause": { value: string | number };
   "netplane.port.lag": { id: string | number };
   "netplane.port.lagBracket": { mode: string | number; name: string | number; speed: string | number };
   "netplane.port.mtu": { mtu: string | number };

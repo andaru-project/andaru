@@ -276,6 +276,55 @@ describe('PortFaceplate', () => {
     expect(await screen.findByText(/^lan1 \(copper\) — office/)).toBeInTheDocument();
   });
 
+  const counters = { rx_bytes: 1, tx_bytes: 1, rx_errors: 0, tx_errors: 0, rx_dropped: 0, tx_dropped: 0 };
+
+  it('shows every hardware counter a port reports', () => {
+    wrap(faceplate([port(10, {
+      counters: { ...counters, rx_pause: 1, tx_pause: 2, tx_collisions: 1234, late_collisions: 4, rx_fragments: 5, rx_jabbers: 6, symbol_errors: 7 },
+    })]));
+    expect(screen.getByText('Since start-up:')).toBeInTheDocument();
+    for (const text of [
+      'Pause frames received 1',
+      'Pause frames sent 2',
+      'Collisions 1,234',
+      'Late collisions 4',
+      'Damaged short frames 5',
+      'Damaged long frames 6',
+      'Signal errors 7',
+    ]) expect(screen.getByText(text)).toBeInTheDocument();
+    // One hint for the counters that point to the same thing.
+    expect(screen.getAllByText(/cannot keep up/)).toHaveLength(1);
+    expect(screen.getAllByText(/same speed and duplex/)).toHaveLength(1);
+    expect(screen.getAllByText(/usually point to the cable/)).toHaveLength(1);
+  });
+
+  it.each([
+    ['rx_pause', /cannot keep up/],
+    ['tx_pause', /cannot keep up/],
+    ['tx_collisions', /same speed and duplex/],
+    ['late_collisions', /same speed and duplex/],
+    ['rx_fragments', /usually point to the cable/],
+    ['rx_jabbers', /usually point to the cable/],
+    ['symbol_errors', /usually point to the cable/],
+  ])('says what %s points to, and nothing else', (name, hint) => {
+    wrap(faceplate([port(10, { counters: { ...counters, [name]: 1 } })]));
+    const hints = [/cannot keep up/, /same speed and duplex/, /usually point to the cable/];
+    expect(hints.filter((h) => screen.queryByText(h)).map(String)).toEqual([String(hint)]);
+  });
+
+  it('explains no hardware counter at 0 and leaves out one the device does not report', () => {
+    wrap(faceplate([port(10, { counters: { ...counters, rx_pause: 0 } })]));
+    expect(screen.getByText('Pause frames received 0')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot keep up/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pause frames sent/)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing of the hardware counters for a port without them', () => {
+    wrap(faceplate([port(10, { counters })]));
+    expect(screen.getByText('Err: 0 · Drop: 0')).toBeInTheDocument();
+    expect(screen.queryByText('Since start-up:')).not.toBeInTheDocument();
+  });
+
   it('shows a missing PoE draw as unknown, not 0 W', () => {
     wrap(faceplate([port(10, { poe: { supported: true, enabled: true } })]));
     expect(screen.getByText(/PoE —/)).toBeInTheDocument();

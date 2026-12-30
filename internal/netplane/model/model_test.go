@@ -169,3 +169,22 @@ func TestMediaForSpeed(t *testing.T) {
 		}
 	}
 }
+
+// The page and other readers of the API know the hardware counters by these names, and 0 from unknown.
+func TestHardwareCounterNames(t *testing.T) {
+	zero := new(uint64(0))
+	known, err := json.Marshal(PortCounters{RxPause: zero, TxPause: zero, TxCollisions: zero, LateCollisions: zero,
+		RxFragments: zero, RxJabbers: zero, SymbolErrors: zero})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown, err := json.Marshal(PortCounters{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"rx_pause", "tx_pause", "tx_collisions", "late_collisions", "rx_fragments", "rx_jabbers", "symbol_errors"} {
+		if field := `"` + name + `":0`; !strings.Contains(string(known), field) || strings.Contains(string(unknown), name) {
+			t.Errorf("%s: %s when 0, %s when unknown", name, known, unknown)
+		}
+	}
+}
