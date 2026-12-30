@@ -26,10 +26,23 @@ Describe 'pfBlockerNG packaging'
     The output should equal 1
   End
 
-  It 'gives Core no capability and the Outpost only CAP_NET_ADMIN'
+  It 'has Core serve DNS by the document that andaru realize places, and write to the DNS journal'
+    file=$(sed -n 's/^const PlatformFile = "\(.*\)"$/\1/p' "$root/internal/pfblockerng/platform.go")
+    When call grep -cxF -- "    --dns-host --dns-journal /run/systemd/journal.dns/socket --dns-platform-file $file \\" "$core"
+    The output should equal 1
+  End
+
+  It 'keeps the DNS journal open for Core, with the limits of that journal alone'
+    wants() { grep -cx 'Wants=systemd-journald@dns.socket' "$core" && ! grep '^LogRateLimit' "$core"; }
+    When call wants
+    The output should equal 1
+    The status should equal 0
+  End
+
+  It 'gives Core only the right to bind port 53 and the Outpost only CAP_NET_ADMIN'
     When call grep -h 'Capabilit' "$core" "$outpost"
-    The line 1 of output should equal 'CapabilityBoundingSet='
-    The line 2 of output should equal 'AmbientCapabilities='
+    The line 1 of output should equal 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE'
+    The line 2 of output should equal 'AmbientCapabilities=CAP_NET_BIND_SERVICE'
     The line 3 of output should equal 'CapabilityBoundingSet=CAP_NET_ADMIN'
     The line 4 of output should equal 'AmbientCapabilities=CAP_NET_ADMIN'
     The lines of output should equal 4

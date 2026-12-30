@@ -683,11 +683,12 @@ everything where they know it, and its documentation fits both. The look is Anda
   answer. Andaru's recursive mode promises that no outside resolver is used, so this has to be off.
 
 - **The platform document** tells Core the addresses to listen on, the local domain, the static leases, the DHCP
-  clients' names and who may ask. A helper of `andaru realize` writes it by a rename, and the engine sends
-  `PlatformChanged`. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
+  clients' names, who may ask and, in forward mode, the upstream servers. `andaru realize` writes it by a rename when it
+  changed, and then sends `PlatformChanged` to a Core that runs. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
   state folder, where Core looks today, the document of an unconfirmed generation would outlive a reboot.
 - **What changes outside an apply** is written by the jobs that write Unbound's files today: the lease sync, and the sync
-  of delegated prefixes.
+  of delegated prefixes. The DHCP clients' names in it are read from the file that the lease sync writes for Unbound. A Core
+  that does not take `PlatformChanged` fails neither sync, and gets it again from the next one.
 - **An address that appears later** needs a `PlatformChanged`, for example once IPv6 has finished its check for
   duplicates. Unbound binds ahead of the address and Core does not. The address sync sends it for every DNS listener, also
   on a box with no DHCP and no delegated prefix, where it has nothing to do today.
@@ -783,7 +784,8 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
-| Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
+| Core reads `dns_platform.json` in its state folder only, until [pfBlockerNG#6546](https://github.com/pfBlockerNG/pfBlockerNG/pull/6546) gives it `--dns-platform-file` | A Core without the flag does not start with Andaru's unit | Slice 7 |
+| Core reads the platform document while pfB-DNS is off too, and logs every 30 seconds that it cannot when there is none | A box with an IP list and no DNS service fills its journal | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
 | In recursive mode Core falls back to public resolvers, with no way to turn it off | Queries leave the box to servers nobody chose | Slice 7 |
 | [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |

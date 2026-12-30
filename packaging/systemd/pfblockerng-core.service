@@ -2,7 +2,9 @@
 Description=pfBlockerNG Core: decides what is blocked, downloads the lists and runs the Updates
 # andaru-network-boot places the confirmed generation's settings file; without one, Core does not start. systemd does not
 # look again when Restart= starts it: whoever removes the file stops both units first.
-After=andaru-network-boot.service pfblockerng-outpost.service
+After=andaru-network-boot.service pfblockerng-outpost.service systemd-journald@dns.socket
+# The journal of what pfB-DNS answers, whose socket systemd closes when no unit wants it.
+Wants=systemd-journald@dns.socket
 ConditionPathExists=/run/pfblockerng/settings.json
 
 [Service]
@@ -14,7 +16,8 @@ Group=pfb-core
 SupplementaryGroups=pfb-api
 # Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
 # journal. --hook-dir: the administrator's Starlark hooks, which andaru realize places, root's and readable by this group.
-# Core runs each as this user, in this sandbox, around an Update.
+# Core runs each as this user, in this sandbox, around an Update. --dns-host: pfB-DNS, by the settings and by the platform
+# document that andaru realize places and keeps current while a DNS service is configured.
 ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
@@ -22,6 +25,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --state-dir /var/lib/andaru/pfblockerng/core --resource-dir /var/lib/andaru/pfblockerng/core/resources \
     --db-dir /var/lib/andaru/pfblockerng/core/db --geoip-dir /var/lib/andaru/pfblockerng/core/geoip \
     --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
+    --dns-host --dns-journal /run/systemd/journal.dns/socket --dns-platform-file /run/pfblockerng/dns_platform.json \
     --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
@@ -33,10 +37,11 @@ UMask=0077
 # start.
 Restart=always
 RestartSec=5s
-# The network, and nothing else. No PrivateUsers=: the kernel would then give Core another number for the Outpost.
+# The network, with port 53 for pfB-DNS, and nothing else. No PrivateUsers=: the kernel would then give Core another number
+# for the Outpost.
 NoNewPrivileges=yes
-CapabilityBoundingSet=
-AmbientCapabilities=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
 # Core's API takes shell and Python list scripts too, and keeps them here. Andaru allows Starlark only, which Core runs itself.
@@ -61,7 +66,7 @@ RemoveIPC=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
-# To give the socket and its directory to their group. Without a capability, Core can give its files to its own groups only.
+# To give the socket and its directory to their group. Without CAP_CHOWN, Core can give its files to its own groups only.
 SystemCallFilter=@chown
 StandardOutput=journal
 StandardError=journal
