@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +69,10 @@ func TestLogsAPI(t *testing.T) {
 	}
 	if limit != defaultLogsLimit || !slices.Contains(args, "--namespace=firewall") || !slices.Contains(args, "--unit=andaru-firewall-log.service") {
 		t.Errorf("firewall args %q limit %d", args, limit)
+	}
+	// DNS is in two journals, told apart by the fields of its entries.
+	if get("?source=dns"); !slices.Contains(args, "--namespace=+dns") {
+		t.Errorf("dns args %q", args)
 	}
 
 	for _, query := range []string{"", "?source=kernel", "?source=dns&limit=0", "?source=dns&limit=501", "?source=dns&limit=01", "?source=dns&since=yesterday",
@@ -161,6 +167,57 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
 			t.Errorf("%s: shown %v", e.name, got)
 		}
+	}
+}
+
+// The DNS source is Unbound's entries, as --unit gives them, and pfB-DNS's answers with journald's count of those it
+// dropped: not what else pfBlockerNG's Core says, nor another program's that names itself as pfB-DNS.
+func TestLogsDNSSource(t *testing.T) {
+	const coredump = "fc2e22bc6ee647b6b90729ab34a250b1"
+	for _, e := range []struct {
+		name   string
+		fields map[string]string
+		want   bool
+	}{
+		{"Unbound", map[string]string{"SYSLOG_IDENTIFIER": "unbound", "_SYSTEMD_UNIT": "unbound.service"}, true},
+		{"systemd about Unbound", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "UNIT": "unbound.service"}, true},
+		{"root about Unbound", map[string]string{"_UID": "0", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, true},
+		{"Unbound's crash", map[string]string{"_UID": "978", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"Unbound's crash from root", map[string]string{"_UID": "0", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"a crash another user claims", map[string]string{"_UID": "1000", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, false},
+		{"not a crash", map[string]string{"_UID": "0", "COREDUMP_UNIT": "unbound.service"}, false},
+		{"the journal about another", map[string]string{"_SYSTEMD_UNIT": "systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT": "forger.service"}, false},
+		{"an answer", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
+		{"dropped answers", map[string]string{"_SYSTEMD_UNIT": "systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
+		{"Core about itself", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng-core", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, false},
+		{"Core's dropped messages", map[string]string{"_SYSTEMD_UNIT": "systemd-journald.service", "OBJECT_SYSTEMD_UNIT": "pfblockerng-core.service"}, false},
+		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"a user about Unbound", map[string]string{"_UID": "1000", "UNIT": "unbound.service", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, false},
+	} {
+		if got := journalMatch(t, dnsMatches("0", "978")[1:], e.fields); got != e.want { // the first is the journals to read
+			t.Errorf("%s: shown %v", e.name, got)
+		}
+	}
+}
+
+// The source as it runs believes no crash report but root's and systemd-coredump's, whose account an image has in the
+// second passwd file only.
+func TestLogsDNSCrashReporters(t *testing.T) {
+	report := map[string]string{"_UID": "1000", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": "fc2e22bc6ee647b6b90729ab34a250b1"}
+	if journalMatch(t, logSources["dns"][1:], report) {
+		t.Error("another user's crash report is shown")
+	}
+	etc, lib := filepath.Join(t.TempDir(), "passwd"), filepath.Join(t.TempDir(), "passwd")
+	for file, line := range map[string]string{etc: "root:x:0:0::/root:/bin/bash\n", lib: "systemd-coredump:x:978:978:systemd Core Dumper:/:/usr/sbin/nologin\n"} {
+		if err := os.WriteFile(file, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := coredumpUIDs(etc, lib); !slices.Equal(got, []string{"0", "978"}) {
+		t.Errorf("reporters %q", got)
+	}
+	if got := coredumpUIDs(etc, lib+".none"); !slices.Equal(got, []string{"0"}) {
+		t.Errorf("reporters without the account %q", got)
 	}
 }
 
