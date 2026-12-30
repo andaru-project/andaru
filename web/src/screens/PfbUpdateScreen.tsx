@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Collapse, Group, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Badge, Button, Collapse, Group, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from '../api';
@@ -87,7 +87,7 @@ function states(s: PfbStatus): string[] {
   if (s.waiting) return [t('pfb.update.state.waiting')];
   if (!s.update) return [t('pfb.update.last.none')];
   const { key } = result(s);
-  return [t(key === 'success' ? 'pfb.update.state.current' : `pfb.update.state.${key}`)];
+  return [t(`pfb.update.state.${key}`)];
 }
 
 // failed says how much fails now: of feeds when nothing else does.
@@ -131,6 +131,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     }
   }
 
+  const saved = Boolean(changes?.applies.unapplied);
   const ip = settings.data === undefined ? undefined : settings.data?.value ?? pfbDefaultSettings;
   return (
     <Stack>
@@ -150,26 +151,27 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
               ) : (
                 <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">
-                    {states(s).map((sentence) => <Title order={3} size="h4" key={sentence}>{sentence}</Title>)}
+                    {states(s).map((sentence) => <Title order={3} size="h4" c={!s.core || !s.outpost ? 'var(--mantine-color-error)' : undefined} key={sentence}>{sentence}</Title>)}
                     {(['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
                     {s.waiting && <Text size="sm">{waitReason(s, timeZone)}</Text>}
+                    {changes?.applies.unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
                     {s.update && (
                       <Group gap="xs">
                         <Text size="sm">{t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>
-                        {!s.updating && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
+                        {/* The heading says how it ended, unless it says something else. */}
+                        {!s.updating && (s.waiting || !s.core || !s.outpost) && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
                       </Group>
                     )}
                     {s.update?.result === 'skipped' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
                     {s.update?.result === 'failed' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
+                    {failures.length > 0 && <div><Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor></div>}
                     {canWrite && (
                       <Stack gap="xs" mt="xs">
                         <Group gap="sm">
-                          <Button loading={asking === 'plain'} disabled={held || asking !== undefined} onClick={() => void updateNow()}>{t('pfb.update.now.button')}</Button>
-                          <Button variant="default" aria-expanded={more} aria-controls="pfb-more" onClick={() => setMore(!more)}>{t('pfb.update.more')}</Button>
-                          {failures.length > 0 && <Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor>}
+                          <Button variant={more ? 'default' : 'filled'} loading={asking === 'plain'} disabled={held || asking !== undefined} onClick={() => void updateNow()}>{t('pfb.update.now.button')}</Button>
+                          <Button variant="default" aria-expanded={more} aria-controls="pfb-more" leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t('pfb.update.more')}</Button>
                         </Group>
                         <Text size="sm" c="dimmed">{t(s.applyPending ? 'pfb.update.now.pending' : s.updating ? 'pfb.update.now.running' : 'pfb.update.now.all')}</Text>
-                        {changes?.applies.unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
                         <Collapse expanded={more} id="pfb-more">
                           <Stack gap="sm" align="flex-start">
                             <Radio.Group label={t('pfb.update.kind')} value={forced} onChange={(v) => setForced(v as PfbForced)}>
@@ -205,8 +207,9 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
         <Loaded resource={settings} what={t('pfb.update.schedule.what')}>
           {() => ip && (
             <Text size="sm">
-              {ip.scheduledUpdates ? t('pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t('pfb.update.schedule.off')}
-              {ip.scheduledUpdates && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
+              {/* These settings are the saved ones, and the next check follows the running ones. */}
+              {ip.scheduledUpdates ? t(saved ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t(saved ? 'pfb.update.schedule.savedOff' : 'pfb.update.schedule.off')}
+              {(saved || ip.scheduledUpdates) && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
               {' '}<Anchor component={Link} to="/pfblockerng/general" inherit>{t('pfb.update.schedule.change')}</Anchor>
             </Text>
           )}

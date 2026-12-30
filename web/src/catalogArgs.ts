@@ -4444,15 +4444,17 @@ export interface CatalogArgs {
   "pfb.update.schedule.change": Record<never, never>;
   "pfb.update.schedule.off": Record<never, never>;
   "pfb.update.schedule.on": { slot: string | number };
+  "pfb.update.schedule.savedOff": Record<never, never>;
+  "pfb.update.schedule.savedOn": { slot: string | number };
   "pfb.update.schedule.what": Record<never, never>;
   "pfb.update.state.coreOff": Record<never, never>;
   "pfb.update.state.coreOffText": Record<never, never>;
-  "pfb.update.state.current": Record<never, never>;
   "pfb.update.state.failed": Record<never, never>;
   "pfb.update.state.outpostOff": Record<never, never>;
   "pfb.update.state.outpostOffText": Record<never, never>;
   "pfb.update.state.partly": Record<never, never>;
   "pfb.update.state.skipped": Record<never, never>;
+  "pfb.update.state.success": Record<never, never>;
   "pfb.update.state.title": Record<never, never>;
   "pfb.update.state.unknown": Record<never, never>;
   "pfb.update.state.updating": Record<never, never>;

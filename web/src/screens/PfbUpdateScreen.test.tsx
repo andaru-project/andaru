@@ -49,7 +49,7 @@ describe('PfbUpdateScreen', () => {
     // A failure open since before this Update still stands after it.
     expect(screen.getByText('Ended, with failures')).toBeInTheDocument();
     // Only the part that is down is named, with what it does.
-    expect(screen.getByText('Outpost is not running')).toBeInTheDocument();
+    expect(screen.getByText('Outpost is not running.')).toBeInTheDocument();
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
@@ -64,7 +64,7 @@ describe('PfbUpdateScreen', () => {
   });
 
   it.each([
-    ['The lists are up to date.', { waiting: false, failures: [] }],
+    ['The last Update succeeded.', { waiting: false, failures: [] }],
     ['An Update is running.', { waiting: false, updating: true, update: { ...status.update!, finishedAt: null, result: undefined } }],
     ['A change waits for the next Update.', {}],
     ['The last Update ended with failures.', { waiting: false }],
@@ -119,9 +119,30 @@ describe('PfbUpdateScreen', () => {
   it('says that an Update uses the running settings only while saved changes wait', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': status });
     const { change } = renderUpdate(allCaps, changeState('8', true));
-    expect(await screen.findByText(/Your saved changes are not applied yet\. An Update uses the settings that run now\./)).toBeInTheDocument();
+    expect(await screen.findByText('An Update uses the settings in effect, not the changes that wait to be applied.')).toBeInTheDocument();
+    // The schedule that the page read is the saved one, and the next check follows the running one.
+    expect(await screen.findByText(/In the saved settings, scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     change(changeState('8'));
-    expect(screen.queryByText(/Your saved changes are not applied yet/)).toBeNull();
+    expect(screen.queryByText(/not the changes that wait/)).toBeNull();
+    expect(screen.queryByText(/In the saved settings/)).toBeNull();
+  });
+
+  it('says when the next check is while the saved schedule is off but not applied yet', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': status, '/api/v1/config/pfblockerng/ipSettings': { state: 'saved', savedVersion: '8', version: '1', value: { scheduledUpdates: false, updateAt: { weekday: 1, hour: 3, minute: 15 } } } });
+    renderUpdate(allCaps, changeState('8', true));
+    expect(await screen.findByText(/In the saved settings, scheduled Updates are off\./)).toBeInTheDocument();
+    expect(await screen.findByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
+  });
+
+  it('says how the last Update ended once: in the heading, or beside it when the heading says something else', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, waiting: false, failures: [] } });
+    const { unmount } = renderUpdate();
+    expect(await screen.findByText('The last Update succeeded.')).toBeInTheDocument();
+    expect(screen.queryByText('Succeeded')).toBeNull();
+    unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, failures: [] } });
+    renderUpdate();
+    expect(await screen.findByText('Succeeded')).toBeInTheDocument();
   });
 
   it('reads the schedule again when the configuration changes, without a Refresh button', async () => {
@@ -161,21 +182,21 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/The next Update starts on the quarter hour\./)).toBeInTheDocument();
   });
 
-  it('says the lists are up to date only while Core answers', async () => {
+  it('says that the last Update succeeded only while Core answers', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, core: false } });
     const { unmount } = renderUpdate();
-    expect(await screen.findByText('Core is not running')).toBeInTheDocument();
-    expect(screen.queryByText('The lists are up to date.')).toBeNull();
+    expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
+    expect(screen.queryByText('The last Update succeeded.')).toBeNull();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, waiting: false, failures: [] } });
     renderUpdate();
-    expect(await screen.findByText('The lists are up to date.')).toBeInTheDocument();
+    expect(await screen.findByText('The last Update succeeded.')).toBeInTheDocument();
   });
 
   it('says no failure only while Core answers', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, core: false, failures: [] } });
     const { unmount } = renderUpdate();
-    expect(await screen.findByText('Core is not running')).toBeInTheDocument();
+    expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
     expect(screen.queryByText('No list or feed failed in the last Update that tried it.')).toBeNull();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [] } });
@@ -195,6 +216,8 @@ describe('PfbUpdateScreen', () => {
     const { unmount } = renderUpdate(['configuration.read', 'status.read']);
     expect(await screen.findByText('Last Update: requested, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+    // What failed is for everybody who may read the status.
+    expect(screen.getByRole('link', { name: '2 failures' })).toBeInTheDocument();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, updating: true, update: { ...status.update!, finishedAt: null, result: undefined } } });
     renderUpdate();
@@ -249,7 +272,7 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, applyPending: true, nextUpdate: null } });
     renderUpdate();
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
-    expect(screen.getByText(/Not while an apply waits for its confirmation/)).toBeInTheDocument();
+    expect(screen.getByText('You can start an Update after the apply is confirmed or rolled back.')).toBeInTheDocument();
     expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
   });
 
