@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -34,6 +36,10 @@ type fakeSwitch struct {
 	fdbNull     bool     // answer `null`, like a busy RTL836x table
 	failMetrics int      // fail this many /metrics requests first
 	metrics     []byte
+	stream      string // the /fdb reply; "" answers 404, like firmware without it
+	streamCode  int    // answer /fdb with this status instead
+	streamDrop  bool   // close the connection of /fdb without an answer
+	onStream    func() // called while /fdb is answered
 }
 
 func newFakeSwitch(t *testing.T) (*fakeSwitch, *httptest.Server) {
@@ -70,6 +76,26 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write(f.metrics)
+		return
+	}
+	if r.URL.Path == "/fdb" {
+		f.mu.Lock()
+		body, code, drop, hook := f.stream, f.streamCode, f.streamDrop, f.onStream
+		f.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		switch {
+		case drop:
+			panic(http.ErrAbortHandler)
+		case code != 0:
+			w.WriteHeader(code)
+			return
+		case body == "":
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
 		return
 	}
 	if r.URL.Path == "/login" {
@@ -177,8 +203,8 @@ func TestMetricsOnlyPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
 	}
-	if n := len(f.paths); n != 1 || f.paths[0] != "/metrics" {
-		t.Fatalf("without a password only /metrics may be fetched, got %v", f.paths)
+	if !slices.Equal(f.paths, []string{"/metrics", "/fdb"}) {
+		t.Fatalf("without a password only the exporter may be asked, got %v", f.paths)
 	}
 	snap.Normalize()
 	d := snap.Devices[0]
@@ -596,6 +622,318 @@ func TestMediaFor(t *testing.T) {
 	} {
 		if got := mediaFor(tc.speed, tc.up, tc.hasSFP); got != tc.want {
 			t.Errorf("mediaFor(%d, %v, %v) = %s, want %s", tc.speed, tc.up, tc.hasSFP, got, tc.want)
+		}
+	}
+}
+
+// setStream sets the /fdb reply and the learned-address counts /metrics reports for lan1 and up.
+func (f *fakeSwitch) setStream(body string, learned ...int) {
+	const family = "# TYPE rtlplayground_fdb_learned_entries gauge\n"
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stream = body
+	base, _, _ := strings.Cut(string(f.metrics), family)
+	metrics := []byte(base + family)
+	for i, n := range learned {
+		metrics = fmt.Appendf(metrics, "rtlplayground_fdb_learned_entries{device=\"lan%d\"} %d\n", i+1, n)
+	}
+	f.metrics = metrics
+}
+
+// failStream makes /fdb answer with code, or drop the connection when code is 0.
+func (f *fakeSwitch) failStream(code int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.streamCode, f.streamDrop = code, code == 0
+}
+
+// The switch is served outside the bubble: a goroutine waiting for a connection would keep
+// its clock from advancing.
+func TestFdbStream(t *testing.T) {
+	const one = "02005e005310 1 2 d\n02005e005301 1 0 s\nend 2\n"
+	f, srv := newFakeSwitch(t)
+	f.setStream(one, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		poll := func(password string) *driver.Snapshot {
+			t.Helper()
+			snap, err := drv.Poll(t.Context(), cfgFor(srv, password))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return snap
+		}
+
+		// No password needed, and the CPU port's own address is dropped.
+		snap := poll("")
+		if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:10" || snap.FDB[0].VLAN != 1 || snap.FDB[0].LinkName != "lan2" ||
+			!slices.Contains(snap.Devices[0].Capabilities, model.CapFDB) {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+
+		// Unchanged count: the table is replayed, not read again, until it is due.
+		time.Sleep(fdbEvery - time.Second)
+		if snap = poll(""); len(snap.FDB) != 1 || f.count("/fdb") != 1 {
+			t.Fatalf("fdb = %+v after %d requests", snap.FDB, f.count("/fdb"))
+		}
+		time.Sleep(time.Second)
+		if poll(""); f.count("/fdb") != 2 {
+			t.Fatalf("scheduled /fdb requests = %d, want 2", f.count("/fdb"))
+		}
+
+		// Another count: read again at once.
+		f.setStream("02005e005310 1 2 d\n02005e005311 10 1 d\nend 2\n", 2)
+		if snap = poll(""); len(snap.FDB) != 2 || snap.FDB[1].VLAN != 10 {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+
+		// A cut reply keeps the table, and is tried again after retryAfter, not on every poll.
+		f.setStream("02005e005310 1 2 d\n02005e0053", 3)
+		n := f.count("/fdb")
+		poll("")
+		time.Sleep(retryAfter - time.Second)
+		if snap = poll(""); len(snap.FDB) != 2 || f.count("/fdb") != n+1 {
+			t.Fatalf("fdb = %+v after %d more requests", snap.FDB, f.count("/fdb")-n)
+		}
+		f.setStream(one, 3)
+		time.Sleep(time.Second)
+		if snap = poll(""); len(snap.FDB) != 1 {
+			t.Fatalf("fdb after the retry = %+v", snap.FDB)
+		}
+	})
+}
+
+// pollAs polls sw1 once, with a password when the pages may be walked.
+func pollAs(t *testing.T, drv *Driver, srv *httptest.Server, password string) *driver.Snapshot {
+	t.Helper()
+	snap, err := drv.Poll(t.Context(), cfgFor(srv, password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+const (
+	oneEntry = "02005e005310 1 2 d\nend 1\n"
+	onePage  = `{"vlan":"001","mac":"02:00:5e:00:53:20","type":"l","port":1,"lag":0,"idx":"0010"}`
+)
+
+// Two failures in a row send the driver to the pages, one does not: a walk costs the switch
+// more than a hundred requests. /fdb stays the first choice once it answers again.
+func TestFdbStreamFailures(t *testing.T) {
+	for name, fail := range map[string]func(f *fakeSwitch){
+		"cut reply":       func(f *fakeSwitch) { f.setStream("02005e0053", 1) },
+		"no answer":       func(f *fakeSwitch) { f.failStream(0) },
+		"temporary error": func(f *fakeSwitch) { f.failStream(http.StatusServiceUnavailable) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, srv := newFakeSwitch(t)
+			f.fdb = []string{onePage}
+			f.setStream(oneEntry, 1)
+			synctest.Test(t, func(t *testing.T) {
+				drv := New()
+				pollAs(t, drv, srv, "s3cret")
+				fail(f)
+				time.Sleep(fdbEvery) // both ways to read the table are due
+				if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 || f.count("/l2.json") != 0 {
+					t.Fatalf("after one failure: fdb = %+v, l2 pages = %d", snap.FDB, f.count("/l2.json"))
+				}
+				time.Sleep(retryAfter)
+				if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:20" {
+					t.Fatalf("after two failures: fdb = %+v", snap.FDB)
+				}
+				f.mu.Lock()
+				f.streamCode, f.streamDrop = 0, false
+				f.mu.Unlock()
+				f.setStream(oneEntry, 1)
+				time.Sleep(retryAfter)
+				if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:10" {
+					t.Fatalf("after the recovery: fdb = %+v", snap.FDB)
+				}
+			})
+		})
+	}
+}
+
+// A refusal, whatever its status, means there is no /fdb: the pages are read at once and on
+// their own schedule, and /fdb is asked for again with each of their refreshes.
+func TestFdbStreamRefused(t *testing.T) {
+	for _, code := range []int{http.StatusNotFound, http.StatusForbidden} {
+		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			f, srv := newFakeSwitch(t)
+			f.fdb = []string{onePage}
+			f.failStream(code)
+			synctest.Test(t, func(t *testing.T) {
+				drv := New()
+				if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 {
+					t.Fatalf("fdb = %+v", snap.FDB)
+				}
+				pages := f.count("/l2.json")
+				time.Sleep(fdbEvery - time.Second)
+				if pollAs(t, drv, srv, "s3cret"); f.count("/fdb") != 1 || f.count("/l2.json") != pages {
+					t.Fatalf("early: %d /fdb requests, %d pages", f.count("/fdb"), f.count("/l2.json")-pages)
+				}
+				time.Sleep(time.Second)
+				f.failStream(0) // a failure after a refusal does not hold the pages back
+				if pollAs(t, drv, srv, "s3cret"); f.count("/fdb") != 2 || f.count("/l2.json") != 2*pages {
+					t.Fatalf("due: %d /fdb requests, %d more pages", f.count("/fdb"), f.count("/l2.json")-pages)
+				}
+			})
+		})
+	}
+}
+
+// A switch that stops serving /fdb is read page by page at once, not when the last table is due.
+func TestFdbStreamRefusedLater(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.fdb = []string{onePage}
+	f.setStream(oneEntry, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "s3cret")
+		f.setStream("", 2)
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:20" {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+	})
+}
+
+// Without a table to replay, a failed read is unavailable, not empty: the poller then keeps
+// the stored one. A refusal is no failure.
+func TestFdbStreamFailedFirstReadIsUnavailable(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.failStream(0)
+	if snap := pollAs(t, New(), srv, ""); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
+		t.Fatalf("unavailable = %v", snap.Unavailable)
+	}
+	f.failStream(http.StatusNotFound)
+	if snap := pollAs(t, New(), srv, ""); len(snap.Unavailable) != 0 {
+		t.Fatalf("unavailable = %v", snap.Unavailable)
+	}
+	f.fdbNull = true // the pages stand in for /fdb, and fail
+	if snap := pollAs(t, New(), srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
+		t.Fatalf("unavailable = %v", snap.Unavailable)
+	}
+}
+
+// A poll cancelled during /fdb is not a failure: the next poll reads the table at once.
+func TestFdbStreamCancelled(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream(oneEntry, 1)
+	f.failStream(0)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.onStream = cancel
+	drv := New()
+	if _, err := drv.Poll(ctx, cfgFor(srv, "")); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.streamDrop, f.onStream = false, nil
+	f.mu.Unlock()
+	if snap := pollAs(t, drv, srv, ""); len(snap.FDB) != 1 {
+		t.Fatalf("fdb = %+v", snap.FDB)
+	}
+}
+
+// An address that moves between two ports changes both counts and not their sum.
+func TestFdbStreamReadsAgainWhenAnAddressMoves(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream(oneEntry, 0, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "")
+		f.setStream("02005e005310 1 1 d\nend 1\n", 1, 0)
+		if snap := pollAs(t, drv, srv, ""); len(snap.FDB) != 1 || snap.FDB[0].LinkName != "lan1" {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+	})
+}
+
+// Port rates are worked out from CollectedAt, so it is the time of the scrape, not of the
+// slower reads after it.
+func TestCollectedAtIsTheScrape(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream(oneEntry, 1)
+	synctest.Test(t, func(t *testing.T) {
+		scraped := time.Now()
+		gap := requestGap
+		requestGap = 5 * time.Second
+		defer func() { requestGap = gap }()
+		if snap := pollAs(t, New(), srv, ""); !snap.CollectedAt.Equal(scraped) || len(snap.FDB) != 1 {
+			t.Fatalf("collected %v after the scrape, fdb = %+v", snap.CollectedAt.Sub(scraped), snap.FDB)
+		}
+	})
+}
+
+// A full table is far larger than any other reply.
+func TestFdbStreamFullTable(t *testing.T) {
+	const entries = 4096
+	f, srv := newFakeSwitch(t)
+	var body strings.Builder
+	for i := range entries {
+		fmt.Fprintf(&body, "02005e%06x 4094 1 d\n", i)
+	}
+	fmt.Fprintf(&body, "end %d\n", entries)
+	f.setStream(body.String(), entries)
+	if snap := pollAs(t, New(), srv, ""); len(snap.FDB) != entries {
+		t.Fatalf("fdb = %d entries, want %d", len(snap.FDB), entries)
+	}
+}
+
+func TestFdbURL(t *testing.T) {
+	for metrics, want := range map[string]string{
+		"http://192.0.2.10:9100/metrics":           "http://192.0.2.10:9100/fdb",
+		"http://192.0.2.10:9100/metrics?mib=1":     "http://192.0.2.10:9100/fdb?mib=1",
+		"https://proxy.test/sw%2F1/metrics?t=sw+1": "https://proxy.test/sw%2F1/fdb?t=sw+1",
+		"http://proxy.test/probe?target=sw1":       "",
+		"http://proxy.test/sw1-metrics":            "",
+	} {
+		if got := fdbURL(metrics); got != want {
+			t.Errorf("fdbURL(%q) = %q, want %q", metrics, got, want)
+		}
+	}
+}
+
+func TestMetricsURLChangeReadsTheNewTable(t *testing.T) {
+	f1, srv1 := newFakeSwitch(t)
+	f1.setStream("02005e005310 1 2 d\nend 1\n", 1)
+	f2, srv2 := newFakeSwitch(t)
+	f2.setStream("02005e005311 1 2 d\nend 1\n", 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		cfg := cfgFor(srv1, "s3cret")
+		if _, err := drv.Poll(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Settings["metrics_url"] = srv2.URL + "/metrics"
+		snap, err := drv.Poll(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:11" {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+		if f1.logins != 1 {
+			t.Fatalf("logins = %d: the switch and its session are the same", f1.logins)
+		}
+	})
+}
+
+func TestParseFDB(t *testing.T) {
+	if e, err := parseFDB("end 0\n"); err != nil || len(e) != 0 {
+		t.Fatalf("empty table = %v, %v", e, err)
+	}
+	// Learned again on another port while the table was sent: the later line is the newer one.
+	e, err := parseFDB("02005e005310 1 2 d\n02005e005310 10 2 d\n02005e005310 1 5 d\nend 3\n")
+	if err != nil || len(e) != 2 || e[0].Port != 5 || e[0].VLAN != "1" || e[1].Port != 2 {
+		t.Fatalf("address listed twice = %+v, %v", e, err)
+	}
+	for _, body := range []string{
+		"", "\n", "end 0", "end 1\n", "02005e005310 1 2 d\n", "02005e005310 1 2 d\nend 2\n",
+		"02005e0053 1 2 d\nend 1\n", "02005e005310 5000 2 d\nend 1\n", "02005e005310 1 x d\nend 1\n", "02005e005310 1 2\nend 1\n", "02005e005310 1 2 x\nend 1\n",
+	} {
+		if e, err := parseFDB(body); err == nil {
+			t.Errorf("parseFDB(%q) = %v, want an error", body, e)
 		}
 	}
 }

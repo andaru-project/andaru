@@ -8,15 +8,19 @@
 //
 // Written against the firmware's HTTP, JSON and exporter interfaces as of upstream
 // logicog/RTLPlayground main in November 2026 and the andrebrait fork (v0.1.0-fe02652c),
-// built with PROMETHEUS=1 and without UNIFI. Checked live on RTL8373 and RTL8367 boards.
+// built with PROMETHEUS=1 and without UNIFI. Checked live on RTL8373 and RTL8367 boards,
+// except /fdb, which came later (andrebrait/RTLPlayground#38).
 //
 // So the driver:
 //   - reads link state, speed, counters, SFP DOM, temperatures and identity from the public
 //     /metrics exporter, once per poll;
+//   - reads the forwarding table from the exporter's public /fdb, in one request, when the
+//     number of learned addresses in /metrics changed and otherwise on a slow schedule;
 //   - only with a password, logs in when it holds no session and refreshes LLDP, LAG,
-//     system information and the forwarding table on slow schedules, replaying the cached
-//     results in every snapshot; a failing data set backs off on its own, and a refused login
-//     or an unreachable web server pauses all JSON work;
+//     system information and, where /fdb is not served, the forwarding table page by page,
+//     on slow schedules, replaying the cached results in every snapshot; a failing data set
+//     backs off on its own, and a refused login or an unreachable web server pauses all
+//     JSON work;
 //   - sends one request at a time with a pause between requests;
 //   - never calls the endpoints that change state (/l2_del.json, /reset, /cmd, /config, uploads).
 package rtlplayground
@@ -47,16 +51,18 @@ const (
 	defaultMetricsPort = "9100"
 	requestTimeout     = 15 * time.Second
 	minPollInterval    = 30 * time.Second
-	// Refresh periods of the data behind the login; each is cheap for the device but shares
-	// the web UI's only connection slot.
+	// Refresh periods of the data that not every poll reads. What is behind the login is cheap
+	// for the device but shares the web UI's only connection slot.
 	lldpEvery = 5 * time.Minute
 	infoEvery = 10 * time.Minute
 	fdbEvery  = 15 * time.Minute
-	// A refused login or unreachable web server pauses all JSON work this long; a data set
-	// that fails otherwise waits half its period, at least this long.
+	// A refused login or unreachable web server pauses all JSON work this long, and a failed
+	// /fdb waits as long; another data set that fails waits half its period, at least this long.
 	retryAfter = 2 * time.Minute
 	// A full forwarding table is 4096 entries at about 29 per page.
 	maxFdbPages = 160
+	// The same table is about 92 kB as /fdb text, more than a /metrics reply.
+	maxExporterReply = 256 << 10
 )
 
 var (
@@ -80,15 +86,26 @@ type schedule struct{ ok, next time.Time }
 // netplane takes a new login slot; the old one ages out on the switch (session_timeout).
 type target struct {
 	base     string    // the endpoint this state belongs to
+	metrics  string    // the metrics URL the forwarding table belongs to
 	password string    // the password last used
 	session  string    // "session" cookie value
 	jsonNext time.Time // after a global failure, no JSON request (or login) before this
 
-	lldpS, lagS, infoS, fdbS schedule
-	lldp                     []lldpNeighbor
-	lag                      *lagReply
-	info                     *infoReply
-	fdb                      []l2Entry
+	lldpS, lagS, infoS schedule
+	lldp               []lldpNeighbor
+	lag                *lagReply
+	info               *infoReply
+	fdbState
+}
+
+// fdbState is the forwarding table and how it is read.
+type fdbState struct {
+	fdbS       schedule
+	fdb        []l2Entry
+	streamNext time.Time // no scheduled /fdb request before this
+	fdbCounts  string    // learnedCounts when /fdb was last read
+	streamErr  bool      // the last /fdb read failed, other than by a refusal
+	noStream   bool      // /fdb is refused or keeps failing: read the table page by page
 }
 
 // expire drops cached data that has not refreshed for three periods, so a broken login
@@ -163,7 +180,8 @@ func (d *Driver) state(id string) *target {
 	return t
 }
 
-// Poll scrapes /metrics and, when a password is configured, refreshes the slow JSON data.
+// Poll scrapes /metrics, reads the forwarding table from /fdb when it is due and, when a
+// password is configured, refreshes the slow JSON data.
 func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Snapshot, error) {
 	if err := d.ValidateConfig(cfg); err != nil {
 		return nil, err
@@ -177,17 +195,39 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		return nil, fmt.Errorf("rtlplayground metrics (is `prometheus on` set on the switch?): %w", err)
 	}
 
+	now := time.Now() // when the counters were read: port rates are worked out from it
 	st := d.state(cfg.ID)
-	now := time.Now()
 	switch {
 	case c.base != st.base || (c.password == "" && st.password != ""):
 		// Another switch, or the password removed: start over. A dropped session keeps its
 		// slot on the switch until it ages out (the firmware has no logout).
-		*st = target{base: c.base}
+		*st = target{base: c.base, metrics: mURL}
 	case c.password != st.password:
 		st.jsonNext = time.Time{} // a corrected password need not wait out the old pause
 	}
 	st.password = c.password
+	if mURL != st.metrics {
+		st.metrics, st.fdbState = mURL, fdbState{}
+	}
+	counts := learnedCounts(samples)
+	changed := !st.streamErr && !st.noStream && counts != "" && counts != st.fdbCounts
+	if changed || !now.Before(st.streamNext) {
+		err := c.fetchFDBStream(ctx, st, mURL)
+		switch done := time.Now(); {
+		case err == nil:
+			st.fdbS.ok, st.fdbS.next, st.streamNext = done, done.Add(fdbEvery), done.Add(fdbEvery)
+			st.fdbCounts, st.streamErr, st.noStream = counts, false, false
+		case ctx.Err() != nil: // cancelled by the caller, not the device's fault
+		case errors.Is(err, errNoFDBStream):
+			if !st.noStream {
+				st.fdbS.next = time.Time{} // the pages take over now
+			}
+			st.streamNext, st.streamErr, st.noStream = done.Add(fdbEvery), false, true
+		default:
+			// One failure is not worth a walk of up to maxFdbPages requests; two in a row are.
+			st.streamNext, st.noStream, st.streamErr = done.Add(retryAfter), st.noStream || st.streamErr, true
+		}
+	}
 	if c.password != "" && !now.Before(st.jsonNext) {
 		// Best effort: a failure keeps that data set's cache. A refused login, a rejected
 		// session or a transport failure (the web server's only slot busy or dead) pauses all
@@ -215,12 +255,10 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		_ = refresh(&st.lldpS, lldpEvery, func() error { return c.fetchLLDP(ctx, st) }) &&
 			refresh(&st.lagS, lldpEvery, func() error { return c.fetchLAG(ctx, st) }) &&
 			refresh(&st.infoS, infoEvery, func() error { return c.fetchInfo(ctx, st) }) &&
-			refresh(&st.fdbS, fdbEvery, func() error { return c.fetchFDB(ctx, st) })
+			(!st.noStream || refresh(&st.fdbS, fdbEvery, func() error { return c.fetchFDB(ctx, st) }))
 	}
-	// Expire against the time the snapshot is built: the JSON work above can take a while.
-	built := time.Now()
-	st.expire(built)
-	return buildSnapshot(cfg, samples, st, built), nil
+	st.expire(time.Now()) // the work above can take a while
+	return buildSnapshot(cfg, samples, st, now), nil
 }
 
 // client sends one request at a time to one switch.
@@ -288,7 +326,7 @@ func (c *client) scrape(ctx context.Context, u string) ([]sample, error) {
 		}
 		var resp *http.Response
 		var body []byte
-		if resp, body, err = c.do(ctx, req, 256<<10); err != nil {
+		if resp, body, err = c.do(ctx, req, maxExporterReply); err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
 				return nil, err // a dead switch: one timeout is enough
@@ -323,6 +361,7 @@ func hasPortSample(samples []sample) bool {
 }
 
 var (
+	errNoFDBStream     = errors.New("rtlplayground firmware without /fdb")
 	errLoginRefused    = errors.New("rtlplayground login refused (wrong password?)")
 	errSessionRejected = errors.New("rtlplayground session rejected right after login (sessions evicted?)")
 )
@@ -491,6 +530,97 @@ func (c *client) fetchFDB(ctx context.Context, st *target) error {
 		idx = int(last) + 1
 	}
 	return errors.New("rtlplayground /l2.json: page limit reached")
+}
+
+// learnedCounts is the exporter's number of learned addresses of every port, comparable
+// between polls; "" when the switch reports none (RTL836x, older firmware).
+func learnedCounts(samples []sample) string {
+	var b strings.Builder
+	for _, s := range samples {
+		if s.name == "rtlplayground_fdb_learned_entries" {
+			fmt.Fprintf(&b, "%s=%s ", s.labels["device"], s.raw)
+		}
+	}
+	return b.String()
+}
+
+// fdbURL is /fdb beside the exporter's /metrics, with the same query, which may tell a proxy
+// the switch; "" when metricsURL does not end in /metrics, so that nothing says where /fdb is.
+func fdbURL(metricsURL string) string {
+	u, err := url.Parse(metricsURL)
+	if err != nil || !strings.HasSuffix(u.Path, "/metrics") {
+		return ""
+	}
+	return u.JoinPath("..", "fdb").String()
+}
+
+// fetchFDBStream reads the whole forwarding table from /fdb. It keeps the previous table
+// unless the reply is complete, which its last line "end <entries>" shows.
+func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL string) error {
+	u := fdbURL(metricsURL)
+	if u == "" {
+		return errNoFDBStream
+	}
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, body, err := c.do(ctx, req, maxExporterReply)
+	switch {
+	case err != nil:
+		return err
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return fmt.Errorf("rtlplayground /fdb: HTTP %d", resp.StatusCode)
+	case resp.StatusCode != http.StatusOK:
+		return errNoFDBStream // 404 from older firmware, or a proxy that passes only /metrics
+	}
+	entries, err := parseFDB(string(body))
+	if err != nil {
+		return fmt.Errorf("rtlplayground /fdb: %w", err)
+	}
+	st.fdb = entries
+	return nil
+}
+
+// The entry types of /fdb.
+const (
+	fdbLearned = "d"
+	fdbStatic  = "s"
+)
+
+// parseFDB parses lines of "<12 hex digits> <vlan> <port> <d|s>" up to "end <entries>". The
+// switch sends the table while it changes: of an address listed twice, the later line counts.
+func parseFDB(body string) ([]l2Entry, error) {
+	table, ok := strings.CutSuffix(body, "\n")
+	lines := strings.Split(table, "\n")
+	last := len(lines) - 1
+	if !ok || lines[last] != "end "+strconv.Itoa(last) {
+		return nil, errors.New("incomplete table")
+	}
+	type address struct{ vlan, mac string }
+	entries := make([]l2Entry, 0, last)
+	at := make(map[address]int, last)
+	for _, line := range lines[:last] {
+		f := strings.Fields(line)
+		if len(f) != 4 {
+			return nil, fmt.Errorf("bad line %q", line)
+		}
+		rawMAC, rawVLAN, rawPort, entryType := f[0], f[1], f[2], f[3]
+		mac, macErr := model.NormalizeMAC(rawMAC)
+		vlan, vlanErr := strconv.ParseUint(rawVLAN, 10, 12)
+		port, portErr := strconv.ParseUint(rawPort, 10, 8)
+		if macErr != nil || vlanErr != nil || portErr != nil || (entryType != fdbLearned && entryType != fdbStatic) {
+			return nil, fmt.Errorf("bad line %q", line)
+		}
+		e := l2Entry{VLAN: strconv.FormatUint(vlan, 16), MAC: mac, Port: int(port)}
+		if i, twice := at[address{e.VLAN, e.MAC}]; twice {
+			entries[i] = e
+			continue
+		}
+		at[address{e.VLAN, e.MAC}] = len(entries)
+		entries = append(entries, e)
+	}
+	return entries, nil
 }
 
 func ifName(port int) string { return "lan" + strconv.Itoa(port) }
@@ -713,7 +843,7 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 		// at the next info refresh either way.
 		if uptime == 0 && !st.infoS.ok.IsZero() {
 			if v, err := strconv.ParseUint(strings.TrimPrefix(info.Uptime, "0x"), 16, 64); err == nil {
-				uptime = v + uint64(now.Sub(st.infoS.ok).Seconds())
+				uptime = v + uint64(max(0, now.Sub(st.infoS.ok)).Seconds())
 			}
 		}
 	}
@@ -747,6 +877,10 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 		}},
 		Links:     links,
 		LagGroups: groups,
+	}
+	if st.fdbS.ok.IsZero() && (st.streamErr || st.noStream && st.password != "") {
+		// The read failed and there is no table to replay: the stored one stands in for a while.
+		snap.MarkUnavailable(driver.SectionFDB)
 	}
 	for _, n := range st.lldp {
 		snap.LLDP = append(snap.LLDP, model.LldpNeighbor{
