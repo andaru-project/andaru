@@ -5,7 +5,7 @@ import { ApiClient, reportError } from '../api';
 import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
-import { familyName, feedCheck, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbSlot, type PfbStatus } from '../pfblockerng';
+import { familyName, feedCheck, feedPath, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbSlot, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -37,7 +37,7 @@ function lastCheck(status: PfbStatus, f: PfbFailure, timeZone: string): string {
   return checked ? formatTimestamp(checked, timeZone) : t('pfb.failures.neverChecked');
 }
 
-function FailuresTable({ status, timeZone }: { status: PfbStatus; timeZone: string }) {
+function FailuresTable({ status, timeZone, links }: { status: PfbStatus; timeZone: string; links: boolean }) {
   return (
     <ScrollArea>
       <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.failures.title')}>
@@ -45,7 +45,7 @@ function FailuresTable({ status, timeZone }: { status: PfbStatus; timeZone: stri
         <Table.Tbody>
           {status.failures.map((f, i) => (
             <Table.Tr key={`${f.kind}/${f.id}/${f.name}/${f.family}/${i}`}>
-              <Table.Td data-label={t('pfb.failures.column.what')}><Text size="sm" fw={600}>{failureSubject(f)}</Text></Table.Td>
+              <Table.Td data-label={t('pfb.failures.column.what')}>{links && f.kind === 'feed' ? <Anchor component={Link} to={feedPath(f)} size="sm" fw={600}>{failureSubject(f)}</Anchor> : <Text size="sm" fw={600}>{failureSubject(f)}</Text>}</Table.Td>
               <Table.Td data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.checked')}><Text size="sm" className="tabular">{lastCheck(status, f, timeZone)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
@@ -143,7 +143,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     <Stack>
       <Title order={2}>{t('pfb.update.title')}</Title>
       {error && <Alert color="red" role="alert" title={t('pfb.update.now.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
-      {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
+      {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
       {canReadStatus && (
         <Loaded resource={status} what={t('pfb.update.what')}>
           {(s) => {
@@ -201,7 +201,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
                 {failures.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.failures.none')}</Text> : (
                   <Stack gap="xs">
                     <Text size="sm" c="dimmed">{t('pfb.failures.kept')}</Text>
-                    <FailuresTable status={s} timeZone={timeZone} />
+                    <FailuresTable status={s} timeZone={timeZone} links={canReadConfig} />
                   </Stack>
                 )}
               </section>}

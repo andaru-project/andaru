@@ -91,8 +91,12 @@ it.each([
   vi.setSystemTime(new Date('2026-11-21T10:30:00Z'));
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.getByText('1:28 left')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
   act(() => { vi.advanceTimersByTime(90_000); });
   expect(screen.getByText('0:00 left')).toBeInTheDocument();
+  // The engine confirms nothing after the window.
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
 });
 
 it('counts down again from each fresh answer, also one that says the same time left', async () => {

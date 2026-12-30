@@ -543,7 +543,10 @@ export interface CatalogArgs {
   "app.factoryReset.uncertain": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
+  "app.signOutUnknown": Record<never, never>;
   "app.signedOut": Record<never, never>;
+  "app.unavailable.retry": Record<never, never>;
+  "app.unavailable.title": Record<never, never>;
   "audit.action.account.created": Record<never, never>;
   "audit.action.account.deleted": Record<never, never>;
   "audit.action.account.disabled": Record<never, never>;
@@ -4078,9 +4081,11 @@ export interface CatalogArgs {
   "pfb.feeds.column.lists": Record<never, never>;
   "pfb.feeds.column.updates": Record<never, never>;
   "pfb.feeds.discontinued": Record<never, never>;
+  "pfb.feeds.failedOnly": Record<never, never>;
   "pfb.feeds.feedOff": Record<never, never>;
   "pfb.feeds.filter": Record<never, never>;
   "pfb.feeds.filterPlaceholder": Record<never, never>;
+  "pfb.feeds.gone": Record<never, never>;
   "pfb.feeds.held.credentials": Record<never, never>;
   "pfb.feeds.held.discontinued": Record<never, never>;
   "pfb.feeds.held.fields": { credentials: string | number; fields: string | number };
@@ -4131,8 +4136,13 @@ export interface CatalogArgs {
   "pfb.feeds.warning": Record<never, never>;
   "pfb.feeds.what": Record<never, never>;
   "pfb.feeds.yours": Record<never, never>;
+  "pfb.feeds.yoursFilter": Record<never, never>;
+  "pfb.feeds.yoursFilterPlaceholder": Record<never, never>;
   "pfb.feeds.yoursHelp": Record<never, never>;
+  "pfb.feeds.yoursNoFailedMatch": { family: string | number };
+  "pfb.feeds.yoursNoMatch": { family: string | number };
   "pfb.feeds.yoursNone": Record<never, never>;
+  "pfb.feeds.yoursNoneFailed": { family: string | number };
   "pfb.feeds.yoursNoneView": Record<never, never>;
   "pfb.feeds.yoursWhat": Record<never, never>;
   "pfb.format.auto": Record<never, never>;
@@ -4733,6 +4743,7 @@ export interface CatalogArgs {
   "shell.safeMode.textReasons": { reasons: string | number };
   "shell.safeMode.title": Record<never, never>;
   "shell.sessionDetails": Record<never, never>;
+  "shell.signOutFailed": Record<never, never>;
   "shell.timeZoneNote": Record<never, never>;
   "shell.title": Record<never, never>;
   "shell.trial.text": Record<never, never>;

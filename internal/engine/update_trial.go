@@ -36,7 +36,7 @@ func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() bool)
 const updateTrialPath = "/api/v1/session/update-trial"
 
 // updateTrial says whether changes are refused, to any signed-in human: no capability governs it. It is not in the session,
-// as a read of that replaces the CSRF token.
+// as a read of that counts as activity, and the web UI asks this again and again.
 func (h *webAPI) updateTrial(w http.ResponseWriter, r *http.Request, source string) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, r, http.MethodGet)

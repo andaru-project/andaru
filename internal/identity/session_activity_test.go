@@ -44,12 +44,23 @@ func TestOnlyActivityKeepsASessionAlive(t *testing.T) {
 	}
 	selector, secret = splitCredential(t, login.SessionCookie)
 	selectorBytes, _ = base64.RawURLEncoding.DecodeString(selector)
-	idleFor(1700)
-	if _, err = store.AuthenticateSession(ctx, selector, secret, 7, true); err != nil {
-		t.Fatal(err)
-	}
-	var recent bool
-	if err = store.db.QueryRowContext(ctx, "SELECT last_seen_at>unixepoch()-60 FROM sessions WHERE session_selector=?", selectorBytes).Scan(&recent); err != nil || !recent {
-		t.Fatalf("activity did not reset the idle time: recent=%v err=%v", recent, err)
+	for name, activity := range map[string]func() error{
+		"a request of the user's": func() error {
+			_, err := store.AuthenticateSession(ctx, selector, secret, 7, true)
+			return err
+		},
+		"a page that loads": func() error {
+			_, err := store.SessionCSRF(ctx, selector, secret, 7)
+			return err
+		},
+	} {
+		idleFor(1700)
+		if err := activity(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var recent bool
+		if err := store.db.QueryRowContext(ctx, "SELECT last_seen_at>unixepoch()-60 FROM sessions WHERE session_selector=?", selectorBytes).Scan(&recent); err != nil || !recent {
+			t.Fatalf("%s did not reset the idle time: recent=%v err=%v", name, recent, err)
+		}
 	}
 }

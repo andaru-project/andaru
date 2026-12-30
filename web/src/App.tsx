@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { safeExternalHttpUrl } from './addons';
-import { ApiClient, ApiError, apiErrorMessage } from './api';
+import { ApiClient, ApiError, apiErrorMessage, withoutAnswer } from './api';
 import { chooseLocale, t } from './i18n';
 import { openReturnPath } from './pages';
 import type { FactoryResetStarted } from './screens/FactoryResetPanel';
@@ -48,7 +48,13 @@ export function App() {
   // sign in.
   const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
-  const [disconnected, setDisconnected] = useState(false);
+  // Why the page does not know whether the person is signed in: it could not ask when it started, or no answer came to a
+  // sign-out.
+  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
+
+  // The session whose sign-out waits for its answer, and whether the button shows that.
+  const signingOut = useRef<Session | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -69,9 +75,9 @@ export function App() {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async function connect() {
     setLoading(true);
-    setDisconnected(false);
+    setUnreachable(null);
     try {
       const current = await api.currentSession();
       openReturnPath(); // before the account's language, which may reload the page
@@ -79,12 +85,13 @@ export function App() {
       setSession(current);
       setNotice(null);
     } catch (error) {
+      const retry = () => { void connect(); };
       if (error instanceof ApiError && error.status === 401) {
         setSession(null);
       } else if (error instanceof ApiError && error.status === 0) {
-        setDisconnected(true);
+        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry, label: t('app.disconnected.retry') });
       } else {
-        setNotice({ text: apiErrorMessage(error), tone: 'warning' });
+        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry, label: t('app.unavailable.retry') });
       }
     } finally {
       setLoading(false);
@@ -97,6 +104,7 @@ export function App() {
 
   const endSession = useCallback((text: ReactNode, tone: 'info' | 'warning', stays = false) => {
     api.clearSession();
+    setUnreachable(null);
     setSession(null);
     setNotice({ text, tone, stays });
   }, [api]);
@@ -118,19 +126,36 @@ export function App() {
     return current;
   }
 
-  async function logout() {
+  // A refused sign-out leaves the session open, here too: the shell says so. Without an answer it may have worked, so
+  // nothing of the session stays in view, and a later refusal does not tell either.
+  // One request at a time, and an answer that comes after its session ends nothing.
+  async function logout(again = false) {
+    if (signingOut.current === session) return;
+    signingOut.current = session;
+    setWaiting(true);
     try {
       await api.logout();
+      if (current.current !== session) return;
+      setUnreachable(null);
       setNotice({ text: t('app.signedOut'), tone: 'info' });
-    } catch (error) {
-      setNotice({ text: apiErrorMessage(error), tone: 'warning' });
-    } finally {
       setSession(null);
+    } catch (error) {
+      if (current.current !== session) return;
+      if (!again && !withoutAnswer(error)) throw error;
+      // Another tab holds the browser's session now: no try with this page's own can work.
+      if (error instanceof ApiError && error.code === 'CSRF_FAILED') void connect();
+      else setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
+    } finally {
+      if (signingOut.current === session) {
+        signingOut.current = null;
+        setWaiting(false);
+      }
     }
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
+  // Not disabled while it waits, which would take the focus from it.
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button aria-busy={waiting} leftSection={waiting && <Loader size="xs" color="white" />} onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
-  return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={() => void logout()} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
+  return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }
