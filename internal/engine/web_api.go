@@ -393,7 +393,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 			_ = h.identities.Logout(r.Context(), selector, secret)
 		}
 		if err == nil {
-			err = authz.ErrTransitionInProgress
+			err = errors.New("the live authorization changed during the sign-in")
 		}
 		h.loginError(w, r, source, err)
 		return
@@ -405,7 +405,9 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 }
 
 func writeAuthenticationUnavailable(w http.ResponseWriter, r *http.Request, message *msg.Error, err error) {
-	slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
+	if !clientLeft(r) { // which is what failed then
+		slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
+	}
 	writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", message)
 }
 
@@ -735,8 +737,7 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	var principal identity.Principal
 	var snapshot authz.Snapshot
 	var epoch uint64
-	readOnly := !requestChangesState(r.Method) || (r.Method == http.MethodPost && changesNothing[r.URL.Path])
-	err := h.withAuthorizationSnapshot(r.Context(), readOnly, func(live authz.Snapshot, liveEpoch uint64) error {
+	err := h.withAuthorizationSnapshot(r.Context(), allowedInHandoff(r), func(live authz.Snapshot, liveEpoch uint64) error {
 		snapshot, epoch = live, liveEpoch
 		var authErr error
 		principal, authErr = h.identities.AuthenticateSession(r.Context(), selector, secret, epoch, activity)
@@ -747,6 +748,18 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	}
 	principal.Capabilities = snapshot.Resolve(principal.Account.RoleIDs)
 	return principal, selector, secret, snapshot, epoch, nil
+}
+
+// allowedInHandoff says whether a session's request may go on while a transition that keeps the live authorization is
+// staged: a read, a preview, and the end of a session, which whoever can read with it must be able to ask for.
+func allowedInHandoff(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost:
+		return changesNothing[r.URL.Path]
+	case http.MethodDelete:
+		return r.URL.Path == "/api/v1/session" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/")
+	}
+	return !requestChangesState(r.Method)
 }
 
 // readTokenPrincipal authenticates the API token r carries, with the capabilities it has now.
@@ -795,7 +808,7 @@ func (h *webAPI) withAuthorizationSnapshot(ctx context.Context, allowUnchangedTr
 		if !allowUnchangedTransition {
 			return authz.ErrTransitionInProgress
 		}
-		// During the handoff to realize, browser reads can use the live authorization when the
+		// During the handoff to realize, what allowedInHandoff names can use the live authorization when the
 		// staged digest matches. The session still has to authenticate against the live epoch.
 		state, err := lock.Read()
 		if err != nil {

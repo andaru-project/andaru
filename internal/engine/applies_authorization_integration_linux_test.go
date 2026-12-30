@@ -150,7 +150,8 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 			const origin = "https://router.example"
 			rootAPI := newHandler(b.applies.read.Links, newSavedHandler(configuration, b.applies.read.Links, b.applies.read.Facts, b.applies, nil))
 			browser := &webAPI{identities: store, configuration: configuration, stateDir: b.state, rootAPI: rootAPI,
-				hosts: map[string]struct{}{"router.example": {}}, origins: map[string]struct{}{origin: {}}}
+				coordinator: newSecurityCoordinator(store, b.audited(t), b.state),
+				hosts:       map[string]struct{}{"router.example": {}}, origins: map[string]struct{}{origin: {}}}
 			logged := journal(t)
 			signIn := func() identity.LoginResult {
 				t.Helper()
@@ -181,6 +182,21 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 					t.Errorf("%s: status=%d body=%s", stage, w.Code, w.Body)
 				}
 			}
+			// Whoever can read with a session can end it: their own, and another one of the account.
+			endsSessions := func(stage string) {
+				t.Helper()
+				own, other := signIn(), signIn()
+				selector, _, _ := strings.Cut(other.SessionCookie, ".")
+				for _, end := range []struct {
+					ended identity.LoginResult
+					path  string
+				}{{other, "/api/v1/sessions/" + selector}, {own, "/api/v1/session"}} {
+					if w := call(own, http.MethodDelete, end.path, ""); w.Code != http.StatusNoContent {
+						t.Errorf("%s: DELETE %s: status=%d body=%s", stage, end.path, w.Code, w.Body)
+					}
+					assertAPIError(t, list(end.ended), http.StatusUnauthorized, "AUTHENTICATION_FAILED")
+				}
+			}
 			session := signIn()
 			requireOK("before apply", list(session))
 			b.beforeVerb = func() {
@@ -202,6 +218,11 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
 					assertAPIError(t, call(session, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"create","collection":"roles","value":{"name":"New role","capabilities":["configuration.read"]}}]}`),
 						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+					assertAPIError(t, call(session, http.MethodDelete, "/api/v1/config/roles/"+authz.AdministratorRoleID, ""),
+						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+					assertAPIError(t, call(identity.LoginResult{}, http.MethodPost, "/api/v1/session", `{"login":"rootadmin","password":"`+password+`"}`),
+						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+					endsSessions("during activation of unchanged roles")
 				}
 			}
 			applied := b.apply(next)
@@ -212,6 +233,9 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 			requireOK("before confirmation", list(session))
 			b.beforeVerb = func() {
 				requireOK("during confirmation", list(session))
+				if rolesChange {
+					endsSessions("during confirmation of changed roles")
+				}
 			}
 			b.decode(b.call(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", ""), http.StatusOK)
 			requireOK("after confirmation", list(session))
