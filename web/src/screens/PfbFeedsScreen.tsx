@@ -184,7 +184,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
   const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '', f.text ?? '') && (!failedOnly || failure(f.id)));
   const found = shown.length === feeds.length ? '' : shown.length > 0 ? t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })
-    : t(filter.trim() ? 'pfb.feeds.yoursNoMatch' : 'pfb.feeds.yoursNoneFailed', { family: familyName[family] });
+    : t(!filter.trim() ? 'pfb.feeds.yoursNoneFailed' : failedOnly ? 'pfb.feeds.yoursNoFailedMatch' : 'pfb.feeds.yoursNoMatch', { family: familyName[family] });
   const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');
   const usedIn = (id?: string) => (id ? inLists(data.lists.items, id).map((l) => l.value.name) : []);
 

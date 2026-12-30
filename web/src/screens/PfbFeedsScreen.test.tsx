@@ -141,7 +141,7 @@ describe('PfbFeedsScreen', () => {
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Failed only' }));
       expect(namesShown()).toEqual(['own']);
       fireEvent.change(filter, { target: { value: 'isc' } });
-      expect(said).toHaveTextContent('None of your IPv4 feeds matches the filter.');
+      expect(said).toHaveTextContent('No failed IPv4 feed matches the filter.');
     });
 
     it('offers "Failed only" only to whom may read what failed', async () => {

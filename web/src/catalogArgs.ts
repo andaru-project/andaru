@@ -4131,6 +4131,7 @@ export interface CatalogArgs {
   "pfb.feeds.yoursFilter": Record<never, never>;
   "pfb.feeds.yoursFilterPlaceholder": Record<never, never>;
   "pfb.feeds.yoursHelp": Record<never, never>;
+  "pfb.feeds.yoursNoFailedMatch": { family: string | number };
   "pfb.feeds.yoursNoMatch": { family: string | number };
   "pfb.feeds.yoursNone": Record<never, never>;
   "pfb.feeds.yoursNoneFailed": { family: string | number };
