@@ -196,10 +196,12 @@ it('keeps the kernel arguments that go folded until asked for', async () => {
   const dialog = await openDialog();
   const toggle = await within(dialog).findByRole('button', { name: 'Kernel arguments that are removed' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(within(dialog).getByText(/nosmt=force/)).not.toBeVisible();
+  // React renders what a folded Collapse keeps mounted (a hidden Activity) after the rest, so it is waited for.
+  expect(await within(dialog).findByText(/nosmt=force/)).not.toBeVisible();
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(within(dialog).getByText(/nosmt=force/)).toHaveTextContent('quiet nosmt=force');
+  await waitFor(() => expect(within(dialog).getByText(/nosmt=force/)).toBeVisible());
 });
 
 it.each([['none', []], ['unknown', null], ['missing', undefined], ['not a list', 'quiet' as unknown as string[]]])('says nothing about kernel arguments when they are %s', async (_, droppedKernelArguments) => {

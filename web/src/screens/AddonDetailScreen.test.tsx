@@ -155,7 +155,8 @@ it('renders all declarative property types, aria-describedby markdown, write-onl
   expect(screen.getByText('Installed version: SampleApp 2.0.0 (manifest 1.0.0)')).toBeInTheDocument();
   // The image is a technical detail, collapsed until asked for.
   const technical = screen.getByRole('button', { name: 'Technical details' });
-  expect(screen.queryByText(/Catalog image: /)).not.toBeInTheDocument();
+  // React renders what a folded Collapse keeps mounted (a hidden Activity) after the rest, so it is waited for.
+  expect(await screen.findByText(/Catalog image: /)).not.toBeVisible();
   expect(technical).toHaveAttribute('aria-expanded', 'false');
   await userEvent.click(technical);
   expect(technical).toHaveAttribute('aria-expanded', 'true');

@@ -171,7 +171,7 @@ export function useFleetData({
   }, [refreshBackground]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
+    // eslint-disable-next-line react/set-state-in-effect -- initial fetch on mount
     void runRefresh(false);
   }, [runRefresh]);
 

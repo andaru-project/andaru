@@ -1,12 +1,11 @@
-import { RuleTester } from 'eslint';
-import tseslint from 'typescript-eslint';
+import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, it } from 'vitest';
 import rule from './no-literal-text.js';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
 
-new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } } }).run('no-literal-text', rule, {
+new RuleTester({ languageOptions: { parserOptions: { lang: 'tsx' } } }).run('no-literal-text', rule, {
   valid: [
     '<Text>{t("a.b")}</Text>',
     '<Button label={t("a")} title={name} />',
