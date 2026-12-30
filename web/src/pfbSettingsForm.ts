@@ -55,7 +55,8 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [focusTick, setFocusTick] = useState(0);
   const refused = errors.size > 0 || failure !== '';
-  useEffect(() => { onRefused?.(refused); }, [onRefused, refused]);
+  // A refusal stands until the next save is answered.
+  useEffect(() => { if (!busy) onRefused?.(refused); }, [busy, onRefused, refused]);
 
   if (loaded !== seen && !busy) {
     setSeen(loaded);
@@ -99,6 +100,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
     setErrors(new Map());
     setFailure('');
     try {
+      // From base, not saved: its version belongs to these values, so a change made elsewhere is refused, not undone.
       const result = await api.savePfbSettings(settingsPayload(base?.value ?? null, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
       // The parent reads again also when the form is gone, such as after a change of tab.

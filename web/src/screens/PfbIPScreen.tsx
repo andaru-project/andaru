@@ -157,9 +157,8 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [tab, setTab] = useState<Tab>(() => (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   // A settings form stays once its tab was opened: its edits, and a refused save, are there when the tab is shown again.
   const [opened, setOpened] = useState([tab]);
-  // It is hidden with display-none: Mantine's other way ends its effects, and the hook then drops the answer of a save.
   if (!opened.includes(tab)) setOpened([...opened, tab]);
-  // The tabs whose form has a refused save, marked also while another tab is shown.
+  // The tabs whose form has a refusal, marked also while another tab is shown.
   const [refused, setRefused] = useState<Partial<Record<Tab, boolean>>>({});
   const [onRefused] = useState(() => {
     const of = (name: Tab) => (now: boolean) => setRefused((all) => ({ ...all, [name]: now }));
@@ -195,6 +194,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         </div>
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); if (tab === 'general') unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
       </Group>
+      {/* display-none: Mantine's other way ends the effects of a hidden form, and the hook then drops the answer of a save. */}
       <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false} keepMountedMode="display-none">
         <Tabs.List>
           <Tabs.Tab value="general" rightSection={refused.general && <ErrorDot />}>{t('pfb.ip.tab.general')}</Tabs.Tab>

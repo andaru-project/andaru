@@ -819,6 +819,31 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByRole('tab', { name: 'General' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['GeoIP', 'maxmind/account', 'Save GeoIP'],
+    ['Reputation', 'reputation/max', 'Save reputation'],
+  ])('marks the tab %s from a refused save to the next good one', async (tab, field, save) => {
+    let answer: (r: Response) => void = () => {};
+    const saved = { ...base, maxmind: { account: '42', licenseKey: { secret: 'pfb_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' } } };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    if (tab === 'GeoIP') fireEvent.change(await screen.findByLabelText('Account ID'), { target: { value: '43' } });
+    else fireEvent.click(await screen.findByRole('switch', { name: 'Block whole /24s within one feed' }));
+    const button = screen.getByRole('button', { name: save });
+    const sent = async () => { fireEvent.click(button); await waitFor(() => expect(button).toHaveAttribute('data-loading')); };
+    await sent();
+    answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: `/pfblockerng/ipSettings/${field}`, message: 'No.' }] } }));
+    await screen.findByRole('tab', { name: `${tab}(has errors)` });
+    await sent();
+    expect(screen.getByRole('tab', { name: `${tab}(has errors)` })).toBeInTheDocument();
+    answer(jsonResponse(200, { value: saved, version: '5' }));
+    expect(await screen.findByRole('tab', { name: tab })).toBeInTheDocument();
+  });
+
   // A form shown after a save but before the read after it lands starts from what the save answered, so its own save
   // is not refused as made over an older version.
   it.each([

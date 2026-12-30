@@ -19,7 +19,7 @@ function TimeLeft({ end }: { end: number }) {
 
 // UnlocksSection shows the blocked addresses that are let through for a while, adds one and ends one. It is no part of the
 // settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh. While it is not
-// shown it reads nothing, and keeps its height for when it is again: what is below then stays where it was scrolled to.
+// shown it does not poll, and keeps its height for when it is again: what is below then stays where it was scrolled to.
 export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { api: ApiClient; shown: boolean; canChange: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
   const resource = useResource(useCallback(async () => {
     const sent = performance.now(); // counted from here, a slow answer shows too little time left, never too much
