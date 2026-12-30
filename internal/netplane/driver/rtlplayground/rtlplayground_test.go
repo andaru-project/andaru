@@ -666,10 +666,16 @@ func TestFdbStream(t *testing.T) {
 		t.Fatalf("fdb = %+v after %d more requests", snap.FDB, f.count("/fdb")-n)
 	}
 
-	// With a password the pages are never walked while /fdb answers.
+	// With a password the pages are never walked on firmware with /fdb, even when a reply is cut.
 	f.setStream(one, 1)
 	drv = New()
-	if snap = poll("s3cret"); len(snap.FDB) != 1 || len(snap.LLDP) != 2 || f.count("/l2.json") != 0 {
+	if snap = poll("s3cret"); len(snap.FDB) != 1 || len(snap.LLDP) != 2 {
+		t.Fatalf("fdb = %+v, lldp = %+v", snap.FDB, snap.LLDP)
+	}
+	f.setStream("02005e0053", 1)
+	st := drv.state("sw1")
+	st.streamNext, st.fdbS.next = time.Time{}, time.Time{}
+	if snap = poll("s3cret"); len(snap.FDB) != 1 || f.count("/l2.json") != 0 {
 		t.Fatalf("fdb = %+v, l2 pages = %d", snap.FDB, f.count("/l2.json"))
 	}
 }

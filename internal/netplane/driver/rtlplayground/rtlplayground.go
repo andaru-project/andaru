@@ -27,7 +27,6 @@ package rtlplayground
 import (
 	"cmp"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,8 +201,12 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			st.fdbS.ok, st.fdbS.next = done, done.Add(fdbEvery)
 			st.streamNext, st.fdbCounts = st.fdbS.next, counts
 		} else if ctx.Err() == nil {
-			// Older firmware has no /fdb: the paged walk below serves the table when it is due.
 			st.streamNext, st.fdbCounts = done.Add(fdbEvery/2), ""
+			if !errors.Is(err, errNoFDBStream) {
+				// Only firmware without /fdb falls back to the paged walk, which costs the
+				// switch hundreds of requests.
+				st.fdbS.next = st.streamNext
+			}
 		}
 	}
 	if c.password != "" && !now.Before(st.jsonNext) {
@@ -341,6 +344,7 @@ func hasPortSample(samples []sample) bool {
 }
 
 var (
+	errNoFDBStream     = errors.New("rtlplayground firmware without /fdb")
 	errLoginRefused    = errors.New("rtlplayground login refused (wrong password?)")
 	errSessionRejected = errors.New("rtlplayground session rejected right after login (sessions evicted?)")
 )
@@ -538,7 +542,11 @@ func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL stri
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return errNoFDBStream
+	default:
 		return fmt.Errorf("rtlplayground /fdb: HTTP %d", resp.StatusCode)
 	}
 	entries, err := parseFDB(string(body))
@@ -563,13 +571,13 @@ func parseFDB(body string) ([]l2Entry, error) {
 		if len(f) != 4 {
 			return nil, fmt.Errorf("bad line %q", line)
 		}
-		mac, err := hex.DecodeString(f[0])
+		mac, err := model.NormalizeMAC(f[0])
 		vlan, verr := strconv.ParseUint(f[1], 10, 12)
 		port, perr := strconv.ParseUint(f[2], 10, 8)
-		if err != nil || verr != nil || perr != nil || len(mac) != 6 {
+		if err != nil || verr != nil || perr != nil {
 			return nil, fmt.Errorf("bad line %q", line)
 		}
-		entries = append(entries, l2Entry{VLAN: strconv.FormatUint(vlan, 16), MAC: net.HardwareAddr(mac).String(), Port: int(port)})
+		entries = append(entries, l2Entry{VLAN: strconv.FormatUint(vlan, 16), MAC: mac, Port: int(port)})
 	}
 	return entries, nil
 }
