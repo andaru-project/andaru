@@ -101,7 +101,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title={t('upnp.requestFailed')}><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Group></Stack></Alert>
+      ? <Stack><Title order={2}>{t('upnp.title')}</Title><Alert color="red" role="alert" title={t('upnp.requestFailed')}><Stack gap="xs"><Text size="sm">{resource.error}</Text><Group><Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Group></Stack></Alert></Stack>
       : <Loader aria-label={t('upnp.loading')} />;
   }
 

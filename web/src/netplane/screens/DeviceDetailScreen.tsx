@@ -133,6 +133,7 @@ export function DeviceDetailScreen({
     return (
       <Stack gap="sm">
         <Anchor component={Link} to={netplanePath('/devices')} size="sm">{t('netplane.device.back')}</Anchor>
+        <Title order={2} size="h3">{t('frame.title.device')}</Title>
         <Alert color="red" title={t('netplane.device.loadFailed')}>{error}</Alert>
       </Stack>
     );

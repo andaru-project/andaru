@@ -613,6 +613,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         </Button>
       </Group>
 
+      {resource.error && resource.data === undefined && <Title order={2}>{t('frame.title.addon')}</Title>}
       <Loaded resource={resource} what={t('addons.detail.what')}>
         {() => detail && manifest && (
           <Stack gap="md">
