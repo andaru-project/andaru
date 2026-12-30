@@ -739,7 +739,7 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	}
 	fleet.catchUp(t.Context())
 	for _, id := range []string{"same", "removed"} {
-		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Now(), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
+		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
