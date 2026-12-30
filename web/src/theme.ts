@@ -16,6 +16,8 @@ export const theme = createTheme({
   // 0.23 keeps blue and pink on black text in both schemes; the ink blue (0.09, 0.17) stays on white.
   luminanceThreshold: 0.23,
   defaultRadius: 'sm',
+  // Mantine 9.9.3 made 'pointer' its default; controls keep the arrow they had.
+  cursorType: 'default',
 });
 
 // themeCss is the stylesheet MantineProvider would inject for this theme, as static text: andaru-web's
