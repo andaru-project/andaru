@@ -102,6 +102,7 @@ export function useFleetData({
 }: FleetDataOptions = {}) {
   const [sseEpoch, setSseEpoch] = useState(0);
   const sseFailures = useRef(0);
+  const sseOpened = useRef(false);
 
   const [state, setState] = useState<NetworkState | null>(null);
   const [topology, setTopology] = useState<TopologyGraph | null>(null);
@@ -182,11 +183,23 @@ export function useFleetData({
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
     const es = new EventSource(apiUrl('/events/stream'));
+    let trusted = true;
     es.onopen = () => {
       sseFailures.current = 0;
       setSseConnected(true);
-      // The poll that an earlier read started may have ended before the stream could tell.
-      if (document.visibilityState === 'visible') backgroundRef.current();
+      const accept = () => {
+        trusted = true;
+        // The poll that an earlier read started may have ended before the stream could tell.
+        if (es.readyState !== EventSource.CLOSED && document.visibilityState === 'visible') backgroundRef.current();
+      };
+      // In Andaru, a stream that opens again may be of another sign-in, whose events are not for this page. Only a read
+      // can tell, on a hidden page too: if it is refused, this page goes away. One that fails otherwise tells nothing, and
+      // the events go on: standalone, they are always for this page.
+      if (sseOpened.current) {
+        trusted = false;
+        void api.getState({ background: true }).then(accept, accept);
+      } else accept();
+      sseOpened.current = true;
     };
     let retry: number | undefined;
     es.onerror = () => {
@@ -197,6 +210,7 @@ export function useFleetData({
       }
     };
     const onEvent = (e: MessageEvent<string>) => {
+      if (!trusted) return;
       try {
         const parsed = JSON.parse(e.data) as NetplaneEvent;
         setEvents((prev) => [parsed, ...prev].slice(0, 50));

@@ -255,6 +255,7 @@ export function consumeUserActivity(): boolean {
   return carried;
 }
 
+// An ApiClient is for one session: a late request of an old session's page then never carries the token of a newer one.
 export class ApiClient {
   // onConnection hears whether each request got a response, for the shell's connection state.
   constructor(private csrfToken = '', private readonly onConnection?: (connected: boolean) => void) {}
@@ -268,10 +269,6 @@ export class ApiClient {
     this.csrfToken = token;
   }
 
-  clearSession() {
-    this.csrfToken = '';
-  }
-
   private disconnectedError() {
     this.onConnection?.(false);
     return new ApiError(0, 'DISCONNECTED', t('api.disconnected'));
@@ -281,7 +278,8 @@ export class ApiClient {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
     const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
-    return new ApiError(response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
+    // The token is not that of the browser's session: the session this client is for is over, as with a 401.
+    return new ApiError(code === 'CSRF_FAILED' ? 401 : response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
   }
 
   private async send(
@@ -293,9 +291,10 @@ export class ApiClient {
     const headers = new Headers(init.headers);
     headers.set('Accept', accept);
     if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-    if (csrf && this.csrfToken) headers.set('X-Andaru-CSRF', this.csrfToken);
     // No caller passes a signal or names GET, so a request without a method is a read.
     const read = !init.method;
+    // A read carries it too: the browser may hold another session by now, whose data is not for this page.
+    if ((csrf || read) && this.csrfToken) headers.set('X-Andaru-CSRF', this.csrfToken);
     const carried = input;
     if (read && !carried) headers.set('X-Andaru-Background', '1');
     input = false;
@@ -362,7 +361,6 @@ export class ApiClient {
 
   async logout() {
     await this.request<void>('/api/v1/session', { method: 'DELETE' }, true);
-    this.clearSession();
   }
 
   // singleSignOn says whether people can also sign in through an OpenID Connect provider.
@@ -556,8 +554,11 @@ export class ApiClient {
     return this.request<{ items: DeviceOffloads[] }>('/api/v1/status/offloads');
   }
 
-  preferences() {
-    return this.request<Preferences>('/api/v1/session/preferences');
+  // An answer that broke off is an error: a save on top of it would erase what the box holds.
+  async preferences() {
+    const preferences = await this.request<Preferences | undefined>('/api/v1/session/preferences');
+    if (!preferences) throw new ApiError(502, 'INVALID_RESPONSE', t('api.requestFailed'));
+    return preferences;
   }
 
   savePreferences(preferences: Preferences) {
