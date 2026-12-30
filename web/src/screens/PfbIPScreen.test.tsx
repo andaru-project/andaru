@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbEntry, PfbFeed, PfbIPList, PfbStatus } from '../pfblockerng';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -69,6 +70,17 @@ const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>
 describe('PfbIPScreen', () => {
   beforeEach(() => setTimeZone('UTC'));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('colors a state and not an action, so that red means a failure', async () => {
+    const exempt: PfbIPList = { ...unsaved, id: 'ipl_5', name: 'Spare', action: 'exempt', outbound: undefined };
+    const alias: PfbIPList = { ...unsaved, id: 'ipl_6', name: 'Mine', action: 'alias', outbound: undefined };
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, unsaved, exempt, alias) });
+    renderIP();
+    await screen.findByText('Drop', { selector: 'p' });
+    const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
+    expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
+    expect(badgeColor(await within(rowOf('Drop')).findByText('Failed'))).toBe('red');
+  });
 
   it('lists a family in Core\'s order with what the status knows of each list', async () => {
     routes();

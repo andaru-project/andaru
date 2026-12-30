@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render, screen, waitFor, within } from '../test/render';
@@ -601,6 +602,13 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
   expect(zeta).toHaveTextContent('Empty: matches nothing yet');
   expect(dns).toHaveTextContent('Not in the firewall yet');
   expect(alpha6).toHaveTextContent('IPv6');
+});
+
+it('colors the action of a rule and not that of a list', async () => {
+  show({ '/api/v1/config': placed() });
+  const lists = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  expect([...within(lists).getAllByText('Deny'), within(lists).getByText('Permit'), within(lists).getByText('Match')].map(badgeColor)).toEqual(['gray', 'gray', 'gray', 'gray', 'gray']);
+  expect(badgeColor(screen.getByText('drop'))).toBe('red');
 });
 
 it('puts the lists apart from the own rules by their place, and shows a viewer no counts it may not read', async () => {
