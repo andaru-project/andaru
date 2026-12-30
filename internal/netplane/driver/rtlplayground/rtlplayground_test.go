@@ -40,6 +40,8 @@ type fakeSwitch struct {
 	streamCode  int    // answer /fdb with this status instead
 	streamDrop  bool   // close the connection of /fdb without an answer
 	onStream    func() // called while /fdb is answered
+	mib         []byte // the /mib reply; nil answers 404, like firmware without it
+	mibCode     int    // answer /mib with this status instead
 }
 
 func newFakeSwitch(t *testing.T) (*fakeSwitch, *httptest.Server) {
@@ -76,6 +78,20 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write(f.metrics)
+		return
+	}
+	if r.URL.Path == "/mib" {
+		f.mu.Lock()
+		body, code := f.mib, f.mibCode
+		f.mu.Unlock()
+		if code == 0 && body == nil {
+			code = http.StatusNotFound
+		}
+		if code != 0 {
+			w.WriteHeader(code)
+			return
+		}
+		_, _ = w.Write(body)
 		return
 	}
 	if r.URL.Path == "/fdb" {
@@ -203,7 +219,7 @@ func TestMetricsOnlyPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
 	}
-	if !slices.Equal(f.paths, []string{"/metrics", "/fdb"}) {
+	if !slices.Equal(f.paths, []string{"/metrics", "/mib", "/fdb"}) {
 		t.Fatalf("without a password only the exporter may be asked, got %v", f.paths)
 	}
 	snap.Normalize()
@@ -880,7 +896,7 @@ func TestFdbStreamFullTable(t *testing.T) {
 	}
 }
 
-func TestFdbURL(t *testing.T) {
+func TestExporterURL(t *testing.T) {
 	for metrics, want := range map[string]string{
 		"http://192.0.2.10:9100/metrics":           "http://192.0.2.10:9100/fdb",
 		"http://192.0.2.10:9100/metrics?mib=1":     "http://192.0.2.10:9100/fdb?mib=1",
@@ -888,8 +904,8 @@ func TestFdbURL(t *testing.T) {
 		"http://proxy.test/probe?target=sw1":       "",
 		"http://proxy.test/sw1-metrics":            "",
 	} {
-		if got := fdbURL(metrics); got != want {
-			t.Errorf("fdbURL(%q) = %q, want %q", metrics, got, want)
+		if got := exporterURL(metrics, "fdb"); got != want {
+			t.Errorf("exporterURL(%q) = %q, want %q", metrics, got, want)
 		}
 	}
 }

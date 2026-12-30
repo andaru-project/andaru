@@ -153,12 +153,20 @@ type PortCounters struct {
 	TxErrors  uint64 `json:"tx_errors"`
 	RxDropped uint64 `json:"rx_dropped"`
 	TxDropped uint64 `json:"tx_dropped"`
-	RxPause   uint64 `json:"rx_pause,omitempty"`
-	TxPause   uint64 `json:"tx_pause,omitempty"`
 	CrcErrors uint64 `json:"crc_errors,omitempty"`
 	// Counter32 marks RxBytes/TxBytes as 32-bit counters (e.g. SNMP ifInOctets without
 	// ifXTable) so bitrate deltas treat a decrease as a wrap, not a reset.
 	Counter32 bool `json:"counter32,omitempty"`
+
+	// Hardware counters that only some devices report: nil where unknown, which is not 0.
+	RxPause        *uint64 `json:"rx_pause,omitempty"`
+	TxPause        *uint64 `json:"tx_pause,omitempty"`
+	TxCollisions   *uint64 `json:"tx_collisions,omitempty"`
+	LateCollisions *uint64 `json:"late_collisions,omitempty"`
+	RxFragments    *uint64 `json:"rx_fragments,omitempty"`  // shorter than a frame can be, with a bad checksum
+	RxJabbers      *uint64 `json:"rx_jabbers,omitempty"`    // longer than a frame can be, with a bad checksum
+	RxOversize     *uint64 `json:"rx_oversize,omitempty"`   // longer than the port accepts, otherwise intact
+	SymbolErrors   *uint64 `json:"symbol_errors,omitempty"` // invalid signals on the wire
 }
 
 // PortRates captures derived positive bitrates in bits per second.

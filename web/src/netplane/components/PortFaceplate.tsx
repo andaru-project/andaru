@@ -13,7 +13,7 @@ import {
   useComputedColorScheme,
 } from '@mantine/core';
 import { useMemo, useState } from 'react';
-import { t } from '../../i18n';
+import { locale, t } from '../../i18n';
 import {
   type Device,
   formatBps,
@@ -38,6 +38,25 @@ import {
 } from '../vlanUtils';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
+
+const number = new Intl.NumberFormat(locale);
+
+/** The counters only some devices report, each with what a value other than 0 points to. */
+function hardwareCounters(c: NonNullable<Link['counters']>) {
+  const pause = () => t('netplane.port.hw.pauseHint');
+  const collisions = () => t('netplane.port.hw.collisionsHint');
+  const damaged = () => t('netplane.port.hw.damagedHint');
+  return [
+    { value: c.rx_pause, label: (value: string) => t('netplane.port.hw.rxPause', { value }), hint: pause },
+    { value: c.tx_pause, label: (value: string) => t('netplane.port.hw.txPause', { value }), hint: pause },
+    { value: c.tx_collisions, label: (value: string) => t('netplane.port.hw.collisions', { value }), hint: collisions },
+    { value: c.late_collisions, label: (value: string) => t('netplane.port.hw.lateCollisions', { value }), hint: collisions },
+    { value: c.rx_fragments, label: (value: string) => t('netplane.port.hw.fragments', { value }), hint: damaged },
+    { value: c.rx_jabbers, label: (value: string) => t('netplane.port.hw.jabbers', { value }), hint: damaged },
+    { value: c.symbol_errors, label: (value: string) => t('netplane.port.hw.symbolErrors', { value }), hint: damaged },
+    { value: c.rx_oversize, label: (value: string) => t('netplane.port.hw.oversize', { value }), hint: () => t('netplane.port.hw.oversizeHint') },
+  ].flatMap(({ value, label, hint }) => (value == null ? [] : [{ text: label(number.format(value)), hint: value > 0 ? hint() : null }]));
+}
 
 interface Props {
   device: Device;
@@ -175,6 +194,7 @@ export function PortFaceplate({
   const selPeer = selected
     ? findPeerForLink(topology, devicesById, device.id, selected.if_name, selLag?.name ?? selected.lag_group_id)
     : null;
+  const selHardware = selected?.counters ? hardwareCounters(selected.counters) : [];
   const selAnoms: VLANFlowFinding[] = selected
     ? findingsForPort(findings, device.id, selected.if_name, selected.lag_group_id)
     : [];
@@ -331,6 +351,20 @@ export function PortFaceplate({
                   </Text>
                 </Stat>
               </div>
+
+              {selHardware.length > 0 && (
+                <Stack gap={4} pt="xs" style={{ borderTop: '1px solid var(--np-border)' }}>
+                  <Group gap="xs" wrap="wrap">
+                    <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.hw.title')}</Text>
+                    {selHardware.map(({ text }) => (
+                      <Text key={text} size="xs" ff="monospace">{text}</Text>
+                    ))}
+                  </Group>
+                  {[...new Set(selHardware.map(({ hint }) => hint))].map((hint) => hint && (
+                    <Text key={hint} size="xs" c="dimmed">{hint}</Text>
+                  ))}
+                </Stack>
+              )}
 
               <Group
                 gap="xs"

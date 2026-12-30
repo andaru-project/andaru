@@ -276,6 +276,27 @@ describe('PortFaceplate', () => {
     expect(await screen.findByText(/^lan1 \(copper\) — office/)).toBeInTheDocument();
   });
 
+  const counters = { rx_bytes: 1, tx_bytes: 1, rx_errors: 0, tx_errors: 0, rx_dropped: 0, tx_dropped: 0 };
+
+  it('shows the hardware counters a port reports, and what those above 0 point to', () => {
+    wrap(faceplate([port(10, { counters: { ...counters, rx_pause: 0, tx_collisions: 1234, late_collisions: 5, symbol_errors: 7 } })]));
+    expect(screen.getByText('Pause frames received 0')).toBeInTheDocument();
+    expect(screen.getByText('Collisions 1,234')).toBeInTheDocument();
+    expect(screen.getByText('Late collisions 5')).toBeInTheDocument();
+    expect(screen.getByText('Signal errors 7')).toBeInTheDocument();
+    // One hint for both collision counters, none for a counter at 0, no row for one the device does not report.
+    expect(screen.getAllByText(/same speed and duplex/)).toHaveLength(1);
+    expect(screen.getByText(/usually point to the cable/)).toBeInTheDocument();
+    expect(screen.queryByText(/cannot keep up/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Oversize/)).not.toBeInTheDocument();
+  });
+
+  it('shows nothing of the hardware counters for a port without them', () => {
+    wrap(faceplate([port(10, { counters })]));
+    expect(screen.getByText('Err: 0 · Drop: 0')).toBeInTheDocument();
+    expect(screen.queryByText('Since start-up:')).not.toBeInTheDocument();
+  });
+
   it('shows a missing PoE draw as unknown, not 0 W', () => {
     wrap(faceplate([port(10, { poe: { supported: true, enabled: true } })]));
     expect(screen.getByText(/PoE —/)).toBeInTheDocument();

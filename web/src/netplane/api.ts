@@ -87,6 +87,15 @@ export interface Link {
     tx_errors: number;
     rx_dropped: number;
     tx_dropped: number;
+    /** Only from devices that report them: a missing one is unknown, not 0. */
+    rx_pause?: number;
+    tx_pause?: number;
+    tx_collisions?: number;
+    late_collisions?: number;
+    rx_fragments?: number;
+    rx_jabbers?: number;
+    rx_oversize?: number;
+    symbol_errors?: number;
   };
   rates?: { rx_bps: number; tx_bps: number };
 }

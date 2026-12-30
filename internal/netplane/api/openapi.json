@@ -59,7 +59,7 @@
           "503": {
             "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
           },
-          "200": { "description": "DeviceDetail" },
+          "200": { "description": "DeviceDetail. A link's counters count since the device started. rx_pause, tx_pause, tx_collisions, late_collisions, rx_fragments, rx_jabbers, rx_oversize and symbol_errors are there only when the device reports them: a missing one is unknown, not 0." },
           "404": { "description": "Not found" }
         }
       }

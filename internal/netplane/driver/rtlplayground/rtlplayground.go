@@ -9,11 +9,15 @@
 // Written against the firmware's HTTP, JSON and exporter interfaces as of upstream
 // logicog/RTLPlayground main in November 2026 and the andrebrait fork (v0.1.0-fe02652c),
 // built with PROMETHEUS=1 and without UNIFI. Checked live on RTL8373 and RTL8367 boards,
-// except /fdb, which came later (andrebrait/RTLPlayground#38).
+// except /fdb and /mib, which came later (andrebrait/RTLPlayground#38 and #41) and were
+// checked on an RTL8373.
 //
 // So the driver:
 //   - reads link state, speed, counters, SFP DOM, temperatures and identity from the public
 //     /metrics exporter, once per poll;
+//   - reads the counters that tell a bad cable or a duplex mismatch, and pause frames, from the
+//     exporter's public /mib, once per poll: about 60 ms of the switch's time next to 150 ms
+//     for /metrics, whose text form of the same counters takes a second;
 //   - reads the forwarding table from the exporter's public /fdb, in one request, when the
 //     number of learned addresses in /metrics changed and otherwise on a slow schedule;
 //   - only with a password, logs in when it holds no session and refreshes LLDP, LAG,
@@ -95,6 +99,7 @@ type target struct {
 	lldp               []lldpNeighbor
 	lag                *lagReply
 	info               *infoReply
+	mibNext            time.Time // no /mib request before this
 	fdbState
 }
 
@@ -207,7 +212,19 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 	st.password = c.password
 	if mURL != st.metrics {
-		st.metrics, st.fdbState = mURL, fdbState{}
+		st.metrics, st.fdbState, st.mibNext = mURL, fdbState{}, time.Time{}
+	}
+	var mib mibDump
+	if !now.Before(st.mibNext) {
+		var err error
+		mib, err = c.fetchMIB(ctx, mURL)
+		switch done := time.Now(); {
+		case err == nil, ctx.Err() != nil: // cancelled by the caller, not the device's fault
+		case errors.Is(err, errNotServed):
+			st.mibNext = done.Add(fdbEvery) // the firmware may be updated meanwhile
+		default:
+			st.mibNext = done.Add(retryAfter)
+		}
 	}
 	counts := learnedCounts(samples)
 	changed := !st.streamErr && !st.noStream && counts != "" && counts != st.fdbCounts
@@ -218,7 +235,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			st.fdbS.ok, st.fdbS.next, st.streamNext = done, done.Add(fdbEvery), done.Add(fdbEvery)
 			st.fdbCounts, st.streamErr, st.noStream = counts, false, false
 		case ctx.Err() != nil: // cancelled by the caller, not the device's fault
-		case errors.Is(err, errNoFDBStream):
+		case errors.Is(err, errNotServed):
 			if !st.noStream {
 				st.fdbS.next = time.Time{} // the pages take over now
 			}
@@ -258,7 +275,11 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			(!st.noStream || refresh(&st.fdbS, fdbEvery, func() error { return c.fetchFDB(ctx, st) }))
 	}
 	st.expire(time.Now()) // the work above can take a while
-	return buildSnapshot(cfg, samples, st, now), nil
+	snap := buildSnapshot(cfg, samples, st, now)
+	for _, l := range snap.Links {
+		mib.fill(l.Index, l.Counters)
+	}
+	return snap, nil
 }
 
 // client sends one request at a time to one switch.
@@ -361,7 +382,7 @@ func hasPortSample(samples []sample) bool {
 }
 
 var (
-	errNoFDBStream     = errors.New("rtlplayground firmware without /fdb")
+	errNotServed       = errors.New("not served by the rtlplayground exporter")
 	errLoginRefused    = errors.New("rtlplayground login refused (wrong password?)")
 	errSessionRejected = errors.New("rtlplayground session rejected right after login (sessions evicted?)")
 )
@@ -544,35 +565,44 @@ func learnedCounts(samples []sample) string {
 	return b.String()
 }
 
-// fdbURL is /fdb beside the exporter's /metrics, with the same query, which may tell a proxy
-// the switch; "" when metricsURL does not end in /metrics, so that nothing says where /fdb is.
-func fdbURL(metricsURL string) string {
+// exporterURL is page beside the exporter's /metrics, with the same query, which may tell a proxy
+// the switch; "" when metricsURL does not end in /metrics, so that nothing says where page is.
+func exporterURL(metricsURL, page string) string {
 	u, err := url.Parse(metricsURL)
 	if err != nil || !strings.HasSuffix(u.Path, "/metrics") {
 		return ""
 	}
-	return u.JoinPath("..", "fdb").String()
+	return u.JoinPath("..", page).String()
+}
+
+// getExporter reads page beside the exporter's /metrics; errNotServed when there is none.
+func (c *client) getExporter(ctx context.Context, metricsURL, page string) ([]byte, error) {
+	u := exporterURL(metricsURL, page)
+	if u == "" {
+		return nil, errNotServed
+	}
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, body, err := c.do(ctx, req, maxExporterReply)
+	switch {
+	case err != nil:
+		return nil, err
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return nil, fmt.Errorf("rtlplayground /%s: HTTP %d", page, resp.StatusCode)
+	case resp.StatusCode != http.StatusOK:
+		return nil, errNotServed // 404 from older firmware, or a proxy that passes only /metrics
+	}
+	return body, nil
 }
 
 // fetchFDBStream reads the whole forwarding table from /fdb. It keeps the previous table
 // unless the reply is complete, which its last line "end <entries>" shows.
 func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL string) error {
-	u := fdbURL(metricsURL)
-	if u == "" {
-		return errNoFDBStream
-	}
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	body, err := c.getExporter(ctx, metricsURL, "fdb")
 	if err != nil {
 		return err
-	}
-	resp, body, err := c.do(ctx, req, maxExporterReply)
-	switch {
-	case err != nil:
-		return err
-	case resp.StatusCode >= http.StatusInternalServerError:
-		return fmt.Errorf("rtlplayground /fdb: HTTP %d", resp.StatusCode)
-	case resp.StatusCode != http.StatusOK:
-		return errNoFDBStream // 404 from older firmware, or a proxy that passes only /metrics
 	}
 	entries, err := parseFDB(string(body))
 	if err != nil {
