@@ -629,3 +629,24 @@
   outline: 2px solid var(--np-primary);
   outline-offset: 2px;
 }
+
+/* A device and its port are as long as they are named: the button takes another line rather than leave its card. On a
+   phone styles.css sets how high it is at least. */
+.np-port-button {
+  height: auto;
+  max-width: 100%;
+  padding-block: 2px;
+}
+
+.np-port-button .mantine-Button-label {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
+@media (min-width: 56.25em) {
+  .np-port-button {
+    min-height: var(--button-height);
+  }
+}

@@ -110,13 +110,13 @@ export function PortButton({
   const text = `${format ? format(port) : port} →`;
   if (onClick) {
     return (
-      <Button size="compact-xs" variant="default" onClick={onClick}>
+      <Button className="np-port-button" size="compact-xs" variant="default" onClick={onClick}>
         {text}
       </Button>
     );
   }
   return (
-    <Button size="compact-xs" variant="default" component={Link} to={devicePath(deviceId, link)}>
+    <Button className="np-port-button" size="compact-xs" variant="default" component={Link} to={devicePath(deviceId, link)}>
       {text}
     </Button>
   );
