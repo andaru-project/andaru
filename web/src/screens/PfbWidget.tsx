@@ -13,42 +13,51 @@ import { LastUpdate } from './PfbUpdateScreen';
 
 interface WidgetProps { api: ApiClient; onSessionLost(): void }
 
-// The dashboard's view of pfBlockerNG: what the Update page opens with, and the addresses that are unlocked now, which are easily forgotten.
+// The dashboard's view of pfBlockerNG: what the Update page opens with, and the addresses that are unlocked now, which are easily
+// forgotten. An account may be allowed to read only one of the two.
 export function PfbWidget({ api, session, onSessionLost }: WidgetProps & { session: Session }) {
-  const timeZone = useTimeZone();
-  const status = usePolledResource(useCallback(() => api.pfbStatus(), [api]), onSessionLost, 10_000);
+  const [canReadStatus, canReadConfig] = ['status.read', 'configuration.read'].map((c) => session.capabilities.includes(c));
   return (
     <Stack gap="sm">
-      <Loaded resource={status} what={t('pfb.update.what')}>
-        {(s) => {
-          if (!s.enabled) return <Text size="sm">{t('dashboard.pfb.off')}</Text>;
-          const down = partsDown(s);
-          const failures = s.failures ?? [];
-          return (
-            <Stack gap={4} align="flex-start">
-              {down.length === 0 ? <Text size="sm" fw={600}>{state(s)}</Text> : down.map((part) => <Text size="sm" fw={600} className="error-text" key={part}>{t(`pfb.update.state.${part}Off`)}</Text>)}
-              {/* The sentence above is about the last Update, unless a change waits or a part is down. */}
-              {down.length > 0 || (s.waiting && !s.updating) ? <LastUpdate status={s} /> : s.update && <Text size="sm" c="dimmed">{t('dashboard.pfb.started', { time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>}
-              {failures.length > 0 && <Anchor component={Link} to="/pfblockerng/update#pfb-failures" size="sm">{failed(failures)}</Anchor>}
-            </Stack>
-          );
-        }}
-      </Loaded>
-      {session.capabilities.includes('configuration.read') && <OpenUnlocks api={api} onSessionLost={onSessionLost} />}
+      {canReadStatus && <LastState api={api} onSessionLost={onSessionLost} />}
+      {canReadConfig && <OpenUnlocks api={api} alone={!canReadStatus} onSessionLost={onSessionLost} />}
     </Stack>
   );
 }
 
-function OpenUnlocks({ api, onSessionLost }: WidgetProps) {
+function LastState({ api, onSessionLost }: WidgetProps) {
+  const timeZone = useTimeZone();
+  const status = usePolledResource(useCallback(() => api.pfbStatus(), [api]), onSessionLost, 10_000);
+  return (
+    <Loaded resource={status} what={t('pfb.update.what')}>
+      {(s) => {
+        if (!s.enabled) return <Text size="sm">{t('dashboard.pfb.off')}</Text>;
+        const down = partsDown(s);
+        const failures = s.failures ?? [];
+        return (
+          <Stack gap={4} align="flex-start">
+            {down.length === 0 ? <Text size="sm" fw={600}>{state(s)}</Text> : down.map((part) => <Text size="sm" fw={600} className="error-text" key={part}>{t(`pfb.update.state.${part}Off`)}</Text>)}
+            {/* The sentence above is about the last Update, unless a change waits or a part is down. */}
+            {down.length > 0 || (s.waiting && !s.updating) ? <LastUpdate status={s} /> : s.update && <Text size="sm" c="dimmed">{t('dashboard.pfb.started', { time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>}
+            {failures.length > 0 && <Anchor component={Link} to="/pfblockerng/update#pfb-failures" size="sm">{failed(failures)}</Anchor>}
+          </Stack>
+        );
+      }}
+    </Loaded>
+  );
+}
+
+function OpenUnlocks({ api, alone, onSessionLost }: WidgetProps & { alone: boolean }) {
   const resource = useUnlocks(api, onSessionLost);
   return (
     <Loaded resource={resource} what={t('pfb.unlocks.what')}>
       {({ unlocks: all, queued, sent }) => {
         const unlocks = (all ?? []).filter((u) => u?.address);
-        if (unlocks.length === 0 && !queued) return null;
+        if (unlocks.length === 0 && !queued) return alone ? <Text size="sm">{t('pfb.unlocks.none')}</Text> : null;
         return (
           <Stack gap={4}>
-            <Anchor component={Link} to="/pfblockerng/ip?tab=general#pfb-unlocks" size="sm" style={{ alignSelf: 'flex-start' }}>{unlocks.length > 0 ? t('dashboard.pfb.unlocked', { count: unlocks.length }) : t('pfb.unlocks.title')}</Anchor>
+            {/* While the last change is not finished, an address in the list may still be blocked. */}
+            <Anchor component={Link} to="/pfblockerng/ip?tab=general#pfb-unlocks" size="sm" style={{ alignSelf: 'flex-start' }}>{!queued ? t('dashboard.pfb.unlocked', { count: unlocks.length }) : t('pfb.unlocks.title')}</Anchor>
             {queued && <Text size="sm">{t('pfb.unlocks.queued.title')}</Text>}
             {unlocks.length > 0 && <ul className="plain-list">{unlocks.map((u) => <UnlockLine key={u.address} address={u.address} end={endOf(u, sent)} />)}</ul>}
           </Stack>

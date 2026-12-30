@@ -62,8 +62,19 @@ it('shows what the firewall blocked and allowed in total', async () => {
 it('says so when the account can see no widget', async () => {
   fetchRoutes({});
   // What is pending is the shell's notice to give, on every page: the dashboard has no widget for it.
-  await mount(['configuration.read']);
+  await mount(['logs.read']);
   expect(screen.getByRole('status')).toHaveTextContent('none of the dashboard');
+});
+
+it.each([
+  ['its state', ['status.read'], 'pfBlockerNG is not running.'],
+  ['the unlocks', ['configuration.read'], 'No address is unlocked.'],
+])('shows of pfBlockerNG what the account may read: %s', async (_, capabilities, text) => {
+  fetchRoutes({ '/api/v1/pfblockerng/status': { enabled: false, core: false, outpost: false }, '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] } });
+  await mount(capabilities);
+  const widget = within(screen.getByRole('region', { name: 'pfBlockerNG' }));
+  expect(await widget.findByText(text)).toBeInTheDocument();
+  expect(widget.getByRole('link', { name: 'pfBlockerNG: Update' })).toHaveAttribute('href', '/pfblockerng/update');
 });
 
 it('lists a delegated prefix and where it went, each line the same: the interface by the name the user gave it, its zone, the prefix', async () => {

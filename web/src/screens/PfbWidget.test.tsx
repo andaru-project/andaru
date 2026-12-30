@@ -4,7 +4,7 @@ import { ApiClient } from '../api';
 import type { PfbStatus, PfbUnlocks } from '../pfblockerng';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { act, render, screen } from '../test/render';
+import { act, cleanup, render, screen, waitFor } from '../test/render';
 import { setTimeZone } from '../timezone';
 import { PfbWidget } from './PfbWidget';
 
@@ -16,14 +16,17 @@ const status: PfbStatus = {
 const failure = (id: string) => ({ kind: 'feed', id, name: id, family: 'ipv4', since: '2026-12-21T07:00:00Z', reason: null }) as const;
 const unlock = (address: string, remainingSeconds: number) => ({ address, expiresAt: '', remainingSeconds, lists: [] });
 
-function mount(s: Partial<PfbStatus> | (() => Response), unlocks: Partial<PfbUnlocks> | (() => Response) = {}, capabilities = ['status.read', 'configuration.read']) {
+function mount(s: Partial<PfbStatus> | (() => Response), unlocks: Partial<PfbUnlocks> | (() => Response) = {}, capabilities = ['status.read', 'configuration.read'], onSessionLost = vi.fn()) {
   const mock = fetchRoutes({
     '/api/v1/pfblockerng/status': typeof s === 'function' ? s : () => jsonResponse(200, { ...status, ...s }),
     '/api/v1/pfblockerng/unlocks': typeof unlocks === 'function' ? unlocks : () => jsonResponse(200, { enabled: true, queued: false, unlocks: [], ...unlocks }),
   });
-  render(<MemoryRouter><PfbWidget api={new ApiClient('csrf')} session={session(capabilities)} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter><PfbWidget api={new ApiClient('csrf')} session={session(capabilities)} onSessionLost={onSessionLost} /></MemoryRouter>);
   return mock;
 }
+
+// The page's clock stands still but for what a test moves, while the test library's own waits go on.
+const fakeClock = () => vi.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval'] });
 
 describe('PfbWidget', () => {
   beforeEach(() => setTimeZone('UTC'));
@@ -57,26 +60,49 @@ describe('PfbWidget', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Core does not answer.');
   });
 
-  it('says how long each unlock lasts, and drops one that ended', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    let open = [unlock('198.51.100.1', 65), unlock('198.51.100.2', 299), unlock('2001:db8::1', 86399)];
-    mount({}, () => jsonResponse(200, { enabled: true, queued: false, unlocks: open }));
-    expect(await screen.findByRole('link', { name: '3 addresses are unlocked' })).toHaveAttribute('href', '/pfblockerng/ip?tab=general#pfb-unlocks');
-    expect(screen.getAllByRole('listitem').map((e) => e.textContent)).toEqual(['198.51.100.11 minute left', '198.51.100.24 minutes left', '2001:db8::123 hours left']);
-    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
-    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(/5\d seconds left$/);
-    // Ending one stays on the page of the unlocks.
-    expect(screen.queryByRole('button')).toBeNull();
-    open = open.slice(2);
+  it('says what waits, beside how the last Update ended, and follows it', async () => {
+    fakeClock();
+    let now: Partial<PfbStatus> = { waiting: true };
+    mount(() => jsonResponse(200, { ...status, ...now }));
+    expect(await screen.findByText('A change waits for the next Update.')).toBeInTheDocument();
+    expect(screen.getByText('Succeeded')).toBeInTheDocument();
+    now = { waiting: true, updating: true };
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(await screen.findByRole('link', { name: '1 address is unlocked' })).toBeInTheDocument();
-    expect(screen.queryByText('198.51.100.1')).toBeNull();
+    expect(await screen.findByText('An Update is running.')).toBeInTheDocument();
+    expect(screen.getByText('Started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
+    expect(screen.queryByText('Succeeded')).toBeNull();
   });
 
-  it('says that the last change of the unlocks is not finished, also when none is left', async () => {
-    mount({}, { queued: true });
+  it('says how long each unlock lasts, in one unit, and drops one that ended', async () => {
+    fakeClock();
+    let open = [59, 60, 299, 3599, 3600, 86399].map((left, i) => unlock(`198.51.100.${i}`, left));
+    mount({}, () => jsonResponse(200, { enabled: true, queued: false, unlocks: open }));
+    expect(await screen.findByRole('link', { name: '6 addresses are unlocked' })).toHaveAttribute('href', '/pfblockerng/ip?tab=general#pfb-unlocks');
+    const left = () => screen.getAllByRole('listitem').map((e) => e.textContent?.replace(/^198\.51\.100\../, ''));
+    expect(left()).toEqual(['59 seconds left', '1 minute left', '4 minutes left', '59 minutes left', '1 hour left', '23 hours left']);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(left()).toEqual(['58 seconds left', '59 seconds left', '4 minutes left', '59 minutes left', '59 minutes left', '23 hours left']);
+    // Ending one stays on the page of the unlocks.
+    expect(screen.queryByRole('button')).toBeNull();
+    open = open.slice(5);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+    expect(await screen.findByRole('link', { name: '1 address is unlocked' })).toBeInTheDocument();
+    expect(screen.queryByText('198.51.100.0')).toBeNull();
+  });
+
+  it.each([['none is left', []], ['the address may still be blocked', [unlock('198.51.100.1', 60)]]])('says that the last change of the unlocks is not finished: %s', async (_, unlocks) => {
+    mount({}, { queued: true, unlocks });
     expect(await screen.findByRole('link', { name: 'Temporary unlocks' })).toBeInTheDocument();
     expect(screen.getByText('The last change is not finished')).toBeInTheDocument();
+    expect(screen.queryAllByRole('listitem')).toHaveLength(unlocks.length);
+    expect(screen.queryByText(/(is|are) unlocked/)).toBeNull();
+  });
+
+  it.each(['status', 'unlocks'])('reports a session that ended, from the read of the %s', async (read) => {
+    const ended = () => jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in.', details: [] } });
+    const lost = vi.fn();
+    mount(read === 'status' ? ended : {}, read === 'unlocks' ? ended : {}, undefined, lost);
+    await waitFor(() => expect(lost).toHaveBeenCalledOnce());
   });
 
   it('neither reads nor mentions the unlocks without the right to read the configuration', async () => {
@@ -84,5 +110,14 @@ describe('PfbWidget', () => {
     expect(await screen.findByText('The last Update succeeded.')).toBeInTheDocument();
     expect(mock.mock.calls.some(([url]) => String(url).includes('unlocks'))).toBe(false);
     expect(screen.queryByText(/unlock/i)).toBeNull();
+  });
+
+  it('shows the unlocks alone without the right to read the status', async () => {
+    const mock = mount({}, { unlocks: [unlock('198.51.100.1', 60)] }, ['configuration.read']);
+    expect(await screen.findByRole('link', { name: '1 address is unlocked' })).toBeInTheDocument();
+    expect(mock.mock.calls.some(([url]) => String(url).includes('status'))).toBe(false);
+    cleanup();
+    mount({}, {}, ['configuration.read']);
+    expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
   });
 });
