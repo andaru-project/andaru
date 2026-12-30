@@ -56,6 +56,9 @@
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
         ],
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": { "description": "DeviceDetail" },
           "404": { "description": "Not found" }
         }
@@ -137,6 +140,9 @@
           }
         },
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": { "description": "DiagnosticResult" },
           "400": { "description": "Invalid diagnostic request" },
           "404": { "description": "Device or target not found" },

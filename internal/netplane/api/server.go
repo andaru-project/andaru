@@ -35,6 +35,7 @@ const (
 	apiDiagnosticUnsupported         msg.Key = "netplane.api.diagnosticUnsupported"
 	apiJSONInvalid                   msg.Key = "netplane.api.jsonInvalid"
 	apiPollFailed                    msg.Key = "netplane.api.pollFailed"
+	apiNotReadYet                    msg.Key = "netplane.api.notReadYet"
 	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
@@ -96,7 +97,8 @@ type Server struct {
 	csrf           *http.CrossOriginProtection
 	targetsMu      sync.RWMutex
 	targets        map[string]driver.TargetConfig
-	pollStatus     func() map[string]poller.TargetStatus // the poller's
+	pollStatus     func() map[string]poller.TargetStatus        // the poller's
+	topology       func() (*store.NetworkState, topology.Graph) // the poller's
 }
 
 // New constructs a Server ready to mount on an http.Server.
@@ -118,10 +120,11 @@ func New(opts Options) *Server {
 	for _, t := range opts.Targets {
 		s.targets[t.ID] = t
 	}
-	s.pollStatus = func() map[string]poller.TargetStatus { return nil }
-	if opts.Poller != nil {
-		s.pollStatus = opts.Poller.Status
+	polls := opts.Poller
+	if polls == nil { // nothing polls: no target has a status
+		polls = poller.New(opts.Registry, opts.Store, nil, opts.Logger)
 	}
+	s.pollStatus, s.topology = polls.Status, polls.Topology
 
 	s.registerRoutes()
 	s.opts.AllowedHosts = make([]string, len(opts.AllowedHosts)) // never alias the caller's slice
@@ -274,6 +277,16 @@ func (s *Server) awaitingFirstRead() bool {
 	return false
 }
 
+// writeNoDevice answers for a device that the state lacks. awaiting is from before the state was loaded: then the device
+// may only not have been read yet.
+func writeNoDevice(w http.ResponseWriter, id string, awaiting bool) {
+	if awaiting {
+		writeKeyed(w, http.StatusServiceUnavailable, "NOT_READ_YET", msg.New(apiNotReadYet))
+		return
+	}
+	writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": id}))
+}
+
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	state := s.opts.Store.LoadState()
 	writeJSON(w, http.StatusOK, map[string]any{"items": state.Devices})
@@ -281,10 +294,11 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	awaiting := s.awaitingFirstRead()
 	state := s.opts.Store.LoadState()
 	found := state.Device(id)
 	if found == nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": id}))
+		writeNoDevice(w, id, awaiting)
 		return
 	}
 
@@ -310,13 +324,12 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
-	state := s.opts.Store.LoadState()
-	writeJSON(w, http.StatusOK, topology.Solve(state, time.Now().UTC()))
+	_, graph := s.topology()
+	writeJSON(w, http.StatusOK, graph)
 }
 
 func (s *Server) handleVLANFlow(w http.ResponseWriter, r *http.Request) {
-	state := s.opts.Store.LoadState()
-	writeJSON(w, http.StatusOK, vlanflow.Analyze(state, topology.Solve(state, time.Now().UTC())))
+	writeJSON(w, http.StatusOK, vlanflow.Analyze(s.topology()))
 }
 
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
@@ -436,9 +449,11 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.New(diagnosticsDeviceRequired))
 		return
 	}
+	awaiting := s.awaitingFirstRead()
 	dev := s.opts.Store.LoadState().Device(req.DeviceID)
 	if dev == nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": req.DeviceID}))
+		s.noteRead() // which reads the devices, so that asking again finds it
+		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
 	s.targetsMu.RLock()
@@ -507,6 +522,7 @@ func sameIP(a, b string) bool {
 }
 
 func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *model.DiagnosticResult {
+	awaiting := s.awaitingFirstRead()
 	state := s.opts.Store.LoadState()
 
 	query := strings.TrimSpace(req.Target)
@@ -567,6 +583,9 @@ func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *m
 
 	found := targetMAC != "" && (len(fdbHits) > 0 || len(clientHits) > 0)
 	summary := msg.New(diagnosticFdbNoMatch).With(map[string]any{"query": query})
+	if awaiting {
+		summary = msg.New(apiNotReadYet)
+	}
 	if found {
 		summary = msg.New(diagnosticFdbMatched).With(map[string]any{"mac": targetMAC, "fdb": len(fdbHits), "clients": len(clientHits)})
 	}

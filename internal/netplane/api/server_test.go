@@ -741,3 +741,39 @@ func readState(t *testing.T, srv *Server) (devices int, awaiting bool) {
 	}
 	return len(got.Devices), *got.Awaiting
 }
+
+// What asks for one device or client says that it may only not have been read yet, and not that there is none. Asking to
+// run something on such a device reads it.
+func TestAnswersBeforeTheFirstRead(t *testing.T) {
+	const missing, lookup = "missing", `{"kind":"fdb_lookup","target":"02:00:00:00:00:99"}`
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st, reads := store.New(), 0
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true, OnRead: func() { reads++ }})
+	check := func(code int, key msg.Key, summary msg.Key) {
+		t.Helper()
+		for i, req := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, "/api/v1/devices/"+missing, nil),
+			httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","target":"192.0.2.1","device_id":"`+missing+`"}`)),
+		} {
+			reads = 0
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != code || !strings.Contains(rec.Body.String(), `"`+string(key)+`"`) || reads != 1 {
+				t.Errorf("request %d = %d %s after %d reads, want %d %s after 1", i, rec.Code, rec.Body, reads, code, key)
+			}
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(lookup)))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"`+string(summary)+`"`) {
+			t.Errorf("lookup = %d %s, want %s", rec.Code, rec.Body, summary)
+		}
+	}
+	check(http.StatusServiceUnavailable, apiNotReadYet, apiNotReadYet)
+	if err := sched.PollOnce(t.Context(), target); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusNotFound, apiDeviceNotFound, diagnosticFdbNoMatch)
+}
