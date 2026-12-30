@@ -129,9 +129,10 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     }
     setBusy(true);
     try {
-      // The reset says where the box comes back: the kept LAN may have changed since the offer.
+      // The reset says where the box comes back: the kept LAN may have changed since the offer, which is all there is
+      // to go by when the answer's body did not arrive.
       const started = await api.factoryReset(password, newPassword, range);
-      onStarted({ url: started.url ?? '', certain: true });
+      onStarted({ url: started ? started.url ?? '' : url, certain: true });
     } catch (requestError) {
       if (requestError instanceof ApiError && connectionLost.includes(requestError.status)) {
         onStarted({ url, certain: false });

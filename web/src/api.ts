@@ -397,9 +397,9 @@ export class ApiClient {
   }
 
   // factoryReset installs the box afresh and answers once it is about to restart, with where the web interface answers afterward; admin then signs in with
-  // newPassword, on the management LAN with the DHCP server dhcp. password is the caller's own.
+  // newPassword, on the management LAN with the DHCP server dhcp. password is the caller's own. The answer is undefined when its body did not arrive.
   factoryReset(password: string, newPassword: string, dhcp: ManagementDhcp) {
-    return this.request<{ state: 'resetting'; url?: string }>('/api/v1/system/factory-reset', {
+    return this.request<{ state: 'resetting'; url?: string } | undefined>('/api/v1/system/factory-reset', {
       method: 'POST',
       body: JSON.stringify({ password, newPassword, dhcp }),
     }, true);

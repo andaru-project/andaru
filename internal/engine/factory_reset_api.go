@@ -141,7 +141,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusAccepted, struct {
 		State string `json:"state"`
 		URL   string `json:"url,omitempty"`
-	}{"resetting", keptURL(lan)})
+	}{State: "resetting", URL: keptURL(lan)})
 }
 
 // keptURL is where the web interface answers once a reset has brought the box back on the kept LAN lan, or "" when it
