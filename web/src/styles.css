@@ -678,6 +678,11 @@ path.traffic-sent {
     row-gap: 0;
   }
 
+  /* The table clips what reaches above its first row, so a link there needs the room inside it. */
+  .compact tbody tr:first-child {
+    padding-top: 0.75rem;
+  }
+
   .compact td {
     grid-column: 1 / -1;
     overflow-wrap: anywhere;
@@ -704,7 +709,13 @@ path.traffic-sent {
   }
 
   .compact .row-actions .mantine-Button-label {
+    line-height: 1.4;
     white-space: normal;
+  }
+
+  /* The buttons of a rule or list are single words, which must not break. */
+  .compact.rules .row-actions .mantine-Button-label {
+    white-space: nowrap;
   }
 
   .compact td:first-child .mantine-Group-root {
@@ -730,7 +741,7 @@ path.traffic-sent {
   }
 
   .compact td .mantine-Group-root:has(> .mantine-Anchor-root + .mantine-Anchor-root) {
-    row-gap: calc(2.75rem - 1lh);
+    row-gap: 1.75rem;
   }
 
   /* So does a link at the end of the first cell from a field below it. */
