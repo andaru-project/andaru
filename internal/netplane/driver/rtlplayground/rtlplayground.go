@@ -936,6 +936,9 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 	if st.lldp == nil && st.password != "" {
 		snap.MarkUnavailable(driver.SectionLLDP) // never read, or failing for so long that the cache expired
 	}
+	if st.lag == nil && st.password != "" {
+		snap.MarkUnavailable(driver.SectionLAGs)
+	}
 	for _, n := range st.lldp {
 		snap.LLDP = append(snap.LLDP, model.LldpNeighbor{
 			DeviceID:      devID,

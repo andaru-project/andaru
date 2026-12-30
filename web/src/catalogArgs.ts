@@ -2955,6 +2955,7 @@ export interface CatalogArgs {
   "netplane.fleet.part.fdb": Record<never, never>;
   "netplane.fleet.part.firewalls": Record<never, never>;
   "netplane.fleet.part.gateways": Record<never, never>;
+  "netplane.fleet.part.lag_groups": Record<never, never>;
   "netplane.fleet.part.lldp": Record<never, never>;
   "netplane.fleet.part.neighbors": Record<never, never>;
   "netplane.fleet.part.radios": Record<never, never>;
@@ -2980,11 +2981,13 @@ export interface CatalogArgs {
   "netplane.overview.attention.allClear": Record<never, never>;
   "netplane.overview.attention.critOffline": Record<never, never>;
   "netplane.overview.attention.findings": { count: number };
+  "netplane.overview.attention.incomplete": Record<never, never>;
   "netplane.overview.attention.inspectDevice": Record<never, never>;
   "netplane.overview.attention.inspectPort": Record<never, never>;
   "netplane.overview.attention.inspectVlanFlow": Record<never, never>;
   "netplane.overview.attention.lastSeen": { time: string | number };
   "netplane.overview.attention.none": Record<never, never>;
+  "netplane.overview.attention.noneKnown": Record<never, never>;
   "netplane.overview.attention.noneWithoutFlow": Record<never, never>;
   "netplane.overview.attention.optical": { port: string | number; state: string | number };
   "netplane.overview.attention.pending": Record<never, never>;

@@ -236,13 +236,13 @@ func TestOpnsenseSectionsUnavailableOrAbsent(t *testing.T) {
 		t.Fatalf("absent services: unavailable=%v dhcp=%v vpns=%v", snap.Unavailable, snap.DHCP, snap.VPNs)
 	}
 
-	// A privilege the API user lacks (403) leaves its section empty too.
+	// A privilege the API user lacks (403) leaves out one source of several, and marks a section without another.
 	r = baseRoutes()
 	for _, p := range []string{"/api/kea/leases4/search", "/api/dnsmasq/leases/search", "/api/diagnostics/interface/search_ndp", "/api/wireguard/service/show"} {
 		r[p] = "403"
 	}
 	snap, err = testDriver().Poll(context.Background(), target(fixtureServer(t, r).URL))
-	if err != nil || len(snap.Unavailable) != 0 || len(snap.Neighbors) != 2 || len(snap.DHCP) != 1 {
+	if err != nil || !slices.Equal(snap.Unavailable, []driver.Section{driver.SectionVPNs}) || len(snap.Neighbors) != 2 || len(snap.DHCP) != 1 {
 		t.Fatalf("refused sections: err=%v unavailable=%v neighbors=%d dhcp=%d", err, snap.Unavailable, len(snap.Neighbors), len(snap.DHCP))
 	}
 

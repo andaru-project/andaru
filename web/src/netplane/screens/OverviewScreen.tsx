@@ -82,6 +82,8 @@ export function OverviewScreen({
   const sfpAlerts = getSfpAlerts(links);
   const totalAttention = offlineCount + findings.length + sfpAlerts.length;
 
+  const incomplete = Boolean(state?.missing_parts?.length);
+
   // WAN & PoE KPI: only render fields the API actually returned.
   const primaryGw = gateways.find((g) => g.is_default) ?? gateways[0] ?? null;
   const poeDevices = devices.filter((d) => d.poe_budget != null);
@@ -233,12 +235,12 @@ export function OverviewScreen({
               color={
                 totalAttention > 0
                   ? leakCount > 0 || offlineCount > 0 ? 'red' : 'yellow'
-                  : flowLoaded ? 'green' : 'gray'
+                  : flowLoaded && !incomplete ? 'green' : 'gray'
               }
             >
               {totalAttention > 0
                 ? t('netplane.overview.attention.findings', { count: totalAttention })
-                : flowLoaded ? t('netplane.overview.attention.allClear') : t('netplane.overview.attention.pending')}
+                : !flowLoaded ? t('netplane.overview.attention.pending') : t(incomplete ? 'netplane.overview.attention.incomplete' : 'netplane.overview.attention.allClear')}
             </Badge>
           </Group>
           <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
@@ -334,7 +336,7 @@ export function OverviewScreen({
             <AlertRow>
               <Text size="sm" c="dimmed">
                 {flowLoaded
-                  ? t('netplane.overview.attention.none')
+                  ? t(incomplete ? 'netplane.overview.attention.noneKnown' : 'netplane.overview.attention.none')
                   : t('netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>

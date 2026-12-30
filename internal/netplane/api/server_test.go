@@ -914,5 +914,11 @@ func TestStateNamesMissingParts(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("after poll %d: %s, want %s", n+1, rec.Body, want)
 		}
+		// A look-up without a match says when the address may be in a table that is missing.
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(`{"kind":"fdb_lookup","target":"02:00:5e:00:53:01"}`)))
+		if got := strings.Contains(rec.Body.String(), `"netplane.diagnostics.fdbNoMatchKnown"`); got != (want != none) {
+			t.Errorf("look-up after poll %d: %s", n+1, rec.Body)
+		}
 	}
 }

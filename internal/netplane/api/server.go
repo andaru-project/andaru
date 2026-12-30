@@ -43,6 +43,7 @@ const (
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
 	diagnosticFdbMatched             msg.Key = "netplane.diagnostics.fdbMatched"
 	diagnosticFdbNoMatch             msg.Key = "netplane.diagnostics.fdbNoMatch"
+	diagnosticFdbNoMatchKnown        msg.Key = "netplane.diagnostics.fdbNoMatchKnown"
 	diagnosticsDeviceRequired        msg.Key = "netplane.diagnostics.deviceRequired"
 	diagnosticsDeviceChanged         msg.Key = "netplane.diagnostics.deviceChanged"
 	diagnosticsDeviceTargetNotFound  msg.Key = "netplane.diagnostics.deviceTargetNotFound"
@@ -656,6 +657,9 @@ func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *m
 
 	found := targetMAC != "" && (len(fdbHits) > 0 || len(clientHits) > 0)
 	summary := msg.New(diagnosticFdbNoMatch).With(map[string]any{"query": query})
+	if slices.ContainsFunc(s.missingParts(), func(m missingParts) bool { return slices.Contains(m.Parts, driver.SectionFDB) }) {
+		summary = msg.New(diagnosticFdbNoMatchKnown).With(map[string]any{"query": query})
+	}
 	if awaiting {
 		summary = msg.New(apiNotReadYet)
 	}

@@ -120,8 +120,8 @@ func (a *api) search(ctx context.Context, out any, path string) error {
 }
 
 // absent reports a refusal (403: the API user lacks the privilege) or a missing endpoint
-// (404: the plugin or service is not installed). An optional section is then empty, not
-// stale, so the store does not carry its old rows over.
+// (404: the plugin or service is not installed). A source of a section that has others is then
+// left out: marking the section would put its old rows in place of what the others gave.
 func absent(err error) bool {
 	c := driver.HTTPStatus(err)
 	return c == http.StatusForbidden || c == http.StatusNotFound
@@ -234,11 +234,17 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 	ifResp := ifs.Rows
 
-	// Optional calls: a refused or missing endpoint leaves its section empty (see absent);
-	// any other failure marks it unavailable so the store keeps the old data.
+	// Optional calls: a missing endpoint leaves its section empty, and so does a refused one that is not the only
+	// source of its section (see absent). Any other failure marks the section unavailable, so the store keeps the old
+	// data; the poller tells a privilege that was taken away from one that never was there.
 	snap := &driver.Snapshot{TargetID: cfg.ID}
 	optional := func(sec driver.Section, err error) {
 		if err != nil && !absent(err) {
+			snap.MarkUnavailable(sec)
+		}
+	}
+	only := func(sec driver.Section, err error) {
+		if err != nil && driver.HTTPStatus(err) != http.StatusNotFound {
 			snap.MarkUnavailable(sec)
 		}
 	}
@@ -268,7 +274,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 	// "failed" means configd gave no answer (a box without gateways also reads so, rarely).
 	if err := a.get(ctx, &gwResp, "/api/routes/gateway/status"); err != nil {
-		optional(driver.SectionGateways, err)
+		only(driver.SectionGateways, err)
 	} else if gwResp.Status == "failed" {
 		snap.MarkUnavailable(driver.SectionGateways)
 	}
@@ -322,7 +328,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		} `json:"rows"`
 	}
 	errWG := a.search(ctx, &wgResp, "/api/wireguard/service/show")
-	optional(driver.SectionVPNs, errWG)
+	only(driver.SectionVPNs, errWG)
 
 	now := d.clock()
 	devID := "opnsense:" + cfg.ID
@@ -532,7 +538,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		}
 		snap.Firewalls = append(snap.Firewalls, fw)
 	} else {
-		optional(driver.SectionFirewalls, errPF)
+		only(driver.SectionFirewalls, errPF)
 	}
 
 	for _, p := range wgResp.Rows {

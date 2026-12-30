@@ -96,6 +96,22 @@ describe('OverviewScreen', () => {
     expect(screen.getByText('Clean')).toBeInTheDocument();
     expect(screen.getByText('All clear')).toBeInTheDocument();
   });
+
+  it('does not call it all clear while readings are missing', () => {
+    wrap(
+      <OverviewScreen
+        state={{ ...emptyState, devices: [device], missing_parts: [{ target_id: 't1', parts: ['fdb'] }] }}
+        topology={null}
+        flow={emptyFlow}
+        events={[]}
+        sseConnected
+        devicesById={new Map()}
+      />,
+    );
+    expect(screen.getByText('Some readings missing')).toBeInTheDocument();
+    expect(screen.getByText('No problems found in what could be read. Some readings are missing.')).toBeInTheDocument();
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+  });
 });
 
 // Keyed texts: each fallback message differs from the catalog's English, so the test sees the key rendered.

@@ -149,6 +149,7 @@ const (
 	SectionFirewalls Section = "firewalls"
 	SectionRadios    Section = "radios"
 	SectionClients   Section = "clients"
+	SectionLAGs      Section = "lag_groups" // never carried over: the links tell their group too
 )
 
 // MarkUnavailable records that sec could not be refreshed this poll.

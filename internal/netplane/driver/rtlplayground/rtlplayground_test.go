@@ -33,7 +33,7 @@ type fakeSwitch struct {
 	maxConc     int
 	fdb         []string // l2.json rows, as JSON objects, sorted by idx
 	fdbWrap     bool     // pages continue from the table start, like the firmware's hash walk
-	failLLDP    bool     // /lldp.json answers 500
+	failJSON    bool     // /lldp.json and /lag.json answer 500
 	fdbNull     bool     // answer `null`, like a busy RTL836x table
 	failMetrics int      // fail this many /metrics requests first
 	metrics     []byte
@@ -148,15 +148,15 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	f.mu.Lock()
+	fail := f.failJSON
+	f.mu.Unlock()
+	if fail && (r.URL.Path == "/lldp.json" || r.URL.Path == "/lag.json") {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	switch r.URL.Path {
 	case "/lldp.json":
-		f.mu.Lock()
-		fail := f.failLLDP
-		f.mu.Unlock()
-		if fail {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
 		_, _ = w.Write([]byte(`{"on":true,"tlv":255,"portStatus":[{"port":1,"name":"","permitted":true}],"neighbors":[` +
 			`{"port":1,"chassis":"02:00:5e:00:53:aa","portId":"lan4","sysName":"core-sw","sysDesc":"x","portDesc":"","mgmtAddr":"192.0.2.1","caps":4,"pvid":1,"mtu":1522,"agg":0,"mau":30,"aneg":2,"warn":0,"poe":null,"poeClass":null,"poeReq":null,"ttl":118},` +
 			`{"port":9,"chassis":"192.0.2.9","portId":"","sysName":"nas","sysDesc":"","portDesc":"eth0","mgmtAddr":"","caps":0,"pvid":1,"mtu":1522,"agg":0,"mau":0,"aneg":0,"warn":0,"poe":null,"poeClass":null,"poeReq":null,"ttl":90}]}`))
@@ -888,23 +888,23 @@ func TestFdbStreamKeepsFailing(t *testing.T) {
 	})
 }
 
-// Neighbours that were read once and then fail until the cache expires are unavailable, not gone.
+// Neighbours and link aggregation that were read once and then fail until the cache expires are unavailable, not gone.
 func TestLldpFailingIsUnavailable(t *testing.T) {
 	f, srv := newFakeSwitch(t)
 	synctest.Test(t, func(t *testing.T) {
 		drv := New()
-		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || len(snap.Unavailable) != 0 {
 			t.Fatalf("lldp = %+v, unavailable = %v", snap.LLDP, snap.Unavailable)
 		}
 		f.mu.Lock()
-		f.failLLDP = true
+		f.failJSON = true
 		f.mu.Unlock()
 		time.Sleep(2 * lldpEvery)
-		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || len(snap.Unavailable) != 0 {
 			t.Fatalf("cached: lldp = %+v, unavailable = %v", snap.LLDP, snap.Unavailable)
 		}
 		time.Sleep(2 * lldpEvery)
-		if snap := pollAs(t, drv, srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+		if snap := pollAs(t, drv, srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) || !slices.Contains(snap.Unavailable, driver.SectionLAGs) {
 			t.Fatalf("unavailable = %v", snap.Unavailable)
 		}
 		// A driver that starts anew meanwhile, as after an idle time, cannot read them either.
