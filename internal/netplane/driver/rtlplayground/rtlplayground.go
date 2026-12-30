@@ -195,8 +195,8 @@ func (d *Driver) state(id string) *target {
 	return t
 }
 
-// Poll scrapes /metrics and /mib, reads the forwarding table from /fdb when it is due and,
-// when a password is configured, refreshes the slow JSON data.
+// Poll scrapes /metrics, reads the forwarding table from /fdb when it is due, then /mib and,
+// when a password is configured, the slow JSON data that is due.
 func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Snapshot, error) {
 	if err := d.ValidateConfig(cfg); err != nil {
 		return nil, err
@@ -877,12 +877,6 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 	if m.bootTime > 0 && m.nodeTime > m.bootTime {
 		uptime = uint64(m.nodeTime - m.bootTime)
 	}
-	// The switch counts from its start: a reading from before that is of another count.
-	if uptime == 0 || now.Sub(st.mibS.ok) < time.Duration(uptime)*time.Second {
-		for _, l := range links {
-			st.mib.fill(l.Index, l.Counters)
-		}
-	}
 	var mgmtIP string
 	if info := st.info; info != nil {
 		mgmtIP = info.IPAddress
@@ -896,6 +890,12 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 			if v, err := strconv.ParseUint(strings.TrimPrefix(info.Uptime, "0x"), 16, 64); err == nil {
 				uptime = v + uint64(max(0, now.Sub(st.infoS.ok)).Seconds())
 			}
+		}
+	}
+	// The switch counts from its start: a reading from before that is of another count.
+	if uptime == 0 || now.Sub(st.mibS.ok) < time.Duration(uptime)*time.Second {
+		for _, l := range links {
+			st.mib.fill(l.Index, l.Counters)
 		}
 	}
 	var macs []string

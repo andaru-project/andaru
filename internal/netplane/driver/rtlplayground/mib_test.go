@@ -168,6 +168,7 @@ func TestMIBUnusable(t *testing.T) {
 		"unexpected count":   {body: edited(mibPerPortAt, rtl836xValues)},
 		"server error":       {code: http.StatusBadGateway, failed: true},
 		"proxy is busy":      {code: http.StatusTooManyRequests, failed: true},
+		"proxy timed out":    {code: http.StatusRequestTimeout, failed: true},
 		"empty":              {body: []byte{}, failed: true},
 		"cut in the header":  {body: good[:mibHeaderSize-1], failed: true},
 		"cut after a port":   {body: good[:mibHeaderSize+1+rtl837xValues*mibValueSize], failed: true},
@@ -208,14 +209,18 @@ func TestMIBUnusable(t *testing.T) {
 
 // The last good reading stays while /mib fails, for as long as mibKeep and the switch's uptime.
 func TestMIBKeptWhileItFails(t *testing.T) {
+	const boot = "node_boot_time_seconds 1795315744\n"
 	for name, tt := range map[string]struct {
-		restarted bool
-		age       time.Duration
-		kept      bool
+		boot string     // what the exporter says instead
+		info *infoReply // from the web server
+		age  time.Duration
+		kept bool
 	}{
-		"young enough":         {false, mibKeep, true},
-		"too old":              {false, mibKeep + time.Second, false},
-		"the switch restarted": {true, time.Minute, false},
+		"young enough":             {boot, nil, mibKeep, true},
+		"too old":                  {boot, nil, mibKeep + time.Second, false},
+		"restarted 30 seconds ago": {"node_boot_time_seconds 1795356695\n", nil, time.Minute, false},
+		"restarted, no clock":      {"", &infoReply{Uptime: "0x1e"}, time.Minute, false},
+		"no clock and no uptime":   {"", nil, time.Minute, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeSwitch(t)
@@ -224,12 +229,15 @@ func TestMIBKeptWhileItFails(t *testing.T) {
 				drv := New()
 				pollAs(t, drv, srv, "")
 				f.setMIB(nil, http.StatusBadGateway)
-				if tt.restarted {
-					f.mu.Lock()
-					f.metrics = bytes.Replace(f.metrics, []byte("node_boot_time_seconds 1795315744"), []byte("node_boot_time_seconds 1795356695"), 1) // 30 seconds ago
-					f.mu.Unlock()
+				f.mu.Lock()
+				if !bytes.Contains(f.metrics, []byte(boot)) {
+					t.Error("the metrics have no start time to replace")
 				}
+				f.metrics = bytes.Replace(f.metrics, []byte(boot), []byte(tt.boot), 1)
+				f.mu.Unlock()
 				time.Sleep(tt.age)
+				st := drv.state(cfgFor(srv, "").ID)
+				st.info, st.infoS.ok = tt.info, time.Now()
 				if c := countersOf(t, pollAs(t, drv, srv, ""), "lan9"); (c.RxPause != nil) != tt.kept || c.RxBytes == 0 {
 					t.Fatalf("counters = %+v, want the old reading kept: %v", c, tt.kept)
 				}

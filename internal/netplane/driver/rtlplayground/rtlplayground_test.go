@@ -746,6 +746,8 @@ func TestFdbStreamFailures(t *testing.T) {
 		"cut reply":       func(f *fakeSwitch) { f.setStream("02005e0053", 1) },
 		"no answer":       func(f *fakeSwitch) { f.failStream(0) },
 		"temporary error": func(f *fakeSwitch) { f.failStream(http.StatusServiceUnavailable) },
+		"proxy is busy":   func(f *fakeSwitch) { f.failStream(http.StatusTooManyRequests) },
+		"proxy timed out": func(f *fakeSwitch) { f.failStream(http.StatusRequestTimeout) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeSwitch(t)
