@@ -3,11 +3,15 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 )
@@ -62,6 +66,72 @@ func TestFleetSavesInTheConfiguration(t *testing.T) {
 	}
 	if b := fleet.targets["b"]; !slices.Equal(ids, []string{"b"}) || b.Endpoint != "192.0.2.9" || b.ResolvedSecrets["community"] != "two" || len(filesLeft(t, stateDir)) != 0 {
 		t.Fatalf("after a restart %v %+v, files %v", ids, b, filesLeft(t, stateDir))
+	}
+}
+
+// stoppedAfterSave is a configuration store whose engine stops right after it saved.
+type stoppedAfterSave struct{ *config.Store }
+
+func (s stoppedAfterSave) SaveNetplaneDevices(ctx context.Context, actor authz.Actor, devices ...config.NetplaneDevice) error {
+	return errors.Join(s.Store.SaveNetplaneDevices(ctx, actor, devices...), errors.New("stopped"))
+}
+
+// The credentials are on disk in the secrets store before any old file is touched: a stop in between leaves both, and the
+// next start removes the old files.
+func TestFleetMoveSavesCredentialsBeforeItDeletes(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned stores require root")
+	}
+	stateDir, log := t.TempDir()+"/state", &strings.Builder{}
+	community := func(configuration *config.Store) (values []string) {
+		t.Helper()
+		devices, err := configuration.NetplaneDevices(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, device := range devices {
+			values = append(values, device.ID+" "+string(device.Secrets["community"]))
+		}
+		return values
+	}
+	open := func() *config.Store {
+		t.Helper()
+		configuration, err := config.Open(t.Context(), stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return configuration
+	}
+	files := func() map[string]string {
+		out := map[string]string{}
+		for _, path := range filesLeft(t, stateDir) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[path] = string(data)
+		}
+		return out
+	}
+	configuration := open()
+	oldInstallation(t, stateDir, []npdriver.TargetConfig{oldTarget("a"), oldTarget("b")}, map[string]map[string]string{"a": {"community": "one"}, "b": {"community": "two"}})
+	before, want := files(), []string{"a one", "b two"}
+
+	openMoved(t, stateDir, stoppedAfterSave{configuration}, log).Close()
+	if !strings.Contains(log.String(), "stopped") || len(before) != 3 || !maps.Equal(files(), before) {
+		t.Fatalf("the old files changed before the save was known to be done: %v, log %s", filesLeft(t, stateDir), log)
+	}
+	configuration.Close()
+	configuration = open() // from the disk
+	if got := community(configuration); !slices.Equal(got, want) {
+		t.Fatalf("saved %v", got)
+	}
+	openMoved(t, stateDir, configuration, log).Close()
+	configuration.Close()
+	configuration = open()
+	defer configuration.Close()
+	if got := community(configuration); !slices.Equal(got, want) || len(files()) != 0 {
+		t.Fatalf("after the old files %v went: %v", filesLeft(t, stateDir), got)
 	}
 }
 

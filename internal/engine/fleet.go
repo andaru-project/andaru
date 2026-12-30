@@ -78,6 +78,7 @@ type fleetService struct {
 	pollers     sync.WaitGroup // the polls that reads started, canceled ones that are still ending included
 	localCancel context.CancelFunc
 	localDone   chan struct{}
+	localMu     sync.Mutex     // held for a read of this host, so that none ends after a later one
 	following   sync.WaitGroup // the loop that follows the saved devices
 }
 
@@ -201,7 +202,7 @@ func (f *fleetService) catchUp(ctx context.Context) bool {
 			f.old = nil
 		}
 		if err != nil && ctx.Err() == nil {
-			f.logger.Error("devices saved by an older version are not all in the saved configuration", "error", err)
+			f.logger.Error("what an older version saved of the devices was not all moved to the saved configuration and removed", "error", err)
 		}
 	}
 	err := f.followLocked(ctx)
@@ -221,6 +222,7 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 	}
 	f.changeTargets(func() (changed bool) {
 		next := make(map[string]npdriver.TargetConfig, len(devices))
+		var gone []string // whose last state goes, all at once: nobody reads half of a change
 		for _, device := range devices {
 			cfg := targetConfig(device, f.addrs)
 			old, known := f.targets[cfg.ID]
@@ -228,9 +230,10 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 				changed = true
 				cfg.Generation = f.poller.Supersede(cfg.ID)
 				// Its last state goes, now that no poll of the old configuration can store it again. Another device may
-				// answer at a new address, such as one a restore brings under this ID.
-				if !cfg.Enabled || known && (old.Driver != cfg.Driver || old.Endpoint != cfg.Endpoint) {
-					f.store.DeleteTarget(cfg.ID)
+				// answer at a new address, such as one a restore brings under this ID, and settings may choose what is
+				// read, as the site of a UniFi controller does.
+				if !cfg.Enabled || known && (old.Driver != cfg.Driver || old.Endpoint != cfg.Endpoint || !reflect.DeepEqual(old.Settings, cfg.Settings)) {
+					gone = append(gone, cfg.ID)
 				}
 			}
 			next[cfg.ID] = cfg
@@ -239,8 +242,11 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 			if _, saved := next[id]; !saved {
 				changed = true
 				f.poller.Supersede(id)
-				f.store.DeleteTarget(id)
+				gone = append(gone, id)
 			}
+		}
+		if len(gone) > 0 {
+			f.store.DeleteTargets(gone...)
 		}
 		f.targets = next
 		return changed
@@ -344,6 +350,8 @@ func (f *fleetService) allTargetConfigsLocked() []npdriver.TargetConfig {
 }
 
 func (f *fleetService) refreshLocal(ctx context.Context) error {
+	f.localMu.Lock()
+	defer f.localMu.Unlock()
 	snap, err := buildLocalSnapshot(ctx, f.local, time.Now().UTC())
 	if err != nil {
 		if ctx.Err() == nil {

@@ -12429,6 +12429,9 @@
         "operationId": "getFleetDevice",
         "summary": "Read fleet device details",
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": {
             "description": "OK"
           },
@@ -12617,8 +12620,11 @@
     "/api/v1/fleet/diagnostics": {
       "post": {
         "operationId": "runFleetDiagnostic",
-        "summary": "Run a fleet diagnostic probe and return its result, which is not saved",
+        "summary": "Run a fleet diagnostic probe and return its result, which is not saved (a ping or traceroute from this firewall itself leaves its output in the system log)",
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": {
             "description": "Diagnostic completed"
           },

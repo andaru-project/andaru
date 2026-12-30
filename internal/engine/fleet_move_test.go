@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
 	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // memoryDevices stands for the configuration store, with its versions; TestFleetSavesInTheConfiguration uses the real
@@ -112,7 +114,7 @@ INSERT INTO diagnostic_runs VALUES ('diag-1', '{}')`
 
 func openOldDatabase(t *testing.T, dir string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "netplane.db")+"?_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: filepath.Join(dir, "netplane.db")}).EscapedPath()+"?_pragma=journal_mode(WAL)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +253,77 @@ func TestFleetMoveResumes(t *testing.T) {
 	}
 }
 
+// The files go one after another once the devices are saved. A stop after any of them loses nothing, and the next start
+// removes the rest.
+func TestFleetMoveResumesAtEveryFile(t *testing.T) {
+	files := []string{"netplane.db", "netplane.db-wal", "netplane.db-shm", "fleet-secrets.enc", "fleet.key"}
+	for removed := range len(files) + 1 {
+		dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+		saved := oldDevice(oldTarget("a"))
+		saved.Secrets = map[string]secret.SecretValue{"community": "one"}
+		if err := devices.SaveNetplaneDevices(t.Context(), config.SystemActor(), saved); err != nil {
+			t.Fatal(err)
+		}
+		oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a")}, map[string]map[string]string{"a": {"community": "one"}})
+		for _, name := range files[1:3] { // gone when the database is closed, but not when the engine is killed
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range files[:removed] {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fleet := openMoved(t, dir, devices, log)
+		if fleet.targets["a"].ResolvedSecrets["community"] != "one" || devices.version != 1 || len(filesLeft(t, dir)) != 0 || log.Len() != 0 {
+			t.Errorf("stopped after %d files: follows %+v, version %d, files %v, log %s", removed, fleet.targets, devices.version, filesLeft(t, dir), log)
+		}
+	}
+}
+
+// An engine killed soon after its first device was added has it in the write-ahead log only.
+func TestFleetMovesDevicesOfTheWriteAheadLog(t *testing.T) {
+	was, dir, devices, log := t.TempDir(), t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	db := openOldDatabase(t, was)
+	if _, err := db.ExecContext(t.Context(), oldTargetsTable+`;INSERT INTO targets VALUES ('a', '', 'snmp', '192.0.2.7', 1, 15000,
+		'{"id":"a","driver":"snmp","endpoint":"192.0.2.7","enabled":true}', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"netplane.db", "netplane.db-wal"} {
+		data, err := os.ReadFile(filepath.Join(was, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name == "netplane.db" && strings.Contains(string(data), "CREATE TABLE") {
+			t.Fatal("the table is in the database file already")
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	openMoved(t, dir, devices, log)
+	if devices.saved["a"].Endpoint != "192.0.2.7" || len(filesLeft(t, dir)) != 0 || log.Len() != 0 {
+		t.Fatalf("saved %+v, files %v, log %s", devices.saved, filesLeft(t, dir), log)
+	}
+}
+
+// Another program's database at that path, whatever its rows say, is reported and stays.
+func TestFleetLeavesAnotherDatabaseAlone(t *testing.T) {
+	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	db := openOldDatabase(t, dir)
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('CREATE TABLE targets')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	openMoved(t, dir, devices, log)
+	if len(filesLeft(t, dir)) != 1 || !strings.Contains(log.String(), "no such table") {
+		t.Fatalf("files %v, log %s", filesLeft(t, dir), log)
+	}
+}
+
 // A device whose old copy could not be deleted, and that was removed since, by the operator or by a restore, does not
 // come back.
 func TestFleetMoveBringsNoRemovedDeviceBack(t *testing.T) {
@@ -282,7 +355,10 @@ func TestFleetMoveBringsNoRemovedDeviceBack(t *testing.T) {
 }
 
 func TestFleetMoveIsTriedAgain(t *testing.T) {
-	dir, log := t.TempDir(), &strings.Builder{}
+	dir, log := filepath.Join(t.TempDir(), "what?#%20"), &strings.Builder{} // characters that mean something in a URI
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	devices := &memoryDevices{err: errors.New("the disk is full")}
 	oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a")}, map[string]map[string]string{"a": {"community": "TEST_ONLY"}})
 	fleet := openMoved(t, dir, devices, log)
@@ -335,7 +411,11 @@ func TestFleetMoveWithUnreadableCredentials(t *testing.T) {
 			}
 			fleet := openMoved(t, dir, devices, log)
 			left := devicesLeft(t, dir)
-			if len(devices.saved) != 0 || len(left) != 1 || len(filesLeft(t, dir)) == 0 || log.Len() == 0 {
+			want := 3 // the credentials too: the right key may be found
+			if name == "no key" {
+				want--
+			}
+			if len(devices.saved) != 0 || len(left) != 1 || len(filesLeft(t, dir)) != want || log.Len() == 0 {
 				t.Fatalf("saved %+v, left %+v %v, log %q", devices.saved, left, filesLeft(t, dir), log)
 			}
 			// Added again, it needs nothing of the file.
@@ -373,5 +453,9 @@ func TestFleetStartsWithADamagedOldDatabase(t *testing.T) {
 	fleet := openMoved(t, dir, devices, log)
 	if len(fleet.targets) != 1 || len(filesLeft(t, dir)) != 1 || !strings.Contains(log.String(), "netplane.db") {
 		t.Fatalf("follows %+v, files %v, log %s", fleet.targets, filesLeft(t, dir), log)
+	}
+	// Whether it holds the device is not known.
+	if rec := callFleet(fleet, "DELETE", "/targets/old", "", ""); rec.Code != 503 || len(filesLeft(t, dir)) != 1 {
+		t.Errorf("remove = %d: %s, files %v", rec.Code, rec.Body, filesLeft(t, dir))
 	}
 }
