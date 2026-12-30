@@ -40,7 +40,10 @@ const names = (all: string[]) => new Intl.ListFormat(locale).format(all);
 // matcher finds texts that have every word of the filter.
 function matcher(filter: string) {
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  return (...texts: string[]) => words.every((w) => texts.join(' ').toLowerCase().includes(w));
+  return (...texts: string[]) => {
+    const text = texts.join(' ').toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
 }
 
 export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
@@ -48,13 +51,22 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
   const statusRead = session.capabilities.includes('status.read');
   // pfBlockerNG › IP links to the credentials as ?tab=credentials, and a failure to its feed as feedPath has it.
   const [search] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => (search.get('tab') === 'credentials' ? 'credentials' : search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
+  const { hash } = useLocation();
+  // The tab chosen here counts until the address names another place.
+  const [chosen, setTab] = useState<Tab>();
+  const [seenHash, setSeenHash] = useState(hash);
+  if (seenHash !== hash) {
+    setSeenHash(hash);
+    setTab(undefined);
+  }
   const [editing, setEditing] = useState<Editing>();
   const [providing, setProviding] = useState<string>();
   const resource = useResource(useCallback(async () => {
     const [lists, feeds, scripts, credentials, snapshot] = await Promise.all([api.pfbLists(), api.pfbFeeds(), api.pfbScripts(), api.pfbCredentials(), api.config()]);
     return { lists, feeds: feeds.items, scripts: scripts.items, credentials: credentials.items, snapshot } satisfies FeedsData;
   }, [api]), onSessionLost);
+  const linked = resource.data?.feeds.find((f) => `#${feedAnchor(f.value.id)}` === hash);
+  const tab = chosen ?? (search.get('tab') === 'credentials' ? 'credentials' : linked?.value.family ?? (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   // The catalog is read on its own: without it, the lists and the credentials are all there.
   const catalog = useResource(useCallback(() => api.pfbCatalog(), [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
@@ -179,12 +191,15 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const { hash, search } = useLocation();
   const place = hash.slice(1);
   const gone = place.startsWith(feedAnchor('')) && !data.feeds.some((f) => feedAnchor(f.value.id) === place);
-  const failure = (id: string) => status?.failures?.find((x) => x?.kind === 'feed' && x.id === id);
+  const failure = (id: string) => status?.failures.find((x) => x.kind === 'feed' && x.id === id);
+  // Without Core, what failed is known only when something did.
+  const failuresKnown = status && (status.core || status.failures.length > 0);
+  const onlyFailed = failedOnly && failuresKnown;
   const matches = matcher(filter);
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
-  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '', f.text ?? '') && (!failedOnly || failure(f.id)));
-  const found = shown.length === feeds.length ? '' : shown.length > 0 ? t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })
-    : t(!filter.trim() ? 'pfb.feeds.yoursNoneFailed' : failedOnly ? 'pfb.feeds.yoursNoFailedMatch' : 'pfb.feeds.yoursNoMatch', { family: familyName[family] });
+  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '', catalogVariant(catalog, family, f.id)?.source ?? '', f.text ?? '') && (!onlyFailed || failure(f.id)));
+  const found = !filter.trim() && !onlyFailed ? '' : shown.length > 0 ? t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })
+    : t(!filter.trim() ? 'pfb.feeds.yoursNoneFailed' : onlyFailed ? 'pfb.feeds.yoursNoFailedMatch' : 'pfb.feeds.yoursNoMatch', { family: familyName[family] });
   const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');
   const usedIn = (id?: string) => (id ? inLists(data.lists.items, id).map((l) => l.value.name) : []);
 
@@ -223,7 +238,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
         <div>
           <Group align="flex-end" gap="md" wrap="wrap">
             <TextInput label={t('pfb.feeds.yoursFilter')} placeholder={t('pfb.feeds.yoursFilterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} flex="0 1 420px" />
-            {status && <Checkbox label={t('pfb.feeds.failedOnly')} checked={failedOnly} onChange={(e) => setFailedOnly(e.currentTarget.checked)} mb={8} />}
+            {failuresKnown && <Checkbox label={t('pfb.feeds.failedOnly')} checked={failedOnly} onChange={(e) => setFailedOnly(e.currentTarget.checked)} mb={8} />}
           </Group>
           <Text role="status" size="sm" c="dimmed" mt={found && 'xs'}>{found}</Text>
         </div>
@@ -241,7 +256,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
-                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { scrollMarginTop: '8rem', boxShadow: 'inset 4px 0 0 var(--mantine-primary-color-filled)' } : undefined}>
+                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { scrollMarginTop: '8rem', borderInlineStart: '4px solid var(--mantine-primary-color-filled)' } : undefined}>
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>

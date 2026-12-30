@@ -51,6 +51,13 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  it('goes to the place that the address names when it opens there', async () => {
+    fetchRoutes(routes);
+    render(<MemoryRouter initialEntries={['/network/clients#main']}>{shell}</MemoryRouter>);
+    await heading('Clients');
+    expect(document.getElementById('main')).toHaveFocus();
+  });
+
   it('goes to the top and the heading of a page chosen in the menu', async () => {
     await mount(shell);
     await userEvent.click(screen.getByRole('link', { name: 'Devices' }));

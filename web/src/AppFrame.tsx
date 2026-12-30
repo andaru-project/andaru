@@ -55,12 +55,15 @@ function focusOn(target: HTMLElement) {
 }
 
 // usePageFocus takes whoever follows a link to the new page: to its top, with the focus on its heading, or to the place
-// the address names (#id), once the page shows it. Going back is left to the browser, and a page that takes the focus to
+// the address names (#id), once the page shows it. An address with a place leads there also when the app opens on it. Going back is left to the browser, and a page that takes the focus to
 // a place of its own, such as the field of a dialog it opens, keeps it there.
 function usePageFocus(main: RefObject<HTMLElement | null>) {
   const location = useLocation();
   const type = useNavigationType();
-  const [seen, setSeen] = useState<{ location: typeof location; arrival?: { newPage: boolean; id: string; left: Element | null } }>({ location });
+  const [seen, setSeen] = useState<{ location: typeof location; arrival?: { newPage: boolean; id: string; left: Element | null } }>(() => {
+    const id = location.hash.slice(1);
+    return { location, arrival: id ? { newPage: false, id, left: document.activeElement } : undefined };
+  });
   if (seen.location !== location) {
     const newPage = seen.location.pathname !== location.pathname;
     const id = location.hash.slice(1);
