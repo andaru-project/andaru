@@ -105,6 +105,7 @@ export function DiagnosticsScreen({
               onChange={(v) => {
                 const kind = v ?? 'fdb_lookup';
                 setDiagKind(kind);
+                setDiagError(null);
                 if (!device?.capabilities.includes(`cap:diag_${kind}`)) setChosen(null);
               }}
               data={[
