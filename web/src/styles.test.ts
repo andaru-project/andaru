@@ -130,3 +130,15 @@ it('stops every transition for whoever asks for less motion', () => {
   expect(read('src/netplaneMain.tsx')).toContain("import './styles.css'");
   expect(theme.respectReducedMotion).toBe(true);
 });
+
+// Forced colours take the tabs' own colours away: without these rules the chosen tab looks like the others.
+it('marks the chosen tab when the system forces its colours', () => {
+  const forced = /@media \(forced-colors: active\) \{\s*\.mantine-Tabs-list([\s\S]*?)\n\}/.exec(read('src/styles.css'))?.[1] ?? '';
+  expect(forced).toMatch(/\.mantine-Tabs-tab:not\(\[data-active\]\) \{\s*border-bottom: 4px solid Canvas;/);
+  expect(forced).toMatch(/\.mantine-Tabs-tab\[data-active\] \{\s*border-bottom: 4px solid Highlight;/);
+});
+
+// The blue of the focus ring is 1.8:1 on a dark yellow alert.
+it('draws the focus ring inside an alert in the colour of the text', () => {
+  expect(read('src/styles.css')).toMatch(/\.mantine-Alert-root :focus-visible \{\s*outline-color: var\(--mantine-color-text\);/);
+});
