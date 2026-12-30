@@ -68,7 +68,10 @@ docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
   restore --input /work/netplane.age --config /work/restored.yaml --env-file /work/restored.env
 ```
 
-- Neither command overwrites a file.
+- With rootless `podman`, add `--userns=keep-id` to both commands: without it, they can neither read nor write the files
+  of your directory.
+- Neither command overwrites a file. A backup that `restore` could not read back is not written: the message names the
+  device.
 - `restored.yaml` holds the targets alone: add your `server` section to it. `restored.env` holds their secrets: add
   `NETPLANE_API_TOKEN` to it. The backup has neither, nor the history in `/data`.
 - An Andaru firewall refuses a target with a `unix://` or `local://` address, a poll interval below 5 seconds or above

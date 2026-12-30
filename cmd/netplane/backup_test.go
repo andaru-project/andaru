@@ -131,6 +131,30 @@ func TestBackupNamesTheSettingItCannotHold(t *testing.T) {
 	}
 }
 
+func TestBackupRefusesWhatCouldNotBeRestored(t *testing.T) {
+	t.Setenv(passphraseEnv, "a long enough passphrase")
+	t.Setenv("LINES", "one\ntwo")
+	t.Setenv("LATIN1", "caf\xe9")
+	dir := t.TempDir()
+	for name, c := range map[string]struct{ target, want string }{
+		"no address":   {`{id: sw-1, driver: snmp, enabled: false}`, "address"},
+		"a line break": {`{id: sw-1, driver: snmp, endpoint: 192.0.2.1, secrets: {community: "${LINES}"}}`, "community"},
+		"not UTF-8":    {`{id: sw-1, driver: snmp, endpoint: 192.0.2.1, secrets: {community: "${LATIN1}"}}`, "community"},
+	} {
+		cfg, output := filepath.Join(dir, "netplane.yaml"), filepath.Join(dir, "backup.age")
+		if err := os.WriteFile(cfg, []byte("targets: ["+c.target+"]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := runBackup([]string{"--config", cfg, "--output", output})
+		if err == nil || !strings.Contains(err.Error(), `device "sw-1"`) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "two") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := os.Stat(output); !os.IsNotExist(err) {
+			t.Errorf("%s: a backup was written", name)
+		}
+	}
+}
+
 func TestRestoreRefusesALineBreak(t *testing.T) {
 	_, _, err := configurationOf([]devices.Device{{ID: "sw", Secrets: map[string]secret.SecretValue{"key": "one\ntwo=three"}}})
 	if err == nil || strings.Contains(err.Error(), "three") {

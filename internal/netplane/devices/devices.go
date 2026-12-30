@@ -55,7 +55,7 @@ func Encode(devices []Device) (json.RawMessage, error) {
 	return json.Marshal(doc)
 }
 
-// Decode reads a document from outside. Its errors never quote it. Whether a device may be polled is for the caller. The
+// Decode reads a document from outside. Its errors quote nothing but a device's ID. Whether a device may be polled is for the caller. The
 // numbers of the settings are json.Number, as written.
 func Decode(raw []byte) ([]Device, error) {
 	if !jsonprofile.Valid(raw, false) {
@@ -75,8 +75,13 @@ func Decode(raw []byte) ([]Device, error) {
 	seen := map[string]bool{}
 	for i, plain := range doc.Devices {
 		device := plain.Device
-		if device.ID == "" || device.Driver == "" || device.Endpoint == "" || seen[device.ID] {
-			return nil, errors.New("a device has no ID, driver or address, or its ID is there twice")
+		switch {
+		case device.ID == "":
+			return nil, errors.New("a device has no ID")
+		case seen[device.ID]:
+			return nil, fmt.Errorf("device %q is there twice", device.ID)
+		case device.Driver == "" || device.Endpoint == "":
+			return nil, fmt.Errorf("device %q has no driver or no address", device.ID)
 		}
 		seen[device.ID] = true
 		device.Secrets = make(map[string]secret.SecretValue, len(plain.Secrets))

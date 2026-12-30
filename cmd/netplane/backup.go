@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -57,6 +58,9 @@ func runBackup(args []string) error {
 		}
 		secrets := make(map[string]secret.SecretValue, len(t.ResolvedSecrets))
 		for key, v := range t.ResolvedSecrets {
+			if !utf8.ValidString(v) {
+				return fmt.Errorf("device %q: a backup cannot hold its %s, which is not UTF-8 text", t.ID, key)
+			}
 			secrets[key] = secret.SecretValue(v)
 		}
 		list = append(list, devices.Device{ID: t.ID, Name: t.Name, Driver: t.Driver, Endpoint: t.Endpoint, Enabled: t.Enabled,
@@ -73,6 +77,9 @@ func runBackup(args []string) error {
 	raw, err := backup.Encode(context.Background(), backup.Source{AndaruVersion: Version, SavedVersion: "0", CapturedAt: time.Now()}, backup.Documents{Netplane: document}, passphrase)
 	if err != nil {
 		return fmt.Errorf("make the backup: %w", err)
+	}
+	if _, _, err = restored(raw, passphrase); err != nil {
+		return fmt.Errorf("no backup is written, as it could not be restored: %w", err)
 	}
 	return createFile(*output, raw)
 }
@@ -96,22 +103,7 @@ func runRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	archive, err := backup.Decode(context.Background(), raw, os.Getenv(passphraseEnv))
-	if err != nil {
-		var refused *backup.Error
-		if errors.As(err, &refused) && (refused.Code == "PASSPHRASE_INVALID" || refused.Code == "DECRYPTION_FAILED") {
-			return fmt.Errorf("%s does not open this backup", passphraseEnv)
-		}
-		return fmt.Errorf("read the backup: %w", err)
-	}
-	if archive.Documents.Netplane == nil {
-		return errors.New("this backup holds no Netplane devices")
-	}
-	list, err := devices.Decode(archive.Documents.Netplane)
-	if err != nil {
-		return err
-	}
-	cfg, env, err := configurationOf(list)
+	cfg, env, err := restored(raw, os.Getenv(passphraseEnv))
 	if err != nil {
 		return err
 	}
@@ -122,6 +114,26 @@ func runRestore(args []string) error {
 		return errors.Join(err, os.Remove(*envPath))
 	}
 	return nil
+}
+
+// restored is the configuration file and the environment file of the backup raw.
+func restored(raw []byte, passphrase string) (cfg, env []byte, err error) {
+	archive, err := backup.Decode(context.Background(), raw, passphrase)
+	if err != nil {
+		var refused *backup.Error
+		if errors.As(err, &refused) && (refused.Code == "PASSPHRASE_INVALID" || refused.Code == "DECRYPTION_FAILED") {
+			return nil, nil, fmt.Errorf("%s does not open this backup", passphraseEnv)
+		}
+		return nil, nil, fmt.Errorf("read the backup: %w", err)
+	}
+	if archive.Documents.Netplane == nil {
+		return nil, nil, errors.New("this backup holds no Netplane devices")
+	}
+	list, err := devices.Decode(archive.Documents.Netplane)
+	if err != nil {
+		return nil, nil, err
+	}
+	return configurationOf(list)
 }
 
 var notInVariable = regexp.MustCompile(`[^A-Z0-9]+`)
