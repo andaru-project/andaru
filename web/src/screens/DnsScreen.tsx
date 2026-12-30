@@ -279,6 +279,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
             )}
           </Group>
           <Text c="dimmed">{t('dns.description')}</Text>
+          {dns?.value.mode === 'recursive' && <Text c="dimmed" size="sm">{t('dns.poweredBy')}</Text>}
         </div>
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('dns.refresh')}</Button>
       </Group>

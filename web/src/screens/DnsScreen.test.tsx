@@ -184,6 +184,21 @@ describe('DnsScreen', () => {
     ]);
   });
 
+  it('names pfB-DNS where it answers, in recursive mode', async () => {
+    const saved = (value: DnsService) => fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
+    });
+    saved({ ...existingDns, mode: 'recursive', upstreams: undefined });
+    const { unmount } = renderDns();
+    expect(await screen.findByText('Powered by pfB-DNS')).toBeInTheDocument();
+    unmount();
+    saved(existingDns);
+    renderDns();
+    expect(await screen.findByDisplayValue('1.1.1.1')).toBeInTheDocument();
+    expect(screen.queryByText('Powered by pfB-DNS')).not.toBeInTheDocument();
+  });
+
   it('disables DNS service with two-step confirmation and If-Match header', async () => {
     let deleteHeaders: HeadersInit | undefined;
     let deleted = false;

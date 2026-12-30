@@ -160,7 +160,7 @@ func (d *document) encode() []byte {
 }
 
 // setLeases gives d the names of DHCP clients. They state no end: the lease sync takes an ended one out, as it does for
-// Unbound, and a renewal alone changes nothing. Core gives a lease no name that a static one has, so a client that had the name
+// Unbound. A renewal changes them only where it decides which of two clients with one name has it. Core gives a lease no name that a static one has, so a client that had the name
 // before does not keep it.
 func (d *document) setLeases(names []Name) {
 	dhcp := &d.DNS.DHCP

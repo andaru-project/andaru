@@ -33,10 +33,24 @@ Describe 'pfBlockerNG packaging'
   End
 
   It 'keeps the DNS journal open for Core, with the limits of that journal alone'
-    wants() { grep -cx 'Wants=systemd-journald@dns.socket' "$core" && ! grep '^LogRateLimit' "$core"; }
+    wants() { grep -cx 'Wants=systemd-journald@dns.socket nss-lookup.target' "$core" && ! grep '^LogRateLimit' "$core"; }
     When call wants
     The output should equal 1
     The status should equal 0
+  End
+
+  It 'starts Core again however often it ends, as DNS is gone while it is'
+    When call grep -E '^(Restart|RestartSec|StartLimitIntervalSec|Before)=' "$core"
+    The line 1 of output should equal 'Before=nss-lookup.target'
+    The line 2 of output should equal 'StartLimitIntervalSec=0'
+    The line 3 of output should equal 'Restart=always'
+    The line 4 of output should equal 'RestartSec=1s'
+  End
+
+  It 'lets Unbound bind, for TCP and UDP, the port that Core asks it on'
+    port=$(sed -n 's/^\tUnboundProxyPort *= *\([0-9]*\).*/\1/p' "$root/internal/pfblockerng/platform.go")
+    When call grep -cE "^\(portcon (tcp|udp) $port \(system_u object_r dns_port_t " "$root/image/files/usr/share/andaru/selinux/andaru.cil"
+    The output should equal 2
   End
 
   It 'gives Core only the right to bind port 53 and the Outpost only CAP_NET_ADMIN'
