@@ -38,7 +38,7 @@ Portable backups export logical JSON documents (`config.json`, `users.json`, and
 **Netplane devices** are the devices you added under **Network › Devices**. A backup leaves them out unless you turn on **Include Netplane devices** (`--include-netplane` on the command line), and then it holds their credentials too, so it asks for a passphrase and is encrypted. When you restore:
 
 - Without the Netplane devices, the appliance keeps the devices it has.
-- With them, the backup's devices replace the ones there now, and Andaru starts reading them at once. You can restore them alone and leave every other setting as it is.
+- With them, the backup's devices replace the ones there now, at once, and Andaru reads them when someone next looks at them. You can restore them alone and leave every other setting as it is.
 - A backup made by [standalone Netplane](../packaging/netplane/README.md#back-up-and-move-devices) restores the same way, and standalone Netplane reads the devices in an Andaru backup.
 
 What Andaru has learned from the devices, such as their history, is not in the backup.
