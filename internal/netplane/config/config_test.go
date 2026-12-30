@@ -105,8 +105,8 @@ func TestTokenEnvFallbackAndHAOptions(t *testing.T) {
 	}
 	t.Setenv(TokenEnv, "")
 	t.Setenv("NP_TEST_SW_TOKEN", "")
-	if err := ApplyHAOptions(path); err != nil {
-		t.Fatalf("ApplyHAOptions: %v", err)
+	if file, err := ApplyHAOptions(path); err != nil || file != "/config/netplane.yaml" {
+		t.Fatalf("ApplyHAOptions = %q, %v", file, err)
 	}
 	if os.Getenv(TokenEnv) != "ha-tok" || os.Getenv("NP_TEST_SW_TOKEN") != "s3cret" {
 		t.Fatalf("env = %q / %q", os.Getenv(TokenEnv), os.Getenv("NP_TEST_SW_TOKEN"))
@@ -114,14 +114,14 @@ func TestTokenEnvFallbackAndHAOptions(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"secrets":[{"name":"","value":"x"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyHAOptions(path); err == nil {
+	if _, err := ApplyHAOptions(path); err == nil {
 		t.Fatal("expected error for empty secret name")
 	}
 	t.Setenv(TokenEnv, "")
 	if err := os.WriteFile(path, []byte(`{"api_token":"ha-tok","secrets":[{"name":"NETPLANE_API_TOKEN","value":"x"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyHAOptions(path); err == nil {
+	if _, err := ApplyHAOptions(path); err == nil {
 		t.Fatal("expected error for a secret named NETPLANE_API_TOKEN")
 	}
 }

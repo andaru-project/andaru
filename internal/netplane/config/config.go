@@ -101,39 +101,41 @@ const TokenEnv = "NETPLANE_API_TOKEN"
 
 // ApplyHAOptions exports the Home Assistant add-on options file (/data/options.json) to the
 // environment: api_token as NETPLANE_API_TOKEN and each secrets entry under its own name, so
-// config secret references (${NAME}) resolve inside the add-on.
-func ApplyHAOptions(path string) error {
+// config secret references (${NAME}) resolve inside the add-on. It returns config_file, the
+// configuration file that the options name.
+func ApplyHAOptions(path string) (configFile string, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var opts struct {
-		APIToken string `json:"api_token"`
-		Secrets  []struct {
+		ConfigFile string `json:"config_file"`
+		APIToken   string `json:"api_token"`
+		Secrets    []struct {
 			Name  string `json:"name"`
 			Value string `json:"value"`
 		} `json:"secrets"`
 	}
 	if err := json.Unmarshal(raw, &opts); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+		return "", fmt.Errorf("parse %s: %w", path, err)
 	}
 	if opts.APIToken != "" {
 		if err := os.Setenv(TokenEnv, opts.APIToken); err != nil {
-			return err
+			return "", err
 		}
 	}
 	for _, sec := range opts.Secrets {
 		if sec.Name == "" {
-			return fmt.Errorf("parse %s: secret with empty name", path)
+			return "", fmt.Errorf("parse %s: secret with empty name", path)
 		}
 		if sec.Name == TokenEnv {
-			return fmt.Errorf("parse %s: secret name %s is reserved; set api_token instead", path, TokenEnv)
+			return "", fmt.Errorf("parse %s: secret name %s is reserved; set api_token instead", path, TokenEnv)
 		}
 		if err := os.Setenv(sec.Name, sec.Value); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return opts.ConfigFile, nil
 }
 
 // yamlValues finds what the YAML parser's errors quote of the file, in each of the forms it has.

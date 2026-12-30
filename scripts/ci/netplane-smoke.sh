@@ -104,15 +104,15 @@ printf '{"config_file":"/config/netplane.yaml","api_token":"","secrets":[]}\n' >
 serve "$ha" -v "$work/ha:/data:Z"
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/state")
 [ "$code" = 401 ] || fail "$ha: without a token, GET /api/v1/state from outside the ingress proxy answers $code, not 401"
-# A token and the config the options name, with its secrets from the options.
+# A token and the config the options name, which is not the default one, with its secrets from the options.
 # shellcheck disable=SC2016 # literal ${NAME} references, not expansions
 secrets=$(grep -o '\${[A-Z0-9_]*}' cmd/netplane/netplane.example.yaml | tr -d '${}' | sort -u | grep -vx NETPLANE_API_TOKEN |
 	sed 's/.*/{"name":"&","value":"dummy"}/' | paste -sd, -)
-printf '{"config_file":"/config/netplane.yaml","api_token":"%s","secrets":[%s]}\n' "$token" "$secrets" >"$work/ha/options.json"
+printf '{"config_file":"/config/addon.yaml","api_token":"%s","secrets":[%s]}\n' "$token" "$secrets" >"$work/ha/options.json"
 # The example as it is: it trusts the ingress proxy, as the add-on's config does. The proxy's path itself is the
 # API tests' (internal/netplane/api): no container here can be 172.30.32.2.
 cp cmd/netplane/netplane.example.yaml "$work/addon.yaml" && chmod 0644 "$work/addon.yaml"
-serve "$ha" -v "$work/ha:/data:Z" -v "$work/addon.yaml:/config/netplane.yaml:ro,Z"
+serve "$ha" -v "$work/ha:/data:Z" -v "$work/addon.yaml:/config/addon.yaml:ro,Z"
 check
 "$engine" logs "$name" 2>&1 | grep -q 'targets=[1-9]' || fail "$ha: the config the options name was not read"
 [ "$(ls "$work/ha")" = options.json ] || fail "$ha: /data holds more than the options: $(ls -m "$work/ha")"

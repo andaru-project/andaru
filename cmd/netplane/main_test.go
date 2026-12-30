@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package main
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestIsLoopbackListen(t *testing.T) {
 	for _, addr := range []string{"127.0.0.1:8099", "[::1]:8099", "localhost:8099"} {
@@ -28,6 +31,25 @@ func TestIngressOnlyMode(t *testing.T) {
 	} {
 		if got := ingressOnlyMode(c.token, c.ha, c.allow); got != c.want {
 			t.Errorf("ingressOnlyMode(%q, %q, %v) = %v", c.token, c.ha, c.allow, got)
+		}
+	}
+}
+
+// The add-on starts before its configuration file is written.
+func TestAddonConfig(t *testing.T) {
+	dir := t.TempDir()
+	written := filepath.Join(dir, "written.yaml")
+	writeText(t, written, "")
+	defer func(path string) { addonConfigFile = path }(addonConfigFile)
+	addonConfigFile = written
+	for named, want := range map[string]string{
+		"":                               written,
+		written:                          written,
+		filepath.Join(dir, "later.yaml"): "",
+		dir:                              "",
+	} {
+		if got := addonConfig(named); got != want {
+			t.Errorf("addonConfig(%q) = %q, want %q", named, got, want)
 		}
 	}
 }
