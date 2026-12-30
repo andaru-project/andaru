@@ -30,7 +30,7 @@ it('says saved changes are not applied when the engine reports unapplied changes
 
 // The page is open to every account that may read the configuration; it holds back Apply by itself.
 it('shows the way to the changes to an account that may not apply', () => {
-  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }, session(['configuration.read'])));
+  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }, session(['configuration.read', 'configuration.confirm'])));
   expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');
   expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/changes');
 });
