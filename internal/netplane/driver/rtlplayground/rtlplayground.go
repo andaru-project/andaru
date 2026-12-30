@@ -116,7 +116,7 @@ type fdbState struct {
 	fdb        []l2Entry
 	streamNext time.Time // no scheduled /fdb request before this
 	fdbCounts  string    // learnedCounts when /fdb was last read
-	streamErr  bool      // the last /fdb read failed, other than by a refusal
+	streamErr  bool      // the last /fdb read failed, and none before it was refused
 	noStream   bool      // /fdb is refused or keeps failing: read the table page by page
 }
 
@@ -240,7 +240,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			st.streamNext, st.streamErr, st.noStream = done.Add(notServedRetry), false, true
 		default:
 			// One failure is not worth a walk of up to maxFdbPages requests; two in a row are.
-			st.streamNext, st.noStream, st.streamErr = done.Add(retryAfter), st.noStream || st.streamErr, true
+			st.streamNext, st.noStream, st.streamErr = done.Add(retryAfter), st.noStream || st.streamErr, st.streamErr || !st.noStream
 		}
 	}
 	// After /fdb, which belongs to the counts that /metrics just gave.
@@ -932,6 +932,9 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 	if st.fdbS.ok.IsZero() && (st.streamErr || st.noStream && st.password != "") {
 		// The read failed and there is no table to replay: the stored one stands in for a while.
 		snap.MarkUnavailable(driver.SectionFDB)
+	}
+	if st.lldp == nil && !st.lldpS.ok.IsZero() && st.password != "" {
+		snap.MarkUnavailable(driver.SectionLLDP) // read once, and failing for so long that the cache expired
 	}
 	for _, n := range st.lldp {
 		snap.LLDP = append(snap.LLDP, model.LldpNeighbor{

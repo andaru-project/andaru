@@ -476,7 +476,8 @@ func TestMissingParts(t *testing.T) {
 		{"one after that", []driver.Section{vpns, fdb}, nil, none},
 		{"VPNs are read for once", nil, nil, none},
 		{"one without VPNs", []driver.Section{vpns}, nil, none},
-		{"two without VPNs", []driver.Section{vpns}, nil, []driver.Section{vpns}},
+		{"two without VPNs", []driver.Section{vpns, fdb}, nil, []driver.Section{vpns}},
+		{"both", []driver.Section{vpns, fdb}, nil, []driver.Section{fdb, vpns}},
 	}
 	reg := driver.NewRegistry()
 	_ = reg.Register(&mockDriver{kind: "mock", fn: func(_ context.Context, cfg driver.TargetConfig, n int32) (*driver.Snapshot, error) {
@@ -490,7 +491,7 @@ func TestMissingParts(t *testing.T) {
 	cfg := driver.TargetConfig{ID: "t1", Driver: "mock", Enabled: true}
 	for _, step := range steps {
 		_ = sched.PollOnce(t.Context(), cfg)
-		if got := sched.Status()["t1"].MissingParts; !slices.Equal(got, step.want) {
+		if got := sched.Status()["t1"].MissingParts(); !slices.Equal(got, step.want) {
 			t.Errorf("%s: missing %v, want %v", step.what, got, step.want)
 		}
 	}
@@ -498,8 +499,21 @@ func TestMissingParts(t *testing.T) {
 	cfg.Generation = sched.Supersede("t1")
 	for range 3 {
 		_ = sched.PollOnce(t.Context(), cfg)
-		if got := sched.Status()["t1"].MissingParts; len(got) != 0 {
+		if got := sched.Status()["t1"].MissingParts(); len(got) != 0 {
 			t.Errorf("after a change: missing %v", got)
+		}
+	}
+}
+
+// A snapshot that is handed in counts as a reading too.
+func TestIngestCountsMissingParts(t *testing.T) {
+	sched := New(driver.NewRegistry(), store.New(), nil, slog.New(slog.DiscardHandler))
+	for n, unavailable := range [][]driver.Section{nil, {driver.SectionZones}, {driver.SectionZones}} {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: "local", Unavailable: unavailable}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := sched.Status()["local"].MissingParts(); (len(got) == 1) != (n == 2) {
+			t.Errorf("after snapshot %d: missing %v", n+1, got)
 		}
 	}
 }

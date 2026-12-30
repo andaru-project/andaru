@@ -708,10 +708,11 @@ describe('App with a device that could not be read', () => {
   });
 
   it('names the parts of each device that could not be read twice', async () => {
-    serve({ ...emptyState, missing_parts: [{ target_id: 't2', name: 'Switch', parts: ['fdb', 'lldp', 'clients', 'later'] }] }, []);
+    serve({ ...emptyState, missing_parts: [{ target_id: 't2', name: 'Switch', parts: ['fdb', 'lldp', 'clients'] }, { target_id: 't3', name: 'Attic', parts: ['radios'] }] }, []);
     wrap(<App />, '/network/devices');
-    expect(await screen.findByText('Some readings could not be updated')).toBeInTheDocument();
-    expect(screen.getByText('Switch: MAC address table, LLDP neighbours, connected clients, later')).toBeInTheDocument();
+    expect(await screen.findAllByText('Some readings could not be updated')).toHaveLength(1);
+    expect(screen.getByText('Switch: MAC address table, LLDP neighbours, connected clients')).toBeInTheDocument();
+    expect(screen.getByText('Attic: Wi-Fi radios')).toBeInTheDocument();
   });
 
   it('says that devices are still being read, until they were', async () => {

@@ -29,33 +29,26 @@ type TargetStatus struct {
 	ConsecutiveFailures int        `json:"consecutive_failures"`
 	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
 	Partial bool `json:"partial,omitempty"`
-	// MissingParts are the parts that the last two readings, or more, could not read, though one before them could. A
-	// part that failed ever since the status began (the start, or the target's last change) is not among them: nothing
-	// tells it from one that the device does not offer.
-	MissingParts []driver.Section `json:"missing_parts,omitempty"`
 
-	missed map[driver.Section]int // readings in a row without the part; neverRead if none had it. Never edited.
+	// missed counts the readings in a row without a part; neverRead if none had it since the status began (the start, or
+	// the target's last change). Never edited once set.
+	missed map[driver.Section]int
 }
 
-// neverRead marks a part that no reading had since the status began.
+// neverRead marks a part that no reading had: nothing tells it from one that the device does not offer.
 const neverRead = -1
 
-// missedParts counts on from the readings before one that lacks unavailable. first says that there was none before.
-func missedParts(before map[driver.Section]int, unavailable []driver.Section, first bool) (missed map[driver.Section]int, missing []driver.Section) {
-	missed = make(map[driver.Section]int, len(unavailable))
-	for _, part := range unavailable {
-		switch n := before[part]; {
-		case first || n == neverRead:
-			missed[part] = neverRead
-		default:
-			missed[part] = n + 1
-			if n+1 >= offlineAfterFailures {
-				missing = append(missing, part)
-			}
+// MissingParts are the parts that the last two readings, or more, could not read, though one before them could. A part
+// that failed ever since the status began is not among them.
+func (t TargetStatus) MissingParts() []driver.Section {
+	var missing []driver.Section
+	for part, n := range t.missed {
+		if n >= offlineAfterFailures {
+			missing = append(missing, part)
 		}
 	}
 	slices.Sort(missing)
-	return missed, missing
+	return missing
 }
 
 const (
@@ -450,14 +443,20 @@ func (s *Scheduler) recordSuccess(cfg driver.TargetConfig, at time.Time, unavail
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.status[cfg.ID]
-	missed, missing := missedParts(before.missed, unavailable, before.LastSuccess.IsZero())
+	missed := make(map[driver.Section]int, len(unavailable))
+	for _, part := range unavailable {
+		if n := before.missed[part]; before.LastSuccess.IsZero() || n == neverRead {
+			missed[part] = neverRead
+		} else {
+			missed[part] = n + 1
+		}
+	}
 	s.status[cfg.ID] = TargetStatus{
 		TargetID:            cfg.ID,
 		Driver:              cfg.Driver,
 		LastAttempt:         at,
 		LastSuccess:         at,
 		ConsecutiveFailures: 0,
-		MissingParts:        missing,
 		missed:              missed,
 	}
 }

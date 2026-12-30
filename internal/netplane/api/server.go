@@ -317,8 +317,8 @@ func (s *Server) missingParts() []missingParts {
 	statuses := s.pollStatus()
 	out := []missingParts{}
 	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
-		if st := statuses[id]; s.targets[id].Enabled && len(st.MissingParts) > 0 && !st.KeepsFailing() {
-			out = append(out, missingParts{id, cmp.Or(s.targets[id].Name, id), st.MissingParts})
+		if parts := statuses[id].MissingParts(); len(parts) > 0 && !statuses[id].KeepsFailing() {
+			out = append(out, missingParts{id, cmp.Or(s.targets[id].Name, id), parts})
 		}
 	}
 	return out
