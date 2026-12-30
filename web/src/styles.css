@@ -792,6 +792,11 @@ main h2:focus-visible {
   text-decoration: underline;
 }
 
+/* The primary colour of Mantine's focus ring is under 3:1 on the dark tints. */
+.mantine-Alert-root :focus-visible {
+  outline-color: var(--mantine-color-text);
+}
+
 .quiet-badge {
   background: transparent;
   border-color: transparent;
@@ -1235,6 +1240,22 @@ main h2:focus-visible {
 /* The row clips what is outside it. */
 .mantine-Tabs-tab:focus-visible {
   outline-offset: -2px;
+}
+
+/* Forced colours drop the row's background line and give every tab the same line: the chosen tab gets a thick one. */
+@media (forced-colors: active) {
+  .mantine-Tabs-list {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .mantine-Tabs-tab[data-active] {
+    border-bottom: 4px solid Highlight;
+  }
+
+  /* As specific as Mantine's rule for a tab under the pointer, which would give it the chosen tab's line. */
+  .mantine-Tabs-tab:not([data-active]) {
+    border-bottom: 4px solid Canvas;
+  }
 }
 
 /* A tab with a refused field: a red dot beside its title. */
