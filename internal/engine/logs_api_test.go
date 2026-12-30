@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -195,6 +197,27 @@ func TestLogsDNSSource(t *testing.T) {
 		if got := journalMatch(t, dnsMatches("0", "978")[1:], e.fields); got != e.want { // the first is the journals to read
 			t.Errorf("%s: shown %v", e.name, got)
 		}
+	}
+}
+
+// The source as it runs believes no crash report but root's and systemd-coredump's, whose account an image has in the
+// second passwd file only.
+func TestLogsDNSCrashReporters(t *testing.T) {
+	report := map[string]string{"_UID": "1000", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": "fc2e22bc6ee647b6b90729ab34a250b1"}
+	if journalMatch(t, logSources["dns"][1:], report) {
+		t.Error("another user's crash report is shown")
+	}
+	etc, lib := filepath.Join(t.TempDir(), "passwd"), filepath.Join(t.TempDir(), "passwd")
+	for file, line := range map[string]string{etc: "root:x:0:0::/root:/bin/bash\n", lib: "systemd-coredump:x:978:978:systemd Core Dumper:/:/usr/sbin/nologin\n"} {
+		if err := os.WriteFile(file, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := coredumpUIDs(etc, lib); !slices.Equal(got, []string{"0", "978"}) {
+		t.Errorf("reporters %q", got)
+	}
+	if got := coredumpUIDs(etc, lib+".none"); !slices.Equal(got, []string{"0"}) {
+		t.Errorf("reporters without the account %q", got)
 	}
 }
 

@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
-	"os/user"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,7 +42,7 @@ var logSources = map[string][]string{
 	// The packets that rules log are in a journal of their own (internal/firewalllog).
 	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
-	"dns":      dnsMatches(coredumpUIDs()...),
+	"dns":      dnsMatches(coredumpUIDs("/etc/passwd", "/usr/lib/passwd")...),
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
 	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>, cert-sync in
 	// andaru-realize-cert-sync), which it would expand to thousands of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
@@ -69,13 +69,19 @@ func dnsMatches(coredumpUIDs ...string) []string {
 	return matches
 }
 
-// coredumpUIDs are the users whose crash reports journalctl's --unit believes: root and systemd-coredump, if there is one.
-func coredumpUIDs() []string {
-	uids := []string{"0"}
-	if u, err := user.Lookup("systemd-coredump"); err == nil {
-		uids = append(uids, u.Uid)
+// coredumpUIDs are the users whose crash reports journalctl's --unit believes: root and systemd-coredump, if one of the
+// passwd files names it. An image keeps its system accounts in /usr/lib/passwd (nss-altfiles), which os/user does not
+// read in a binary built without cgo.
+func coredumpUIDs(passwd ...string) []string {
+	for _, file := range passwd {
+		data, _ := os.ReadFile(file)
+		for line := range strings.Lines(string(data)) {
+			if f := strings.Split(line, ":"); len(f) > 2 && f[0] == "systemd-coredump" {
+				return []string{"0", f[2]}
+			}
+		}
 	}
-	return uids
+	return []string{"0"}
 }
 
 // andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, and each of
