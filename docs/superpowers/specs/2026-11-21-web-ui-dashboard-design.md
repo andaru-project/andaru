@@ -39,7 +39,7 @@ This document amends the [shell design](2026-11-21-web-ui-shell-design.md): its 
 
 6. **Touch.** Every control is at least 44 px tall below 900 px. Nothing depends on hover: what a tooltip says is also reachable by focus or is on the page.
 
-7. **A row as a block** is the same HTML table, restyled: each cell carries its column name in a `data-label` attribute that CSS shows before the value. One markup, no second component per table.
+7. **A row as a block** is the same HTML table, restyled: each cell carries its column name in a `data-label` attribute that CSS shows before the value. A `compact` table shows it only for a cell with the class `labelled`; a screen reader gets it either way. One markup, no second component per table.
 
 ## Author calls: dashboard
 
