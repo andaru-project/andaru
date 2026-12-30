@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -61,6 +62,17 @@ type netplaneDevice struct {
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Secrets are the credentials, by the name the driver knows them by.
 	Secrets map[string]*secretReference `json:"secrets,omitempty"`
+}
+
+// settings are the driver's own, their numbers as written: a float64 does not hold each of them.
+func (n *netplaneDevice) settings() (out map[string]any, err error) {
+	if len(n.Settings) == 0 {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(n.Settings))
+	decoder.UseNumber()
+	err = decoder.Decode(&out)
+	return out, err
 }
 
 func (n *netplaneDevice) secrets() []channelSecret { return namedSecrets(n.Secrets) }
@@ -145,10 +157,9 @@ func netplaneDevicesOf(state *savedState) ([]NetplaneDevice, error) {
 		device := NetplaneDevice{ID: n.ID, Name: n.Name, Driver: n.Driver, Endpoint: n.Endpoint, Enabled: n.Enabled,
 			PollInterval: time.Duration(n.PollInterval) * time.Second, Secrets: map[string]secret.SecretValue{},
 			Version: state.Versions[objectKey{CollectionNetplaneDevices, n.ID}].Version}
-		if len(n.Settings) > 0 {
-			if err := json.Unmarshal(n.Settings, &device.Settings); err != nil {
-				return nil, err
-			}
+		var err error
+		if device.Settings, err = n.settings(); err != nil {
+			return nil, err
 		}
 		for key, ref := range n.Secrets {
 			if !ref.Unresolved {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/netplane/config"
 	"github.com/andaru-project/andaru/internal/netplane/devices"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func TestBackupAndRestore(t *testing.T) {
@@ -18,7 +19,7 @@ func TestBackupAndRestore(t *testing.T) {
 	const source = `
 server: {listen: "127.0.0.1:8099"}
 targets:
-  - {id: sw-1, driver: snmp, endpoint: 192.0.2.1, poll_interval: 1500ms, settings: {version: "2c"}, secrets: {community: "${COMMUNITY}"}}
+  - {id: sw-1, driver: snmp, endpoint: 192.0.2.1, poll_interval: 1500ms, settings: {version: "2c", limit: 9007199254740993, more: [{port: 161}]}, secrets: {community: "${COMMUNITY}"}}
   - {id: sw.1, name: Other, driver: snmp, endpoint: 192.0.2.2, enabled: false, secrets: {community: "${SAME}", missing: "${UNSET}"}}
 `
 	if err := os.WriteFile(at("netplane.yaml"), []byte(source), 0o600); err != nil {
@@ -77,7 +78,7 @@ targets:
 		t.Fatalf("targets %+v", got.Targets)
 	}
 	one, two := got.Targets[0], got.Targets[1]
-	if one.ID != "sw-1" || one.PollInterval.Seconds() != 2 || !one.Enabled || !reflect.DeepEqual(one.Settings, map[string]any{"version": "2c"}) || one.ResolvedSecrets["community"] != `p'w "x" #$1 = ` {
+	if one.ID != "sw-1" || one.PollInterval.Seconds() != 2 || !one.Enabled || !reflect.DeepEqual(one.Settings, map[string]any{"version": "2c", "limit": 9007199254740993, "more": []any{map[string]any{"port": 161}}}) || one.ResolvedSecrets["community"] != `p'w "x" #$1 = ` {
 		t.Errorf("first %+v", one)
 	}
 	if two.Name != "Other" || two.Enabled || two.ResolvedSecrets["community"] != "two" {
@@ -131,7 +132,7 @@ func TestBackupNamesTheSettingItCannotHold(t *testing.T) {
 }
 
 func TestRestoreRefusesALineBreak(t *testing.T) {
-	_, _, err := configurationOf([]devices.Device{{ID: "sw", Secrets: map[string]string{"key": "one\ntwo=three"}}})
+	_, _, err := configurationOf([]devices.Device{{ID: "sw", Secrets: map[string]secret.SecretValue{"key": "one\ntwo=three"}}})
 	if err == nil || strings.Contains(err.Error(), "three") {
 		t.Fatal(err)
 	}

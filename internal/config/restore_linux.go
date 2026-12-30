@@ -357,7 +357,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		}
 	}
 	if decoded.netplaneHeld {
-		candidate.Netplane = restoreNetplane(current, decoded.netplane, &secrets, next, now)
+		candidate.Netplane = restoreNetplane(current, decoded.Netplane, &secrets, next, now)
 		preview.NetplaneChanges = &RestoreCounts{}
 	}
 	unresolved, blocked := map[string]bool{}, map[string]bool{}

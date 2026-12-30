@@ -448,6 +448,7 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	var req fleetTargetRequest
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
+	dec.UseNumber() // a driver's settings keep their numbers as written
 	if err := dec.Decode(&req); err != nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(fleetTargetPayloadInvalid).With(map[string]any{"error": err.Error()}))
 		return

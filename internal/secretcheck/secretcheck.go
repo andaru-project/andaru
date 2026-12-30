@@ -105,6 +105,9 @@ var allowed = map[string][]string{
 		"internal/config.acmeCertificateChanges",    // an issued certificate's key, into the secret write that stores it
 		"internal/engine.identityAPI.createToken",   // the account's password, into the check of it
 		"internal/config.NetplaneDevice.write",      // a device's credentials, into the secret writes that store them
+		"internal/config.restoreNetplane",           // a restored device's credentials, into the secret document
+		"internal/netplane/devices.Encode",          // devices' credentials, into the document of a backup or settings repository
+		"cmd/netplane.configurationOf",              // a restored device's credentials, into its file of environment variables
 		"internal/engine.targetConfig",              // a device's credentials, for its Netplane driver
 		"internal/engine.inlineKey",                 // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters, signIns),
@@ -116,6 +119,8 @@ var allowed = map[string][]string{
 		"internal/oidc.random",                        // the random values of a sign-in through the provider
 		"internal/engine.webAPI.endProviderSessions",  // the logout token a request of the provider carries
 		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
+		"internal/netplane/devices.Decode",            // devices' credentials, out of the document of a backup or settings repository
+		"cmd/netplane.runBackup",                      // a target's credentials, for the backup
 		"internal/netplane/proxy.typed",               // a target's credentials, for a job of andaru-netplane's and out of it
 		"internal/netplane/poller.withoutSecrets",     // a target's credentials, for the error of its poll to scrub
 	}, pkiMakers),

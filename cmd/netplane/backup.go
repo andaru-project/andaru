@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/netplane/config"
 	"github.com/andaru-project/andaru/internal/netplane/devices"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // passphraseEnv names the variable a backup's passphrase is read from, as every secret of Netplane is.
@@ -53,8 +55,12 @@ func runBackup(args []string) error {
 				fmt.Fprintf(os.Stderr, "device %q goes without its %s: %s is not set\n", t.ID, key, ref.Secret)
 			}
 		}
+		secrets := make(map[string]secret.SecretValue, len(t.ResolvedSecrets))
+		for key, v := range t.ResolvedSecrets {
+			secrets[key] = secret.SecretValue(v)
+		}
 		list = append(list, devices.Device{ID: t.ID, Name: t.Name, Driver: t.Driver, Endpoint: t.Endpoint, Enabled: t.Enabled,
-			PollInterval: int64((t.PollInterval + time.Second - 1) / time.Second), Settings: t.Settings, Secrets: t.ResolvedSecrets})
+			PollInterval: int64((t.PollInterval + time.Second - 1) / time.Second), Settings: t.Settings, Secrets: secrets})
 	}
 	document, err := devices.Encode(list)
 	if err != nil {
@@ -129,14 +135,17 @@ func configurationOf(list []devices.Device) (cfg, env []byte, err error) {
 	used := map[string]bool{config.TokenEnv: true, passphraseEnv: true}
 	for _, d := range list {
 		target := config.TargetYAML{ID: d.ID, Name: d.Name, Driver: d.Driver, Endpoint: d.Endpoint, Enabled: &d.Enabled,
-			PollInterval: (time.Duration(d.PollInterval) * time.Second).String(), Settings: d.Settings, Secrets: map[string]string{}}
+			PollInterval: (time.Duration(d.PollInterval) * time.Second).String(), Secrets: map[string]string{}}
+		if len(d.Settings) > 0 {
+			target.Settings = yamlNumbers(d.Settings).(map[string]any)
+		}
 		keys := make([]string, 0, len(d.Secrets))
 		for key := range d.Secrets {
 			keys = append(keys, key)
 		}
 		slices.Sort(keys)
 		for _, key := range keys {
-			value := d.Secrets[key]
+			value := string(d.Secrets[key])
 			if strings.ContainsAny(value, "\r\n\x00") {
 				return nil, nil, fmt.Errorf("the %s of device %q has a line break, which a file of environment variables cannot hold", key, d.ID)
 			}
@@ -153,6 +162,27 @@ func configurationOf(list []devices.Device) (cfg, env []byte, err error) {
 	}
 	cfg, err = yaml.Marshal(file)
 	return cfg, []byte(variables.String()), err
+}
+
+// yamlNumbers is v with its numbers as YAML writes them, digit for digit; a json.Number alone would become a string.
+func yamlNumbers(v any) any {
+	switch v := v.(type) {
+	case json.Number:
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: string(v)}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = yamlNumbers(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = yamlNumbers(item)
+		}
+		return out
+	}
+	return v
 }
 
 // parseAll parses args, and refuses to go on without every flag of fs that is not optional.

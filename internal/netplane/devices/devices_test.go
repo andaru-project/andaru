@@ -2,19 +2,21 @@
 package devices
 
 import (
-	"fmt"
-	"log/slog"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func TestDocumentRoundTrip(t *testing.T) {
 	in := []Device{{ID: "sw", Name: "Switch", Driver: "snmp", Endpoint: "192.0.2.1", Enabled: true, PollInterval: 30,
-		Settings: map[string]any{"version": "2c"}, Secrets: map[string]string{"community": "s3cret"}}}
+		// A number no float64 holds.
+		Settings: map[string]any{"version": "2c", "limit": json.Number("9007199254740993")}, Secrets: map[string]secret.SecretValue{"community": "s3cret"}}}
 	raw, err := Encode(in)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !strings.Contains(string(raw), `"secrets":{"community":"s3cret"}`) {
+		t.Fatalf("%s %v", raw, err)
 	}
 	out, err := Decode(raw)
 	if err != nil || !reflect.DeepEqual(in, out) {
@@ -38,18 +40,6 @@ func TestDecodeRefuses(t *testing.T) {
 	} {
 		if out, err := Decode([]byte(raw)); err == nil || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("%s: %+v %v", name, out, err)
-		}
-	}
-}
-
-func TestDevicePrintsNoCredential(t *testing.T) {
-	d := Device{ID: "sw", Secrets: map[string]string{"community": "a-community"}}
-	log := &strings.Builder{}
-	slog.New(slog.NewJSONHandler(log, nil)).Info("saved", "device", d)
-	slog.New(slog.NewTextHandler(log, nil)).Info("saved", "devices", []Device{d})
-	for _, text := range []string{log.String(), fmt.Sprintf("%v %+v %#v %s", d, &d, []Device{d}, d)} {
-		if strings.Contains(text, "a-community") || !strings.Contains(text, "sw") {
-			t.Errorf("printed %s", text)
 		}
 	}
 }

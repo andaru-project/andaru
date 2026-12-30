@@ -41,8 +41,9 @@ type backupSecretDocument struct {
 type decodedBackup struct {
 	configuration *declaration
 	secrets       *backupSecretDocument
-	// netplane are the devices to restore, when netplaneHeld says there is a document of them, an empty one too.
-	netplane     []devices.Device
+	// Netplane are the devices to restore, when netplaneHeld says there is a document of them, an empty one too. The name
+	// is exported so that fmt prints their credentials as ***.
+	Netplane     []devices.Device
 	netplaneHeld bool
 	// ownSecrets says the configuration is read against the store's own secrets, as an upgrade's is, so its
 	// references stay resolved.
@@ -197,7 +198,7 @@ func decodeBackupDocuments(input RestoreDocuments) (decodedBackup, error) {
 	}
 	if input.Netplane != nil {
 		var err error
-		if decoded.netplane, err = decodeNetplane(input.Netplane); err != nil {
+		if decoded.Netplane, err = decodeNetplane(input.Netplane); err != nil {
 			return decoded, err
 		}
 		decoded.netplaneHeld = true

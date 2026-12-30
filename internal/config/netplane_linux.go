@@ -112,15 +112,14 @@ func IsFault(err error, code string) bool {
 func exportNetplane(state *savedState) (json.RawMessage, error) {
 	out := make([]devices.Device, 0, len(state.Config.Netplane.Devices))
 	for _, n := range state.Config.Netplane.Devices {
-		device := devices.Device{ID: n.ID, Name: n.Name, Driver: n.Driver, Endpoint: n.Endpoint, Enabled: n.Enabled, PollInterval: n.PollInterval, Secrets: map[string]string{}}
-		if len(n.Settings) > 0 {
-			if err := json.Unmarshal(n.Settings, &device.Settings); err != nil {
-				return nil, err
-			}
+		device := devices.Device{ID: n.ID, Name: n.Name, Driver: n.Driver, Endpoint: n.Endpoint, Enabled: n.Enabled, PollInterval: n.PollInterval, Secrets: map[string]secret.SecretValue{}}
+		var err error
+		if device.Settings, err = n.settings(); err != nil {
+			return nil, err
 		}
 		for key, ref := range n.Secrets {
-			if entry, ok := state.Secrets.Scopes["core"][ref.Secret]; ok && !ref.Unresolved {
-				device.Secrets[key] = entry.Value
+			if _, ok := state.Secrets.Scopes["core"][ref.Secret]; ok && !ref.Unresolved {
+				device.Secrets[key] = coreValue(state.Secrets, ref.Secret)
 			}
 		}
 		out = append(out, device)
@@ -176,14 +175,14 @@ func restoreNetplane(current *savedState, restored []devices.Device, secrets *se
 			if n.Secrets == nil {
 				n.Secrets = map[string]*secretReference{}
 			}
-			if old := held[[2]string{d.ID, key}]; old != nil && was[old.Secret].Value == value {
+			if old := held[[2]string{d.ID, key}]; old != nil && coreValue(current.Secrets, old.Secret) == value {
 				core[old.Secret] = was[old.Secret]
 				n.Secrets[key] = &secretReference{Secret: old.Secret}
 				continue
 			}
 			sum := sha256.Sum256([]byte(string(next) + "\x00" + d.ID + "\x00" + key))
 			name := netplaneSecretPrefix + hex.EncodeToString(sum[:16])
-			core[name] = secretEntry{Kind: netplaneSecretKind, Value: value, Version: next, UpdatedAt: now.Format(time.RFC3339Nano)}
+			core[name] = secretEntry{Kind: netplaneSecretKind, Value: string(value), Version: next, UpdatedAt: now.Format(time.RFC3339Nano)}
 			n.Secrets[key] = &secretReference{Secret: name}
 		}
 		out.Devices = append(out.Devices, n)

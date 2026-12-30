@@ -710,6 +710,19 @@ func TestFleetFollowsWithoutPolling(t *testing.T) {
 	}
 }
 
+// A driver's setting is saved with the digits it was sent with, also where a float64 would round them.
+func TestFleetSavesNumbersAsWritten(t *testing.T) {
+	devices := &memoryDevices{}
+	fleet, call := startedFleetWith(t, devices, &countingDriver{})
+	call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9","settings":{"limit":9007199254740993}}`)
+	if err := fleet.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := devices.saved["sw"].Settings["limit"]; got != json.Number("9007199254740993") {
+		t.Errorf("saved %v", got)
+	}
+}
+
 // Listening to the events is not reading the devices.
 func TestFleetEventStreamPollsNothing(t *testing.T) {
 	drv := &countingDriver{}

@@ -9,20 +9,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/andaru-project/andaru/internal/jsonprofile"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // SchemaVersion is the newest form of the document, the one written.
 const SchemaVersion = 1
 
 type document struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	Devices       []Device `json:"devices"`
+	SchemaVersion int           `json:"schemaVersion"`
+	Devices       []plainDevice `json:"devices"`
 }
 
-// Device is a device with its credentials in the clear: a document of them is only ever kept encrypted.
+// plainDevice is a device as the document writes it, its credentials in the clear: it is only ever kept encrypted.
+type plainDevice struct {
+	Device
+	Secrets map[string]string `json:"secrets,omitempty"`
+}
+
+// Device is a device with its credentials.
 type Device struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -33,26 +39,24 @@ type Device struct {
 	PollInterval int64          `json:"pollInterval"`
 	Settings     map[string]any `json:"settings,omitempty"`
 	// Secrets are the credentials, by the name the driver knows them by.
-	Secrets map[string]string `json:"secrets,omitempty"`
+	Secrets map[string]secret.SecretValue `json:"-"`
 }
-
-// Format prints the device without its settings and credentials, for every fmt verb.
-func (d Device) Format(f fmt.State, _ rune) {
-	_, _ = fmt.Fprintf(f, "device %q (%d credentials)", d.ID, len(d.Secrets))
-}
-
-// LogValue implements slog.LogValuer the same way.
-func (d Device) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(d)) }
 
 // Encode writes the document of devices.
 func Encode(devices []Device) (json.RawMessage, error) {
-	if devices == nil {
-		devices = []Device{}
+	doc := document{SchemaVersion: SchemaVersion, Devices: make([]plainDevice, len(devices))}
+	for i, device := range devices {
+		plain := make(map[string]string, len(device.Secrets))
+		for key, v := range device.Secrets {
+			plain[key] = string(v)
+		}
+		doc.Devices[i] = plainDevice{device, plain}
 	}
-	return json.Marshal(document{SchemaVersion: SchemaVersion, Devices: devices})
+	return json.Marshal(doc)
 }
 
-// Decode reads a document from outside. Its errors never quote it. Whether a device may be polled is for the caller.
+// Decode reads a document from outside. Its errors never quote it. Whether a device may be polled is for the caller. The
+// numbers of the settings are json.Number, as written.
 func Decode(raw []byte) ([]Device, error) {
 	if !jsonprofile.Valid(raw, false) {
 		return nil, errors.New("the devices are not valid JSON")
@@ -60,18 +64,26 @@ func Decode(raw []byte) ([]Device, error) {
 	var doc document
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 	if decoder.Decode(&doc) != nil || doc.Devices == nil {
 		return nil, errors.New("the devices do not read")
 	}
 	if doc.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("the devices are in form %d, which this version does not know", doc.SchemaVersion)
 	}
+	out := make([]Device, len(doc.Devices))
 	seen := map[string]bool{}
-	for _, device := range doc.Devices {
+	for i, plain := range doc.Devices {
+		device := plain.Device
 		if device.ID == "" || device.Driver == "" || device.Endpoint == "" || seen[device.ID] {
 			return nil, errors.New("a device has no ID, driver or address, or its ID is there twice")
 		}
 		seen[device.ID] = true
+		device.Secrets = make(map[string]secret.SecretValue, len(plain.Secrets))
+		for key, v := range plain.Secrets {
+			device.Secrets[key] = secret.SecretValue(v)
+		}
+		out[i] = device
 	}
-	return doc.Devices, nil
+	return out, nil
 }

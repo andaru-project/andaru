@@ -223,7 +223,9 @@ func TestRestoreReplacesNetplaneDevices(t *testing.T) {
 	if _, err := source.Save(ctx, systemRootActor, networkInput(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := source.SaveNetplaneDevices(ctx, systemRootActor, testDevice("both", "0", "new"), testDevice("same", "0", "kept"), testDevice("added", "0", "third")); err != nil {
+	added := testDevice("added", "0", "third")
+	added.Settings["limit"] = json.Number("9007199254740993") // which no float64 holds
+	if err := source.SaveNetplaneDevices(ctx, systemRootActor, testDevice("both", "0", "new"), testDevice("same", "0", "kept"), added); err != nil {
 		t.Fatal(err)
 	}
 	docs, err := source.Export(ctx, "", true)
@@ -290,6 +292,9 @@ func TestRestoreReplacesNetplaneDevices(t *testing.T) {
 			got := devicesByID(t, target)
 			if len(got) != 3 || got["both"].Secrets["community"] != "new" || got["same"].Secrets["community"] != "kept" || got["added"].Secrets["community"] != "third" || deviceSecrets(t, target) != 3 {
 				t.Fatalf("devices %+v", got)
+			}
+			if got["added"].Settings["limit"] != added.Settings["limit"] {
+				t.Fatalf("settings %v", got["added"].Settings)
 			}
 			if got["same"].Version != "2" || got["both"].Version != version {
 				t.Fatalf("versions %s and %s", got["same"].Version, got["both"].Version)
