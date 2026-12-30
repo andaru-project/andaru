@@ -13,7 +13,7 @@
     "build:netplane": "tsc --noEmit && vite build --config vite.netplane.config.ts && node scripts/licenses.mjs dist-netplane",
     "dev": "vite",
     "dev:netplane": "vite --config vite.netplane.config.ts --open /netplane.html",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "theme": "vitest run src/theme.test.ts -u",
     "typecheck": "tsc --noEmit",
@@ -39,12 +39,9 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
-    "eslint": "10.17.0",
-    "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "0.5.8",
     "jsdom": "31.3.0",
-    "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
+    "oxlint": "1.100.0",
+    "typescript": "7.1.2",
     "vite": "8.4.6",
     "vitest": "5.1.2"
   }

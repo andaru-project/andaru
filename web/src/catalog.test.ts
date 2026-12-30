@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import ts from 'typescript';
+import { parseSync, Visitor } from 'vite';
 import { expect, it } from 'vitest';
 import en from './locales/en.json';
 
@@ -17,14 +17,18 @@ it('has catalogArgs.ts as scripts/catalog-types.mjs writes it', () => {
 // ${…} matching within one dotted segment; a template such as `${name}.one` would match every key.
 function literals(file: string, strings: Set<string>, patterns: RegExp[]) {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const visit = (node: ts.Node) => {
-    if (ts.isStringLiteralLike(node)) strings.add(node.text);
-    else if (ts.isTemplateExpression(node) && /^[a-z][A-Za-z0-9]*\./.test(node.head.text)) {
-      patterns.push(new RegExp(`^${[node.head.text, ...node.templateSpans.map((span) => span.literal.text)].map(escape).join('[^.]*')}$`));
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true));
+  const source = parseSync(file, readFileSync(file, 'utf8'));
+  expect(source.errors, file).toEqual([]);
+  new Visitor({
+    Literal(node) {
+      if (typeof node.value === 'string') strings.add(node.value);
+    },
+    TemplateLiteral(node) {
+      const [head, ...rest] = node.quasis.map((part) => part.value.cooked ?? part.value.raw);
+      if (rest.length === 0) strings.add(head);
+      else if (/^[a-z][A-Za-z0-9]*\./.test(head)) patterns.push(new RegExp(`^${[head, ...rest].map(escape).join('[^.]*')}$`));
+    },
+  }).visit(source.program);
 }
 
 // A key no code names is dead weight a translator still translates. A key counts as used when a string in the source

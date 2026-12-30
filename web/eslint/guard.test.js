@@ -9,10 +9,13 @@ const web = resolve(import.meta.dirname, '..');
 it('has no way around the guard', () => {
   const sources = readdirSync(resolve(web, 'src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f));
   const text = (f) => readFileSync(resolve(web, 'src', f), 'utf8');
-  expect(sources.filter((f) => text(f).includes('no-literal-text')), 'eslint-disable of andaru/no-literal-text').toEqual([]);
-  expect(sources.filter((f) => /eslint-disable(-next-line|-line)?\s*(\*\/|$)/m.test(text(f))), 'eslint-disable of every rule').toEqual([]);
-  const config = readFileSync(resolve(web, 'eslint.config.js'), 'utf8');
-  expect(config.match(/'andaru\/no-literal-text'/g)).toEqual(["'andaru/no-literal-text'"]);
-  expect(config).toContain("rules: { 'andaru/no-literal-text': 'error' }");
-  expect(config).toContain("ignores: ['src/test/**', 'src/**/*.test.{ts,tsx}'],");
+  expect(sources.filter((f) => text(f).includes('no-literal-text')), 'a disable comment of andaru/no-literal-text').toEqual([]);
+  expect(sources.filter((f) => /(eslint|oxlint)-disable(-next-line|-line)?\s*(\*\/|$)/m.test(text(f))), 'a disable comment of every rule').toEqual([]);
+  const config = readFileSync(resolve(web, '.oxlintrc.json'), 'utf8');
+  expect(config.match(/andaru\/no-literal-text/g)).toHaveLength(1);
+  expect(JSON.parse(config).overrides).toContainEqual({
+    files: ['src/**/*.{ts,tsx}'],
+    excludeFiles: ['src/test/**', 'src/**/*.test.{ts,tsx}'],
+    rules: { 'andaru/no-literal-text': 'error' },
+  });
 });

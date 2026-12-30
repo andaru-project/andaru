@@ -1,12 +1,12 @@
-import { RuleTester } from 'eslint';
-import tseslint from 'typescript-eslint';
-import { describe, it } from 'vitest';
-import rule from './no-literal-text.js';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+const web = resolve(import.meta.dirname, '..');
 
-new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } } }).run('no-literal-text', rule, {
+const cases = {
   valid: [
     '<Text>{t("a.b")}</Text>',
     '<Button label={t("a")} title={name} />',
@@ -77,4 +77,35 @@ new RuleTester({ languageOptions: { parser: tseslint.parser, parserOptions: { ec
     { code: '<Select nothingFoundMessage="No zones match this search" />', errors: 1 },
     { code: '<Button>OK</Button>', errors: 1 },
   ],
+};
+
+// Each case is a file of its own, and oxlint reads them all in one run, with the rule as npm run lint loads it.
+const folder = mkdtempSync(join(tmpdir(), 'no-literal-text-'));
+afterAll(() => rmSync(folder, { recursive: true }));
+const name = (kind, i) => `${kind}-${i}.tsx`;
+writeFileSync(join(folder, '.oxlintrc.json'), JSON.stringify({
+  jsPlugins: [resolve(web, 'eslint/plugin.js')],
+  categories: { correctness: 'off' },
+  rules: { 'andaru/no-literal-text': 'error' },
+}));
+cases.valid.forEach((code, i) => writeFileSync(join(folder, name('valid', i)), code));
+cases.invalid.forEach(({ code }, i) => writeFileSync(join(folder, name('invalid', i)), code));
+const run = spawnSync(resolve(web, 'node_modules/.bin/oxlint'), ['--format', 'json', '.'], { cwd: folder, encoding: 'utf8' });
+const report = JSON.parse(run.stdout);
+const found = (file) => report.diagnostics.filter((d) => d.filename === file).map((d) => d.code);
+
+it('reads every case', () => {
+  expect(report.number_of_files).toBe(cases.valid.length + cases.invalid.length);
+});
+
+describe('valid', () => {
+  it.each(cases.valid.map((code, i) => [code, name('valid', i)]))('%s', (_, file) => {
+    expect(found(file)).toEqual([]);
+  });
+});
+
+describe('invalid', () => {
+  it.each(cases.invalid.map(({ code, errors }, i) => [code, name('invalid', i), errors]))('%s', (_, file, errors) => {
+    expect(found(file)).toEqual(Array(errors).fill('andaru(no-literal-text)'));
+  });
 });
