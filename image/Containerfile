@@ -65,7 +65,10 @@ ARG COSIGN_PUB=image/cosign.pub
 # The registry namespace mirroring the andaru and andaru-nightly repositories of ghcr.io/andaru-project; empty for
 # none. A build with another SIGNED_NAMESPACE, as in the lab, gets no mirror.
 ARG MIRROR_NAMESPACE=quay.io/andaru-project
+# The license is that of Andaru's own software. Fedora CoreOS's packages and the other third-party components in the image
+# keep theirs (README.md, License).
 LABEL org.opencontainers.image.title="Andaru" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.source="https://github.com/andaru-project/andaru"
 
