@@ -151,16 +151,3 @@ func netplaneDevicesOf(state *savedState) ([]NetplaneDevice, error) {
 	}
 	return out, nil
 }
-
-// netplaneOpen are the names of the secrets that hold no more than a user name or a well-known SNMP community, which
-// texts carry as ordinary words. Drivers know the fields by these names.
-func netplaneOpen(state *savedState) map[string]bool {
-	open := map[string]bool{}
-	for _, n := range state.Config.Netplane.Devices {
-		for key, ref := range n.Secrets {
-			value := state.Secrets.Scopes["core"][ref.Secret].Value
-			open[ref.Secret] = key == "username" || key == "community" && (value == "public" || value == "private")
-		}
-	}
-	return open
-}
