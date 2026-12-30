@@ -278,10 +278,11 @@ it('keeps a hidden widget in its place in the first arrangement made at a column
   rect.mockRestore();
 });
 
-it('sends saves one at a time, each on what the last one stored, and skips one that a newer has overtaken', async () => {
+it('sends saves one at a time, each on what the box holds by then, and skips one that a newer has overtaken', async () => {
   const held: Array<(response: Response) => void> = [];
+  let stored: object = { dashboard: {} };
   const fetchMock = fetchRoutes({
-    '/api/v1/session/preferences': { dashboard: {} },
+    '/api/v1/session/preferences': () => jsonResponse(200, stored),
     'PUT /api/v1/session/preferences': () => new Promise<Response>((resolve) => { held.push(resolve); }),
     '/api/v1/status/links': { items: [] },
     '/api/v1/status/prefixes': { wans: [] },
@@ -290,9 +291,10 @@ it('sends saves one at a time, each on what the last one stored, and skips one t
   await unlock();
   for (const name of ['Hide Resources', 'Hide Interfaces', 'Hide IPv6 prefixes']) await userEvent.click(screen.getByRole('button', { name }));
   // The first save is out; the second and third wait, and only the last of them is worth sending.
-  expect(saves(fetchMock)).toHaveLength(1);
-  // The box answers with what it now holds, which another feature has written a key into.
-  await act(async () => { held[0](jsonResponse(200, { other: 'kept', dashboard: { hidden: ['resources'] } })); await Promise.resolve(); });
+  await waitFor(() => expect(saves(fetchMock)).toHaveLength(1));
+  // Another tab writes a key meanwhile.
+  stored = { other: 'kept', dashboard: { hidden: ['resources'] } };
+  await act(async () => { held[0](jsonResponse(200, {})); await Promise.resolve(); });
   await waitFor(() => expect(saves(fetchMock)).toHaveLength(2));
   expect(saves(fetchMock)[1]).toEqual({ other: 'kept', dashboard: { order: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'activity', 'notifications'], hidden: ['interfaces', 'resources', 'prefixes'] } });
 });

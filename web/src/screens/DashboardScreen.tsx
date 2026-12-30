@@ -219,13 +219,12 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   // A drag starts after a few pixels, so a tap on the grip is not one.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
-  // Saves go one at a time, each on the document the last one stored, and a save that a newer one has overtaken
-  // is not sent: every save is the whole layout. Another browser's save since this page loaded is still lost,
-  // last writer wins; the engine keeps no version of the document to refuse it by.
-  // What this page changed is kept apart and laid over each save, so one overtaken save loses none of it.
+  // Saves go one at a time, and a save that a newer one has overtaken is not sent: every save is the whole layout.
+  // Each is laid over the document as it is now, which another tab may have changed since this page loaded; the engine
+  // keeps no version of it to refuse a save by. What this page changed is kept until it is saved, so one overtaken or
+  // failed save loses none of it.
   const sending = useRef(Promise.resolve());
   const newest = useRef(0);
-  const stored = useRef<Preferences>(undefined);
   const changed = useRef<Preferences>({});
   function store(patch: Preferences) {
     changed.current = { ...changed.current, ...patch };
@@ -234,7 +233,8 @@ export function DashboardScreen({ api, session, system, notifications, update, c
     sending.current = sending.current.then(async () => {
       if (mine !== newest.current) return;
       try {
-        stored.current = await api.savePreferences({ ...(stored.current ?? preferences.data), ...changed.current });
+        await api.savePreferences({ ...await api.preferences(), ...changed.current });
+        if (mine === newest.current) changed.current = {};
       } catch (error) {
         if (mine === newest.current) reportError(error, onSessionLost, setSaveError);
       }
