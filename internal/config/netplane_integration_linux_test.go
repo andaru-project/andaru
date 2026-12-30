@@ -5,6 +5,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -282,10 +283,10 @@ func TestRestoreReplacesNetplaneDevices(t *testing.T) {
 				t.Fatal(err)
 			}
 			finished := prepare(portable)
-			if _, err := finished.Publish(ctx); err != nil {
+			_, err = finished.Publish(ctx)
+			if err = errors.Join(err, finished.Close()); err != nil {
 				t.Fatal(err)
 			}
-			finished.Close()
 			if same, err := target.RestoreMatches(ctx, version, read); err != nil || !same {
 				t.Fatalf("the restore finished from its journal is another: %v", err)
 			}

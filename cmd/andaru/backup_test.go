@@ -21,11 +21,11 @@ func TestBackupCommandParsingIsExact(t *testing.T) {
 		{[]string{"create", "--include-credentials", "--output", "/safe/credentials.age"}, "create", nil},
 		{[]string{"create", "--include-netplane", "--output", "/safe/netplane.age"}, "create", nil},
 		{[]string{"inspect", "--input", "/safe/backup.zip"}, "inspect", nil},
-		{[]string{"restore", "--input", "/safe/backup.zip", "--stores", "configuration,configurationSecrets,users,userCredentials", "--operation-id", "restore-1"}, "restore", []string{"configuration", "configurationSecrets", "users", "userCredentials"}},
+		{[]string{"restore", "--input", "/safe/backup.zip", "--stores", "configuration,configurationSecrets,users,userCredentials,netplane", "--operation-id", "restore-1"}, "restore", []string{"configuration", "configurationSecrets", "users", "userCredentials", "netplane"}},
 	}
 	for _, tc := range valid {
 		command, err := parseBackupCommand(tc.args)
-		if err != nil || command.verb != tc.verb || !slices.Equal(command.stores, tc.stores) {
+		if err != nil || command.verb != tc.verb || !slices.Equal(command.stores, tc.stores) || command.includeNetplane != slices.Contains(tc.args, "--include-netplane") {
 			t.Fatalf("parse %q: %+v, %v", tc.args, command, err)
 		}
 	}
