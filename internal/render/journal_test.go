@@ -128,9 +128,18 @@ func TestSyslogAndaruByTrustedFields(t *testing.T) {
 		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
+		{"systemd about another service", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "unbound.service"}, false},
+		{"systemd about a unit that a timer runs", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-update-check.service"}, false},
+		{"a user as systemd", map[string]string{"_PID": "4242", "_UID": "1000", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
+		{"another program of root's as systemd", map[string]string{"_PID": "4242", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
 	} {
 		if got := rsyslogMatch(t, syslogSources[i].match, e.fields); got != e.want {
 			t.Errorf("%s: forwarded %v", e.name, got)
+		}
+	}
+	for _, unit := range []string{"andaru-engine", "andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"} {
+		if !rsyslogMatch(t, syslogSources[i].match, map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": unit + ".service"}) {
+			t.Errorf("systemd about %s: not forwarded", unit)
 		}
 	}
 }
@@ -264,5 +273,10 @@ func TestAndaruUnitsInSource(t *testing.T) {
 	}
 	if !slices.Equal(services, AndaruServices) {
 		t.Errorf("services with users of their own %q, the source names %q", services, AndaruServices)
+	}
+	for _, s := range AndaruReported {
+		if !slices.Contains(paths, "../../packaging/systemd/"+s+".service") {
+			t.Errorf("%s, whose messages of systemd's the source takes, is no unit", s)
+		}
 	}
 }
