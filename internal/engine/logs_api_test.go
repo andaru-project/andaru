@@ -144,8 +144,8 @@ func TestParseJournalJSON(t *testing.T) {
 	}
 }
 
-// The Andaru source is its programs' entries and systemd's about render.AndaruReported, told by the fields journald sets: not another program's that names itself
-// as one of Andaru's, nor the add-ons' scripts, which log as andaru-addon-script.
+// The Andaru source is its programs' entries and systemd's about render.AndaruReported, told by the fields journald sets:
+// not another program's that names itself as one of Andaru's, nor the add-ons' scripts, which log as andaru-addon-script.
 func TestLogsAndaruByTrustedFields(t *testing.T) {
 	for _, e := range []struct {
 		name   string
@@ -163,15 +163,18 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
-		{"systemd about the firewall log", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-firewall-log.service"}, true},
-		{"systemd about Core", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, true},
 		{"systemd about another service", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "unbound.service"}, false},
+		{"systemd about a unit that a timer runs", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-update-check.service"}, false},
 		{"a user as systemd", map[string]string{"_SYSTEMD_CGROUP": "/user.slice/user-1000.slice/session-1.scope", "_UID": "1000", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
 		{"another program of root's as systemd", map[string]string{"_SYSTEMD_CGROUP": "/system.slice/other.service", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
-		{"systemd about the engine", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-engine.service"}, true},
 	} {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
 			t.Errorf("%s: shown %v", e.name, got)
+		}
+	}
+	for _, unit := range []string{"andaru-engine", "andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"} {
+		if !journalMatch(t, logSources["andaru"], map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": unit + ".service"}) {
+			t.Errorf("systemd about %s: not shown", unit)
 		}
 	}
 }
