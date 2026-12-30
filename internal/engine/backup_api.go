@@ -54,6 +54,7 @@ const (
 	backupRestoreOptionsInvalid         msg.Key = "api.backup.restoreOptionsInvalid"
 	backupRestorePreconditionRequired   msg.Key = "api.backup.restorePreconditionRequired"
 	backupRestoreReconciliationRequired msg.Key = "api.backup.restoreReconciliationRequired"
+	backupRestoreSSHKeysForbidden       msg.Key = "api.backup.restoreSSHKeysForbidden"
 	backupRestoreStoresInvalid          msg.Key = "api.backup.restoreStoresInvalid"
 	backupRestoreTooLarge               msg.Key = "api.backup.restoreTooLarge"
 	backupPasswordIncorrect             msg.Key = "api.backup.passwordIncorrect"
@@ -505,6 +506,19 @@ func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, s
 	if !ok {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return coordinatedRestoreResult{}, false
+	}
+	// A restored SSH key is one more saved, which takes admin or root (setsSSHKeys). The restore replaces the very
+	// version read here, or is refused: one not there counts as holding no key.
+	if configInput.Configuration != nil && !setsSSHKeys(actor) {
+		saved, err := h.store.Export(r.Context(), config.Version(options.ExpectedSavedVersion), false)
+		if err != nil && !versionGone(err) {
+			writeConfigurationError(w, r, err)
+			return coordinatedRestoreResult{}, false
+		}
+		if lacksSSHKey(configurationSSHKeys(saved.Configuration), configurationSSHKeys(configInput.Configuration)) {
+			denyPermission(w, r, h.security.audits, actor, msg.New(backupRestoreSSHKeysForbidden))
+			return coordinatedRestoreResult{}, false
+		}
 	}
 	var rootAdministrator *identity.RootAdministrator
 	if options.RootAdministrator != nil {

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/config"
 )
 
 const restoreTestTokenID = "AAAAAAAAAAAAAAAAAAAAAA"
@@ -132,6 +134,111 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRestoringAnSSHKeyTakesTheAdminUser: settings that hold one of admin's SSH keys the saved ones lack are restored by
+// admin's own session or root (#741); any administrator restores them once the key is saved, or without it.
+func TestRestoringAnSSHKeyTakesTheAdminUser(t *testing.T) {
+	f := newSyncFixture(t)
+	api, audits := f.restoreAPI(t)
+	configuration := newConfigurationHandlerWithPKI(f.store, nil)
+	session, token := restoreActors(f.admin.ID)
+	save := func(actor *requestActor, body string) string {
+		t.Helper()
+		r, w := httptest.NewRequest(http.MethodPost, "/api/v1/config/changes", strings.NewReader(body)), httptest.NewRecorder()
+		r.Header.Set("Content-Type", "application/json")
+		configuration.ServeHTTP(w, asActor(r, actor))
+		var result config.SaveResult
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("save: %d %s", w.Code, w.Body)
+		}
+		return result.Created["seg"]
+	}
+	segment := save(nil, `{"operations":[`+
+		`{"op":"create","collection":"links","localId":"l","value":{"name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:00:00:01"}},`+
+		`{"op":"create","collection":"zones","localId":"z","value":{"name":"lan"}},`+
+		`{"op":"create","collection":"segments","localId":"seg","value":{"name":"lan","link":"@l","zone":"@z","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.7/24"]},"ipv6":{"mode":"none"}}}}]}`)
+	keys := func(actor *requestActor, keys ...string) {
+		t.Helper()
+		view, _, err := f.store.Get(t.Context(), config.CollectionManagement, "management")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, _ := json.Marshal(append([]string{}, keys...))
+		save(actor, `{"operations":[{"op":"replace","collection":"management","expectedVersion":"`+string(view.Version)+`","value":{"segment":"`+segment+`","ssh":{"enabled":true,"port":22,"passwords":false,"keys":`+string(list)+`}}}]}`)
+	}
+	documents := func() backup.Documents {
+		t.Helper()
+		saved, err := f.store.Export(t.Context(), "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return backup.Documents{Configuration: saved.Configuration}
+	}
+	operations := 0
+	head := func() string {
+		t.Helper()
+		saved, err := f.store.Export(t.Context(), "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(saved.SavedVersion)
+	}
+	restoreOver := func(version string, actor *requestActor, d backup.Documents) *httptest.ResponseRecorder {
+		t.Helper()
+		operations++
+		operation := fmt.Sprintf("restore-ssh-%d", operations)
+		w := httptest.NewRecorder()
+		if _, ok := api.backups.executeRestore(w, asActor(httptest.NewRequest(http.MethodPost, restorePath, nil), actor), d,
+			restoreOptions{OperationID: operation, ExpectedSavedVersion: version}, []byte(operation), "sync:"+strings.Repeat("a", 40)); !ok && w.Code == http.StatusOK {
+			t.Fatal("refused without an answer")
+		}
+		return w
+	}
+	restore := func(actor *requestActor, d backup.Documents) *httptest.ResponseRecorder {
+		t.Helper()
+		return restoreOver(head(), actor, d)
+	}
+	keys(nil, sshKeyA)
+	withKey := documents()
+	keys(nil)
+	withoutKey := documents()
+	administrator, admin := session(authz.Catalog()...), session(authz.Catalog()...)
+	admin.Admin = true
+	for name, actor := range map[string]*requestActor{"another administrator": administrator, "a token": token([]string{authz.AdministratorRoleID}, authz.Catalog())} {
+		// A version not saved yet is no way around: a save made meanwhile could make it the one replaced.
+		for _, version := range []string{head(), "999"} {
+			before := head()
+			if w := restoreOver(version, actor, withKey); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(backupRestoreSSHKeysForbidden)) {
+				t.Fatalf("%s brings a key back over version %s: %d %s", name, version, w.Code, w.Body)
+			}
+			if after := head(); after != before {
+				t.Fatalf("%s was refused, but version %s was saved over %s", name, after, before)
+			}
+		}
+		if w := restore(actor, withoutKey); w.Code != http.StatusOK {
+			t.Fatalf("%s restores settings without a key: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if denied := len(denials(t, audits)); denied != 4 {
+		t.Fatalf("audited %d refusals, want 4", denied)
+	}
+	for name, actor := range map[string]*requestActor{"admin": admin, "root": nil} {
+		remover := administrator
+		if actor == nil {
+			remover = token([]string{authz.AdministratorRoleID}, authz.Catalog())
+		}
+		if w := restore(actor, withKey); w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+		if w := restore(administrator, withKey); w.Code != http.StatusOK {
+			t.Fatalf("another administrator restores a key that is saved: %d %s", w.Code, w.Body)
+		}
+		// A restore without the key removes it, by a token that may restore too.
+		if w := restore(remover, withoutKey); w.Code != http.StatusOK || len(configurationSSHKeys(documents().Configuration)) != 0 {
+			t.Fatalf("a restore without the key: %d %s", w.Code, w.Body)
+		}
 	}
 }
 
