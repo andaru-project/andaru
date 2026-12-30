@@ -69,7 +69,7 @@ func TestLogsAPI(t *testing.T) {
 		t.Errorf("firewall args %q limit %d", args, limit)
 	}
 	// DNS is in two journals, told apart by the fields of its entries.
-	if get("?source=dns"); !slices.Equal(args[len(args)-len(logSources["dns"]):], logSources["dns"]) || !slices.Contains(args, "--namespace=+dns") {
+	if get("?source=dns"); !slices.Contains(args, "--namespace=+dns") {
 		t.Errorf("dns args %q", args)
 	}
 
@@ -163,6 +163,32 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
 	} {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
+			t.Errorf("%s: shown %v", e.name, got)
+		}
+	}
+}
+
+// The DNS source is Unbound's entries, as --unit gives them, and pfB-DNS's answers with journald's count of those it
+// dropped: not what else pfBlockerNG's Core says, nor another program's that names itself as pfB-DNS.
+func TestLogsDNSSource(t *testing.T) {
+	const coredump = "fc2e22bc6ee647b6b90729ab34a250b1"
+	for _, e := range []struct {
+		name   string
+		fields map[string]string
+		want   bool
+	}{
+		{"Unbound", map[string]string{"SYSLOG_IDENTIFIER": "unbound", "_SYSTEMD_UNIT": "unbound.service"}, true},
+		{"systemd about Unbound", map[string]string{"_SYSTEMD_CGROUP": "/init.scope", "UNIT": "unbound.service"}, true},
+		{"root about Unbound", map[string]string{"_UID": "0", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, true},
+		{"Unbound's crash", map[string]string{"_UID": "995", "COREDUMP_UNIT": "unbound.service", "MESSAGE_ID": coredump}, true},
+		{"an answer", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
+		{"dropped answers", map[string]string{"_SYSTEMD_UNIT": "systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT": "pfblockerng-core.service"}, true},
+		{"Core about itself", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng-core", "_SYSTEMD_UNIT": "pfblockerng-core.service"}, false},
+		{"Core's dropped messages", map[string]string{"_SYSTEMD_UNIT": "systemd-journald.service", "OBJECT_SYSTEMD_UNIT": "pfblockerng-core.service"}, false},
+		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "pfblockerng", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"a user about Unbound", map[string]string{"_UID": "1000", "UNIT": "unbound.service", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, false},
+	} {
+		if got := journalMatch(t, logSources["dns"][1:], e.fields); got != e.want { // the first is the journals to read
 			t.Errorf("%s: shown %v", e.name, got)
 		}
 	}

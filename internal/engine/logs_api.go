@@ -49,15 +49,15 @@ var logSources = map[string][]string{
 	"andaru": andaruMatches(),
 }
 
-// dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, those that --unit would
-// give, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
+// dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, by the filter that
+// --unit stands for in systemd 262, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
 // Andaru source, so its unit alone does not tell.
 func dnsMatches() []string {
 	const unbound, core = "unbound.service", "pfblockerng-core.service"
 	return []string{"--namespace=+dns", "_SYSTEMD_UNIT=" + unbound,
-		"+", "_PID=1", "UNIT=" + unbound,
+		"+", "_SYSTEMD_CGROUP=/init.scope", "UNIT=" + unbound,
 		"+", "_UID=0", "OBJECT_SYSTEMD_UNIT=" + unbound,
-		"+", "_UID=0", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",
+		"+", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",
 		"+", "_SYSTEMD_UNIT=" + core, "SYSLOG_IDENTIFIER=pfblockerng",
 		// journald's count of what its rate limit dropped.
 		"+", "_SYSTEMD_UNIT=systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT=" + core}
