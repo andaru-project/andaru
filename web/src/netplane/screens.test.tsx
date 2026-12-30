@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { api } from './api';
-import type { Device, DiagnosticResult, Link, NetplaneEvent, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
+import type { Device, DiagnosticResult, Link, NetplaneEvent, NetworkState, TargetConfig, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
 import { App } from './App';
 import { PortFaceplate } from './components/PortFaceplate';
 import { TopologyView } from './components/TopologyView';
@@ -559,6 +559,49 @@ describe('VlanFlowCanvas', () => {
     for (let i = 1; i < endpoints.length; i++) {
       expect(endpoints[i].hitW).toBeLessThanOrEqual(endpoints[i].y1 - endpoints[i - 1].y1 + 1e-6);
     }
+  });
+});
+
+describe('App with a device that could not be read', () => {
+  const failed: TargetConfig = {
+    id: 't2', name: 'Attic', driver: 'snmp', endpoint: 'x', enabled: true, poll_interval: 60e9,
+    status: { last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
+  };
+  function serve(state: NetworkState, targets: TargetConfig[]) {
+    vi.spyOn(api, 'getState').mockResolvedValue(state);
+    vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
+    vi.spyOn(api, 'getVLANFlow').mockResolvedValue(emptyFlow);
+    vi.spyOn(api, 'listTargets').mockResolvedValue(targets);
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
+  }
+
+  it('counts it on the Overview and never says that all is well', async () => {
+    serve({ ...emptyState, devices: [device] }, [{ ...failed, id: 't1', name: 'Switch', status: {} }, failed]);
+    wrap(<App />);
+    expect(await screen.findByText('Attic is unreachable')).toBeInTheDocument();
+    expect(screen.getByText(/connection refused/)).toBeInTheDocument();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    for (const text of ['All online', 'All clear']) expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+
+  it('names it on the Devices page', async () => {
+    serve(emptyState, [failed]);
+    wrap(<App />, '/network/devices');
+    expect(await screen.findByText(/Attic: .*connection refused/)).toBeInTheDocument();
+  });
+
+  it('leaves it to its last state when it was read before', async () => {
+    serve({ ...emptyState, devices: [{ ...device, target_id: 't2', online: false }] }, [failed]);
+    wrap(<App />);
+    expect(await screen.findByText('Switch is unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('Attic is unreachable')).not.toBeInTheDocument();
+    expect(screen.getByText('0 / 1')).toBeInTheDocument();
+  });
+
+  it('says that devices are still being read, until they were', async () => {
+    serve({ ...emptyState, awaiting_first_read: true }, []);
+    wrap(<App />);
+    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
   });
 });
 

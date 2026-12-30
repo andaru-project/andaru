@@ -3,7 +3,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -159,11 +158,8 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		},
 	}
 
-	fleet, err := openFleetService(ctx, dir, netplaneService(t), devices, local, nil)
-	if err != nil {
-		t.Fatalf("openFleetService: %v", err)
-	}
-	defer func() { _ = fleet.Close() }()
+	fleet := openFleetService(ctx, dir, netplaneService(t), devices, local, nil)
+	defer fleet.Close()
 
 	handler := newHandlerWithFleet(local.ReadLinks, http.NotFoundHandler(), nil, nil, fleet)
 
@@ -195,11 +191,24 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		t.Fatalf("POST /api/v1/fleet/targets with local://engine = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 
+	// Whoever may read the state learns from it alone whether the devices were read, without the right to list the targets.
+	fleetState := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, withCaps(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/state", nil), authz.StatusRead))
+		return rec.Body.String()
+	}
+	if got := fleetState(); !strings.Contains(got, `"awaiting_first_read":true`) {
+		t.Fatalf("state before the host was read = %s", got)
+	}
+
 	// Trigger local host refresh and verify local Andaru appears in topology and VLAN flow.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets/local/poll", nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/v1/fleet/targets/local/poll = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := fleetState(); !strings.Contains(got, `"awaiting_first_read":false`) {
+		t.Fatalf("state after the host was read = %s", got)
 	}
 
 	rec = httptest.NewRecorder()
@@ -363,14 +372,6 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 			t.Fatalf("after POST %s = %d %s: last_error listed = %v, want %v: %s", step.path, posted.Code, posted.Body, got, step.wantError, list)
 		}
 	}
-
-	// Fleet unavailable fallback returns 503 without taking down core engine.
-	unavail := newHandlerWithFleet(local.ReadLinks, http.NotFoundHandler(), nil, nil, fleetUnavailableHandler())
-	rec = httptest.NewRecorder()
-	unavail.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/topology", nil)))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("fleet unavailable status = %d, want 503", rec.Code)
-	}
 }
 
 // netplaneService runs andaru-netplane in the test, and is its socket.
@@ -429,11 +430,8 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 		{"removed, poll succeeds", http.MethodDelete, "/targets/sw", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{}, nil)
-			if err != nil {
-				t.Fatalf("openFleetService: %v", err)
-			}
-			defer func() { _ = fleet.Close() }()
+			fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{}, nil)
+			defer fleet.Close()
 			held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
 			if err := fleet.reg.Register(held); err != nil {
 				t.Fatal(err)
@@ -473,13 +471,10 @@ func TestFleetChangeDuringManualPoll(t *testing.T) {
 // The built-in target says when this host could not be read, as a polled one does.
 func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	var readErr error
-	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{
+	fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, readErr },
 	}, nil)
-	if err != nil {
-		t.Fatalf("openFleetService: %v", err)
-	}
-	defer func() { _ = fleet.Close() }()
+	defer fleet.Close()
 	for _, readErr = range []error{nil, errors.New("netlink refused")} {
 		if err := fleet.refreshLocal(t.Context()); (err != nil) != (readErr != nil) {
 			t.Fatalf("refreshLocal = %v with links error %v", err, readErr)
@@ -509,9 +504,7 @@ func TestFleetSaveDoesNotWaitForAPoll(t *testing.T) {
 			call(http.MethodPost, "/targets", `{"id":"other","driver":"snmp","endpoint":"192.0.2.10","enabled":false,"secrets":{"community":"c"}}`)
 			close(held.release)
 			<-polled
-			if err := fleet.Close(); err != nil {
-				t.Error(err)
-			}
+			fleet.Close()
 		})
 	}
 }
@@ -524,12 +517,9 @@ func startedFleet(t *testing.T, drv npdriver.Driver) (*fleetService, func(method
 
 func startedFleetWith(t *testing.T, devices fleetDevices, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), devices, localHostSource{
+	fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), devices, localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no host here") },
 	}, nil)
-	if err != nil {
-		t.Fatalf("openFleetService: %v", err)
-	}
 	if err := fleet.reg.Register(drv); err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +542,7 @@ func startedFleetWith(t *testing.T, devices fleetDevices, drv npdriver.Driver) (
 			ifMatch = `"` + id + "." + version(id) + `"`
 		}
 		rec := callFleet(fleet, method, path, body, ifMatch)
-		if rec.Code != http.StatusOK && rec.Code != http.StatusNotFound {
+		if rec.Code != http.StatusOK && rec.Code != http.StatusNotFound && !strings.Contains(rec.Body.String(), "NOT_READ_YET") {
 			t.Errorf("%s %s = %d: %s", method, path, rec.Code, rec.Body.String())
 		}
 	}
@@ -595,9 +585,7 @@ func TestFleetEndsRunningPolls(t *testing.T) {
 				call(http.MethodGet, "/state", "")
 				<-drv.started
 			}
-			if err := fleet.Close(); err != nil {
-				t.Error(err)
-			}
+			fleet.Close()
 			if len(drv.ended) != 1 {
 				t.Error("the engine stopped before its poll did")
 			}
@@ -625,12 +613,11 @@ func TestFleetPollsOnlyWhenRead(t *testing.T) {
 		{http.MethodGet, "/state", "", 1},
 		{http.MethodGet, "/devices", "", 1},
 		{http.MethodGet, "/devices/d", "", 1},
-		{http.MethodGet, "/devices/d/links/lan1/samples", "", 1},
 		{http.MethodGet, "/topology", "", 1},
 		{http.MethodGet, "/vlans/flow", "", 1},
 		{http.MethodGet, "/clients", "", 1},
 		{http.MethodPost, "/diagnostics", `{"kind":"fdb_lookup","target":"192.0.2.9"}`, 1},
-		{http.MethodPost, "/diagnostics", `{"kind":"ping","target":"192.0.2.9","device_id":"d"}`, 0},
+		{http.MethodPost, "/diagnostics", `{"kind":"ping","target":"192.0.2.9","device_id":"d"}`, 1}, // not read yet: asking again finds it
 		{http.MethodHead, "/state", "", 0},
 		{http.MethodGet, "/targets", "", 0},
 		{http.MethodGet, "/health", "", 0},
@@ -642,9 +629,7 @@ func TestFleetPollsOnlyWhenRead(t *testing.T) {
 			if tc.path != "" {
 				call(tc.method, tc.path, tc.body)
 			}
-			if err := fleet.Close(); err != nil { // waits for the polls that were started
-				t.Error(err)
-			}
+			fleet.Close() // waits for the polls that were started
 			if got := drv.polls.Load(); got != tc.want {
 				t.Errorf("%d polls, want %d", got, tc.want)
 			}
@@ -658,15 +643,11 @@ func TestFleetPollsSavedDevicesAfterAStart(t *testing.T) {
 	drv := &endlessDriver{started: make(chan struct{}), ended: make(chan struct{}, 1)}
 	fleet, call := startedFleetWith(t, devices, drv)
 	call(http.MethodPost, "/targets", `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`)
-	if err := fleet.Close(); err != nil {
-		t.Fatal(err)
-	}
+	fleet.Close()
 	fleet, call = startedFleetWith(t, devices, drv)
 	call(http.MethodGet, "/state", "")
 	<-drv.started
-	if err := fleet.Close(); err != nil {
-		t.Error(err)
-	}
+	fleet.Close()
 }
 
 // What another save makes of the devices, such as a restore, polls none before the next read, and ends the polls that run
@@ -702,9 +683,7 @@ func TestFleetFollowsWithoutPolling(t *testing.T) {
 		t.Error("the polls of before a removal go on, or none can start after it")
 	}
 	call(http.MethodGet, "/state", "")
-	if err := fleet.Close(); err != nil {
-		t.Error(err)
-	}
+	fleet.Close()
 	if got := drv.polls.Load(); got != 1 {
 		t.Errorf("a removed device was polled: %d polls", got)
 	}
@@ -715,9 +694,7 @@ func TestFleetSavesNumbersAsWritten(t *testing.T) {
 	devices := &memoryDevices{}
 	fleet, call := startedFleetWith(t, devices, &countingDriver{})
 	call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9","settings":{"limit":9007199254740993}}`)
-	if err := fleet.Close(); err != nil {
-		t.Error(err)
-	}
+	fleet.Close()
 	if got := devices.saved["sw"].Settings["limit"]; got != json.Number("9007199254740993") {
 		t.Errorf("saved %v", got)
 	}
@@ -731,9 +708,7 @@ func TestFleetEventStreamPollsNothing(t *testing.T) {
 	ctx, hangUp := context.WithCancel(t.Context())
 	hangUp()
 	fleet.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, fleetAPIPrefix+"/events/stream", nil))
-	if err := fleet.Close(); err != nil {
-		t.Error(err)
-	}
+	fleet.Close()
 	if got := drv.polls.Load(); got != 0 {
 		t.Errorf("%d polls, want none", got)
 	}
@@ -742,20 +717,17 @@ func TestFleetEventStreamPollsNothing(t *testing.T) {
 // The service follows what other saves, such as a restore, make of the devices. One they did not change keeps its state.
 func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	devices := &memoryDevices{}
-	fleet, err := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = fleet.Close() }()
+	fleet := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{}, nil)
+	defer fleet.Close()
 	device := func(id, endpoint string) config.NetplaneDevice {
 		return config.NetplaneDevice{ID: id, Driver: "snmp", Endpoint: endpoint, Enabled: true, PollInterval: time.Minute, Version: "0"}
 	}
-	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, device("same", "a"), device("changed", "b"), device("moved", "b"), device("removed", "c")); err != nil {
+	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, device("same", "a"), device("changed", "b"), device("moved", "b"), device("off", "b"), device("removed", "c"), device("site", "f"), device("driver", "g")); err != nil {
 		t.Fatal(err)
 	}
 	fleet.catchUp(t.Context())
-	for _, id := range []string{"same", "changed", "moved", "removed"} {
-		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
+	for _, id := range []string{"same", "changed", "moved", "off", "removed", "site", "driver"} {
+		if _, err := fleet.store.SaveSnapshot(&npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -764,15 +736,37 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	restored.Secrets = map[string]secret.SecretValue{"community": "new"}
 	same := devices.saved["same"]
 	same.Version = "9" // saved again, as it was
-	devices.saved = map[string]config.NetplaneDevice{"same": same, "changed": restored, "moved": device("moved", "e"), "new": device("new", "d")}
+	off := devices.saved["off"]
+	off.Enabled = false
+	site, driver := devices.saved["site"], devices.saved["driver"]
+	site.Settings = map[string]any{"site": "other"} // of the same UniFi controller, which reads other devices
+	driver.Driver = "unifi"
+	devices.saved = map[string]config.NetplaneDevice{"site": site, "driver": driver, "same": same, "changed": restored, "moved": device("moved", "e"), "off": off, "new": device("new", "d")}
 	fleet.catchUp(t.Context())
-	if got := fleet.targets; len(got) != 4 || got["same"].Generation != before["same"].Generation || got["same"].Version != "9" ||
+	if got := fleet.targets; len(got) != 7 || got["same"].Generation != before["same"].Generation || got["same"].Version != "9" ||
 		got["changed"].Generation == before["changed"].Generation || got["changed"].ResolvedSecrets["community"] != "new" || got["new"].Endpoint != "d" {
 		t.Fatalf("polled %+v, before %+v", got, before)
 	}
-	// Another device may answer at a new address: what was read at the old one is not shown as its state.
-	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 2 || slices.ContainsFunc(state.Devices, func(d npmodel.Device) bool { return d.ID != "seen-by-same" && d.ID != "seen-by-changed" }) {
-		t.Fatalf("still shown: %+v, %v", state, err)
+	// Nothing is shown of a device that is gone or off. Another device may answer at a new address, to another driver or
+	// for other settings: what was read before is not shown as its state.
+	if state := fleet.store.LoadState(); len(state.Devices) != 2 || slices.ContainsFunc(state.Devices, func(d npmodel.Device) bool { return d.ID != "seen-by-same" && d.ID != "seen-by-changed" }) {
+		t.Fatalf("still shown: %+v", state)
+	}
+}
+
+// Two reads of this host at once could end in the wrong order, the older one last.
+func TestFleetReadsThisHostOnceAtATime(t *testing.T) {
+	var fleet *fleetService
+	reads := 0
+	fleet = openFleetService(t.Context(), t.TempDir(), "", &memoryDevices{}, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) {
+		if reads++; fleet.localMu.TryLock() {
+			t.Error("another read of this host could start now")
+		}
+		return nil, nil
+	}}, nil)
+	defer fleet.Close()
+	if err := fleet.refreshLocal(t.Context()); err != nil || reads != 1 {
+		t.Fatal(err, reads)
 	}
 }
 
@@ -780,11 +774,8 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 func TestFleetReadsTheDevicesAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		devices := &memoryDevices{readErr: errors.New("the store is busy")}
-		fleet, err := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no links") }}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = fleet.Close() }()
+		fleet := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no links") }}, nil)
+		defer fleet.Close()
 		fleet.Start(t.Context())
 		fleet.nudge()
 		synctest.Wait()
@@ -800,71 +791,4 @@ func TestFleetReadsTheDevicesAgain(t *testing.T) {
 			t.Fatal("the saved device is not followed")
 		}
 	})
-}
-
-// The last readings of a device are deleted only once it is known to be gone or off, and until that worked.
-func TestFleetClearsTheReadingsOfUnpolledDevices(t *testing.T) {
-	dir, devices := t.TempDir(), &memoryDevices{}
-	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, config.NetplaneDevice{ID: "sw", Driver: "snmp", Endpoint: "a", Enabled: true, PollInterval: time.Minute, Version: "0"}); err != nil {
-		t.Fatal(err)
-	}
-	open := func() *fleetService {
-		t.Helper()
-		fleet, err := openFleetService(t.Context(), dir, "", devices, localHostSource{}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fleet
-	}
-	shown := func(fleet *fleetService) int {
-		t.Helper()
-		state, err := fleet.store.LoadState(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(state.Devices)
-	}
-	fleet := open()
-	for _, id := range []string{"sw", "gone"} { // the engine stopped before it deleted those of a removed device
-		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := fleet.Close(); err != nil {
-		t.Fatal(err)
-	}
-	devices.readErr = errors.New("the store is busy")
-	fleet = open()
-	defer func() { _ = fleet.Close() }()
-	if shown(fleet) != 2 {
-		t.Fatal("deleted without knowing the saved devices")
-	}
-	devices.readErr = nil
-	fleet.catchUp(t.Context())
-	if shown(fleet) != 1 {
-		t.Fatal("a removed device is still shown once the saved devices are known")
-	}
-
-	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "netplane.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER stuck BEFORE DELETE ON devices BEGIN SELECT RAISE(ABORT, 'stuck'); END`); err != nil {
-		t.Fatal(err)
-	}
-	off := devices.saved["sw"]
-	off.Enabled = false
-	devices.saved["sw"] = off
-	fleet.catchUp(t.Context())
-	if shown(fleet) != 1 {
-		t.Fatal("the trigger did not hold the delete back")
-	}
-	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER stuck`); err != nil {
-		t.Fatal(err)
-	}
-	fleet.catchUp(t.Context()) // after any other save
-	if shown(fleet) != 0 {
-		t.Fatal("a device that is off is still shown")
-	}
 }

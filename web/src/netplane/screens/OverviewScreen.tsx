@@ -22,6 +22,7 @@ import {
 import { engineText, locale, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
+import type { UnreadTarget } from '../useFleetData';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
 import { formatTime, formatTimestamp, useTimeZone } from '../../timezone';
 import {
@@ -41,6 +42,8 @@ interface Props {
   events: NetplaneEvent[];
   sseConnected: boolean;
   devicesById: Map<string, Device>;
+  /** The targets that failed and have no device in the state. */
+  unreadTargets?: UnreadTarget[];
 }
 
 export function OverviewScreen({
@@ -50,6 +53,7 @@ export function OverviewScreen({
   events,
   sseConnected,
   devicesById,
+  unreadTargets = [],
 }: Props) {
   const navigate = useNavigate();
   const timeZone = useTimeZone();
@@ -65,6 +69,8 @@ export function OverviewScreen({
 
   const onlineDevices = devices.filter((d) => d.online).length;
   const offlineDevices = devices.filter((d) => !d.online);
+  const offlineCount = offlineDevices.length + unreadTargets.length;
+  const deviceCount = devices.length + unreadTargets.length;
   const drivers = Array.from(new Set(devices.map((d) => d.driver)));
 
   const onlineClients = clients.filter((c) => c.online);
@@ -74,7 +80,7 @@ export function OverviewScreen({
   const leakCount = findings.filter((f) => f.kind === 'leak').length;
 
   const sfpAlerts = getSfpAlerts(links);
-  const totalAttention = offlineDevices.length + findings.length + sfpAlerts.length;
+  const totalAttention = offlineCount + findings.length + sfpAlerts.length;
 
   // WAN & PoE KPI: only render fields the API actually returned.
   const primaryGw = gateways.find((g) => g.is_default) ?? gateways[0] ?? null;
@@ -117,11 +123,11 @@ export function OverviewScreen({
       <div className="np-grid-4-md">
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/devices'))}>
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
-          <Text size="xl" fw={700} ff="monospace">{onlineDevices} / {devices.length}</Text>
+          <Text size="xl" fw={700} ff="monospace">{onlineDevices} / {deviceCount}</Text>
           <Group gap={6} wrap="wrap">
-            {devices.length > 0 && (
-              <Badge size="xs" variant="dot" color={offlineDevices.length === 0 ? 'green' : 'red'}>
-                {offlineDevices.length === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineDevices.length })}
+            {deviceCount > 0 && (
+              <Badge size="xs" variant="dot" color={offlineCount === 0 ? 'green' : 'red'}>
+                {offlineCount === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineCount })}
               </Badge>
             )}
             {drivers.length > 0 && (
@@ -226,7 +232,7 @@ export function OverviewScreen({
               variant="light"
               color={
                 totalAttention > 0
-                  ? leakCount > 0 || offlineDevices.length > 0 ? 'red' : 'yellow'
+                  ? leakCount > 0 || offlineCount > 0 ? 'red' : 'yellow'
                   : flowLoaded ? 'green' : 'gray'
               }
             >
@@ -252,6 +258,16 @@ export function OverviewScreen({
                   {t('netplane.overview.attention.inspectDevice')}
                 </Button>
               }
+            />
+          ))}
+
+          {unreadTargets.map(({ id, name, driver, error }) => (
+            <AlertRow
+              key={`unread-${id}`}
+              severity="crit"
+              badge={<Badge size="xs" variant="light" color="red">{t('netplane.overview.attention.critOffline')}</Badge>}
+              title={<Text size="sm" fw={600}>{t('netplane.overview.attention.unreachable', { device: name })}</Text>}
+              subtitle={`${driver} · ${engineText(error)}`}
             />
           ))}
 

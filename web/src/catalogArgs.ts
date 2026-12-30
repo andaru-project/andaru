@@ -2938,6 +2938,7 @@ export interface CatalogArgs {
   "netplane.diagnostics.run.type": Record<never, never>;
   "netplane.diagnostics.title": Record<never, never>;
   "netplane.fleet.apiError": Record<never, never>;
+  "netplane.fleet.awaitingFirstRead": Record<never, never>;
   "netplane.fleet.connecting": Record<never, never>;
   "netplane.fleet.live": Record<never, never>;
   "netplane.fleet.pollAll": Record<never, never>;

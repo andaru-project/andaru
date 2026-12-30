@@ -23,8 +23,7 @@ COPY web/src/locales/ web/src/locales/
 COPY --from=web /src/web/dist-netplane/ web/dist-netplane/
 RUN CGO_ENABLED=0 go build -tags embedui -trimpath -buildvcs=false \
         -ldflags "-s -w -X main.Version=${VERSION}" -o /out/netplane ./cmd/netplane && \
-    # The volumes' mount points, owned by the image's user so that a fresh named volume is writable.
-    mkdir -p /out/config /out/data
+    mkdir -p /out/config
 # Netplane's license, and those of what others wrote in it.
 COPY LICENSE /licenses/
 COPY --from=web /src/web/dist-netplane-licenses/ /licenses/npm/
@@ -59,11 +58,11 @@ LABEL org.opencontainers.image.title="Netplane" \
 COPY --from=go /out/netplane /usr/bin/netplane
 COPY --from=go /licenses/ /usr/share/licenses/netplane/
 COPY --from=go --chown=65532:65532 /out/config /config
-COPY --from=go --chown=65532:65532 /out/data /data
 # distroless's nonroot user.
 USER 65532:65532
-VOLUME ["/config", "/data"]
+VOLUME ["/config"]
 EXPOSE 8099
 # A non-loopback listen needs NETPLANE_API_TOKEN (or the config's api_token_secret): without one, serve refuses to start.
 ENTRYPOINT ["/usr/bin/netplane", "serve"]
+# --db is where earlier versions kept their database, on a volume that may still be mounted: the log says it can go.
 CMD ["--config", "/config/netplane.yaml", "--db", "/data/netplane.db", "--listen", ":8099"]

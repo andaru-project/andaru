@@ -168,11 +168,8 @@ func TestSavingANameWithSeveralAddresses(t *testing.T) {
 
 func openAddressFleet(t *testing.T, dir string, devices fleetDevices) (fleet *fleetService, save func(body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), dir, netplaneService(t), devices, addressFixture(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = fleet.Close() })
+	fleet = openFleetService(t.Context(), dir, netplaneService(t), devices, addressFixture(), nil)
+	t.Cleanup(fleet.Close)
 	return fleet, func(body string) *httptest.ResponseRecorder {
 		return callFleet(fleet, http.MethodPost, "/targets", body, "")
 	}

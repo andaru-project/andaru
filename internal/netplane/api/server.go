@@ -2,7 +2,6 @@
 package api
 
 import (
-	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -36,9 +35,8 @@ const (
 	apiDiagnosticUnsupported         msg.Key = "netplane.api.diagnosticUnsupported"
 	apiJSONInvalid                   msg.Key = "netplane.api.jsonInvalid"
 	apiPollFailed                    msg.Key = "netplane.api.pollFailed"
+	apiNotReadYet                    msg.Key = "netplane.api.notReadYet"
 	apiPollerUnavailable             msg.Key = "netplane.api.pollerUnavailable"
-	apiSinceInvalid                  msg.Key = "netplane.api.sinceInvalid"
-	apiStoreFailed                   msg.Key = "netplane.api.storeFailed"
 	apiTargetDisabled                msg.Key = "netplane.api.targetDisabled"
 	apiTargetNotFound                msg.Key = "netplane.api.targetNotFound"
 	diagnosticFdbMatched             msg.Key = "netplane.diagnostics.fdbMatched"
@@ -99,6 +97,8 @@ type Server struct {
 	csrf           *http.CrossOriginProtection
 	targetsMu      sync.RWMutex
 	targets        map[string]driver.TargetConfig
+	pollStatus     func() map[string]poller.TargetStatus        // the poller's
+	topology       func() (*store.NetworkState, topology.Graph) // the poller's
 }
 
 // New constructs a Server ready to mount on an http.Server.
@@ -120,6 +120,11 @@ func New(opts Options) *Server {
 	for _, t := range opts.Targets {
 		s.targets[t.ID] = t
 	}
+	polls := opts.Poller
+	if polls == nil { // nothing polls: no target has a status
+		polls = poller.New(opts.Registry, opts.Store, nil, opts.Logger)
+	}
+	s.pollStatus, s.topology = polls.Status, polls.Topology
 
 	s.registerRoutes()
 	s.opts.AllowedHosts = make([]string, len(opts.AllowedHosts)) // never alias the caller's slice
@@ -165,7 +170,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/state", s.read(s.handleState))
 	s.mux.HandleFunc("GET /api/v1/devices", s.read(s.handleListDevices))
 	s.mux.HandleFunc("GET /api/v1/devices/{id}", s.read(s.handleGetDevice))
-	s.mux.HandleFunc("GET /api/v1/devices/{id}/links/{ifName}/samples", s.read(s.handleLinkSamples))
 	s.mux.HandleFunc("GET /api/v1/topology", s.read(s.handleTopology))
 	s.mux.HandleFunc("GET /api/v1/vlans/flow", s.read(s.handleVLANFlow))
 	s.mux.HandleFunc("GET /api/v1/clients", s.read(s.handleClients))
@@ -247,40 +251,54 @@ func (s *Server) noteRead() {
 	}
 }
 
-func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
+// stateView is the state, and whether what it lacks may only not have been read yet.
+type stateView struct {
+	*store.NetworkState
+	AwaitingFirstRead bool `json:"awaiting_first_read"`
+}
+
+func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
+	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
+	// the next read, and never the other way round.
+	awaiting := s.awaitingFirstRead()
+	writeJSON(w, http.StatusOK, stateView{s.opts.Store.LoadState(), awaiting})
+}
+
+// awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
+func (s *Server) awaitingFirstRead() bool {
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
+	statuses := s.pollStatus()
+	for id, t := range s.targets {
+		if t.Enabled && !statuses[id].ReadOrGivenUp() {
+			return true
+		}
+	}
+	return false
+}
+
+// writeNoDevice answers for a device that the state lacks. awaiting is from before the state was loaded: then the device
+// may only not have been read yet.
+func writeNoDevice(w http.ResponseWriter, id string, awaiting bool) {
+	if awaiting {
+		writeKeyed(w, http.StatusServiceUnavailable, "NOT_READ_YET", msg.New(apiNotReadYet))
 		return
 	}
-	writeJSON(w, http.StatusOK, state)
+	writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": id}))
 }
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
+	state := s.opts.Store.LoadState()
 	writeJSON(w, http.StatusOK, map[string]any{"items": state.Devices})
 }
 
 func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	var found *model.Device
-	for i := range state.Devices {
-		if state.Devices[i].ID == id {
-			found = &state.Devices[i]
-			break
-		}
-	}
+	awaiting := s.awaitingFirstRead()
+	state := s.opts.Store.LoadState()
+	found := state.Device(id)
 	if found == nil {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": id}))
+		writeNoDevice(w, id, awaiting)
 		return
 	}
 
@@ -305,60 +323,17 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-func (s *Server) handleLinkSamples(w http.ResponseWriter, r *http.Request) {
-	deviceID := r.PathValue("id")
-	ifName := r.PathValue("ifName")
-	since := time.Now().UTC().Add(-1 * time.Hour)
-	if raw := r.URL.Query().Get("since"); raw != "" {
-		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
-			since = time.Now().UTC().Add(-d)
-		} else if ts, err := time.Parse(time.RFC3339, raw); err == nil {
-			since = ts.UTC()
-		} else {
-			writeKeyed(w, http.StatusBadRequest, "INVALID_PARAM", msg.New(apiSinceInvalid))
-			return
-		}
-	}
-
-	if kept := time.Now().UTC().Add(-s.opts.Store.Retention()); since.Before(kept) {
-		since = kept
-	}
-	samples, err := s.opts.Store.QueryLinkSamples(r.Context(), deviceID, ifName, since)
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": samples})
-}
-
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
-	if raw, ok, err := s.opts.Store.LoadTopologyRaw(r.Context()); err == nil && ok {
-		writeRawJSON(w, raw)
-		return
-	}
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	writeJSON(w, http.StatusOK, topology.Solve(state, time.Now().UTC()))
+	_, graph := s.topology()
+	writeJSON(w, http.StatusOK, graph)
 }
 
 func (s *Server) handleVLANFlow(w http.ResponseWriter, r *http.Request) {
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	writeJSON(w, http.StatusOK, vlanflow.Analyze(state, topology.Solve(state, time.Now().UTC())))
+	writeJSON(w, http.StatusOK, vlanflow.Analyze(s.topology()))
 }
 
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
-	state, err := s.opts.Store.LoadState(r.Context())
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
+	state := s.opts.Store.LoadState()
 	onlineOnly := r.URL.Query().Get("online") == "true"
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
 
@@ -393,12 +368,9 @@ type targetView struct {
 }
 
 func (s *Server) handleListTargets(w http.ResponseWriter, _ *http.Request) {
-	var statuses map[string]poller.TargetStatus
 	s.targetsMu.RLock()
 	// Read after the targets: a saved target's old status is dropped before the target is replaced here.
-	if s.opts.Poller != nil {
-		statuses = s.opts.Poller.Status()
-	}
+	statuses := s.pollStatus()
 	items := make([]targetView, 0, len(s.targets))
 	for _, t := range s.targets {
 		item := targetView{TargetConfig: t} // ResolvedSecrets is json:"-"
@@ -422,7 +394,7 @@ func (s *Server) handlePollTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cfg.Enabled {
-		// Startup pruned its stored state; a manual poll would bring the devices back.
+		// Nothing is shown of it; a manual poll would bring its devices back.
 		writeKeyed(w, http.StatusConflict, "TARGET_DISABLED", msg.New(apiTargetDisabled).With(map[string]any{"id": id}))
 		return
 	}
@@ -469,12 +441,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	// Built-in cross-vendor fdb_lookup resolves any MAC or IP against merged state.
 	if req.Kind == model.DiagFdbLookup {
 		s.noteRead()
-		res, err := s.runFdbLookup(r.Context(), req, started)
-		if err != nil {
-			writeKeyed(w, http.StatusInternalServerError, "DIAG_ERROR", msg.Wrap(apiDiagnosticFailed, err))
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, s.runFdbLookup(req, started))
 		return
 	}
 
@@ -482,13 +449,11 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.New(diagnosticsDeviceRequired))
 		return
 	}
-	dev, ok, err := s.opts.Store.GetDevice(r.Context(), req.DeviceID)
-	if err != nil {
-		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))
-		return
-	}
-	if !ok {
-		writeKeyed(w, http.StatusNotFound, "NOT_FOUND", msg.New(apiDeviceNotFound).With(map[string]any{"id": req.DeviceID}))
+	awaiting := s.awaitingFirstRead()
+	dev := s.opts.Store.LoadState().Device(req.DeviceID)
+	if dev == nil {
+		s.noteRead() // which reads the devices, so that asking again finds it
+		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
 	s.targetsMu.RLock()
@@ -556,11 +521,9 @@ func sameIP(a, b string) bool {
 	return pa.Unmap() == pb.Unmap()
 }
 
-func (s *Server) runFdbLookup(ctx context.Context, req model.DiagnosticRequest, started time.Time) (*model.DiagnosticResult, error) {
-	state, err := s.opts.Store.LoadState(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *model.DiagnosticResult {
+	awaiting := s.awaitingFirstRead()
+	state := s.opts.Store.LoadState()
 
 	query := strings.TrimSpace(req.Target)
 	targetMAC, macErr := model.NormalizeMAC(query)
@@ -620,6 +583,9 @@ func (s *Server) runFdbLookup(ctx context.Context, req model.DiagnosticRequest, 
 
 	found := targetMAC != "" && (len(fdbHits) > 0 || len(clientHits) > 0)
 	summary := msg.New(diagnosticFdbNoMatch).With(map[string]any{"query": query})
+	if awaiting {
+		summary = msg.New(apiNotReadYet)
+	}
 	if found {
 		summary = msg.New(diagnosticFdbMatched).With(map[string]any{"mac": targetMAC, "fdb": len(fdbHits), "clients": len(clientHits)})
 	}
@@ -639,5 +605,5 @@ func (s *Server) runFdbLookup(ctx context.Context, req model.DiagnosticRequest, 
 			"fdb":     fdbHits,
 			"clients": clientHits,
 		},
-	}, nil
+	}
 }

@@ -12378,7 +12378,7 @@
         "summary": "Read current fleet network state",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -12429,6 +12429,9 @@
         "operationId": "getFleetDevice",
         "summary": "Read fleet device details",
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": {
             "description": "OK"
           },
@@ -12440,32 +12443,6 @@
       "head": {
         "operationId": "headGetFleetDevice",
         "summary": "Check read fleet device details",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/api/v1/fleet/devices/{id}/links/{ifName}/samples": {
-      "get": {
-        "operationId": "listFleetLinkSamples",
-        "summary": "Read link telemetry samples",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      },
-      "head": {
-        "operationId": "headListFleetLinkSamples",
-        "summary": "Check read link telemetry samples",
         "responses": {
           "200": {
             "description": "OK"
@@ -12643,8 +12620,11 @@
     "/api/v1/fleet/diagnostics": {
       "post": {
         "operationId": "runFleetDiagnostic",
-        "summary": "Run a fleet diagnostic probe and return its result, which is not saved",
+        "summary": "Run a fleet diagnostic probe and return its result, which is not saved (a ping or traceroute from this firewall itself leaves its output in the system log)",
         "responses": {
+          "503": {
+            "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
+          },
           "200": {
             "description": "Diagnostic completed"
           },

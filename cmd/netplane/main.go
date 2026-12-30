@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -62,7 +61,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Path to netplane YAML configuration file")
 	listen := fs.String("listen", "", "Override HTTP listen address (default 127.0.0.1:8099 without token, :8099 with token)")
-	dbPath := fs.String("db", "", "Override SQLite database path")
+	dbPath := fs.String("db", "", "Where an older version kept its database; nothing is stored there")
 	haOptions := fs.String("ha-options", "", "Home Assistant add-on options.json to export as environment (api_token, secrets)")
 	allowUnauth := fs.Bool("allow-unauthenticated", false, "Allow serving the API without a token on non-loopback addresses")
 	if err := fs.Parse(args); err != nil {
@@ -97,7 +96,6 @@ func runServe(args []string) error {
 				TrustIngressProxy: *haOptions != "",
 				ResolvedAPIToken:  token,
 			},
-			Retention: 24 * time.Hour,
 		}
 	}
 	if *listen != "" {
@@ -118,27 +116,11 @@ func runServe(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	st, err := store.Open(ctx, cfg.Server.DBPath)
-	if err != nil {
-		return err
+	// Left alone, as it may be any file by now: what an older version kept there held no settings and no credentials.
+	if _, err := os.Lstat(cfg.Server.DBPath); err == nil {
+		logger.Info("the database of an older version is not used any more; if this file is that one, it can be deleted", "path", cfg.Server.DBPath)
 	}
-	defer func() { _ = st.Close() }()
-	st.SetRetention(cfg.Retention)
-
-	if *cfgPath != "" {
-		if err := pruneTargets(ctx, st, cfg.Targets); err != nil {
-			return fmt.Errorf("prune stale targets: %w", err)
-		}
-		for _, t := range cfg.Targets {
-			if !t.Enabled {
-				continue // disabled targets keep no stored state
-			}
-			if err := st.UpsertTarget(ctx, t); err != nil {
-				return fmt.Errorf("persist target %s: %w", t.ID, err)
-			}
-		}
-	}
-
+	st := store.New()
 	reg := driver.NewRegistry()
 	registerDrivers(reg)
 
@@ -200,22 +182,6 @@ func runServe(args []string) error {
 		polls.Wait()
 		return err
 	}
-}
-
-// pruneTargets drops what is stored of every target that is gone, disabled, or has another address or driver now: a
-// read gets what is stored, and that would be another device's.
-func pruneTargets(ctx context.Context, st *store.Store, targets []driver.TargetConfig) error {
-	stored, err := st.ListTargets(ctx)
-	if err != nil {
-		return err
-	}
-	keep := map[string]bool{}
-	for _, t := range targets {
-		keep[t.ID] = t.Enabled && !slices.ContainsFunc(stored, func(old driver.TargetConfig) bool {
-			return old.ID == t.ID && (old.Driver != t.Driver || old.Endpoint != t.Endpoint)
-		})
-	}
-	return st.PruneTargets(ctx, keep)
 }
 
 func registerDrivers(reg *driver.Registry) {

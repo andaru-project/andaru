@@ -59,10 +59,7 @@ func TestFleetStreamFollowsItsCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer audits.Close()
-	fleet, err := openFleetService(ctx, t.TempDir(), netplaneService(t), configuration, localHostSource{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	fleet := openFleetService(ctx, t.TempDir(), netplaneService(t), configuration, localHostSource{}, nil)
 	defer fleet.Close()
 
 	checks := &sessionChecks{Store: store, passed: make(chan string)}

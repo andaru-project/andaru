@@ -14,8 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -87,18 +85,8 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 
 func newTestServer(t *testing.T, token string) (*Server, *events.Bus) {
 	t.Helper()
-	return newTestServerIn(t, t.TempDir(), token)
-}
-
-// newTestServerIn keeps the server's database, api.db, in dir.
-func newTestServerIn(t *testing.T, dir, token string) (*Server, *events.Bus) {
-	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(dir, "api.db"))
-	if err != nil {
-		t.Fatalf("Open store: %v", err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := store.New()
 
 	reg := driver.NewRegistry()
 	_ = reg.Register(apiMockDriver{})
@@ -216,14 +204,14 @@ func TestAPIEndpointsAndIngressAndAuth(t *testing.T) {
 		t.Fatalf("ingress health missing targets: %s", rec.Body.String())
 	}
 
-	// Escaped slashes in an interface name still route after the ingress prefix is stripped.
-	req = httptest.NewRequest("GET", "/api/hassio_ingress/abc123/api/v1/devices/mock:02:51:0a:00:00:01/links/Gi1%2F0%2F1/samples", nil)
+	// Escaped slashes in a path value still route after the ingress prefix is stripped.
+	req = httptest.NewRequest("GET", "/api/hassio_ingress/abc123/api/v1/devices/Gi1%2F0%2F1", nil)
 	req.RemoteAddr = "172.30.32.2:40000"
 	req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abc123")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("ingress escaped link name = %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Gi1/0/1") {
+		t.Fatalf("ingress escaped device ID = %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Browser UI cookie carries the token; a wrong cookie is rejected.
@@ -287,14 +275,13 @@ func TestAPIEndpointsAndIngressAndAuth(t *testing.T) {
 		t.Fatalf("targets leaked secret or failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// OpenAPI, state, topology, clients, link samples, manual poll.
+	// OpenAPI, state, topology, clients, manual poll.
 	for _, path := range []string{
 		"/api/v1/openapi.json",
 		"/api/v1/state",
 		"/api/v1/topology",
 		"/api/v1/vlans/flow",
 		"/api/v1/clients?online=true&q=nas",
-		"/api/v1/devices/mock:02:51:0a:00:00:01/links/lan1/samples?since=1h",
 	} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Header.Set("Authorization", "Bearer secret-api-tok")
@@ -380,7 +367,7 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		t.Fatalf("ping diag = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Error & edge paths: static asset, unknown API route, 404 device, 404 target, bad since, bad JSON, missing fdb_lookup.
+	// Error & edge paths: static asset, unknown API route, 404 device, 404 target, bad JSON, missing fdb_lookup.
 	for _, tc := range []struct {
 		method, path, body string
 		want               int
@@ -389,7 +376,6 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		{"GET", "/api/v1/nope", "", http.StatusNotFound},
 		{"GET", "/api/v1/devices/missing", "", http.StatusNotFound},
 		{"POST", "/api/v1/targets/missing/poll", "", http.StatusNotFound},
-		{"GET", "/api/v1/devices/mock:02:51:0a:00:00:01/links/lan1/samples?since=notaduration", "", http.StatusBadRequest},
 		{"POST", "/api/v1/diagnostics", `{bad json`, http.StatusBadRequest},
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","target":"1.1.1.1"}`, http.StatusBadRequest},
 		{"POST", "/api/v1/diagnostics", `{"kind":"ping","device_id":"missing","target":"1.1.1.1"}`, http.StatusNotFound},
@@ -427,45 +413,6 @@ func TestDiagnosticsFdbLookupAndDeviceRPC(t *testing.T) {
 		srv.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
 		if got := strings.TrimSpace(w.Body.String()); got != tc.want {
 			t.Errorf("%s %s body = %s, want %s", tc.method, tc.path, got, tc.want)
-		}
-	}
-}
-
-// A result goes back to whoever ran the diagnostic and is written nowhere in the database, whatever the table.
-func TestDiagnosticResultsAreNotSaved(t *testing.T) {
-	dir := t.TempDir()
-	srv, _ := newTestServerIn(t, dir, "")
-
-	for _, body := range []string{
-		`{"kind":"fdb_lookup","target":"not-kept.example"}`,
-		`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"not-kept.example"}`,
-	} {
-		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(body)))
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not-kept.example") {
-			t.Fatalf("POST %s = %d %s", body, rec.Code, rec.Body.String())
-		}
-	}
-
-	// The database and its write-ahead log hold every write so far: the device's name shows that a saved text is found.
-	files, err := filepath.Glob(filepath.Join(dir, "api.db*"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved []byte
-	for _, name := range files {
-		raw, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		saved = append(saved, raw...)
-	}
-	if !bytes.Contains(saved, []byte("LG510S")) {
-		t.Fatal("the saved device is not in the database files")
-	}
-	for _, text := range []string{"not-kept.example", "3/3 received"} {
-		if bytes.Contains(saved, []byte(text)) {
-			t.Errorf("the database holds %q from a diagnostic's result", text)
 		}
 	}
 }
@@ -713,28 +660,120 @@ func TestBrowserGuards(t *testing.T) {
 	}
 }
 
-// Samples older than they are kept are not given out, also when no poll has removed them yet.
-func TestSamplesEndAtTheRetention(t *testing.T) {
+// An answer says whether devices may be missing only because they were not read yet: until each enabled target was read
+// once or failed twice, and again after one is added, enabled or changed.
+func TestStateSaysWhetherItAwaitsAFirstRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		srv, _ := newTestServer(t, "")
-		began := time.Now()
-		if _, err := srv.opts.Store.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "old", CollectedAt: began,
-			Links: []model.Link{{DeviceID: "d", IfName: "p1", Rates: &model.PortRates{RxBps: 1}}}}); err != nil {
-			t.Fatal(err)
+		reg := driver.NewRegistry()
+		_ = reg.Register(apiMockDriver{})
+		st := store.New()
+		sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+		srv := New(Options{Store: st, Registry: reg, Poller: sched, SkipBrowserGuards: true})
+		good := driver.TargetConfig{ID: "good", Driver: "mock", Enabled: true, PollInterval: 30 * time.Second}
+		down := driver.TargetConfig{ID: "down", Driver: "missing", Enabled: true, PollInterval: 30 * time.Second}
+		off := driver.TargetConfig{ID: "off", Driver: "mock"}
+		var targets []driver.TargetConfig
+		set := func(now ...driver.TargetConfig) {
+			targets = now
+			srv.SetTargets(now)
 		}
-		for _, tc := range []struct {
-			after time.Duration
-			want  bool
-		}{{srv.opts.Store.Retention(), true}, {time.Second, false}} {
-			time.Sleep(tc.after)
-			rec := httptest.NewRecorder()
-			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
-			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"rx_bps":1,`) != tc.want {
-				t.Errorf("after %s: GET = %d %s, want the sample: %v", time.Since(began), rec.Code, rec.Body.String(), tc.want)
+		check := func(when string, want bool) {
+			t.Helper()
+			if _, got := readState(t, srv); got != want {
+				t.Errorf("%s: awaiting %v, want %v", when, got, want)
 			}
 		}
-		if got, err := srv.opts.Store.QueryLinkSamples(t.Context(), "d", "p1", began); err != nil || len(got) != 1 {
-			t.Errorf("stored samples = %v, %v, want the one no poll has removed", got, err)
+		poll := func() {
+			sched.PollDue(t.Context(), targets)
+			time.Sleep(30 * time.Second)
 		}
+		check("no target", false)
+		set(off)
+		check("only a disabled target", false)
+		set(good, down, off)
+		check("nothing read", true)
+		poll()
+		check("one read, the other failed once", true)
+		poll()
+		check("one read, the other failed twice", false)
+		good.Generation = sched.Supersede(good.ID)
+		set(good, down, off)
+		check("a target was changed", true)
+		poll()
+		check("the changed target was read", false)
+		off.Enabled = true
+		set(good, down, off)
+		check("a target was enabled", true)
+		poll()
+		check("the enabled target was read", false)
 	})
+}
+
+// A poll that ends while the answer is made must not give the state of before it as a complete one.
+func TestStateOfBeforeAPollIsNotComplete(t *testing.T) {
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st := store.New()
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		if err := sched.PollOnce(t.Context(), target); err != nil { // it ends just before the status is read
+			t.Error(err)
+		}
+		return sched.Status()
+	}
+	if devices, awaiting := readState(t, srv); devices == 0 && !awaiting {
+		t.Error("an empty state is given as complete")
+	}
+}
+
+func readState(t *testing.T, srv *Server) (devices int, awaiting bool) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+	var got struct {
+		Devices  []model.Device `json:"devices"`
+		Awaiting *bool          `json:"awaiting_first_read"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Awaiting == nil {
+		t.Fatalf("state = %s, %v, want awaiting_first_read", rec.Body, err)
+	}
+	return len(got.Devices), *got.Awaiting
+}
+
+// What asks for one device or client says that it may only not have been read yet, and not that there is none. Asking to
+// run something on such a device reads it.
+func TestAnswersBeforeTheFirstRead(t *testing.T) {
+	const missing, lookup = "missing", `{"kind":"fdb_lookup","target":"02:00:00:00:00:99"}`
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st, reads := store.New(), 0
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true, OnRead: func() { reads++ }})
+	check := func(code int, key msg.Key, summary msg.Key) {
+		t.Helper()
+		for i, req := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, "/api/v1/devices/"+missing, nil),
+			httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","target":"192.0.2.1","device_id":"`+missing+`"}`)),
+		} {
+			reads = 0
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != code || !strings.Contains(rec.Body.String(), `"`+string(key)+`"`) || reads != 1 {
+				t.Errorf("request %d = %d %s after %d reads, want %d %s after 1", i, rec.Code, rec.Body, reads, code, key)
+			}
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", strings.NewReader(lookup)))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"`+string(summary)+`"`) {
+			t.Errorf("lookup = %d %s, want %s", rec.Code, rec.Body, summary)
+		}
+	}
+	check(http.StatusServiceUnavailable, apiNotReadYet, apiNotReadYet)
+	if err := sched.PollOnce(t.Context(), target); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusNotFound, apiDeviceNotFound, diagnosticFdbNoMatch)
 }

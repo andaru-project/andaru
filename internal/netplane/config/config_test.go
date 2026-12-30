@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestParseAndSecretResolution(t *testing.T) {
@@ -45,7 +44,7 @@ targets:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if cfg.Server.Listen != "127.0.0.1:8099" || cfg.Retention != 12*time.Hour || cfg.Server.ResolvedAPIToken != "tok-123" {
+	if cfg.Server.Listen != "127.0.0.1:8099" || cfg.Server.ResolvedAPIToken != "tok-123" {
 		t.Fatalf("unexpected server config: %+v", cfg.Server)
 	}
 	if len(cfg.Targets) != 2 {
@@ -74,7 +73,6 @@ func TestParseErrors(t *testing.T) {
 		yaml string
 	}{
 		{"bad_yaml", "server: [unclosed"},
-		{"bad_retention", "server:\n  retention: nope"},
 		{"missing_api_token", "server:\n  api_token_secret: MISSING_TOK"},
 		{"missing_target_id", "targets:\n  - driver: snmp"},
 		{"dup_target_id", "targets:\n  - id: a\n    driver: snmp\n  - id: a\n    driver: snmp"},

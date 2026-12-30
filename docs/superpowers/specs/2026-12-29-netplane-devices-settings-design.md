@@ -96,8 +96,9 @@ Following the saved head polls nothing: as before, a device is polled when someo
 is due, which a new or changed one's is. A save that changes a device ends the polls that run, and the next read starts
 them again. Other saves leave them alone.
 
-`netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
-it.
+What was observed is kept in memory ([#790](https://github.com/andaru-project/andaru/issues/790)). No
+reading is written to `netplane.db` any more. Only the move (section 3), and removing an old device that it could not
+move, read and change its `targets` table.
 
 If the devices cannot be read, the service keeps polling those it has, logs the reason, and reads them again 15 seconds
 later.
@@ -112,7 +113,8 @@ At start, after the engine has finished an interrupted restore and before any de
 3. Save the rest, with their credentials, as one change made by the system. When it is refused, each device is
    saved by itself. An interval outside 5 seconds to 10 minutes, or with a fraction of a second, which old
    versions accepted, becomes the nearest one allowed.
-4. Delete the moved rows, but nothing observed of the devices, then `fleet-secrets.enc`, then `fleet.key`.
+4. Delete the moved rows. When none is left, delete `netplane.db`, with all that was observed of the devices, then
+   `fleet-secrets.enc`, then `fleet.key`.
 
 Every step can be repeated, so an interruption at any point is finished by the next attempt. If any step fails, the
 engine starts all the same, polls what is saved, logs the failure without any credential, and tries again after the
@@ -233,7 +235,7 @@ Devices are **shared**: both nodes have the same list and credentials when the r
 - The devices are those of the network, not of the node. Both nodes stand in the same place in it.
 - After a takeover, monitoring goes on without anyone adding every device again.
 - Polling only reads, so two nodes doing it do no harm. A device sees two sign-ins instead of one, and each node keeps
-  its own observations, so a standby shows what it saw last, then the current state, and not an empty page.
+  its own observations, in memory only: after a restart its pages say that the devices are still being read, until they answer.
 
 A device only one node can reach is listed on both and shown as failing on the other. It can be told from a real
 failure by looking at the node that reaches it. Lists per node would avoid this and lose the takeover, which matters

@@ -225,7 +225,6 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.StatusRead, "/api/v1/fleet/state", read...)
 	add(authz.StatusRead, "/api/v1/fleet/devices", read...)
 	add(authz.StatusRead, "/api/v1/fleet/devices/{id}", read...)
-	add(authz.StatusRead, "/api/v1/fleet/devices/{id}/links/{ifName}/samples", read...)
 	add(authz.StatusRead, "/api/v1/fleet/topology", read...)
 	add(authz.StatusRead, "/api/v1/fleet/vlans/flow", read...)
 	add(authz.StatusRead, "/api/v1/fleet/clients", read...)

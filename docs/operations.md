@@ -41,7 +41,7 @@ Portable backups export logical JSON documents (`config.json`, `users.json`, and
 - With them, the backup's devices replace the ones there now, at once, and Andaru reads them when someone next looks at them. You can restore them alone and leave every other setting as it is.
 - A backup made by [standalone Netplane](../packaging/netplane/README.md#back-up-and-move-devices) restores the same way, and standalone Netplane reads the devices in an Andaru backup.
 
-What Andaru has learned from the devices, such as their history, is not in the backup.
+What Andaru has read from the devices is not in the backup: it is kept in memory only, and read again after a restart.
 
 A settings repository can hold the devices too; see [Settings sync](settings-sync.md#netplane-devices).
 

@@ -257,6 +257,8 @@ export interface DeviceDetail {
 }
 
 export interface NetworkState {
+  /** Whether what is missing may only not have been read yet. */
+  awaiting_first_read?: boolean;
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];
