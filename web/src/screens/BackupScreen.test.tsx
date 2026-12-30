@@ -132,6 +132,7 @@ describe('BackupScreen', () => {
     expect(createCalls[1]).toEqual({
       includeSecrets: false,
       includeCredentials: true,
+      includeNetplane: false,
       passphrase: 'my-strong-passphrase',
       password: 'admin-pass',
     });
@@ -139,6 +140,54 @@ describe('BackupScreen', () => {
     expect(screen.getByLabelText(/^Archive passphrase/)).toHaveValue('');
     expect(screen.getByLabelText(/^Confirm passphrase/)).toHaveValue('');
     expect(screen.getByLabelText(/^Your current password/)).toHaveValue('');
+  });
+
+  it('backs up and restores the Netplane devices as a part of their own', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:mock'), configurable: true, writable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true, writable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const creates: unknown[] = [];
+    const restores: Record<string, unknown>[] = [];
+    // An archive of standalone Netplane holds its devices alone.
+    const manifest = { ...sampleManifest, scopes: ['netplane'], payloads: { 'netplane.json': { schemaVersion: 1, size: 10, sha256: 'aa' } }, savedButUnappliedAreas: [] };
+    const none = { created: 0, updated: 0, deleted: 0 };
+    const optionsOf = (init?: RequestInit) => JSON.parse(String((init?.body as FormData).get('options'))) as Record<string, unknown>;
+    fetchRoutes({
+      '/api/v1/sync': syncStatus(),
+      'POST /api/v1/backups': (init) => {
+        creates.push(JSON.parse(String(init?.body)));
+        return new Response(new Blob(['x']), { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
+      },
+      'POST /api/v1/restores/preview': (init) => jsonResponse(200, optionsOf(init).stores ? {
+        state: 'restore-preview', manifest, expectedSavedVersion: '7', expectedIdentityRevision: 0,
+        configurationChanges: none, secretChanges: none, userChanges: none, credentialChanges: none, netplaneChanges: { created: 3, updated: 0, deleted: 0 },
+        unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+      } : { state: 'inspection', manifest }),
+      'POST /api/v1/restores': (init) => {
+        restores.push(optionsOf(init));
+        return jsonResponse(200, { state: 'saved', savedVersion: '8', unresolvedSecrets: [], replayed: false });
+      },
+    });
+    renderScreen(['backups.create', 'backups.restore', 'backups.exportSecrets', 'configuration.read']);
+
+    await user.click(screen.getByRole('switch', { name: /Include Netplane devices/ }));
+    await user.type(screen.getByLabelText(/^Archive passphrase/, { selector: '[autocomplete="new-password"]' }), 'my-strong-passphrase');
+    await user.type(screen.getByLabelText(/^Confirm passphrase/), 'my-strong-passphrase');
+    await user.type(screen.getByLabelText(/^Your current password/), 'admin-pass');
+    await user.click(screen.getByRole('button', { name: 'Download encrypted backup' }));
+    expect(await screen.findByText('Backup downloaded')).toBeInTheDocument();
+    expect(creates).toEqual([{ includeSecrets: false, includeCredentials: false, includeNetplane: true, passphrase: 'my-strong-passphrase', password: 'admin-pass' }]);
+
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['age'], 'netplane.age'));
+    await user.click(screen.getByRole('button', { name: 'Inspect archive' }));
+    await user.click(await screen.findByRole('button', { name: 'Preview restore' }));
+    expect(within(await screen.findByRole('table', { name: 'Restore change summary' })).getByRole('row', { name: /Netplane devices/ })).toHaveTextContent('3');
+    await confirmRestore(user);
+    expect(await screen.findByText(/^Restored Netplane devices\./)).toBeInTheDocument();
+    expect(restores[0]).toMatchObject({ stores: ['netplane'], expectedSavedVersion: '7' });
+    // The devices need no apply.
+    expect(screen.queryByRole('link', { name: 'Open Review and apply' })).not.toBeInTheDocument();
   });
 
   it('hides secret export switches without permission to export secrets', () => {

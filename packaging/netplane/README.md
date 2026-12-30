@@ -49,6 +49,38 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 - A reverse proxy that rewrites `Host` needs `trusted_origins`: see the comments in the example config.
   (`allowed_hosts` applies only to a server without a token, which this image never is.)
 
+## Back up and move devices
+
+`netplane backup` writes the targets of `netplane.yaml`, with their secrets, to a file encrypted with a passphrase of
+at least 12 characters. `netplane restore` turns such a file back into a configuration file and an env file. Andaru
+uses the same format, so a backup made here can be restored on an Andaru firewall (**System › Backups**), and `restore`
+reads an Andaru backup that includes the Netplane devices.
+
+```sh
+# From the directory of the steps above. The passphrase is typed, and read from the environment.
+read -rs NETPLANE_BACKUP_PASSPHRASE && export NETPLANE_BACKUP_PASSPHRASE
+docker run --rm --user "$(id -u):$(id -g)" --env-file secrets.env -e NETPLANE_BACKUP_PASSPHRASE \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  backup --config /work/netplane.yaml --output /work/netplane.age
+
+docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  restore --input /work/netplane.age --config /work/restored.yaml --env-file /work/restored.env
+```
+
+- With rootless `podman`, add `--userns=keep-id` to both commands: without it, they can neither read nor write the files
+  of your directory. On a host with SELinux enforcing, mount the directory with `-v "$PWD:/work:Z"`.
+- Neither command overwrites a file. A backup that `restore` could not read back is not written: the message names the
+  device.
+- `restored.yaml` holds the targets alone: add your `server` section to it. `restored.env` holds their secrets: add
+  `NETPLANE_API_TOKEN` to it. The backup has neither, nor the history in `/data`.
+- Both files can be read by you alone. Before you run the image with `restored.yaml` as its configuration, let the
+  image's user read it too: `chmod 644 restored.yaml`. Leave `restored.env` as it is: `docker` reads it, not the image.
+- An Andaru firewall refuses a backup that has more than 256 targets, or a target with one of these, and says which target
+  it is: a `unix://` or `local://` address, credentials in its address, a poll interval below 5 seconds or above
+  10 minutes, a name longer than 128 characters, or an ID that is `local` or has characters other than letters, digits,
+  `.`, `_` and `-`.
+
 ## Drivers
 
 Targets are configured in `netplane.yaml`, `/config/netplane.yaml` in both images; the example is
@@ -153,6 +185,10 @@ The add-on in `andaru-project/netplane-ha` runs `ghcr.io/andaru-project/netplane
 and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
 only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. Its package follows the
 repository's visibility, public, so Supervisor pulls it anonymously.
+
+The add-on's secrets are in its options, so `netplane backup` (above) needs `--ha-options /data/options.json` when it
+runs in the add-on's container. After a `netplane restore`, enter each line of the env file as an entry of the
+`secrets` option.
 
 ## Verify
 

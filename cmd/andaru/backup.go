@@ -23,6 +23,7 @@ type backupCommand struct {
 	verb, input, output, operationID   string
 	stores                             []string
 	includeSecrets, includeCredentials bool
+	includeNetplane                    bool
 }
 
 type rootAdministratorOptions struct {
@@ -65,12 +66,16 @@ type restorePreview struct {
 	SecretChanges             changeCounts            `json:"secretChanges"`
 	UserChanges               changeCounts            `json:"userChanges"`
 	CredentialChanges         changeCounts            `json:"credentialChanges"`
+	NetplaneChanges           *changeCounts           `json:"netplaneChanges,omitempty"`
 	UnresolvedSecrets         []string                `json:"unresolvedSecrets"`
 	BlockingSecrets           []string                `json:"blockingSecrets"`
 	MissingRoleIDs            []string                `json:"missingRoleIds"`
 	RequiresRootAdministrator bool                    `json:"requiresRootAdministrator"`
 	RecoveryAdministrators    []recoveryAdministrator `json:"recoveryAdministrators"`
 	HardwareFindings          []hardwareFinding       `json:"hardwareFindings"`
+	Changes                   json.RawMessage         `json:"changes,omitempty"` // printed as they came, as the accounts are
+	ChangeCount               int                     `json:"changeCount"`
+	Accounts                  json.RawMessage         `json:"accounts,omitempty"`
 }
 
 type restoreReply struct {
@@ -105,14 +110,17 @@ func parseBackupCommand(args []string) (backupCommand, error) {
 		}
 		seen[name] = true
 		switch name {
-		case "--include-secrets", "--include-credentials":
+		case "--include-secrets", "--include-credentials", "--include-netplane":
 			if cmd.verb != "create" {
 				return backupCommand{}, errors.New("unknown option")
 			}
-			if name == "--include-secrets" {
+			switch name {
+			case "--include-secrets":
 				cmd.includeSecrets = true
-			} else {
+			case "--include-credentials":
 				cmd.includeCredentials = true
+			default:
+				cmd.includeNetplane = true
 			}
 		case "--input", "--output", "--stores", "--operation-id":
 			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
@@ -135,11 +143,8 @@ func parseBackupCommand(args []string) (backupCommand, error) {
 					return backupCommand{}, errors.New("empty stores")
 				}
 				cmd.stores = strings.Split(value, ",")
-				if len(cmd.stores) > 4 {
-					return backupCommand{}, errors.New("invalid stores")
-				}
 				for j, store := range cmd.stores {
-					if !slices.Contains([]string{"configuration", "configurationSecrets", "users", "userCredentials"}, store) || slices.Contains(cmd.stores[:j], store) {
+					if !slices.Contains([]string{"configuration", "configurationSecrets", "users", "userCredentials", "netplane"}, store) || slices.Contains(cmd.stores[:j], store) {
 						return backupCommand{}, errors.New("invalid stores")
 					}
 				}
@@ -155,11 +160,11 @@ func parseBackupCommand(args []string) (backupCommand, error) {
 			return backupCommand{}, errors.New("invalid create arguments")
 		}
 	case "inspect":
-		if cmd.input == "" || cmd.output != "" || cmd.includeSecrets || cmd.includeCredentials || len(cmd.stores) != 0 || cmd.operationID != "" {
+		if cmd.input == "" || cmd.output != "" || cmd.includeSecrets || cmd.includeCredentials || cmd.includeNetplane || len(cmd.stores) != 0 || cmd.operationID != "" {
 			return backupCommand{}, errors.New("invalid inspect arguments")
 		}
 	case "restore":
-		if cmd.input == "" || cmd.output != "" || cmd.includeSecrets || cmd.includeCredentials || len(cmd.stores) == 0 {
+		if cmd.input == "" || cmd.output != "" || cmd.includeSecrets || cmd.includeCredentials || cmd.includeNetplane || len(cmd.stores) == 0 {
 			return backupCommand{}, errors.New("invalid restore arguments")
 		}
 	default:
@@ -232,7 +237,7 @@ func runBackup(ctx context.Context, socket string, args []string, _ io.Reader, s
 		fmt.Fprintln(stderr, "restore cancelled; type RESTORE exactly on a controlling terminal")
 		return 1
 	}
-	if slices.Contains(cmd.stores, "configuration") || slices.Contains(cmd.stores, "configurationSecrets") {
+	if savesConfiguration(cmd.stores) {
 		options.ExpectedSavedVersion = preview.ExpectedSavedVersion
 	}
 	if slices.Contains(cmd.stores, "users") || slices.Contains(cmd.stores, "userCredentials") {
@@ -272,7 +277,7 @@ func runBackup(ctx context.Context, socket string, args []string, _ io.Reader, s
 func backupCreate(ctx context.Context, socket string, cmd backupCommand, stdout, stderr io.Writer) int {
 	passphrase := ""
 	var err error
-	sensitive := cmd.includeSecrets || cmd.includeCredentials
+	sensitive := cmd.includeSecrets || cmd.includeCredentials || cmd.includeNetplane
 	if sensitive {
 		passphrase, err = readNewBackupPassphrase(ctx)
 		if err != nil {
@@ -283,8 +288,9 @@ func backupCreate(ctx context.Context, socket string, cmd backupCommand, stdout,
 	payload, _ := json.Marshal(struct {
 		IncludeSecrets     bool   `json:"includeSecrets"`
 		IncludeCredentials bool   `json:"includeCredentials"`
+		IncludeNetplane    bool   `json:"includeNetplane,omitempty"`
 		Passphrase         string `json:"passphrase,omitempty"`
-	}{cmd.includeSecrets, cmd.includeCredentials, passphrase})
+	}{cmd.includeSecrets, cmd.includeCredentials, cmd.includeNetplane, passphrase})
 	client, transport := unixHTTPClient(socket, 160*time.Second)
 	defer transport.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/api/v1/backups", bytes.NewReader(payload))
@@ -326,7 +332,7 @@ func backupCreate(ctx context.Context, socket string, cmd backupCommand, stdout,
 	}
 	archive, err := backup.Decode(ctx, raw, passphrase)
 	if err != nil || archive.Manifest.SavedVersion != savedVersion || !archive.Manifest.CreatedAt.Equal(captured) ||
-		slices.Contains(archive.Manifest.Scopes, "configurationSecrets") != cmd.includeSecrets || slices.Contains(archive.Manifest.Scopes, "userCredentials") != cmd.includeCredentials {
+		slices.Contains(archive.Manifest.Scopes, backup.ScopeConfigurationSecrets) != cmd.includeSecrets || slices.Contains(archive.Manifest.Scopes, backup.ScopeUserCredentials) != cmd.includeCredentials || slices.Contains(archive.Manifest.Scopes, backup.ScopeNetplane) != cmd.includeNetplane {
 		fmt.Fprintln(stderr, "engine returned an invalid backup archive")
 		return 1
 	}
@@ -384,6 +390,12 @@ type backupResponseError struct {
 
 func (e *backupResponseError) Error() string { return e.message }
 
+// savesConfiguration says whether a restore of stores makes a saved version: all but the users do, whose store has
+// revisions of its own.
+func savesConfiguration(stores []string) bool {
+	return slices.ContainsFunc(stores, func(store string) bool { return store != "users" && store != "userCredentials" })
+}
+
 func requestRestorePreview(ctx context.Context, socket string, raw []byte, options restoreOptions) (restorePreview, []byte, error) {
 	body, contentType, err := multipartBackup(raw, options)
 	if err != nil {
@@ -409,7 +421,7 @@ func requestRestorePreview(ctx context.Context, socket string, raw []byte, optio
 		}
 		preview.State, preview.Manifest = inspection.State, inspection.Manifest
 	} else {
-		configSelected := slices.Contains(options.Stores, "configuration") || slices.Contains(options.Stores, "configurationSecrets")
+		configSelected := savesConfiguration(options.Stores)
 		identitySelected := slices.Contains(options.Stores, "users") || slices.Contains(options.Stores, "userCredentials")
 		if decodeStrict(data, &preview) != nil || preview.State != "restore-preview" || !validManifest(preview.Manifest) ||
 			configSelected && !validVersion(config.Version(preview.ExpectedSavedVersion)) || !configSelected && preview.ExpectedSavedVersion != "" ||
@@ -438,7 +450,7 @@ func requestRestoreCommit(ctx context.Context, socket string, raw []byte, option
 		return nil, err
 	}
 	var reply restoreReply
-	configSelected := slices.Contains(options.Stores, "configuration") || slices.Contains(options.Stores, "configurationSecrets")
+	configSelected := savesConfiguration(options.Stores)
 	identitySelected := slices.Contains(options.Stores, "users") || slices.Contains(options.Stores, "userCredentials")
 	if decodeStrict(data, &reply) != nil || reply.State != "saved" || configSelected && !validVersion(config.Version(reply.SavedVersion)) || !configSelected && reply.SavedVersion != "" ||
 		identitySelected && reply.IdentityRevision < 1 || !identitySelected && reply.IdentityRevision != 0 || reply.UnresolvedSecrets == nil {
@@ -551,7 +563,7 @@ func validOperationID(value string) bool {
 }
 
 func validManifest(m backup.Manifest) bool {
-	if m.FormatVersion != 1 || len(m.BackupID) != 32 || m.AndaruVersion == "" || len(m.AndaruVersion) > 128 || !validVersion(config.Version(m.SavedVersion)) || m.CreatedAt.IsZero() || m.CreatedAt.Location() != time.UTC || len(m.Scopes) < 2 || m.Payloads == nil || m.SavedButUnappliedAreas == nil {
+	if m.FormatVersion != 1 || len(m.BackupID) != 32 || m.AndaruVersion == "" || len(m.AndaruVersion) > 128 || !validVersion(config.Version(m.SavedVersion)) || m.CreatedAt.IsZero() || m.CreatedAt.Location() != time.UTC || m.SavedButUnappliedAreas == nil {
 		return false
 	}
 	if _, err := hex.DecodeString(m.BackupID); err != nil {
@@ -562,33 +574,8 @@ func validManifest(m backup.Manifest) bool {
 			return false
 		}
 	}
-	if len(m.Scopes) > 4 || m.Scopes[0] != "configuration" || m.Scopes[1] != "users" || len(m.Payloads) != len(m.Scopes) {
+	if m.CheckParts() != nil {
 		return false
-	}
-	order := map[string]int{"configuration": 0, "users": 1, "configurationSecrets": 2, "userCredentials": 3}
-	last := -1
-	for _, scope := range m.Scopes {
-		position, ok := order[scope]
-		if !ok || position <= last {
-			return false
-		}
-		last = position
-		name, maximum := "config.json", backup.MaximumConfigSchema
-		switch scope {
-		case "users":
-			name, maximum = "users.json", 1
-		case "configurationSecrets":
-			name, maximum = "configuration-secrets.json", 1
-		case "userCredentials":
-			name, maximum = "user-credentials.json", 1
-		}
-		payload, exists := m.Payloads[name]
-		if !exists || payload.SchemaVersion < 1 || payload.SchemaVersion > maximum || payload.Size <= 0 || payload.Size > backup.MaxDocumentSize || len(payload.SHA256) != 64 {
-			return false
-		}
-		if _, err := hex.DecodeString(payload.SHA256); err != nil {
-			return false
-		}
 	}
 	if m.Network.Live == nil {
 		if m.Network.LiveSavedVersion != "" {

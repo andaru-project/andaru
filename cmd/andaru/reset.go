@@ -74,7 +74,7 @@ func factoryReset(ctx context.Context, socket string, stdout, stderr io.Writer) 
 		if err = backupPathAllowed(path); err != nil {
 			return err
 		}
-		if runBackup(ctx, socket, []string{"create", "--include-secrets", "--output", path}, nil, stdout, stderr) != 0 {
+		if runBackup(ctx, socket, []string{"create", "--include-secrets", "--include-netplane", "--output", path}, nil, stdout, stderr) != 0 {
 			return errors.New("the backup was not written")
 		}
 		*seed.Reset.Backup = true

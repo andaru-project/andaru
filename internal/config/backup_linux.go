@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/netplane/devices"
 )
 
 // Message keys of backups.
@@ -23,6 +24,8 @@ var backupSecretSchema []byte
 type BackupDocuments struct {
 	SavedVersion                        Version
 	Configuration, ConfigurationSecrets json.RawMessage
+	// Netplane holds the devices Netplane polls with their credentials, which no other document names.
+	Netplane json.RawMessage
 }
 
 type backupSecretEntry struct {
@@ -38,6 +41,10 @@ type backupSecretDocument struct {
 type decodedBackup struct {
 	configuration *declaration
 	secrets       *backupSecretDocument
+	// Netplane are the devices to restore, when netplaneHeld says there is a document of them, an empty one too. The name
+	// is exported so that fmt prints their credentials as ***.
+	Netplane     []devices.Device
+	netplaneHeld bool
 	// ownSecrets says the configuration is read against the store's own secrets, as an upgrade's is, so its
 	// references stay resolved.
 	ownSecrets bool
@@ -47,7 +54,8 @@ type decodedBackup struct {
 }
 
 // Export captures logical documents from one saved pair, never public views or SQL rows: version's, "" the saved
-// head's. The devices Netplane polls and their credentials are in neither document.
+// head's. The devices Netplane polls and their credentials are in a document of their own, given with the secrets: who
+// exports only one of the two leaves the other out.
 func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool) (result BackupDocuments, err error) {
 	err = s.read(ctx, version, nil, func(state savedState, _ VersionInfo) error {
 		result.SavedVersion = state.Version
@@ -63,6 +71,9 @@ func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool
 			}
 		}
 		if includeSecrets {
+			if result.Netplane, err = exportNetplane(&state); err != nil {
+				return err
+			}
 			result.ConfigurationSecrets, err = exportBackupSecrets(state.Secrets)
 			return err
 		}
@@ -78,6 +89,9 @@ func (s *Store) Export(ctx context.Context, version Version, includeSecrets bool
 // version, back into a backup's, for a restore that is prepared again. A restore of secrets gives every secret its
 // target version; one of the configuration alone records the store's secrets as they were, which then stay out.
 func (input RestoreDocuments) Portable(target Version) (RestoreDocuments, error) {
+	if input.NetplaneOnly {
+		return RestoreDocuments{Netplane: input.Netplane}, nil
+	}
 	if input.ConfigurationSecrets == nil {
 		return input, nil
 	}
@@ -100,10 +114,10 @@ func (input RestoreDocuments) Portable(target Version) (RestoreDocuments, error)
 	}
 	restored := total == 0 || matched
 	if !restored {
-		return RestoreDocuments{Configuration: input.Configuration}, nil
+		return RestoreDocuments{Configuration: input.Configuration, Netplane: input.Netplane}, nil
 	}
 	secrets, err := exportBackupSecrets(stored)
-	return RestoreDocuments{Configuration: input.Configuration, ConfigurationSecrets: secrets}, err
+	return RestoreDocuments{Configuration: input.Configuration, ConfigurationSecrets: secrets, Netplane: input.Netplane}, err
 }
 
 // exportBackupSecrets is doc as a backup holds it, without the credentials of the devices Netplane polls.
@@ -146,7 +160,7 @@ func ValidateBackupDocuments(input RestoreDocuments) error {
 
 func decodeBackupDocuments(input RestoreDocuments) (decodedBackup, error) {
 	var decoded decodedBackup
-	if input.Configuration == nil && input.ConfigurationSecrets == nil {
+	if input.Empty() {
 		return decoded, fault("INVALID_REQUEST", "", msg.New(backupStoreRequired))
 	}
 	if input.Configuration != nil {
@@ -181,6 +195,13 @@ func decodeBackupDocuments(input RestoreDocuments) (decodedBackup, error) {
 			}
 		}
 		decoded.secrets = &secrets
+	}
+	if input.Netplane != nil {
+		var err error
+		if decoded.Netplane, err = decodeNetplane(input.Netplane); err != nil {
+			return decoded, err
+		}
+		decoded.netplaneHeld = true
 	}
 	return decoded, nil
 }

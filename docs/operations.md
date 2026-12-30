@@ -25,7 +25,7 @@ Manage updates under **System › Updates**:
 - **The previous image started during the check:** This also counts as an update that did not pass, whether someone chose the image in the boot menu or a full disk kept the result from being saved. The notification is then a warning and names both causes.
 - **Manual rollback:** If something misbehaves later, you can roll back to the previous image from **System › Updates** or the console (`bootc rollback`). This changes the image only: settings changed since the update stay. There is one exception, for versions that kept the devices under **Network › Devices** outside the settings: they cannot read settings that hold such devices.
   - **What happens after such a rollback:** If the saved settings hold devices, Andaru's engine does not start; its log says `configuration storage unavailable` and `STORE_UNAVAILABLE`. If only the applied settings hold them, the engine starts, but nobody can sign in to the web interface.
-  - **Before such a rollback:** Note each device's settings and credentials first, because removing a device deletes them. Then remove the devices, change any other setting, then apply and confirm the change. Removing the devices alone is not enough, as it leaves nothing to apply and the applied settings still hold them.
+  - **Before such a rollback:** Note each device's settings and credentials first, because removing a device deletes them. A backup with **Include Netplane devices** holds them too, but only this version or a newer one can restore it. Then remove the devices, change any other setting, then apply and confirm the change. Removing the devices alone is not enough, as it leaves nothing to apply and the applied settings still hold them.
   - **If you have already rolled back:** Sign in on the console, run `sudo bootc rollback`, and reboot, to return to the newer image.
 
 ## Backups and settings sync
@@ -33,7 +33,15 @@ Manage updates under **System › Updates**:
 Andaru offers two complementary ways to protect your configuration:
 
 ### Portable backups (**System › Backups**)
-Portable backups export logical JSON documents (`config.json`, `users.json`, and optionally encrypted configuration secrets) rather than raw SQLite files or OS snapshots. You can restore a backup onto another Andaru appliance of the same or newer version, previewing the restore before saving and applying it.
+Portable backups export logical JSON documents (`config.json`, `users.json`, and optionally encrypted configuration secrets, user credentials, and Netplane devices) rather than raw SQLite files or OS snapshots. You can restore a backup onto another Andaru appliance of the same or newer version, previewing the restore before saving and applying it.
+
+**Netplane devices** are the devices you added under **Network › Devices**. A backup leaves them out unless you turn on **Include Netplane devices** (`--include-netplane` on the command line), and then it holds their credentials too, so it asks for a passphrase and is encrypted. When you restore:
+
+- Without the Netplane devices, the appliance keeps the devices it has.
+- With them, the backup's devices replace the ones there now, at once, and Andaru reads them when someone next looks at them. You can restore them alone and leave every other setting as it is.
+- A backup made by [standalone Netplane](../packaging/netplane/README.md#back-up-and-move-devices) restores the same way, and standalone Netplane reads the devices in an Andaru backup.
+
+What Andaru has learned from the devices, such as their history, is not in the backup.
 
 Portable backups intentionally exclude:
 - Runtime state, logs, audit logs, connection tables, and local configuration history.

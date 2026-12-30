@@ -19,12 +19,13 @@ func TestBackupCommandParsingIsExact(t *testing.T) {
 		{[]string{"create", "--output", "/safe/backup.zip"}, "create", nil},
 		{[]string{"create", "--include-secrets", "--output", "/safe/backup.zip.age"}, "create", nil},
 		{[]string{"create", "--include-credentials", "--output", "/safe/credentials.age"}, "create", nil},
+		{[]string{"create", "--include-netplane", "--output", "/safe/netplane.age"}, "create", nil},
 		{[]string{"inspect", "--input", "/safe/backup.zip"}, "inspect", nil},
-		{[]string{"restore", "--input", "/safe/backup.zip", "--stores", "configuration,configurationSecrets,users,userCredentials", "--operation-id", "restore-1"}, "restore", []string{"configuration", "configurationSecrets", "users", "userCredentials"}},
+		{[]string{"restore", "--input", "/safe/backup.zip", "--stores", "configuration,configurationSecrets,users,userCredentials,netplane", "--operation-id", "restore-1"}, "restore", []string{"configuration", "configurationSecrets", "users", "userCredentials", "netplane"}},
 	}
 	for _, tc := range valid {
 		command, err := parseBackupCommand(tc.args)
-		if err != nil || command.verb != tc.verb || !slices.Equal(command.stores, tc.stores) {
+		if err != nil || command.verb != tc.verb || !slices.Equal(command.stores, tc.stores) || command.includeNetplane != slices.Contains(tc.args, "--include-netplane") {
 			t.Fatalf("parse %q: %+v, %v", tc.args, command, err)
 		}
 	}
@@ -70,10 +71,10 @@ func TestValidManifestFormat(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	payload := backup.Payload{SchemaVersion: 1, Size: 10, SHA256: digest}
 	live := 3
-	manifest := func(format int, scopes ...string) backup.Manifest {
-		payloads := map[string]backup.Payload{}
+	manifest := func(format int, scopes ...backup.Scope) backup.Manifest {
+		payloads := map[backup.Member]backup.Payload{}
 		for _, s := range scopes {
-			payloads[map[string]string{"configuration": "config.json", "users": "users.json"}[s]] = payload
+			payloads[map[backup.Scope]backup.Member{backup.ScopeConfiguration: "config.json", backup.ScopeUsers: "users.json"}[s]] = payload
 		}
 		return backup.Manifest{FormatVersion: format, BackupID: strings.Repeat("1", 32), CreatedAt: time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC),
 			AndaruVersion: "1.0.0", SavedVersion: "7", Scopes: scopes, Payloads: payloads,

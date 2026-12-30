@@ -25,6 +25,17 @@ const (
 
 type RestoreDocuments struct {
 	Configuration, ConfigurationSecrets json.RawMessage
+	// Netplane replaces the devices Netplane polls and their credentials (internal/netplane/devices); without it the
+	// store keeps those it has.
+	Netplane json.RawMessage `json:",omitempty"`
+	// NetplaneOnly is set in the documents a prepared restore records (TargetDocuments), which hold the whole
+	// configuration, when the restore was of Netplane alone.
+	NetplaneOnly bool `json:",omitempty"`
+}
+
+// Empty says there is nothing to restore.
+func (d RestoreDocuments) Empty() bool {
+	return d.Configuration == nil && d.ConfigurationSecrets == nil && d.Netplane == nil
 }
 
 type RestoreCounts struct{ Created, Updated, Deleted int }
@@ -32,7 +43,10 @@ type RestoreCounts struct{ Created, Updated, Deleted int }
 type RestorePreview struct {
 	ExpectedSavedVersion                Version
 	ConfigurationChanges, SecretChanges RestoreCounts
-	UnresolvedSecrets, BlockingSecrets  []string
+	// NetplaneChanges are the devices Netplane polls that a restore of them changes, counted nowhere else; nil when the
+	// restore leaves them alone.
+	NetplaneChanges                    *RestoreCounts
+	UnresolvedSecrets, BlockingSecrets []string
 	// Changes are the objects the restore changes, the first RestoreChangesShown of ChangeCount, by collection and ID.
 	Changes       []RestoreChange
 	ChangeCount   int
@@ -87,7 +101,8 @@ func (p *PreparedRestore) Preview() RestorePreview { return p.preview }
 func (p *PreparedRestore) TargetVersion() Version  { return p.p.prepared.State.Version }
 
 func (p *PreparedRestore) TargetDocuments() RestoreDocuments {
-	return RestoreDocuments{Configuration: slices.Clone(p.target.Configuration), ConfigurationSecrets: slices.Clone(p.target.ConfigurationSecrets)}
+	return RestoreDocuments{Configuration: slices.Clone(p.target.Configuration), ConfigurationSecrets: slices.Clone(p.target.ConfigurationSecrets),
+		Netplane: slices.Clone(p.target.Netplane), NetplaneOnly: p.target.NetplaneOnly}
 }
 
 func (p *PreparedRestore) Publish(ctx context.Context) (RestoreResult, error) {
@@ -206,7 +221,8 @@ func (s *Store) PrepareRestore(ctx context.Context, actor authz.Actor, expected 
 	return &PreparedRestore{
 		p:       pending,
 		preview: preview,
-		target:  RestoreDocuments{Configuration: slices.Clone(pending.prepared.ConfigBody), ConfigurationSecrets: slices.Clone(pending.prepared.SecretBody)},
+		target: RestoreDocuments{Configuration: slices.Clone(pending.prepared.ConfigBody), ConfigurationSecrets: slices.Clone(pending.prepared.SecretBody),
+			Netplane: slices.Clone(input.Netplane), NetplaneOnly: input.Configuration == nil && input.ConfigurationSecrets == nil},
 	}, nil
 }
 
@@ -274,7 +290,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 	if decoded.configuration != nil {
 		candidate = *decoded.configuration
 		candidate.Addons = slices.Clone(candidate.Addons)
-		candidate.Netplane = current.Config.Netplane // a configuration document holds no devices: they stay
+		candidate.Netplane = current.Config.Netplane // a configuration document names no devices: they stay, or see below
 		if !decoded.ownSecrets {
 			// Backup restore: validate every cataloged enabled add-on (plus WebUI separation) while
 			// allowing retired/disabled add-ons from cross-version backups to restore cleanly.
@@ -340,6 +356,10 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 			}
 		}
 	}
+	if decoded.netplaneHeld {
+		candidate.Netplane = restoreNetplane(current, decoded.Netplane, &secrets, next, now)
+		preview.NetplaneChanges = &RestoreCounts{}
+	}
 	unresolved, blocked := map[string]bool{}, map[string]bool{}
 	for _, h := range heldSecrets(&candidate) {
 		reference := h.ref
@@ -379,15 +399,18 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		}
 	}
 	configBody := current.configBody
-	if decoded.configuration != nil {
+	if decoded.configuration != nil || decoded.netplaneHeld {
 		var err error
 		configBody, err = canonical(candidate)
+		if err == nil && decoded.netplaneHeld {
+			_, err = decodeDeclaration(configBody) // the devices met no schema yet
+		}
 		if err != nil {
 			return empty, preview, boundaryFault(err)
 		}
 	}
 	secretBody := current.secretBody
-	if decoded.secrets != nil || secretsPruned {
+	if decoded.secrets != nil || decoded.netplaneHeld || secretsPruned {
 		var err error
 		secretBody, err = canonical(secrets)
 		if err != nil {
@@ -401,11 +424,17 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 	prepared := preparedChange{State: state, ConfigBody: configBody, SecretBody: secretBody, Changed: []objectChange{}}
 	before, after := objects(&current.Config), objects(&candidate)
 	changes := map[objectKey]objectChange{}
-	if decoded.configuration != nil {
+	if decoded.configuration != nil || decoded.netplaneHeld {
+		counts := func(key objectKey) *RestoreCounts {
+			if key.Collection == CollectionNetplaneDevices && preview.NetplaneChanges != nil {
+				return preview.NetplaneChanges
+			}
+			return &preview.ConfigurationChanges
+		}
 		for key := range before {
 			if _, exists := after[key]; !exists {
 				changes[key] = objectChange{Collection: key.Collection, ID: key.ID, Deleted: true}
-				preview.ConfigurationChanges.Deleted++
+				counts(key).Deleted++
 			}
 		}
 		for key, value := range after {
@@ -413,7 +442,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 			if !exists {
 				_, known := current.Versions[key]
 				changes[key] = objectChange{Collection: key.Collection, ID: key.ID, Created: !known && key != listKey(key.Collection)}
-				preview.ConfigurationChanges.Created++
+				counts(key).Created++
 			} else {
 				oldBody, err := canonical(old)
 				if err != nil {
@@ -425,7 +454,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 				}
 				if !bytes.Equal(oldBody, newBody) {
 					changes[key] = objectChange{Collection: key.Collection, ID: key.ID}
-					preview.ConfigurationChanges.Updated++
+					counts(key).Updated++
 				}
 			}
 		}
@@ -445,7 +474,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 			}
 		}
 	}
-	if decoded.configuration != nil || decoded.secrets != nil {
+	if decoded.configuration != nil || decoded.secrets != nil || decoded.netplaneHeld {
 		review, err := restoreReview(current, &candidate, secrets, before, after, decoded.secrets != nil)
 		if err != nil {
 			return empty, preview, err
@@ -531,7 +560,8 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 			}
 		}
 		for _, h := range heldSecrets(candidate) {
-			if !changed[[2]string{h.scope, h.ref.Secret}] {
+			// The name of a device's credential says nothing: a changed one shows in the device's secrets field.
+			if !changed[[2]string{h.scope, h.ref.Secret}] || h.key.Collection == CollectionNetplaneDevices {
 				continue
 			}
 			label := h.ref.Secret

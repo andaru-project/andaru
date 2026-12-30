@@ -5,6 +5,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -212,5 +213,105 @@ func TestNetplaneDeviceIsNeverHalfSaved(t *testing.T) {
 	s = openTestStore(t, root)
 	if got := devicesByID(t, s)["a"]; got.Endpoint != "192.0.2.20" || got.Secrets["community"] != "one" || got.Version != "1" {
 		t.Fatalf("half saved: %+v", got)
+	}
+}
+
+// With its own document, a restore replaces the devices and their credentials, alone or beside the other parts, and one
+// interrupted before it was saved is finished from its journal as the same version.
+func TestRestoreReplacesNetplaneDevices(t *testing.T) {
+	ctx := context.Background()
+	source := openTestStore(t, ownedDir(t))
+	if _, err := source.Save(ctx, systemRootActor, networkInput(t)); err != nil {
+		t.Fatal(err)
+	}
+	added := testDevice("added", "0", "third")
+	added.Settings["limit"] = json.Number("9007199254740993") // which no float64 holds
+	if err := source.SaveNetplaneDevices(ctx, systemRootActor, testDevice("both", "0", "new"), testDevice("same", "0", "kept"), added); err != nil {
+		t.Fatal(err)
+	}
+	docs, err := source.Export(ctx, "", true)
+	if err != nil || !strings.Contains(string(docs.Netplane), "third") {
+		t.Fatalf("export %v: %s", err, docs.Netplane)
+	}
+	if plain, err := source.Export(ctx, "", false); err != nil || plain.Netplane != nil {
+		t.Fatalf("exported credentials without being asked: %v", err)
+	}
+	for name, input := range map[string]RestoreDocuments{
+		"alone":           {Netplane: docs.Netplane},
+		"with everything": {Configuration: docs.Configuration, ConfigurationSecrets: docs.ConfigurationSecrets, Netplane: docs.Netplane},
+		"with secrets":    {ConfigurationSecrets: docs.ConfigurationSecrets, Netplane: docs.Netplane},
+		"with settings":   {Configuration: docs.Configuration, Netplane: docs.Netplane},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := openTestStore(t, ownedDir(t))
+			if _, err := target.Save(ctx, systemRootActor, networkInput(t)); err != nil {
+				t.Fatal(err)
+			}
+			if err := target.SaveNetplaneDevices(ctx, systemRootActor, testDevice("both", "0", "old"), testDevice("same", "0", "kept"), testDevice("gone", "0", "x")); err != nil {
+				t.Fatal(err)
+			}
+			head, err := target.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prepare := func(input RestoreDocuments) *PreparedRestore {
+				t.Helper()
+				prepared, err := target.PrepareRestore(ctx, systemRootActor, head.SavedVersion, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return prepared
+			}
+			interrupted := prepare(input)
+			journal, version, preview := interrupted.TargetDocuments(), interrupted.TargetVersion(), interrupted.Preview()
+			if err := interrupted.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if *preview.NetplaneChanges != (RestoreCounts{Created: 1, Updated: 1, Deleted: 1}) || preview.SecretChanges != (RestoreCounts{}) || name == "alone" && (preview.ConfigurationChanges != (RestoreCounts{}) || preview.ChangeCount != 3 || !preview.Changes[0].OnSave) {
+				t.Fatalf("preview %+v", preview)
+			}
+			raw, err := json.Marshal(journal) // as the journal keeps it
+			if err != nil {
+				t.Fatal(err)
+			}
+			var read RestoreDocuments
+			if err = json.Unmarshal(raw, &read); err != nil {
+				t.Fatal(err)
+			}
+			portable, err := read.Portable(version)
+			if err != nil {
+				t.Fatal(err)
+			}
+			finished := prepare(portable)
+			_, err = finished.Publish(ctx)
+			if err = errors.Join(err, finished.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if same, err := target.RestoreMatches(ctx, version, read); err != nil || !same {
+				t.Fatalf("the restore finished from its journal is another: %v", err)
+			}
+			got := devicesByID(t, target)
+			if len(got) != 3 || got["both"].Secrets["community"] != "new" || got["same"].Secrets["community"] != "kept" || got["added"].Secrets["community"] != "third" || deviceSecrets(t, target) != 3 {
+				t.Fatalf("devices %+v", got)
+			}
+			if got["added"].Settings["limit"] != added.Settings["limit"] {
+				t.Fatalf("settings %v", got["added"].Settings)
+			}
+			if got["same"].Version != "2" || got["both"].Version != version {
+				t.Fatalf("versions %s and %s", got["same"].Version, got["both"].Version)
+			}
+		})
+	}
+	target := openTestStore(t, ownedDir(t))
+	for name, document := range map[string]string{
+		"a socket":     strings.Replace(string(docs.Netplane), "192.0.2.20", "unix:///run/andaru/engine.sock", 1),
+		"another form": `{"schemaVersion":1,"devices":[],"more":1}`,
+	} {
+		if _, err := target.PreviewRestore(ctx, RestoreDocuments{Netplane: json.RawMessage(document)}); !IsFault(err, "VALIDATION_FAILED") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := target.PreviewRestore(ctx, RestoreDocuments{Netplane: json.RawMessage(strings.Replace(string(docs.Netplane), `"driver":"snmp"`, `"driver":"`+strings.Repeat("d", 65)+`"`, 1))}); !IsFault(err, "VALIDATION_FAILED") {
+		t.Errorf("a driver outside the schema: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"slices"
@@ -418,5 +419,40 @@ func TestUnappliedAreasFollowTheNetworkObservation(t *testing.T) {
 		if _, err := Decode(context.Background(), fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: manifest}, {name: "config.json", body: []byte(configJSON)}, usersEntry}), ""); err == nil {
 			t.Errorf("accepted %s", to)
 		}
+	}
+}
+
+const netplaneJSON = `{"schemaVersion":1,"devices":[]}`
+
+// The devices Netplane polls are a part of their own: with the others, or alone as standalone Netplane writes them.
+// They hold credentials, so an archive that has them is encrypted.
+func TestArchiveHoldsNetplaneDevices(t *testing.T) {
+	const passphrase = "a long enough test passphrase"
+	for name, docs := range map[string]Documents{
+		"alone":      {Netplane: json.RawMessage(netplaneJSON)},
+		"with every": {Configuration: json.RawMessage(configJSON), Users: json.RawMessage(usersJSON), ConfigurationSecrets: json.RawMessage(secretsJSON), UserCredentials: json.RawMessage(credentialsJSON), Netplane: json.RawMessage(netplaneJSON)},
+	} {
+		if _, err := Encode(t.Context(), sourceFixture(), docs, ""); err == nil {
+			t.Errorf("%s: written without encryption", name)
+		}
+		raw, err := Encode(t.Context(), sourceFixture(), docs, passphrase)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		archive, err := Decode(t.Context(), raw, passphrase)
+		if err != nil || string(archive.Documents.Netplane) != netplaneJSON || string(archive.Documents.Configuration) != string(docs.Configuration) || archive.Manifest.Scopes[len(archive.Manifest.Scopes)-1] != "netplane" {
+			t.Fatalf("%s: %+v %v", name, archive.Manifest, err)
+		}
+		plain, err := Decrypt(t.Context(), raw, passphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var refused *Error
+		if _, err = Decode(t.Context(), plain, ""); !errors.As(err, &refused) || refused.Code != "SECRET_ENCRYPTION_REQUIRED" {
+			t.Errorf("%s: read without encryption: %v", name, err)
+		}
+	}
+	if _, err := Encode(t.Context(), sourceFixture(), Documents{Configuration: json.RawMessage(configJSON), Netplane: json.RawMessage(netplaneJSON)}, passphrase); err == nil {
+		t.Error("written with half of the other parts")
 	}
 }

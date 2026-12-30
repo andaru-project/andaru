@@ -514,8 +514,8 @@ func (a *syncAPI) importPreview(w http.ResponseWriter, r *http.Request, actor re
 		writeJSON(w, r, http.StatusOK, out)
 		return
 	}
-	manifest := backup.Manifest{SavedVersion: src.version, Scopes: []string{"configuration", "users", "configurationSecrets", "userCredentials"},
-		Payloads: map[string]backup.Payload{}, SavedButUnappliedAreas: []string{}}
+	manifest := backup.Manifest{SavedVersion: src.version, Scopes: []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeConfigurationSecrets, backup.ScopeUserCredentials},
+		Payloads: map[backup.Member]backup.Payload{}, SavedButUnappliedAreas: []string{}}
 	manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 	preview, ok := a.backups.previewRestore(w, r, src.documents, manifest)
 	if !ok {

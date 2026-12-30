@@ -34,15 +34,19 @@ type ServerConfig struct {
 
 // TargetYAML is the declarative YAML representation of one polling target.
 type TargetYAML struct {
-	ID           string            `yaml:"id"`
-	Name         string            `yaml:"name"`
-	Driver       string            `yaml:"driver"`
-	Endpoint     string            `yaml:"endpoint"`
-	Enabled      *bool             `yaml:"enabled"`
-	PollInterval string            `yaml:"poll_interval"`
-	Settings     map[string]any    `yaml:"settings"`
-	Secrets      map[string]string `yaml:"secrets"` // map[logicalKey]ENV_VAR_NAME
+	ID           string         `yaml:"id"`
+	Name         string         `yaml:"name"`
+	Driver       string         `yaml:"driver"`
+	Endpoint     string         `yaml:"endpoint"`
+	Enabled      *bool          `yaml:"enabled"`
+	PollInterval string         `yaml:"poll_interval"`
+	Settings     map[string]any `yaml:"settings,omitempty"`
+	Secrets      SecretNames    `yaml:"secrets,omitempty"`
 }
+
+// SecretNames are the environment variables a target's credentials are in, by the name the driver knows them by. The
+// parser's error for a wrong value names this type.
+type SecretNames map[string]string
 
 // FileConfig is the top-level netplane YAML configuration document.
 type FileConfig struct {
@@ -131,19 +135,37 @@ func ApplyHAOptions(path string) error {
 	return nil
 }
 
+// yamlValues finds what the YAML parser's errors quote of the file, in each of the forms it has.
+var yamlValues = regexp.MustCompile(`(?s)(cannot unmarshal|cannot decode|anchor) .* (into|as a|referenced|value contains itself)|(invalid map key): .*|(field [^ :]*|mapping key "[^":]*):.* (not found|already)`)
+
+// withoutValues is the text of err, the YAML parser's, without values of the file: one may be a credential in the wrong
+// place. The line and the field stay.
+func withoutValues(err error) string {
+	hide := func(s string) string { return yamlValues.ReplaceAllString(s, "$1$3$4 (value not shown) $2$5") }
+	mismatch, ok := errors.AsType[*yaml.TypeError](err)
+	if !ok {
+		return hide(err.Error())
+	}
+	lines := make([]string, len(mismatch.Errors))
+	for i, line := range mismatch.Errors {
+		lines[i] = hide(line)
+	}
+	return strings.Join(lines, "; ")
+}
+
 // Parse decodes YAML bytes and resolves secret references via lookupEnv.
 func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) {
 	var fc FileConfig
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true) // a misspelled key (say, api_token_secret) must not silently drop auth
 	if err := dec.Decode(&fc); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse YAML config: %w", err)
+		return nil, errors.New("parse YAML config: " + withoutValues(err))
 	}
 	var extra any
 	if err := dec.Decode(&extra); err == nil {
 		return nil, fmt.Errorf("parse YAML config: multiple YAML documents are not supported")
 	} else if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse YAML config: %w", err)
+		return nil, errors.New("parse YAML config: " + withoutValues(err))
 	}
 
 	if fc.Server.Listen == "" {
@@ -179,7 +201,8 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 		if val, ok := lookupEnv(envName); ok && val != "" {
 			fc.Server.ResolvedAPIToken = val
 		} else {
-			return nil, fmt.Errorf("missing environment variable %q for server.api_token_secret", envName)
+			// Without the name: a token may be written in its place. So too for a target's below.
+			return nil, errors.New("the environment variable that server.api_token_secret names is not set")
 		}
 	} else if val, ok := lookupEnv(TokenEnv); ok {
 		fc.Server.ResolvedAPIToken = val
@@ -217,12 +240,15 @@ func Parse(data []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 		secretRefs := make(map[string]model.SecretRef, len(ty.Secrets))
 		resolved := make(map[string]string, len(ty.Secrets))
 		for k, ref := range ty.Secrets {
+			if strings.Contains(k, ":") { // not shown: "password:value", without a space, is one name to YAML
+				return nil, fmt.Errorf("target %q: the name of a secret has a colon; is a space missing after it?", ty.ID)
+			}
 			envName := stripEnvSyntax(ref)
 			secretRefs[k] = model.SecretRef{Secret: envName}
 			if val, ok := lookupEnv(envName); ok {
 				resolved[k] = val
 			} else if enabled {
-				return nil, fmt.Errorf("target %q: missing env var %q for secret %q", ty.ID, envName, k)
+				return nil, fmt.Errorf("target %q: the environment variable that its secret %q names is not set", ty.ID, k)
 			}
 		}
 

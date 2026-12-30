@@ -171,7 +171,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"apply network --saved-version 3", "apply network --saved-version 3 --confirm-timeout 60",
 		"applies list", "applies get 1", "applies confirm 1", "applies rollback 1",
 		"sync role active", "sync role standby",
-		"backup create --output /x.zip", "backup create --output /x.zip --include-secrets --include-credentials",
+		"backup create --output /x.zip", "backup create --output /x.zip --include-secrets --include-credentials --include-netplane",
 		"backup inspect --input /x.zip", "backup restore --input /x.zip --stores configuration,configurationSecrets,users,userCredentials",
 		"backup restore --input /x.zip --stores configuration --operation-id retry-1",
 		"users list", "users list --cursor c --limit 5", "users get " + uuid,

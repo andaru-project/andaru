@@ -4,6 +4,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,5 +184,33 @@ func TestRejectsMultipleYAMLDocuments(t *testing.T) {
 	raw := []byte("server: {}\n---\ntargets:\n  - id: sw1\n")
 	if _, err := Parse(raw, lookup); err == nil {
 		t.Fatal("multiple YAML documents should be rejected")
+	}
+}
+
+// A credential in the wrong place is not in the error, whichever way the YAML does not read.
+func TestParseErrorsShowNoCredential(t *testing.T) {
+	for source, want := range map[string]string{
+		"secrets: hunter2-and-more":                    "line 4: cannot unmarshal (value not shown) into config.SecretNames",
+		"secrets: hunter2":                             "line 4",
+		"secrets: !hunter2 x":                          "line 4",
+		"secrets: |\n      a ` into hunter2":           "line 4",
+		"secrets: {community: *hunter2}":               "unknown anchor",
+		"secrets: {community: !!int hunter2}":          "as a !!int",
+		"secrets: {community:hunter2}":                 `target "sw"`,
+		"enabled: false, secrets: {community:hunter2}": `target "sw"`,
+		"community:hunter2":                            "field community",
+		"settings: {community: {{hunter2}}}":           "invalid map key",
+		"enabled: hunter2":                             "line 4: cannot unmarshal (value not shown) into bool",
+		"enabled: hunter2, secrets: hunter2":           "into config.SecretNames",
+		"pol_interval: 15s":                            "line 4: field pol_interval not found in type config.TargetYAML",
+	} {
+		text := "targets:\n  - {id: sw,\n    driver: snmp,\n    " + source + "}\n"
+		if strings.Contains(source, "|") {
+			text = "targets:\n  - id: sw\n    driver: snmp\n    " + source + "\n"
+		}
+		_, err := Parse([]byte(text), os.LookupEnv)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter") {
+			t.Errorf("%s: %v", source, err)
+		}
 	}
 }

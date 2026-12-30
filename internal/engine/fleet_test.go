@@ -710,6 +710,19 @@ func TestFleetFollowsWithoutPolling(t *testing.T) {
 	}
 }
 
+// A driver's setting is saved with the digits it was sent with, also where a float64 would round them.
+func TestFleetSavesNumbersAsWritten(t *testing.T) {
+	devices := &memoryDevices{}
+	fleet, call := startedFleetWith(t, devices, &countingDriver{})
+	call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9","settings":{"limit":9007199254740993}}`)
+	if err := fleet.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := devices.saved["sw"].Settings["limit"]; got != json.Number("9007199254740993") {
+		t.Errorf("saved %v", got)
+	}
+}
+
 // Listening to the events is not reading the devices.
 func TestFleetEventStreamPollsNothing(t *testing.T) {
 	drv := &countingDriver{}
@@ -735,13 +748,13 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	}
 	defer func() { _ = fleet.Close() }()
 	device := func(id, endpoint string) config.NetplaneDevice {
-		return config.NetplaneDevice{ID: id, Driver: "snmp", Endpoint: endpoint, PollInterval: time.Minute, Version: "0"}
+		return config.NetplaneDevice{ID: id, Driver: "snmp", Endpoint: endpoint, Enabled: true, PollInterval: time.Minute, Version: "0"}
 	}
-	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, device("same", "a"), device("changed", "b"), device("removed", "c")); err != nil {
+	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, device("same", "a"), device("changed", "b"), device("moved", "b"), device("removed", "c")); err != nil {
 		t.Fatal(err)
 	}
 	fleet.catchUp(t.Context())
-	for _, id := range []string{"same", "removed"} {
+	for _, id := range []string{"same", "changed", "moved", "removed"} {
 		if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: id, CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen-by-" + id}}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -751,13 +764,14 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	restored.Secrets = map[string]secret.SecretValue{"community": "new"}
 	same := devices.saved["same"]
 	same.Version = "9" // saved again, as it was
-	devices.saved = map[string]config.NetplaneDevice{"same": same, "changed": restored, "new": device("new", "d")}
+	devices.saved = map[string]config.NetplaneDevice{"same": same, "changed": restored, "moved": device("moved", "e"), "new": device("new", "d")}
 	fleet.catchUp(t.Context())
-	if got := fleet.targets; len(got) != 3 || got["same"].Generation != before["same"].Generation || got["same"].Version != "9" ||
+	if got := fleet.targets; len(got) != 4 || got["same"].Generation != before["same"].Generation || got["same"].Version != "9" ||
 		got["changed"].Generation == before["changed"].Generation || got["changed"].ResolvedSecrets["community"] != "new" || got["new"].Endpoint != "d" {
 		t.Fatalf("polled %+v, before %+v", got, before)
 	}
-	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 || state.Devices[0].ID != "seen-by-same" {
+	// Another device may answer at a new address: what was read at the old one is not shown as its state.
+	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 2 || slices.ContainsFunc(state.Devices, func(d npmodel.Device) bool { return d.ID != "seen-by-same" && d.ID != "seen-by-changed" }) {
 		t.Fatalf("still shown: %+v, %v", state, err)
 	}
 }

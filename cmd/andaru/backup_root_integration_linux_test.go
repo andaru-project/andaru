@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/backup"
+	"github.com/andaru-project/andaru/internal/engine"
 )
 
 func TestBackupCLITerminalSecretsAndRestore(t *testing.T) {
@@ -203,5 +206,46 @@ func TestBackupCLIOutputPublicationCollisionAndSyncFailure(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), ".andaru-backup-") {
 			t.Fatal("left plaintext staging file")
 		}
+	}
+}
+
+// The command line restores the devices alone with a real engine, whose answers it reads strictly.
+func TestRestoreNetplaneAloneWithTheEngine(t *testing.T) {
+	root, err := os.MkdirTemp("/var/tmp", "andaru-cli-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	socket := filepath.Join(root, "run", "engine.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- engine.Serve(ctx, socket, filepath.Join(root, "state")) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	ready, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	for run(ready, []string{"ctl", "--socket", socket, "config", "show"}, strings.NewReader(""), io.Discard, io.Discard) != 0 {
+		if ready.Err() != nil {
+			t.Fatal("the engine does not answer")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	raw, err := backup.Encode(ctx, backup.Source{AndaruVersion: "0.1.0", SavedVersion: "0", CapturedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}, backup.Documents{
+		Netplane: json.RawMessage(`{"schemaVersion":1,"devices":[{"id":"sw","name":"Switch","driver":"snmp","endpoint":"192.0.2.8","enabled":false,"pollInterval":30}]}`)}, backupTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := restoreOptions{Passphrase: backupTestPassphrase, Stores: []string{"netplane"}, OperationID: "op-netplane"}
+	preview, _, err := requestRestorePreview(ctx, socket, raw, options)
+	if err != nil || preview.NetplaneChanges == nil || preview.NetplaneChanges.Created != 1 {
+		t.Fatalf("preview %+v %v", preview, err)
+	}
+	options.ExpectedSavedVersion = preview.ExpectedSavedVersion
+	if reply, err := requestRestoreCommit(ctx, socket, raw, options); err != nil {
+		t.Fatalf("restore %s %v", reply, err)
 	}
 }

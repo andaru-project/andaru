@@ -694,8 +694,8 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	if !execute {
-		manifest := backup.Manifest{SavedVersion: src.version, Scopes: []string{"configuration", "users", "configurationSecrets", "userCredentials"},
-			Payloads: map[string]backup.Payload{}, SavedButUnappliedAreas: []string{}}
+		manifest := backup.Manifest{SavedVersion: src.version, Scopes: []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeConfigurationSecrets, backup.ScopeUserCredentials},
+			Payloads: map[backup.Member]backup.Payload{}, SavedButUnappliedAreas: []string{}}
 		manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 		if preview, ok := a.backups.previewRestore(w, r, src.documents, manifest); ok {
 			writeJSON(w, r, http.StatusOK, syncRestorePreview{restorePreviewResponse: preview, Head: src.head, Principal: src.principal, Date: src.date,

@@ -1746,11 +1746,12 @@ export interface NotificationChannelWrite {
   };
 }
 
-export type BackupStore = 'configuration' | 'configurationSecrets' | 'users' | 'userCredentials';
+export type BackupStore = 'configuration' | 'configurationSecrets' | 'users' | 'userCredentials' | 'netplane';
 
 export interface BackupCreateOptions {
   includeSecrets: boolean;
   includeCredentials?: boolean;
+  includeNetplane?: boolean;
   passphrase?: string;
   password?: string;
 }
@@ -1887,6 +1888,8 @@ export interface RestorePreviewResponse {
   secretChanges: RestoreCounts;
   userChanges: RestoreCounts;
   credentialChanges: RestoreCounts;
+  /** The devices Netplane polls; absent when the restore leaves them alone. */
+  netplaneChanges?: RestoreCounts;
   unresolvedSecrets: string[];
   blockingSecrets: string[];
   missingRoleIds: string[];

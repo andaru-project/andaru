@@ -443,7 +443,7 @@ sudo andaru ctl factory-reset run
    entry, or else the one derived from its address as the installer derives it, and asking again until the kept LAN
    takes the answer. With no kept LAN to read it asks for the management port and its address first, as the installer
    does.
-3. a portable backup with secrets, or none. Its file must be on a file system the reset leaves alone: a path on the root
+3. a portable backup with secrets and the Netplane devices, or none. Its file must be on a file system the reset leaves alone: a path on the root
    file system, on that of `/var` or `/boot`, also through a btrfs subvolume or a bind mount, or in memory is refused.
 4. the phrase `FACTORY RESET`, after it has shown the kernel arguments that the reset drops.
 

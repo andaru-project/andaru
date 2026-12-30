@@ -129,8 +129,9 @@ moved, the log of the engine names it and says why, and the files stay with ever
 credential they hold, also those you change or remove later. Add that device again, and drop
 the old one with `DELETE /api/v1/fleet/targets/<id>`.
 
-A [portable backup](operations.md#portable-backups-system--backups) and a
-[settings repository](settings-sync.md) leave the devices out.
+A [portable backup](operations.md#portable-backups-system--backups) can include the
+devices, and you can move them to or from a standalone Netplane that way. A
+[settings repository](settings-sync.md) leaves them out.
 
 You need the `status.read` and `configuration.read` permissions to see this
 list, and `configuration.write` to change it.
