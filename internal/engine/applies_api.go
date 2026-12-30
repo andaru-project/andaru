@@ -604,7 +604,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	// Only a generation realize has finished with may lose its timer; one still pending has nothing else to undo it.
 	if g.State.State == generation.Failed {
-		h.runner.Disarm(ctx, id)
+		h.disarm(ctx, id)
 	}
 	return g, true, false
 }
@@ -808,6 +808,29 @@ func (h *appliesHandler) refuseFinish(w http.ResponseWriter, r *http.Request, g 
 	writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", why)
 }
 
+// disarm stops the rollback timer of a generation whose result is recorded. A helper killed between its result and its
+// cleanup leaves an authorization transition staged, which refuses sign-ins and writes: disarm removes it, or leaves
+// the timer to, whose rollback then changes nothing else.
+func (h *appliesHandler) disarm(ctx context.Context, id int) {
+	if err := h.clearAuthorizationTransition(ctx, id); err != nil {
+		slog.ErrorContext(ctx, "remove the staged authorization transition", "generation", id, "error", err)
+		return
+	}
+	h.runner.Disarm(ctx, id)
+}
+
+func (h *appliesHandler) clearAuthorizationTransition(ctx context.Context, id int) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	lock, err := authz.Acquire(ctx, h.stateDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	return lock.ClearPending(id, "")
+}
+
 // finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.
 func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, action string) {
 	actor, verified := actorFromRequest(r)
@@ -919,7 +942,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 		h.refuseFinish(w, r, g, action)
 		return
 	}
-	h.runner.Disarm(ctx, id)
+	h.disarm(ctx, id)
 	if g.Standby && verb == "rollback" {
 		h.revertStandby(ctx)
 	}
