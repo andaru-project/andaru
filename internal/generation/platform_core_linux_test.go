@@ -2,7 +2,6 @@ package generation
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io/fs"
 	"net"
@@ -14,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,28 +71,11 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	ip("link", "set", "lan", "up")
 	ip("address", "add", coreClient+"/24", "dev", "lan")
 	ip("address", "add", coreStranger+"/32", "dev", "lan")
-	unbound := standInUnbound(t)
-	asked := func() (questions []string) { // since the last call
-		for {
-			select {
-			case q := <-unbound:
-				questions = append(questions, q)
-			default:
-				return questions
-			}
-		}
-	}
+	asked := standInUnbound(t)
 
 	b := newBench(t)
 	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: document})
-	run := b.r.Run
-	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if strings.Join(args, " ") == "-j address show" {
-			return exec.CommandContext(ctx, "ip", args...).Output()
-		}
-		return run(ctx, name, args...)
-	}
 	var log bytes.Buffer
 	stop := startCore(t, program, b.net.root, &log)
 	t.Cleanup(func() {
@@ -203,9 +186,9 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 	}
 }
 
-// standInUnbound says of every name, on Unbound's PROXYv2 port, that it does not exist, and gives the client and the name of
-// each question.
-func standInUnbound(t *testing.T) <-chan string {
+// standInUnbound says of every name, on Unbound's PROXYv2 port, that it does not exist. asked gives the client and the name of
+// each question since its last call.
+func standInUnbound(t *testing.T) (asked func() []string) {
 	t.Helper()
 	conn, err := net.ListenPacket("udp4", net.JoinHostPort(pfblockerng.UnboundAddress, strconv.Itoa(pfblockerng.UnboundProxyPort)))
 	if err != nil {
@@ -213,7 +196,13 @@ func standInUnbound(t *testing.T) <-chan string {
 	}
 	t.Cleanup(func() { conn.Close() })
 	const header = 16 // the signature, the version, the family and the length of the addresses, whose first is the client's
-	asked := make(chan string, 64)
+	var mu sync.Mutex
+	var questions []string
+	record := func(question string) {
+		mu.Lock()
+		defer mu.Unlock()
+		questions = append(questions, question)
+	}
 	go func() {
 		packet := make([]byte, 4096)
 		for {
@@ -222,22 +211,28 @@ func standInUnbound(t *testing.T) <-chan string {
 				return
 			}
 			if n < header+4 {
-				asked <- "without a PROXYv2 header"
+				record("without a PROXYv2 header")
 				continue
 			}
 			addresses := int(packet[header-2])<<8 | int(packet[header-1])
 			var q dns.Msg
 			if header+addresses > n || q.Unpack(packet[header+addresses:n]) != nil || len(q.Question) != 1 {
-				asked <- "what does not read"
+				record("what does not read")
 				continue
 			}
 			if name := q.Question[0].Name; name != "." { // Core's own check of whether Unbound answers
 				client, _ := netip.AddrFromSlice(packet[header : header+4])
-				asked <- client.String() + " " + name // before the answer, after which the test looks
+				record(client.String() + " " + name) // before the answer, after which the test looks
 			}
 			answer, _ := new(dns.Msg).SetRcode(&q, dns.RcodeNameError).Pack()
 			_, _ = conn.WriteTo(answer, from)
 		}
 	}()
-	return asked
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		since := questions
+		questions = nil
+		return since
+	}
 }
