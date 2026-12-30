@@ -143,8 +143,8 @@ func (r Realizer) Boot(ctx context.Context) error {
 func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
 	var noted []error
 	defer func() { result = errors.Join(append(noted, result)...) }()
-	// Nothing else runs this early, so a lock that cannot be used is no reason to stay without a network: on a disk
-	// mounted read-only, neither can.
+	// Nothing else runs this early, so a lock that cannot be used is no reason to stay without a network. On a disk
+	// mounted read-only, neither this one nor the authorization's can.
 	if unlock, err := r.lock(); err != nil {
 		noted = append(noted, err)
 	} else {
