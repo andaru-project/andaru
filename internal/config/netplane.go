@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -21,6 +22,7 @@ const (
 	netplaneLocalEndpointReserved msg.Key = "config.netplane.localEndpointReserved"
 	netplaneNameTooLong           msg.Key = "config.netplane.nameTooLong"
 	netplanePollIntervalRange     msg.Key = "config.netplane.pollIntervalRange"
+	netplaneSettingInvalid        msg.Key = "config.netplane.settingInvalid"
 	netplaneUnixSocketForbidden   msg.Key = "config.netplane.unixSocketForbidden"
 )
 
@@ -102,6 +104,9 @@ func (n NetplaneDevice) Check() (string, *msg.Error) {
 	case n.PollInterval < NetplaneMinPollInterval || n.PollInterval > NetplaneMaxPollInterval:
 		return "/pollInterval", msg.New(netplanePollIntervalRange).With(map[string]any{"minimum": NetplaneMinPollInterval.String(), "maximum": NetplaneMaxPollInterval.String()})
 	}
+	if key, unfit := jsonprofile.Unfit(n.Settings); unfit {
+		return "/settings", msg.New(netplaneSettingInvalid).With(map[string]any{"name": key})
+	}
 	return "", nil
 }
 
@@ -145,4 +150,17 @@ func netplaneDevicesOf(state *savedState) ([]NetplaneDevice, error) {
 		out = append(out, device)
 	}
 	return out, nil
+}
+
+// netplaneOpen are the names of the secrets that hold no more than a user name or a well-known SNMP community, which
+// texts carry as ordinary words. Drivers know the fields by these names.
+func netplaneOpen(state *savedState) map[string]bool {
+	open := map[string]bool{}
+	for _, n := range state.Config.Netplane.Devices {
+		for key, ref := range n.Secrets {
+			value := state.Secrets.Scopes["core"][ref.Secret].Value
+			open[ref.Secret] = key == "username" || key == "community" && (value == "public" || value == "private")
+		}
+	}
+	return open
 }

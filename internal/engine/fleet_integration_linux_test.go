@@ -65,3 +65,38 @@ func TestFleetSavesInTheConfiguration(t *testing.T) {
 		t.Fatalf("after a restart %v %+v, files %v", ids, b, filesLeft(t, stateDir))
 	}
 }
+
+// Older versions took settings that the configuration does not: such a device stays behind alone, and the log names it.
+func TestFleetMoveLeavesOnlyRefusedDevices(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned stores require root")
+	}
+	stateDir := t.TempDir() + "/state"
+	configuration, err := config.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer configuration.Close()
+	null, fraction, deep := oldTarget("null"), oldTarget("fraction"), oldTarget("deep")
+	null.Settings, fraction.Settings = map[string]any{"port": nil}, map[string]any{"timeout": 1.5}
+	var nested any = "x" // only the configuration's own reader refuses it, as it counts the levels around the settings
+	for range 31 {
+		nested = []any{nested}
+	}
+	deep.Settings = map[string]any{"nested": nested}
+	oldInstallation(t, stateDir, []npdriver.TargetConfig{oldTarget("a"), null, fraction, deep, oldTarget("z")}, map[string]map[string]string{"a": {"community": "one"}, "z": {"community": "two"}})
+	log := &strings.Builder{}
+	fleet := openMoved(t, stateDir, configuration, log)
+	if len(fleet.targets) != 2 || fleet.targets["a"].ResolvedSecrets["community"] != "one" || fleet.targets["z"].ResolvedSecrets["community"] != "two" {
+		t.Fatalf("moved %d, log %s", len(fleet.targets), log)
+	}
+	text := strings.ReplaceAll(log.String(), `\\`, "")
+	for _, want := range []string{`device \"null\": /settings: The setting port`, `device \"fraction\": /settings: The setting timeout`, `device \"deep\": `} {
+		if !strings.Contains(strings.ReplaceAll(text, `\"`, `"`), strings.ReplaceAll(want, `\"`, `"`)) {
+			t.Errorf("the log lacks %s: %s", want, log)
+		}
+	}
+	if strings.Contains(text, `device \"a`) || strings.Contains(text, `device \"z`) {
+		t.Errorf("the log names a moved device: %s", log)
+	}
+}

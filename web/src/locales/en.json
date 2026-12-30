@@ -2890,6 +2890,7 @@
   "engine.config.netplane.localEndpointReserved": "Local endpoints are reserved for the built-in local Andaru host.",
   "engine.config.netplane.nameTooLong": "The name is longer than {max} characters.",
   "engine.config.netplane.pollIntervalRange": "The poll interval must be from {minimum} to {maximum}.",
+  "engine.config.netplane.settingInvalid": "The setting {name} has an empty value, or a number that is not whole or is too long.",
   "engine.config.netplane.unixSocketForbidden": "Unix socket endpoints are not permitted for engine-hosted fleet targets.",
   "engine.config.notifications.fromInvalid": "Expected one e-mail address, such as Andaru <alerts@example.com>.",
   "engine.config.notifications.ntfyServerInvalid": "Expected an HTTP or HTTPS URL of a server, with no query, fragment or credentials.",

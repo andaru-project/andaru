@@ -119,7 +119,7 @@ func saveOld(ctx context.Context, store fleetDevices, devices []config.NetplaneD
 	if err == nil {
 		return devices, nil, nil
 	}
-	if !config.IsFault(err, "VALIDATION_FAILED") {
+	if !refusedDevice(err) {
 		return nil, nil, err
 	}
 	for _, device := range devices {
@@ -127,13 +127,18 @@ func saveOld(ctx context.Context, store fleetDevices, devices []config.NetplaneD
 		switch {
 		case err == nil:
 			moved = append(moved, device)
-		case config.IsFault(err, "VALIDATION_FAILED"):
+		case refusedDevice(err):
 			refused = append(refused, fmt.Errorf("device %q: %s; %s", device.ID, faultText(err), settleOld))
 		default:
 			return moved, refused, err
 		}
 	}
 	return moved, refused, nil
+}
+
+// refusedDevice says a save was refused for what it holds, so other devices can still be saved.
+func refusedDevice(err error) bool {
+	return config.IsFault(err, "VALIDATION_FAILED") || config.IsFault(err, "INVALID_REQUEST")
 }
 
 // faultText says what a refused save's first detail says.
