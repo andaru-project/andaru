@@ -37,4 +37,5 @@ parts: `andaru-<version>-sources.tar.00` and so on. They are listed in the relea
 cat andaru-<version>-sources.tar.* | tar -xf -
 ```
 
-License texts are in the image, under `/usr/share/licenses/` and `/usr/share/doc/`.
+License texts are in the image, under `/usr/share/licenses/` and `/usr/share/doc/`. Those of the standalone Netplane
+binaries are in `netplane-<version>-linux-<architecture>-licenses.tar.gz`, among the files of the release.
