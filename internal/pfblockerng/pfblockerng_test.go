@@ -61,7 +61,7 @@ func read(t *testing.T) *Settings {
 }
 
 func TestFileGolden(t *testing.T) {
-	content, shown := read(t).File(secrets)
+	content, shown := read(t).File(secrets, false)
 	golden := filepath.Join("testdata", "settings.json")
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(golden, []byte(content), 0o644); err != nil {
@@ -95,7 +95,7 @@ func TestRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out [2]struct{ Revision uint64 }
-		content, shown := s.File(secrets)
+		content, shown := s.File(secrets, false)
 		for i, text := range []string{content, shown} {
 			if err := json.Unmarshal([]byte(text), &out[i]); err != nil || out[i].Revision == 0 || out[i].Revision > 1<<53 {
 				t.Fatal(out[i].Revision, err)
@@ -124,7 +124,7 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		t.Helper()
 		s := read(t)
 		change(s)
-		content, _ := s.File(secrets)
+		content, _ := s.File(secrets, false)
 		f, err := ReadFile([]byte(content))
 		if err != nil {
 			t.Fatal(err)
@@ -201,7 +201,7 @@ func TestFilterAndReputation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _ := s.File(nil)
+	content, _ := s.File(nil, false)
 	var out struct {
 		Projections struct {
 			Ingest struct{ Values map[string]any }
@@ -222,7 +222,7 @@ func TestFilterAndReputation(t *testing.T) {
 // The pending token is the file's revision, so the same settings have the same one, whenever it is written, and the rest of
 // the file stays as it is.
 func TestWithToken(t *testing.T) {
-	content, _ := read(t).File(secrets)
+	content, _ := read(t).File(secrets, false)
 	was, err := ReadFile([]byte(content))
 	if err != nil || was.Token != "" || was.Revision == 0 {
 		t.Fatalf("a rendered file: %+v %v", was, err)
@@ -231,7 +231,7 @@ func TestWithToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := ReadFile(first); err != nil || f != (FileState{was.Revision, strconv.FormatUint(was.Revision, 10)}) {
+	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10)}) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if again, err := WithToken(first); err != nil || string(again) != string(first) {
@@ -253,7 +253,7 @@ func TestExempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := s.document(func(string) string { return "" })
+	doc := s.document(func(string) string { return "" }, false)
 	for family, action := range map[string]string{"ipv4": "Exempt", "ipv6": "Disabled"} {
 		if g := doc["feeds/"+family]["groups"].([]any)[0].(map[string]any); g["action"] != action || g["listClass"] != "none" {
 			t.Errorf("%s: %v", family, g)
@@ -388,7 +388,7 @@ func TestScripts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		content, _ := s.File(nil)
+		content, _ := s.File(nil, false)
 		var out struct{ Revision uint64 }
 		if err := json.Unmarshal([]byte(content), &out); err != nil {
 			t.Fatal(err)
@@ -426,7 +426,7 @@ func TestHooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		content, _ := s.File(nil)
+		content, _ := s.File(nil, false)
 		var out struct {
 			Revision    uint64
 			Projections struct {
@@ -614,11 +614,11 @@ func TestCheckSets(t *testing.T) {
 	if given("scripts") != "[]\n" {
 		t.Errorf("scripts %q", given("scripts"))
 	}
-	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets))) {
+	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets), false)) {
 		t.Error("another document was judged")
 	}
 	// The settings in force go in as the check takes them, whatever their size.
-	content, _ := read(t).File(secrets)
+	content, _ := read(t).File(secrets, false)
 	if err := os.WriteFile(c.File, []byte(strings.Replace(content, "198.51.100.0/24", strings.Repeat("198.51.100.0/24 ", 20000), 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1070,7 +1070,7 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
-	content, _ := s.File(secrets)
+	content, _ := s.File(secrets, false)
 	write := map[string]string{"settings": content}
 	for code, networks := range countries {
 		write["geoip/cc/"+code+"_v4.txt"] = networks
@@ -1204,7 +1204,7 @@ func TestDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := s.document(func(string) string { return "" })
+	doc := s.document(func(string) string { return "" }, false)
 	rows := func(projection, list, field string) (out []any) {
 		for _, row := range doc[projection][list].([]any) {
 			out = append(out, row.(map[string]any)[field])

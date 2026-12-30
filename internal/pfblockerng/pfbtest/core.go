@@ -41,6 +41,8 @@ type Core struct {
 	Resources  map[string]Resource
 	// Catalog is the catalog of known feeds, whose one text, "about", names the locale it was asked in; "" is none.
 	Catalog string
+	// DNSChanges are the changes of its settings that pfB-DNS was told of, each of which it follows at once.
+	DNSChanges int
 	// Refuse is the code that a method is refused with, and Answer an answer instead of the method's own.
 	Refuse, Answer map[string]string
 	// Started is called for each Update that is admitted, and Called for each call before it is answered, with Mu held.
@@ -136,6 +138,10 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	case "GetVersion":
 	case "SettingsChanged":
 		c.Calls = append(c.Calls, "settings")
+		c.DNSChanges++
+		answer = map[string]any{"dnsInstance": "one", "dnsGeneration": c.DNSChanges}
+	case "GetDNSStatus":
+		answer = map[string]any{"instance": "one", "generation": c.DNSChanges, "outcome": map[string]any{"state": "serving"}, "status": map[string]any{"listeners": []any{}}}
 	case "GetUpdate":
 		shown := map[string]any{"running": c.Running, "update": c.Update, "log": "hunter2", "next": "0"}
 		if c.Pending { // else it is absent

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
@@ -654,8 +655,14 @@ func fileContent(t *testing.T, result Result, path string) string {
 	return ""
 }
 
+// forwards has a declaration's DNS service forward, where Unbound answers the clients itself.
+func forwards(d map[string]any) {
+	dns := d["dns"].(map[string]any)
+	dns["mode"], dns["upstreams"] = "forward", []any{map[string]any{"address": "9.9.9.9", "protocol": "do53"}}
+}
+
 func TestDNSOverIPv6(t *testing.T) {
-	result := render(t, fixture(t, "ipv6-lan"))
+	result := render(t, change(t, fixture(t, "ipv6-lan"), forwards))
 	lines(t, fileContent(t, result, "/run/andaru-unbound/andaru.conf"),
 		"\tinterface: fd00:a5d:1::1", "\tinterface-action: fd00:a5d:1::1 allow", "\tinterface: fd00:a5d:2::1", "\taccess-control: fd00:a5d:2::/64 allow")
 	lines(t, networkFile(t, result, "ens19"), "EmitDNS=yes", "DNS=fd00:a5d:1::1", "EmitDomains=yes", "Domains=home.arpa example.org")
@@ -702,10 +709,22 @@ func TestDHCPv6WANSolicitsWithoutTheManagedFlag(t *testing.T) {
 
 // A static IPv6 prefix is known, so the DNS service answers only it, as for IPv4; only a delegated one is open.
 func TestStaticIPv6DNSAnswersItsSubnet(t *testing.T) {
-	conf := fileContent(t, render(t, fixture(t, "ipv6-lan")), "/run/andaru-unbound/andaru.conf")
+	conf := fileContent(t, render(t, change(t, fixture(t, "ipv6-lan"), forwards)), "/run/andaru-unbound/andaru.conf")
 	lines(t, conf, "\taccess-control: fd00:a5d:2::/64 allow", "\tinterface-action: fd00:a5d:1::1 allow")
 	if strings.Contains(conf, "interface-action: fd00:a5d:2::1") {
 		t.Fatalf("static listener open to every source:\n%s", conf)
+	}
+	// The same of pfB-DNS, by its platform document.
+	var platform struct {
+		DNS struct {
+			ACLs struct{ OpenListeners []string }
+		}
+	}
+	if err := json.Unmarshal([]byte(fileContent(t, render(t, fixture(t, "ipv6-lan")), pfblockerng.PlatformFile)), &platform); err != nil {
+		t.Fatal(err)
+	}
+	if got := platform.DNS.ACLs.OpenListeners; !slices.Equal(got, []string{"fd00:a5d:1::1"}) {
+		t.Errorf("pfB-DNS answers everyone on %q", got)
 	}
 }
 
@@ -713,6 +732,7 @@ func TestStaticIPv6DNSAnswersItsSubnet(t *testing.T) {
 func TestStaticIPv6DNSAnswersEverySubnet(t *testing.T) {
 	in := change(t, fixture(t, "ipv6-lan"), func(d map[string]any) {
 		item(d, "segments", 2)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"] = []any{"fd00:a5d:2::1/64", "fd00:a5d:3::1/64"}
+		forwards(d)
 	})
 	lines(t, fileContent(t, render(t, in), "/run/andaru-unbound/andaru.conf"), "\taccess-control: fd00:a5d:2::/64 allow", "\taccess-control: fd00:a5d:3::/64 allow")
 }

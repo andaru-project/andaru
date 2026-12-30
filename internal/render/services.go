@@ -100,6 +100,9 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 	return "", netip.Prefix{}, "", false
 }
 
+// pfbDNS says whether pfB-DNS, in pfBlockerNG's Core, answers DNS, with Unbound behind it. In forward mode Unbound still does.
+func (r *renderer) pfbDNS() bool { return r.d.DNS != nil && r.d.DNS.Mode != "forward" }
+
 // services renders the DHCP server, the DNS service and the host's resolver.
 func (r *renderer) services() {
 	d := r.d
@@ -202,11 +205,12 @@ func (r *renderer) services() {
 	if d.DNS == nil {
 		return
 	}
-	lines := []string{"server:", "\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
+	// Unbound's own lines for its listeners and for who may ask: in forward mode it answers the clients itself.
+	listeners := []string{"\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
 	var acl []string
 	platform := pfblockerng.Platform{Domain: d.DNS.LocalDomain, Static: names}
 	listen := func(address string) {
-		lines = append(lines, "\tinterface: "+address)
+		listeners = append(listeners, "\tinterface: "+address)
 		platform.Listen = append(platform.Listen, address)
 	}
 	allow := func(network string) {
@@ -214,10 +218,9 @@ func (r *renderer) services() {
 		platform.Clients = append(platform.Clients, network)
 	}
 	// open is a listener where every source the filter lets through may ask.
-	filtered := false
 	open := func(address string) {
 		acl = append(acl, "\tinterface-action: "+address+" allow")
-		filtered = true
+		platform.Open = append(platform.Open, address)
 	}
 	allow("127.0.0.0/8")
 	allow("::1/128")
@@ -262,11 +265,14 @@ func (r *renderer) services() {
 			allow(e.PrefixDelegation.Prefix)
 		}
 	}
-	if filtered {
-		// Core judges the client's address only, not the one it asked: the filter decides for every listener.
-		platform.Clients = []string{"0.0.0.0/0", "::/0"}
+	if r.pfbDNS() {
+		// pfB-DNS answers the clients and asks Unbound, with a header that names the client, whom Unbound judges too: pfB-DNS has
+		// done that already, and nothing else reaches this address.
+		backend := fmt.Sprintf("%s@%d", pfblockerng.UnboundAddress, pfblockerng.UnboundProxyPort)
+		listeners = []string{"\tinterface: " + backend, fmt.Sprintf("\tproxy-protocol-port: %d", pfblockerng.UnboundProxyPort)}
+		acl = []string{"\tinterface-action: " + backend + " allow"}
 	}
-	lines = append(lines, acl...)
+	lines := slices.Concat([]string{"server:"}, listeners, acl)
 	lines = append(lines, fmt.Sprintf("\tlocal-zone: %q static", d.DNS.LocalDomain+"."))
 	for _, n := range names {
 		record, fqdn := "A", n.Hostname+"."+n.Domain+"."
