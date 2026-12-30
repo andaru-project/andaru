@@ -252,6 +252,7 @@ it('shows the time left to confirm beside the time of day', () => {
   show({ ...awaiting, windowEnd: 91_000 });
 
   expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(`${clock('2026-11-21T12:05:00Z')} (1:30 left)`);
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
 it('offers no Confirm once the time to confirm is over', () => {
