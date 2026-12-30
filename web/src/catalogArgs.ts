@@ -1273,6 +1273,8 @@ export interface CatalogArgs {
   "dashboard.activity.what": Record<never, never>;
   "dashboard.allHidden": Record<never, never>;
   "dashboard.allHiddenLocked": Record<never, never>;
+  "dashboard.attention.all": { count: number };
+  "dashboard.attention.title": Record<never, never>;
   "dashboard.drag.cancel": { name: string | number; place: string | number };
   "dashboard.drag.columnEnd": { column: string | number };
   "dashboard.drag.drop": { name: string | number; place: string | number };
@@ -1331,8 +1333,6 @@ export interface CatalogArgs {
   "dashboard.layout.unavailable": { error: string | number };
   "dashboard.noWidgets": Record<never, never>;
   "dashboard.notSaved": Record<never, never>;
-  "dashboard.notifications.more": Record<never, never>;
-  "dashboard.notifications.title": Record<never, never>;
   "dashboard.pfb.left": { time: string | number };
   "dashboard.pfb.more": Record<never, never>;
   "dashboard.pfb.started": { time: string | number };
@@ -3633,7 +3633,6 @@ export interface CatalogArgs {
   "notifications.dismissFailed": Record<never, never>;
   "notifications.dismissLabel": { subject: string | number };
   "notifications.loading": Record<never, never>;
-  "notifications.more": { count: number };
   "notifications.none": Record<never, never>;
   "notifications.open": Record<never, never>;
   "notifications.openLabel": { subject: string | number };
@@ -3653,7 +3652,6 @@ export interface CatalogArgs {
   "notifications.test.subject": Record<never, never>;
   "notifications.toasts.close": { subject: string | number };
   "notifications.toasts.label": Record<never, never>;
-  "notifications.what": Record<never, never>;
   "oidc.advanced": Record<never, never>;
   "oidc.caCertificate": Record<never, never>;
   "oidc.caCertificate.help": Record<never, never>;

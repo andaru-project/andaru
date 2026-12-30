@@ -10,7 +10,7 @@ import { render, screen, within } from '../test/render';
 import { setTimeZone } from '../timezone';
 import type { Notification, NotificationList } from '../types';
 import type { Resource } from '../useResource';
-import { NotificationsScreen, NotificationsWidget } from './NotificationsScreen';
+import { NotificationsScreen } from './NotificationsScreen';
 
 const originalNotification = window.Notification;
 const originalIsSecureContext = Object.getOwnPropertyDescriptor(window, 'isSecureContext');
@@ -184,15 +184,6 @@ it('says the dismiss failed, with the message of the server, when it fails with 
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Could not dismiss the notification');
   expect(alert).toHaveTextContent('Notifications are temporarily unavailable.');
-});
-
-it('renders empty and unavailable states in NotificationsWidget', () => {
-  const emptyView = render(<NotificationsWidget resource={resourceOf({ data: { items: [] } })} />);
-  expect(screen.getByText('No active notifications.')).toBeInTheDocument();
-  emptyView.unmount();
-
-  render(<NotificationsWidget resource={resourceOf({ data: undefined, error: 'Notifications are temporarily unavailable.' })} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('Notifications are temporarily unavailable.');
 });
 
 it('lets the user configure in-page alerts, opt into browser notifications, and send a test alert', async () => {
