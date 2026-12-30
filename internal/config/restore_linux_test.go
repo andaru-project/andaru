@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -40,5 +42,39 @@ func TestRestoreReviewListsReorderedRules(t *testing.T) {
 	}
 	if review, _ = restoreReview(current, &current.Config, secretDocument{}, nil, nil, false); len(review) != 0 {
 		t.Errorf("same order listed %+v", review)
+	}
+}
+
+// A device's preview names the settings of its driver that change, exact integers included, and no value.
+func TestRestoreReviewNamesDeviceSettings(t *testing.T) {
+	key := objectKey{CollectionNetplaneDevices, "sw"}
+	was, now := `{"insecure_skip_verify":false,"limit":9007199254740992,"site":"a"}`, `{"insecure_skip_verify":true,"limit":9007199254740993,"site":"a"}`
+	review, err := restoreReview(&savedState{}, &declaration{}, secretDocument{},
+		map[objectKey]any{key: &netplaneDevice{ID: "sw", Settings: json.RawMessage(was)}}, map[objectKey]any{key: &netplaneDevice{ID: "sw", Settings: json.RawMessage(now)}}, false)
+	if err != nil || len(review) != 1 || !slices.Equal(review[0].Fields, []string{"settings.insecure_skip_verify", "settings.limit"}) {
+		t.Fatalf("%+v %v", review, err)
+	}
+}
+
+// The address of every device that gets one is shown, however many changes come before it.
+func TestRestoreReviewShowsEveryAddress(t *testing.T) {
+	after := map[objectKey]any{}
+	for i := range RestoreChangesShown + 1 {
+		id := fmt.Sprintf("a%03d", i)
+		after[objectKey{CollectionZones, id}] = &zone{ID: id}
+		after[objectKey{CollectionNetplaneDevices, id}] = &netplaneDevice{ID: id, Endpoint: "192.0.2.1"}
+	}
+	review, err := restoreReview(&savedState{}, &declaration{}, secretDocument{}, nil, after, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := 0
+	for _, c := range shownChanges(review) {
+		if c.Endpoint != "" {
+			addresses++
+		}
+	}
+	if addresses != RestoreChangesShown+1 || len(shownChanges(review)) >= len(review) {
+		t.Errorf("%d addresses in %d of %d changes", addresses, len(shownChanges(review)), len(review))
 	}
 }

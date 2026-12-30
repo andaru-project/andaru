@@ -1936,7 +1936,7 @@ export interface AccountChange {
 // SyncImportPreview is GET /api/v1/sync/import/preview: a restore's preview of the held head, the objects and
 // accounts it changes, what joining it with this node's folder resolved, and why it cannot be accepted.
 export interface SyncImportPreview extends RestorePreviewResponse {
-  changes: RestoreChange[]; // the first 200 of changeCount
+  changes: RestoreChange[]; // the first 200 of changeCount, and later devices with an address
   changeCount: number;
   accounts: AccountChange[];
   head: string;

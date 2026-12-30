@@ -294,13 +294,13 @@ describe('SyncStatusView', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
   });
 
-  it('lists the first 200 changes of more', async () => {
+  it('says how many changes are listed when there are more', async () => {
     fetchRoutes({
       '/api/v1/sync': enabled({ held: held() }),
       '/api/v1/sync/import/preview': preview({ changeCount: 250 }),
     });
     renderPanel();
-    expect(await screen.findByText('The first 3 of 250 changes are listed.')).toBeInTheDocument();
+    expect(await screen.findByText('3 of 250 changes are listed.')).toBeInTheDocument();
   });
 
   it('resumes an accept a reload interrupted with its operation ID', async () => {
