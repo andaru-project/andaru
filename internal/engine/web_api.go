@@ -440,7 +440,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 	if !ok {
 		return
 	}
-	csrf, err := h.identities.RotateCSRF(r.Context(), principal.SessionSelector, secret, epoch)
+	csrf, err := h.identities.SessionCSRF(r.Context(), principal.SessionSelector, secret, epoch)
 	if err != nil {
 		if errors.Is(err, identity.ErrAuthentication) {
 			writeAuthenticationFailure(w, r)
@@ -719,6 +719,11 @@ func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ strin
 	}
 	if err != nil {
 		writeAuthenticationUnavailable(w, r, msg.New(identityAuthenticationUnavailable), err)
+		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
+	}
+	// A read needs no CSRF token. One that carries its page's gets an answer from that page's session only, not from
+	// the one another tab has started since, maybe as somebody else.
+	if !requestChangesState(r.Method) && len(r.Header.Values(webCSRFHeader)) != 0 && !h.validateCSRF(w, r, selector, secret) {
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	return principal, selector, secret, snapshot, epoch, true

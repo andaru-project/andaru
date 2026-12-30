@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something is refused with 409 UPDATE_TRIAL (engine.update.trial). Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -39,11 +39,12 @@
       },
       "get": {
         "operationId": "getCurrentSession",
-        "summary": "Read the current human session and rotate its CSRF token",
+        "summary": "Read the current human session and its CSRF token",
         "x-andaru-web-auth-route": true,
         "responses": {
-          "200": {"description": "Current session with a newly rotated CSRF token", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSession"}}}},
-          "401": {"description": "Session cookie is absent or invalid"}
+          "200": {"description": "Current session with its CSRF token, the same for every page of the session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSession"}}}},
+          "401": {"description": "Session cookie is absent or invalid"},
+          "403": {"$ref": "#/components/responses/OtherSession"}
         }
       },
       "delete": {
@@ -64,7 +65,8 @@
         "x-andaru-web-auth-route": true,
         "responses": {
           "200": {"description": "At most five active sessions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSessionPage"}}}},
-          "401": {"description": "Session cookie is absent or invalid"}
+          "401": {"description": "Session cookie is absent or invalid"},
+          "403": {"$ref": "#/components/responses/OtherSession"}
         }
       }
     },
@@ -77,6 +79,7 @@
           "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
+          "403": {"$ref": "#/components/responses/OtherSession"},
           "503": {"description": "Identity or authorization is unavailable"}
         }
       }
@@ -90,6 +93,7 @@
           "200": {"description": "The stored document; an empty object when nothing was stored", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebPreferences"}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
+          "403": {"$ref": "#/components/responses/OtherSession"},
           "503": {"description": "Identity or the preference store is unavailable"}
         }
       },
@@ -199,7 +203,7 @@
             "description": "Session is missing or invalid"
           },
           "403": {
-            "description": "The account has neither configuration.read nor notifications.read"
+            "description": "The account has neither configuration.read nor notifications.read, or X-Andaru-CSRF is not the token of the cookie's session (CSRF_FAILED)"
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
@@ -14626,6 +14630,8 @@
                 "type": "string",
                 "enum": [
                   "FORBIDDEN",
+                  "CSRF_FAILED",
+                  "IDENTITY_UNAVAILABLE",
                   "NOT_FOUND",
                   "METHOD_NOT_ALLOWED",
                   "INVENTORY_UNAVAILABLE",
@@ -15812,6 +15818,16 @@
       }
     },
     "responses": {
+      "OtherSession": {
+        "description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED), as when the browser has signed in again since the page loaded",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorEnvelope"
+            }
+          }
+        }
+      },
       "Forbidden": {
         "description": "Missing, unverified or non-root Unix peer; JSON error for GET, no body for HEAD",
         "content": {
