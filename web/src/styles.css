@@ -1345,7 +1345,7 @@ main h2:focus-visible {
 
   .nav-item[data-active],
   .nav-item[data-active]:hover,
-  .np-vlan-pill[aria-pressed="true"],
+  .np-vlan-pill.active[aria-pressed="true"],
   .mantine-Button-root[aria-pressed="true"],
   .mantine-Button-root[aria-checked="true"] {
     --mantine-primary-color-filled: CanvasText;
@@ -1355,16 +1355,26 @@ main h2:focus-visible {
     forced-color-adjust: none;
   }
 
-  /* A frame for what holds texts in colours of their own. */
-  .np-port-tile.selected,
-  .np-alert-row.selected {
-    box-shadow: none;
-    outline: 4px solid Highlight;
-    outline-offset: -2px;
+  .nav-item .mantine-Badge-root,
+  .np-vlan-pill .mantine-Badge-root {
+    forced-color-adjust: auto;
+  }
+
+  /* A frame for what holds texts in colours of their own. It is inside, off the border, so that its shape shows it too
+     and the focus ring keeps its place outside. */
+  .np-port-tile.selected::after,
+  .np-alert-row.selected::after {
+    border: 3px solid Highlight;
+    border-radius: 2px;
+    content: '';
+    inset: 2px;
+    pointer-events: none;
+    position: absolute;
   }
 
   .np-alert-row {
     border-left-color: Canvas;
+    position: relative;
   }
 
   .np-alert-row.crit,
