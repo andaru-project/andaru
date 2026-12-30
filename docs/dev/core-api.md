@@ -990,6 +990,19 @@ No product test-helper flag or fault-injection callback is installed.
 
 The Debian lab qualifications below are records of what was proven on Debian. Andaru no longer runs on Debian, and their takeover steps no longer exist.
 
+### Walking the web UI in a browser
+
+No CI job opens the web UI in a browser. After a change to it, [`web/scripts/walk.mjs`](../../web/scripts/walk.mjs)
+walks a build against a running engine: `ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs`
+in `web/`, after `npm run build`, `npm install --no-save playwright-core@1.66.1` and
+`npx playwright-core install chromium`. It signs in, opens pages from each menu,
+goes back and forward, reloads, signs out, and fails on a console or page error or a refused or failed request. It
+only reads: besides the sign-in, the sign-out and the requests the engine knows to change nothing it sends no request
+that could change the box, and a step that makes one fails, unless `--allow-changes` is given; it sends none to
+another address than the box's. It does not check the box's certificate, so it is for a box whose password is for
+tests, reached over a trusted network or tunnel. The top of the file lists its settings, among them the one for a box
+behind a tunnel. The box's address, the password's file and the screenshots stay outside the repository.
+
 ### Earlier read-only Debian lab qualification
 
 On 2026-11-10 the amd64 binary and source unit were installed on retained Proxmox VM 114 `andaru-lab` (`proxmox-4`, Debian 13.7), after snapshot `pre-core-api-20261110-000136` completed and its entry was checked. This is the [persistent Proxmox lab](../research/podman-compose-spike.md#retained-test-environment), not the separate macOS serial-only QEMU lab.
