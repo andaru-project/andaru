@@ -320,6 +320,9 @@ func (s *Server) handleLinkSamples(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if kept := time.Now().UTC().Add(-s.opts.Store.Retention()); since.Before(kept) {
+		since = kept
+	}
 	samples, err := s.opts.Store.QueryLinkSamples(r.Context(), deviceID, ifName, since)
 	if err != nil {
 		writeKeyed(w, http.StatusInternalServerError, "STORE_ERROR", msg.Wrap(apiStoreFailed, err))

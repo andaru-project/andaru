@@ -36,11 +36,10 @@ const (
 
 // Scheduler polls the configured targets, each on its own.
 type Scheduler struct {
-	registry   *driver.Registry
-	store      *store.Store
-	bus        *events.Bus
-	logger     *slog.Logger
-	maxBackoff time.Duration
+	registry *driver.Registry
+	store    *store.Store
+	bus      *events.Bus
+	logger   *slog.Logger
 
 	mu     sync.RWMutex
 	topoMu sync.Mutex
@@ -79,6 +78,9 @@ const (
 // poll interval; without this, the read meant to start the next poll is just too soon, and a whole round is lost.
 const dueTolerance = time.Second
 
+// maxBackoff is the longest wait between polls of a failing target, unless its interval is longer.
+const maxBackoff = 2 * time.Minute
+
 // New creates a Scheduler wired to the given Registry, Store, and EventBus.
 func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Logger) *Scheduler {
 	if logger == nil {
@@ -89,7 +91,6 @@ func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Lo
 		store:      st,
 		bus:        bus,
 		logger:     logger,
-		maxBackoff: 2 * time.Minute,
 		status:     make(map[string]TargetStatus),
 		generation: make(map[string]uint64),
 	}
@@ -389,7 +390,7 @@ func (s *Scheduler) minInterval(cfg driver.TargetConfig) time.Duration {
 
 // pollWait is how long to wait from one poll of the target to the next, after the failures there were.
 func (s *Scheduler) pollWait(cfg driver.TargetConfig) time.Duration {
-	return backoffDuration(s.pollInterval(cfg), s.Status()[cfg.ID].ConsecutiveFailures, s.maxBackoff)
+	return backoffDuration(s.pollInterval(cfg), s.Status()[cfg.ID].ConsecutiveFailures, maxBackoff)
 }
 
 func backoffDuration(base time.Duration, failures int, capDur time.Duration) time.Duration {

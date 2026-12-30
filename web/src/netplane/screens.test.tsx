@@ -18,6 +18,7 @@ import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey } from './vlanUtils';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
+import { formatTimestamp } from '../timezone';
 
 const testTheme = createTheme({ primaryColor: 'teal', defaultRadius: 'sm' });
 
@@ -28,6 +29,22 @@ function wrap(ui: ReactNode, path = '/') {
     </MantineProvider>,
   );
 }
+
+const device: Device = {
+  id: 'sw1',
+  driver: 'openwrt',
+  target_id: 't1',
+  name: 'Switch',
+  role: 'switch',
+  macs: [],
+  firmware: {},
+  uptime_sec: 1,
+  online: true,
+  last_seen: '2026-01-01T00:00:00Z',
+  capabilities: [],
+  system_stats: {},
+  sensors: [],
+};
 
 describe('OverviewScreen', () => {
   it('shows VLAN health as unavailable until a flow report loads', () => {
@@ -50,10 +67,23 @@ describe('OverviewScreen', () => {
     expect([...document.querySelectorAll('p')].filter((p) => !p.textContent?.trim())).toHaveLength(0);
   });
 
+  it('calls nothing clean or online before a device was read', () => {
+    wrap(<OverviewScreen state={emptyState} topology={emptyTopology} flow={emptyFlow} events={[]} sseConnected devicesById={new Map()} />);
+    expect(screen.getByText('No devices polled yet.')).toBeInTheDocument();
+    for (const text of ['Clean', 'All clear', 'All online', /updated/]) expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+
+  it('says when the oldest reading it shows was made, not when the report was', () => {
+    const at = (id: string, last_seen: string, online = true) => ({ ...device, id, name: id, online, last_seen });
+    const devices = [at('new', '2025-12-31T09:00:00Z'), at('old', '2025-12-31T03:00:00Z'), at('gone', '2025-01-01T00:00:00Z', false)];
+    wrap(<OverviewScreen state={{ ...emptyState, devices }} topology={emptyTopology} flow={emptyFlow} events={[]} sseConnected devicesById={new Map()} />);
+    expect(screen.getByRole('heading', { name: 'Overview' }).parentElement).toHaveTextContent(`updated ${formatTimestamp('2025-12-31T03:00:00Z')}`);
+  });
+
   it('reports a loaded report without findings as clean', () => {
     wrap(
       <OverviewScreen
-        state={emptyState}
+        state={{ ...emptyState, devices: [device] }}
         topology={null}
         flow={emptyFlow}
         events={[]}
@@ -187,21 +217,6 @@ describe('VlanFlowScreen', () => {
 });
 
 describe('PortFaceplate', () => {
-  const device: Device = {
-    id: 'sw1',
-    driver: 'openwrt',
-    target_id: 't1',
-    name: 'Switch',
-    role: 'switch',
-    macs: [],
-    firmware: {},
-    uptime_sec: 1,
-    online: true,
-    last_seen: '2026-01-01T00:00:00Z',
-    capabilities: [],
-    system_stats: {},
-    sensors: [],
-  };
   const port = (pvid: number, extra: Partial<Link> = {}): Link => ({
     device_id: 'sw1',
     index: 1,

@@ -127,6 +127,16 @@ it('reads nothing while the page is hidden, and reads again when it is shown', a
   await waitFor(() => expect(reads()).toBe(before + 2));
 });
 
+it('reads again when the event stream opens, as the poll of its first read may have ended before', async () => {
+  const { mock } = engine([local, ap]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  const reads = () => mock.mock.calls.filter(([url]) => String(url).endsWith('/state')).length;
+  const before = reads();
+  act(() => { FakeEventSource.opened.find((source) => source.url.endsWith('/fleet/events/stream'))!.open(); });
+  await waitFor(() => expect(reads()).toBe(before + 1));
+});
+
 it.each([[5e9, 5_000], [30e9, 15_000]])('reads as often as the shortest interval of a device needs: %d ns', async (interval, milliseconds) => {
   const timers = vi.spyOn(globalThis, 'setInterval');
   engine([local, { ...ap, poll_interval: interval }, { ...ap, id: 'off', name: 'Off', enabled: false, poll_interval: 7e9 }]);

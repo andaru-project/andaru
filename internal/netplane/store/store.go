@@ -83,6 +83,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return s, nil
 }
 
+// Retention is how long link samples are kept. A save removes older ones, so without polls they stay until the next.
+func (s *Store) Retention() time.Duration { return s.retention }
+
 // SetRetention configures rolling link_samples retention duration.
 func (s *Store) SetRetention(d time.Duration) {
 	if d > 0 {
@@ -370,7 +373,9 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			).Scan(&prevTs, &prevRx, &prevTx, &prev32)
 			// A counter width change (e.g. SNMP falling back from ifXTable) makes the delta meaningless.
 			elapsed := time.Duration(tsNano - prevTs)
-			if err == nil && elapsed > 0 && elapsed <= maxCounterGap && prev32 == l.Counters.Counter32 {
+			// At the link's speed, a 32-bit counter may have wrapped more than once: no telling how many times.
+			ambiguous := l.Counters.Counter32 && float64(l.SpeedMbps)*1e6/8*elapsed.Seconds() >= 1<<32
+			if err == nil && elapsed > 0 && elapsed <= maxCounterGap && prev32 == l.Counters.Counter32 && !ambiguous {
 				l.Rates = &model.PortRates{
 					RxBps: model.ComputeBitrate(uint64(prevRx), l.Counters.RxBytes, elapsed, l.Counters.Counter32),
 					TxBps: model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32),
@@ -500,6 +505,9 @@ func (s *Store) MarkTargetOffline(ctx context.Context, targetID string, at time.
 	_ = json.Unmarshal([]byte(raw), curr) // same bytes, cannot fail now
 	curr.CollectedAt = at.UTC()
 	curr.MarkedOffline = true // its sections are not fresh: never carry them over
+	for i := range curr.Links {
+		curr.Links[i].Rates = nil // the last ones, from while it answered, are not its rates now
+	}
 	for i := range curr.Devices {
 		curr.Devices[i].Online = false
 	}

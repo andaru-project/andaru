@@ -711,3 +711,30 @@ func TestBrowserGuards(t *testing.T) {
 		}
 	}
 }
+
+// Samples older than they are kept are not given out, also when no poll has removed them yet.
+func TestSamplesEndAtTheRetention(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	now := time.Now().UTC()
+	for _, age := range []time.Duration{48 * time.Hour, time.Hour} { // the second save removes the sample of the first
+		if _, err := srv.opts.Store.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "old", CollectedAt: now.Add(-age),
+			Links: []model.Link{{DeviceID: "d", IfName: "p1", Rates: &model.PortRates{RxBps: float64(age / time.Hour)}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if age == 48*time.Hour {
+			if got, err := srv.opts.Store.QueryLinkSamples(t.Context(), "d", "p1", now.Add(-72*time.Hour)); err != nil || len(got) != 1 {
+				t.Fatalf("stored samples = %v, %v, want the old one", got, err)
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "rx_bps") {
+				t.Errorf("GET = %d %s, want no sample of two days ago", rec.Code, rec.Body.String())
+			}
+		}
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
+	if !strings.Contains(rec.Body.String(), `"rx_bps":1,`) {
+		t.Errorf("GET = %s, want the sample of an hour ago", rec.Body.String())
+	}
+}

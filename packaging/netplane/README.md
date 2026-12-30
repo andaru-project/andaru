@@ -89,13 +89,17 @@ all the time. When nobody asks, Netplane opens no connection to them, also not a
 
 - `poll_interval` is the shortest time between two reads of a device. The next one starts when someone asks after that
   time, so how often they ask matters too: Home Assistant asks at least every 15 seconds, and with it alone, a device
-  set to `15s` is read every 15 to 30 seconds.
+  set to `15s` that answers quickly is read every 15 to 30 seconds. A device that is slow or fails is read less often.
 - An answer comes at once, with what was read last; devices whose next read is due are then read in the background.
-  After a while without questions, the first answer is therefore old: the `last_seen` of each device says when it was
-  read. A page updates by itself when the devices have answered, and a program can ask again a few seconds later.
+  After a while without questions, the first answer is therefore old, also when an address is looked up: the
+  `last_seen` of a device usually says when it was read (a UniFi controller gives its own times). A page updates by
+  itself when the devices have answered, and a program can ask again a few seconds later.
 - What changed while nobody asked, or while Netplane was not running, shows in the devices' state, but not as an event,
   and traffic rates return with the second read. A program that asks less often than every few intervals gets no
   traffic rates.
+- Some switches count traffic over SNMP with 32 bits only. At full speed, such a counter of a 1 Gbit/s port starts again
+  after 34 seconds. When a port could have done so between two reads, its rate is left out: set a shorter
+  `poll_interval` to get one.
 - Listening to the event stream (`/api/v1/events/stream`) or asking for `/api/v1/health` or `/api/v1/targets` is not
   asking for the devices: a program that only listens gets events only while a page is open or another program asks.
 - `POST /api/v1/targets/{id}/poll` reads one device now and answers when that is done.

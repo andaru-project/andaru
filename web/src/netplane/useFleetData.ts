@@ -169,6 +169,8 @@ export function useFleetData({
     es.onopen = () => {
       sseFailures.current = 0;
       setSseConnected(true);
+      // The poll that an earlier read started may have ended before the stream could tell.
+      if (document.visibilityState === 'visible') backgroundRef.current();
     };
     let retry: number | undefined;
     es.onerror = () => {
