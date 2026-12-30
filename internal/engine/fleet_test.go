@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -756,5 +757,67 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	}
 	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 || state.Devices[0].ID != "seen-by-same" {
 		t.Fatalf("still shown: %+v, %v", state, err)
+	}
+}
+
+// The last readings of a device are deleted only once it is known to be gone or off, and until that worked.
+func TestFleetClearsTheReadingsOfUnpolledDevices(t *testing.T) {
+	dir, devices := t.TempDir(), &memoryDevices{}
+	if err := devices.SaveNetplaneDevices(t.Context(), authz.Actor{}, config.NetplaneDevice{ID: "sw", Driver: "snmp", Endpoint: "a", Enabled: true, PollInterval: time.Minute, Version: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *fleetService {
+		t.Helper()
+		fleet, err := openFleetService(t.Context(), dir, "", devices, localHostSource{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fleet
+	}
+	shown := func(fleet *fleetService) int {
+		t.Helper()
+		state, err := fleet.store.LoadState(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(state.Devices)
+	}
+	fleet := open()
+	if _, err := fleet.store.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: "sw", CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.Close(); err != nil {
+		t.Fatal(err)
+	}
+	devices.readErr = errors.New("the store is busy")
+	fleet = open()
+	defer func() { _ = fleet.Close() }()
+	if shown(fleet) != 1 {
+		t.Fatal("deleted without knowing the saved devices")
+	}
+	devices.readErr = nil
+	fleet.catchUp(t.Context())
+
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "netplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER stuck BEFORE DELETE ON devices BEGIN SELECT RAISE(ABORT, 'stuck'); END`); err != nil {
+		t.Fatal(err)
+	}
+	off := devices.saved["sw"]
+	off.Enabled = false
+	devices.saved["sw"] = off
+	fleet.catchUp(t.Context())
+	if shown(fleet) != 1 {
+		t.Fatal("the trigger did not hold the delete back")
+	}
+	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER stuck`); err != nil {
+		t.Fatal(err)
+	}
+	fleet.catchUp(t.Context()) // after any other save
+	if shown(fleet) != 0 {
+		t.Fatal("a device that is off is still shown")
 	}
 }

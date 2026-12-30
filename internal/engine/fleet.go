@@ -79,6 +79,8 @@ type fleetService struct {
 	saved chan struct{}
 	old   *oldTargets // what older versions left, nil once it is moved
 
+	idle map[string]bool // devices removed or disabled whose last state is still to be deleted; mutateMu guards it
+
 	mutateMu    sync.Mutex // serializes changes of the devices, across the saved configuration, targets and the poller
 	mu          sync.Mutex
 	targets     map[string]npdriver.TargetConfig
@@ -133,6 +135,7 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		addrs:   deviceAddresses{local: local, lookup: net.DefaultResolver.LookupNetIP},
 		logger:  logger,
 		targets: map[string]npdriver.TargetConfig{},
+		idle:    map[string]bool{},
 		saved:   make(chan struct{}, 1),
 		old:     &oldTargets{store: st, dir: stateDir},
 	}
@@ -147,8 +150,9 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		Logger:            logger,
 		OnRead:            fs.pollDue,
 	})
-	fs.catchUp(ctx)
-	fs.pruneState(ctx)
+	if fs.catchUp(ctx) { // else which devices are still polled is unknown
+		fs.pruneState(ctx)
+	}
 	return fs, nil
 }
 
@@ -203,8 +207,8 @@ func (f *fleetService) nudge() {
 }
 
 // catchUp moves what older versions left, if anything, and polls the saved devices. What fails is tried again after the
-// next save.
-func (f *fleetService) catchUp(ctx context.Context) {
+// next save. It says whether the saved devices were read.
+func (f *fleetService) catchUp(ctx context.Context) bool {
 	f.mutateMu.Lock()
 	defer f.mutateMu.Unlock()
 	if f.old != nil {
@@ -216,9 +220,11 @@ func (f *fleetService) catchUp(ctx context.Context) {
 			f.logger.Error("devices saved by an older version are not all in the saved configuration", "error", err)
 		}
 	}
-	if err := f.followLocked(ctx); err != nil && ctx.Err() == nil {
+	err := f.followLocked(ctx)
+	if err != nil && ctx.Err() == nil {
 		f.logger.Error("the saved devices could not be read: those of before stay", "error", err)
 	}
+	return err == nil
 }
 
 // followLocked brings the polled devices to the saved ones. It polls none itself: the next read does (pollDue). One that
@@ -229,7 +235,6 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var idle []string // removed or disabled now
 	f.changeTargets(func() (changed bool) {
 		next := make(map[string]npdriver.TargetConfig, len(devices))
 		for _, device := range devices {
@@ -239,8 +244,11 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 				changed = true
 				cfg.Generation = f.poller.Supersede(cfg.ID)
 				if !cfg.Enabled {
-					idle = append(idle, cfg.ID)
+					f.idle[cfg.ID] = true
 				}
+			}
+			if cfg.Enabled {
+				delete(f.idle, cfg.ID)
 			}
 			next[cfg.ID] = cfg
 		}
@@ -248,17 +256,19 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 			if _, saved := next[id]; !saved {
 				changed = true
 				f.poller.Supersede(id)
-				idle = append(idle, id)
+				f.idle[id] = true
 			}
 		}
 		f.targets = next
 		return changed
 	})
 	// Cleared only now that no poll of the old configuration can store the state again.
-	for _, id := range idle {
+	for id := range f.idle {
 		if err := f.store.DeleteTarget(context.WithoutCancel(ctx), id); err != nil {
-			f.logger.Error("the last state of a device no longer polled stays until the next start", "target", id, "error", err)
+			f.logger.Error("the last state of a device no longer polled stays until the next save or start", "target", id, "error", err)
+			continue
 		}
+		delete(f.idle, id)
 	}
 	return nil
 }

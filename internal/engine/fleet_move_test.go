@@ -31,9 +31,13 @@ type memoryDevices struct {
 	saved   map[string]config.NetplaneDevice
 	version int
 	err     error
+	readErr error
 }
 
 func (m *memoryDevices) NetplaneDevices(context.Context) ([]config.NetplaneDevice, error) {
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
 	return slices.SortedFunc(maps.Values(m.saved), func(a, b config.NetplaneDevice) int { return strings.Compare(a.ID, b.ID) }), nil
 }
 
