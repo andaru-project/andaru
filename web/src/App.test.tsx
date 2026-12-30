@@ -261,7 +261,7 @@ it('keeps a new session when a request of the one before it is refused late, and
     '/api/v1/session': session(['users.read']),
     'DELETE /api/v1/session': () => new Response(null, { status: 204 }),
     'POST /api/v1/session': session(['users.read']),
-    : { items: [] },
+    '/api/v1/capabilities': { items: [] },
     '/api/v1/roles': () => (expired ? signedOut() : jsonResponse(200, { items: [] })),
     '/api/v1/users': () => (reads++ === 0 ? held : jsonResponse(200, { items: [] })),
   });
