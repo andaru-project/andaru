@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -125,11 +126,7 @@ func runServe(args []string) error {
 	st.SetRetention(cfg.Retention)
 
 	if *cfgPath != "" {
-		enabled := map[string]bool{}
-		for _, t := range cfg.Targets {
-			enabled[t.ID] = t.Enabled
-		}
-		if err := st.PruneTargets(ctx, enabled); err != nil {
+		if err := pruneTargets(ctx, st, cfg.Targets); err != nil {
 			return fmt.Errorf("prune stale targets: %w", err)
 		}
 		for _, t := range cfg.Targets {
@@ -203,6 +200,22 @@ func runServe(args []string) error {
 		polls.Wait()
 		return err
 	}
+}
+
+// pruneTargets drops what is stored of every target that is gone, disabled, or has another address or driver now: a
+// read gets what is stored, and that would be another device's.
+func pruneTargets(ctx context.Context, st *store.Store, targets []driver.TargetConfig) error {
+	stored, err := st.ListTargets(ctx)
+	if err != nil {
+		return err
+	}
+	keep := map[string]bool{}
+	for _, t := range targets {
+		keep[t.ID] = t.Enabled && !slices.ContainsFunc(stored, func(old driver.TargetConfig) bool {
+			return old.ID == t.ID && (old.Driver != t.Driver || old.Endpoint != t.Endpoint)
+		})
+	}
+	return st.PruneTargets(ctx, keep)
 }
 
 func registerDrivers(reg *driver.Registry) {
