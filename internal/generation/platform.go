@@ -96,6 +96,9 @@ func (r Realizer) tellPlatform(ctx context.Context) {
 	var err error
 	if settings, unread := os.ReadFile(r.Root + pfblockerng.SettingsFile); unread == nil && turnsDNSOn(settings) {
 		_, err = core.SettingsChanged(ctx) // has it read both
+		if _, refused := errors.AsType[pfblockerng.Refusal](err); refused {
+			err = errors.Join(err, core.PlatformChanged(ctx))
+		}
 	} else {
 		err = core.PlatformChanged(ctx)
 	}

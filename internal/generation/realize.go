@@ -558,15 +558,21 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.services(ctx, from, to); err != nil {
 		return err
 	}
-	// The services may have changed the DHCP clients' names.
-	if served, err := r.placePlatform(to); err != nil {
-		return err
-	} else if served {
-		r.tellPlatform(ctx)
+	core := func() error {
+		// The services may have changed the DHCP clients' names.
+		if served, err := r.placePlatform(to); err != nil {
+			return err
+		} else if served {
+			r.tellPlatform(ctx)
+		}
+		return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })
 	}
-	// Unbound may have left port 53 to Core just now: nothing answers DNS until Core does.
-	if err := r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) }); err != nil {
-		return err
+	// Unbound may have left port 53 to Core just now: nothing answers DNS until Core does. A restore has Core last, as one
+	// that hangs would hold up what the box is reached by.
+	if !r.restoring {
+		if err := core(); err != nil {
+			return err
+		}
 	}
 	if err := r.ipsec(ctx, from, to); err != nil {
 		return err
@@ -589,7 +595,13 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.addons(ctx, from, to); err != nil {
 		return err
 	}
-	return r.web(ctx, from, to)
+	if err := r.web(ctx, from, to); err != nil {
+		return err
+	}
+	if r.restoring {
+		return core()
+	}
+	return nil
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

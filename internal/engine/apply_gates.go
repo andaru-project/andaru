@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -17,6 +19,7 @@ import (
 const (
 	applyBootUnitDisabled              msg.Key = "api.apply.bootUnitDisabled"
 	applyDelegatedPrefixNeedsFilter    msg.Key = "api.apply.delegatedPrefixNeedsFilter"
+	applyDnsLinkLocalAddress           msg.Key = "api.apply.dnsLinkLocalAddress"
 	applyDnsVirtualAddressesNeedFilter msg.Key = "api.apply.dnsVirtualAddressesNeedFilter"
 	applyNetdevChangeUnsupported       msg.Key = "api.apply.netdevChangeUnsupported"
 	applyPrefixDelegationNeedsFilter   msg.Key = "api.apply.prefixDelegationNeedsFilter"
@@ -135,6 +138,20 @@ func applyFindings(in gateInput) []render.Finding {
 			return render.File{}, false
 		}
 		return in.Result.Files[i], true
+	}
+	for _, e := range config.UnboundPortTaken(in.Declaration) {
+		out = append(out, render.Finding{Severity: "error", Code: "DNS_PORT_TAKEN", Path: e.Path, Key: e.Key, Message: e.Message, Params: e.Params})
+	}
+	settings, _ := rendered(pfblockerng.SettingsFile)
+	if state, err := pfblockerng.ReadFile([]byte(settings.Content)); err == nil && state.ServesDNS {
+		platform, _ := rendered(pfblockerng.PlatformFile)
+		listen, _ := pfblockerng.ListenAddresses([]byte(platform.Content)) // the renderer wrote it
+		for _, a := range listen {
+			if a.IsLinkLocalUnicast() {
+				// Core leaves such a listener out without a word, and the apply would wait for it in vain.
+				refuse("APPLY_UNSUPPORTED", "/dns", msg.New(applyDnsLinkLocalAddress).With(map[string]any{"address": a.String()}))
+			}
+		}
 	}
 	for _, m := range in.Managed {
 		if in.Standby || in.Seed && m.NetworkFile == factoryFile {

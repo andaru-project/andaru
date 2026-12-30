@@ -2,10 +2,13 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -253,6 +256,26 @@ func TestVirtualDNSGate(t *testing.T) {
 	}
 	if got := gate(`{"management":{"segment":"seg_a"},` + plain + `,` + dns + `}`); len(got) != 0 {
 		t.Fatalf("with the filter: %+v", got)
+	}
+}
+
+// pfB-DNS never serves on a link-local address, and shares no port with another service.
+func TestRecursiveDNSGate(t *testing.T) {
+	content, _ := pfblockerng.ForDNS().File(nil, true)
+	for address, want := range map[string]int{"169.254.7.1": 1, "192.0.2.1": 0} {
+		in := taken()
+		in.Result.Files = append(in.Result.Files, render.File{Path: pfblockerng.SettingsFile, Content: content},
+			render.File{Path: pfblockerng.PlatformFile, Content: string(pfblockerng.Platform{Listen: []string{address}, Domain: "lan"}.Document())})
+		got := applyFindings(in)
+		if len(got) != want || want == 1 && (got[0].Path != "/dns" || !strings.Contains(got[0].Message, address)) {
+			t.Errorf("%s: %+v", address, got)
+		}
+	}
+	in := taken()
+	in.Declaration = []byte(fmt.Sprintf(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"virtualAddresses":[{"id":"vip_00000000-0000-4000-8000-000000000001","name":"vip","address":"172.16.53.53"}],
+		"metrics":{"enabled":true,"nodeExporter":false,"auth":{"method":"none"},"port":%d,"segments":[],"virtualAddresses":["vip_00000000-0000-4000-8000-000000000001"]},"dns":{"mode":"recursive","segments":[]}}`, pfblockerng.UnboundProxyPort))
+	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/metrics/port" {
+		t.Errorf("a taken port: %+v", got)
 	}
 }
 
