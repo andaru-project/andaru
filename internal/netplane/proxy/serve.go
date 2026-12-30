@@ -9,6 +9,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,8 +32,17 @@ type server struct {
 }
 
 type target struct {
+	kind    string // of the driver it is read with
 	drivers []driver.Driver
 	expiry  *time.Timer
+	poll    atomic.Pointer[dialControl] // the current poll's
+}
+
+type dialControl = func(network, address string, c syscall.RawConn) error
+
+// dialControl asks through the current poll: a driver may keep its client, and so this, from one poll to the next.
+func (t *target) dialControl(network, address string, c syscall.RawConn) error {
+	return (*t.poll.Load())(network, address, c)
 }
 
 // Serve does the jobs of the connections l accepts, until ctx ends or no job has come for forgetAfter.
@@ -70,23 +80,29 @@ func (s *server) stopIfIdle() {
 	}
 }
 
-// drivers are the target id's, kept for another s.forget.
-func (s *server) drivers(id string) []driver.Driver {
+// target is the target id, kept for another s.forget. Read with another driver than before, it is a new one: the old
+// driver's login goes.
+func (s *server) target(id, kind string) *target {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.known[id]
-	if t == nil {
-		t = &target{drivers: newDrivers(nil)}
+	if t == nil || t.kind != kind {
+		if t != nil {
+			t.expiry.Stop()
+		}
+		t = &target{kind: kind, drivers: newDrivers(nil)}
 		t.expiry = time.AfterFunc(s.forget, func() {
 			s.mu.Lock()
-			delete(s.known, id)
+			if s.known[id] == t {
+				delete(s.known, id)
+			}
 			s.mu.Unlock()
 			s.stopIfIdle()
 		})
 		s.known[id] = t
 	}
 	t.expiry.Reset(s.forget)
-	return t.drivers
+	return t
 }
 
 // do does the job nc carries. The engine's side closing cancels it.
@@ -116,7 +132,7 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 	}()
 
 	cfg := j.Target
-	cfg.ResolvedSecrets = j.Secrets
+	cfg.ResolvedSecrets = j.Secrets.plain()
 	var asking sync.Mutex // one question at a time: a dialer tries IPv4 and IPv6 at once
 	cfg.DialControl = func(network, to string, _ syscall.RawConn) error {
 		asking.Lock()
@@ -143,12 +159,16 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 }
 
 func (s *server) run(ctx context.Context, cfg driver.TargetConfig, j job) (res reply) {
-	drivers := s.drivers(cfg.ID)
+	t := s.target(cfg.ID, cfg.Driver)
+	drivers := t.drivers
 	i := slices.IndexFunc(drivers, func(d driver.Driver) bool { return d.Kind() == cfg.Driver })
 	var err error
 	if i < 0 {
 		err = errors.New("unknown driver " + cfg.Driver)
 	} else if j.Diagnostic == nil {
+		judge := cfg.DialControl
+		t.poll.Store(&judge)
+		cfg.DialControl = t.dialControl
 		res.Snapshot, err = drivers[i].Poll(ctx, cfg)
 	} else if diag, ok := drivers[i].(driver.DiagnosticDriver); ok {
 		res.Diagnostic, err = diag.RunDiagnostic(ctx, cfg, *j.Diagnostic)

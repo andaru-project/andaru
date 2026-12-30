@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -95,12 +98,14 @@ func TestPollThroughTheService(t *testing.T) {
 	if want := strings.TrimPrefix(cfg.Endpoint, "http://"); len(asked) == 0 || asked[0] != want {
 		t.Errorf("asked about %v, want %s", asked, want)
 	}
+	if got.TargetID != "fw" || got.Devices[0].TargetID != "fw" {
+		t.Errorf("a snapshot of %q with a device of %q", got.TargetID, got.Devices[0].TargetID)
+	}
 	text := func(s *driver.Snapshot) string { // without the times of the poll
 		s.CollectedAt = time.Time{}
 		for i := range s.Devices {
 			s.Devices[i].LastSeen = time.Time{}
 		}
-		s.TargetID = "fw"
 		raw, err := json.Marshal(s)
 		if err != nil {
 			t.Fatal(err)
@@ -144,6 +149,72 @@ func TestRefusedAddress(t *testing.T) {
 	}
 }
 
+// The drivers that keep their client between polls reach the device at every poll, and it is the poll's own engine side
+// that judges each address.
+func TestEachPollJudgesItsOwnAddresses(t *testing.T) {
+	socket, _ := service(t, time.Hour)
+	for _, kind := range []string{"andaru", "openwrt", "opnsense", "pfsense", "rtlplayground", "unifi"} {
+		t.Run(kind, func(t *testing.T) {
+			var requests, logins atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.URL.Path == "/api/auth/login" {
+					logins.Add(1)
+				}
+				_, _ = w.Write([]byte(`{"data":[]}`))
+			}))
+			defer server.Close()
+			secrets := map[string]string{"username": "TEST_ONLY_USER", "password": "TEST_ONLY_PASSWORD", "api_token": "TEST_ONLY_TOKEN"}
+			if kind != "unifi" { // which would not log in with one
+				secrets["api_key"], secrets["api_secret"] = "TEST_ONLY_KEY", "TEST_ONLY_SECRET"
+			}
+			d := remoteDriver(t, socket, kind)
+			poll := func(judge func(string, string, syscall.RawConn) error) error {
+				_, err := d.Poll(t.Context(), driver.TargetConfig{ID: kind, Driver: kind, Endpoint: server.URL, DialControl: judge,
+					Settings:        map[string]any{"allow_insecure_http": true, "metrics_url": server.URL + "/metrics"},
+					ResolvedSecrets: secrets})
+				return err
+			}
+			for n := range 2 {
+				asked, before := 0, requests.Load()
+				err := poll(func(string, string, syscall.RawConn) error { asked++; return nil })
+				if asked == 0 || requests.Load() == before {
+					t.Errorf("poll %d asked %d times and sent %d requests: %v", n+1, asked, requests.Load()-before, err)
+				}
+			}
+			if n := logins.Load(); kind == "unifi" && n != 1 {
+				t.Errorf("logged in %d times for 2 polls", n)
+			}
+			refused, before := errors.New("on the WAN"), requests.Load()
+			if err := poll(func(string, string, syscall.RawConn) error { return refused }); err != refused || requests.Load() != before {
+				t.Errorf("a poll refused after others sent %d requests: %v", requests.Load()-before, err)
+			}
+		})
+	}
+}
+
+// A job's credentials arrive, and show nowhere but on the socket.
+func TestJobHidesItsCredentials(t *testing.T) {
+	want := map[string]string{"api_token": "TEST_ONLY_TOKEN"}
+	sent := newJob(driver.TargetConfig{ID: "fw", ResolvedSecrets: want}, nil)
+	raw, err := json.Marshal(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got job
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Secrets.plain(), want) {
+		t.Errorf("credentials that arrived: %v", got.Secrets.plain())
+	}
+	for _, j := range []job{sent, got} {
+		if text := fmt.Sprintf("%v %+v %#v", j, j, j); strings.Contains(text, "TEST_ONLY_TOKEN") {
+			t.Errorf("a job prints its credentials: %s", text)
+		}
+	}
+}
+
 // A canceled poll ends in the service too, and before the caller goes on.
 func TestCanceledPollEndsInTheService(t *testing.T) {
 	socket, _ := service(t, time.Hour)
@@ -174,7 +245,7 @@ func TestServiceEndsWithNothingToDo(t *testing.T) {
 	}
 	idle := make(chan error, 1)
 	s := &server{forget: time.Millisecond, known: map[string]*target{}, idle: func() { idle <- nil }}
-	s.drivers("fw")
+	s.target("fw", "andaru")
 	wait(idle)
 	_, done := service(t, time.Millisecond)
 	wait(done)
@@ -195,5 +266,104 @@ func TestDiagnosticThroughTheService(t *testing.T) {
 	}
 	if _, ok := remoteDriver(t, socket, "snmp").(driver.DiagnosticDriver); ok {
 		t.Error("SNMP runs no diagnostics")
+	}
+}
+
+// answering is a service that has gone wrong: it says reply to every job, and then nothing.
+func answering(t *testing.T, reply string) string {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			nc, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer nc.Close()
+			go func() { _, _ = io.Copy(io.Discard, nc) }()
+			_, _ = io.WriteString(nc, reply)
+		}
+	}()
+	t.Cleanup(func() { _ = l.Close(); <-ended })
+	return socket
+}
+
+// What the service says is of the polled target and of now, whatever it says.
+func TestSnapshotKeepsToItsTarget(t *testing.T) {
+	socket := answering(t, `{"snapshot":{"target_id":"local","collected_at":"2999-01-01T00:00:00Z","marked_offline":true,
+		"stale":{"clients":"2999-01-01T00:00:00Z"},"devices":[{"id":"d","target_id":"local","last_seen":"2999-01-01T00:00:00Z"}],
+		"clients":[{"mac":"02:00:5e:00:53:01","last_seen":"2999-01-01T00:00:00Z"}]}}`)
+	got, err := remoteDriver(t, socket, "andaru").Poll(t.Context(), driver.TargetConfig{ID: "fw", DialControl: allow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TargetID != "fw" || got.Devices[0].TargetID != "fw" || got.MarkedOffline || got.Stale != nil {
+		t.Errorf("a snapshot that says more than its target's: %+v", got)
+	}
+	now := time.Now()
+	if got.CollectedAt.After(now) || got.Devices[0].LastSeen.After(now) || got.Clients[0].LastSeen.After(now) {
+		t.Errorf("a snapshot of the future: %+v", got)
+	}
+}
+
+// No reply takes the engine's memory, or keeps it answering.
+func TestReplyLimits(t *testing.T) {
+	list := func(entry string, n int) string {
+		return `{"snapshot":{"devices":[` + strings.TrimSuffix(strings.Repeat(entry+",", n), ",") + `]}}`
+	}
+	for name, reply := range map[string]string{
+		"bytes":     strings.Repeat(" ", maxReply) + `{"snapshot":{}}`,
+		"objects":   list(`{}`, maxObjects),
+		"values":    `{"snapshot":{"devices":[{"macs":[` + strings.Repeat(`"",`, maxValues) + `""]}]}}`,
+		"questions": strings.Repeat(`{"dial":{}}`, maxQuestions+1) + `{"snapshot":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := remoteDriver(t, answering(t, reply), "andaru").Poll(t.Context(), driver.TargetConfig{ID: "fw", DialControl: allow}); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+	// A full table of a large switch passes, and what stands in a text does not count.
+	entry := `{"device_id":"d","link_name":"{[,\\\"{[,","mac":"02:00:5e:00:53:01","vlan":1}`
+	if tooMuch([]byte(list(entry, maxObjects/8))) || tooMuch([]byte(`"`+strings.Repeat("{,", maxValues)+`"`)) {
+		t.Error("a table of a real size is refused")
+	}
+}
+
+// A canceled poll ends though the service never answers.
+func TestCanceledPollEndsWithoutTheService(t *testing.T) {
+	socket := answering(t, `{"dial":{}}`)
+	ctx, cancel := context.WithCancel(t.Context())
+	judge := func(string, string, syscall.RawConn) error { cancel(); return nil } // the job is under way
+	done := make(chan error, 1)
+	go func() {
+		_, err := remoteDriver(t, socket, "andaru").Poll(ctx, driver.TargetConfig{ID: "fw", DialControl: judge})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a poll without an answer passed")
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("it did not end")
+	}
+}
+
+// Another driver for a target leaves nothing of the one before, with its login.
+func TestAnotherDriverForgetsTheLogin(t *testing.T) {
+	s := &server{forget: time.Hour, known: map[string]*target{}}
+	before := s.target("fw", "unifi")
+	if s.target("fw", "unifi") != before {
+		t.Error("the login is not kept")
+	}
+	if after := s.target("fw", "andaru"); after == before || s.known["fw"] != after || len(s.known) != 1 {
+		t.Error("the login is kept for another driver")
 	}
 }
