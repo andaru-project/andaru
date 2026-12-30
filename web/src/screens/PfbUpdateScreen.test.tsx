@@ -28,7 +28,9 @@ const changeState = (head: string, unapplied = false) => ({ head, applies: { poi
 function renderUpdate(caps = allCaps, changes = changeState('8')) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  const page = (next: ChangeState) => <MemoryRouter><PfbUpdateScreen api={api} session={session(caps)} changes={next} onSessionLost={vi.fn()} /></MemoryRouter>;
+  // The same one on every render, as a new one makes the page read everything again.
+  const onSessionLost = vi.fn();
+  const page = (next: ChangeState) => <MemoryRouter><PfbUpdateScreen api={api} session={session(caps)} changes={next} onSessionLost={onSessionLost} /></MemoryRouter>;
   const view = render(page(changes));
   return { ...view, change: (next: ChangeState) => view.rerender(page(next)) };
 }
@@ -53,7 +55,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('Running')).toBeNull();
-    expect(screen.getByText('The lists still use the earlier settings. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
+    expect(screen.getByText('The lists do not use the settings in effect yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
     expect(screen.getByText(/Scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
@@ -61,6 +63,9 @@ describe('PfbUpdateScreen', () => {
     expect(rows[0].textContent).toContain('The name of the server did not resolve.');
     expect(rows[1].textContent).toContain('Data that all lists use');
     expect(rows[1].textContent).toContain('No reason is known.');
+    // Only a feed is checked.
+    expect(rows[1].textContent).toContain('—');
+    expect(rows[1].textContent).not.toContain('No successful check known');
   });
 
   it.each([
@@ -153,6 +158,7 @@ describe('PfbUpdateScreen', () => {
     scheduledUpdates = false;
     change(changeState('9'));
     expect(await screen.findByText(/Scheduled Updates are off\./)).toBeInTheDocument();
+    expect(screen.queryByText(/The next check for feeds that are due/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
@@ -225,12 +231,42 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
     expect(screen.getByText('Not while an Update runs.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    expect(await screen.findByRole('button', { name: 'Start Update' })).toBeDisabled();
   });
 
   it('tells somebody who may not read the state why there is none', async () => {
     fetchRoutes({});
     renderUpdate(['configuration.read']);
     expect(await screen.findByText(/You may not see the state of pfBlockerNG/)).toBeInTheDocument();
+  });
+
+  it('says when the next check is to somebody who may read only the status', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': status });
+    renderUpdate(['status.read']);
+    expect(await screen.findByText('The next check for feeds that are due is at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Change the schedule' })).toBeNull();
+  });
+
+  it('names both parts when both are down', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, core: false, outpost: false } });
+    renderUpdate();
+    expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
+    expect(screen.getByText('Outpost is not running.')).toBeInTheDocument();
+  });
+
+  it('reads the schedule again after a failed read', async () => {
+    let reads = 0;
+    fetchRoutes({
+      '/api/v1/pfblockerng/status': status,
+      '/api/v1/config/pfblockerng/ipSettings': () => (++reads === 1 ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'not now' } }) : jsonResponse(200, { value: null, version: '0' })),
+    });
+    renderUpdate();
+    expect(await screen.findByText('not now')).toBeInTheDocument();
+    // What the poll does on its timer, it does when the tab is shown again too.
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await screen.findByRole('link', { name: 'Change the schedule' })).toBeInTheDocument();
+    expect(screen.queryByText('not now')).toBeNull();
   });
 
   it('shows odd status to somebody who may read it without breaking', async () => {
@@ -267,6 +303,11 @@ describe('PfbUpdateScreen', () => {
     });
     renderUpdate();
     fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
+    expect(screen.queryByText(text)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Update' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 

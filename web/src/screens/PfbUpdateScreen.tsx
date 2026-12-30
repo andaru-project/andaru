@@ -5,7 +5,7 @@ import { ApiClient, reportError } from '../api';
 import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
-import { familyName, feedCheck, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbStatus } from '../pfblockerng';
+import { familyName, feedCheck, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbSlot, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -78,16 +78,18 @@ function result(s: PfbStatus): { key: 'success' | 'failed' | 'skipped' | 'partly
   return { key: 'unknown', color: 'gray' };
 }
 
-// states are the sentences that the page opens with: one, or both parts that are down. What is wrong with pfBlockerNG
-// itself comes first, then what goes on, then how the last Update ended.
-function states(s: PfbStatus): string[] {
-  const down = (['core', 'outpost'] as const).filter((part) => !s[part]);
-  if (down.length > 0) return down.map((part) => t(`pfb.update.state.${part}Off`));
-  if (s.updating) return [t('pfb.update.state.updating')];
-  if (s.waiting) return [t('pfb.update.state.waiting')];
-  if (!s.update) return [t('pfb.update.last.none')];
-  const { key } = result(s);
-  return [t(`pfb.update.state.${key}`)];
+// state is the sentence that the page opens with while both parts of pfBlockerNG run: what goes on, else how the last Update ended.
+function state(s: PfbStatus): string {
+  if (s.updating) return t('pfb.update.state.updating');
+  if (s.waiting) return t('pfb.update.state.waiting');
+  return s.update ? t(`pfb.update.state.${result(s).key}`) : t('pfb.update.last.none');
+}
+
+// scheduleText says what the saved settings schedule, and that they are the saved ones while they are not applied: the next check
+// follows the running ones.
+function scheduleText(ip: { scheduledUpdates: boolean; updateAt: PfbSlot }, unapplied: boolean): string {
+  if (!ip.scheduledUpdates) return t(unapplied ? 'pfb.update.schedule.savedOff' : 'pfb.update.schedule.off');
+  return t(unapplied ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) });
 }
 
 // failed says how much fails now: of feeds when nothing else does.
@@ -106,11 +108,13 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
   const settings = useResource(useCallback(() => (canReadConfig ? api.pfbSettings() : Promise.resolve(undefined)), [api, canReadConfig, head]), onSessionLost); // eslint-disable-line react/exhaustive-deps
   const updating = Boolean(status.data?.updating);
   useVisiblePoll(status.refresh, updating ? 3_000 : 15_000, canReadStatus);
+  useVisiblePoll(settings.refresh, 15_000, settings.error !== '');
   const [asking, setAsking] = useState<PfbForced | 'plain'>();
   const [more, setMore] = useState(false);
   const [forced, setForced] = useState<PfbForced>('scheduled');
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState('');
+  const unapplied = Boolean(changes?.applies.unapplied);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -131,7 +135,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     }
   }
 
-  const saved = Boolean(changes?.applies.unapplied);
+  const nextCheck = status.data?.nextScheduled && t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) });
   const ip = settings.data === undefined ? undefined : settings.data?.value ?? pfbDefaultSettings;
   return (
     <Stack>
@@ -143,6 +147,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
           {(s) => {
             if (!s) return null;
             const failures = s.failures ?? [];
+            const down = (['core', 'outpost'] as const).filter((part) => !s[part]);
             const held = s.applyPending || s.updating;
             return (
             <Stack>
@@ -151,15 +156,16 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
               ) : (
                 <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">
-                    {states(s).map((sentence) => <Title order={3} size="h4" c={!s.core || !s.outpost ? 'light-dark(var(--mantine-color-red-9), var(--mantine-color-red-4))' : undefined} key={sentence}>{sentence}</Title>)}
-                    {(['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
+                    {down.length === 0 && <Title order={3} size="h4">{state(s)}</Title>}
+                    {down.map((part) => <Title order={3} size="h4" className="error-text" key={part}>{t(`pfb.update.state.${part}Off`)}</Title>)}
+                    {down.map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
                     {s.waiting && <Text size="sm">{waitReason(s, timeZone)}</Text>}
-                    {changes?.applies.unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
+                    {unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
                     {s.update && (
                       <Group gap="xs">
                         <Text size="sm">{t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>
                         {/* The heading says how it ended, unless it says something else. */}
-                        {!s.updating && (s.waiting || !s.core || !s.outpost) && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
+                        {!s.updating && (s.waiting || down.length > 0) && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
                       </Group>
                     )}
                     {s.update?.result === 'skipped' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
@@ -203,14 +209,14 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
         </Loaded>
       )}
       {!canReadStatus && <Text size="sm" c="dimmed">{t('pfb.update.noStatus')}</Text>}
+      {!canReadConfig && nextCheck && <Text size="sm">{nextCheck}</Text>}
       {canReadConfig && (
         <Loaded resource={settings} what={t('pfb.update.schedule.what')}>
           {() => ip && (
             <Stack gap={4} align="flex-start">
               <Text size="sm">
-                {/* These settings are the saved ones, and the next check follows the running ones. */}
-                {ip.scheduledUpdates ? t(saved ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t(saved ? 'pfb.update.schedule.savedOff' : 'pfb.update.schedule.off')}
-                {(saved || ip.scheduledUpdates) && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
+                {scheduleText(ip, unapplied)}
+                {(unapplied || ip.scheduledUpdates) && nextCheck && <> {nextCheck}</>}
               </Text>
               <Anchor component={Link} to="/pfblockerng/general" size="sm">{t('pfb.update.schedule.change')}</Anchor>
             </Stack>
