@@ -35,7 +35,8 @@ type target struct {
 	kind    string // of the driver it is read with
 	drivers []driver.Driver
 	expiry  *time.Timer
-	polling sync.Mutex                  // the drivers take one poll of a target at a time, and the engine may give one up before it ends
+	jobs    int                         // under way: it is not forgotten meanwhile, however long they take
+	polling chan struct{}               // holds the one poll under way: the engine may give one up before it ends
 	poll    atomic.Pointer[dialControl] // the current poll's
 }
 
@@ -81,17 +82,17 @@ func (s *server) stopIfIdle() {
 	}
 }
 
-// target is the target id, kept for another s.forget. Read with another driver than before, it is a new one: the old
-// driver's login goes.
+// target is the target id, for a job that calls done at its end. Read with another driver than before, it is a new one:
+// the old driver's login goes.
 func (s *server) target(id, kind string) *target {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.known[id]
-	if t == nil || !t.expiry.Stop() || t.kind != kind {
-		t = &target{kind: kind, drivers: newDrivers(nil)}
+	if t == nil || t.kind != kind {
+		t = &target{kind: kind, drivers: newDrivers(nil), polling: make(chan struct{}, 1)}
 		t.expiry = time.AfterFunc(s.forget, func() {
 			s.mu.Lock()
-			if s.known[id] == t {
+			if s.known[id] == t && t.jobs == 0 {
 				delete(s.known, id)
 			}
 			s.mu.Unlock()
@@ -99,8 +100,16 @@ func (s *server) target(id, kind string) *target {
 		})
 		s.known[id] = t
 	}
-	t.expiry.Reset(s.forget)
+	t.jobs++
 	return t
+}
+
+// done ends a job of t, which is kept for another s.forget.
+func (s *server) done(t *target) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t.jobs--
+	t.expiry.Reset(s.forget)
 }
 
 // do does the job nc carries. The engine's side closing cancels it.
@@ -165,15 +174,19 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 
 func (s *server) run(ctx context.Context, cfg driver.TargetConfig, j job) (res reply) {
 	t := s.target(cfg.ID, cfg.Driver)
-	defer t.expiry.Reset(s.forget) // counted from the end of a job
+	defer s.done(t)
 	drivers := t.drivers
 	i := slices.IndexFunc(drivers, func(d driver.Driver) bool { return d.Kind() == cfg.Driver })
 	var err error
 	if i < 0 {
 		err = errors.New("unknown driver " + cfg.Driver)
 	} else if j.Diagnostic == nil {
-		t.polling.Lock()
-		defer t.polling.Unlock()
+		select {
+		case t.polling <- struct{}{}:
+			defer func() { <-t.polling }()
+		case <-ctx.Done():
+			return reply{Failure: ctx.Err().Error()}
+		}
 		judge := cfg.DialControl
 		t.poll.Store(&judge)
 		cfg.DialControl = t.dialControl

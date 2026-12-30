@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -232,25 +232,17 @@ func TestCanceledPollEndsInTheService(t *testing.T) {
 	}
 }
 
-// A target is forgotten, with its login and credentials, and the service ends once none is left, or when none ever came.
+// The service ends when no job ever came.
 func TestServiceEndsWithNothingToDo(t *testing.T) {
-	wait := func(done <-chan error) {
-		t.Helper()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(time.Minute):
-			t.Fatal("it did not end")
-		}
-	}
-	idle := make(chan error, 1)
-	s := &server{forget: time.Millisecond, known: map[string]*target{}, idle: func() { idle <- nil }}
-	s.target("fw", "andaru")
-	wait(idle)
 	_, done := service(t, time.Millisecond)
-	wait(done)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("it did not end")
+	}
 }
 
 // Diagnostics go through the service, their kinds of error with them, except those of this box.
@@ -291,27 +283,60 @@ func TestDiagnosticThroughTheService(t *testing.T) {
 	}
 }
 
-// Two polls of a target the engine sent, having given up the first, do not meet in its driver.
+// holding is a driver whose polls last until they are let go.
+type holding struct {
+	driver.Driver
+	begun atomic.Int32
+	let   chan struct{}
+}
+
+func (*holding) Kind() string { return "holding" }
+
+func (h *holding) Poll(context.Context, driver.TargetConfig) (*driver.Snapshot, error) {
+	h.begun.Add(1)
+	<-h.let
+	return &driver.Snapshot{}, nil
+}
+
+// Two polls of a target the engine sent, having given up the first, do not meet in its driver, and the target is kept
+// for as long as one lasts.
 func TestOnePollOfATargetAtATime(t *testing.T) {
-	socket, _ := service(t, time.Hour)
-	var underWay atomic.Int32
-	cfg := device(t, func(w http.ResponseWriter, r *http.Request) {
-		if underWay.Add(1) > 1 {
-			t.Error("two polls at once")
+	synctest.Test(t, func(t *testing.T) {
+		stopped := false
+		s := &server{forget: time.Minute, known: map[string]*target{}, idle: func() { stopped = true }}
+		h := &holding{let: make(chan struct{})}
+		held := s.target("fw", h.Kind())
+		held.drivers = []driver.Driver{h}
+		s.done(held)
+		for range 2 {
+			go s.run(t.Context(), driver.TargetConfig{ID: "fw", Driver: h.Kind()}, job{})
 		}
-		time.Sleep(time.Millisecond) // for another to come, were it let
-		links(w, r)
-		underWay.Add(-1)
+		synctest.Wait() // one polls, and the other waits for it
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if res := s.run(ctx, driver.TargetConfig{ID: "fw", Driver: h.Kind()}, job{}); res.Failure == "" {
+			t.Error("a canceled poll waited for its turn")
+		}
+		time.Sleep(2 * s.forget)
+		synctest.Wait()
+		if n := h.begun.Load(); n != 1 {
+			t.Errorf("%d polls at once", n)
+		}
+		if s.known["fw"] != held || stopped {
+			t.Error("a target was forgotten during its poll")
+		}
+		h.let <- struct{}{}
+		synctest.Wait()
+		if n := h.begun.Load(); n != 2 {
+			t.Errorf("%d polls began once the first ended", n)
+		}
+		h.let <- struct{}{}
+		time.Sleep(2 * s.forget)
+		synctest.Wait()
+		if len(s.known) != 0 || !stopped {
+			t.Error("a target without polls is kept")
+		}
 	})
-	var polls sync.WaitGroup
-	for range 8 {
-		polls.Go(func() {
-			if _, err := remoteDriver(t, socket, "andaru").Poll(t.Context(), cfg); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	polls.Wait()
 }
 
 // A ping canceled while OPNsense is asked about it is still removed there, over a connection of its own to the address
@@ -439,18 +464,22 @@ func TestCanceledPollEndsWithoutTheService(t *testing.T) {
 
 // Another driver for a target leaves nothing of the one before, with its login.
 func TestAnotherDriverForgetsTheLogin(t *testing.T) {
-	s := &server{forget: time.Hour, known: map[string]*target{}}
-	before := s.target("fw", "unifi")
-	if s.target("fw", "unifi") != before {
-		t.Error("the login is not kept")
-	}
-	after := s.target("fw", "andaru")
-	if after == before || s.known["fw"] != after || len(s.known) != 1 {
-		t.Error("the login is kept for another driver")
-	}
-	// One whose time is up is not handed out, though it has yet to go.
-	after.expiry.Stop()
-	if s.target("fw", "andaru") == after {
-		t.Error("a target about to be forgotten is used")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := &server{forget: time.Minute, known: map[string]*target{}, idle: func() { t.Error("stopped with a job under way") }}
+		before := s.target("fw", "unifi")
+		s.done(before)
+		if s.target("fw", "unifi") != before {
+			t.Error("the login is not kept")
+		}
+		s.done(before)
+		after := s.target("fw", "andaru")
+		if after == before {
+			t.Error("the login is kept for another driver")
+		}
+		time.Sleep(2 * s.forget) // the time of the one before is up
+		synctest.Wait()
+		if s.known["fw"] != after || len(s.known) != 1 {
+			t.Error("the new driver was forgotten with the one before")
+		}
+	})
 }
