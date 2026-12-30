@@ -622,7 +622,7 @@ async function fetchJSON<T>(
     throw err;
   }
   cfg?.onConnection?.(true);
-  const text = resp.ok ? '' : await resp.text();
+  const text = resp.ok || resp.status === 401 ? '' : await resp.text();
   // In Andaru a 403 with this code says that the browser holds another session than this page: its own is over.
   if ((resp.status === 401 || (resp.status === 403 && text.includes('"CSRF_FAILED"'))) && cfg?.onUnauthorized) {
     if (sentGen === signInGen && sentToken === storedToken()) cfg.onUnauthorized();

@@ -74,23 +74,20 @@ export function App() {
 
   // connect opens the page for the session this browser holds. lost is the one the page had until the engine refused it:
   // after a new sign-in in another tab, the page opens only for the session the person chose.
-  const latest = useRef(api);
   const connect = useCallback(async function connect(lost?: Session, chosen?: Session) {
     const client = new ApiClient('', setConnected);
-    latest.current = client;
     setApi(client);
     setLoading(true);
     setUnreachable(null);
     setReplaced(null);
     setSession(null);
-    let retry = () => { void connect(lost, chosen); };
+    let asked = chosen;
     try {
       const current = await client.currentSession();
       if (lost && current.csrfToken !== chosen?.csrfToken) {
-        if (latest.current !== client) return;
         // The same session, though it was just refused: opening the page by itself would only go round in circles.
         if (current.csrfToken === lost.csrfToken) {
-          retry = () => { void connect(); };
+          asked = current;
           throw new Error();
         }
         setReplaced({ lost, current });
@@ -98,11 +95,10 @@ export function App() {
       }
       openReturnPath(); // before the account's language, which may reload the page
       await applyAccountLanguage(client);
-      if (latest.current !== client) return;
       setSession(current);
       setNotice(null);
     } catch (error) {
-      if (latest.current !== client) return;
+      const retry = () => { void connect(lost, asked); };
       if (error instanceof ApiError && error.status === 401) {
         if (lost) setNotice({ text: t('app.sessionLost'), tone: 'warning' });
       } else if (error instanceof ApiError && error.status === 0) {
@@ -111,7 +107,7 @@ export function App() {
         setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry, label: t('app.unavailable.retry') });
       }
     } finally {
-      if (latest.current === client) setLoading(false);
+      setLoading(false);
     }
   }, [applyAccountLanguage]);
 

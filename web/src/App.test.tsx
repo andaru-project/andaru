@@ -5,7 +5,7 @@ import { act, render, screen, waitFor, within } from './test/render';
 import { App } from './App';
 import { chooseLocale } from './i18n';
 
-vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), chooseLocale: vi.fn() }));
+vi.mock('./i18n', async (importOriginal) => ({ ...await importOriginal<typeof import('./i18n')>(), locales: ['en', 'de'], chooseLocale: vi.fn() }));
 
 const account = { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' };
 const session = (capabilities: string[]) => ({ account, capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800 });
@@ -336,6 +336,7 @@ function tabs(...logins: string[]) {
   const fetch = fetchRoutes({
     '/api/v1/session': (init) => answer(init, () => signIns[engine.now]),
     '/api/v1/session/preferences': (init) => answer(init, () => ({})),
+    'PUT /api/v1/session/preferences': (init) => answer(init, () => ({})),
     '/api/v1/capabilities': (init) => answer(init, () => ({ items: [] })),
     '/api/v1/roles': (init) => answer(init, () => ({ items: [] })),
     '/api/v1/users': (init) => answer(init, () => ({ items: [] })),
@@ -382,15 +383,55 @@ it('asks for the choice also after the engine could not be reached', async () =>
 });
 
 it('does not open again by itself when the engine refuses a session it still has', async () => {
-  const { engine, fetch } = tabs('admin');
+  const { engine, fetch } = tabs('admin', 'viewer');
   render(<App />);
   await screen.findByRole('heading', { name: 'Users' });
   engine.refuseAll = true;
   await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Andaru could not be opened');
   const asked = fetch.mock.calls.length;
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  expect(fetch.mock.calls.length).toBe(asked);
   engine.refuseAll = false;
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
-  expect(fetch.mock.calls.length).toBeGreaterThan(asked);
+
+  // The same, but another account signs in before the click.
+  engine.refuseAll = true;
+  await userEvent.click(screen.getByRole('link', { name: 'Users' }));
+  const again = await screen.findByRole('button', { name: 'Try again' });
+  engine.refuseAll = false;
+  engine.now = 1;
+  await userEvent.click(again);
+  expect(await screen.findByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
+});
+
+it('never saves for the next account what the page of the one before began to save', async () => {
+  const { engine, fetch } = tabs('admin', 'viewer');
+  window.history.pushState({}, '', '/system/session');
+  render(<App />);
+  await userEvent.click(await screen.findByRole('combobox', { name: /language/i }));
+  // The save reads the preferences first, and that answer is slow.
+  let send: () => void = () => {};
+  const held = new Promise<void>((resolve) => { send = resolve; });
+  const answers = globalThis.fetch;
+  let holding = true;
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof globalThis.fetch>) => {
+    const response = await answers(...request);
+    if (holding && request[0] === '/api/v1/session/preferences') { holding = false; await held; }
+    return response;
+  });
+  await userEvent.click(await screen.findByRole('option', { name: 'Deutsch' }));
+  await waitFor(() => expect(holding).toBe(false));
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('button', { name: 'System' }));
+  await userEvent.click(screen.getByRole('link', { name: 'Users' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as viewer' }));
+  await screen.findByRole('button', { name: 'Account (viewer)' });
+  await act(async () => { send(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+
+  const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/v1/session/preferences' && init?.method === 'PUT');
+  expect(saves.map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(['csrf-0']);
+  expect(screen.getByRole('button', { name: 'Account (viewer)' })).toBeInTheDocument();
+  expect(chooseLocale).not.toHaveBeenCalledWith('de');
 });
