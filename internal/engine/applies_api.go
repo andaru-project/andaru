@@ -43,6 +43,7 @@ const (
 	applyRefused                 msg.Key = "api.apply.refused"
 	applyRequestInvalid          msg.Key = "api.apply.requestInvalid"
 	applyRolesForbidden          msg.Key = "api.apply.rolesForbidden"
+	applySSHKeysForbidden        msg.Key = "api.apply.sshKeysForbidden"
 	applyStandby                 msg.Key = "api.apply.standby"
 	applyStateChanged            msg.Key = "api.apply.stateChanged"
 	applyWindowEnded             msg.Key = "api.apply.windowEnded"
@@ -465,6 +466,12 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		return generation.Generation{}, false, false
 	case err != nil:
 		h.unavailable(w, r, "read the live generation", err)
+		return generation.Generation{}, false, false
+	}
+	// sshd takes a new key as soon as the apply is live, and no rollback ends a session it opened: making one live takes
+	// what saving it does.
+	if actor, _ := actorFromRequest(r); !setsSSHKeys(actor) && makesSSHKeyLive(gate) {
+		denyPermission(w, r, h.coordinator.audits, actor, msg.New(applySSHKeysForbidden))
 		return generation.Generation{}, false, false
 	}
 	gate.Seed, _ = ctx.Value(seedRequestKey{}).(bool)

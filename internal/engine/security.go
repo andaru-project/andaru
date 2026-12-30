@@ -40,6 +40,9 @@ type requestActor struct {
 	TokenScope         []authz.Capability
 	Capabilities       []authz.Capability
 	Root               bool
+	// Admin marks a signed-in session of the web interface's main administrator (identity.MainAdmin), whose password is
+	// also the console's; never an API token.
+	Admin bool
 }
 
 type authenticatedActorKey struct{}
@@ -386,6 +389,7 @@ func withVerifiedPrincipal(ctx context.Context, principal identity.Principal, so
 		Actor: principal.Actor, Source: source, AccountID: principal.Account.ID, AccountKind: principal.Account.Kind,
 		RoleIDs: slices.Clone(principal.Account.RoleIDs), SessionSelector: principal.SessionSelector,
 		AuthorizationEpoch: principal.AuthorizationEpoch, Capabilities: slices.Clone(principal.Capabilities),
+		Admin: principal.Actor.Kind == authz.ActorAccount && identity.MainAdmin(principal.Account),
 	}
 	if principal.Token != nil {
 		trusted.TokenScope = slices.Clone(principal.Token.Scope)
