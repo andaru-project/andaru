@@ -90,8 +90,11 @@ The service follows the saved head. After its own saves, and whenever another sa
 import) changes the head, it reads the devices and compares each with the one it is polling, credentials included. A
 device that is new, changed or removed is replaced in the poller, and results of polls still running then are dropped,
 as they are today. What was observed through a device that was removed or turned off is deleted, whichever save did it,
-so its last state is not shown as current. One that did not change keeps its state. Its polling starts over with the
-others, as it did before: it is polled at once, and then at its interval.
+so its last state is not shown as current. One that did not change keeps its state.
+
+Following the saved head polls nothing: as before, a device is polled when someone reads the devices and its next poll
+is due, which a new or changed one's is. A save that changes a device ends the polls that run, and the next read starts
+them again. Other saves leave them alone.
 
 `netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
 it.
@@ -101,7 +104,7 @@ later.
 
 ## 3. Moving existing devices
 
-At start, after the engine has finished an interrupted restore and before polling begins:
+At start, after the engine has finished an interrupted restore and before any device can be polled:
 
 1. Read the rows of `targets` except the built-in `local`, and decrypt `fleet-secrets.enc`.
 2. Leave out devices whose ID the saved configuration has, or had since the engine started: a move that was interrupted

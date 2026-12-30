@@ -209,8 +209,8 @@ func (f *fleetService) nudge() {
 	}
 }
 
-// catchUp moves what older versions left, if anything, and polls the saved devices. It says whether those were read, which
-// Start tries again soon; what else fails is tried again after the next save.
+// catchUp moves what older versions left, if anything, and follows the saved devices. It says whether those were
+// read, which Start tries again soon; what else fails is tried again after the next save.
 func (f *fleetService) catchUp(ctx context.Context) bool {
 	f.mutateMu.Lock()
 	defer f.mutateMu.Unlock()
