@@ -22,7 +22,7 @@ import (
 // ServerConfig configures the HTTP/SSE server and Home Assistant Ingress behavior.
 type ServerConfig struct {
 	Listen string `yaml:"listen"`
-	// DBPath is where older versions kept what they read from the devices. That file is only deleted now (cmd/netplane).
+	// DBPath is where older versions kept what they read from the devices. Nothing uses that file now (cmd/netplane).
 	DBPath string `yaml:"db_path"`
 	// Retention had a meaning only for that file: accepted, so that older configurations still load.
 	Retention           any      `yaml:"retention"`

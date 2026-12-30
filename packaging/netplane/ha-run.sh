@@ -11,7 +11,10 @@ if [ -f /data/options.json ]; then
   fi
 fi
 
-# --db is where earlier versions kept their database, which is deleted.
+# Earlier versions kept what they had read from the devices here. The directory is the add-on's own, out of the user's
+# reach, and goes into Home Assistant's backups. An add-on that cannot delete the files starts all the same.
+rm -f /data/netplane.db /data/netplane.db-wal /data/netplane.db-shm || :
+
 OPTS=""
 if [ -f /data/options.json ]; then
   OPTS="--ha-options /data/options.json"
@@ -19,8 +22,8 @@ fi
 
 if [ -f "$CFG" ]; then
   # shellcheck disable=SC2086
-  exec /usr/bin/netplane serve $OPTS --config "$CFG" --db /data/netplane.db --listen :8099
+  exec /usr/bin/netplane serve $OPTS --config "$CFG" --listen :8099
 fi
 
 # shellcheck disable=SC2086
-exec /usr/bin/netplane serve $OPTS --db /data/netplane.db --listen :8099
+exec /usr/bin/netplane serve $OPTS --listen :8099

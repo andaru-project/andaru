@@ -34,11 +34,15 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 - **Removing it:** `docker rm -fv netplane`. The image declares `/config` a volume too, and `-v` removes the empty
   one each run leaves.
 - **Nothing is written to disk.** What Netplane reads from the devices is kept in memory. After a restart it shows
-  nothing until the first read of the page or of the API, which polls the devices, and bit rates come with the poll
-  after that.
-- **`/data`** is where earlier versions kept a database. With the volume still mounted, Netplane deletes that database
-  at its next start (`--db`, or `server.db_path`, says where it is). After that you can remove the volume. In the
-  configuration file, `server.db_path` and `server.retention` are still accepted, and have no other effect.
+  nothing until the first read of the page or of the API, which polls the devices. Bit rates come with a later poll,
+  once two readings of a port can be compared.
+- **`/data`** is where earlier versions kept a database, `netplane.db`, of what they had read from the devices: names,
+  addresses, clients, traffic, and results of diagnostics. It held no credentials. Your devices stay in the
+  configuration file and their credentials in the environment, so an upgrade needs nothing from you. Netplane does not
+  use or delete that database any more: with the volume still mounted, the log says at each start that it can go, and
+  you can remove the volume. The Home Assistant add-on deletes it by itself. In the configuration file,
+  `server.db_path` and `server.retention` are still accepted: the first only says where to look for the old database,
+  if `--db` does not, and the second has no effect.
 - **The token** is required: the server listens on all addresses, and without a token it refuses to start. Pass it
   as `NETPLANE_API_TOKEN`, in the env file rather than with `-e`, which shows it in the process list. The example config names it with `api_token_secret: "${NETPLANE_API_TOKEN}"`; point that
   at another variable to read the token from there. Clients send it as `Authorization: Bearer <token>`.

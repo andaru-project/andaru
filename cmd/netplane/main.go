@@ -2,12 +2,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -63,7 +61,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "Path to netplane YAML configuration file")
 	listen := fs.String("listen", "", "Override HTTP listen address (default 127.0.0.1:8099 without token, :8099 with token)")
-	dbPath := fs.String("db", "", "Where an older version kept its database, which is deleted; nothing is stored there")
+	dbPath := fs.String("db", "", "Where an older version kept its database; nothing is stored there")
 	haOptions := fs.String("ha-options", "", "Home Assistant add-on options.json to export as environment (api_token, secrets)")
 	allowUnauth := fs.Bool("allow-unauthenticated", false, "Allow serving the API without a token on non-loopback addresses")
 	if err := fs.Parse(args); err != nil {
@@ -118,8 +116,9 @@ func runServe(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := removeOldDatabase(cfg.Server.DBPath); err != nil {
-		logger.Warn("the database of an older version, no longer used, was not removed", "err", err)
+	// Left alone, as it may be any file by now: what an older version kept there held no settings and no credentials.
+	if _, err := os.Lstat(cfg.Server.DBPath); err == nil {
+		logger.Info("the database of an older version is not used any more; if this file is that one, it can be deleted", "path", cfg.Server.DBPath)
 	}
 	st := store.New()
 	reg := driver.NewRegistry()
@@ -183,38 +182,6 @@ func runServe(args []string) error {
 		polls.Wait()
 		return err
 	}
-}
-
-// oldSchema is in the database of every older version, and in its first pages, as it was written first.
-const (
-	oldSchema     = "CREATE TABLE target_snapshots"
-	oldSchemaSpan = 64 << 10
-)
-
-// removeOldDatabase deletes the database at path in which older versions kept what they had read from the devices: it
-// is kept in memory now, and nothing reads that file. Another file there stays.
-func removeOldDatabase(path string) error {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	head, err := io.ReadAll(io.LimitReader(file, oldSchemaSpan))
-	_ = file.Close()
-	if err != nil {
-		return err
-	}
-	if !bytes.HasPrefix(head, []byte("SQLite format 3\x00")) || !bytes.Contains(head, []byte(oldSchema)) {
-		return nil
-	}
-	for _, name := range []string{path, path + "-wal", path + "-shm"} {
-		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
 }
 
 func registerDrivers(reg *driver.Registry) {

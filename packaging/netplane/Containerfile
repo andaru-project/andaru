@@ -64,5 +64,5 @@ VOLUME ["/config"]
 EXPOSE 8099
 # A non-loopback listen needs NETPLANE_API_TOKEN (or the config's api_token_secret): without one, serve refuses to start.
 ENTRYPOINT ["/usr/bin/netplane", "serve"]
-# --db is where earlier versions kept their database, on a volume that may still be mounted: it is deleted.
+# --db is where earlier versions kept their database, on a volume that may still be mounted: the log says it can go.
 CMD ["--config", "/config/netplane.yaml", "--db", "/data/netplane.db", "--listen", ":8099"]

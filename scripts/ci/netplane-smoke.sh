@@ -73,10 +73,6 @@ serve() {
 		sleep 1
 	done
 }
-start() {
-	# Read-only: it keeps nothing on disk.
-	serve "$image" --read-only -e NETPLANE_API_TOKEN="$token" "$@" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z"
-}
 check() {
 	curl -fsS "$base/" | grep -q '<title>[^<]*Netplane</title>' || fail "GET / does not serve the app"
 	code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/state")
@@ -91,7 +87,8 @@ check() {
 	done
 }
 
-start "$@"
+# Read-only: it keeps nothing on disk.
+serve "$image" --read-only -e NETPLANE_API_TOKEN="$token" "$@" -v "$work/netplane.yaml:/config/netplane.yaml:ro,Z"
 check
 echo "netplane-smoke: $image $version passed"
 [ -n "$ha" ] || exit 0
@@ -101,6 +98,7 @@ arch=$("$engine" image inspect --format '{{.Architecture}}' "$ha")
 [ "$arch" = arm64 ] && arch=aarch64
 [ "$labels" = "addon $version $arch" ] || fail "$ha: io.hass labels are '$labels', not 'addon $version $arch'"
 mkdir "$work/ha"
+touch "$work/ha/netplane.db" "$work/ha/netplane.db-wal" "$work/ha/netplane.db-shm" # an earlier version's
 # The manifest's defaults: no token, no config. It serves, and its API answers only the ingress proxy.
 printf '{"config_file":"/config/netplane.yaml","api_token":"","secrets":[]}\n' >"$work/ha/options.json"
 serve "$ha" -v "$work/ha:/data:Z"
@@ -117,4 +115,5 @@ cp cmd/netplane/netplane.example.yaml "$work/addon.yaml" && chmod 0644 "$work/ad
 serve "$ha" -v "$work/ha:/data:Z" -v "$work/addon.yaml:/config/netplane.yaml:ro,Z"
 check
 "$engine" logs "$name" 2>&1 | grep -q 'targets=[1-9]' || fail "$ha: the config the options name was not read"
+[ "$(ls "$work/ha")" = options.json ] || fail "$ha: /data holds more than the options: $(ls -m "$work/ha")"
 echo "netplane-smoke: $ha $version passed"
