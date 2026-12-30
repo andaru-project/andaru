@@ -143,7 +143,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
           {(s) => {
             if (!s) return null;
             const failures = s.failures ?? [];
-            const held = s.applyPending || s.updating || !s.core;
+            const held = s.applyPending || s.updating;
             return (
             <Stack>
               {!s.enabled ? (

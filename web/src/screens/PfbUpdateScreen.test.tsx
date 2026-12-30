@@ -197,8 +197,8 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, core: false, failures: [] } });
     const { unmount } = renderUpdate();
     expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
-    // It would refuse an Update.
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeDisabled();
+    // Core may only not have told its schedule, and still take an Update.
+    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled();
     expect(screen.queryByText('No list or feed failed in the last Update that tried it.')).toBeNull();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [] } });
