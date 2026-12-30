@@ -85,6 +85,39 @@ func TestFileGolden(t *testing.T) {
 	}
 }
 
+// What pfB-DNS does: it answers plain DNS and asks Unbound alone. Two of Core's defaults would do harm: it logs each answer,
+// which writes far too much to the disk, and it asks public servers while Unbound does not answer.
+func TestDNSSettings(t *testing.T) {
+	for name, s := range map[string]*Settings{"for DNS alone": ForDNS(), "beside lists": read(t)} {
+		type file struct {
+			Revision    uint64
+			Projections map[string]struct{ Values map[string]any }
+		}
+		var on, off file
+		for dns, f := range map[bool]*file{true: &on, false: &off} {
+			content, _ := s.File(secrets, dns)
+			if err := json.Unmarshal([]byte(content), f); err != nil {
+				t.Fatal(err)
+			}
+			if state, err := ReadFile([]byte(content)); err != nil || state.ServesDNS != dns || state.Lists != (name == "beside lists") {
+				t.Errorf("%s: %+v %v, with DNS %v", name, state, err, dns)
+			}
+		}
+		if on.Revision != off.Revision {
+			t.Errorf("%s: DNS changes the revision, which starts an Update of the lists", name)
+		}
+		if want := map[string]any{"pfbDnsEnabled": true, "replyLogging": false, "noAaaa": false, "control": false}; !reflect.DeepEqual(on.Projections["dns"].Values, want) {
+			t.Errorf("%s: dns %v", name, on.Projections["dns"].Values)
+		}
+		if got := on.Projections["pfbdns"].Values; got["mode"] != "unbound" || got["unboundFallback"] != false {
+			t.Errorf("%s: pfbdns %v", name, got)
+		}
+		if name == "for DNS alone" && on.Projections["schedule"].Values["scheduledUpdates"] != false {
+			t.Errorf("%s: Core updates lists", name)
+		}
+	}
+}
+
 // The revision is above 0, the same for the same configuration and another once a secret has another version. Its value is
 // not in it, as the revision is shown and logged.
 func TestRevision(t *testing.T) {
@@ -231,7 +264,7 @@ func TestWithToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10)}) {
+	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10), Lists: true}) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if again, err := WithToken(first); err != nil || string(again) != string(first) {

@@ -108,7 +108,7 @@ requests with `http` and cannot start programs. No other kind is accepted. Andar
 only place that says when, as it is in Core's own check. The hooks are a list with an order, as the IP lists are, and
 those of a point in time run one after another in it.
 
-- **They run only while a list is on.** Without one there is no settings file, so Core does not run, and nothing runs a hook.
+- **They run only while a list is on.** Without one the settings file, if there is one for DNS, names no hook and has no Update.
   `pre` hooks run only when an Update builds something, `post` hooks only after an apply that succeeded: a `post` hook is
   no alarm for a failed Update, and an Update can still fail after it.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
@@ -301,7 +301,8 @@ Without this object each of these fields has Core's own default, and the lists c
   address of the box's own networks, a private or reserved address, one of an Exempt list, or one typed in a Custom Source of
   a Permit list, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
   includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
-- **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
+- **The document is there only while a list is on, or pfB-DNS answers DNS.** Without a list on it holds no list and
+  starts no Update. Lists that are off beside one that is on are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
   it: Core logs the revision and a preview shows it, and a weak password could be guessed from it.
@@ -689,19 +690,25 @@ everything where they know it, and its documentation fits both. The look is Anda
   bound since its start, and a repeated notice costs it next to nothing. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
   state folder, where Core looks unless it is told a path, the document of an unconfirmed generation would outlive a reboot.
 - **What changes outside an apply** is written by the jobs that write Unbound's files today: the lease sync, and the sync
-  of delegated prefixes. The DHCP clients' names in it are read from the file that the lease sync writes for Unbound. A Core
+  of delegated prefixes. The DHCP clients' names in it, and those of static leases in a delegated prefix, are read from the file
+  that the lease sync writes for Unbound. A Core
   that does not take `PlatformChanged` fails neither sync, and gets it again from the next one.
 - **An address that appears later** needs a `PlatformChanged`, for example once IPv6 has finished its check for
   duplicates. Unbound binds ahead of the address and Core does not. The address sync sends it for every DNS listener, also
   on a box with no DHCP and no delegated prefix, where it has nothing to do today.
-- **Who may ask** is always written, as Core allows everyone when the section is missing. Core judges the client's address
-  only, and Unbound also the address it asked. So the networks are listed as today, unless DNS is served on a delegated
-  prefix or a virtual address, where every client that the filter lets through may ask today. Then everyone is allowed
-  and the filter alone decides, for the other listeners too.
+- **Who may ask** is always written, as Core allows everyone when the section is missing. The networks are
+  listed as for Unbound. On an address of a segment with a delegated prefix, and on a virtual address, every client that the
+  filter lets through may ask. The section names those addresses (`openListeners`), and the networks decide on the others.
+- **Unbound behind Core** listens on `127.0.0.1`, port 10053, for the PROXYv2 header alone. It judges the client that the
+  header names, so it allows everyone on that address (`interface-action`), where Core alone asks. SELinux gives the port
+  DNS's type, without which Unbound may not bind it over TCP.
 - **An apply waits** for pfB-DNS, as it waits for Unbound today. Both files are placed first. Then `SettingsChanged`
-  answers with a generation, which `PlatformChanged` does not, and `GetDNSStatus` says what became of that one. With a DNS
-  service it has to be `serving`, and every listener whose address the box has by now `listening`. Without one it has to be
-  `stopped`. Otherwise the apply fails and rolls back.
+  answers with a generation, which `PlatformChanged` does not, and `GetDNSStatus` says what became of that one. Where pfB-DNS
+  answers DNS it has to be `serving`, and every listener whose address the box has by now `listening`. Otherwise the apply
+  fails and rolls back. Where it does not, the apply does not ask: a box without a DNS service has no platform document, and
+  Core may never say that it stopped.
+- **Port 53 has one owner at a time.** Core stops before Unbound takes the port back, and Unbound has left it before Core is
+  told.
 - **With no DNS service configured**, pfB-DNS does not answer, as Unbound does not today. The IP lists work all the same.
 - **Dynamic DNS stays as it is.** Whether pfB-DNS answers for such names itself, and follows a host's stable IPv6
   addresses, is decided with the local overrides in [#289](https://github.com/andaru-project/andaru/issues/289), which
@@ -759,7 +766,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
 - The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
-- A program that does not run for 30 s although a list is on, and an Update that fails as a whole or that Core does not take, are notifications, each
+- A program that does not run for 30 s although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its
   family and the first reason (Core may keep a script's failure beside a later download's), and one for each
@@ -786,10 +793,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
-| Core reads `dns_platform.json` in its state folder only, until [pfBlockerNG#6546](https://github.com/pfBlockerNG/pfBlockerNG/pull/6546) gives it `--dns-platform-file` | A Core without the flag does not start with Andaru's unit | Slice 7 |
-| Core reads the platform document while pfB-DNS is off too, and logs every 30 seconds that it cannot when there is none | A box with an IP list and no DNS service fills its journal | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
-| In recursive mode Core falls back to public resolvers, with no way to turn it off | Queries leave the box to servers nobody chose | Slice 7 |
 | [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 9 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 11 |

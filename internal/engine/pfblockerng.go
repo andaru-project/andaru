@@ -36,7 +36,7 @@ var (
 
 // pfbFile is the settings file that Core reads.
 type pfbFile struct {
-	on bool // it exists: a list is on
+	on bool // a list is on, not DNS alone
 	pfblockerng.FileState
 }
 
@@ -107,7 +107,7 @@ func readPfbFile(path string) (pfbFile, error) {
 		return pfbFile{}, err
 	}
 	state, err := pfblockerng.ReadFile(content)
-	return pfbFile{err == nil, state}, err
+	return pfbFile{state.Lists, state}, err
 }
 
 func livePfb(stateDir string, store *config.Store) func(context.Context) (pfbLive, error) {
@@ -269,9 +269,6 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 		return seen, err
 	}
 	if seen.live.settings == nil {
-		if seen.file.ServesDNS {
-			return seen, errPfbOff // Core runs for DNS alone
-		}
 		if !seen.live.pending {
 			err = errors.New("the settings file is not the configuration's")
 		}

@@ -311,22 +311,30 @@ type FileState struct {
 	Token string `json:"pendingToken"`
 	// ServesDNS says that Core answers DNS by the file.
 	ServesDNS bool `json:"-"`
+	// Lists says that a list is on.
+	Lists bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
 func ReadFile(content []byte) (FileState, error) {
+	type lists struct {
+		Values struct{ Groups []struct{} }
+	}
 	var f struct {
 		FileState
 		Projections struct {
 			DNS struct {
 				Values struct{ PfbDNSEnabled bool }
 			}
+			IPv4 lists `json:"feeds/ipv4"`
+			IPv6 lists `json:"feeds/ipv6"`
 		}
 	}
 	if json.Unmarshal(content, &f) != nil || f.Revision == 0 {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
+	f.Lists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
 	return f.FileState, nil
 }
 

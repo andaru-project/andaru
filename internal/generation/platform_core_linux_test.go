@@ -3,6 +3,7 @@ package generation
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/netip"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -30,10 +32,11 @@ const (
 	coreListener6 = "fd00:1::1"
 	coreClient    = "192.0.2.50"
 	coreStranger  = "198.51.100.9"
+	coreStranger6 = "2001:db8::9"
 )
 
-// TestRealCoreServesThePlatformDocument has the Core named by PFB_CORE serve DNS by a document that Andaru rendered, with
-// pfB-DNS on, which Andaru's own settings leave off. It has a network of its own, where it is root, as DNS is served on port 53.
+// TestRealCoreServesThePlatformDocument has the Core named by PFB_CORE serve DNS by the settings and a platform
+// document that Andaru rendered. It has a network of its own, where it is root, as DNS is served on port 53.
 func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {
@@ -72,11 +75,13 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	ip("link", "set", "lan", "up")
 	ip("address", "add", coreClient+"/24", "dev", "lan")
 	ip("address", "add", coreStranger+"/32", "dev", "lan")
-	asked := standInUnbound(t)
+	ip("address", "add", coreStranger6+"/128", "dev", "lan", "nodad")
+	asked, silence := standInUnbound(t)
 
 	b := newBench(t)
 	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
-	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: document})
+	settings, _ := pfblockerng.ForDNS().File(nil, true)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: document, pfblockerng.SettingsFile: settings})
 	var log bytes.Buffer
 	stop := startCore(t, program, b.net.root, &log)
 	t.Cleanup(func() {
@@ -88,8 +93,8 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 
 	ask := func(from, server, name string, kind uint16) (*dns.Msg, error) {
 		m := new(dns.Msg).SetQuestion(name, kind)
-		d := &net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(from)}, Timeout: time.Second}
-		answer, _, err := (&dns.Client{Dialer: d, Timeout: time.Second}).Exchange(m, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)))
+		d := &net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(from)}, Timeout: 10 * time.Second}
+		answer, _, err := (&dns.Client{Dialer: d, Timeout: 10 * time.Second}).Exchange(m, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)))
 		return answer, err
 	}
 	each := func() {} // done before each question
@@ -149,6 +154,60 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	if got := asked(); len(got) > 0 {
 		t.Fatalf("Unbound was asked %q", got)
 	}
+
+	// What the apply waits for, and the health check looks at.
+	core := pfblockerng.Client{Socket: b.net.root + pfblockerng.CoreSocket}
+	tell := func() pfblockerng.DNSChange {
+		t.Helper()
+		told, err := core.SettingsChanged(t.Context())
+		if err != nil || told.Instance == "" || told.Generation == 0 {
+			t.Fatal(told, err)
+		}
+		return told
+	}
+	ready := func(told pfblockerng.DNSChange) {
+		t.Helper()
+		if err := b.r.waitFor(t.Context(), func() error { return b.r.dnsServes(t.Context(), core, told) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.r.VerifyWait = 30 * time.Second
+	ready(tell())
+
+	// On a listener with a delegated prefix everyone may ask whom the filter lets through, and on the others still not.
+	until("a stranger", coreStranger6, coreListener6, "nas.home.arpa.", dns.TypeAAAA, "REFUSED")
+	opened := strings.Replace(document, `"openListeners": []`, `"openListeners": ["`+coreListener6+`"]`, 1)
+	if opened == document {
+		t.Fatal("the document names no open listeners")
+	}
+	writeFile(t, b.net.root+pfblockerng.PlatformFile, opened)
+	if err := core.PlatformChanged(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	until("a stranger on the open listener", coreStranger6, coreListener6, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
+	until("a stranger on another listener", coreStranger, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "REFUSED")
+
+	// No other server is asked for Unbound.
+	silence()
+	until("a name while Unbound does not answer", coreClient, coreListener4, "silent.home.arpa.", dns.TypeA, "SERVFAIL")
+
+	// The settings change with the revision they had.
+	off, _ := pfblockerng.ForDNS().File(nil, false)
+	writeFile(t, b.net.root+pfblockerng.SettingsFile, off)
+	told := tell()
+	if err := b.r.waitFor(t.Context(), func() error {
+		if s, err := core.DNSStatus(t.Context()); err != nil || s.State != pfblockerng.DNSStopped {
+			return fmt.Errorf("%+v %v", s, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.dnsServes(t.Context(), core, told); err == nil {
+		t.Fatal("a pfB-DNS that is off serves")
+	}
+	writeFile(t, b.net.root+pfblockerng.SettingsFile, settings)
+	ready(tell())
 }
 
 func mustReverse(t *testing.T, address string) string {
@@ -160,11 +219,9 @@ func mustReverse(t *testing.T, address string) string {
 	return name
 }
 
-// startCore runs Core on the box at root, with pfB-DNS on, and returns what ends it.
+// startCore runs Core on the box at root, by its settings file, and returns what ends it.
 func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func()) {
 	t.Helper()
-	settings := filepath.Join(root, "settings.json")
-	writeFile(t, settings, `{"format":1,"revision":1,"projections":{"dns":{"values":{"pfbDnsEnabled":true,"replyLogging":false}},"maintenance":{"values":{"enabled":true}}}}`)
 	for _, dir := range []string{filepath.Dir(root + pfblockerng.CoreSocket), root + "/state", root + leasesDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -175,7 +232,7 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { journal.Close() })
-	core := exec.Command(program, "--socket", root+pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root+"/state", "--settings-file", settings,
+	core := exec.Command(program, "--socket", root+pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root+"/state", "--settings-file", root+pfblockerng.SettingsFile,
 		"--dns-host", "--dns-journal", root+"/journal", "--dns-platform-file", root+pfblockerng.PlatformFile)
 	core.Stdout, core.Stderr = log, log
 	core.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // also when the test ends without its cleanup
@@ -189,8 +246,8 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 }
 
 // standInUnbound says of every name, on Unbound's PROXYv2 port, that it does not exist. asked gives the client and the name of
-// each question since its last call.
-func standInUnbound(t *testing.T) (asked func() []string) {
+// each question since its last call. After silence it answers nothing.
+func standInUnbound(t *testing.T) (asked func() []string, silence func()) {
 	t.Helper()
 	conn, err := net.ListenPacket("udp4", net.JoinHostPort(pfblockerng.UnboundAddress, strconv.Itoa(pfblockerng.UnboundProxyPort)))
 	if err != nil {
@@ -200,6 +257,7 @@ func standInUnbound(t *testing.T) (asked func() []string) {
 	const header = 16 // the signature, the version, the family and the length of the addresses, whose first is the client's
 	var mu sync.Mutex
 	var questions []string
+	var silent atomic.Bool
 	record := func(question string) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -226,6 +284,9 @@ func standInUnbound(t *testing.T) (asked func() []string) {
 				client, _ := netip.AddrFromSlice(packet[header : header+4])
 				record(client.String() + " " + name) // before the answer, after which the test looks
 			}
+			if silent.Load() {
+				continue
+			}
 			answer, _ := new(dns.Msg).SetRcode(&q, dns.RcodeNameError).Pack()
 			_, _ = conn.WriteTo(answer, from)
 		}
@@ -236,5 +297,5 @@ func standInUnbound(t *testing.T) (asked func() []string) {
 		since := questions
 		questions = nil
 		return since
-	}
+	}, func() { silent.Store(true) }
 }
