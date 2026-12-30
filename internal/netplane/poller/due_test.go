@@ -86,8 +86,8 @@ func TestReadPollsWhatIsDue(t *testing.T) {
 		{"a reader at half the interval, a moment early each time", 2 * s, nil,
 			[]time.Duration{0, 15 * s, 29900 * time.Millisecond, 45 * s, 59800 * time.Millisecond}, []time.Duration{0, 29900 * time.Millisecond, 59800 * time.Millisecond}},
 		{"after a pause, at once", 2 * s, nil, []time.Duration{0, 3600 * s, 3601 * s}, []time.Duration{0, 3600 * s}},
-		{"one poll at a time, and a slow device gets a rest", 40 * s, nil,
-			[]time.Duration{0, 15 * s, 30 * s, 41 * s, 56 * s}, []time.Duration{0, 56 * s}},
+		{"one poll at a time, and a slow device gets a rest of half the interval", 40 * s, nil,
+			[]time.Duration{0, 15 * s, 30 * s, 41 * s, 54900 * time.Millisecond, 55 * s}, []time.Duration{0, 55 * s}},
 		{"a failing device is polled less and less", 0, errors.New("refused"),
 			[]time.Duration{0, 30 * s, 60 * s, 90 * s, 120 * s, 150 * s, 180 * s, 210 * s}, []time.Duration{0, 30 * s, 90 * s, 210 * s}},
 	} {
@@ -164,6 +164,7 @@ func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
 					select {
 					case ev := <-f.events:
 						if ev.Type == events.TopologyUpdated {
+							synctest.Wait() // the poll that published it has ended
 							reads++
 							f.read(t)
 						}
@@ -214,6 +215,7 @@ func TestReadingAtEachUpdateKeepsEachInterval(t *testing.T) {
 			}
 		}
 		read := func() {
+			synctest.Wait() // the poll whose update this read answers has ended
 			go f.PollDue(t.Context(), targets)
 			synctest.Wait()
 		}
@@ -228,13 +230,18 @@ func TestReadingAtEachUpdateKeepsEachInterval(t *testing.T) {
 			}
 		}
 		time.Sleep(time.Minute) // the last polls end
+		mu.Lock()
+		defer mu.Unlock()
 		for _, target := range targets {
 			got := polls[target.ID]
+			if !got[0].began.Equal(f.began) {
+				t.Errorf("%s: first polled after %v: it waited for another device", target.ID, got[0].began.Sub(f.began))
+			}
 			if len(got) < 10 {
 				t.Errorf("%s: %d polls in the hour: the devices did not keep each other going, so this shows nothing", target.ID, len(got))
 			}
 			for i := 1; i < len(got); i++ {
-				if since, rest := got[i].began.Sub(got[i-1].began), got[i].began.Sub(got[i-1].ended); since < target.PollInterval-dueTolerance || rest < target.PollInterval/2-dueTolerance {
+				if since, rest := got[i].began.Sub(got[i-1].began), got[i].began.Sub(got[i-1].ended); since < target.PollInterval-dueTolerance || rest < target.PollInterval/2 {
 					t.Errorf("%s: poll %d began %v after the one before it began and %v after that ended", target.ID, i, since, rest)
 				}
 			}
@@ -245,65 +252,71 @@ func TestReadingAtEachUpdateKeepsEachInterval(t *testing.T) {
 // A section that the first poll after a pause could not read still shows what was there before the pause. Its first
 // reading after that makes no event either; what else changed since the pause does.
 func TestSectionFirstReadLaterAfterAPause(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		up, clientsFail := true, false
-		clients := []model.Client{{MAC: "02:00:00:00:00:01", Online: true}}
-		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
-			snap := &driver.Snapshot{Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up}}, Clients: clients}
-			if clientsFail {
-				snap.Clients = nil
-				snap.MarkUnavailable(driver.SectionClients)
-			}
-			return snap, nil
-		})
-		f.read(t)
-		f.seen()
+	// After the longer one, the clients of before it are too old to be kept.
+	for _, pause := range []time.Duration{10 * time.Minute, time.Hour} {
+		t.Run(pause.String(), func(t *testing.T) { synctest.Test(t, func(t *testing.T) { testSectionFirstReadLater(t, pause) }) })
+	}
+}
 
-		time.Sleep(10 * time.Minute)
-		clientsFail = true
-		f.read(t)
-		time.Sleep(30 * time.Second)
-		clients, clientsFail, up = []model.Client{{MAC: "02:00:00:00:00:02", Online: true}}, false, false
-		f.read(t)
-		if got := f.seen(); !slices.Equal(got, []events.Type{events.LinkDown}) {
-			t.Errorf("events at the first reading of the clients = %v, want link.down alone", got)
+func testSectionFirstReadLater(t *testing.T, pause time.Duration) {
+	up, clientsFail := true, false
+	clients := []model.Client{{MAC: "02:00:00:00:00:01", Online: true}}
+	f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
+		snap := &driver.Snapshot{Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up}}, Clients: clients}
+		if clientsFail {
+			snap.Clients = nil
+			snap.MarkUnavailable(driver.SectionClients)
 		}
-
-		time.Sleep(30 * time.Second)
-		clientsFail = true
-		f.read(t)
-		time.Sleep(30 * time.Second)
-		clients, clientsFail = nil, false
-		f.read(t)
-		if got := f.seen(); !slices.Equal(got, []events.Type{events.ClientLeft}) {
-			t.Errorf("events after a failed reading without a pause = %v, want client.left", got)
-		}
+		return snap, nil
 	})
+	f.read(t)
+	f.seen()
+
+	time.Sleep(pause)
+	clientsFail = true
+	f.read(t)
+	time.Sleep(30 * time.Second)
+	clients, clientsFail, up = []model.Client{{MAC: "02:00:00:00:00:02", Online: true}}, false, false
+	f.read(t)
+	if got := f.seen(); !slices.Equal(got, []events.Type{events.LinkDown}) {
+		t.Errorf("events at the first reading of the clients = %v, want link.down alone", got)
+	}
+
+	time.Sleep(30 * time.Second)
+	clientsFail = true
+	f.read(t)
+	time.Sleep(30 * time.Second)
+	clients, clientsFail = nil, false
+	f.read(t)
+	if got := f.seen(); !slices.Equal(got, []events.Type{events.ClientLeft}) {
+		t.Errorf("events after a failed reading without a pause = %v, want client.left", got)
+	}
 }
 
 // What happened while nobody looked is not reported as if it happened at the first poll after it, and no bit rate is
 // worked out across the pause. Both work again from the next poll on.
 func TestFirstPollAfterAPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		up, bytes := true, uint64(1000)
+		up, bytes, temperature := true, uint64(1000), 40.0
 		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
 			return &driver.Snapshot{
 				Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}},
-				Links:   []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes}}},
+				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes},
+					SFP: &model.SfpDom{Present: true, TempC: &temperature}}},
 			}, nil
 		})
-		// rate reads the link's rate and the number of samples kept of it.
-		rate := func() (*model.PortRates, int) {
+		// rate reads the link's rate and the last sample kept of it.
+		rate := func() (*model.PortRates, store.LinkSample) {
 			t.Helper()
 			state, err := f.store.LoadState(t.Context())
 			if err != nil || len(state.Links) != 1 {
 				t.Fatalf("state = %+v, %v", state, err)
 			}
 			samples, err := f.store.QueryLinkSamples(t.Context(), "d", "lan1", f.began)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || len(samples) == 0 {
+				t.Fatalf("samples = %v, %v", samples, err)
 			}
-			return state.Links[0].Rates, len(samples)
+			return state.Links[0].Rates, samples[len(samples)-1]
 		}
 		f.read(t)
 		time.Sleep(30 * time.Second)
@@ -312,7 +325,6 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		if r, _ := rate(); r == nil || r.RxBps != 1000 {
 			t.Fatalf("rate while polled = %+v, want 1000", r)
 		}
-		_, samples := rate()
 		f.seen()
 
 		time.Sleep(10 * time.Minute)
@@ -321,8 +333,12 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		if got := f.seen(); len(got) != 0 {
 			t.Errorf("events at the first poll after a pause: %v", got)
 		}
-		if r, n := rate(); r != nil || n != samples {
-			t.Errorf("at the first poll after a pause: rate %+v and %d new samples, want none", r, n-samples)
+		r, sample := rate()
+		if r != nil || sample.RxBps != nil {
+			t.Errorf("at the first poll after a pause: rate %+v, sample %+v, want no rate", r, sample)
+		}
+		if !sample.Time.Equal(time.Now()) || sample.SfpTempC == nil {
+			t.Errorf("sample %+v, want one of now with the temperature", sample)
 		}
 
 		time.Sleep(30 * time.Second)
@@ -331,8 +347,8 @@ func TestFirstPollAfterAPause(t *testing.T) {
 		if got := f.seen(); !slices.Equal(got, []events.Type{events.LinkUp}) {
 			t.Errorf("events at the second poll = %v, want link.up", got)
 		}
-		if r, n := rate(); r == nil || r.RxBps != 1000 || n != samples+1 {
-			t.Errorf("at the second poll: rate %+v and %d new samples, want 1000 and 1", r, n-samples)
+		if r, sample := rate(); r == nil || r.RxBps != 1000 || sample.RxBps == nil || *sample.RxBps != 1000 {
+			t.Errorf("at the second poll: rate %+v, sample %+v, want 1000", r, sample)
 		}
 	})
 }
@@ -384,13 +400,129 @@ func TestNoRateAcrossAPauseWhateverComesFirst(t *testing.T) {
 	}
 }
 
+// minIntervalDriver is a mockDriver that must not be polled more often than every 30 seconds.
+type minIntervalDriver struct{ *mockDriver }
+
+func (minIntervalDriver) MinPollInterval() time.Duration { return 30 * time.Second }
+
+// The moment a read may come early does not go below what a driver allows.
+func TestEarlyReadKeepsTheDriversMinimum(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newReadFixture(t, nil)
+		polls := 0
+		if err := f.registry.Register(minIntervalDriver{&mockDriver{kind: "weak", fn: func(context.Context, driver.TargetConfig, int32) (*driver.Snapshot, error) {
+			polls++
+			return &driver.Snapshot{}, nil
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+		f.target.Driver = "weak"
+		f.read(t)
+		time.Sleep(29900 * time.Millisecond)
+		f.read(t)
+		if polls != 1 {
+			t.Errorf("%d polls within 29.9 seconds, want 1", polls)
+		}
+		time.Sleep(100 * time.Millisecond)
+		f.read(t)
+		if polls != 2 {
+			t.Errorf("%d polls after 30 seconds, want 2", polls)
+		}
+	})
+}
+
+// A poll that was given up, as when another device is saved, is no poll: the next read starts it again.
+func TestReadRestartsACanceledPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newReadFixture(t, func(ctx context.Context) (*driver.Snapshot, error) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(5 * time.Second):
+				return &driver.Snapshot{}, nil
+			}
+		})
+		f.read(t)
+		time.Sleep(30 * time.Second)
+		ctx, cancel := context.WithCancel(t.Context())
+		go f.PollDue(ctx, []driver.TargetConfig{f.target})
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		f.read(t)
+		if want := []time.Duration{0, 30 * time.Second, 30 * time.Second}; !slices.Equal(f.polls, want) {
+			t.Errorf("polls at %v, want %v", f.polls, want)
+		}
+		time.Sleep(time.Minute)
+	})
+}
+
+// Whatever starts the first poll after a pause, it makes no event and no rate from the difference; below the pause's
+// length it does.
+func TestWhatCountsAsAPause(t *testing.T) {
+	const s = time.Second
+	for _, tc := range []struct {
+		name           string
+		interval, wait time.Duration
+		manual         bool // the poll after the wait is asked for, not started by a read
+		restart        bool
+		paused         bool
+	}{
+		{"less than three intervals", 30 * s, 89 * s, false, false, false},
+		{"three intervals", 30 * s, 90 * s, false, false, true},
+		{"many short intervals, but no minute", 5 * s, 59 * s, false, false, false},
+		{"a minute of short intervals", 5 * s, 60 * s, false, false, true},
+		{"a manual poll after a pause", 30 * s, 90 * s, true, false, true},
+		{"after the engine started again", 30 * s, 30 * s, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				up, bytes := true, uint64(1000)
+				f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
+					return &driver.Snapshot{Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up,
+						Counters: &model.PortCounters{RxBytes: bytes}, SFP: &model.SfpDom{Present: true, AlertState: model.AlertCrit}}}}, nil
+				})
+				f.target.PollInterval = tc.interval
+				f.read(t)
+				if got := f.seen(); !slices.Equal(got, []events.Type{events.SfpAlert}) {
+					t.Errorf("events at the very first poll = %v, want the alert that is on", got)
+				}
+				time.Sleep(tc.wait)
+				up, bytes = false, 1_000_000
+				if tc.restart {
+					f.Scheduler = New(f.registry, f.store, f.bus, nil)
+				}
+				if tc.manual {
+					if err := f.PollOnce(t.Context(), f.target); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					f.read(t)
+				}
+				state, err := f.store.LoadState(t.Context())
+				if err != nil || len(state.Links) != 1 || state.Links[0].LinkUp {
+					t.Fatalf("state = %+v, %v", state, err)
+				}
+				if got := f.seen(); (len(got) == 0) != tc.paused {
+					t.Errorf("events = %v, pause %v", got, tc.paused)
+				}
+				if r := state.Links[0].Rates; (r == nil) != tc.paused {
+					t.Errorf("rate = %+v, pause %v", r, tc.paused)
+				}
+			})
+		})
+	}
+}
+
 // A device that went away while nobody looked is shown offline after two failed polls, as always, but not as an event
 // of that moment.
 func TestDeviceGoneDuringAPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var gone error
+		up := true
 		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
-			return &driver.Snapshot{Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}}}, gone
+			return &driver.Snapshot{Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}},
+				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up}}}, gone
 		})
 		online := func() bool {
 			d, ok, err := f.store.GetDevice(t.Context(), "d")
@@ -413,7 +545,7 @@ func TestDeviceGoneDuringAPause(t *testing.T) {
 			t.Errorf("events after the pause: %v", got)
 		}
 		time.Sleep(time.Minute)
-		gone = nil
+		gone, up = nil, false // that the port went down was seen only now, and may have been long ago
 		f.read(t)
 		if got := f.seen(); !online() || !slices.Equal(got, []events.Type{events.DeviceOnline}) {
 			t.Errorf("back again: online %v, events %v, want device.online", online(), got)

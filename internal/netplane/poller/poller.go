@@ -34,7 +34,8 @@ const (
 	pollerTopologyUpdated msg.Key = "netplane.poller.topologyUpdated"
 )
 
-// Scheduler runs concurrent isolated polling loops for configured targets.
+// Scheduler polls the configured targets, each apart from the others: all the time (Run), or only when they are read
+// (PollDue).
 type Scheduler struct {
 	registry   *driver.Registry
 	store      *store.Store
@@ -54,7 +55,7 @@ type Scheduler struct {
 	// that after Supersede no older result is stored.
 	commitMu sync.RWMutex
 
-	// pollLocks serializes polls of one target (background loop vs manual API poll), so a
+	// pollLocks serializes polls of one target (Run's loop, a read, a manual poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
 	pollLocks sync.Map // target ID -> *targetPolls
 }
@@ -62,10 +63,10 @@ type Scheduler struct {
 // targetPolls is held while its target is polled, and guards what is known of the target's polls.
 type targetPolls struct {
 	sync.Mutex
-	ended time.Time // the last one; zero before the first
-	// paused is set when nobody read the target for long, until the stored state is from after that.
+	began, ended time.Time // the last one that got an answer or failed; zero before the first
+	// paused is set when the target was not polled for long, until the stored state is from after that.
 	paused  bool
-	resumed time.Time // when the last such time was over; zero before the first
+	resumed time.Time // when the last such time was over
 }
 
 // A target was paused when it was not polled for pausedIntervals times as long as it would have waited, and for no less
@@ -138,18 +139,12 @@ func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
 	}
 	defer polls.Unlock()
 	st := s.Status()[cfg.ID]
-	wait := backoffDuration(s.pollInterval(cfg), st.ConsecutiveFailures, s.maxBackoff)
+	wait := s.pollWait(cfg)
 	// The interval counts from the last poll's start. A device that takes long to answer still gets half of it to
 	// itself: the end of a poll makes an open page read again, which would otherwise start the next at once.
-	if !st.LastAttempt.IsZero() && (time.Since(st.LastAttempt) < wait-dueTolerance || time.Since(polls.ended) < wait/2-dueTolerance) {
+	known := !st.LastAttempt.IsZero() // else it is new, or changed since
+	if known && (time.Since(polls.began) < max(wait-dueTolerance, s.minInterval(cfg)) || time.Since(polls.ended) < wait/2) {
 		return
-	}
-	if time.Since(polls.ended) > max(pausedIntervals*wait, minPause) { // true before the first: nothing says how long ago
-		polls.paused, polls.resumed = true, time.Now()
-		// A bitrate worked out from the readings of before would be an average over the pause.
-		if err := s.store.ForgetCounters(ctx, cfg.ID); err != nil && ctx.Err() == nil {
-			s.logger.Warn("the next bitrates of a target may be averages over the time it was not polled", "target_id", cfg.ID, "err", err)
-		}
 	}
 	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil {
 		s.logger.Warn("target poll failed", "target", cfg, "failures", st.ConsecutiveFailures+1, "err", err)
@@ -177,12 +172,19 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 
 // poll is PollOnce for a caller that holds polls, the target's own.
 func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *targetPolls) error {
-	defer func() { polls.ended = time.Now() }()
 	if s.superseded(cfg) {
 		return nil // replaced while it waited: its credentials are not sent to its address any more
 	}
+	began := time.Now()
+	if time.Since(polls.ended) >= max(pausedIntervals*s.pollWait(cfg), minPause) { // true before the first: nothing says how long ago
+		polls.paused, polls.resumed = true, began
+		// A bitrate worked out from the readings of before would be an average over the pause.
+		if err := s.store.ForgetCounters(ctx, cfg.ID); err != nil && ctx.Err() == nil {
+			s.logger.Warn("the next bitrates of a target may be averages over the time it was not polled", "target_id", cfg.ID, "err", err)
+		}
+	}
 
-	now := time.Now().UTC()
+	now := began.UTC()
 	var snap *driver.Snapshot
 	var err error
 	if drv, ok := s.registry.Get(cfg.Driver); ok {
@@ -197,6 +199,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		}
 		err = withoutSecrets(err, cfg.ResolvedSecrets)
 	}
+	polls.began, polls.ended = began, time.Now()
 	s.commitMu.RLock()
 	defer s.commitMu.RUnlock()
 	if s.superseded(cfg) {
@@ -242,18 +245,22 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		}
 	}
 
-	// After a pause, a difference happened some time during it, not now: the state shows it, no event does.
-	// The same goes for a section that the polls since then could not refresh, and still had from before it.
-	if prev != nil {
-		for sec, freshAt := range prev.Stale {
-			if freshAt.Before(polls.resumed) {
-				prev.TakeSection(snap, sec)
+	if s.bus != nil {
+		// After a pause, a difference happened some time during it, not now: the state shows it, no event does. Only a
+		// device that a poll since then found gone did come back now.
+		wentOffline := prev != nil && prev.MarkedOffline && !prev.CollectedAt.Before(polls.resumed)
+		if prev != nil {
+			// The same goes for a section that prev has from before the pause, or not at all.
+			for _, sec := range prev.Unavailable {
+				if freshAt, carried := prev.Stale[sec]; !carried || freshAt.Before(polls.resumed) {
+					prev.TakeSection(snap, sec)
+				}
 			}
 		}
-	}
-	if s.bus != nil && (prev == nil || !afterPause) {
 		for _, ev := range events.DiffSnapshots(prev, snap) {
-			s.bus.Publish(ev)
+			if prev == nil || !afterPause || wentOffline && ev.Type == events.DeviceOnline {
+				s.bus.Publish(ev)
+			}
 		}
 	}
 
@@ -314,9 +321,7 @@ func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, no
 		return
 	}
 	evs := events.DiffSnapshots(prev, curr)
-	afterPause := polls.paused
-	polls.paused = false
-	if s.bus != nil && !afterPause {
+	if s.bus != nil && !polls.paused {
 		for _, ev := range evs {
 			s.bus.Publish(ev)
 		}
@@ -417,12 +422,22 @@ func (s *Scheduler) pollInterval(cfg driver.TargetConfig) time.Duration {
 	if d <= 0 {
 		d = 15 * time.Second
 	}
+	return max(d, s.minInterval(cfg))
+}
+
+// minInterval is the shortest interval the target's driver allows, or 0.
+func (s *Scheduler) minInterval(cfg driver.TargetConfig) time.Duration {
 	if drv, ok := s.registry.Get(cfg.Driver); ok {
 		if m, ok := drv.(driver.MinIntervalDriver); ok {
-			d = max(d, m.MinPollInterval())
+			return m.MinPollInterval()
 		}
 	}
-	return d
+	return 0
+}
+
+// pollWait is how long to wait from one poll of the target to the next, after the failures there were.
+func (s *Scheduler) pollWait(cfg driver.TargetConfig) time.Duration {
+	return backoffDuration(s.pollInterval(cfg), s.Status()[cfg.ID].ConsecutiveFailures, s.maxBackoff)
 }
 
 func backoffDuration(base time.Duration, failures int, capDur time.Duration) time.Duration {

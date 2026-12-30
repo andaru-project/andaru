@@ -40,7 +40,7 @@ standalone Netplane, whose list stays a file its operator writes.
 | When a change takes effect | When saved. The polling service follows the saved configuration |
 | Who writes it | `/api/v1/fleet/targets`, as before, which now makes one atomic save |
 | Two people editing | A save or removal names the version it changes, and is refused when that is no longer the current one |
-| Active and standby | The same devices on both. Both poll |
+| Active and standby | The same devices on both. Each polls them, as always only while someone reads them there |
 | Exports | One document, `netplane.json`, chosen separately, never without credentials |
 | Existing installations | Moved once at start; the old files go only when everything in them was moved |
 
@@ -226,7 +226,7 @@ Devices are **shared**: both nodes have the same list and credentials when the r
 - The devices are those of the network, not of the node. Both nodes stand in the same place in it.
 - After a takeover, monitoring goes on without anyone adding every device again.
 - Polling only reads, so two nodes doing it do no harm. A device sees two sign-ins instead of one, and each node keeps
-  its own observations, so a standby shows the current state and not an empty page.
+  its own observations, so a standby shows what it saw last, then the current state, and not an empty page.
 
 A device only one node can reach is listed on both and shown as failing on the other. It can be told from a real
 failure by looking at the node that reaches it. Lists per node would avoid this and lose the takeover, which matters

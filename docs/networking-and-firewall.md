@@ -89,17 +89,17 @@ is open and visible, or when a program asks Andaru's API for the devices. The re
 time it leaves them alone and opens no connection to them. When you open a page after a
 while, it first shows what Andaru saw last, and updates by itself when the devices have
 answered, usually within a few seconds. A device that has gone away in the meantime shows as
-offline after two failed reads, about half a minute later at the usual interval. What changed
+offline after two failed reads, usually within a minute. What changed
 while nobody was looking shows on the pages, but not in the list of events, and traffic rates
 return with the second read.
 
 If you write a program that uses the API, let it ask for the devices as often as it needs
 fresh data. After a while without questions, the first answer is what Andaru saw last, and
-the `last_seen` of each device says when that was; ask again a few seconds later for what the
-devices say now. Listening to the event stream does not make Andaru read
-the devices: a program that only listens gets events about them only while a page is open or
-another program asks. One that asks less often than every few intervals
-gets no traffic rates.
+the `last_seen` of a device usually says when that was (a UniFi controller gives its own
+times); ask again a few seconds later for what the devices say now. Listening to the event
+stream does not make Andaru read the devices: a program that only listens gets events about
+them only while a page is open or another program asks. One that asks less often than every
+few intervals gets no traffic rates.
 
 A device's address must be on one of your own networks or behind a VPN. Andaru does not
 connect to an address that it reaches through the WAN, even a private one, or only through
@@ -110,7 +110,7 @@ A service of its own, `andaru-netplane`, makes the connections to your devices. 
 without administrator rights, connects only when Andaru reads a device or runs a diagnostic
 on it, and saves nothing. Andaru approves the address of each connection to a device. To
 look up a device's name, the service also asks the name server Andaru itself uses. It stops
-15 minutes after the last device was read, and starts again when a page is opened. Its
+15 minutes after the last device was read, and starts again when it is needed. Its
 messages are in the Andaru log.
 
 **Last poll** says when Andaru last read each device, whether it could and, if not, why. An

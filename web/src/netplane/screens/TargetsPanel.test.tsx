@@ -127,6 +127,15 @@ it('reads nothing while the page is hidden, and reads again when it is shown', a
   await waitFor(() => expect(reads()).toBe(before + 2));
 });
 
+it.each([[5e9, 5_000], [30e9, 15_000]])('reads as often as the shortest interval of a device needs: %d ns', async (interval, milliseconds) => {
+  const timers = vi.spyOn(globalThis, 'setInterval');
+  engine([local, { ...ap, poll_interval: interval }, { ...ap, id: 'off', name: 'Off', enabled: false, poll_interval: 7e9 }]);
+  open();
+  await screen.findByRole('row', { name: /Attic AP/ });
+  await waitFor(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), milliseconds));
+  expect(timers).not.toHaveBeenCalledWith(expect.any(Function), 7_000);
+});
+
 it('keeps the form open on the reason the engine refuses it', async () => {
   engine([ap], () => jsonResponse(400, { error: { code: 'INVALID_TARGET', message: 'fallback', key: 'api.fleet.targetInvalid', params: { detail: 'no such host' } } }));
   open();

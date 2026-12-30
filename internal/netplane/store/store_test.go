@@ -166,8 +166,8 @@ func TestStoreSnapshotRatesAndRetention(t *testing.T) {
 	if _, err := st.SaveSnapshot(ctx, snap3); err != nil {
 		t.Fatalf("SaveSnapshot 3: %v", err)
 	}
-	if snap3.Links[0].Rates.RxBps < 0 {
-		t.Fatalf("negative bitrate after counter reset: %v", snap3.Links[0].Rates.RxBps)
+	if snap3.Links[0].Rates != nil {
+		t.Fatalf("bitrate across 20 minutes and a counter reset: %+v, want none", snap3.Links[0].Rates)
 	}
 
 	samples, err := st.QueryLinkSamples(ctx, "openwrt:02:51:0a:00:00:01", "sfp1", t0)
@@ -272,12 +272,8 @@ func TestLinkSampleHugeErrorCounters(t *testing.T) {
 	snap := &driver.Snapshot{TargetID: "t", CollectedAt: t0, Links: []model.Link{{
 		DeviceID: "d", IfName: "p1", Counters: &model.PortCounters{RxErrors: 1 << 63, TxErrors: ^uint64(0)},
 	}}}
-	// A port's first reading has no rate, and so stores no sample.
-	for _, at := range []time.Time{t0, t0.Add(30 * time.Second)} {
-		snap.CollectedAt = at
-		if _, err := st.SaveSnapshot(ctx, snap); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := st.SaveSnapshot(ctx, snap); err != nil {
+		t.Fatal(err)
 	}
 	got, err := st.QueryLinkSamples(ctx, "d", "p1", t0.Add(-time.Second))
 	if err != nil || len(got) != 1 || got[0].RxErrors != 1<<63 || got[0].TxErrors != ^uint64(0) {
@@ -395,8 +391,11 @@ func TestNoBitrateAcrossLongGap(t *testing.T) {
 	if _, err := st.SaveSnapshot(ctx, s2); err != nil {
 		t.Fatal(err)
 	}
-	if s2.Links[0].Rates.RxBps != 0 {
-		t.Fatalf("rate across a 2h gap = %v, want 0", s2.Links[0].Rates.RxBps)
+	if s2.Links[0].Rates != nil {
+		t.Fatalf("rate across a 2h gap = %+v, want none", s2.Links[0].Rates)
+	}
+	if got, err := st.QueryLinkSamples(ctx, "d1", "lan1", t0); err != nil || len(got) != 2 || got[1].RxBps != nil || got[1].TxBps != nil {
+		t.Fatalf("samples = %+v, %v, want two, the second without a rate", got, err)
 	}
 	s3 := snap(t0.Add(2*time.Hour+30*time.Second), 1_000_000+3750)
 	if _, err := st.SaveSnapshot(ctx, s3); err != nil {
@@ -532,7 +531,7 @@ func TestMigrateLegacyV1Database(t *testing.T) {
 		t.Fatalf("SaveSnapshot after v2 migration: %v", err)
 	}
 	got, err := st.QueryLinkSamples(ctx, "d1", "lan1", t0.Add(-time.Second))
-	if err != nil || len(got) != 1 || got[0].RxBps != 4200 {
+	if err != nil || len(got) != 1 || got[0].RxBps == nil || *got[0].RxBps != 4200 {
 		t.Fatalf("QueryLinkSamples = (%+v, %v), want post-migration sample (RxBps=4200) instead of legacy rows", got, err)
 	}
 }

@@ -234,7 +234,9 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 // read is h for a route that answers with what was read from the devices.
 func (s *Server) read(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s.noteRead()
+		if r.Method != http.MethodHead { // which asks only whether the route answers
+			s.noteRead()
+		}
 		h(w, r)
 	}
 }

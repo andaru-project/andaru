@@ -13,6 +13,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from './api';
+import { pollSecondsRange } from './targets';
 import { buildVlanColorMap } from './vlanUtils';
 
 const SSE_EVENT_TYPES = [
@@ -158,7 +159,9 @@ export function useFleetData({
     void runRefresh(false);
   }, [runRefresh]);
 
-  useVisiblePoll(refreshBackground, 15_000);
+  // Reading is what makes the engine poll, so a device with a shorter interval needs reads as often.
+  const intervals = targets.filter((target) => target.enabled).map((target) => target.poll_interval / 1e6);
+  useVisiblePoll(refreshBackground, Math.max(pollSecondsRange.minimum * 1000, Math.min(15_000, ...intervals)));
 
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;

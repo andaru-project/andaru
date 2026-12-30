@@ -530,7 +530,12 @@ func TestFleetSaveDoesNotWaitForAPoll(t *testing.T) {
 // startedFleet is a running fleet with one more driver, and a way to call its API. The test closes it.
 func startedFleet(t *testing.T, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
 	t.Helper()
-	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{
+	return startedFleetIn(t, t.TempDir(), drv)
+}
+
+func startedFleetIn(t *testing.T, stateDir string, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
+	t.Helper()
+	fleet, err := openFleetService(t.Context(), stateDir, netplaneService(t), localHostSource{
 		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no host here") },
 	}, nil)
 	if err != nil {
@@ -555,13 +560,16 @@ type endlessDriver struct{ started, ended chan struct{} }
 func (*endlessDriver) Kind() string                               { return "endless" }
 func (*endlessDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
 func (d *endlessDriver) Poll(ctx context.Context, _ npdriver.TargetConfig) (*npdriver.Snapshot, error) {
-	d.started <- struct{}{}
-	<-ctx.Done()
-	d.ended <- struct{}{}
+	if ctx.Err() == nil {
+		d.started <- struct{}{}
+		<-ctx.Done()
+		d.ended <- struct{}{}
+	}
 	return nil, ctx.Err()
 }
 
-// A poll that a read started ends when its device is changed or removed, and when the engine stops.
+// A poll that a read started ends when its device is changed or removed, and when the engine stops. After a change, a
+// read starts one again.
 func TestFleetEndsRunningPolls(t *testing.T) {
 	const save = `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`
 	for _, tc := range []struct{ name, method, path, body string }{
@@ -578,9 +586,16 @@ func TestFleetEndsRunningPolls(t *testing.T) {
 			if tc.method != "" {
 				call(tc.method, tc.path, tc.body)
 				<-drv.ended
+				fleet.pollers.Wait()
+				call(http.MethodPost, "/targets", save)
+				call(http.MethodGet, "/state", "")
+				<-drv.started
 			}
-			if err := fleet.Close(); err != nil { // waits for the polls
+			if err := fleet.Close(); err != nil {
 				t.Error(err)
+			}
+			if len(drv.ended) != 1 {
+				t.Error("the engine stopped before its poll did")
 			}
 		})
 	}
@@ -612,6 +627,7 @@ func TestFleetPollsOnlyWhenRead(t *testing.T) {
 		{http.MethodGet, "/clients", "", 1},
 		{http.MethodPost, "/diagnostics", `{"kind":"fdb_lookup","target":"192.0.2.9"}`, 1},
 		{http.MethodPost, "/diagnostics", `{"kind":"ping","target":"192.0.2.9","device_id":"d"}`, 0},
+		{http.MethodHead, "/state", "", 0},
 		{http.MethodGet, "/targets", "", 0},
 		{http.MethodGet, "/health", "", 0},
 	} {
@@ -629,6 +645,23 @@ func TestFleetPollsOnlyWhenRead(t *testing.T) {
 				t.Errorf("%d polls, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// The devices saved before the engine started are polled too, without a save after it.
+func TestFleetPollsSavedDevicesAfterAStart(t *testing.T) {
+	stateDir := t.TempDir()
+	drv := &endlessDriver{started: make(chan struct{}), ended: make(chan struct{}, 1)}
+	fleet, call := startedFleetIn(t, stateDir, drv)
+	call(http.MethodPost, "/targets", `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`)
+	if err := fleet.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fleet, call = startedFleetIn(t, stateDir, drv)
+	call(http.MethodGet, "/state", "")
+	<-drv.started
+	if err := fleet.Close(); err != nil {
+		t.Error(err)
 	}
 }
 
