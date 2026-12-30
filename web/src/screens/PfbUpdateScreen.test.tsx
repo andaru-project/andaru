@@ -197,6 +197,7 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Brazil|AS64496/ })).toBeNull();
   });
 
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {

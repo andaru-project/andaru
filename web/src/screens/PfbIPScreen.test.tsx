@@ -993,6 +993,7 @@ describe('PfbIPScreen', () => {
     expect(rowOf('Fresh').textContent).toContain('1 country');
     expect(rowOf('Fresh').textContent).not.toContain('0 feeds');
     await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toContain('Brazil and Germany'));
+    expect(within(cell(rowOf('Drop'), 'State')).queryByRole('link')).toBeNull();
   });
 
   it('shows a viewer the countries of a list by name, without the table', async () => {

@@ -1,6 +1,6 @@
 import { AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { engineText, locale, t } from '../i18n';
 import {
@@ -43,12 +43,7 @@ function matcher(filter: string) {
   return (...texts: string[]) => words.every((w) => texts.join(' ').toLowerCase().includes(w));
 }
 
-// PfbFeedsScreen starts anew with each link that leads to it: a filter or another tab would hide the feed that it names.
-export function PfbFeedsScreen(props: PfbFeedsScreenProps) {
-  return <FeedsPage key={useLocation().key} {...props} />;
-}
-
-function FeedsPage({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
+export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
   // pfBlockerNG › IP links to the credentials as ?tab=credentials, and a failure to its feed as feedPath has it.
@@ -180,16 +175,22 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('');
   const [failedOnly, setFailedOnly] = useState(false);
-  const place = useLocation().hash.slice(1);
+  const navigate = useNavigate();
+  const { hash, search } = useLocation();
+  const place = hash.slice(1);
   const gone = place.startsWith(feedAnchor('')) && !data.feeds.some((f) => feedAnchor(f.value.id) === place);
   const failure = (id: string) => status?.failures?.find((x) => x?.kind === 'feed' && x.id === id);
   const matches = matcher(filter);
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
-  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '') && (!failedOnly || failure(f.id)));
+  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '', f.text ?? '') && (!failedOnly || failure(f.id)));
+  const found = shown.length === feeds.length ? '' : shown.length > 0 ? t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })
+    : t(filter.trim() ? 'pfb.feeds.yoursNoMatch' : 'pfb.feeds.yoursNoneFailed', { family: familyName[family] });
   const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');
   const usedIn = (id?: string) => (id ? inLists(data.lists.items, id).map((l) => l.value.name) : []);
 
   async function remove({ value, version }: SavedObject<PfbFeed>) {
+    // Whoever deletes the linked feed knows that it is gone. The router is slow to follow, so it goes first.
+    if (feedAnchor(value.id) === place) void navigate({ search }, { replace: true });
     setBusy(true);
     setError('');
     try {
@@ -217,15 +218,17 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
       </Group>
       <Text size="sm" c="dimmed" maw={720}>{t('pfb.feeds.yoursHelp')}</Text>
       {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
-      {gone && <Alert role="status" id={place} title={t('pfb.feeds.gone')}>{t('pfb.feeds.goneText')}</Alert>}
-      {feeds.length > 0 && (
-        <Group align="flex-end" gap="md" wrap="wrap">
-          <TextInput label={t('pfb.feeds.yoursFilter')} placeholder={t('pfb.feeds.yoursFilterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} flex="0 1 420px" />
-          {status && <Checkbox label={t('pfb.feeds.failedOnly')} checked={failedOnly} onChange={(e) => setFailedOnly(e.currentTarget.checked)} mb={8} />}
-        </Group>
+      {gone && <Alert role="status" id={place} title={t('pfb.feeds.gone')} />}
+      {feeds.length === 0 ? <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.yoursNone' : 'pfb.feeds.yoursNoneView')}</Text> : (
+        <div>
+          <Group align="flex-end" gap="md" wrap="wrap">
+            <TextInput label={t('pfb.feeds.yoursFilter')} placeholder={t('pfb.feeds.yoursFilterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} flex="0 1 420px" />
+            {status && <Checkbox label={t('pfb.feeds.failedOnly')} checked={failedOnly} onChange={(e) => setFailedOnly(e.currentTarget.checked)} mb={8} />}
+          </Group>
+          <Text role="status" size="sm" c="dimmed" mt={found && 'xs'}>{found}</Text>
+        </div>
       )}
-      {shown.length > 0 && shown.length < feeds.length && <Text size="xs" c="dimmed">{t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })}</Text>}
-      {feeds.length === 0 ? <Text size="sm" c="dimmed">{t(canWrite ? 'pfb.feeds.yoursNone' : 'pfb.feeds.yoursNoneView')}</Text> : shown.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.yoursNoMatch')}</Text> : (
+      {shown.length > 0 && (
         <ScrollArea>
           <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.feeds.yours')}>
             <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.feeds.column.updates')}</Table.Th><Table.Th>{t('pfb.feeds.column.lists')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
@@ -238,7 +241,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
-                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { boxShadow: 'inset 4px 0 0 var(--mantine-primary-color-filled)' } : undefined}>
+                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { scrollMarginTop: '8rem', boxShadow: 'inset 4px 0 0 var(--mantine-primary-color-filled)' } : undefined}>
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>
