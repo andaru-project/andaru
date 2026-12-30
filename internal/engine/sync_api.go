@@ -309,11 +309,11 @@ func (a *syncAPI) netplane(w http.ResponseWriter, r *http.Request, actor request
 	if !a.backups.security.allowSecretExport(w, r, actor, password) {
 		return
 	}
-	target := "netplane excluded"
+	target := audit.SyncNetplaneExcluded
 	if *in.Include {
-		target = "netplane included"
+		target = audit.SyncNetplaneIncluded
 	}
-	if a.backups.security.confirmPassword(w, r, actor, password) && a.audited(w, r, actor, audit.ActionSyncSettingsChanged, target, func() error {
+	if a.backups.security.confirmPassword(w, r, actor, password) && a.audited(w, r, actor, audit.ActionSyncSettingsChanged, string(target), func() error {
 		return a.locked(r.Context(), func() error { return a.sync.setNetplane(*in.Include) })
 	}) {
 		a.writeStatus(w, r)
