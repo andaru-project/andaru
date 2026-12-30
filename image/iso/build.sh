@@ -4,7 +4,8 @@
 #   - Fedora CoreOS's own live ISO for the image's base build, verified with Fedora's key;
 #   - the image as an OCI archive at /andaru.oci;
 #   - the image's own andaru binary at /andaru, with which the installer hashes the admin password;
-#   - the live Ignition config (render.sh), which runs the installer.
+#   - the live Ignition config (render.sh), which runs the installer;
+#   - the image's notice of where the source of all of it is (image/sources.sh) at /SOURCES.txt.
 # Nothing runs code of the target architecture, so both ISOs build on an amd64 host.
 #   build.sh REPO TAG DIGEST ARCH AMD64_DIGEST INDEX OUT   (ENGINE=docker to use docker instead of podman)
 # TAG is the moving tag of the box's channel (render.sh): the installed box tracks REPO:TAG. DIGEST is ARCH's image
@@ -61,6 +62,7 @@ ctr=$("$engine" create "$repo@$digest" /bin/true)
 "$engine" cp "$ctr:/usr/lib/os-release" "$work/os-release"
 # Copied, never run here: it is the target architecture's, and the installer runs it on the live system.
 "$engine" cp "$ctr:/usr/bin/andaru" "$work/andaru"
+"$engine" cp "$ctr:/usr/share/licenses/andaru/SOURCES.txt" "$work/SOURCES.txt"
 "$engine" rm "$ctr" >/dev/null
 ctr=''
 # Not needed again unless it is also the image coreos-installer runs from; skopeo fetches the archive itself.
@@ -93,15 +95,38 @@ coreos_installer download --image-url "$url" --directory /w
 volume=$(xorriso -indev "$work/$iso" -pvd_info 2>/dev/null | sed -n 's/^Volume Id *: //p')
 [ "$volume" = "fedora-coreos-$build" ] || fail "$iso's volume ID is '$volume', not fedora-coreos-$build"
 
+# From a BIOS, the x86_64 ISO starts with isolinux, which Fedora CoreOS takes from outside its own packages: from the
+# syslinux that was current when it composed the ISO, at times the previous Fedora release's. The file on the ISO says
+# which, among all that Fedora's repositories hold: each release's first build and its updates.
+if [ "$arch" = x86_64 ]; then
+	xorriso -osirrox on -indev "$work/$iso" -extract /isolinux/ldlinux.c32 "$work/ldlinux.c32" 2>/dev/null ||
+		fail "$iso has no isolinux/ldlinux.c32"
+	# shellcheck disable=SC2016 # this script runs inside the image
+	"$engine" run --rm -v "$work:/w:z" "$repo@$amd64" sh -c '
+		. /usr/lib/os-release
+		for release in "$VERSION_ID" $((VERSION_ID - 1)); do
+			dnf -q -y --releasever="$release" download --destdir "/tmp/$release" \
+				$(dnf -q --releasever="$release" repoquery syslinux-nonlinux) >&2 || continue
+			for rpm in "/tmp/$release/"*.rpm; do
+				rpm2cpio "$rpm" | cpio -i --quiet --to-stdout ./usr/share/syslinux/ldlinux.c32 |
+					cmp -s - /w/ldlinux.c32 || continue
+				exec rpm -qp --qf "%{NEVRA} https://kojipkgs.fedoraproject.org/packages/syslinux/%{VERSION}/%{RELEASE}/src/%{SOURCERPM}\n" "$rpm"
+			done
+		done
+		exit 1
+	' >>"$work/SOURCES.txt" || fail "no syslinux of Fedora is the one on $iso"
+fi
+
 # The archive holds exactly the published manifest: the installed box deploys it and tracks REPO:TAG.
 skopeo copy --quiet --preserve-digests "docker://$repo@$digest" "oci-archive:$work/andaru.oci"
 tar -xOf "$work/andaru.oci" index.json | jq -e --arg d "$digest" '[.manifests[].digest] == [$d]' >/dev/null ||
 	fail "the archive does not hold exactly $digest"
 
 xorriso -indev "$work/$iso" -outdev "$work/andaru.iso" -compliance iso_9660_level=1 \
-	-map "$work/andaru.oci" /andaru.oci -map "$work/andaru" /andaru -boot_image any replay
+	-map "$work/andaru.oci" /andaru.oci -map "$work/andaru" /andaru -map "$work/SOURCES.txt" /SOURCES.txt \
+	-boot_image any replay
 # Freed now: iso customize writes a whole second ISO.
-rm "$work/$iso" "$work/andaru.oci" "$work/andaru"
+rm "$work/$iso" "$work/andaru.oci" "$work/andaru" "$work/SOURCES.txt"
 
 # The console is also /dev/console: systemd's status lines and kernel messages would draw over the installer there.
 kargs="console=$console,115200n8 systemd.show_status=false loglevel=3"

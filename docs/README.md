@@ -28,6 +28,8 @@ backups, and identity.
 - **[Operations & Recovery](operations.md)** — Immutable OS updates and release channels,
   portable backups, SSH and console access, management recovery segments, safe mode,
   factory reset, password recovery, sandboxed add-ons, and CLI man pages.
+- **[Source Code](source-code.md)** — Where the source of every package in the image and on
+  the install ISO is.
 
 ## Development & architecture
 
