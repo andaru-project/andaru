@@ -3,7 +3,7 @@ import { useCallback, useRef } from 'react';
 import { ApiClient } from '../api';
 import { t } from '../i18n';
 import { pfbDefaultSettings, secretPayload, slotLabel, type PfbIPSettings, type PfbSlot } from '../pfblockerng';
-import type { Session } from '../types';
+import type { SecretView, Session } from '../types';
 import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -27,6 +27,7 @@ interface Draft {
   proxyUser: string;
   proxyPassword: string;
   dropPassword: boolean;
+  storedPassword?: SecretView;
 }
 
 function draftOf(s: PfbIPSettings | null): Draft {
@@ -42,6 +43,7 @@ function draftOf(s: PfbIPSettings | null): Draft {
     proxyUser: s?.proxy?.username ?? '',
     proxyPassword: '',
     dropPassword: false,
+    storedPassword: s?.proxy?.password,
   };
 }
 

@@ -5,9 +5,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
@@ -49,6 +52,88 @@ func TestApplyBlocksAccountEditAcrossActivationGap(t *testing.T) {
 	}
 	if revision, _ := b.identities.Revision(t.Context()); revision != 1 {
 		t.Fatalf("identity revision changed during activation: %d", revision)
+	}
+}
+
+// A helper killed once it has recorded its result, before its cleanup, leaves the authorization transition staged, which
+// refuses sign-ins and writes. The rollback timer would remove it, so the engine stops that only once it is gone.
+func TestTransitionLeftByAKilledHelper(t *testing.T) {
+	transitionFile := func(b *applyBench) string { return filepath.Join(b.state, "authorization-transition.json") }
+	kill := func(b *applyBench, left func(staged []byte) []byte) {
+		transition := transitionFile(b)
+		var staged []byte
+		b.beforeVerb = func() { staged, _ = os.ReadFile(transition) }
+		b.afterVerb = func() {
+			b.beforeVerb, b.afterVerb = nil, nil
+			if len(staged) == 0 {
+				b.t.Fatal("no transition was staged")
+			}
+			if err := os.WriteFile(transition, left(staged), 0o600); err != nil {
+				b.t.Fatal(err)
+			}
+		}
+	}
+	asStaged := func(staged []byte) []byte { return staged }
+	confirm := func(b *applyBench, id string) {
+		b.t.Helper()
+		if g := b.decode(b.call(http.MethodPost, appliesPath+"/"+id+"/confirmation", ""), http.StatusOK); g.State != generation.Confirmed {
+			b.t.Fatalf("state %q", g.State)
+		}
+	}
+	for _, test := range []struct {
+		name    string
+		run     func(b *applyBench) (id string)
+		cleared bool
+	}{
+		{"confirmation", func(b *applyBench) string {
+			id := b.apply(applyBody).ID
+			kill(b, asStaged)
+			confirm(b, id)
+			return id
+		}, true},
+		{"confirmation, and the transition cannot be removed", func(b *applyBench) string {
+			id := b.apply(applyBody).ID
+			kill(b, func([]byte) []byte { return []byte("{") })
+			confirm(b, id)
+			return id
+		}, false},
+		{"activation that failed", func(b *applyBench) string {
+			kill(b, asStaged)
+			b.unbound = true
+			return b.decode(b.call(http.MethodPost, appliesPath, applyBody), http.StatusOK).ID
+		}, true},
+		{"activation, then a confirmation that stages nothing", func(b *applyBench) string {
+			confirm(b, b.apply(applyBody).ID)
+			kill(b, asStaged)
+			id := b.apply(applyBody).ID
+			confirm(b, id)
+			return id
+		}, true},
+		{"activation, then a requested rollback", func(b *applyBench) string {
+			kill(b, asStaged)
+			id := b.apply(applyBody).ID
+			kill(b, asStaged)
+			if g := b.decode(b.call(http.MethodPost, appliesPath+"/"+id+"/rollback", ""), http.StatusOK); g.State != generation.RolledBack {
+				b.t.Fatalf("state %q", g.State)
+			}
+			return id
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			b := newApplyBench(t)
+			b.onDisarm = func() {
+				if _, err := os.Lstat(transitionFile(b)); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("rollback timer stopped with a transition staged: %v", err)
+				}
+			}
+			id := test.run(b)
+			if got := slices.Contains(b.calls, "disarm "+id); got != test.cleared {
+				t.Errorf("rollback timer stopped: %v, want %v (%q)", got, test.cleared, b.calls)
+			}
+			if err := b.coordinator.withAuthorizationLock(t.Context(), func() error { return nil }); (err == nil) != test.cleared {
+				t.Errorf("writes allowed: %v, want %v (%v)", err == nil, test.cleared, err)
+			}
+		})
 	}
 }
 

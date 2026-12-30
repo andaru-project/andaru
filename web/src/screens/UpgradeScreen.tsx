@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import type { Session, UpgradeView } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
+import { ReloadButton } from './ReloadButton';
 
 interface UpgradeScreenProps {
   api: ApiClient;
@@ -60,7 +61,7 @@ export function UpgradeScreen({ api, session, onFinished, onSessionLost }: Upgra
       </div>
       {saved && <Alert color="green" role="status" title={t('upgrade.saved.title', { version: saved })}>{t('upgrade.saved.text')}</Alert>}
       {restarted && !saved && <Alert color="yellow" role="status" title={t('upgrade.restarted.title')}>{t('upgrade.restarted.text')}</Alert>}
-      {!saved && view.error && <Group><Button variant="default" onClick={() => void view.reload()}>{t('upgrade.retry')}</Button></Group>}
+      {!saved && view.error && <Group><ReloadButton resource={view} size="sm">{t('upgrade.retry')}</ReloadButton></Group>}
       {!saved && <Loaded resource={view} what={t('upgrade.what')}>
         {(current) => {
           if (current.questions.length === 0) return <Text>{t('upgrade.none')}</Text>;

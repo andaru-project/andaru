@@ -155,7 +155,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
         </Group>
       </Group>
       {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError(undefined)}>{error.message}</Alert>}
-      {notice && <Alert color="blue" role="status" title={t('ddns.update.requested')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={() => setNotice('')}>{notice}</Alert>}
+      {notice && <Alert color="blue" role="status" title={t('ddns.update.requested')} withCloseButton onClose={() => setNotice('')}>{notice}</Alert>}
       {statusResource.error && <Alert color="orange" role="alert" title={t('ddns.statusUnavailable')}>{statusResource.error}</Alert>}
       <Loaded resource={resource} what={t('ddns.what.entries')}>
         {({ entries }) => {

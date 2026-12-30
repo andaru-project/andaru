@@ -2961,6 +2961,7 @@ export interface CatalogArgs {
   "netplane.fleet.part.fdb": Record<never, never>;
   "netplane.fleet.part.firewalls": Record<never, never>;
   "netplane.fleet.part.gateways": Record<never, never>;
+  "netplane.fleet.part.lag_groups": Record<never, never>;
   "netplane.fleet.part.lldp": Record<never, never>;
   "netplane.fleet.part.neighbors": Record<never, never>;
   "netplane.fleet.part.radios": Record<never, never>;
@@ -2986,11 +2987,14 @@ export interface CatalogArgs {
   "netplane.overview.attention.allClear": Record<never, never>;
   "netplane.overview.attention.critOffline": Record<never, never>;
   "netplane.overview.attention.findings": { count: number };
+  "netplane.overview.attention.incomplete": Record<never, never>;
   "netplane.overview.attention.inspectDevice": Record<never, never>;
   "netplane.overview.attention.inspectPort": Record<never, never>;
   "netplane.overview.attention.inspectVlanFlow": Record<never, never>;
   "netplane.overview.attention.lastSeen": { time: string | number };
   "netplane.overview.attention.none": Record<never, never>;
+  "netplane.overview.attention.noneKnown": Record<never, never>;
+  "netplane.overview.attention.noneKnownWithoutFlow": Record<never, never>;
   "netplane.overview.attention.noneWithoutFlow": Record<never, never>;
   "netplane.overview.attention.optical": { port: string | number; state: string | number };
   "netplane.overview.attention.pending": Record<never, never>;
@@ -3026,6 +3030,7 @@ export interface CatalogArgs {
   "netplane.overview.kpi.activeClients": Record<never, never>;
   "netplane.overview.kpi.allOnline": Record<never, never>;
   "netplane.overview.kpi.clean": Record<never, never>;
+  "netplane.overview.kpi.cleanKnown": Record<never, never>;
   "netplane.overview.kpi.devicesOnline": Record<never, never>;
   "netplane.overview.kpi.drivers": { count: number };
   "netplane.overview.kpi.issues": { count: number };
@@ -4079,9 +4084,11 @@ export interface CatalogArgs {
   "pfb.feeds.column.lists": Record<never, never>;
   "pfb.feeds.column.updates": Record<never, never>;
   "pfb.feeds.discontinued": Record<never, never>;
+  "pfb.feeds.failedOnly": Record<never, never>;
   "pfb.feeds.feedOff": Record<never, never>;
   "pfb.feeds.filter": Record<never, never>;
   "pfb.feeds.filterPlaceholder": Record<never, never>;
+  "pfb.feeds.gone": Record<never, never>;
   "pfb.feeds.held.credentials": Record<never, never>;
   "pfb.feeds.held.discontinued": Record<never, never>;
   "pfb.feeds.held.fields": { credentials: string | number; fields: string | number };
@@ -4132,8 +4139,13 @@ export interface CatalogArgs {
   "pfb.feeds.warning": Record<never, never>;
   "pfb.feeds.what": Record<never, never>;
   "pfb.feeds.yours": Record<never, never>;
+  "pfb.feeds.yoursFilter": Record<never, never>;
+  "pfb.feeds.yoursFilterPlaceholder": Record<never, never>;
   "pfb.feeds.yoursHelp": Record<never, never>;
+  "pfb.feeds.yoursNoFailedMatch": { family: string | number };
+  "pfb.feeds.yoursNoMatch": { family: string | number };
   "pfb.feeds.yoursNone": Record<never, never>;
+  "pfb.feeds.yoursNoneFailed": { family: string | number };
   "pfb.feeds.yoursNoneView": Record<never, never>;
   "pfb.feeds.yoursWhat": Record<never, never>;
   "pfb.format.auto": Record<never, never>;

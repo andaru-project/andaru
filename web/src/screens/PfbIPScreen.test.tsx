@@ -8,6 +8,7 @@ import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
+import { fakePolls } from '../test/timers';
 import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbIPScreen } from './PfbIPScreen';
@@ -91,6 +92,7 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
+    expect(within(cell(rowOf('Drop'), 'State')).getByRole('link', { name: 'Feed drop' })).toHaveAttribute('href', '/pfblockerng/feeds?family=ipv4#feed-id-drop');
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
@@ -725,6 +727,179 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
+  it('keeps the edits of each tab, which a save on another tab does not hold up', async () => {
+    let now = { value: { ...base, reputation: { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 } }, version: '4' };
+    const saves: { match: string | null; body: Record<string, unknown> }[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        saves.push({ match: new Headers(init.headers).get('If-Match'), body });
+        now = { value: body, version: String(4 + saves.length) };
+        return jsonResponse(200, now);
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reputation' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Block whole /24s within one feed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await screen.findByText('Saved');
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(screen.getByRole('radio', { name: 'Your own rules first' })).toBeChecked();
+    expect(screen.queryByText('Changed elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(saves).toMatchObject([
+      { match: '"pfblockerng.ipSettings.4"', body: { place: 'listsFirst', reputation: { max: true } } },
+      { match: '"pfblockerng.ipSettings.5"', body: { place: 'ownFirst', reputation: { max: true } } },
+    ]));
+  });
+
+  it('keeps the newer settings when the answer of an earlier save comes last', async () => {
+    const saved = { ...base, reputation: { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 } };
+    let answer: (r: Response) => void = () => {};
+    let reads = 0;
+    const matches: (string | null)[] = [];
+    routes({
+      // The first save took effect before the second read; the reads after that are held open.
+      '/api/v1/config/pfblockerng/ipSettings': () => (++reads === 1 ? jsonResponse(200, { value: saved, version: '4' }) : reads === 2 ? jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }) : new Promise<Response>(() => {})),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        matches.push(new Headers(init.headers).get('If-Match'));
+        if (matches.length === 1) return new Promise<Response>((resolve) => { answer = resolve; });
+        return jsonResponse(200, { value: JSON.parse(String(init.body)), version: String(4 + matches.length) });
+      },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(matches).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reputation' }));
+    const block = await screen.findByRole('switch', { name: 'Block whole /24s within one feed' });
+    fireEvent.click(block);
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(block).toBeChecked();
+    fireEvent.click(block);
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(matches).toEqual(['"pfblockerng.ipSettings.4"', '"pfblockerng.ipSettings.5"', '"pfblockerng.ipSettings.6"']));
+  });
+
+  it('takes "Saved" away once somebody else changed what was saved', async () => {
+    let now = { value: base as object, version: '4' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { now = { value: JSON.parse(String(init.body)), version: '5' }; return jsonResponse(200, now); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await screen.findByText('Saved');
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh).not.toHaveAttribute('data-loading'));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    now = { value: { ...now.value, place: 'listsFirst' }, version: '6' };
+    fireEvent.click(refresh);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Your own rules first' })).not.toBeChecked());
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['General', 'Remove'],
+    ['GeoIP', 'License key'],
+  ])('says that the secret of %s was changed elsewhere, and does not save over it', async (tab, field) => {
+    const secret = (version: string) => ({ secret: 'pfb_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version });
+    const settings = (version: string) => ({ ...base, ipinfoToken: secret(version), maxmind: { account: '42', licenseKey: secret(version) } });
+    let now = { value: settings('2'), version: '4' };
+    let match: string | null = null;
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        match = new Headers(init.headers).get('If-Match');
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    if (field === 'Remove') fireEvent.click(await screen.findByRole('button', { name: field }));
+    else fireEvent.change(await screen.findByLabelText(field), { target: { value: 'mine' } });
+    now = { value: settings('3'), version: '5' };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(match).toBe('"pfblockerng.ipSettings.4"'));
+  });
+
+  it('says on return to a tab that its save was refused meanwhile, and reads no unlocks while it is away', async () => {
+    let answer: (r: Response) => void = () => {};
+    const fetch = routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: base, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    const { polled, stopped } = fakePolls();
+    const reads = () => fetch.mock.calls.filter(([url]) => String(url) === '/api/v1/pfblockerng/unlocks').length;
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    await screen.findByLabelText('Blocked address');
+    await polled(10_000, () => expect(reads()).toBe(2));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save IP settings' })).toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: 'GeoIP' }));
+    await stopped(10_000);
+    expect(reads()).toBe(2);
+    answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/place', message: 'Not this place.' }] } }));
+    await waitFor(() => expect(screen.getByText('Not this place.')).toBeInTheDocument());
+    // The tab says so to whoever stays elsewhere, and the message comes into view once, on return.
+    const marked = await screen.findByRole('tab', { name: 'General(has errors)' });
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const shown = () => scrolled.mock.contexts.map((element) => (element as Element).textContent);
+    marked.focus();
+    fireEvent.click(marked);
+    expect(screen.getByText('Not this place.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Your own rules first' })).toBeChecked();
+    expect(shown()).toEqual([expect.stringContaining('The settings were not saved')]);
+    expect(marked).toHaveFocus();
+    await waitFor(() => expect(reads()).toBe(3));
+    fireEvent.click(screen.getByRole('tab', { name: 'GeoIP' }));
+    fireEvent.click(marked);
+    expect(shown()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByRole('tab', { name: 'General' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['GeoIP', 'maxmind/account', 'Save GeoIP'],
+    ['Reputation', 'reputation/max', 'Save reputation'],
+  ])('marks the tab %s from a refused save to the next good one', async (tab, field, save) => {
+    let answer: (r: Response) => void = () => {};
+    const saved = { ...base, maxmind: { account: '42', licenseKey: { secret: 'pfb_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' } } };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    if (tab === 'GeoIP') fireEvent.change(await screen.findByLabelText('Account ID'), { target: { value: '43' } });
+    else fireEvent.click(await screen.findByRole('switch', { name: 'Block whole /24s within one feed' }));
+    const button = screen.getByRole('button', { name: save });
+    const sent = async () => { fireEvent.click(button); await waitFor(() => expect(button).toHaveAttribute('data-loading')); };
+    await sent();
+    answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: `/pfblockerng/ipSettings/${field}`, message: 'No.' }] } }));
+    await screen.findByRole('tab', { name: `${tab}(has errors)` });
+    await sent();
+    expect(screen.getByRole('tab', { name: `${tab}(has errors)` })).toBeInTheDocument();
+    answer(jsonResponse(200, { value: saved, version: '5' }));
+    expect(await screen.findByRole('tab', { name: tab })).toBeInTheDocument();
+  });
+
   // A form shown after a save but before the read after it lands starts from what the save answered, so its own save
   // is not refused as made over an older version.
   it.each([
@@ -992,6 +1167,7 @@ describe('PfbIPScreen', () => {
     expect(rowOf('Fresh').textContent).toContain('1 country');
     expect(rowOf('Fresh').textContent).not.toContain('0 feeds');
     await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toContain('Brazil and Germany'));
+    expect(within(cell(rowOf('Drop'), 'State')).queryByRole('link')).toBeNull();
   });
 
   it('shows a viewer the countries of a list by name, without the table', async () => {

@@ -82,6 +82,8 @@ export function OverviewScreen({
   const sfpAlerts = getSfpAlerts(links);
   const totalAttention = offlineCount + findings.length + sfpAlerts.length;
 
+  const incomplete = Boolean(state?.missing_parts?.length);
+
   // WAN & PoE KPI: only render fields the API actually returned.
   const primaryGw = gateways.find((g) => g.is_default) ?? gateways[0] ?? null;
   const poeDevices = devices.filter((d) => d.poe_budget != null);
@@ -141,12 +143,12 @@ export function OverviewScreen({
           <Text
             size="xl"
             fw={700}
-            c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : 'green'}
+            c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : incomplete ? 'dimmed' : 'green'}
           >
             {!flowLoaded
               ? t('netplane.overview.kpi.unavailable')
               : findings.length === 0
-                ? t('netplane.overview.kpi.clean')
+                ? t(incomplete ? 'netplane.overview.kpi.cleanKnown' : 'netplane.overview.kpi.clean')
                 : t('netplane.overview.kpi.issues', { count: findings.length })}
           </Text>
           <FindingCounts
@@ -233,12 +235,12 @@ export function OverviewScreen({
               color={
                 totalAttention > 0
                   ? leakCount > 0 || offlineCount > 0 ? 'red' : 'yellow'
-                  : flowLoaded ? 'green' : 'gray'
+                  : flowLoaded && !incomplete ? 'green' : 'gray'
               }
             >
               {totalAttention > 0
                 ? t('netplane.overview.attention.findings', { count: totalAttention })
-                : flowLoaded ? t('netplane.overview.attention.allClear') : t('netplane.overview.attention.pending')}
+                : t(incomplete ? 'netplane.overview.attention.incomplete' : flowLoaded ? 'netplane.overview.attention.allClear' : 'netplane.overview.attention.pending')}
             </Badge>
           </Group>
           <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
@@ -334,8 +336,8 @@ export function OverviewScreen({
             <AlertRow>
               <Text size="sm" c="dimmed">
                 {flowLoaded
-                  ? t('netplane.overview.attention.none')
-                  : t('netplane.overview.attention.noneWithoutFlow')}
+                  ? t(incomplete ? 'netplane.overview.attention.noneKnown' : 'netplane.overview.attention.none')
+                  : t(incomplete ? 'netplane.overview.attention.noneKnownWithoutFlow' : 'netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>
           )}

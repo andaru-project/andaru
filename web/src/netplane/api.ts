@@ -267,7 +267,7 @@ export interface DeviceDetail {
 }
 
 /** A part of a device's reading, by the engine's name for it. */
-type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
+type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lag_groups' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
 
 export interface NetworkState {
   /** Whether what is missing may only not have been read yet. */

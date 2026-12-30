@@ -8,18 +8,18 @@ import type { SecretView } from '../types';
 
 // SettingsFrame is the form around part of the settings: what became of the last save, the fields, and the buttons.
 export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }: {
-  form: { frame: { focusTick: number; failure: string; done: boolean; busy: boolean; dirty: boolean; remoteChanged: boolean; onDismiss(): void; reset(): void } };
+  form: { frame: { focusTick: number; shown?: boolean; failure: string; done: boolean; busy: boolean; dirty: boolean; remoteChanged: boolean; onDismiss(): void; reset(): void } };
   canWrite: boolean; saveLabel: string; onSubmit(event: FormEvent): void; children: ReactNode;
 }) {
-  const { focusTick, failure, done, busy, dirty, remoteChanged, onDismiss, reset } = form.frame;
+  const { focusTick, shown, failure, done, busy, dirty, remoteChanged, onDismiss, reset } = form.frame;
   const formRef = useRef<HTMLFormElement>(null);
-  useFocusRefused(formRef, focusTick);
+  useFocusRefused(formRef, focusTick, shown);
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate>
       <Stack>
         {failure && <Alert color="red" role="alert" title={t('pfb.settings.notSaved')}>{failure}</Alert>}
         {remoteChanged && <Alert color="yellow" role="status" title={t('pfb.settings.remote.title')}>{t('pfb.settings.remote.text')}</Alert>}
-        {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={onDismiss}><Linked text={(place) => t('pfb.settings.savedText', { place })} to="/changes" place={t('nav.changes')} /></Alert>}
+        {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton onClose={onDismiss}><Linked text={(place) => t('pfb.settings.savedText', { place })} to="/changes" place={t('nav.changes')} /></Alert>}
         <Fieldset variant="unstyled" disabled={busy || !canWrite} className={canWrite ? undefined : 'pfb-read-only'}>{children}</Fieldset>
         {canWrite ? (
           <Group justify="flex-end">

@@ -13,9 +13,9 @@ import {
   Text,
   Textarea,
   TextInput,
-  VisuallyHidden,
   type ComboboxData,
 } from '@mantine/core';
+import { ErrorDot } from './Marks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
 import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft, type AddonRowSecret } from '../addons';
@@ -590,7 +590,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
                 value={page.name}
                 data-error={failed || undefined}
                 color={failed ? 'red' : undefined}
-                rightSection={failed ? <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>{t('addons.form.tab.hasErrors')}</VisuallyHidden></> : undefined}
+                rightSection={failed ? <ErrorDot /> : undefined}
               >
                 {page.title}
               </Tabs.Tab>

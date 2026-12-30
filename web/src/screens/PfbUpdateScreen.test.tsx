@@ -182,11 +182,22 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 
+  it('leads from a feed that failed to that feed, for whom may read it', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': status });
+    const { unmount } = renderUpdate();
+    expect(await screen.findByRole('link', { name: 'Feed drop (IPv4)' })).toHaveAttribute('href', '/pfblockerng/feeds?family=ipv4#feed-id-drop');
+    unmount();
+    renderUpdate(['status.read']);
+    expect(await screen.findByText('Feed drop (IPv4)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Feed drop (IPv4)' })).toBeNull();
+  });
+
   it('names the countries and AS numbers that failed', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }] } });
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Brazil|AS64496/ })).toBeNull();
   });
 
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {
@@ -501,6 +512,22 @@ describe('PfbGeneralScreen', () => {
     expect(screen.getByRole('combobox', { name: 'Hour' })).toHaveValue('0');
     expect(screen.getByRole('combobox', { name: /Failed downloads per day/ })).toHaveValue('4');
     expect(screen.queryByText('Changed elsewhere')).toBeNull();
+  });
+
+  it('says that the proxy password was changed elsewhere', async () => {
+    const saved = (version: string) => ({ ...general, proxy: { url: 'http://proxy:3128', username: 'me', password: { secret: 'pfb_proxy_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version } } });
+    let version = '2';
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: saved(version), version }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => {
+        version = '3';
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderGeneral(allCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
   });
 
   it('shows what a save answered, and says so, also after the page reads again', async () => {

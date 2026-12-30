@@ -182,6 +182,10 @@ export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): str
 export const pfbForced = ['scheduled', 'feeds', 'all', 'parse'] as const;
 export type PfbForced = typeof pfbForced[number];
 
+// feedAnchor is the place of a feed on the Feeds page, and feedPath the address that leads there.
+export const feedAnchor = (id: string) => `feed-${id}`;
+export const feedPath = (f: { id: string; family: string }) => `/pfblockerng/feeds?family=${f.family}#${feedAnchor(f.id)}`;
+
 // feedCheck is the last time a feed was checked with success, or ''.
 export const feedCheck = (status: PfbStatus | undefined, id: string) => status?.feeds?.find((f) => f?.id === id)?.checkedAt ?? '';
 

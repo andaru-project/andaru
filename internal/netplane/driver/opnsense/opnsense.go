@@ -120,8 +120,7 @@ func (a *api) search(ctx context.Context, out any, path string) error {
 }
 
 // absent reports a refusal (403: the API user lacks the privilege) or a missing endpoint
-// (404: the plugin or service is not installed). An optional section is then empty, not
-// stale, so the store does not carry its old rows over.
+// (404: the plugin or service is not installed).
 func absent(err error) bool {
 	c := driver.HTTPStatus(err)
 	return c == http.StatusForbidden || c == http.StatusNotFound
@@ -234,11 +233,24 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	}
 	ifResp := ifs.Rows
 
-	// Optional calls: a refused or missing endpoint leaves its section empty (see absent);
-	// any other failure marks it unavailable so the store keeps the old data.
+	// Optional calls: a missing or refused endpoint is left out, and any other failure marks its section unavailable, so the
+	// store keeps the old data. A section that nothing gave and that was refused is unavailable too: the poller tells a
+	// privilege that was taken away from one that never was there. While another source answers it is not, or old rows would
+	// replace what that one gave.
 	snap := &driver.Snapshot{TargetID: cfg.ID}
-	optional := func(sec driver.Section, err error) {
-		if err != nil && !absent(err) {
+	optional := func(sec driver.Section, sources ...error) {
+		refused, answered := false, false
+		for _, err := range sources {
+			switch {
+			case err == nil:
+				answered = true
+			case !absent(err):
+				snap.MarkUnavailable(sec)
+			case driver.HTTPStatus(err) == http.StatusForbidden:
+				refused = true
+			}
+		}
+		if refused && !answered {
 			snap.MarkUnavailable(sec)
 		}
 	}
@@ -284,20 +296,22 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		Rows []neighborRow `json:"rows"`
 	}
 	// search_arp and search_ndp keep one spelling in every release.
-	optional(driver.SectionNeighbors, a.search(ctx, &arpResp, "/api/diagnostics/interface/search_arp"))
-	optional(driver.SectionNeighbors, a.search(ctx, &ndpResp, "/api/diagnostics/interface/search_ndp"))
+	optional(driver.SectionNeighbors,
+		a.search(ctx, &arpResp, "/api/diagnostics/interface/search_arp"),
+		a.search(ctx, &ndpResp, "/api/diagnostics/interface/search_ndp"))
 
 	// Kea, dnsmasq (25.7 and later) and ISC (core up to 25.7, then a plugin) may each serve
 	// leases. A failed one marks the whole section unavailable rather than drop its leases.
 	var leases []leaseRow
+	var errLeases []error
 	for _, p := range []string{"/api/kea/leases4/search", "/api/dnsmasq/leases/search", "/api/dhcpv4/leases/search_lease"} {
 		var r struct {
 			Rows []leaseRow `json:"rows"`
 		}
-		err := a.search(ctx, &r, p)
-		optional(driver.SectionDHCP, err)
+		errLeases = append(errLeases, a.search(ctx, &r, p))
 		leases = append(leases, r.Rows...)
 	}
+	optional(driver.SectionDHCP, errLeases...)
 
 	var pfStates struct {
 		Current numStr `json:"current"`
@@ -559,8 +573,8 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			TxBytes:       p.TransferTx.uint(),
 		})
 	}
-	// Advertise VPN while WireGuard answers or fails transiently, so carried-over tunnels keep it.
-	if len(snap.VPNs) > 0 || (errWG != nil && !absent(errWG)) {
+	// Advertise VPN while WireGuard answers or fails, so carried-over tunnels keep it.
+	if len(snap.VPNs) > 0 || slices.Contains(snap.Unavailable, driver.SectionVPNs) {
 		snap.Devices[0].Capabilities = append(snap.Devices[0].Capabilities, model.CapVPN)
 	}
 	return snap, nil
