@@ -407,9 +407,9 @@ it('opens with what needs attention: subject, detail and link, above the widgets
   expect(block.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
 });
 
-it('has no link where a notification has none', async () => {
+it.each([['none', undefined], ['one out of the application', '//evil.example/path']])('has no link where a notification has %s', async (_, link) => {
   layoutRoutes({});
-  await mount(['notifications.read'], active(notice(1, 'info')));
+  await mount(['notifications.read'], active(notice(1, 'info', { link })));
   expect(rows()).toEqual(['Notice 1']);
   expect(within(screen.getByRole('region', { name: 'Needs attention' })).queryByRole('link')).not.toBeInTheDocument();
 });
@@ -425,6 +425,10 @@ it('shows five of them, the most severe first and the newest first among equals,
   await mount(['notifications.read'], active(...five, notice(6, 'critical')));
   expect(rows()).toEqual(['Notice 3', 'Notice 6', 'Notice 2', 'Notice 4', 'Notice 1']);
   expect(screen.getByRole('link', { name: 'Show all (1 more)' })).toHaveAttribute('href', '/system/notifications');
+  cleanup();
+
+  await mount(['notifications.read'], active(...five, notice(6, 'critical'), notice(7, 'info')));
+  expect(screen.getByRole('link', { name: 'Show all (2 more)' })).toBeInTheDocument();
 });
 
 it.each([
@@ -441,6 +445,12 @@ it('says that the notifications could not be read: no block would look like no n
   layoutRoutes({});
   await mount(['notifications.read'], { ...active(), data: undefined, error: 'Notifications are temporarily unavailable.' });
   expect(screen.getByRole('alert')).toHaveTextContent('The notifications could not be readNotifications are temporarily unavailable.');
+  cleanup();
+
+  // Those read before stay beside the notice.
+  await mount(['notifications.read'], { ...active(notice(1, 'info')), error: 'Notifications are temporarily unavailable.' });
+  expect(screen.getByRole('alert')).toHaveTextContent('The notifications could not be read');
+  expect(rows()).toEqual(['Notice 1']);
 });
 
 it.each([['shown', []], ['hidden', ['notifications']]])('is there, once, for an arrangement that holds the old widget %s, and cannot be moved or hidden', async (_, hidden) => {
@@ -450,5 +460,6 @@ it.each([['shown', []], ['hidden', ['notifications']]])('is there, once, for an 
   expect(titles()).toEqual(['Needs attention', 'System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
   expect(screen.queryByRole('button', { name: /attention|Notifications/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
+  expect(saves(fetchMock)).toHaveLength(1);
   expect(JSON.stringify(saves(fetchMock))).not.toContain('notifications');
 });

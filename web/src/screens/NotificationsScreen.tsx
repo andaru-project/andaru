@@ -282,17 +282,18 @@ export function NeedsAttention({ notifications }: { notifications: Resource<Noti
     <>
       <ReadFailed notifications={notifications} />
       {items.length > 0 && (
-        <Paper component="section" withBorder p="md" aria-labelledby="needs-attention">
+        <Paper component="section" withBorder p="md" aria-labelledby="needs-attention" style={{ overflowWrap: 'anywhere' }}>
           <Title order={3} size="h5" mb="sm" id="needs-attention">{t('dashboard.attention.title')}</Title>
           <ul className="plain-list">
             {items.slice(0, attentionLimit).map((item) => {
               const { subject, detail } = notificationTexts(item);
-              const linked = isSafeAppLink(item.link);
               return (
                 <li key={item.id}>
                   <Group gap="xs" wrap="nowrap" align="baseline">
                     <SeverityBadge severity={item.severity} />
-                    {linked ? <Anchor component={Link} to={item.link!} size="sm" fw={600}>{subject || t('notifications.open')} <span aria-hidden="true">→</span></Anchor> : subject && <Text size="sm" fw={600}>{subject}</Text>}
+                    {isSafeAppLink(item.link)
+                      ? <Anchor component={Link} to={item.link} size="sm" fw={600}>{subject || t('notifications.open')} <span aria-hidden="true">→</span></Anchor>
+                      : subject && <Text size="sm" fw={600}>{subject}</Text>}
                   </Group>
                   {/* The lines that name what failed come after a sentence about all of them. */}
                   {detail && <Text size="sm" className="notification-detail" lineClamp={6}>{detail}</Text>}

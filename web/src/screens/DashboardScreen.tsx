@@ -196,9 +196,8 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   const allowed = all.filter((widget) => session.capabilities.includes(widget.capability));
 
   // The layout is kept with the account. It is read before any widget shows, so a hidden widget never loads and
-  // nothing jumps; what the user then changes shows at once and is
-  // saved behind it. While it cannot be read the default order shows and the layout stays locked: a save would replace
-  // preferences this page has not seen.
+  // nothing jumps; what the user then changes shows at once and is saved behind it. While it cannot be read the default
+  // order shows and the layout stays locked: a save would replace preferences this page has not seen.
   const preferences = useResource(useCallback(() => api.preferences(), [api]), onSessionLost);
   useVisiblePoll(preferences.refresh, pollMilliseconds, !preferences.data);
   const [edited, setEdited] = useState<DashboardLayout>();
