@@ -113,6 +113,10 @@ look up a device's name, the service also asks the name server Andaru itself use
 15 minutes after the last device was read, and starts again when it is needed. Its
 messages are in the Andaru log.
 
+A port shows no traffic rate when it could not be worked out. Some switches count traffic over
+SNMP with 32 bits only, and at full speed such a counter of a 1 Gbit/s port starts again after
+34 seconds: choose a shorter interval for such a switch.
+
 **Last poll** says when Andaru last read each device, whether it could and, if not, why. An
 RTLPlayground switch that refuses its password still counts as read, because its metrics need no password:
 check the password if the switch's neighbors and forwarding table are missing. It is read about
