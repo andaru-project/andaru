@@ -206,7 +206,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			if errors.Is(err, errNoFDBStream) {
 				st.streamNext = done.Add(fdbEvery)
 			} else {
-				// Only firmware without /fdb falls back to the paged walk, which costs the
+				// Only a switch without /fdb falls back to the paged walk, which costs the
 				// switch up to maxFdbPages requests.
 				st.fdbS.next = st.streamNext
 			}
@@ -545,12 +545,8 @@ func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL stri
 	if err != nil {
 		return err
 	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return errNoFDBStream
-	default:
-		return fmt.Errorf("rtlplayground /fdb: HTTP %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		return errNoFDBStream // 404 from older firmware, or a proxy that passes only /metrics
 	}
 	entries, err := parseFDB(string(body))
 	if err != nil {
