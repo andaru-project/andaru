@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
 import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from './api';
 import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
@@ -11,6 +11,7 @@ import { fetchRoutes, jsonResponse } from './test/fetch';
 import { apply, pointers, session } from './test/fixtures';
 import { emptyFleet } from './test/fleet';
 import { act, fireEvent, render, screen, waitFor } from './test/render';
+import { fakePolls } from './test/timers';
 
 let navigate: NavigateFunction;
 function Navigator() {
@@ -158,5 +159,41 @@ describe('a page that is still loading', () => {
     act(() => { void navigate('/network/devices/sw1'); });
     act(() => { void navigate(-1); });
     expect(await heading('Clients')).not.toHaveFocus();
+  });
+
+  // Outside act, as in a browser, a page can show some time before the effects of the one before are cleaned up.
+  it('has nothing to do with the page after it', async () => {
+    await mount(andaru);
+    act(() => { void navigate('/firewall/zones'); });
+    await waitFor(async () => expect(await heading('Zones')).toHaveFocus());
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    scrollTo.mockClear();
+    void navigate('/firewall/aliases');
+    await waitFor(async () => expect(await heading('Aliases')).toHaveFocus());
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    void navigate(-1);
+    expect(await heading('Zones')).not.toHaveFocus();
+  });
+
+  // The page then shows another heading, in place of the one that had the focus.
+  it('keeps the focus on the heading when a page that could not be read is read at last, unless it went elsewhere', async () => {
+    const failed = () => jsonResponse(503, { error: { code: 'X', message: 'Not now.' } });
+    let interfaces = failed;
+    const { polled } = fakePolls();
+    await mount(andaru, { '/api/v1/status/links': () => interfaces() });
+    for (const elsewhere of [false, true]) {
+      interfaces = failed;
+      act(() => { void navigate('/network/interfaces'); });
+      const before = await heading('Interfaces');
+      await waitFor(() => expect(before).toHaveFocus());
+      const link = screen.getByRole('link', { name: 'Devices' });
+      if (elsewhere) link.focus();
+      interfaces = () => jsonResponse(200, { items: [] });
+      await polled(10_000, () => expect(before).not.toBeInTheDocument());
+      expect(elsewhere ? link : await heading('Interfaces')).toHaveFocus();
+      act(() => { void navigate('/network/clients'); });
+      await heading('Clients');
+    }
   });
 });

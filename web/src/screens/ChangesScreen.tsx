@@ -147,7 +147,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     }
   }
 
-  if (!state) return stateError ? <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert> : <Loader aria-label={t('changes.loading')} />;
+  if (!state) return stateError ? <Stack><Title order={2}>{t('page.changes')}</Title><Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert></Stack> : <Loader aria-label={t('changes.loading')} />;
 
   const detail = review.data;
   const changes = detail?.changes;

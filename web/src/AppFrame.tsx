@@ -1,6 +1,6 @@
 import { AccordionChevron, ActionIcon, AppShell, Badge, Burger, Button, Group, Image, Menu, Modal, NavLink, Select, Stack, Text, Title, useMantineColorScheme, type MantineColorScheme } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import mark from './andaru-icon.svg';
 import { t } from './i18n';
@@ -70,6 +70,9 @@ function usePageFocus(main: RefObject<HTMLElement | null>) {
     setSeen({ location, arrival });
   }
   const { arrival } = seen;
+  const loading = useRef<MutationObserver>(undefined);
+  // Before the effect below: the observer of the page before would see the new page first, and act on it.
+  useLayoutEffect(() => () => loading.current?.disconnect(), [arrival]);
   useEffect(() => {
     if (!arrival || !main.current) return;
     const { newPage, id, left } = arrival;
@@ -77,18 +80,23 @@ function usePageFocus(main: RefObject<HTMLElement | null>) {
     const taken = () => document.activeElement !== left && document.activeElement !== document.body;
     if (taken()) return;
     if (newPage) window.scrollTo(0, 0);
+    // The heading of a page that could not be read goes away when it is read at last: the one after it takes over.
+    let landed: HTMLElement | undefined;
+    // Says whether the focus is out of this arrival's hands.
     const land = () => {
-      if (taken()) return true;
+      if (landed?.isConnected) return document.activeElement !== landed;
+      if (landed ? document.activeElement !== document.body : taken()) return true;
       const target = id ? document.getElementById(id) : main.current?.querySelector('h2');
       if (!target) return false;
-      if (id) target.scrollIntoView();
+      if (id && !landed) target.scrollIntoView();
       focusOn(target);
-      return true;
+      landed = target;
+      return false;
     };
     if (land()) return;
-    const loading = new MutationObserver(() => { if (land()) loading.disconnect(); });
-    loading.observe(main.current, { childList: true, subtree: true });
-    return () => loading.disconnect();
+    const observer = new MutationObserver(() => { if (land()) observer.disconnect(); });
+    observer.observe(main.current, { childList: true, subtree: true });
+    loading.current = observer;
   }, [arrival, main]);
 }
 

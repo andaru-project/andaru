@@ -101,7 +101,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
 
   if (!resource.data) {
     return resource.error
-      ? <Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert>
+      ? <Stack><Title order={2}>{t('dns.title')}</Title><Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert></Stack>
       : <Loader aria-label={t('dns.loading')} />;
   }
 

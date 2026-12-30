@@ -179,7 +179,7 @@ export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, 
   const resource = useResource(load, onSessionLost);
   useVisiblePoll(resource.refresh, 10_000);
 
-  if (!resource.data) return resource.error ? <Alert color="red" role="alert" title={t('interfaces.failed')}>{resource.error}</Alert> : <Loader aria-label={t('interfaces.loading')} />;
+  if (!resource.data) return resource.error ? <Stack><Title order={2}>{t('interfaces.title')}</Title><Alert color="red" role="alert" title={t('interfaces.failed')}>{resource.error}</Alert></Stack> : <Loader aria-label={t('interfaces.loading')} />;
 
   const { links, saved, savedError } = resource.data;
   // The loopback is not a port anyone configures: it shows only if the configuration names it.
