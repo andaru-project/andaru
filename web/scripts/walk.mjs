@@ -8,7 +8,11 @@
 //
 //   npm run build
 //   npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium
-//   ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [directory for screenshots]
+//   ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
+//
+// The walk only reads. Besides the sign-in, the sign-out and the page's question about an upgrade, a request that
+// could change the box (any method but GET and HEAD) is not sent, and fails the step that made it. --allow-changes sends them: only for a walk whose added
+// steps are meant to change a box that may be changed.
 //
 // ANDARU_URL            the address the box's web interface answers at
 // ANDARU_PASSWORD_FILE  a file outside the repository that holds the password
@@ -27,11 +31,27 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+const usage = `Usage: ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
+
+Walks a build of the web UI in a browser against the box at ANDARU_URL. It only reads: besides the sign-in and the
+sign-out, a request that could change the box is not sent, and fails its step.
+
+  --allow-changes  send such requests; only when the walk's steps are meant to change a box that may be changed
+  --help           show this
+
+The top of the file lists the other settings.`;
+const flags = process.argv.slice(2).filter((a) => a.startsWith('-'));
+const [shotsArgument] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 const { ANDARU_URL, ANDARU_PASSWORD_FILE, ANDARU_LOGIN = 'admin', ANDARU_CONNECT, ANDARU_CHROMIUM } = process.env;
-if (!ANDARU_URL || !ANDARU_PASSWORD_FILE) {
-  console.error('ANDARU_URL and ANDARU_PASSWORD_FILE are required; see the top of this file.');
+if (flags.includes('--help')) {
+  console.log(usage);
+  process.exit(0);
+}
+if (!ANDARU_URL || !ANDARU_PASSWORD_FILE || flags.some((f) => f !== '--allow-changes')) {
+  console.error(usage);
   process.exit(2);
 }
+const allowChanges = flags.includes('--allow-changes');
 const { chromium } = await import('playwright-core').catch(() => {
   console.error('playwright-core is not installed: npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium');
   process.exit(2);
@@ -43,7 +63,7 @@ if (dist && !existsSync(join(dist, 'index.html'))) {
   console.error(`${dist} holds no build: npm run build`);
   process.exit(2);
 }
-const shots = process.argv[2] ? resolve(process.argv[2]) : mkdtempSync(join(tmpdir(), 'andaru-walk-'));
+const shots = shotsArgument ? resolve(shotsArgument) : mkdtempSync(join(tmpdir(), 'andaru-walk-'));
 mkdirSync(shots, { recursive: true });
 // A step that never ends fails after this long; it decides nothing else.
 const patience = 15000;
@@ -52,10 +72,21 @@ const patience = 15000;
 const csp = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'";
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.html': 'text/html', '.json': 'application/json', '.txt': 'text/plain' };
 
-// serve answers every request but the API's from the build, as andaru-web does.
+const problems = [];
+// What the walk sends besides reads: the sign-in and the sign-out, and the question every page asks about an upgrade,
+// a POST that the engine asks only the right to read for.
+const sentAlways = ['/api/v1/session', '/api/v1/config/upgrade/preview'];
+
+// serve answers every request but the API's from the build, as andaru-web does, and lets only reads, the sign-in and
+// the sign-out through to the box unless changes are allowed.
 async function serve(route) {
   const { pathname } = new URL(route.request().url());
-  if (pathname.startsWith('/api/')) return route.continue();
+  const method = route.request().method();
+  if (pathname.startsWith('/api/') || !dist) {
+    if (allowChanges || method === 'GET' || method === 'HEAD' || sentAlways.includes(pathname)) return route.continue();
+    problems.push(`not sent, as the walk only reads: ${method} ${pathname}`);
+    return route.abort();
+  }
   const file = join(dist, normalize(pathname));
   if (pathname !== '/' && file.startsWith(dist + sep) && existsSync(file) && statSync(file).isFile()) {
     return route.fulfill({ body: readFileSync(file), headers: { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } });
@@ -71,9 +102,8 @@ const args = ['--ignore-certificate-errors'];
 if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
-if (dist) await context.route(`${box.origin}/**`, serve);
+await context.route(`${box.origin}/**`, serve);
 const page = await context.newPage();
-const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`); });
 page.on('pageerror', (e) => problems.push(`pageerror: ${String(e).slice(0, 300)}`));
 page.on('response', (r) => { if (r.status() >= 400) problems.push(`http ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });

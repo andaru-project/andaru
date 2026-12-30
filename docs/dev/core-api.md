@@ -996,9 +996,10 @@ No CI job opens the web UI in a browser. After a change to it, [`web/scripts/wal
 walks a build against a running engine: `ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs`
 in `web/`, after `npm run build`, `npm install --no-save playwright-core@1.66.1` and
 `npx playwright-core install chromium`. It signs in, opens pages from each menu,
-goes back and forward, reloads, signs out, and fails on a console or page error or a refused request; it saves nothing
-on the box. The top of the file lists its settings, among them the one for a box behind a tunnel. The box's address
-and the password's file stay outside the repository.
+goes back and forward, reloads, signs out, and fails on a console or page error or a refused request. It only reads:
+besides the sign-in and the sign-out it sends no request that could change the box, and a step that makes one fails,
+unless `--allow-changes` is given. The top of the file lists its settings, among them the one for a box behind a
+tunnel. The box's address and the password's file stay outside the repository.
 
 ### Earlier read-only Debian lab qualification
 
