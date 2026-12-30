@@ -445,7 +445,8 @@ describe('MetricsScreen', () => {
 
     const toggle = await screen.findByRole('button', { name: 'Add-on metrics' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('https://192.168.10.1:9443/addons/metrics')).not.toBeInTheDocument();
+    // React renders what a folded Collapse keeps mounted (a hidden Activity) after the rest, so it is waited for.
+    expect(await screen.findByText('https://192.168.10.1:9443/addons/metrics')).not.toBeVisible();
     // Resources, Stats' two metrics, dns' one and Vector's one.
     expect(screen.getByText('5 URLs')).toBeInTheDocument();
     fireEvent.click(toggle);
