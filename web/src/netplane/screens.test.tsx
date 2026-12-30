@@ -713,6 +713,7 @@ describe('App with a device that could not be read', () => {
     expect(await screen.findAllByText('Some readings could not be updated')).toHaveLength(1);
     expect(screen.getByText('Switch: MAC address table, LLDP neighbours, connected clients')).toBeInTheDocument();
     expect(screen.getByText('Attic: Wi-Fi radios')).toBeInTheDocument();
+    expect(screen.getByText('Netplane could not read these items the last two times, so the values shown may be old or missing.')).toBeInTheDocument();
   });
 
   it('says that devices are still being read, until they were', async () => {
