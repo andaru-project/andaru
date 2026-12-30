@@ -17,8 +17,7 @@ import (
 // account's ACL must grant for the tool (LuCI's luci-mod-network-diagnostics grant does).
 // It logs in to a session of its own, so it never races a poll over the kept session, and
 // destroys it after the run when the ACL grants session.destroy (LuCI's grants do not; rpcd
-// then expires it after 300 s, as it does when the diagnostic is canceled in andaru-netplane,
-// which connects to nothing after that).
+// then expires it after 300 s).
 func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req model.DiagnosticRequest) (*model.DiagnosticResult, error) {
 	if err := d.ValidateConfig(cfg); err != nil {
 		return nil, err
@@ -53,7 +52,7 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		return nil, err
 	}
 	defer func() {
-		// Clean up even after the run timed out or, outside andaru-netplane, the caller left, without holding the reply.
+		// Clean up even after the run timed out or the caller left, without holding the reply.
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_ = ubusCall(dctx, client, ubusURL, sid, "session", "destroy", map[string]any{}, nil)

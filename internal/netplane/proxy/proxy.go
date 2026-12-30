@@ -33,9 +33,10 @@ import (
 const Socket = "/run/andaru-netplane.sock"
 
 const (
-	// jobLimit bounds a job, so that a service that hangs shows as a failed poll. No poll or diagnostic takes this long.
+	// jobLimit bounds how long the service may say nothing, so that one that hangs shows as a failed poll. A long poll
+	// asks as it goes: rtlplayground, whose 160 pages of 15 s at most can take longer, connects for each.
 	jobLimit = 10 * time.Minute
-	// maxReply bounds what the engine reads for one job: the drivers read at most 16 MiB from a device's answer.
+	// maxReply bounds what the engine reads for one job: several times what the longest tables take.
 	maxReply = 64 << 20
 	// maxObjects and maxValues bound what a reply takes up once decoded, where a few bytes can become hundreds. An
 	// object of a snapshot is at most a port or an entry of a table. The longest table is a switch's forwarding table,
@@ -206,6 +207,7 @@ func (d diagnosing) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, 
 	if res.Diagnostic == nil {
 		return nil, errors.New("andaru-netplane gave no result")
 	}
+	res.Diagnostic.DeviceID = req.DeviceID
 	return res.Diagnostic, nil
 }
 
@@ -220,7 +222,13 @@ func (r remote) run(ctx context.Context, cfg driver.TargetConfig, req *model.Dia
 		return nil, fmt.Errorf("reach andaru-netplane: %w", err)
 	}
 	defer nc.Close()
-	_ = nc.SetDeadline(time.Now().Add(jobLimit))
+	extend := func() {
+		_ = nc.SetDeadline(time.Now().Add(jobLimit))
+		if ctx.Err() != nil { // canceled meanwhile, and this may have undone it
+			_ = nc.SetDeadline(time.Now().Add(cancelWait))
+		}
+	}
+	extend()
 	defer context.AfterFunc(ctx, func() {
 		_ = nc.SetDeadline(time.Now().Add(cancelWait))
 		_ = nc.(*net.UnixConn).CloseWrite()
@@ -249,6 +257,7 @@ func (r remote) run(ctx context.Context, cfg driver.TargetConfig, req *model.Dia
 			if questions++; questions > maxQuestions {
 				return nil, errors.New("andaru-netplane: too many connections for one job")
 			}
+			extend()
 			why := cfg.DialControl(res.Dial.Network, res.Dial.Address, nil)
 			if why != nil && refused == nil {
 				refused = why

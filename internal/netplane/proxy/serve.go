@@ -35,6 +35,7 @@ type target struct {
 	kind    string // of the driver it is read with
 	drivers []driver.Driver
 	expiry  *time.Timer
+	polling sync.Mutex                  // the drivers take one poll of a target at a time, and the engine may give one up before it ends
 	poll    atomic.Pointer[dialControl] // the current poll's
 }
 
@@ -86,10 +87,7 @@ func (s *server) target(id, kind string) *target {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.known[id]
-	if t == nil || t.kind != kind {
-		if t != nil {
-			t.expiry.Stop()
-		}
+	if t == nil || !t.expiry.Stop() || t.kind != kind {
 		t = &target{kind: kind, drivers: newDrivers(nil)}
 		t.expiry = time.AfterFunc(s.forget, func() {
 			s.mu.Lock()
@@ -134,9 +132,15 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 	cfg := j.Target
 	cfg.ResolvedSecrets = j.Secrets.plain()
 	var asking sync.Mutex // one question at a time: a dialer tries IPv4 and IPv6 at once
+	approved := map[string]bool{}
 	cfg.DialControl = func(network, to string, _ syscall.RawConn) error {
 		asking.Lock()
 		defer asking.Unlock()
+		// A canceled job may still have to tidy up on the device (a ping left on OPNsense runs for a day), where the
+		// engine let it connect before.
+		if ctx.Err() != nil && approved[to] {
+			return nil
+		}
 		if err := send.Encode(reply{Dial: &address{network, to}}); err != nil {
 			return err
 		}
@@ -145,6 +149,7 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 			if a.Refused {
 				return errRefused
 			}
+			approved[to] = true
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -160,12 +165,15 @@ func (s *server) do(ctx context.Context, nc net.Conn) {
 
 func (s *server) run(ctx context.Context, cfg driver.TargetConfig, j job) (res reply) {
 	t := s.target(cfg.ID, cfg.Driver)
+	defer t.expiry.Reset(s.forget) // counted from the end of a job
 	drivers := t.drivers
 	i := slices.IndexFunc(drivers, func(d driver.Driver) bool { return d.Kind() == cfg.Driver })
 	var err error
 	if i < 0 {
 		err = errors.New("unknown driver " + cfg.Driver)
 	} else if j.Diagnostic == nil {
+		t.polling.Lock()
+		defer t.polling.Unlock()
 		judge := cfg.DialControl
 		t.poll.Store(&judge)
 		cfg.DialControl = t.dialControl

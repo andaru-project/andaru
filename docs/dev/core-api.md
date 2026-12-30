@@ -62,6 +62,12 @@ For a trusted developer build, start the engine as root:
 sudo "$BUILD_DIR/andaru" engine
 ```
 
+To add devices to Netplane too, give the engine the service that connects to them, which systemd starts on an installed appliance:
+
+```sh
+sudo systemd-socket-activate --listen=/run/andaru-netplane.sock "$BUILD_DIR/andaru" netplane
+```
+
 From another terminal:
 
 ```sh

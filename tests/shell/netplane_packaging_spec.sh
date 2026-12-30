@@ -19,6 +19,7 @@ Describe 'andaru-netplane packaging'
   It 'gives its socket to root alone'
     When call has andaru-netplane.socket ListenStream=/run/andaru-netplane.sock SocketUser=root SocketMode=0600
     The status should equal 0
+    Assert has andaru-netplane.service StartLimitIntervalSec=0 Restart=on-failure RestartSec=1s
   End
 
   # hardening FILE: the settings that confine FILE's service, but what it may write.

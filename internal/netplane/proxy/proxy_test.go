@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
 	"github.com/andaru-project/andaru/internal/netplane/driver/andaru"
+	"github.com/andaru-project/andaru/internal/netplane/driver/rtlplayground"
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
 
@@ -255,6 +257,9 @@ func TestServiceEndsWithNothingToDo(t *testing.T) {
 func TestDiagnosticThroughTheService(t *testing.T) {
 	socket, _ := service(t, time.Hour)
 	cfg := device(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotImplemented) })
+	if least := remoteDriver(t, socket, "rtlplayground").(driver.MinIntervalDriver).MinPollInterval(); least != rtlplayground.New().MinPollInterval() {
+		t.Errorf("the least interval of rtlplayground is %v", least)
+	}
 	d := remoteDriver(t, socket, "andaru").(driver.DiagnosticDriver)
 	ping := model.DiagnosticRequest{Kind: model.DiagPing, Target: "192.0.2.1"}
 	if _, err := d.RunDiagnostic(t.Context(), cfg, ping); !errors.Is(err, driver.ErrDiagnosticUnsupported) || !strings.Contains(err.Error(), "too old") {
@@ -264,8 +269,84 @@ func TestDiagnosticThroughTheService(t *testing.T) {
 	if _, err := d.RunDiagnostic(t.Context(), cfg, ping); err == nil || !strings.Contains(err.Error(), "own firewall") {
 		t.Errorf("this box: %v", err)
 	}
+	ran := false
+	for _, d := range Drivers(socket, func(context.Context, model.DiagnosticRequest) (*model.DiagnosticResult, error) {
+		ran = true
+		return &model.DiagnosticResult{}, nil
+	}) {
+		if d.Kind() == "andaru" {
+			if _, err := d.(driver.DiagnosticDriver).RunDiagnostic(t.Context(), cfg, ping); err != nil || !ran {
+				t.Errorf("this box, by the engine: ran %v, %v", ran, err)
+			}
+		}
+	}
+	cfg.Endpoint = "http://192.0.2.1"
+	ping.DeviceID = "asked"
+	wrong := remoteDriver(t, answering(t, `{"diagnostic":{"device_id":"another"}}`), "andaru").(driver.DiagnosticDriver)
+	if res, err := wrong.RunDiagnostic(t.Context(), cfg, ping); err != nil || res.DeviceID != "asked" {
+		t.Errorf("a result of another device: %+v, %v", res, err)
+	}
 	if _, ok := remoteDriver(t, socket, "snmp").(driver.DiagnosticDriver); ok {
 		t.Error("SNMP runs no diagnostics")
+	}
+}
+
+// Two polls of a target the engine sent, having given up the first, do not meet in its driver.
+func TestOnePollOfATargetAtATime(t *testing.T) {
+	socket, _ := service(t, time.Hour)
+	var underWay atomic.Int32
+	cfg := device(t, func(w http.ResponseWriter, r *http.Request) {
+		if underWay.Add(1) > 1 {
+			t.Error("two polls at once")
+		}
+		time.Sleep(time.Millisecond) // for another to come, were it let
+		links(w, r)
+		underWay.Add(-1)
+	})
+	var polls sync.WaitGroup
+	for range 8 {
+		polls.Go(func() {
+			if _, err := remoteDriver(t, socket, "andaru").Poll(t.Context(), cfg); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	polls.Wait()
+}
+
+// A ping canceled while OPNsense is asked about it is still removed there, over a connection of its own to the address
+// the engine allowed. No other address is connected to by then.
+func TestCanceledPingIsRemoved(t *testing.T) {
+	socket, _ := service(t, time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	removed := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ping/set"):
+			_, _ = w.Write([]byte(`{"result":"ok","uuid":"TEST_JOB"}`))
+		case strings.Contains(r.URL.Path, "/ping/start/"):
+			_, _ = io.Copy(io.Discard, r.Body) // or the server does not see the connection go
+			cancel()
+			<-r.Context().Done()
+		case strings.Contains(r.URL.Path, "TEST_JOB"):
+			_, _ = w.Write([]byte(`{"status":"ok","result":"deleted"}`))
+			select {
+			case removed <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	defer server.Close()
+	d := remoteDriver(t, socket, "opnsense").(driver.DiagnosticDriver)
+	cfg := driver.TargetConfig{ID: "fw", Driver: "opnsense", Endpoint: server.URL, DialControl: allow, Settings: map[string]any{"allow_insecure_http": true},
+		ResolvedSecrets: map[string]string{"api_key": "TEST_ONLY_KEY", "api_secret": "TEST_ONLY_SECRET"}}
+	go func() {
+		_, _ = d.RunDiagnostic(ctx, cfg, model.DiagnosticRequest{Kind: model.DiagPing, Target: "192.0.2.1"})
+	}()
+	select {
+	case <-removed:
+	case <-time.After(time.Minute):
+		t.Fatal("the ping was left running")
 	}
 }
 
@@ -363,7 +444,13 @@ func TestAnotherDriverForgetsTheLogin(t *testing.T) {
 	if s.target("fw", "unifi") != before {
 		t.Error("the login is not kept")
 	}
-	if after := s.target("fw", "andaru"); after == before || s.known["fw"] != after || len(s.known) != 1 {
+	after := s.target("fw", "andaru")
+	if after == before || s.known["fw"] != after || len(s.known) != 1 {
 		t.Error("the login is kept for another driver")
+	}
+	// One whose time is up is not handed out, though it has yet to go.
+	after.expiry.Stop()
+	if s.target("fw", "andaru") == after {
+		t.Error("a target about to be forgotten is used")
 	}
 }
