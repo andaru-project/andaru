@@ -13354,7 +13354,7 @@
       },
       "RestoreChange": {
         "type": "object", "additionalProperties": false, "required": ["collection", "id", "change", "fields", "secrets", "onSave"],
-        "description": "One object a restore changes. It never holds a value: a changed secret is named.",
+        "description": "One object a restore changes. It holds no value but endpoint: a changed secret is named.",
         "properties": {
           "collection": {"type": "string"},
           "id": {"type": "string"},
@@ -13362,6 +13362,7 @@
           "change": {"type": "string", "enum": ["created", "updated", "deleted"]},
           "fields": {"type": "array", "items": {"type": "string"}, "description": "The object's top-level fields that change"},
           "secrets": {"type": "array", "items": {"type": "string"}, "description": "The secrets the object holds that change, by name (add-on secrets as addon:<id>/<name>)"},
+          "endpoint": {"type": "string", "description": "The address a Netplane device gets, when it is new or its address changes"},
           "onSave": {"type": "boolean", "description": "The change takes effect once saved (certificates, DDNS and ACME on an active node, notification channels, dynamic alias feeds, the history's retention), not at the next apply"}
         }
       },

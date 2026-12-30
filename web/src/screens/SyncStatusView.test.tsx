@@ -41,8 +41,9 @@ const preview = (fields: Partial<SyncImportPreview> = {}): SyncImportPreview => 
   changes: [
     { collection: 'rules', id: 'r1', name: 'allow-web', change: 'updated', fields: ['action'], secrets: [], onSave: false },
     { collection: 'ddns', id: 'd1', name: 'home', change: 'updated', fields: ['host'], secrets: ['ddns-token'], onSave: true },
+    { collection: 'netplane.devices', id: 'sw', name: 'Switch', change: 'updated', fields: ['endpoint'], secrets: [], endpoint: '198.51.100.9', onSave: true },
   ],
-  changeCount: 2,
+  changeCount: 3,
   accounts: [
     { id: 'u1', login: 'alice', change: 'updated', fields: ['password', 'updatedAt'] },
     { id: 'u2', login: 'bob', change: 'updated', fields: ['displayName'] },
@@ -114,6 +115,7 @@ describe('SyncStatusView', () => {
     const ddns = within(changes).getByText('ddns/home').closest('tr')!;
     expect(ddns).toHaveTextContent('host, secret ddns-token');
     expect(ddns).toHaveTextContent('Once saved');
+    expect(within(changes).getByText('netplane.devices/Switch').closest('tr')).toHaveTextContent('endpoint, new address 198.51.100.9');
     // Only accounts whose password, roles or way to sign in change are called out.
     const accounts = screen.getByRole('status', { name: 'Accounts whose password, roles or way to sign in change' });
     expect(accounts).toHaveTextContent('alice: password');
@@ -298,7 +300,7 @@ describe('SyncStatusView', () => {
       '/api/v1/sync/import/preview': preview({ changeCount: 250 }),
     });
     renderPanel();
-    expect(await screen.findByText('The first 2 of 250 changes are listed.')).toBeInTheDocument();
+    expect(await screen.findByText('The first 3 of 250 changes are listed.')).toBeInTheDocument();
   });
 
   it('resumes an accept a reload interrupted with its operation ID', async () => {

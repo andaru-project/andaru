@@ -1911,8 +1911,9 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   join?: SyncJoin;
 }
 
-// RestoreChange is one object a restore changes, with its changed fields and secrets by name, never a value; onSave
-// says it takes effect once saved rather than at the next apply.
+// RestoreChange is one object a restore changes, with its changed fields and secrets by name. The one value is endpoint,
+// the address a new Netplane device has or a changed one gets. onSave says it takes effect once saved rather than at
+// the next apply.
 export interface RestoreChange {
   collection: string;
   id: string;
@@ -1920,6 +1921,7 @@ export interface RestoreChange {
   change: 'created' | 'updated' | 'deleted';
   fields: string[];
   secrets: string[];
+  endpoint?: string;
   onSave: boolean;
 }
 

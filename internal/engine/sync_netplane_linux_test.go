@@ -2,7 +2,9 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +171,17 @@ func TestSyncNetplaneSwitch(t *testing.T) {
 	}
 }
 
+// deviceChanges are the devices a preview lists, as "<change> <id> <fields> <new address>".
+func deviceChanges(p syncImportPreview) (out []string) {
+	for _, c := range p.Changes {
+		if c.Collection == config.CollectionNetplaneDevices {
+			out = append(out, fmt.Sprintf("%s %s %v %s", c.Change, c.ID, c.Fields, c.Endpoint))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // A node that takes a head follows it: its devices become the head's, or stay its own when the head has none.
 func TestSyncNetplaneImport(t *testing.T) {
 	f := newImportFixture(t)
@@ -178,6 +191,9 @@ func TestSyncNetplaneImport(t *testing.T) {
 	p := f.preview(t)
 	if len(p.Errors) != 0 || p.NetplaneChanges == nil || p.NetplaneChanges.Created != 1 || p.NetplaneChanges.Deleted != 1 {
 		t.Fatalf("preview %+v, devices %+v", p, p.NetplaneChanges)
+	}
+	if got := deviceChanges(p); !slices.Equal(got, []string{"created theirs [] 192.0.2.7", "deleted mine [] "}) {
+		t.Fatalf("listed %q", got)
 	}
 	if code, body := f.accept(t, p, "accept-1", nil); code != http.StatusOK {
 		t.Fatalf("accept: %d %s", code, body)
@@ -189,6 +205,19 @@ func TestSyncNetplaneImport(t *testing.T) {
 	f.sync.cycle(t.Context())
 	if f.head(t) != head {
 		t.Fatalf("the devices taken were committed again: %s", f.git(t, "show", "HEAD"))
+	}
+
+	// An address that changes is shown, as the device's credentials follow it; another change shows none.
+	for _, change := range []struct{ old, new, listed string }{
+		{"192.0.2.7", "198.51.100.9", "updated theirs [endpoint] 198.51.100.9"}, {`"Theirs"`, `"Renamed"`, "updated theirs [name] "},
+	} {
+		f.otherSaveTree(t, func(map[string]any) {}, func(tree config.SyncTree) {
+			tree[syncNetplanePath] = []byte(strings.Replace(syncNetplaneOf, change.old, change.new, 1))
+		})
+		f.pull(t, f.remote, false)
+		if got := deviceChanges(f.preview(t)); !slices.Equal(got, []string{change.listed}) {
+			t.Fatalf("listed %q, want %q", got, change.listed)
+		}
 	}
 
 	// The other node leaves them out: this one keeps its own, and does not bring them back.

@@ -57,7 +57,7 @@ type RestorePreview struct {
 const RestoreChangesShown = 200
 
 // RestoreChange is one object a restore changes, for the administrator to review: which fields changed, and which
-// secrets it holds changed, by name. It never holds a value.
+// secrets it holds changed, by name. It never holds a value but Endpoint.
 type RestoreChange struct {
 	Collection Collection `json:"collection"`
 	ID         string     `json:"id"`
@@ -65,6 +65,8 @@ type RestoreChange struct {
 	Change     string     `json:"change"` // created, updated or deleted
 	Fields     []string   `json:"fields"`
 	Secrets    []string   `json:"secrets"`
+	// Endpoint is the address a Netplane device gets, when it is new or changes: its credentials are sent there.
+	Endpoint string `json:"endpoint,omitempty"`
 	// OnSave says the change takes effect once saved (cert-sync, DDNS, ACME on an active node, notifications, alias
 	// feeds, the history's retention, the sign-in provider), not at the next apply.
 	OnSave bool `json:"onSave"`
@@ -514,7 +516,10 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 	for key, value := range after {
 		old, exists := before[key]
 		if !exists {
-			add(key, value, "created")
+			r := add(key, value, "created")
+			if n, ok := value.(*netplaneDevice); ok {
+				r.Endpoint = n.Endpoint
+			}
 			continue
 		}
 		was, now := fieldsOf(old), fieldsOf(value)
@@ -533,7 +538,11 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 			}
 		}
 		if len(fields) > 0 {
-			add(key, value, "updated").Fields = fields
+			r := add(key, value, "updated")
+			r.Fields = fields
+			if n, ok := value.(*netplaneDevice); ok && slices.Contains(fields, "endpoint") {
+				r.Endpoint = n.Endpoint
+			}
 		}
 	}
 	// Reordering changes which rule or mapping matches first, though no object's fields change.

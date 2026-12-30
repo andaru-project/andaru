@@ -787,6 +787,7 @@ export interface CatalogArgs {
   "backups.sync.import.change.updated": Record<never, never>;
   "backups.sync.import.changes.capped": { count: number; shown: string | number };
   "backups.sync.import.changes.change": Record<never, never>;
+  "backups.sync.import.changes.endpoint": { address: string | number };
   "backups.sync.import.changes.fields": Record<never, never>;
   "backups.sync.import.changes.label": Record<never, never>;
   "backups.sync.import.changes.object": Record<never, never>;

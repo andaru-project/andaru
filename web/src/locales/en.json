@@ -798,6 +798,7 @@
   "backups.sync.import.changes.capped.one": "The first {shown} of {count} change is listed.",
   "backups.sync.import.changes.capped.other": "The first {shown} of {count} changes are listed.",
   "backups.sync.import.changes.change": "Change",
+  "backups.sync.import.changes.endpoint": "new address {address}",
   "backups.sync.import.changes.fields": "Changed fields",
   "backups.sync.import.changes.label": "Objects the change saves",
   "backups.sync.import.changes.object": "Object",
