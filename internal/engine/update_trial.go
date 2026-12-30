@@ -12,6 +12,7 @@ import (
 // changesNothing are the operations that answer a request with a body and change nothing, which a trial leaves alone; not one
 // that is audited, as the event would be lost. Any
 // other that is no GET is refused, so that a new one needs no entry anywhere.
+// A session may also ask for these while an apply is handed to realize (allowedInHandoff).
 var changesNothing = map[string]bool{
 	"/api/v1/restores/preview":       true,
 	"/api/v1/config/upgrade/preview": true,

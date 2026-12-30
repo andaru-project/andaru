@@ -361,7 +361,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	// A box with no account has no administrator password yet (its data was lost): only the console can set one.
 	revision, err := h.identities.Revision(r.Context())
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(webLoginUnavailable), err)
 		return
 	}
 	if revision == 0 {
@@ -393,7 +393,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 			_ = h.identities.Logout(r.Context(), selector, secret)
 		}
 		if err == nil {
-			err = authz.ErrTransitionInProgress
+			err = errors.New("the live authorization changed during the sign-in")
 		}
 		h.loginError(w, r, source, err)
 		return
@@ -402,6 +402,11 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	capabilities := snapshot.Resolve(result.Account.RoleIDs)
 	setSessionCookie(w, result.SessionCookie, result.ExpiresAt)
 	writeJSON(w, r, http.StatusOK, sessionResponse(result.Account, capabilities, result.CSRFSecret, result.ExpiresAt))
+}
+
+func writeAuthenticationUnavailable(w http.ResponseWriter, r *http.Request, message *msg.Error, err error) {
+	slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
+	writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", message)
 }
 
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
@@ -413,7 +418,7 @@ func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source strin
 	if errors.Is(loginErr, identity.ErrRateLimited) {
 		action, reason, status = audit.ActionLoginBackoff, audit.ReasonRateLimited, http.StatusTooManyRequests
 	} else if !errors.Is(loginErr, identity.ErrAuthentication) {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(webLoginUnavailable), loginErr)
 		return
 	}
 	if _, err := h.coordinator.audits.Append(r.Context(), audit.Event{
@@ -524,7 +529,7 @@ func (h *webAPI) logout(w http.ResponseWriter, r *http.Request, source string) {
 		return
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(identityAuthenticationUnavailable), err)
 		return
 	}
 	if !h.validateCSRF(w, r, selector, secret) {
@@ -652,7 +657,7 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 			if errors.Is(err, identity.ErrAuthentication) {
 				writeAuthenticationFailure(w, r)
 			} else {
-				writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
+				writeAuthenticationUnavailable(w, r, msg.New(identityAuthenticationUnavailable), err)
 			}
 			return
 		}
@@ -713,7 +718,7 @@ func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ strin
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	if err != nil {
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(identityAuthenticationUnavailable), err)
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	return principal, selector, secret, snapshot, epoch, true
@@ -730,7 +735,7 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	var principal identity.Principal
 	var snapshot authz.Snapshot
 	var epoch uint64
-	err := h.withLiveAuthorization(r.Context(), func(live authz.Snapshot, liveEpoch uint64) error {
+	err := h.withAuthorizationSnapshot(r.Context(), allowedInHandoff(r), func(live authz.Snapshot, liveEpoch uint64) error {
 		snapshot, epoch = live, liveEpoch
 		var authErr error
 		principal, authErr = h.identities.AuthenticateSession(r.Context(), selector, secret, epoch, activity)
@@ -741,6 +746,18 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	}
 	principal.Capabilities = snapshot.Resolve(principal.Account.RoleIDs)
 	return principal, selector, secret, snapshot, epoch, nil
+}
+
+// allowedInHandoff says whether a session's request may go on while a transition that keeps the live authorization is
+// staged: a read, a preview, and the end of a session, which whoever can read with it must be able to ask for.
+func allowedInHandoff(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost:
+		return changesNothing[r.URL.Path]
+	case http.MethodDelete:
+		return r.URL.Path == "/api/v1/session" || strings.HasPrefix(r.URL.Path, "/api/v1/sessions/")
+	}
+	return !requestChangesState(r.Method)
 }
 
 // readTokenPrincipal authenticates the API token r carries, with the capabilities it has now.
@@ -772,15 +789,32 @@ func userActivity(r *http.Request) bool {
 }
 
 func (h *webAPI) withLiveAuthorization(ctx context.Context, fn func(authz.Snapshot, uint64) error) error {
+	return h.withAuthorizationSnapshot(ctx, false, fn)
+}
+
+func (h *webAPI) withAuthorizationSnapshot(ctx context.Context, allowUnchangedTransition bool, fn func(authz.Snapshot, uint64) error) error {
 	lock, err := authz.Acquire(ctx, h.stateDir)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	if _, pending, err := lock.Pending(); err != nil {
+	transition, pending, err := lock.Pending()
+	if err != nil {
 		return err
-	} else if pending {
-		return authz.ErrTransitionInProgress
+	}
+	if pending {
+		if !allowUnchangedTransition {
+			return authz.ErrTransitionInProgress
+		}
+		// During the handoff to realize, what allowedInHandoff names can use the live authorization when the
+		// staged digest matches. The session still has to authenticate against the live epoch.
+		state, err := lock.Read()
+		if err != nil {
+			return err
+		}
+		if state.LiveDigest != transition.AuthorizationDigest {
+			return authz.ErrTransitionInProgress
+		}
 	}
 	snapshot, epoch, err := liveAuthorizationLocked(ctx, h.stateDir, h.configuration, lock)
 	if err != nil {
@@ -790,17 +824,13 @@ func (h *webAPI) withLiveAuthorization(ctx context.Context, fn func(authz.Snapsh
 }
 
 func (h *webAPI) readLiveAuthorization(ctx context.Context) (authz.Snapshot, uint64, error) {
-	lock, err := authz.Acquire(ctx, h.stateDir)
-	if err != nil {
-		return authz.Snapshot{}, 0, err
-	}
-	defer lock.Close()
-	if _, pending, err := lock.Pending(); err != nil {
-		return authz.Snapshot{}, 0, err
-	} else if pending {
-		return authz.Snapshot{}, 0, authz.ErrTransitionInProgress
-	}
-	return liveAuthorizationLocked(ctx, h.stateDir, h.configuration, lock)
+	var snapshot authz.Snapshot
+	var epoch uint64
+	err := h.withLiveAuthorization(ctx, func(live authz.Snapshot, liveEpoch uint64) error {
+		snapshot, epoch = live, liveEpoch
+		return nil
+	})
+	return snapshot, epoch, err
 }
 
 func (h *webAPI) validateCSRF(w http.ResponseWriter, r *http.Request, sessionSelector, sessionSecret string) bool {
@@ -877,7 +907,7 @@ func (h *webAPI) refuseExistingCredential(w http.ResponseWriter, r *http.Request
 	case err == nil || errors.Is(err, errAmbiguousCredentials):
 		writeMessage(w, r, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", m)
 	default:
-		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
+		writeAuthenticationUnavailable(w, r, msg.New(identityAuthenticationUnavailable), err)
 	}
 	return true
 }
