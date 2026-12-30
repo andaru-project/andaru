@@ -30,7 +30,7 @@ func (k DiagnosticKind) Valid() bool {
 type DiagnosticRequest struct {
 	Kind     DiagnosticKind `json:"kind"`
 	DeviceID string         `json:"device_id"`
-	// TargetVersion is the chosen device's: if the device has another one now, nothing runs. Empty is not checked.
+	// TargetVersion is the chosen device's: if the device has another one now, nothing runs.
 	TargetVersion string            `json:"target_version,omitempty"`
 	Target        string            `json:"target"`
 	Params        map[string]string `json:"params,omitempty"`

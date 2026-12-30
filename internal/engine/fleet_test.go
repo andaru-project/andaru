@@ -542,13 +542,13 @@ func TestFleetDiagnosticRunsOnTheChosenDevice(t *testing.T) {
 		t.Errorf("chosen and unchanged = %d, ran at %q: %s", code, ran, body)
 	}
 	save("192.0.2.10")
-	if code, ran, body := run(first); code != http.StatusConflict || !strings.Contains(body, "TARGET_CHANGED") || ran != "" {
-		t.Errorf("changed since it was chosen = %d, ran at %q: %s, want TARGET_CHANGED", code, ran, body)
-	}
-	for _, version := range []string{choose(), ""} { // chosen again, and a client that does not say what it chose
-		if code, ran, body := run(version); code != http.StatusOK || ran != "192.0.2.10" {
-			t.Errorf("version %q = %d, ran at %q: %s", version, code, ran, body)
+	for _, version := range []string{first, ""} { // the empty one is of a client that does not say what it chose
+		if code, ran, body := run(version); code != http.StatusConflict || !strings.Contains(body, "TARGET_CHANGED") || ran != "" {
+			t.Errorf("version %q of a changed device = %d, ran at %q: %s, want TARGET_CHANGED", version, code, ran, body)
 		}
+	}
+	if code, ran, body := run(choose()); code != http.StatusOK || ran != "192.0.2.10" {
+		t.Errorf("chosen again = %d, ran at %q: %s", code, ran, body)
 	}
 }
 

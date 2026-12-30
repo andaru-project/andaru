@@ -496,7 +496,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
-	if req.TargetVersion != "" && req.TargetVersion != dev.TargetVersion {
+	if req.TargetVersion != dev.TargetVersion {
 		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(diagnosticsDeviceChanged))
 		return
 	}
