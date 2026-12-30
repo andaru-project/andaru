@@ -184,7 +184,7 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
     target?.setAttribute('data-autofocus', '');
     target?.focus();
     // Only new errors move the focus, not a later edit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react/exhaustive-deps
   }, [focusRequest]);
 
   function setValue(name: string, value: unknown) {
