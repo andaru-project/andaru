@@ -556,6 +556,12 @@ func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL stri
 	return nil
 }
 
+// The entry types of /fdb.
+const (
+	fdbLearned = "d"
+	fdbStatic  = "s"
+)
+
 // parseFDB parses lines of "<12 hex digits> <vlan> <port> <d|s>" up to "end <entries>".
 func parseFDB(body string) ([]l2Entry, error) {
 	table, ok := strings.CutSuffix(body, "\n")
@@ -567,13 +573,14 @@ func parseFDB(body string) ([]l2Entry, error) {
 	entries := make([]l2Entry, 0, last)
 	for _, line := range lines[:last] {
 		f := strings.Fields(line)
-		if len(f) != 4 || (f[3] != "d" && f[3] != "s") {
+		if len(f) != 4 {
 			return nil, fmt.Errorf("bad line %q", line)
 		}
-		mac, err := model.NormalizeMAC(f[0])
-		vlan, verr := strconv.ParseUint(f[1], 10, 12)
-		port, perr := strconv.ParseUint(f[2], 10, 8)
-		if err != nil || verr != nil || perr != nil {
+		rawMAC, rawVLAN, rawPort, entryType := f[0], f[1], f[2], f[3]
+		mac, macErr := model.NormalizeMAC(rawMAC)
+		vlan, vlanErr := strconv.ParseUint(rawVLAN, 10, 12)
+		port, portErr := strconv.ParseUint(rawPort, 10, 8)
+		if macErr != nil || vlanErr != nil || portErr != nil || (entryType != fdbLearned && entryType != fdbStatic) {
 			return nil, fmt.Errorf("bad line %q", line)
 		}
 		entries = append(entries, l2Entry{VLAN: strconv.FormatUint(vlan, 16), MAC: mac, Port: int(port)})

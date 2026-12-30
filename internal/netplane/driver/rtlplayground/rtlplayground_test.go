@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -622,62 +623,83 @@ func (f *fakeSwitch) setStream(body string, learned int) {
 	f.metrics = fmt.Appendf([]byte(base), "rtlplayground_fdb_learned_entries{device=\"lan1\"} %d\n", learned)
 }
 
+// The switch is served outside the bubble: a goroutine waiting for a connection would keep
+// its clock from advancing.
 func TestFdbStream(t *testing.T) {
 	const one = "02005e005310 1 2 d\n02005e005301 1 0 s\nend 2\n"
 	f, srv := newFakeSwitch(t)
 	f.setStream(one, 1)
-	drv := New()
-	poll := func(password string) *driver.Snapshot {
-		t.Helper()
-		snap, err := drv.Poll(context.Background(), cfgFor(srv, password))
-		if err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		poll := func(password string) *driver.Snapshot {
+			t.Helper()
+			snap, err := drv.Poll(t.Context(), cfgFor(srv, password))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return snap
 		}
-		return snap
-	}
 
-	// No password needed, and the CPU port's own address is dropped.
-	snap := poll("")
-	if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:10" || snap.FDB[0].VLAN != 1 || snap.FDB[0].LinkName != "lan2" ||
-		!slices.Contains(snap.Devices[0].Capabilities, model.CapFDB) {
-		t.Fatalf("fdb = %+v", snap.FDB)
-	}
+		// No password needed, and the CPU port's own address is dropped.
+		snap := poll("")
+		if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:10" || snap.FDB[0].VLAN != 1 || snap.FDB[0].LinkName != "lan2" ||
+			!slices.Contains(snap.Devices[0].Capabilities, model.CapFDB) {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
 
-	// Unchanged count: the table is replayed, not read again, until it is due.
-	if snap = poll(""); len(snap.FDB) != 1 || f.count("/fdb") != 1 {
-		t.Fatalf("fdb = %+v after %d requests", snap.FDB, f.count("/fdb"))
-	}
-	drv.state("sw1").streamNext = time.Time{}
-	if poll(""); f.count("/fdb") != 2 {
-		t.Fatalf("scheduled /fdb requests = %d, want 2", f.count("/fdb"))
-	}
+		// Unchanged count: the table is replayed, not read again, until it is due.
+		time.Sleep(fdbEvery - time.Second)
+		if snap = poll(""); len(snap.FDB) != 1 || f.count("/fdb") != 1 {
+			t.Fatalf("fdb = %+v after %d requests", snap.FDB, f.count("/fdb"))
+		}
+		time.Sleep(time.Second)
+		if poll(""); f.count("/fdb") != 2 {
+			t.Fatalf("scheduled /fdb requests = %d, want 2", f.count("/fdb"))
+		}
 
-	// Another count: read again.
-	f.setStream("02005e005310 1 2 d\n02005e005311 10 1 d\nend 2\n", 2)
-	if snap = poll(""); len(snap.FDB) != 2 || snap.FDB[1].VLAN != 10 {
-		t.Fatalf("fdb = %+v", snap.FDB)
-	}
+		// Another count: read again at once.
+		f.setStream("02005e005310 1 2 d\n02005e005311 10 1 d\nend 2\n", 2)
+		if snap = poll(""); len(snap.FDB) != 2 || snap.FDB[1].VLAN != 10 {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
 
-	// A cut reply keeps the table, and is not retried on every poll.
-	f.setStream("02005e005310 1 2 d\n02005e0053", 3)
-	n := f.count("/fdb")
-	poll("")
-	if snap = poll(""); len(snap.FDB) != 2 || f.count("/fdb") != n+1 {
-		t.Fatalf("fdb = %+v after %d more requests", snap.FDB, f.count("/fdb")-n)
-	}
+		// A cut reply keeps the table, and is tried again after retryAfter, not on every poll.
+		f.setStream("02005e005310 1 2 d\n02005e0053", 3)
+		n := f.count("/fdb")
+		poll("")
+		time.Sleep(retryAfter - time.Second)
+		if snap = poll(""); len(snap.FDB) != 2 || f.count("/fdb") != n+1 {
+			t.Fatalf("fdb = %+v after %d more requests", snap.FDB, f.count("/fdb")-n)
+		}
+		f.setStream(one, 3)
+		time.Sleep(time.Second)
+		if snap = poll(""); len(snap.FDB) != 1 {
+			t.Fatalf("fdb after the retry = %+v", snap.FDB)
+		}
+	})
+}
 
-	// With a password the pages are never walked on firmware with /fdb, even when a reply is cut.
-	f.setStream(one, 1)
-	drv = New()
-	if snap = poll("s3cret"); len(snap.FDB) != 1 || len(snap.LLDP) != 2 {
-		t.Fatalf("fdb = %+v, lldp = %+v", snap.FDB, snap.LLDP)
-	}
-	f.setStream("02005e0053", 1)
-	st := drv.state("sw1")
-	st.streamNext, st.fdbS.next = time.Time{}, time.Time{}
-	if snap = poll("s3cret"); len(snap.FDB) != 1 || f.count("/l2.json") != 0 {
-		t.Fatalf("fdb = %+v, l2 pages = %d", snap.FDB, f.count("/l2.json"))
-	}
+// With a password the pages are never walked on firmware with /fdb, even when a reply is cut.
+func TestFdbStreamCutDoesNotWalkPages(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream("02005e005310 1 2 d\nend 1\n", 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		for _, stream := range []string{f.stream, "02005e0053"} {
+			f.setStream(stream, 1)
+			snap, err := drv.Poll(t.Context(), cfgFor(srv, "s3cret"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(snap.FDB) != 1 || len(snap.LLDP) != 2 || f.count("/l2.json") != 0 {
+				t.Fatalf("fdb = %+v, lldp = %+v, l2 pages = %d", snap.FDB, snap.LLDP, f.count("/l2.json"))
+			}
+			time.Sleep(fdbEvery) // both ways to read the table are due
+		}
+		if f.count("/fdb") != 2 {
+			t.Fatalf("/fdb requests = %d, want 2", f.count("/fdb"))
+		}
+	})
 }
 
 func TestMetricsURLChangeReadsTheNewTable(t *testing.T) {
@@ -685,19 +707,21 @@ func TestMetricsURLChangeReadsTheNewTable(t *testing.T) {
 	f1.setStream("02005e005310 1 2 d\nend 1\n", 1)
 	f2, srv2 := newFakeSwitch(t)
 	f2.setStream("02005e005311 1 2 d\nend 1\n", 1)
-	drv := New()
-	cfg := cfgFor(srv1, "")
-	if _, err := drv.Poll(context.Background(), cfg); err != nil {
-		t.Fatal(err)
-	}
-	cfg.Settings["metrics_url"] = srv2.URL + "/metrics"
-	snap, err := drv.Poll(context.Background(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:11" {
-		t.Fatalf("fdb = %+v", snap.FDB)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		cfg := cfgFor(srv1, "")
+		if _, err := drv.Poll(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Settings["metrics_url"] = srv2.URL + "/metrics"
+		snap, err := drv.Poll(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:11" {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+	})
 }
 
 func TestParseFDB(t *testing.T) {
