@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -133,8 +134,8 @@ func TestReadPollsAChangedTargetAtOnce(t *testing.T) {
 	})
 }
 
-// A page reads again at each topology.updated, which every poll publishes. That read starts no poll of its own, so the
-// two do not keep each other going; with updates from elsewhere, such as this host's own, polls keep to the interval.
+// A page reads again at each topology.updated, which every poll publishes. With one device, that read starts no poll, so
+// the two do not keep each other going; with updates from elsewhere, such as this host's own, polls keep to the interval.
 func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
 	const s = time.Second
 	for _, tc := range []struct {
@@ -182,6 +183,102 @@ func TestReadingAtEachUpdateIsNoLoop(t *testing.T) {
 			})
 		})
 	}
+}
+
+// With several devices, the end of one's poll can be a reason to read when another is due, and so on for as long as
+// someone reads at each update. No device is polled sooner than its own interval and rest allow.
+func TestReadingAtEachUpdateKeepsEachInterval(t *testing.T) {
+	const s = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		f := newReadFixture(t, nil)
+		type poll struct{ began, ended time.Time }
+		var mu sync.Mutex
+		polls := map[string][]poll{}
+		var targets []driver.TargetConfig
+		for _, dev := range []struct {
+			id              string
+			interval, takes time.Duration
+		}{
+			{"slow", 30 * s, 20 * s}, {"slower than its interval", 30 * s, 40 * s}, {"often", 20 * s, s}, {"seldom", 5 * time.Minute, 2 * s},
+		} {
+			targets = append(targets, driver.TargetConfig{ID: dev.id, Driver: dev.id, Enabled: true, PollInterval: dev.interval})
+			if err := f.registry.Register(&mockDriver{kind: dev.id, fn: func(context.Context, driver.TargetConfig, int32) (*driver.Snapshot, error) {
+				began := time.Now()
+				time.Sleep(dev.takes)
+				mu.Lock()
+				defer mu.Unlock()
+				polls[dev.id] = append(polls[dev.id], poll{began, time.Now()})
+				return &driver.Snapshot{}, nil
+			}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func() {
+			go f.PollDue(t.Context(), targets)
+			synctest.Wait()
+		}
+		ctx, stop := context.WithTimeout(t.Context(), time.Hour)
+		defer stop()
+		read()
+		for ctx.Err() == nil {
+			select {
+			case <-f.events:
+				read()
+			case <-ctx.Done():
+			}
+		}
+		time.Sleep(time.Minute) // the last polls end
+		for _, target := range targets {
+			got := polls[target.ID]
+			if len(got) < 10 {
+				t.Errorf("%s: %d polls in the hour: the devices did not keep each other going, so this shows nothing", target.ID, len(got))
+			}
+			for i := 1; i < len(got); i++ {
+				if since, rest := got[i].began.Sub(got[i-1].began), got[i].began.Sub(got[i-1].ended); since < target.PollInterval-dueTolerance || rest < target.PollInterval/2-dueTolerance {
+					t.Errorf("%s: poll %d began %v after the one before it began and %v after that ended", target.ID, i, since, rest)
+				}
+			}
+		}
+	})
+}
+
+// A section that the first poll after a pause could not read still shows what was there before the pause. Its first
+// reading after that makes no event either; what else changed since the pause does.
+func TestSectionFirstReadLaterAfterAPause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		up, clientsFail := true, false
+		clients := []model.Client{{MAC: "02:00:00:00:00:01", Online: true}}
+		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
+			snap := &driver.Snapshot{Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up}}, Clients: clients}
+			if clientsFail {
+				snap.Clients = nil
+				snap.MarkUnavailable(driver.SectionClients)
+			}
+			return snap, nil
+		})
+		f.read(t)
+		f.seen()
+
+		time.Sleep(10 * time.Minute)
+		clientsFail = true
+		f.read(t)
+		time.Sleep(30 * time.Second)
+		clients, clientsFail, up = []model.Client{{MAC: "02:00:00:00:00:02", Online: true}}, false, false
+		f.read(t)
+		if got := f.seen(); !slices.Equal(got, []events.Type{events.LinkDown}) {
+			t.Errorf("events at the first reading of the clients = %v, want link.down alone", got)
+		}
+
+		time.Sleep(30 * time.Second)
+		clientsFail = true
+		f.read(t)
+		time.Sleep(30 * time.Second)
+		clients, clientsFail = nil, false
+		f.read(t)
+		if got := f.seen(); !slices.Equal(got, []events.Type{events.ClientLeft}) {
+			t.Errorf("events after a failed reading without a pause = %v, want client.left", got)
+		}
+	})
 }
 
 // What happened while nobody looked is not reported as if it happened at the first poll after it, and no bit rate is

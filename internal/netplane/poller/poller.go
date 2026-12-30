@@ -64,7 +64,8 @@ type targetPolls struct {
 	sync.Mutex
 	ended time.Time // the last one; zero before the first
 	// paused is set when nobody read the target for long, until the stored state is from after that.
-	paused bool
+	paused  bool
+	resumed time.Time // when the last such time was over; zero before the first
 }
 
 // A target was paused when it was not polled for pausedIntervals times as long as it would have waited, and for no less
@@ -144,7 +145,7 @@ func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
 		return
 	}
 	if time.Since(polls.ended) > max(pausedIntervals*wait, minPause) { // true before the first: nothing says how long ago
-		polls.paused = true
+		polls.paused, polls.resumed = true, time.Now()
 		// A bitrate worked out from the readings of before would be an average over the pause.
 		if err := s.store.ForgetCounters(ctx, cfg.ID); err != nil && ctx.Err() == nil {
 			s.logger.Warn("the next bitrates of a target may be averages over the time it was not polled", "target_id", cfg.ID, "err", err)
@@ -242,6 +243,14 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	}
 
 	// After a pause, a difference happened some time during it, not now: the state shows it, no event does.
+	// The same goes for a section that the polls since then could not refresh, and still had from before it.
+	if prev != nil {
+		for sec, freshAt := range prev.Stale {
+			if freshAt.Before(polls.resumed) {
+				prev.TakeSection(snap, sec)
+			}
+		}
+	}
 	if s.bus != nil && (prev == nil || !afterPause) {
 		for _, ev := range events.DiffSnapshots(prev, snap) {
 			s.bus.Publish(ev)

@@ -96,8 +96,9 @@ return with the second read.
 If you write a program that uses the API, let it ask for the devices as often as it needs
 fresh data. After a while without questions, the first answer is what Andaru saw last, and
 the `last_seen` of each device says when that was; ask again a few seconds later for what the
-devices say now. A program that only listens to the event stream does not make Andaru read the
-devices, so it gets no events about them. One that asks less often than every few intervals
+devices say now. Listening to the event stream does not make Andaru read
+the devices: a program that only listens gets events about them only while a page is open or
+another program asks. One that asks less often than every few intervals
 gets no traffic rates.
 
 A device's address must be on one of your own networks or behind a VPN. Andaru does not
