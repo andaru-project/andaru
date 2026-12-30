@@ -349,7 +349,11 @@ func (h *appliesHandler) stageAuthorizationTransition(ctx context.Context, id in
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	return generation.Observe(ctx, h.dir, func(generation.Observation) error {
+	return generation.Observe(ctx, h.dir, func(observed generation.Observation) error {
+		// The deadline's rollback may have ended the apply since the caller read it: nothing would remove the transition.
+		if phase == authz.TransitionConfirm && (observed.Pending == nil || *observed.Pending != id) {
+			return fmt.Errorf("stage the confirmation of %d: %w", id, generation.ErrWrongState)
+		}
 		lock, err := authz.Acquire(ctx, h.stateDir)
 		if err != nil {
 			return err
@@ -894,6 +898,14 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 				}
 				return nil
 			})
+			if errors.Is(err, generation.ErrWrongState) {
+				if before, err = generation.Read(h.dir, id); err != nil {
+					h.unavailable(w, r, "read generation", err)
+					return
+				}
+				h.refuseFinish(w, r, before, action)
+				return
+			}
 			// An administrator whose session is too old only has to sign in again: no denial.
 			administratorRequired := errors.Is(err, errAdministratorRequired)
 			if administratorRequired && !recordDenial(w, r, h.coordinator.audits, actor) {

@@ -268,6 +268,9 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			return err
 		}
 		p.Live = id
+		if id == p.Confirmed {
+			r.copyKeptFirst(ctx, *id, g.Seed) // a confirmation killed after its pointers did not
+		}
 		if len(failures) > 0 {
 			slog.Error("boot fell back to an older generation", "generation", *id, "error", errors.Join(failures...))
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/kept"
 )
 
 const transitionFile = "authorization-transition.json"
@@ -158,4 +159,29 @@ func TestBootWithDamagedPointersFences(t *testing.T) {
 		t.Error("boot says nothing of the damage")
 	}
 	b.wantBare(true)
+}
+
+// A confirmation killed once its pointers were written has kept no LAN yet, so a boot does.
+func TestBootKeepsTheLANOfAConfirmationThatWasKilled(t *testing.T) {
+	b := newBench(t)
+	b.r.KeptRoot = filepath.Join(b.net.root, kept.Root)
+	id := b.first()
+	writeFile(t, LANClosurePath(b.dir, id), "lan")
+	b.r.failAt = func(step string) error {
+		if step == "confirm:state" {
+			return errors.New("killed")
+		}
+		return nil
+	}
+	if err := b.r.Confirm(t.Context(), id); err == nil {
+		t.Fatal("the confirmation was not killed")
+	}
+	b.r.failAt = nil
+	b.reboot()
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(b.r.KeptRoot, "first", "first.json")); string(got) != "lan" {
+		t.Fatalf("first LAN %q, %v", got, err)
+	}
 }
