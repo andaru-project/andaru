@@ -541,6 +541,9 @@ export interface CatalogArgs {
   "app.factoryReset.open": { address: string | number };
   "app.factoryReset.restarting": Record<never, never>;
   "app.factoryReset.uncertain": Record<never, never>;
+  "app.replaced.open": { login: string | number };
+  "app.replaced.text": { login: string | number };
+  "app.replaced.title": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
   "app.signedOut": Record<never, never>;

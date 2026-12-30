@@ -438,7 +438,7 @@ export interface NetplaneEvent {
 export interface NetplaneApiConfig {
   /** API prefix relative to the app root, e.g. `"api/v1/fleet"` in Andaru or `"api/v1"` standalone. */
   apiPrefix?: string;
-  /** CSRF token sent as `X-Andaru-CSRF` on state-changing requests. */
+  /** CSRF token sent as `X-Andaru-CSRF`, so that only this page's session answers. */
   csrfToken?: string;
   /** Called on HTTP 401, so the app can ask to sign in again. */
   onUnauthorized?: () => void;
@@ -594,7 +594,7 @@ async function fetchJSON<T>(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (cfg?.csrfToken && !isRead && method !== 'OPTIONS') {
+  if (cfg?.csrfToken) {
     headers['X-Andaru-CSRF'] = cfg.csrfToken;
   }
   if (isRead && cfg?.consumeActivity) {
@@ -622,12 +622,13 @@ async function fetchJSON<T>(
     throw err;
   }
   cfg?.onConnection?.(true);
-  if (resp.status === 401 && cfg?.onUnauthorized) {
+  const text = resp.ok ? '' : await resp.text();
+  // In Andaru a 403 with this code says that the browser holds another session than this page: its own is over.
+  if ((resp.status === 401 || (resp.status === 403 && text.includes('"CSRF_FAILED"'))) && cfg?.onUnauthorized) {
     if (sentGen === signInGen && sentToken === storedToken()) cfg.onUnauthorized();
     throw new Error(t('netplane.api.authRequired'));
   }
   if (!resp.ok) {
-    const text = await resp.text();
     throw new Error(formatErrorMessage(resp.status, text));
   }
   return resp.json() as Promise<T>;

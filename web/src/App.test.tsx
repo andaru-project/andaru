@@ -19,11 +19,11 @@ beforeEach(() => {
 });
 
 it('shows a session-expiry state instead of leaving stale privileged controls', async () => {
-  fetchQueue(
-    jsonResponse(200, session(['audit.read'])),
-    jsonResponse(200, {}),
-    jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.', details: [] } }),
-  );
+  let expired = false;
+  fetchRoutes({
+    '/api/v1/session': () => (expired ? signedOut() : jsonResponse(200, session(['audit.read']))),
+    '/api/v1/audit/events': () => { expired = true; return jsonResponse(401, { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.', details: [] } }); },
+  });
   window.history.pushState({}, '', '/system/audit');
   render(<App />);
 
@@ -297,7 +297,7 @@ it('keeps a new session when a request of the one before it is refused late, and
   let reads = 0;
   let expired = false;
   fetchRoutes({
-    '/api/v1/session': session(['users.read']),
+    '/api/v1/session': () => (expired ? signedOut() : jsonResponse(200, session(['users.read']))),
     'DELETE /api/v1/session': () => new Response(null, { status: 204 }),
     'POST /api/v1/session': session(['users.read']),
     '/api/v1/capabilities': { items: [] },
@@ -321,4 +321,76 @@ it('keeps a new session when a request of the one before it is refused late, and
   expired = true;
   await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
   expect(await screen.findByText(/^Your session expired/)).toBeInTheDocument();
+});
+
+// The browser's session, as the engine sees it: a request with the token of another one is refused, whoever is signed in.
+function tabs(...logins: string[]) {
+  const signIns = logins.map((login, index) => ({ ...session(['users.read']), account: { ...account, login }, csrfToken: `csrf-${index}` }));
+  const engine = { now: 0, down: false, refuseAll: false };
+  const answer = (init: RequestInit | undefined, body: () => unknown) => {
+    if (engine.down) return new TypeError('connection refused');
+    const token = new Headers(init?.headers).get('X-Andaru-CSRF');
+    if (token !== null && (engine.refuseAll || token !== `csrf-${engine.now}`)) return jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Reload the page.', details: [] } });
+    return jsonResponse(200, body());
+  };
+  const fetch = fetchRoutes({
+    '/api/v1/session': (init) => answer(init, () => signIns[engine.now]),
+    '/api/v1/session/preferences': (init) => answer(init, () => ({})),
+    '/api/v1/capabilities': (init) => answer(init, () => ({ items: [] })),
+    '/api/v1/roles': (init) => answer(init, () => ({ items: [] })),
+    '/api/v1/users': (init) => answer(init, () => ({ items: [] })),
+  });
+  window.history.pushState({}, '', '/system/users');
+  return { engine, fetch };
+}
+
+it('says that another tab signed in anew, and opens as that account only when asked to', async () => {
+  const { engine } = tabs('admin', 'viewer', 'auditor');
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
+
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('This page belongs to an earlier sign-inAnother tab is now signed in as viewer. Any unsaved changes on this page were lost.');
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open Andaru as viewer' })).not.toHaveFocus();
+
+  // Yet another sign-in before the click: the button said another name.
+  engine.now = 2;
+  await userEvent.click(screen.getByRole('button', { name: 'Open Andaru as viewer' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as auditor' }));
+  expect(await screen.findByRole('button', { name: 'Account (auditor)' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
+});
+
+it('asks for the choice also after the engine could not be reached', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  const asked = globalThis.fetch;
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof globalThis.fetch>) => {
+    const response = await asked(...request);
+    if (response.status === 403) engine.down = true;
+    return response;
+  });
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  const retry = await screen.findByRole('button', { name: 'Retry connection' });
+  engine.down = false;
+  await userEvent.click(retry);
+  expect(await screen.findByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
+});
+
+it('does not open again by itself when the engine refuses a session it still has', async () => {
+  const { engine, fetch } = tabs('admin');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.refuseAll = true;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Andaru could not be opened');
+  const asked = fetch.mock.calls.length;
+  engine.refuseAll = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
+  expect(fetch.mock.calls.length).toBeGreaterThan(asked);
 });

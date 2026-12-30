@@ -1,5 +1,5 @@
 import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/core';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { safeExternalHttpUrl } from './addons';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
@@ -42,25 +42,27 @@ function FactoryResetNotice({ url, certain }: FactoryResetStarted) {
 
 export function App() {
   const [connected, setConnected] = useState(true);
-  const api = useMemo(() => new ApiClient('', setConnected), []);
+  const [api, setApi] = useState(() => new ApiClient('', setConnected));
   const [session, setSession] = useState<Session | null>(null);
   // What the sign-in page says on arrival: a warning, or info about what the user did. One that stays outlasts a try to
   // sign in.
   const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
   // Why the page could not ask for the session when it started; the person may still be signed in.
-  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: string } | null>(null);
+  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
+  // Another tab signed in anew: lost is the session this page had, current the one the browser holds now.
+  const [replaced, setReplaced] = useState<{ lost: Session; current: Session } | null>(null);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
-  const applyAccountLanguage = useCallback(async () => {
+  const applyAccountLanguage = useCallback(async (client: ApiClient) => {
     try {
-      const { language } = await api.preferences();
+      const { language } = await client.preferences();
       if (typeof language === 'string') chooseLocale(language);
     } catch {
       // the shell's own requests report a lost session or a dead engine
     }
-  }, [api]);
+  }, []);
 
   // Its code leaves the address bar once read, so that a reload or a bookmark does not repeat it.
   useEffect(() => {
@@ -70,50 +72,73 @@ export function App() {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }, []);
 
-  const connect = useCallback(async () => {
+  // connect opens the page for the session this browser holds. lost is the one the page had until the engine refused it:
+  // after a new sign-in in another tab, the page opens only for the session the person chose.
+  const latest = useRef(api);
+  const connect = useCallback(async function connect(lost?: Session, chosen?: Session) {
+    const client = new ApiClient('', setConnected);
+    latest.current = client;
+    setApi(client);
     setLoading(true);
     setUnreachable(null);
+    setReplaced(null);
+    setSession(null);
+    let retry = () => { void connect(lost, chosen); };
     try {
-      const current = await api.currentSession();
+      const current = await client.currentSession();
+      if (lost && current.csrfToken !== chosen?.csrfToken) {
+        if (latest.current !== client) return;
+        // The same session, though it was just refused: opening the page by itself would only go round in circles.
+        if (current.csrfToken === lost.csrfToken) {
+          retry = () => { void connect(); };
+          throw new Error();
+        }
+        setReplaced({ lost, current });
+        return;
+      }
       openReturnPath(); // before the account's language, which may reload the page
-      await applyAccountLanguage();
+      await applyAccountLanguage(client);
+      if (latest.current !== client) return;
       setSession(current);
       setNotice(null);
     } catch (error) {
+      if (latest.current !== client) return;
       if (error instanceof ApiError && error.status === 401) {
-        setSession(null);
+        if (lost) setNotice({ text: t('app.sessionLost'), tone: 'warning' });
       } else if (error instanceof ApiError && error.status === 0) {
-        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry: t('app.disconnected.retry') });
+        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry, label: t('app.disconnected.retry') });
       } else {
-        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry: t('app.unavailable.retry') });
+        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry, label: t('app.unavailable.retry') });
       }
     } finally {
-      setLoading(false);
+      if (latest.current === client) setLoading(false);
     }
-  }, [api, applyAccountLanguage]);
+  }, [applyAccountLanguage]);
 
   // The fetch result is external state. The rule treats the request's setState as derived state.
   // eslint-disable-next-line react/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
   const endSession = useCallback((text: ReactNode, tone: 'info' | 'warning', stays = false) => {
-    api.clearSession();
+    setApi(new ApiClient('', setConnected));
     setSession(null);
     setNotice({ text, tone, stays });
-  }, [api]);
+  }, []);
   // Each session's pages get a callback of their own, so that a late answer to an earlier session ends nothing.
   const current = useRef(session);
   useEffect(() => { current.current = session; }, [session]);
   const sessionLost = useCallback(() => {
-    if (current.current === session) endSession(t('app.sessionLost'), 'warning');
-  }, [endSession, session]);
+    if (!session || current.current !== session) return;
+    current.current = null; // once, however many requests are refused
+    void connect(session);
+  }, [connect, session]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
   const factoryReset = useCallback((reset: FactoryResetStarted) => endSession(<FactoryResetNotice {...reset} />, reset.certain ? 'info' : 'warning', true), [endSession]);
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
     openReturnPath();
-    await applyAccountLanguage();
+    await applyAccountLanguage(api);
     setSession(current);
     setNotice(null);
     return current;
@@ -122,12 +147,15 @@ export function App() {
   // A refused sign-out leaves the session open, here too: the shell says so.
   async function logout() {
     await api.logout();
-    setNotice({ text: t('app.signedOut'), tone: 'info' });
-    setSession(null);
+    endSession(t('app.signedOut'), 'info');
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={() => void connect()}>{unreachable.retry}</Button></Stack></Alert></Container>;
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
+  if (replaced) {
+    const { login } = replaced.current.account;
+    return <Container size="sm" py="xl"><Alert color="yellow" role="alert" title={t('app.replaced.title')}><Stack><Text>{t('app.replaced.text', { login })}</Text><Button onClick={() => void connect(replaced.lost, replaced.current)}>{t('app.replaced.open', { login })}</Button></Stack></Alert></Container>;
+  }
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }
