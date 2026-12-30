@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { answered, fetchRoutes, jsonResponse } from '../test/fetch';
 import { plain, session } from '../test/fixtures';
 import { act, render, screen, waitFor, within } from '../test/render';
 import { DashboardScreen } from './DashboardScreen';
@@ -297,7 +297,8 @@ it('sends saves one at a time, each on what the box holds by then, and skips one
   await act(async () => { held[0](jsonResponse(200, {})); await Promise.resolve(); });
   await waitFor(() => expect(saves(fetchMock)).toHaveLength(2));
   expect(saves(fetchMock)[1]).toEqual({ other: 'kept', dashboard: { order: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'activity', 'notifications'], hidden: ['interfaces', 'resources', 'prefixes'] } });
-  await act(async () => { held[1](jsonResponse(200, {})); await new Promise((resolve) => { setTimeout(resolve); }); });
+  act(() => { held[1](jsonResponse(200, {})); });
+  await answered();
   expect(saves(fetchMock)).toHaveLength(2);
 });
 

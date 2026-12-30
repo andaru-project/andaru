@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { emptyFlow, emptyState, emptyTopology } from '../../test/fleet';
 import { FakeEventSource } from '../../test/events';
-import { fetchRoutes, jsonResponse } from '../../test/fetch';
+import { answered, fetchRoutes, jsonResponse } from '../../test/fetch';
 import { act, render, screen, waitFor, within } from '../../test/render';
 import { formatTimestamp } from '../../timezone';
 import { configureNetplaneApi, type TargetConfig } from '../api';
@@ -153,7 +153,7 @@ it.each([['answered', 200], ['failed', 500]])('uses nothing that a stream which 
   const first = reads();
   act(() => stream.open());
   await waitFor(() => expect(reads()).toBe(first + 1));
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  await answered();
 
   let answer: (response: Response) => void = () => {};
   mock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
@@ -162,7 +162,7 @@ it.each([['answered', 200], ['failed', 500]])('uses nothing that a stream which 
   expect(reads()).toBe(first + 2);
   await act(async () => { answer(new Response('{}', { status })); });
   await waitFor(() => expect(reads()).toBe(first + 3));
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  await answered();
   await polled();
   await waitFor(() => expect(reads()).toBe(first + 4));
 });

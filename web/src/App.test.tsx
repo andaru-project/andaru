@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
+import { answered, fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
 import { openStreams } from './test/events';
 import { act, render, screen, waitFor, within } from './test/render';
 import { pointers } from './test/fixtures';
@@ -192,7 +192,8 @@ it('keeps the token of a sign-in that overtakes the answer to the sign-out befor
   await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
   await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await act(async () => { signOut(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  act(() => { signOut(); });
+  await answered();
   const before = fetch.mock.calls.length;
   await act(async () => { signIn(); });
   expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
@@ -219,7 +220,8 @@ it('says so also when a read is refused before the answer to the sign-out arrive
   expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
   await act(async () => { answer(); });
   expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
-  await act(async () => { refuse(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  act(() => { refuse(); });
+  await answered();
   expect(screen.getByRole('status')).toHaveTextContent('You signed out.');
   expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
 });
@@ -413,7 +415,8 @@ it('keeps saying how to come back when reads were refused before the answer to t
   expect(await screen.findByLabelText('Connecting to Andaru')).toBeInTheDocument();
   await act(async () => { restarting(jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' })); });
   expect(await screen.findByRole('status')).toHaveTextContent('The box is restarting.');
-  await act(async () => { gone(new TypeError('connection refused')); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  act(() => { gone(new TypeError('connection refused')); });
+  await answered();
   expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
 });
 
@@ -472,7 +475,8 @@ it('keeps a new session when a request of the one before it is refused late, and
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('heading', { name: 'Users' })).toBeInTheDocument();
 
-  await act(async () => { refuse(signedOut()); await new Promise((resolve) => { setTimeout(resolve); }); });
+  act(() => { refuse(signedOut()); });
+  await answered();
 
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
@@ -549,7 +553,7 @@ it('does not open again by itself when the engine refuses a session it still has
   await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Andaru could not be opened');
   const asked = fetch.mock.calls.length;
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  await answered();
   expect(fetch.mock.calls.length).toBe(asked);
   engine.refuseAll = false;
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -587,7 +591,8 @@ it('never saves for the next account what the page of the one before began to sa
   await userEvent.click(screen.getByRole('link', { name: 'Users' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as viewer' }));
   await screen.findByRole('button', { name: 'Account (viewer)' });
-  await act(async () => { send(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  act(() => { send(); });
+  await answered();
 
   const saves = fetch.mock.calls.filter(([url, init]) => url === '/api/v1/session/preferences' && init?.method === 'PUT');
   expect(saves.map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(['csrf-0']);
