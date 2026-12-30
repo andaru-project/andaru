@@ -294,9 +294,9 @@ func (l *StateLock) ClearPending(generationID int, phase string) error {
 	return DropPending(l.stateDir)
 }
 
-// DropPending removes whatever transition is staged in stateDir, readable or not. Only a boot may: the helper and the
-// rollback timer of any it finds went with the reboot. It takes no lock, so it makes none where there is none and an
-// unusable one is no obstacle.
+// DropPending removes whatever transition is staged in stateDir, readable or not. Without the lock only a boot may: the
+// helper and the rollback timer of any it finds went with the reboot, and the lock may be missing, which a boot must not
+// change, or unusable.
 func DropPending(stateDir string) error {
 	err := os.Remove(filepath.Join(stateDir, authorizationTransitionName))
 	if errors.Is(err, fs.ErrNotExist) {

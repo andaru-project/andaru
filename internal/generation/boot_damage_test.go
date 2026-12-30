@@ -65,11 +65,12 @@ func TestBootEndsAStagedTransition(t *testing.T) {
 // Damage to what a boot reads beside the generations does not keep the confirmed one from coming back.
 func TestBootRestoresDespiteDamage(t *testing.T) {
 	for _, c := range []struct {
-		name, file string
-		damage     func(path string) error
+		name, file, says string
+		damage           func(path string) error
 	}{
-		{"the authorization's lock is not usable", "authorization.lock", func(path string) error { return os.Chmod(path, 0o666) }},
-		{"the authorization's state is not readable", "authorization.json", func(path string) error { return os.WriteFile(path, []byte("{"), 0o600) }},
+		{"the authorization's lock is not usable", "authorization.lock", "unsafe authorization state file", func(path string) error { return os.Chmod(path, 0o666) }},
+		{"the authorization's state is not readable", "authorization.json", "authorization state is unavailable", func(path string) error { return os.WriteFile(path, []byte("{"), 0o600) }},
+		{"the generations' lock is not usable", "generations/lock", "generations/lock", func(path string) error { return errors.Join(os.Remove(path), os.Mkdir(path, 0o700)) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
@@ -83,8 +84,14 @@ func TestBootRestoresDespiteDamage(t *testing.T) {
 			}
 			b.stage()
 			b.reboot()
-			if err := b.r.Boot(t.Context()); err == nil {
-				t.Error("boot says nothing of the damage")
+			b.r.failAt = func(step string) error { // so the last write has the pointers to correct
+				if step == "boot:pointers-pending" {
+					return errors.New("the disk is full")
+				}
+				return nil
+			}
+			if err := b.r.Boot(t.Context()); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("boot does not say %q: %v", c.says, err)
 			}
 			b.wantRestored()
 			b.wantNoTransition()
@@ -170,10 +177,22 @@ func TestBootFencesAfterTheRestoreTimedOut(t *testing.T) {
 	})
 }
 
-// A generation without a filter whose files cannot be placed leaves no host without both.
+// A generation whose files cannot all be placed keeps its filter, or gets the bare one when it has none; either way the
+// ports left without a file stay down.
 func TestBootFencesAGenerationHalfPlaced(t *testing.T) {
+	b := halfPlaced(t, one)
+	b.wantBare(true)
+	b = halfPlaced(t, filtered(one, "11"))
+	if b.net.table != "sha256:11" || !b.exists(catchAllPath[1:]) {
+		t.Fatalf("filter %q, catch-all %v", b.net.table, b.exists(catchAllPath[1:]))
+	}
+}
+
+// halfPlaced boots a host whose confirmed generation holds files, one of which cannot be placed.
+func halfPlaced(t *testing.T, files map[string]string) *bench {
+	t.Helper()
 	b := newBench(t)
-	b.live(one)
+	b.live(files)
 	b.reboot()
 	if err := os.MkdirAll(filepath.Join(b.net.root, netDir, "50-andaru-eth0.network", "in-the-way"), 0o755); err != nil {
 		t.Fatal(err)
@@ -181,20 +200,28 @@ func TestBootFencesAGenerationHalfPlaced(t *testing.T) {
 	if err := b.r.Boot(t.Context()); err == nil {
 		t.Error("boot says nothing of the generation it did not restore")
 	}
-	b.wantBare(true)
+	return b
 }
 
-// The catch-all needs no nft: without it, the factory network's DHCP would run on every port, WAN's too.
+// The catch-all does not wait for nft, which may fail or hang: without it, the factory network's DHCP would run on every
+// port, WAN's too.
 func TestFenceKeepsThePortsDownWithoutNft(t *testing.T) {
 	b := newBench(t)
 	b.live(filtered(one, "11"))
 	b.reboot()
-	b.net.fail = "nft"
-	if err := b.r.Boot(t.Context()); err == nil {
-		t.Error("boot says nothing of the filter that does not load")
+	if err := os.MkdirAll(filepath.Join(b.net.root, "run"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if !b.exists(catchAllPath[1:]) {
-		t.Error("no catch-all")
+	b.net.fail = "nft"
+	ran := false
+	b.net.onRun = func(command string) {
+		ran = true
+		if !b.exists(catchAllPath[1:]) {
+			t.Errorf("no catch-all before %q", command)
+		}
+	}
+	if err := b.r.fence(t.Context()); err == nil || !ran {
+		t.Errorf("fence with nft failing: %v, ran a command: %v", err, ran)
 	}
 }
 

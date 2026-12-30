@@ -141,16 +141,18 @@ func (r Realizer) Boot(ctx context.Context) error {
 // restore puts the confirmed generation, or else the last-known-good one, into /run. It reports whether the host now
 // runs that generation's filter, or runs a generation that has none.
 func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
-	unlock, err := r.lock()
-	if err != nil {
-		return false, err
-	}
-	defer unlock()
 	var noted []error
 	defer func() { result = errors.Join(append(noted, result)...) }()
+	// Nothing else runs this early, so a lock that cannot be used is no reason to stay without a network: on a disk
+	// mounted read-only, neither can.
+	if unlock, err := r.lock(); err != nil {
+		noted = append(noted, err)
+	} else {
+		defer unlock()
+	}
 	authorization, err := r.authorization(ctx)
 	if err != nil {
-		noted = append(noted, err) // the engine's start records the live digest too
+		noted = append(noted, err)
 	}
 	if authorization != nil {
 		defer authorization.Close()
@@ -234,7 +236,8 @@ func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
 		}
 		r.renameMetrics(ctx, g, set)
 		if err := r.place(nil, set); err != nil {
-			return ok, err
+			// Its filter stays, so the ports whose files are missing must not run the factory network.
+			return ok, errors.Join(err, r.place(nil, r.bare()))
 		}
 		// udev set what the files declare; the rest as a verb would, LRO off included, before anything forwards.
 		r.applyOffloads(ctx, set)
