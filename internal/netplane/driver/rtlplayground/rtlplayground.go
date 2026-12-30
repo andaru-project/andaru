@@ -121,7 +121,7 @@ type fdbState struct {
 }
 
 // expire drops cached data that has not refreshed for three periods, or for mibKeep, so a
-// broken login cannot keep stale neighbours alive forever.
+// broken login cannot keep stale neighbours alive forever. The store keeps what is then unavailable a while longer.
 func (t *target) expire(now time.Time) {
 	if now.Sub(t.lldpS.ok) > 3*lldpEvery {
 		t.lldp = nil
@@ -933,7 +933,7 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 		// The read failed and there is no table to replay: the stored one stands in for a while.
 		snap.MarkUnavailable(driver.SectionFDB)
 	}
-	if st.lldp == nil && !st.lldpS.ok.IsZero() && st.password != "" {
+	if st.lldp == nil && !st.lldpS.ok.IsZero() {
 		snap.MarkUnavailable(driver.SectionLLDP) // read once, and failing for so long that the cache expired
 	}
 	for _, n := range st.lldp {

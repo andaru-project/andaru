@@ -867,6 +867,24 @@ func TestFdbStreamRefusedThenFailed(t *testing.T) {
 	})
 }
 
+// A table that was read and then keeps failing until the cache expires is unavailable, also without a password.
+func TestFdbStreamKeepsFailing(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream(oneEntry, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "")
+		f.failStream(http.StatusServiceUnavailable)
+		for range 5 {
+			time.Sleep(fdbEvery)
+			pollAs(t, drv, srv, "")
+		}
+		if snap := pollAs(t, drv, srv, ""); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
+			t.Fatalf("unavailable = %v", snap.Unavailable)
+		}
+	})
+}
+
 // Neighbours that were read once and then fail until the cache expires are unavailable, not gone.
 func TestLldpFailingIsUnavailable(t *testing.T) {
 	f, srv := newFakeSwitch(t)

@@ -143,6 +143,7 @@ func TestOpenWrtRefusesCredentialsOverPlainHTTP(t *testing.T) {
 func TestOpenWrtReusesSession(t *testing.T) {
 	var mu sync.Mutex
 	logins, valid := 0, map[string]bool{}
+	hints := `"code":-32002,"message":"Access denied"` // outside this account's ACL
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Params []json.RawMessage `json:"params"`
@@ -165,8 +166,8 @@ func TestOpenWrtReusesSession(t *testing.T) {
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"Access denied"}}`))
 			return
 		}
-		if obj+"."+method == "luci-rpc.getHostHints" { // outside this account's ACL
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"Access denied"}}`))
+		if obj+"."+method == "luci-rpc.getHostHints" {
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"error":{%s}}`, hints)
 			return
 		}
 		if obj+"."+method == "network.device.status" {
@@ -183,13 +184,14 @@ func TestOpenWrtReusesSession(t *testing.T) {
 		Settings:        map[string]any{"allow_insecure_http": true},
 		ResolvedSecrets: map[string]string{"username": "root", "password": "pw"},
 	}
+	unavailable := true
 	poll := func() {
 		t.Helper()
 		snap, err := drv.Poll(context.Background(), cfg)
 		if err != nil {
 			t.Fatalf("Poll: %v", err)
 		}
-		if !slices.Contains(snap.Unavailable, driver.SectionNeighbors) { // getHostHints is denied
+		if slices.Contains(snap.Unavailable, driver.SectionNeighbors) != unavailable {
 			t.Fatalf("unavailable = %v", snap.Unavailable)
 		}
 	}
@@ -212,6 +214,9 @@ func TestOpenWrtReusesSession(t *testing.T) {
 	if logins != 3 {
 		t.Fatalf("logins after a password change = %d, want 3", logins)
 	}
+	// The package behind luci-rpc is not installed: there is nothing to read.
+	hints, unavailable = `"code":-32000,"message":"Object not found"`, false
+	poll()
 }
 
 // TestOpenWrtSessionLossAndReloginFailure checks that a session lost right after login is
