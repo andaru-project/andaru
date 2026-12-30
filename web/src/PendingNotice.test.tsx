@@ -21,8 +21,18 @@ afterEach(() => vi.useRealTimers());
 
 it('says saved changes are not applied when the engine reports unapplied changes', () => {
   render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }));
+  expect(screen.getByRole('status', { name: 'Saved changes are not applied yet' })).toHaveTextContent('Saved changes are not applied yet');
+  // Drawn as a button, which styles.css makes 44 px high on a phone.
+  const review = screen.getByRole('link', { name: 'Review and apply' });
+  expect(review).toHaveAttribute('href', '/changes');
+  expect(review).toHaveClass('mantine-Button-root');
+});
+
+// The page is open to every account that may read the configuration; it holds back Apply by itself.
+it('shows the way to the changes to an account that may not apply', () => {
+  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }, session(['configuration.read', 'configuration.confirm'])));
   expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');
-  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+  expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/changes');
 });
 
 it('trusts applies.unapplied even when head is not newer than the newest apply (e.g. boot fallback)', () => {
@@ -118,6 +128,7 @@ it('offers Confirm and Roll back while an apply awaits confirmation', async () =
   render(notice(awaiting(deadline), admin, onChanged));
 
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
   expect(onChanged).toHaveBeenCalled();
@@ -149,6 +160,19 @@ it('hides Confirm without configuration.confirm', () => {
   render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read', 'configuration.apply'])));
   expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
+});
+
+it('hides Roll back without configuration.apply', () => {
+  render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read', 'configuration.confirm'])));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Roll back' })).not.toBeInTheDocument();
+});
+
+it('shows a reader when an awaited confirmation ends, without Confirm and Roll back', () => {
+  render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read'])));
+  expect(screen.getByRole('status')).toHaveTextContent(`Applied, awaiting confirmation: rolls back at ${clock('2026-11-21T12:00:00Z')}`);
+  expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/changes');
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
 it.each([

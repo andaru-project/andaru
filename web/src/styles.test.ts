@@ -26,6 +26,11 @@ it('gives each colour it took out of light-dark() its dark value under the dark 
   for (const name of ['--andaru-ground', '--andaru-error-text', '--andaru-warning-text', '--andaru-diff-old', '--andaru-diff-new']) expect(dark).toContain(`${name}:`);
 });
 
+// The rule for links inside an alert would write a button's text in the alert's ink, 2.7:1 on the button's blue.
+it('leaves a link drawn as a button inside an alert its own colours', () => {
+  expect(read('src/styles.css')).toContain('.mantine-Alert-root a:not(.mantine-Button-root) {');
+});
+
 // The navbar is as tall as the viewport: the links under the fold are reached by scrolling it.
 it('scrolls the navigation', () => {
   expect(/\.app-navbar \{[^}]*overflow-y: auto/.test(read('src/styles.css'))).toBe(true);
