@@ -30,7 +30,7 @@ function pretty(value: unknown) {
 }
 
 function FindingsList({ findings }: { findings: Finding[] }) {
-  return <List>{findings.map((finding, index) => <List.Item key={index}>{finding.message}{finding.path && <> <Code>{finding.path}</Code></>}</List.Item>)}</List>;
+  return <List size="sm">{findings.map((finding, index) => <List.Item key={index}>{finding.message}{finding.path && <> <Code>{finding.path}</Code></>}</List.Item>)}</List>;
 }
 
 // Refusal is why the last press of Apply applied nothing, as far as this page knows.
@@ -53,8 +53,10 @@ function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeR
   }, []);
   return (
     <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.refused && t('changes.refused')}>
-      {refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}
-      {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
+      <Stack gap="xs">
+        <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>
+        {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
+      </Stack>
     </Alert>
   );
 }
