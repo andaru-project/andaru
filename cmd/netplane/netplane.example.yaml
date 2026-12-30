@@ -62,8 +62,8 @@ targets:
       # The firmware has no TLS, so the optional password crosses the LAN unencrypted.
       allow_insecure_http: true
     # Optional: uncomment and set RTL_SWITCH_PASS to add LLDP, LAG and the management IP, and
-    # the forwarding table of firmware without /fdb on the exporter. The driver keeps a single login session (the firmware has 4)
-    # and refreshes this data slowly.
+    # the forwarding table where the exporter does not serve /fdb. The driver keeps a single
+    # login session (the firmware has 4) and refreshes this data slowly.
     # secrets:
     #   password: "${RTL_SWITCH_PASS}"
 

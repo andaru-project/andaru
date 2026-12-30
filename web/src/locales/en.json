@@ -5118,7 +5118,7 @@
   "netplane.targets.field.skipVerify": "Accept any certificate",
   "netplane.targets.field.skipVerify.description": "For a device with a self-signed certificate. Its identity is then not checked.",
   "netplane.targets.field.snmpVersion": "SNMP version",
-  "netplane.targets.field.switchPassword.description": "Optional. With it, neighbors and link groups are read too, and learned addresses from firmware that shares them only after a login. The switch has no encryption, so also allow sending credentials without it.",
+  "netplane.targets.field.switchPassword.description": "Optional. With it, neighbors and link groups are read too, and learned addresses too where the switch does not publish them with its metrics. The switch has no encryption, so also allow sending credentials without it.",
   "netplane.targets.field.unifiKey.description": "Enter an API key, or a user name and password.",
   "netplane.targets.field.unifiOs": "UniFi OS console",
   "netplane.targets.field.unifiOs.description": "Turn this off for a UniFi Network application installed on its own server.",

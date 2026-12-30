@@ -119,7 +119,7 @@ SNMP with 32 bits only, and at full speed such a counter of a 1 Gbit/s port star
 
 **Last poll** says when Andaru last read each device, whether it could and, if not, why. An
 RTLPlayground switch that refuses its password still counts as read, because its metrics need no password:
-check the password if the switch's neighbors are missing, or its forwarding table on older firmware. It is read about
+check the password if the switch's neighbors are missing, or its forwarding table where the switch's metrics address does not serve it. It is read about
 every 30 seconds at most.
 
 Use **Edit** to change a device or replace its credentials, and **Remove** to take it off
