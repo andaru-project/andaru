@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
@@ -464,5 +465,62 @@ func TestReconciledRestoreGivesTheConsoleTheRestoredPassword(t *testing.T) {
 	}
 	if len(given) != 1 || !identity.MatchConsoleHash(given[0], []byte("reconciled-console-secret-2026")) {
 		t.Fatalf("the console was given %d hashes", len(given))
+	}
+}
+
+// A restore whose client goes away once it publishes is finished: left half done, the next save of anything, such as a
+// device, would keep the engine from starting.
+func TestRestoreIsFinishedWithoutItsClient(t *testing.T) {
+	requireRoot(t)
+	root := privateTestDir(t)
+	stateDir := filepath.Join(root, "state")
+	configuration, err := config.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer configuration.Close()
+	identities, err := identity.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer identities.Close()
+	if _, _, err = identities.BootstrapAdmin(t.Context(), "someadmin", "Some", []byte("correct-horse-battery-9")); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	settings, err := configuration.Export(t.Context(), "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := identities.ExportBackup(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	coordinator := newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir)
+	coordinator.crash = func(point string) error {
+		if point == "after-config-publication" {
+			leave()
+		}
+		return nil
+	}
+	if _, err = coordinator.Execute(ctx, coordinatedRestoreRequest{
+		OperationID: "restore-client-gone", Fingerprint: []byte("restore-client-gone"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef",
+		ExpectedSavedVersion: settings.SavedVersion, ExpectedIdentityRevision: accounts.IdentityRevision,
+		Configuration: config.RestoreDocuments{Configuration: settings.Configuration},
+		Identity:      identity.RestoreDocuments{Users: accounts.Users, UserCredentials: accounts.UserCredentials},
+	}); err != nil {
+		t.Errorf("the restore was left half done: %v", err)
+	}
+	if err := configuration.SaveNetplaneDevices(t.Context(), config.SystemActor(), config.NetplaneDevice{ID: "sw", Driver: "snmp", Endpoint: "192.0.2.7", PollInterval: time.Minute, Version: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir).Reconcile(t.Context()); err != nil {
+		t.Fatalf("the engine does not start again: %v", err)
 	}
 }

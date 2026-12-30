@@ -7,7 +7,9 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"maps"
 	"reflect"
+	"slices"
 )
 
 // Valid reports whether raw is one complete JSON value within the application's token limits.
@@ -40,6 +42,16 @@ func Valid(raw []byte, allowNull bool) bool {
 			complete = true
 		}
 	}
+}
+
+// Unfit is the first key, in order, whose value Valid refuses without nulls, such as an empty value or a fraction.
+func Unfit(values map[string]any) (key string, unfit bool) {
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		if raw, err := json.Marshal(values[key]); err != nil || !Valid(raw, false) {
+			return key, true
+		}
+	}
+	return "", false
 }
 
 // PlainTypes is err, a decoder's, with a value refused for a named string type reported as refused for a string: the

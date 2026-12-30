@@ -190,7 +190,7 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   const endpoint = endpointError(draft);
   if (endpoint) errors.endpoint = endpoint;
   const seconds = Number(draft.pollSeconds);
-  if (!(seconds >= pollSecondsRange.minimum && seconds <= pollSecondsRange.maximum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', pollSecondsRange);
+  if (!(Number.isInteger(seconds) && seconds >= pollSecondsRange.minimum && seconds <= pollSecondsRange.maximum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', pollSecondsRange);
   const fields = visibleFields(draft, saved);
   for (const { key, required } of fields) {
     if (required && draft.values[key] === '') errors[key] = t('netplane.targets.error.required');
@@ -218,6 +218,7 @@ export function targetWrite(draft: TargetDraft, saved?: TargetConfig): TargetWri
     else if (toggle ? value !== toggle.on : value !== '') settings[key] = typeof value === 'string' ? value.trim() : value;
   }
   return {
+    expected_version: saved?.version ?? '0',
     id: draft.id,
     name: draft.name.trim(),
     driver: draft.driver,

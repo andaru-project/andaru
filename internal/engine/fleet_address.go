@@ -21,6 +21,7 @@ const (
 	fleetAddressDefaultRoute msg.Key = "api.fleet.addressDefaultRoute"
 	fleetAddressUnchecked    msg.Key = "api.fleet.addressUnchecked"
 	fleetAddressUplink       msg.Key = "api.fleet.addressUplink"
+	fleetUnixSocketForbidden msg.Key = "api.fleet.unixSocketForbidden"
 )
 
 // ipsecRouteTable is where strongSwan puts the routes of policy-based connections, and only while their policies

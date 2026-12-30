@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package engine
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
+	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
+	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
+	npstore "github.com/andaru-project/andaru/internal/netplane/store"
+)
+
+// memoryDevices stands for the configuration store, with its versions; TestFleetSavesInTheConfiguration uses the real
+// one.
+type memoryDevices struct {
+	saved   map[string]config.NetplaneDevice
+	version int
+	err     error
+	readErr error
+}
+
+func (m *memoryDevices) NetplaneDevices(context.Context) ([]config.NetplaneDevice, error) {
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
+	return slices.SortedFunc(maps.Values(m.saved), func(a, b config.NetplaneDevice) int { return strings.Compare(a.ID, b.ID) }), nil
+}
+
+func (m *memoryDevices) check(id string, expected config.Version) error {
+	have := config.Version("0")
+	if d, ok := m.saved[id]; ok {
+		have = d.Version
+	}
+	if have != expected {
+		return &config.Fault{Code: "PRECONDITION_FAILED"}
+	}
+	return m.err
+}
+
+func (m *memoryDevices) SaveNetplaneDevices(_ context.Context, _ authz.Actor, devices ...config.NetplaneDevice) error {
+	if len(devices) > 100 { // as the store does
+		return &config.Fault{Code: "VALIDATION_FAILED"}
+	}
+	for _, d := range devices {
+		if path, refused := d.Check(); refused != nil {
+			return &config.Fault{Code: "VALIDATION_FAILED", Details: []config.FieldError{{Path: path, Message: refused.Error()}}}
+		}
+		if err := m.check(d.ID, d.Version); err != nil {
+			return err
+		}
+	}
+	m.version++
+	for _, d := range devices {
+		if m.saved == nil {
+			m.saved = map[string]config.NetplaneDevice{}
+		}
+		d.Version = config.Version(strconv.Itoa(m.version))
+		m.saved[d.ID] = d
+	}
+	return nil
+}
+
+func (m *memoryDevices) DeleteNetplaneDevice(_ context.Context, _ authz.Actor, id string, expected *config.Version) error {
+	if expected == nil {
+		return &config.Fault{Code: "PRECONDITION_REQUIRED"}
+	}
+	if _, ok := m.saved[id]; !ok {
+		return &config.Fault{Code: "NOT_FOUND"}
+	}
+	if err := m.check(id, *expected); err != nil {
+		return err
+	}
+	m.version++
+	delete(m.saved, id)
+	return nil
+}
+
+// oldInstallation writes what an older version left: targets in netplane.db, and credentials in the encrypted file.
+func oldInstallation(t *testing.T, dir string, targets []npdriver.TargetConfig, credentials map[string]map[string]string) {
+	t.Helper()
+	st, err := npstore.Open(t.Context(), filepath.Join(dir, "netplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets {
+		if err := st.UpsertTarget(t.Context(), target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := json.Marshal(credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, aead.NonceSize())
+	for name, data := range map[string][]byte{"fleet.key": key, "fleet-secrets.enc": aead.Seal(nonce, nonce, plain, nil)} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func oldTarget(id string) npdriver.TargetConfig {
+	return npdriver.TargetConfig{ID: id, Name: "Old " + id, Driver: "snmp", Endpoint: "192.0.2.7", Enabled: false, PollInterval: 30 * time.Second, Settings: map[string]any{"version": "2c"}}
+}
+
+func filesLeft(t *testing.T, dir string) []string {
+	t.Helper()
+	left, err := filepath.Glob(filepath.Join(dir, "fleet*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return left
+}
+
+func openMoved(t *testing.T, dir string, devices fleetDevices, log *strings.Builder) *fleetService {
+	t.Helper()
+	fleet, err := openFleetService(t.Context(), dir, "", devices, localHostSource{}, slog.New(slog.NewTextHandler(log, nil)))
+	if err != nil {
+		t.Fatalf("the engine starts without its fleet: %v", err)
+	}
+	t.Cleanup(func() { _ = fleet.Close() })
+	return fleet
+}
+
+func TestFleetMovesOldDevices(t *testing.T) {
+	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	slow, fast := oldTarget("slow"), oldTarget("fast")
+	slow.PollInterval, fast.PollInterval, slow.Enabled = time.Hour, time.Second, true
+	oldInstallation(t, dir, []npdriver.TargetConfig{slow, fast, {ID: fleetLocalTargetID}}, map[string]map[string]string{"slow": {"community": "one", "empty": ""}, "gone": {"community": "x"}})
+	st, err := npstore.Open(t.Context(), filepath.Join(dir, "netplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: "slow", CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fleet := openMoved(t, dir, devices, log)
+	got := devices.saved
+	if len(got) != 2 || devices.version != 1 || got["slow"].PollInterval != config.NetplaneMaxPollInterval || got["fast"].PollInterval != config.NetplaneMinPollInterval ||
+		got["slow"].Settings["version"] != "2c" || len(got["slow"].Secrets) != 1 || got["slow"].Secrets["community"] != "one" || got["slow"].Name != "Old slow" {
+		t.Fatalf("moved %+v in %d versions", got, devices.version)
+	}
+	if !got["slow"].Enabled || got["fast"].Enabled {
+		t.Fatalf("turned on or off by the move: %+v", got)
+	}
+	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 {
+		t.Fatalf("the readings of a moved device went with its old row: %+v, %v", state, err)
+	}
+	if fleet.targets["slow"].ResolvedSecrets["community"] != "one" {
+		t.Fatal("the moved device is not polled with its credential")
+	}
+	if left, _ := fleet.store.ListTargets(t.Context()); len(left) != 0 || len(filesLeft(t, dir)) != 0 || log.Len() != 0 {
+		t.Fatalf("left behind: %+v %v %s", left, filesLeft(t, dir), log)
+	}
+}
+
+// An interruption after the save finds the devices saved, and removes what is left without saving them again.
+func TestFleetMoveResumes(t *testing.T) {
+	dir, log := t.TempDir(), &strings.Builder{}
+	changed := config.NetplaneDevice{ID: "a", Name: "Changed since", Driver: "snmp", Endpoint: "192.0.2.8", PollInterval: time.Minute, Version: "4"}
+	devices := &memoryDevices{saved: map[string]config.NetplaneDevice{"a": changed}, version: 4}
+	oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a")}, map[string]map[string]string{"a": {"community": "one"}})
+	fleet := openMoved(t, dir, devices, log)
+	if devices.version != 4 || devices.saved["a"].Name != "Changed since" || len(filesLeft(t, dir)) != 0 || fleet.old != nil {
+		t.Fatalf("resumed: %+v, files %v", devices.saved, filesLeft(t, dir))
+	}
+	// Only the key was left.
+	if err := os.WriteFile(filepath.Join(dir, "fleet.key"), make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&oldTargets{store: fleet.store, dir: dir}).move(t.Context(), devices); err != nil || len(filesLeft(t, dir)) != 0 {
+		t.Fatalf("the key stays: %v %v", err, filesLeft(t, dir))
+	}
+}
+
+// A device whose old copy could not be deleted, and that was removed since, by the operator or by a restore, does not
+// come back.
+func TestFleetMoveBringsNoRemovedDeviceBack(t *testing.T) {
+	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a"), oldTarget("b")}, nil)
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(dir, "netplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER stuck BEFORE DELETE ON targets BEGIN SELECT RAISE(ABORT, 'stuck'); END`); err != nil {
+		t.Fatal(err)
+	}
+	fleet := openMoved(t, dir, devices, log)
+	if left, _ := fleet.store.ListTargets(t.Context()); len(devices.saved) != 2 || len(left) != 2 {
+		t.Fatalf("saved %+v, left %+v", devices.saved, left)
+	}
+	if rec := callFleet(fleet, "DELETE", "/targets/a", "", `"a.1"`); rec.Code != 200 {
+		t.Fatalf("remove = %d: %s", rec.Code, rec.Body)
+	}
+	delete(devices.saved, "b") // as a restore does
+	fleet.catchUp(t.Context())
+	if len(devices.saved) != 0 {
+		t.Fatalf("back again: %+v", devices.saved)
+	}
+	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER stuck`); err != nil {
+		t.Fatal(err)
+	}
+	fleet.catchUp(t.Context())
+	if left, _ := fleet.store.ListTargets(t.Context()); len(devices.saved) != 0 || len(left) != 0 || len(filesLeft(t, dir)) != 0 {
+		t.Fatalf("saved %+v, left %+v %v", devices.saved, left, filesLeft(t, dir))
+	}
+}
+
+func TestFleetMoveIsTriedAgain(t *testing.T) {
+	dir, log := t.TempDir(), &strings.Builder{}
+	devices := &memoryDevices{err: errors.New("the disk is full")}
+	oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a")}, map[string]map[string]string{"a": {"community": "TEST_ONLY"}})
+	fleet := openMoved(t, dir, devices, log)
+	if len(devices.saved) != 0 || len(filesLeft(t, dir)) != 2 || !strings.Contains(log.String(), "the disk is full") || strings.Contains(log.String(), "TEST_ONLY") {
+		t.Fatalf("after a failed save: %+v %v %s", devices.saved, filesLeft(t, dir), log)
+	}
+	devices.err = nil
+	fleet.catchUp(t.Context())
+	if devices.saved["a"].Secrets["community"] != "TEST_ONLY" || len(filesLeft(t, dir)) != 0 || fleet.targets["a"].Name != "Old a" {
+		t.Fatalf("after the next save: %+v %v", devices.saved, filesLeft(t, dir))
+	}
+}
+
+// A device the configuration refuses holds back no other, and stays with its credentials until it is settled.
+func TestFleetMoveKeepsRefusedDevices(t *testing.T) {
+	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	bad := oldTarget("bad")
+	bad.Endpoint = "https://admin:pw@192.0.2.9"
+	oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a"), bad, oldTarget("c")}, map[string]map[string]string{"bad": {"community": "one"}})
+	fleet := openMoved(t, dir, devices, log)
+	left, _ := fleet.store.ListTargets(t.Context())
+	if len(devices.saved) != 2 || len(left) != 1 || left[0].ID != "bad" || len(filesLeft(t, dir)) != 2 || !strings.Contains(log.String(), "bad") || strings.Contains(log.String(), "admin:pw") {
+		t.Fatalf("saved %+v, left %+v %v, log %s", devices.saved, left, filesLeft(t, dir), log)
+	}
+	// Removing it leaves nothing to move.
+	if rec := callFleet(fleet, "DELETE", "/targets/bad", "", ""); rec.Code != 200 {
+		t.Fatalf("remove = %d: %s", rec.Code, rec.Body)
+	}
+	fleet.catchUp(t.Context())
+	if len(filesLeft(t, dir)) != 0 || fleet.old != nil {
+		t.Fatalf("files left: %v", filesLeft(t, dir))
+	}
+}
+
+func TestFleetMoveWithUnreadableCredentials(t *testing.T) {
+	for name, spoil := range map[string]func(string) error{
+		"another key": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "fleet.key"), []byte(strings.Repeat("k", 32)), 0o600)
+		},
+		"no key": func(dir string) error { return os.Remove(filepath.Join(dir, "fleet.key")) },
+		"a short file": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "fleet-secrets.enc"), []byte("x"), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+			oldInstallation(t, dir, []npdriver.TargetConfig{oldTarget("a")}, map[string]map[string]string{"a": {"community": "one"}})
+			if err := spoil(dir); err != nil {
+				t.Fatal(err)
+			}
+			fleet := openMoved(t, dir, devices, log)
+			left, _ := fleet.store.ListTargets(t.Context())
+			if len(devices.saved) != 0 || len(left) != 1 || len(filesLeft(t, dir)) == 0 || log.Len() == 0 {
+				t.Fatalf("saved %+v, left %+v %v, log %q", devices.saved, left, filesLeft(t, dir), log)
+			}
+			// Added again, it needs nothing of the file.
+			if rec := callFleet(fleet, "POST", "/targets", `{"id":"a","driver":"snmp","endpoint":"192.0.2.7","expected_version":"0","secrets":{"community":"two"}}`, ""); rec.Code != 200 {
+				t.Fatalf("add = %d: %s", rec.Code, rec.Body)
+			}
+			fleet.catchUp(t.Context())
+			if len(filesLeft(t, dir)) != 0 || devices.saved["a"].Secrets["community"] != "two" {
+				t.Fatalf("files left %v, saved %+v", filesLeft(t, dir), devices.saved)
+			}
+		})
+	}
+}
+
+func TestFleetMovesManyDevices(t *testing.T) {
+	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
+	var targets []npdriver.TargetConfig
+	for i := range 101 { // one more than a save takes
+		targets = append(targets, oldTarget(fmt.Sprintf("d%d", i)))
+	}
+	oldInstallation(t, dir, targets, nil)
+	openMoved(t, dir, devices, log)
+	if len(devices.saved) != len(targets) || devices.version != len(targets) {
+		t.Fatalf("moved %d devices in %d versions", len(devices.saved), devices.version)
+	}
+}

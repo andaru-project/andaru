@@ -35,3 +35,16 @@ func TestValidProfile(t *testing.T) {
 		})
 	}
 }
+
+func TestUnfit(t *testing.T) {
+	for want, settings := range map[string]map[string]any{
+		"":        {"version": "2c", "port": 161, "secure": false, "empty": map[string]any{}},
+		"port":    {"version": "2c", "port": nil},
+		"timeout": {"timeout": 1.5, "zone": nil},
+		"list":    {"list": []any{map[string]any{"a": nil}}},
+	} {
+		if key, unfit := Unfit(settings); key != want || unfit != (want != "") {
+			t.Errorf("Unfit(%v) = %q, %v, want %q", settings, key, unfit, want)
+		}
+	}
+}

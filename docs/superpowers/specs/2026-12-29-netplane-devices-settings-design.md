@@ -90,27 +90,34 @@ The service follows the saved head. After its own saves, and whenever another sa
 import) changes the head, it reads the devices and compares each with the one it is polling, credentials included. A
 device that is new, changed or removed is replaced in the poller, and results of polls still running then are dropped,
 as they are today. What was observed through a device that was removed or turned off is deleted, whichever save did it,
-so its last state is not shown as current. One that did not change keeps its state and its schedule.
+so its last state is not shown as current. One that did not change keeps its state.
+
+Following the saved head polls nothing: as before, a device is polled when someone reads the devices and its next poll
+is due, which a new or changed one's is. A save that changes a device ends the polls that run, and the next read starts
+them again. Other saves leave them alone.
 
 `netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
 it.
 
-If the devices cannot be read, the service keeps polling those it has and logs the reason.
+If the devices cannot be read, the service keeps polling those it has, logs the reason, and reads them again 15 seconds
+later.
 
 ## 3. Moving existing devices
 
-At start, after the engine has finished an interrupted restore and before polling begins:
+At start, after the engine has finished an interrupted restore and before any device can be polled:
 
 1. Read the rows of `targets` except the built-in `local`, and decrypt `fleet-secrets.enc`.
 2. Leave out devices whose ID the saved configuration has, or had since the engine started: a move that was interrupted
    after its save. What is saved wins, a removal included. Only their old rows are left to delete.
 3. Save the rest, with their credentials, as one change made by the system. When it is refused, each device is
-   saved by itself. An interval outside 5 seconds to 10 minutes, which old versions accepted, becomes the nearest limit.
-4. Delete the moved rows, then `fleet-secrets.enc`, then `fleet.key`.
+   saved by itself. An interval outside 5 seconds to 10 minutes, or with a fraction of a second, which old
+   versions accepted, becomes the nearest one allowed.
+4. Delete the moved rows, but nothing observed of the devices, then `fleet-secrets.enc`, then `fleet.key`.
 
 Every step can be repeated, so an interruption at any point is finished by the next attempt. If any step fails, the
 engine starts all the same, polls what is saved, logs the failure without any credential, and tries again after the
-next save and at the next start. Old files are deleted only after the save that holds their contents.
+next save and at the next start. Only a save that the storage fails halfway stops the engine, as every such save does,
+and systemd starts it again. Old files are deleted only after the save that holds their contents.
 
 Some things cannot be moved, and are never thrown away silently:
 
@@ -246,7 +253,7 @@ more.
 
 - Store: a device and its credential are saved together; when the secrets cannot be written neither is; a stale, a
   missing and a zero version; a removed ID used again; credentials dropped with their device; no apply asked for.
-- Service: a restored, changed or removed device reaches the poller; an unchanged one is not disturbed.
+- Service: a restored, changed or removed device reaches the poller; an unchanged one keeps its state.
 - Move: complete; interrupted after each step; a failed save, then a retry; a device removed while its old row stays; a
   refused device; an unreadable file; an engine that starts through all of them.
 - Export: no export's configuration names a device; a restore without the part keeps devices; one with it replaces

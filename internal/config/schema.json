@@ -1650,6 +1650,7 @@
           },
           "additionalProperties": false
         },
+        "netplane": {"type": "object", "properties": {"devices": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/netplaneDeviceStored"}}}, "additionalProperties": false},
         "ddns": {
           "type": "array",
           "maxItems": 256,
@@ -1953,6 +1954,7 @@
           },
           "additionalProperties": false
         },
+        "netplane": {"type": "object", "properties": {"devices": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/netplaneDeviceView"}}}, "additionalProperties": false},
         "ddns": {
           "type": "array",
           "maxItems": 256,
@@ -8980,6 +8982,41 @@
             "id"
           ]
         }
+      ],
+      "unevaluatedProperties": false
+    },
+    "netplaneDeviceFields": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "name": {"type": "string"},
+        "driver": {"type": "string", "minLength": 1, "maxLength": 64},
+        "endpoint": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "enabled": {"type": "boolean"},
+        "pollInterval": {"type": "integer"},
+        "settings": {"type": "object", "maxProperties": 64},
+        "secrets": {"type": "object", "maxProperties": 16, "propertyNames": {"pattern": "^[A-Za-z0-9_.-]{1,64}$"}}
+      },
+      "required": ["id", "name", "driver", "endpoint", "enabled", "pollInterval"]
+    },
+    "netplaneDeviceStored": {
+      "allOf": [
+        {"$ref": "#/$defs/netplaneDeviceFields"},
+        {"type": "object", "properties": {"secrets": {"type": "object", "additionalProperties": {"$ref": "#/$defs/secretRef"}}}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "netplaneDeviceWrite": {
+      "allOf": [
+        {"$ref": "#/$defs/netplaneDeviceFields"},
+        {"type": "object", "properties": {"secrets": {"type": "object", "additionalProperties": {"oneOf": [{"allOf": [{"$ref": "#/$defs/secretWrite"}, {"properties": {"set": {"minLength": 1}}}]}, {"type": "object", "maxProperties": 0}]}}}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "netplaneDeviceView": {
+      "allOf": [
+        {"$ref": "#/$defs/netplaneDeviceFields"},
+        {"type": "object", "properties": {"secrets": {"type": "object", "additionalProperties": {"$ref": "#/$defs/secretView"}}}}
       ],
       "unevaluatedProperties": false
     },

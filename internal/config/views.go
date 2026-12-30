@@ -211,7 +211,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			view.Kind = pki.TLSCryptKeyKind(coreValue(secrets, x.KeyRef.Secret)).String()
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService, *oidcSettings, *pfbCredentials, *pfbIPSettings:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService, *oidcSettings, *pfbCredentials, *pfbIPSettings, *netplaneDevice:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -398,6 +398,15 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			section["ipSettings"] = v.Value
 		}
 		if d["pfblockerng"], e = json.Marshal(section); e != nil {
+			return SnapshotView{}, e
+		}
+	}
+	if devices := s.Config.Netplane.Devices; len(devices) > 0 {
+		views, e := viewSlice(devices, CollectionNetplaneDevices, func(n *netplaneDevice) string { return n.ID }, s)
+		if e != nil {
+			return SnapshotView{}, e
+		}
+		if d["netplane"], e = json.Marshal(map[string]any{"devices": views}); e != nil {
 			return SnapshotView{}, e
 		}
 	}

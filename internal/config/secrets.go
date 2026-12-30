@@ -276,6 +276,12 @@ func heldSecrets(d *declaration) []heldSecret {
 	for _, s := range d.PfBlockerNG.IPSettings.secrets() {
 		out = append(out, heldSecret{key: listKey(CollectionPfBlockerNGIPSettings), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
+	for i := range d.Netplane.Devices {
+		n := &d.Netplane.Devices[i]
+		for _, s := range n.secrets() {
+			out = append(out, heldSecret{key: objectKey{CollectionNetplaneDevices, n.ID}, scope: "core", path: fmt.Sprintf("/netplane/devices/%d%s", i, s.path), ref: s.ref})
+		}
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -328,6 +334,8 @@ func secretKind(collection Collection) string {
 		return "metrics"
 	case CollectionOIDC:
 		return "oidc"
+	case CollectionNetplaneDevices:
+		return netplaneSecretKind
 	case CollectionPfBlockerNGCredentials, CollectionPfBlockerNGIPSettings:
 		return "pfblockerng"
 	default:
@@ -356,7 +364,7 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 		return ipsecSecretFields(value)
 	case CollectionOpenVPN:
 		return openvpnSecretFields(value)
-	case CollectionDDNS, CollectionPfBlockerNGCredentials:
+	case CollectionDDNS, CollectionPfBlockerNGCredentials, CollectionNetplaneDevices:
 		return ddnsSecretFields(value)
 	case CollectionPfBlockerNGIPSettings:
 		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}

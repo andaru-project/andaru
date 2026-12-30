@@ -119,7 +119,20 @@ check the password if the switch's neighbors and forwarding table are missing. I
 every 30 seconds at most.
 
 Use **Edit** to change a device or replace its credentials, and **Remove** to take it off
-the screens. You need the `status.read` and `configuration.read` permissions to see this
+the screens. If someone else changed the device after you opened it, Andaru refuses your
+change instead of undoing theirs: close the form, open it again, and repeat your change.
+
+Devices are saved with the rest of Andaru's settings, and their credentials with its other
+secrets. An appliance that kept them in files of their own (`fleet-secrets.enc` and
+`fleet.key`) moves them when it starts and then deletes those files. If a device cannot be
+moved, the log of the engine names it and says why, and the files stay with every
+credential they hold, also those you change or remove later. Add that device again, and drop
+the old one with `DELETE /api/v1/fleet/targets/<id>`.
+
+A [portable backup](operations.md#portable-backups-system--backups) and a
+[settings repository](settings-sync.md) leave the devices out.
+
+You need the `status.read` and `configuration.read` permissions to see this
 list, and `configuration.write` to change it.
 
 What to prepare on each type of device is described in

@@ -51,6 +51,7 @@ const (
 	changesJSONInvalid                 msg.Key = "config.changes.jsonInvalid"
 	changesLocalLabelInvalid           msg.Key = "config.changes.localLabelInvalid"
 	changesManifestOnlyForAddonReplace msg.Key = "config.changes.manifestOnlyForAddonReplace"
+	changesNetplaneSecretUnresolved    msg.Key = "config.changes.netplaneSecretUnresolved"
 	changesNothingToDelete             msg.Key = "config.changes.nothingToDelete"
 	changesObjectExists                msg.Key = "config.changes.objectExists"
 	changesObjectExpected              msg.Key = "config.changes.objectExpected"
@@ -344,6 +345,7 @@ var (
 		CollectionPfBlockerNGIPFeeds,
 		CollectionPfBlockerNGScripts,
 		CollectionPfBlockerNGCredentials,
+		CollectionNetplaneDevices,
 	}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
@@ -549,6 +551,9 @@ func objects(d *declaration) map[objectKey]any {
 	if d.PfBlockerNG.IPSettings != nil {
 		m[listKey(CollectionPfBlockerNGIPSettings)] = d.PfBlockerNG.IPSettings
 	}
+	for i := range d.Netplane.Devices {
+		m[objectKey{CollectionNetplaneDevices, d.Netplane.Devices[i].ID}] = &d.Netplane.Devices[i]
+	}
 	return m
 }
 
@@ -745,7 +750,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		if target == nil {
 			continue
 		}
-		if _, exists := value["id"]; exists && op.Op == OpCreate && op.Collection != CollectionAddons && op.Collection != CollectionPfBlockerNGIPFeeds {
+		if _, exists := value["id"]; exists && op.Op == OpCreate && op.Collection != CollectionAddons && op.Collection != CollectionPfBlockerNGIPFeeds && op.Collection != CollectionNetplaneDevices {
 			// Before the schema, which would refuse every field beside an invalid id: unevaluatedProperties.
 			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned)), i)
 			continue
@@ -794,11 +799,17 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("STORE_UNAVAILABLE", "", msg.New(changesIDAllocationFailed))
 			}
 			assigned := input.assigned[i]
-			if op.Collection == CollectionPfBlockerNGIPFeeds { // one of the catalog keeps its ID; any other create names none
+			// A feed of the catalog keeps its ID; any other create names none. A Netplane device's is its caller's.
+			if op.Collection == CollectionPfBlockerNGIPFeeds || op.Collection == CollectionNetplaneDevices {
 				assigned, _ = value["id"].(string)
 			}
 			if assigned != "" {
 				key := objectKey{op.Collection, assigned}
+				if v := versionOf(current, key); before[key] != nil && op.Collection == CollectionNetplaneDevices {
+					// Its version is part of the change: someone else added it meanwhile.
+					pick(&Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}, Current: &Current{Kind: "object", Collection: key.Collection, ID: key.ID, Version: v.Version}}, i)
+					continue
+				}
 				if _, exists := before[key]; exists || duplicates[key] {
 					pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesObjectExists)), i)
 					continue
@@ -890,6 +901,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		if op.Collection == CollectionDDNS {
 			if path, e := prepareDDNS(value, before[key]); path != "" {
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
+			}
+		}
+		if op.Collection == CollectionNetplaneDevices {
+			var held map[string]*secretReference
+			if old, ok := before[key].(*netplaneDevice); ok {
+				held = old.Secrets
+			}
+			if path, e := keepSecrets(value, held); path != "" {
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
@@ -1035,6 +1055,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, e
 	}
 	if d.PfBlockerNG.Credentials, e = rewrite(d.PfBlockerNG.Credentials, CollectionPfBlockerNGCredentials, writes, deleted, createKeys, func(x pfbCredentials) string { return x.ID }); e != nil {
+		return empty, e
+	}
+	if d.Netplane.Devices, e = rewrite(d.Netplane.Devices, CollectionNetplaneDevices, writes, deleted, createKeys, func(x netplaneDevice) string { return x.ID }); e != nil {
 		return empty, e
 	}
 	// Before the secrets are pruned and the result is validated: the write it allows saves the saved entry.
@@ -1539,7 +1562,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 			return objectKey{}, ""
 		}
 		p = append([]string{"nat." + p[1]}, p[2:]...)
-	case "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng":
+	case "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng", "netplane":
 		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "ipSettings" {
 			return listKey(CollectionPfBlockerNGIPSettings), rest(2)
 		}
@@ -1616,6 +1639,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.PfBlockerNG.Hooks[n].ID
 	case col == CollectionPfBlockerNGCredentials && n < len(d.PfBlockerNG.Credentials):
 		id = d.PfBlockerNG.Credentials[n].ID
+	case col == CollectionNetplaneDevices && n < len(d.Netplane.Devices):
+		id = d.Netplane.Devices[n].ID
 	}
 	if id == "" {
 		return objectKey{}, ""
@@ -1903,6 +1928,8 @@ func unresolvedSecret(collection Collection, path string) *Fault {
 		return fault("VALIDATION_FAILED", path, msg.New(changesOidcSecretUnresolved))
 	case collection == CollectionPfBlockerNGCredentials, collection == CollectionPfBlockerNGIPSettings:
 		return fault("VALIDATION_FAILED", path, msg.New(changesPfBlockerNGSecretUnresolved))
+	case collection == CollectionNetplaneDevices:
+		return fault("VALIDATION_FAILED", path, msg.New(changesNetplaneSecretUnresolved))
 	case slices.Contains(pkiCollections, collection):
 		return fault("VALIDATION_FAILED", path, msg.New(changesPrivateKeyUnresolved))
 	case slices.Contains(acmeCollections, collection):
