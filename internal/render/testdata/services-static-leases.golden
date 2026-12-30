@@ -154,7 +154,8 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
           "netblock": "192.168.40.0/24",
           "action": "allow"
         }
-      ]
+      ],
+      "openListeners": []
     },
     "dhcp": {
       "static": {

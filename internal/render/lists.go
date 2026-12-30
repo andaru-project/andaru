@@ -88,13 +88,23 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	return out
 }
 
-// pfblockerng renders the settings file of pfBlockerNG's Core while a list is on, and says why Core cannot run with it.
+// pfblockerng renders the settings file of pfBlockerNG's Core while a list is on or Core answers DNS, and says why Core cannot
+// run with it.
 func (r *renderer) pfblockerng() error {
 	s, err := pfblockerng.Read(r.In.Declaration)
-	if s == nil || err != nil {
+	if err != nil || s == nil && !r.pfbDNS() {
 		return err
 	}
-	if r.In.Lists == nil {
+	var sources []string
+	if s != nil {
+		sources = append(sources, "/pfblockerng")
+	}
+	if r.pfbDNS() {
+		sources = append(sources, "/dns")
+	}
+	if s == nil {
+		s = pfblockerng.ForDNS()
+	} else if r.In.Lists == nil {
 		r.find("error", "LISTS_UNCHECKED", "/pfblockerng", msg.New(listsUnchecked))
 	} else {
 		for _, p := range r.In.Lists.Problems {
@@ -107,9 +117,9 @@ func (r *renderer) pfblockerng() error {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(listsSecretUnresolved))
 		}
 	}
-	content, shown := s.File(r.In.Secrets)
+	content, shown := s.File(r.In.Secrets, r.pfbDNS())
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
-		Content: shown, real: content, Sources: []string{"/pfblockerng"}})
+		Content: shown, real: content, Sources: sources})
 	// Root's, so that Core reads them and changes none. Each runs as Core's user.
 	for i, h := range s.Hooks {
 		r.result.Files = append(r.result.Files, File{Path: pfblockerng.HookDir + "/" + h.Name, Mode: "0640", Owner: "root:pfb-core", Content: h.Content,

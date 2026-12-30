@@ -86,16 +86,9 @@
 
 ### /run/andaru-unbound/andaru.conf 0644 secret=false sources=/dhcp,/dns
 server:
-	interface: 127.0.0.1
-	interface: ::1
-	# Unbound may start before networkd has the addresses.
-	ip-freebind: yes
-	interface: 192.0.2.1
-	interface: fd00:a5d:1::1
-	access-control: 127.0.0.0/8 allow
-	access-control: ::1/128 allow
-	access-control: 192.0.2.0/24 allow
-	interface-action: fd00:a5d:1::1 allow
+	interface: 127.0.0.1@10053
+	proxy-protocol-port: 10053
+	interface-action: 127.0.0.1@10053 allow
 	local-zone: "home.arpa." static
 	prefer-ip4: yes
 
@@ -144,13 +137,20 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
       "state": "loaded",
       "rows": [
         {
-          "netblock": "0.0.0.0/0",
+          "netblock": "127.0.0.0/8",
           "action": "allow"
         },
         {
-          "netblock": "::/0",
+          "netblock": "::1/128",
+          "action": "allow"
+        },
+        {
+          "netblock": "192.0.2.0/24",
           "action": "allow"
         }
+      ],
+      "openListeners": [
+        "fd00:a5d:1::1"
       ]
     },
     "dhcp": {
@@ -179,6 +179,284 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
   "schedules": {
     "state": "absent"
   }
+}
+
+### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
+{
+  "format": 1,
+  "projections": {
+    "credentials": {
+      "values": {
+        "sets": []
+      }
+    },
+    "crowdsec": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "dns": {
+      "values": {
+        "control": false,
+        "noAaaa": false,
+        "pfbDnsEnabled": true,
+        "replyLogging": false
+      }
+    },
+    "extras": {
+      "values": {
+        "ipinfoToken": "",
+        "maxmindAccount": "",
+        "maxmindKey": "",
+        "maxmindLocale": "en"
+      }
+    },
+    "feeds/dnsbl": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "feeds/ipv4": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "feeds/ipv6": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "hooks": {
+      "values": {
+        "rows": []
+      }
+    },
+    "ingest": {
+      "values": {
+        "cidrLimitV4": 8,
+        "cidrLimitV6": 32,
+        "dnsblIp": false,
+        "feedHostAllowlist": [],
+        "feedHostFilter": true,
+        "feedSanity": false,
+        "packageDisabled": false,
+        "proxyPassword": "",
+        "proxyUnusable": false,
+        "proxyUrl": "",
+        "proxyUser": "",
+        "requireConverterScripts": true,
+        "reservedFilter": true,
+        "scheduledWorkDisabled": false,
+        "selfAddresses": [],
+        "skipFeedLimit": 0
+      }
+    },
+    "maintenance": {
+      "values": {
+        "clearDnsblCounters": "never",
+        "clearIpCounters": "never",
+        "enabled": true,
+        "metricsExport": false,
+        "scheduledWorkDisabled": false
+      }
+    },
+    "pfbdns": {
+      "values": {
+        "ddr": false,
+        "doh": false,
+        "doq": false,
+        "dot": false,
+        "interfaces": "all",
+        "mode": "unbound",
+        "unboundFallback": false,
+        "vipOnly": false,
+        "ztaMode": "off"
+      }
+    },
+    "policy/dnsbl": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "policy/ip": {
+      "values": {
+        "aggregate": true,
+        "aggregates": [],
+        "countryBlacklistAction": "block",
+        "countryWhitelist": [],
+        "countryWhitelistAction": "ignore",
+        "dMax": false,
+        "dMaxLimit": 0,
+        "dedup": true,
+        "etBlock": [],
+        "etMatch": [],
+        "killStates": false,
+        "max": false,
+        "maxLimit": 0,
+        "pMax": false,
+        "pMaxLimit": 0
+      }
+    },
+    "schedule": {
+      "values": {
+        "categoryFrequency": "Never",
+        "categoryProviders": [],
+        "categoryUpdates": false,
+        "hour": 0,
+        "minute": 0,
+        "scheduledUpdates": false,
+        "weekday": 7
+      }
+    },
+    "spoa": {
+      "values": {
+        "enabled": false
+      }
+    }
+  },
+  "revision": 3273293440545379
+}
+
+### /run/pfblockerng/settings.json (as shown)
+{
+  "format": 1,
+  "projections": {
+    "credentials": {
+      "values": {
+        "sets": []
+      }
+    },
+    "crowdsec": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "dns": {
+      "values": {
+        "control": false,
+        "noAaaa": false,
+        "pfbDnsEnabled": true,
+        "replyLogging": false
+      }
+    },
+    "extras": {
+      "values": {
+        "ipinfoToken": "",
+        "maxmindAccount": "",
+        "maxmindKey": "",
+        "maxmindLocale": "en"
+      }
+    },
+    "feeds/dnsbl": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "feeds/ipv4": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "feeds/ipv6": {
+      "values": {
+        "feeds": [],
+        "groups": []
+      }
+    },
+    "hooks": {
+      "values": {
+        "rows": []
+      }
+    },
+    "ingest": {
+      "values": {
+        "cidrLimitV4": 8,
+        "cidrLimitV6": 32,
+        "dnsblIp": false,
+        "feedHostAllowlist": [],
+        "feedHostFilter": true,
+        "feedSanity": false,
+        "packageDisabled": false,
+        "proxyPassword": "",
+        "proxyUnusable": false,
+        "proxyUrl": "",
+        "proxyUser": "",
+        "requireConverterScripts": true,
+        "reservedFilter": true,
+        "scheduledWorkDisabled": false,
+        "selfAddresses": [],
+        "skipFeedLimit": 0
+      }
+    },
+    "maintenance": {
+      "values": {
+        "clearDnsblCounters": "never",
+        "clearIpCounters": "never",
+        "enabled": true,
+        "metricsExport": false,
+        "scheduledWorkDisabled": false
+      }
+    },
+    "pfbdns": {
+      "values": {
+        "ddr": false,
+        "doh": false,
+        "doq": false,
+        "dot": false,
+        "interfaces": "all",
+        "mode": "unbound",
+        "unboundFallback": false,
+        "vipOnly": false,
+        "ztaMode": "off"
+      }
+    },
+    "policy/dnsbl": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "policy/ip": {
+      "values": {
+        "aggregate": true,
+        "aggregates": [],
+        "countryBlacklistAction": "block",
+        "countryWhitelist": [],
+        "countryWhitelistAction": "ignore",
+        "dMax": false,
+        "dMaxLimit": 0,
+        "dedup": true,
+        "etBlock": [],
+        "etMatch": [],
+        "killStates": false,
+        "max": false,
+        "maxLimit": 0,
+        "pMax": false,
+        "pMaxLimit": 0
+      }
+    },
+    "schedule": {
+      "values": {
+        "categoryFrequency": "Never",
+        "categoryProviders": [],
+        "categoryUpdates": false,
+        "hour": 0,
+        "minute": 0,
+        "scheduledUpdates": false,
+        "weekday": 7
+      }
+    },
+    "spoa": {
+      "values": {
+        "enabled": false
+      }
+    }
+  },
+  "revision": 3273293440545379
 }
 
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0

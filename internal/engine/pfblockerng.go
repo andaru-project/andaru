@@ -269,6 +269,9 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 		return seen, err
 	}
 	if seen.live.settings == nil {
+		if seen.file.ServesDNS {
+			return seen, errPfbOff // Core runs for DNS alone
+		}
 		if !seen.live.pending {
 			err = errors.New("the settings file is not the configuration's")
 		}
@@ -331,7 +334,7 @@ func (u *pfbUpdates) settle(ctx context.Context, seen pfbSeen) error {
 			return errPfbPending
 		}
 	}
-	if err := u.core.SettingsChanged(ctx); err != nil {
+	if _, err := u.core.SettingsChanged(ctx); err != nil {
 		return err
 	}
 	u.settled = token

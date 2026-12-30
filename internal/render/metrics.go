@@ -32,7 +32,7 @@ const (
 // nodeExporterArgs are node_exporter's fixed arguments: loopback only, Andaru's units in the systemd collector, and a
 // textfile directory for Andaru's own series. The listener's port may never be node_exporter's (config's check).
 const nodeExporterArgs = "--web.listen-address=127.0.0.1:9199" +
-	" --collector.systemd --collector.systemd.unit-include=(andaru-.+|systemd-networkd|kea-dhcp[46]|unbound|strongswan)[.]service" +
+	" --collector.systemd --collector.systemd.unit-include=(andaru-.+|systemd-networkd|kea-dhcp[46]|unbound|pfblockerng-core|pfblockerng-outpost|strongswan)[.]service" +
 	" --collector.systemd.enable-start-time-metrics --collector.systemd.enable-restarts-metrics --collector.systemd.enable-task-metrics" +
 	" --collector.textfile.directory=/run/andaru-textfile"
 
