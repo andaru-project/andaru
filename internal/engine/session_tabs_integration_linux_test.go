@@ -105,3 +105,20 @@ func TestAPageOfAnEndedSessionGetsNothingFromTheNextOne(t *testing.T) {
 		})
 	}
 }
+
+// A write needs the token of the session that its cookie names: not none, and not another session's, though both are live.
+func TestASaveNeedsTheTokenOfItsOwnSession(t *testing.T) {
+	f := newSignInFixture(t)
+	own, other := f.signedIn(t), f.signedIn(t)
+	for name, token := range map[string]string{"no token": "", "the token of another session": other.token} {
+		for method, path := range map[string]string{http.MethodPut: ownPreferences, http.MethodDelete: "/api/v1/session"} {
+			w := (&browserTab{f: f, cookie: own.cookie, token: token}).send(method, path, `{"of":"nobody"}`)
+			if t.Logf("%s, %s %s", name, method, path); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"CSRF_FAILED"`) {
+				t.Errorf("answered %d %s", w.Code, w.Body)
+			}
+		}
+	}
+	for name, tab := range map[string]*browserTab{"own": own, "other": other} {
+		wantStatus(t, "a save with the "+name+" session's token", tab.send(http.MethodPut, ownPreferences, `{}`), http.StatusOK)
+	}
+}
