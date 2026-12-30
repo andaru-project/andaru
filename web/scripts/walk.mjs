@@ -149,18 +149,27 @@ let count = 0;
 let failed = false;
 const path = () => { const u = new URL(page.url()); return u.pathname + u.search; };
 
-// step waits for the address and the heading of where the walk should be now, and reports what went wrong on the way.
-async function step(what, wantPath, wantHeading) {
+// answers waits until the page's requests have their answers, so that a refused one fails this step and not a later
+// one, and what is measured is the page with its data.
+async function answers() {
+  let note = '';
+  const late = setTimeout(() => { note = `no answer to ${[...pending].map((r) => new URL(r.url()).pathname).join(', ')}`; pending.clear(); }, patience);
+  while (pending.size) await new Promise((again) => setTimeout(again, 50));
+  clearTimeout(late);
+  return note;
+}
+
+// step waits for the address and the heading of where the walk should be now, runs the checks of the loaded page, and
+// reports what went wrong on the way.
+async function step(what, wantPath, wantHeading, checks) {
   count += 1;
   let note = '';
   try {
     await page.waitForURL((u) => u.pathname + u.search === wantPath, { timeout: patience });
     if (wantHeading) await page.getByRole('heading', { name: wantHeading, exact: true }).first().waitFor({ timeout: patience });
-    // The page's requests have their answers, so that a refused one fails this step and not a later one.
     await page.waitForFunction(() => document.readyState === 'complete', undefined, { timeout: patience });
-    const late = setTimeout(() => { note = `no answer to ${[...pending].map((r) => new URL(r.url()).pathname).join(', ')}`; pending.clear(); }, patience);
-    while (pending.size) await new Promise((again) => setTimeout(again, 50));
-    clearTimeout(late);
+    note = await answers();
+    if (checks) await checks();
   } catch (e) {
     note = String(e).split('\n')[0].slice(0, 160);
   }
@@ -196,23 +205,29 @@ function expect(holds, what) {
 // The least height of a control under a finger (styles.css, below 900px).
 const finger = 44;
 
-// tabs checks the first row of tabs of a page at a phone's width: one line of tabs a finger can hit, that scrolls
-// within its row, shows that it goes on, and brings the tab that is chosen into view.
-async function tabs() {
-  const row = page.getByRole('tablist').first();
-  await row.waitFor({ timeout: patience });
-  const all = row.getByRole('tab');
-  const boxes = await all.evaluateAll((list) => list.map((tab) => { const { top, height } = tab.getBoundingClientRect(); return { top, height }; }));
-  expect(boxes.every((box) => box.top === boxes[0].top), 'the tabs are on one line');
-  expect(boxes.every((box) => box.height >= finger), `each tab is ${finger}px high or more`);
-  const wider = await row.evaluate((r) => r.scrollWidth > r.clientWidth);
-  if (wider) expect(await row.evaluate((r) => r.hasAttribute('data-more-after')), 'a row with more tabs than fit says so at its end');
-  await all.last().click();
-  // The row has scrolled when it says that tabs are cut off before it.
-  if (wider) await row.and(page.locator('[data-more-before]')).waitFor({ timeout: patience }).catch(() => expect(false, 'the row scrolls to the last tab'));
-  expect(await all.last().evaluate((tab) => { const row = tab.closest('[role="tablist"]').getBoundingClientRect(); const { left, right } = tab.getBoundingClientRect(); return left >= row.left - 1 && right <= row.right + 1; }), 'the last tab is in view once chosen');
+// phonePage checks a loaded page at a phone's width: nothing is wider than the page, and its first row of tabs, if it
+// has one, is one line of tabs a finger can hit, that scrolls within its row, shows that it goes on, and brings the
+// tab that is chosen into view.
+async function phonePage(withTabs) {
+  if (withTabs) {
+    const row = page.getByRole('tablist').first();
+    await row.waitFor({ timeout: patience });
+    const all = row.getByRole('tab');
+    const boxes = await all.evaluateAll((list) => list.map((tab) => { const { top, height } = tab.getBoundingClientRect(); return { top, height }; }));
+    expect(boxes.every((box) => box.top === boxes[0].top), 'the tabs are on one line');
+    expect(boxes.every((box) => box.height >= finger), `each tab is ${finger}px high or more`);
+    const wider = await row.evaluate((r) => r.scrollWidth > r.clientWidth);
+    if (!wider) console.log('     (the row of tabs fits: its scrolling is not checked)');
+    const marked = (side) => row.and(page.locator(`[data-more-${side}]`)).waitFor({ timeout: patience }).then(() => true, () => false);
+    if (wider) expect(await marked('after'), 'a row with more tabs than fit says so at its end');
+    // The page's own click: the browser's driver would scroll the tab into view itself.
+    await all.last().evaluate((tab) => tab.click());
+    if (wider) expect(await marked('before'), 'the row scrolls to the last tab');
+    expect(await all.last().evaluate((tab) => { const row = tab.closest('[role="tablist"]').getBoundingClientRect(); const { left, right } = tab.getBoundingClientRect(); return left >= row.left - 1 && right <= row.right + 1; }), 'the last tab is in view once chosen');
+    await answers();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the page is no wider than the phone');
 }
-const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 const signInButton = () => page.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ timeout: patience });
 
@@ -243,8 +258,10 @@ try {
   await step('menu: System > Users, with the focus on the heading', '/system/users', 'Users');
   // The link past the menu is the first stop of the keyboard, and shows only with the focus.
   const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
+  const clipped = () => skip.evaluate((link) => getComputedStyle(link).clipPath !== 'none');
+  expect(await clipped(), 'the link past the menu is out of sight without the focus');
   await skip.focus();
-  expect(await skip.isVisible(), 'the link past the menu shows when it has the focus');
+  expect(!(await clipped()), 'the link past the menu shows when it has the focus');
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => document.activeElement?.id === 'main'), 'the link past the menu takes the focus to the content');
   await step('link past the menu', '/system/users', 'Users');
@@ -264,30 +281,24 @@ try {
   }
   await page.goto(box.origin + '/changes');
   await step('deep link opened directly: /changes', '/changes');
-  // The notice is there only while the box has saved changes that are not applied.
-  const waiting = page.getByRole('status', { name: 'Saved changes are not applied yet', exact: true });
-  if (await waiting.isVisible()) {
-    expect(await waiting.getByRole('link').count() === 1, 'the notice of waiting changes has one button');
-    expect((await waiting.boundingBox()).height < 2 * finger, 'the notice of waiting changes takes one line');
-    await step('notice of waiting changes', '/changes');
-  } else console.log('skip notice of waiting changes (the box has none)');
   if (await menu('pfBlockerNG', 'Feeds')) await step('menu: pfBlockerNG > Feeds', '/pfblockerng/feeds');
   if (await menu('Diagnostics', 'Tools & events')) await step('menu: Diagnostics > Tools & events (Netplane)', '/network/diagnostics');
-  // A phone: nothing is wider than the page, and a row of tabs scrolls within itself.
   await page.setViewportSize(phone);
   await page.goto(box.origin + '/system/certificates');
-  await tabs();
-  expect(await fits(), 'the page is no wider than the phone');
-  await step(`phone of ${phone.width}px: tabs of /system/certificates`, '/system/certificates');
+  await step(`phone of ${phone.width}px: tabs of /system/certificates`, '/system/certificates', undefined, () => phonePage(true));
   if (pfblockerng) {
     await page.goto(box.origin + '/pfblockerng/ip');
-    await tabs();
-    expect(await fits(), 'the page is no wider than the phone');
-    await step(`phone of ${phone.width}px: tabs of /pfblockerng/ip`, '/pfblockerng/ip');
+    await step(`phone of ${phone.width}px: tabs of /pfblockerng/ip`, '/pfblockerng/ip', undefined, () => phonePage(true));
   }
   await page.goto(box.origin + '/');
-  expect(await fits(), 'the page is no wider than the phone');
-  await step(`phone of ${phone.width}px: Dashboard`, '/', 'Dashboard');
+  await step(`phone of ${phone.width}px: Dashboard`, '/', 'Dashboard', async () => {
+    await phonePage(false);
+    // The notice is there only while the box has saved changes that are not applied; the page of changes never shows it.
+    const waiting = page.getByRole('status', { name: 'Saved changes are not applied yet', exact: true });
+    if (!(await waiting.isVisible())) return console.log('     (no saved changes wait on the box: their notice is not checked)');
+    expect(await waiting.getByRole('link').count() === 1, 'the notice of waiting changes has one button');
+    expect((await waiting.boundingBox()).height < 2 * finger, 'the notice of waiting changes takes one line');
+  });
   await page.setViewportSize(desktop);
   await page.goto(box.origin + '/no/such/page');
   await step('unknown path redirects to the dashboard', '/', 'Dashboard');
