@@ -14,7 +14,7 @@ import {
   type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { FirewallCounters, OrderedList, SavedObject, Session, Snapshot } from '../types';
+import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
 import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
 import { usePolledResource, useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
@@ -157,6 +157,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [tab, setTab] = useState<Tab>(() => (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   // A settings form stays once its tab was opened: its edits, and a refused save, are there when the tab is shown again.
   const [opened, setOpened] = useState([tab]);
+  // It is hidden with display-none: Mantine's other way ends its effects, and the hook then drops the answer of a save.
   if (!opened.includes(tab)) setOpened([...opened, tab]);
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
@@ -357,13 +358,13 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
 // --- The settings of all IP lists
 
 interface IPDraft {
-  place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean;
+  place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean; storedToken?: SecretView;
   reservedFilter: boolean; limitV4: number; limitV6: number; killStates: boolean;
 }
 
 function ipDraftOf(s: PfbIPSettings | null): IPDraft {
   return {
-    place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false,
+    place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false, storedToken: s?.ipinfoToken,
     reservedFilter: s?.reservedFilter ?? pfbDefaultSettings.reservedFilter,
     limitV4: (s ?? pfbDefaultSettings).cidrLimitV4 ?? 0, limitV6: (s ?? pfbDefaultSettings).cidrLimitV6 ?? 0, killStates: Boolean(s?.killStates),
   };
@@ -451,7 +452,7 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
 
 // --- GeoIP: the access to MaxMind, where the country data comes from
 
-const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false });
+const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false, storedKey: s?.maxmind?.licenseKey });
 
 function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, onSaved, onConflict, onSessionLost }: {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;

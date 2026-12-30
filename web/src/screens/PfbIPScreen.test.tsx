@@ -755,6 +755,32 @@ describe('PfbIPScreen', () => {
     ]));
   });
 
+  it.each([
+    ['General', 'Remove'],
+    ['GeoIP', 'License key'],
+  ])('says that the secret of %s was changed elsewhere, and does not save over it', async (tab, field) => {
+    const secret = (version: string) => ({ secret: 'pfb_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version });
+    const settings = (version: string) => ({ ...base, ipinfoToken: secret(version), maxmind: { account: '42', licenseKey: secret(version) } });
+    let now = { value: settings('2'), version: '4' };
+    let match: string | null = null;
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        match = new Headers(init.headers).get('If-Match');
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    if (field === 'Remove') fireEvent.click(await screen.findByRole('button', { name: field }));
+    else fireEvent.change(await screen.findByLabelText(field), { target: { value: 'mine' } });
+    now = { value: settings('3'), version: '5' };
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(match).toBe('"pfblockerng.ipSettings.4"'));
+  });
+
   it('says on return to a tab that its save was refused meanwhile, and reads no unlocks while it is away', async () => {
     let answer: (r: Response) => void = () => {};
     const fetch = routes({

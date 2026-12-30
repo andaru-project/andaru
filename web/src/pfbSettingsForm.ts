@@ -22,7 +22,8 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
 // usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
 // survive a read and a refused save; what a save answered stands until a read made after it supersedes it, and onSaved
 // gets it with the place of the last read before it, so a form shown before that read lands starts from it too. A change
-// elsewhere counts as one only when it changes what this form shows: a save writes the rest as it was last read.
+// elsewhere counts as one only when it changes what draftOf gives: a save writes the rest as it was last read. So draftOf
+// has to give all that the form saves, also which secret is stored.
 export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
   api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
@@ -81,7 +82,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
     setErrors(new Map());
     setFailure('');
     try {
-      const result = await api.savePfbSettings(settingsPayload(saved, changes), baseVersion);
+      const result = await api.savePfbSettings(settingsPayload(base?.value ?? null, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
       // The parent reads again also when the form is gone, such as after a change of tab.
       onSaved({ saved: result, seq: afterSeq });

@@ -503,6 +503,22 @@ describe('PfbGeneralScreen', () => {
     expect(screen.queryByText('Changed elsewhere')).toBeNull();
   });
 
+  it('says that the proxy password was changed elsewhere', async () => {
+    const saved = (version: string) => ({ ...general, proxy: { url: 'http://proxy:3128', username: 'me', password: { secret: 'pfb_proxy_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version } } });
+    let version = '2';
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: saved(version), version }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => {
+        version = '3';
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderGeneral(allCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
+  });
+
   it('shows what a save answered, and says so, also after the page reads again', async () => {
     let version = '2';
     const after = { ...general, maxFailures: 5 };
