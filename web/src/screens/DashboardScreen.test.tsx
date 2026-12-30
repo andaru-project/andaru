@@ -402,8 +402,8 @@ it('opens with what needs attention: subject, detail and link, above the widgets
   await mount([...everything, 'notifications.read'], active(notice(1, 'warning', { detail: plain('The disk is almost full.'), link: '/system/details' })));
   expect(titles()[0]).toBe('Needs attention');
   const block = within(screen.getByRole('region', { name: 'Needs attention' }));
-  expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1Open →The disk is almost full.');
-  expect(block.getByRole('link', { name: 'Open Notice 1' })).toHaveAttribute('href', '/system/details');
+  expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1 →The disk is almost full.');
+  expect(block.getByRole('link', { name: 'Notice 1' })).toHaveAttribute('href', '/system/details');
   expect(block.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
 });
 
@@ -424,7 +424,7 @@ it('shows five of them, the most severe first and the newest first among equals,
 
   await mount(['notifications.read'], active(...five, notice(6, 'critical')));
   expect(rows()).toEqual(['Notice 3', 'Notice 6', 'Notice 2', 'Notice 4', 'Notice 1']);
-  expect(screen.getByRole('link', { name: 'Show all, 1 more' })).toHaveAttribute('href', '/system/notifications');
+  expect(screen.getByRole('link', { name: 'Show all (1 more)' })).toHaveAttribute('href', '/system/notifications');
 });
 
 it.each([

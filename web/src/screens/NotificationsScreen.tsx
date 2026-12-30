@@ -43,14 +43,6 @@ function SeverityBadge({ severity }: { severity: NotificationSeverity }) {
   return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
 }
 
-function OpenLink({ item, name }: { item: Notification; name: string }) {
-  return isSafeAppLink(item.link) && (
-    <Anchor component={Link} to={item.link} size="xs" aria-label={t('notifications.openLabel', { subject: name })}>
-      {t('notifications.open')} <span aria-hidden="true">→</span>
-    </Anchor>
-  );
-}
-
 function ReadFailed({ notifications }: { notifications: Resource<NotificationList | undefined> }) {
   const connected = useConnected();
   if (!notifications.error || (!connected && notifications.data !== undefined)) return null;
@@ -224,7 +216,11 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                     </Group>
                     <Group gap="xs" wrap="wrap">
                       <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
-                      <OpenLink item={item} name={name} />
+                      {isSafeAppLink(item.link) && (
+                        <Anchor component={Link} to={item.link} size="xs" aria-label={t('notifications.openLabel', { subject: name })}>
+                          {t('notifications.open')} <span aria-hidden="true">→</span>
+                        </Anchor>
+                      )}
                     </Group>
                     {detail && <Text size="sm" className="notification-detail">{detail}</Text>}
                   </Stack>
@@ -291,19 +287,20 @@ export function NeedsAttention({ notifications }: { notifications: Resource<Noti
           <ul className="plain-list">
             {items.slice(0, attentionLimit).map((item) => {
               const { subject, detail } = notificationTexts(item);
+              const linked = isSafeAppLink(item.link);
               return (
                 <li key={item.id}>
-                  <Group gap="xs">
+                  <Group gap="xs" wrap="nowrap" align="flex-start">
                     <SeverityBadge severity={item.severity} />
-                    {subject && <Text size="sm" fw={600}>{subject}</Text>}
-                    <OpenLink item={item} name={subject || severityLabel(item.severity)} />
+                    {linked ? <Anchor component={Link} to={item.link!} size="sm" fw={600}>{subject || t('notifications.open')} <span aria-hidden="true">→</span></Anchor> : subject && <Text size="sm" fw={600}>{subject}</Text>}
                   </Group>
-                  {detail && <Text size="sm" className="notification-detail" lineClamp={3}>{detail}</Text>}
+                  {/* The lines that name what failed come after a sentence about all of them. */}
+                  {detail && <Text size="sm" className="notification-detail" lineClamp={6}>{detail}</Text>}
                 </li>
               );
             })}
           </ul>
-          {rest > 0 && <Anchor component={Link} to="/system/notifications" size="sm">{t('dashboard.attention.all', { count: rest })}</Anchor>}
+          {rest > 0 && <Anchor component={Link} to="/system/notifications" size="sm" display="inline-block" mt="sm">{t('dashboard.attention.all', { count: rest })} <span aria-hidden="true">→</span></Anchor>}
         </Paper>
       )}
     </>
