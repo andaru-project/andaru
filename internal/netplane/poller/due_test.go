@@ -240,6 +240,53 @@ func TestFirstPollAfterAPause(t *testing.T) {
 	})
 }
 
+// The rate stays unknown until the counters were read again, whatever the polls before that brought.
+func TestNoRateAcrossAPauseWhateverComesFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error // of the first two polls after the pause, which bring no counters
+	}{
+		{"two failed polls, which mark the device offline", errors.New("refused")},
+		{"two polls without the port's counters", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var err error
+				counters := &model.PortCounters{RxBytes: 1000}
+				f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
+					return &driver.Snapshot{Links: []model.Link{{DeviceID: "d", IfName: "lan1", Counters: counters}}}, err
+				})
+				rate := func() *model.PortRates {
+					t.Helper()
+					state, err := f.store.LoadState(t.Context())
+					if err != nil || len(state.Links) != 1 {
+						t.Fatalf("state = %+v, %v", state, err)
+					}
+					return state.Links[0].Rates
+				}
+				f.read(t)
+				time.Sleep(10 * time.Minute)
+				err, counters = tc.err, nil
+				f.read(t)
+				time.Sleep(30 * time.Second)
+				f.read(t)
+				time.Sleep(time.Minute)
+				err, counters = nil, &model.PortCounters{RxBytes: 75_000_000}
+				f.read(t)
+				if r := rate(); r != nil {
+					t.Errorf("rate at the first reading after the pause = %+v, want none", r)
+				}
+				time.Sleep(30 * time.Second)
+				counters = &model.PortCounters{RxBytes: 75_003_750}
+				f.read(t)
+				if r := rate(); r == nil || r.RxBps != 1000 {
+					t.Errorf("rate at the second reading = %+v, want 1000", r)
+				}
+			})
+		})
+	}
+}
+
 // A device that went away while nobody looked is shown offline after two failed polls, as always, but not as an event
 // of that moment.
 func TestDeviceGoneDuringAPause(t *testing.T) {

@@ -272,8 +272,12 @@ func TestLinkSampleHugeErrorCounters(t *testing.T) {
 	snap := &driver.Snapshot{TargetID: "t", CollectedAt: t0, Links: []model.Link{{
 		DeviceID: "d", IfName: "p1", Counters: &model.PortCounters{RxErrors: 1 << 63, TxErrors: ^uint64(0)},
 	}}}
-	if _, err := st.SaveSnapshot(ctx, snap); err != nil {
-		t.Fatal(err)
+	// A port's first reading has no rate, and so stores no sample.
+	for _, at := range []time.Time{t0, t0.Add(30 * time.Second)} {
+		snap.CollectedAt = at
+		if _, err := st.SaveSnapshot(ctx, snap); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, err := st.QueryLinkSamples(ctx, "d", "p1", t0.Add(-time.Second))
 	if err != nil || len(got) != 1 || got[0].RxErrors != 1<<63 || got[0].TxErrors != ^uint64(0) {

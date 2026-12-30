@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -329,6 +330,13 @@ func (s *Store) PruneTargets(ctx context.Context, keep map[string]bool) error {
 	return nil
 }
 
+// ForgetCounters drops the target's counter readings, so that no bitrate is worked out from them: each link has one
+// again from its second reading on.
+func (s *Store) ForgetCounters(ctx context.Context, targetID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM link_counter_state WHERE target_id = ?`, targetID)
+	return err
+}
+
 // SaveSnapshot normalizes snap, computes positive link bitrates from previous counter state,
 // persists the target's snapshot and indexed devices transactionally, records link_samples,
 // and prunes samples older than retention. Returns the previous snapshot for diffing (nil on first poll).
@@ -382,9 +390,9 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 				rxBps = model.ComputeBitrate(uint64(prevRx), l.Counters.RxBytes, elapsed, l.Counters.Counter32)
 				txBps = model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32)
 			}
-			l.Rates = &model.PortRates{RxBps: rxBps, TxBps: txBps}
-			if snap.AfterPause {
-				l.Rates = nil
+			l.Rates = nil // unknown: this is the first reading
+			if !errors.Is(err, sql.ErrNoRows) {
+				l.Rates = &model.PortRates{RxBps: rxBps, TxBps: txBps}
 			}
 
 			if _, err := tx.ExecContext(ctx, `
@@ -421,7 +429,7 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			poeW = l.PoE.Watts
 		}
 
-		// Counters without a rate are the first after a pause: a sample of them would say 0.
+		// A sample of counters without a rate would say 0.
 		if l.Rates != nil || l.Counters == nil && (sfpRx != nil || sfpTemp != nil || poeW != nil) {
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO link_samples (target_id, device_id, if_name, ts, rx_bps, tx_bps, rx_errors, tx_errors, sfp_rx_dbm, sfp_temp_c, poe_watts)

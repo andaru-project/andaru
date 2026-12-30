@@ -63,7 +63,7 @@ type Scheduler struct {
 type targetPolls struct {
 	sync.Mutex
 	ended time.Time // the last one; zero before the first
-	// paused is set when nobody read the target for long, until what is stored is from after that.
+	// paused is set when nobody read the target for long, until the stored state is from after that.
 	paused bool
 }
 
@@ -145,6 +145,10 @@ func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
 	}
 	if time.Since(polls.ended) > max(pausedIntervals*wait, minPause) { // true before the first: nothing says how long ago
 		polls.paused = true
+		// A bitrate worked out from the readings of before would be an average over the pause.
+		if err := s.store.ForgetCounters(ctx, cfg.ID); err != nil && ctx.Err() == nil {
+			s.logger.Warn("the next bitrates of a target may be averages over the time it was not polled", "target_id", cfg.ID, "err", err)
+		}
 	}
 	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil {
 		s.logger.Warn("target poll failed", "target", cfg, "failures", st.ConsecutiveFailures+1, "err", err)
@@ -213,7 +217,6 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	}
 
 	snap.PollInterval = s.pollInterval(cfg)
-	snap.AfterPause = polls.paused
 	prev, err := s.store.SaveSnapshot(ctx, snap)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -223,6 +226,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		return err
 	}
 
+	afterPause := polls.paused
 	polls.paused = false
 	s.recordSuccess(cfg, now)
 	// Log when a section stops refreshing and when its carried data runs out, not on every
@@ -238,7 +242,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	}
 
 	// After a pause, a difference happened some time during it, not now: the state shows it, no event does.
-	if s.bus != nil && (prev == nil || !snap.AfterPause) {
+	if s.bus != nil && (prev == nil || !afterPause) {
 		for _, ev := range events.DiffSnapshots(prev, snap) {
 			s.bus.Publish(ev)
 		}
