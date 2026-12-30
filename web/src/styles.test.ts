@@ -138,12 +138,13 @@ it('marks the chosen tab when the system forces its colours', () => {
   expect(forced).toMatch(/\.mantine-Tabs-tab\[data-active\] \{\s*border-bottom: 4px solid Highlight;/);
 });
 
-it('fills the chosen segment and keeps the dots when the system forces its colours', () => {
+it('fills the chosen segment and a switch that is on, and keeps the dots, when the system forces its colours', () => {
   const css = read('src/styles.css');
   const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
   expect(forced).toMatch(/\.mantine-SegmentedControl-indicator \{\s*background: Highlight;/);
   expect(forced).toMatch(/\.mantine-SegmentedControl-label\[data-active\] \{\s*color: HighlightText;\s*forced-color-adjust: none;/);
-  expect(forced).toMatch(/\.mantine-Badge-root\[data-variant="dot"\]::before,\s*\.addon-error-dot,[^}]*\{\s*forced-color-adjust: none;/);
+  expect(forced).toMatch(/\.mantine-Badge-root\[data-variant="dot"\]::before,\s*\.addon-error-dot,[^}]*\{\s*forced-color-adjust: none;\s*outline: 1px solid CanvasText;/);
+  expect(forced).toMatch(/\.mantine-Switch-input:checked \+ \.mantine-Switch-track \{\s*background: Highlight;/);
 });
 
 // Mantine's own are under 4.5:1 on the tint of a light badge in the light scheme.
