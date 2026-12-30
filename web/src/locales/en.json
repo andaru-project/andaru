@@ -6452,7 +6452,7 @@
   "pfb.update.more": "More options",
   "pfb.update.nextScheduled": "The next check for feeds that are due is at {time}.",
   "pfb.update.noStatus": "You may not see the state of pfBlockerNG. Its Updates and failures need the right to read the status.",
-  "pfb.update.now.all": "Update now downloads feeds that are new or failed before, and makes the lists again. For a feed whose address you changed, choose All feeds under More options. For a script you changed, choose Process again there.",
+  "pfb.update.now.all": "Update now downloads feeds that are new or failed to download before, and makes the lists again. For a feed whose address you changed, choose Scheduled feeds under More options. For a script you changed, choose Process again there.",
   "pfb.update.now.asked": "Update requested",
   "pfb.update.now.askedText": "pfBlockerNG updates the lists now. This page shows when it has ended.",
   "pfb.update.now.button": "Update now",

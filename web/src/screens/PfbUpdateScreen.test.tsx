@@ -30,9 +30,9 @@ function renderUpdate(caps = allCaps, changes = changeState('8')) {
   api.setCSRFToken('csrf');
   // The same one on every render, as a new one makes the page read everything again.
   const onSessionLost = vi.fn();
-  const page = (next: ChangeState) => <MemoryRouter><PfbUpdateScreen api={api} session={session(caps)} changes={next} onSessionLost={onSessionLost} /></MemoryRouter>;
+  const page = (next?: ChangeState) => <MemoryRouter><PfbUpdateScreen api={api} session={session(caps)} changes={next} onSessionLost={onSessionLost} /></MemoryRouter>;
   const view = render(page(changes));
-  return { ...view, change: (next: ChangeState) => view.rerender(page(next)) };
+  return { ...view, change: (next?: ChangeState) => view.rerender(page(next)) };
 }
 
 const updates = (answer = () => jsonResponse(202, { ok: true })) => {
@@ -54,7 +54,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText('Outpost is not running.')).toBeInTheDocument();
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
-    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.queryByText('An Update is running.')).toBeNull();
     expect(screen.getByText('The lists do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
     expect(screen.getByText(/Scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
@@ -96,6 +96,25 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByRole('link', { name: '2 failures' })).toBeInTheDocument();
   });
 
+  it('counts a feed once, whatever failed of it', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [status.failures[0], { ...status.failures[0], since: '2026-12-21T07:30:00Z' }] } });
+    renderUpdate();
+    expect(await screen.findByRole('link', { name: '1 feed failed' })).toBeInTheDocument();
+  });
+
+  it('calls the schedule a saved one, beside the next check, until it is known to be in effect', async () => {
+    const off = { '/api/v1/config/pfblockerng/ipSettings': { value: { scheduledUpdates: false, updateAt: { weekday: 0, hour: 0, minute: 0 } }, version: '3' } };
+    const saved = /In the saved settings, scheduled Updates are off\. The next check for feeds that are due is at/;
+    fetchRoutes({ '/api/v1/pfblockerng/status': status, ...off });
+    const view = renderUpdate();
+    view.change(undefined);
+    expect(await screen.findByText(saved)).toBeInTheDocument();
+    view.unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, applyPending: true }, ...off });
+    renderUpdate();
+    expect(await screen.findByText(saved)).toBeInTheDocument();
+  });
+
   it('starts a plain Update with Update now, and each other kind from More options', async () => {
     const post = updates();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true }, ...post });
@@ -107,6 +126,7 @@ describe('PfbUpdateScreen', () => {
     expect(more).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('radio', { name: /^Scheduled feeds/ })).toBeChecked();
     for (const name of [/^Scheduled feeds/, /^All feeds$/, /^All feeds and country data/, /^Process again/]) {
       fireEvent.click(await screen.findByRole('radio', { name }));
       const start = screen.getByRole('button', { name: 'Start Update' });
@@ -323,7 +343,7 @@ describe('PfbUpdateScreen', () => {
     renderUpdate(['status.read']);
     expect(await screen.findByText('pfBlockerNG is not running')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
-    expect(screen.queryByText('Schedule')).toBeNull();
+    expect(screen.queryByText(/scheduled Updates/i)).toBeNull();
   });
 });
 

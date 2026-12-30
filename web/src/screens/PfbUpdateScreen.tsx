@@ -92,9 +92,9 @@ function scheduleText(ip: { scheduledUpdates: boolean; updateAt: PfbSlot }, unap
   return t(unapplied ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) });
 }
 
-// failed says how much fails now: of feeds when nothing else does.
+// failed says how much fails now: how many feeds, each of which can fail in two ways at once, when nothing else does.
 function failed(failures: PfbFailure[]): string {
-  return t(failures.every((f) => f.kind === 'feed') ? 'pfb.update.failedFeeds' : 'pfb.update.failures', { count: failures.length });
+  return failures.every((f) => f.kind === 'feed') ? t('pfb.update.failedFeeds', { count: new Set(failures.map((f) => f.id)).size }) : t('pfb.update.failures', { count: failures.length });
 }
 
 export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpdateScreenProps) {
@@ -115,6 +115,8 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState('');
   const unapplied = Boolean(changes?.applies.unapplied);
+  // The schedule is only a saved one while an apply waits to be confirmed, or while it is not known whether it is applied.
+  const savedOnly = !changes || unapplied || Boolean(status.data?.applyPending);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -215,8 +217,8 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
           {() => ip && (
             <Stack gap={4} align="flex-start">
               <Text size="sm">
-                {scheduleText(ip, unapplied)}
-                {(unapplied || ip.scheduledUpdates) && nextCheck && <> {nextCheck}</>}
+                {scheduleText(ip, savedOnly)}
+                {(savedOnly || ip.scheduledUpdates) && nextCheck && <> {nextCheck}</>}
               </Text>
               <Anchor component={Link} to="/pfblockerng/general" size="sm">{t('pfb.update.schedule.change')}</Anchor>
             </Stack>
