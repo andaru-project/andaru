@@ -1,6 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -26,17 +25,9 @@ it('has no way around the guard', () => {
 });
 
 // oxlint leaves files out on its own: what an ignore file names (.eslintignore, git's), and names it takes for
-// minified code (x.min.ts). A rule that reports every file it is given shows that none under src is left out.
+// minified code (x.min.ts). Its own list of the files it reads shows that none under src is left out.
 it('has oxlint read every source file', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'oxlint-seen-'));
-  try {
-    writeFileSync(join(folder, 'seen.js'), "export default { meta: { name: 'seen' }, rules: { file: { create: (context) => ({ Program: (node) => context.report({ node, message: 'seen' }) }) } } };");
-    writeFileSync(join(folder, 'config.json'), JSON.stringify({ jsPlugins: [join(folder, 'seen.js')], categories: { correctness: 'off' }, rules: { 'seen/file': 'error' } }));
-    const run = spawnSync(resolve(web, 'node_modules/.bin/oxlint'), ['--config', join(folder, 'config.json'), '--format', 'json', 'src'], { cwd: web, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    const seen = new Set(JSON.parse(run.stdout).diagnostics.map((d) => d.filename));
-    const sources = readdirSync(resolve(web, 'src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => join('src', f));
-    expect(sources.filter((f) => !seen.has(f))).toEqual([]);
-  } finally {
-    rmSync(folder, { recursive: true });
-  }
+  const read = execFileSync(process.execPath, [resolve(web, 'node_modules/oxlint/bin/oxlint'), '--debug', 'files'], { cwd: web, encoding: 'utf8' }).split('\n');
+  const sources = readdirSync(resolve(web, 'src'), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => join('src', f));
+  expect(sources.filter((f) => !read.includes(f))).toEqual([]);
 });
