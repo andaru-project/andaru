@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks a built Netplane image: its version, that it refuses to listen without a token, that it serves the app and
 # the API with cmd/netplane/netplane.example.yaml as its config (made for a container, as the README makes it: no
-# trust in Home Assistant's ingress proxy), and that a new container finds the first one's database on the volume.
+# trust in Home Assistant's ingress proxy), that it holds the licenses of what it links and bundles, and that a new container finds the first one's database on the volume.
 # Given HA_IMAGE, it checks the Home Assistant add-on's image too: its labels, and that it serves as Supervisor runs
 # it: with the manifest's default options (no token: only the ingress proxy may use the API) and no netplane.yaml,
 # then with a token and the config file the options name.
@@ -87,6 +87,12 @@ check() {
 	[ "$code" = 401 ] || fail "GET /api/v1/state without the token answers $code, not 401"
 	curl -fsS -H "Authorization: Bearer $token" "$base/api/v1/state" | grep -q '^{' ||
 		fail "GET /api/v1/state with the token does not answer JSON"
+	# The licenses that the build collected (#701).
+	rm -rf "$work/licenses"
+	"$engine" cp "$name:/usr/share/licenses/netplane" "$work/licenses"
+	for d in go npm; do
+		[ -n "$(ls "$work/licenses/$d")" ] || fail "/usr/share/licenses/netplane/$d is empty"
+	done
 }
 
 start "$@"

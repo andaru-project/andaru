@@ -259,6 +259,7 @@ export function SystemDetailsScreen({
       </Group>
       {notice && <Alert color="green" role="status">{notice}</Alert>}
       <Loaded resource={system} what={t('system.what')}>{(loaded) => loaded && <SystemFacts info={loaded.info} loadedAt={loaded.loadedAt} />}</Loaded>
+      <Text size="sm" c="dimmed">{t('system.fedora')}</Text>
       <Modal
         opened={editing}
         onClose={closeRename}

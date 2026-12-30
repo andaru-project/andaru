@@ -35,6 +35,13 @@ To check an image by hand: `cosign verify --key image/cosign.pub ghcr.io/andaru-
 
 **From source:** `podman build -f image/Containerfile --build-arg VERSION=0.0.0-dev -t andaru:dev .` builds the image for this machine's architecture, `sh scripts/ci/rechunk.sh andaru:dev` rebuilds its layers as releases are, and `sh scripts/ci/image-smoke.sh andaru:dev 0.0.0-dev` checks it.
 
+**Licenses.** The image build collects the license texts of the third-party code it links and bundles, so nobody keeps a list. A new dependency is picked up by itself, and one without a license file fails the build:
+
+- [`image/go-licenses.sh`](../../image/go-licenses.sh) copies those of Go and of every module that a built program's own build information (`go version -m`) names, to `/usr/share/licenses/andaru/go/` and, for pfBlockerNG's programs, `/usr/share/licenses/pfblockerng/go/`;
+- `npm run build` writes those of the packages Vite bundled (its `build.license` list) with [`web/scripts/licenses.mjs`](../../web/scripts/licenses.mjs), which the image has in `/usr/share/licenses/andaru/npm/`.
+
+The Netplane images have theirs under `/usr/share/licenses/netplane/`. Each dependency has a folder `<name>@<version>`. When a package publishes no license file, look for a newer version that does. The collection does not see a notice that a Go module has only in a source file's header, a package that only a style sheet's `@import` or a web worker brings into the bundle (the web interface has neither), or a second license file of an npm package.
+
 **On a booted box:** `sh image/iso/gate/branch.sh`, as root on a Debian host with KVM and `/dev/net/tun`, builds this checkout's image and ISO, runs the install gate (see Releasing below) on the ISO in a VM, and deletes everything but the console log and podman's build cache. `GATE_FS=btrfs` installs on btrfs instead of XFS. Run only a branch you trust: its scripts and its Containerfile run as root. With `--keep` the VM stays once the gate has passed, until Ctrl-C or until it powers off, for trying a change by hand; the command prints how to reach it and its password. The script's header lists what it needs and how to send a commit to the project's own host.
 
 **Every day** the [Gate workflow](../../.github/workflows/gate.yml) runs the same on `main`, once with each file system. It holds neither a nightly nor a merge: a failure only shows there, and its console log is kept. Run it by hand from the Actions tab.

@@ -25,6 +25,9 @@ atomic OS updates, transactional `nftables` configuration with automatic rollbac
 containerized add-ons, and native [pfBlockerNG](https://github.com/pfBlockerNG/pfBlockerNG)
 integration.
 
+Andaru is based on Fedora CoreOS. It is not provided or supported by the
+[Fedora Project](https://fedoraproject.org/).
+
 > **Status:** Early public availability. Andaru is ready to try in labs and home
 > networks, with active iteration ahead of 1.0.
 
@@ -159,8 +162,10 @@ Browse the full [documentation index](docs/README.md) or jump straight to a guid
 
 ## License
 
-[AGPL-3.0](LICENSE).
+[AGPL-3.0-or-later](LICENSE).
 
 Third-party components in the appliance image retain their own licenses; pfBlockerNG
 components are licensed under the Apache License 2.0
-(`/usr/share/licenses/pfblockerng/LICENSE` in the image).
+(`/usr/share/licenses/pfblockerng/LICENSE` in the image). The licenses of the Go modules and
+npm packages built into Andaru and pfBlockerNG are in the image too, under
+`/usr/share/licenses/andaru/` and `/usr/share/licenses/pfblockerng/`.
