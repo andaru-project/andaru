@@ -414,8 +414,8 @@ func writeIdentityUnavailable(w http.ResponseWriter, r *http.Request, message *m
 	writeMessage(w, r, http.StatusServiceUnavailable, "IDENTITY_UNAVAILABLE", message)
 }
 
-// loginError answers a failed sign-in. Every storage failure has one answer, the audit's included: which store failed
-// first depends on whether the password was right, and no attempt is counted while the disk is full.
+// loginError answers a failed sign-in. A storage failure has one answer, the audit's included: which store fails first
+// depends on whether the password was right, and no attempt is counted while the disk is full.
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
 	action, reason, status := audit.ActionLoginFailure, audit.ReasonInvalidCredentials, http.StatusUnauthorized
 	if errors.Is(loginErr, identity.ErrRateLimited) {

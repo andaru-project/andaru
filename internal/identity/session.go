@@ -177,7 +177,8 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 // SyncProviderAccount let in, after beforeSession. providerSID is the provider's ID of its own session, by which a logout
 // there finds this one; one that is missing or not usable is left out. ErrAuthentication refuses any other account, and
 // one disabled or without a role.
-func (s *store) StartProviderSession(ctx context.Context, accountID, providerSID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error) {
+func (s *store) StartProviderSession(ctx context.Context, accountID, providerSID string, authorizationEpoch uint64, beforeSession func() error) (_ LoginResult, err error) {
+	defer func() { err = whyEnded(ctx, err) }()
 	accountEpoch, err := readEpoch(ctx, s.db, "account_epoch:"+accountID)
 	if err != nil {
 		return LoginResult{}, err

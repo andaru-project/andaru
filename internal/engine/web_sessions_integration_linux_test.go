@@ -15,7 +15,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
-// sessionStore is an accounts store whose reads of sessions fail with fail and whose ends of them with failEnd, and
+// sessionStore is an accounts store whose session requests fail with fail and whose ends of a session with failEnd, and
 // which runs signedIn after a sign-in.
 type sessionStore struct {
 	identity.Store
