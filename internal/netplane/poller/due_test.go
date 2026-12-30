@@ -292,12 +292,11 @@ func testSectionFirstReadLater(t *testing.T, pause time.Duration) {
 // worked out across the pause. Both work again from the next poll on.
 func TestFirstPollAfterAPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		up, bytes, temperature := true, uint64(1000), 40.0
+		up, bytes := true, uint64(1000)
 		f := newReadFixture(t, func(context.Context) (*driver.Snapshot, error) {
 			return &driver.Snapshot{
 				Devices: []model.Device{{ID: "d", TargetID: "sw", Online: true}},
-				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes},
-					SFP: &model.SfpDom{Present: true, TempC: &temperature}}},
+				Links: []model.Link{{DeviceID: "d", IfName: "lan1", LinkUp: up, Counters: &model.PortCounters{RxBytes: bytes}}},
 			}, nil
 		})
 		rate := func() *model.PortRates {

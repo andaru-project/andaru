@@ -274,6 +274,22 @@ func TestSaveSnapshotCarryWindowFollowsPollInterval(t *testing.T) {
 	}
 }
 
+// A counter that is read with another width, as when SNMP falls back from ifXTable, does not go on from the one before.
+func TestNoBitrateWhenTheCounterWidthChanges(t *testing.T) {
+	st := New()
+	t0 := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	for i, tc := range []struct{ counter32, want bool }{{false, false}, {true, false}, {true, true}} {
+		snap := &driver.Snapshot{TargetID: "t", CollectedAt: t0.Add(time.Duration(i) * 30 * time.Second), Links: []model.Link{{DeviceID: "d", IfName: "p1",
+			Counters: &model.PortCounters{RxBytes: uint64(1000 * (i + 1)), Counter32: tc.counter32}}}}
+		if _, err := st.SaveSnapshot(snap); err != nil {
+			t.Fatal(err)
+		}
+		if got := snap.Links[0].Rates != nil; got != tc.want {
+			t.Errorf("reading %d: rate %+v, want one: %v", i, snap.Links[0].Rates, tc.want)
+		}
+	}
+}
+
 // A 32-bit counter that may have started again more than once between two readings gives no rate.
 func TestNoBitrateWhenACounterMayHaveWrapped(t *testing.T) {
 	t0 := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
