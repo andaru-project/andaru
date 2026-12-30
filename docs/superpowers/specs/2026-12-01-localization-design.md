@@ -60,8 +60,8 @@ English.
   object keys; and as the argument of state setters that show text (`setError`, `setNotice` and the like). It covers
   every file under `web/src` but tests, so a new file is guarded from its first line; anywhere else it refuses a
   string that reads as a sentence. No file is exempt, and a test refuses disable comments (`eslint-disable`,
-  `oxlint-disable`) for the rule. Text without a lowercase letter (codes such as PPP) and an explicit list of product
-  names pass.
+  `oxlint-disable`) for the rule. Text without a letter (separators, numbers) and an explicit list of product names
+  and codes (such as PPP) pass.
 - **Typed keys:** `t()` takes only a key of `en.json`, or the base of a plural family (`x` for `x.one` and
   `x.other`), with exactly the arguments its text names, and `count: number` for a family. A union of keys, as a
   ternary builds, must be given arguments when any of them has placeholders, and is checked against any one key's. The types come from

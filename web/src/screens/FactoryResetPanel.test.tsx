@@ -201,6 +201,7 @@ it('keeps the kernel arguments that go folded until asked for', async () => {
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(within(dialog).getByText(/nosmt=force/)).toHaveTextContent('quiet nosmt=force');
+  await waitFor(() => expect(within(dialog).getByText(/nosmt=force/)).toBeVisible());
 });
 
 it.each([['none', []], ['unknown', null], ['missing', undefined], ['not a list', 'quiet' as unknown as string[]]])('says nothing about kernel arguments when they are %s', async (_, droppedKernelArguments) => {
