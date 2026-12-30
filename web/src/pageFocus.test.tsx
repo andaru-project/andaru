@@ -36,33 +36,29 @@ afterEach(() => {
   setRoutePrefix('');
 });
 
-function mount(shell: ReactElement, at = '/network/clients') {
-  render(<MemoryRouter initialEntries={[at]}><Navigator />{shell}</MemoryRouter>);
-}
 const heading = (name: string) => screen.findByRole('heading', { level: 2, name });
+async function mount(shell: ReactElement, answers = {}) {
+  fetchRoutes({ ...routes, ...answers });
+  render(<MemoryRouter initialEntries={['/network/clients']}><Navigator />{shell}</MemoryRouter>);
+  await heading('Clients');
+}
 
 describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => {
   it('leaves the focus alone when it opens', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
+    await mount(shell);
     expect(document.body).toHaveFocus();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it('goes to the top and the heading of a page chosen in the menu', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
+    await mount(shell);
     await userEvent.click(screen.getByRole('link', { name: 'Devices' }));
     await waitFor(async () => expect(await heading('Devices')).toHaveFocus());
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
   });
 
   it('leaves the place and the focus to the browser when going back', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
+    await mount(shell);
     await userEvent.click(screen.getByRole('link', { name: 'Devices' }));
     await waitFor(async () => expect(await heading('Devices')).toHaveFocus());
     scrollTo.mockClear();
@@ -72,31 +68,30 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
   });
 
   it('goes to a place within a page, not to the heading, on a new page and on the same', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
-    // Something of the page that has an id: its heading's neighbour, which the test names.
-    const mark = (name: string) => { screen.getByRole('heading', { level: 2, name }).parentElement!.id = 'place'; };
+    await mount(shell);
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const focused: EventTarget[] = [];
+    const note = (event: FocusEvent) => { focused.push(event.target!); };
+    document.addEventListener('focusin', note);
     act(() => { void navigate('/network/devices#place'); });
-    await heading('Devices');
-    act(() => mark('Devices'));
-    // The place shows up later, with the next change to the page.
-    act(() => { document.getElementById('main')!.append(document.createElement('i')); });
-    await waitFor(() => expect(document.getElementById('place')).toHaveFocus());
-    expect(scrolled.mock.contexts).toEqual([document.getElementById('place')]);
+    // The page shows the place after its heading.
+    const place = document.createElement('section');
+    place.id = 'place';
+    (await heading('Devices')).after(place);
+    await waitFor(() => expect(place).toHaveFocus());
+    document.removeEventListener('focusin', note);
+    expect(focused).toEqual([place]);
+    expect(scrolled.mock.contexts).toEqual([place]);
 
     screen.getByRole('link', { name: 'Devices' }).focus();
     scrollTo.mockClear();
     act(() => { void navigate('/network/devices#place'); });
-    expect(document.getElementById('place')).toHaveFocus();
+    expect(place).toHaveFocus();
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
   it('keeps the focus where it is when only the address of the same page changes', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
+    await mount(shell);
     const link = screen.getByRole('link', { name: 'Devices' });
     link.focus();
     act(() => { void navigate('/network/clients?filter=x'); });
@@ -106,13 +101,25 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
   });
 
   it('has a link past the menu as the first to take the focus', async () => {
-    fetchRoutes(routes);
-    mount(shell);
-    await heading('Clients');
+    await mount(shell);
     await userEvent.tab();
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('main')).toHaveFocus();
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    // Safari would give every click on a button in the page to it.
+    await userEvent.tab();
+    expect(screen.getByRole('main')).not.toHaveAttribute('tabindex');
+  });
+
+  it('goes on to the page a redirect leads to, also after the first page took the focus', async () => {
+    await mount(shell);
+    act(() => { void navigate('/network/devices'); });
+    await waitFor(async () => expect(await heading('Devices')).toHaveFocus());
+    scrollTo.mockClear();
+    act(() => { void navigate('/network/clients', { replace: true }); });
+    await waitFor(async () => expect(await heading('Clients')).toHaveFocus());
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
   });
 });
 
@@ -122,12 +129,12 @@ describe('a page that is still loading', () => {
     const device = { id: 'sw1', name: 'office-switch', driver: 'snmp', target_id: 'sw1', role: 'switch', macs: [], firmware: {}, uptime_sec: 1, online: true, last_seen: '2026-01-01T00:00:00Z', capabilities: [], system_stats: {}, sensors: [] };
     const detail = { device, links: [], lag_groups: [], segments: [], zones: [], gateways: [], routes: [], vpns: [], radios: [], wireless_uplinks: [], clients: [] };
     let answer = () => {};
-    fetchRoutes({ ...routes, [`${api}/devices/sw1`]: () => new Promise<Response>((resolve) => { answer = () => resolve(jsonResponse(200, detail)); }) });
-    mount(shell);
-    await heading('Clients');
+    await mount(shell, { [`${api}/devices/sw1`]: () => new Promise<Response>((resolve) => { answer = () => resolve(jsonResponse(200, detail)); }) });
     act(() => { void navigate('/network/devices/sw1'); });
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
     expect(document.body).toHaveFocus();
+    // The page notes its state in its address meanwhile.
+    act(() => { void navigate('/network/devices/sw1?port=1', { replace: true }); });
     await act(async () => answer());
     expect(await heading('office-switch')).toHaveFocus();
 
@@ -139,5 +146,11 @@ describe('a page that is still loading', () => {
     await act(async () => answer());
     await heading('office-switch');
     expect(elsewhere).toHaveFocus();
+
+    act(() => { void navigate('/network/clients'); });
+    await heading('Clients');
+    act(() => { void navigate('/network/devices/sw1'); });
+    act(() => { void navigate(-1); });
+    expect(await heading('Clients')).not.toHaveFocus();
   });
 });

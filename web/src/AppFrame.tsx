@@ -43,6 +43,17 @@ const schemes: Array<{ value: MantineColorScheme; label: string }> = [
   { value: 'dark', label: t('frame.scheme.dark') },
 ];
 
+// Only while it has the focus can an element that is no control take it: Safari gives a click on a button to the nearest
+// element around it that can.
+function focusOn(target: HTMLElement) {
+  if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+    target.tabIndex = -1;
+    // In a window that loses the focus the element is still the active one, and has it again with the window.
+    target.onblur = () => { if (document.activeElement !== target) target.removeAttribute('tabindex'); };
+  }
+  target.focus({ preventScroll: true });
+}
+
 // usePageFocus takes whoever follows a link to the new page: to its top, with the focus on its heading, or to the place
 // the address names (#id), once the page shows it. Going back is left to the browser, and a page that takes the focus to
 // a place of its own, such as the field of a dialog it opens, keeps it there.
@@ -53,8 +64,9 @@ function usePageFocus(main: RefObject<HTMLElement | null>) {
   if (seen.location !== location) {
     const newPage = seen.location.pathname !== location.pathname;
     const id = location.hash.slice(1);
-    // A replaced address (a redirect, a filter) belongs to the arrival before it.
-    const arrival = type === 'PUSH' && (newPage || id) ? { newPage, id, left: document.activeElement } : type === 'POP' ? undefined : seen.arrival;
+    // A redirect goes on with the arrival before it; another address of the same page, such as a filter, leaves it be.
+    const arrives = type === 'PUSH' ? newPage || id : newPage && seen.arrival;
+    const arrival = type === 'POP' ? undefined : arrives ? { newPage, id, left: document.activeElement } : seen.arrival;
     setSeen({ location, arrival });
   }
   const { arrival } = seen;
@@ -70,8 +82,7 @@ function usePageFocus(main: RefObject<HTMLElement | null>) {
       const target = id ? document.getElementById(id) : main.current?.querySelector('h2');
       if (!target) return false;
       if (id) target.scrollIntoView();
-      if (target.tabIndex < 0) target.tabIndex = -1;
-      target.focus({ preventScroll: true });
+      focusOn(target);
       return true;
     };
     if (land()) return;
@@ -126,7 +137,7 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
     <AppShell className="app-shell" data-nav-open={opened || undefined} header={{ height: 56 }} navbar={{ width: 240, breakpoint: 900, collapsed: { mobile: !opened } }} padding="md">
       <AppShell.Header className="app-header">
         {/* A click handler, not the address alone: Netplane's page has a <base>, which #main would be read against. */}
-        <Button className="skip-link" component="a" href="#main" variant="default" size="xs" onClick={(event) => { event.preventDefault(); close(); window.scrollTo(0, 0); main.current?.focus({ preventScroll: true }); }}>{t('frame.skip')}</Button>
+        <Button className="skip-link" component="a" href="#main" variant="default" size="xs" onClick={(event) => { event.preventDefault(); close(); window.scrollTo(0, 0); if (main.current) focusOn(main.current); }}>{t('frame.skip')}</Button>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group className="app-brand" gap="sm" wrap="nowrap">
             <Burger className="nav-burger" color="white" opened={opened} onClick={toggle} size="sm" aria-label={opened ? t('frame.navigation.close') : t('frame.navigation.open')} />
@@ -174,7 +185,7 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
           );
         })}
       </AppShell.Navbar>
-      <AppShell.Main ref={main} id="main" tabIndex={-1}>
+      <AppShell.Main ref={main} id="main">
         {children}
       </AppShell.Main>
       <Modal opened={timeZoneAt !== null} onClose={() => setTimeZoneAt(null)} title={t('frame.timeZone.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
