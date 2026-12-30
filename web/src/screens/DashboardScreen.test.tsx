@@ -346,6 +346,21 @@ it('says when a change was not saved', async () => {
   expect(await screen.findByText('Your dashboard changes were not saved')).toBeInTheDocument();
 });
 
+it('saves nothing when the answer to the read before it breaks off: the save would erase the rest', async () => {
+  let broken = false;
+  const fetchMock = fetchRoutes({
+    '/api/v1/session/preferences': () => (broken ? new Response('{"language":', { status: 200 }) : jsonResponse(200, { language: 'pt' })),
+    '/api/v1/status/links': { items: [] },
+    '/api/v1/status/prefixes': { wans: [] },
+  });
+  await mount(everything);
+  await unlock();
+  broken = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
+  expect(await screen.findByText('Your dashboard changes were not saved')).toBeInTheDocument();
+  expect(saves(fetchMock)).toEqual([]);
+});
+
 it('shows the system description it is handed, or why it has none', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-21T12:00:00Z') });
   fetchRoutes({});

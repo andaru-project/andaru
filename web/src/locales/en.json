@@ -543,7 +543,7 @@
   "api.requestFailed": "The request could not be completed.",
   "app.connecting": "Connecting to Andaru",
   "app.disconnected.retry": "Retry connection",
-  "app.disconnected.text": "The management service is disconnected. No change was sent.",
+  "app.disconnected.text": "The management service is disconnected.",
   "app.disconnected.title": "Cannot reach the Andaru service",
   "app.factoryReset.certificate": "Your browser warns you about the new certificate, and may refuse to open the box by its name, so use the address. The certificate's fingerprint is on the box's console.",
   "app.factoryReset.open": "Open the box at {address}",

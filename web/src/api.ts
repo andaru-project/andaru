@@ -554,8 +554,11 @@ export class ApiClient {
     return this.request<{ items: DeviceOffloads[] }>('/api/v1/status/offloads');
   }
 
-  preferences() {
-    return this.request<Preferences>('/api/v1/session/preferences');
+  // An answer that broke off is an error: a save on top of it would erase what the box holds.
+  async preferences() {
+    const preferences = await this.request<Preferences | undefined>('/api/v1/session/preferences');
+    if (!preferences) throw new ApiError(502, 'INVALID_RESPONSE', t('api.requestFailed'));
+    return preferences;
   }
 
   savePreferences(preferences: Preferences) {

@@ -141,12 +141,11 @@ export function App() {
     setLoading(false);
     setNotice({ text, tone, stays });
   }, [begin]);
-  // Each session's pages get a callback of their own, so that a late answer to an earlier session ends nothing.
-  const current = useRef(session);
-  useEffect(() => { current.current = session; }, [session]);
+  // Each session's pages get a callback of their own, so that a late answer to an earlier session, and a second refusal
+  // of this one, do nothing.
   const sessionLost = useCallback(() => {
-    if (session && current.current === session) void connect(session);
-  }, [connect, session]);
+    if (session && latest.current === api) void connect(session);
+  }, [api, connect, session]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
   const factoryReset = useCallback((reset: FactoryResetStarted) => endSession(<FactoryResetNotice {...reset} />, reset.certain ? 'info' : 'warning', true), [endSession]);
 
