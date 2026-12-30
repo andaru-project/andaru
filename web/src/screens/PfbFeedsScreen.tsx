@@ -93,7 +93,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
             <Loaded resource={resource} what={t('pfb.feeds.yoursWhat')}>
               {(data) => (
                 <Stack gap="lg">
-                  <SavedFeeds api={api} catalog={catalog.data} family={family} data={data} status={status.data} canWrite={canWrite} onEdit={setEditing} onChanged={() => void saved()} onSessionLost={onSessionLost} />
+                  <SavedFeeds api={api} catalog={catalog.data} family={family} data={data} status={status.data} failuresKnown={!status.error && status.data?.core === true} canWrite={canWrite} onEdit={setEditing} onChanged={() => void saved()} onSessionLost={onSessionLost} />
                   <Stack component="section" aria-labelledby={`pfb-known-${family}`}>
                     <Title order={3} size="h4" id={`pfb-known-${family}`}>{t('pfb.feeds.known')}</Title>
                     <Loaded resource={catalog} what={t('pfb.feeds.what')}>
@@ -178,8 +178,8 @@ function ListLinks({ id, lists, canWrite, onEdit }: { id: string; lists: Array<S
 }
 
 // SavedFeeds are the feeds that are there, whatever they are made of.
-function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onChanged, onSessionLost }: {
-  api: ApiClient; catalog?: PfbCatalog; family: PfbFamily; data: FeedsData; status?: PfbStatus; canWrite: boolean; onEdit(e: Editing): void; onChanged(): void; onSessionLost(): void;
+function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrite, onEdit, onChanged, onSessionLost }: {
+  api: ApiClient; catalog?: PfbCatalog; family: PfbFamily; data: FeedsData; status?: PfbStatus; failuresKnown: boolean; canWrite: boolean; onEdit(e: Editing): void; onChanged(): void; onSessionLost(): void;
 }) {
   const timeZone = useTimeZone();
   const [deleting, setDeleting] = useState<SavedObject<PfbFeed>>();
@@ -192,12 +192,10 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const place = hash.slice(1);
   const gone = place.startsWith(feedAnchor('')) && !data.feeds.some((f) => feedAnchor(f.value.id) === place);
   const failure = (id: string) => status?.failures.find((x) => x.kind === 'feed' && x.id === id);
-  // Without Core, what failed is known only when something did.
-  const failuresKnown = status && (status.core || status.failures.length > 0);
   const onlyFailed = failedOnly && failuresKnown;
   const matches = matcher(filter);
   const feeds = data.feeds.filter((f) => f.value.family === family).sort((a, b) => a.value.name.localeCompare(b.value.name));
-  const shown = feeds.filter(({ value: f }) => matches(f.name, f.description ?? '', f.source ?? '', catalogVariant(catalog, family, f.id)?.source ?? '', f.text ?? '') && (!onlyFailed || failure(f.id)));
+  const shown = feeds.filter(({ value: f }) => (!filter.trim() || matches(f.name, f.description ?? '', f.source ?? '', catalogVariant(catalog, family, f.id)?.source ?? '', f.text ?? '')) && (!onlyFailed || failure(f.id)));
   const found = !filter.trim() && !onlyFailed ? '' : shown.length > 0 ? t('pfb.feeds.showing', { shown: shown.length, count: feeds.length })
     : t(!filter.trim() ? 'pfb.feeds.yoursNoneFailed' : onlyFailed ? 'pfb.feeds.yoursNoFailedMatch' : 'pfb.feeds.yoursNoMatch', { family: familyName[family] });
   const kind = (f: PfbFeed) => (f.kind === 'custom' ? 'custom' : f.catalogFeed ? 'version' : !catalog ? 'unknown' : catalogVariant(catalog, family, f.id) ? 'catalog' : 'own');

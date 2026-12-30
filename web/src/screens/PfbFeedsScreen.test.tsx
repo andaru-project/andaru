@@ -164,17 +164,16 @@ describe('PfbFeedsScreen', () => {
       expect(fetched.mock.calls.filter(([url]) => String(url).includes('/pfblockerng/status'))).toHaveLength(0);
     });
 
-    it('drops "Failed only" while what failed cannot be known', async () => {
-      let status: object = failing;
-      routes({ ...mine, '/api/v1/pfblockerng/status': () => jsonResponse(200, status) });
+    it.each([
+      ['Core does not answer', () => jsonResponse(200, { ...failing, core: false })],
+      ['the state cannot be read', () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No state.' } })],
+    ])('drops "Failed only" when %s: what it knew may be old', async (_, broken) => {
+      let answer = () => jsonResponse(200, { core: true, feeds: [], failures: [] });
+      routes({ ...mine, '/api/v1/pfblockerng/status': () => answer() });
       renderFeeds();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Failed only' }));
-      expect(namesShown()).toEqual(['own']);
-      status = { ...failing, core: false, feeds: [{ id: 'id-own', checkedAt: '2026-12-30T08:00:00Z' }] };
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-      expect(await screen.findByText(/Last checked/)).toBeInTheDocument();
-      expect(screen.getByRole('checkbox', { name: 'Failed only' })).toBeChecked();
-      status = { core: false, feeds: [], failures: [] };
+      expect(within(section('Your feeds')).getByRole('status')).toHaveTextContent('None of your IPv4 feeds failed.');
+      answer = broken;
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Failed only' })).toBeNull());
       expect(namesShown()).toEqual(['isc', 'own']);
