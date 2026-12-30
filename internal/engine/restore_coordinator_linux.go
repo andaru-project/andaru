@@ -230,6 +230,9 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 			return result, identity.ErrConflict
 		}
 	}
+	// A client that goes away must not stop this between the two halves: the journal would stay unsettled, and the next
+	// save of anything would keep the engine from starting. The identities' transaction ends with the context it began with.
+	ctx = context.WithoutCancel(ctx)
 	var preparedConfig *config.PreparedRestore
 	if request.Configuration.Configuration != nil || request.Configuration.ConfigurationSecrets != nil {
 		preparedConfig, err = c.configuration.PrepareRestore(ctx, request.Actor, request.ExpectedSavedVersion, request.Configuration)
