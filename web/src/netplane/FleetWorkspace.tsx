@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import './styles.css';
-import { Alert, Badge, Button, Group, Stack } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
-import { t } from '../i18n';
+import { engineText, t } from '../i18n';
 import { configureNetplaneApi } from './api';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
@@ -71,6 +71,7 @@ export function FleetWorkspace({
     vlanColors,
     hasCrit,
     enabledTargets,
+    unreadTargets,
   } = useFleetLookups(fleet.state, fleet.flow, fleet.targets);
 
   const canPollTargets = canWrite && enabledTargets.length > 0;
@@ -118,6 +119,10 @@ export function FleetWorkspace({
         </Alert>
       )}
 
+      {fleet.state?.awaiting_first_read && (
+        <Alert color="gray" role="status">{t('netplane.fleet.awaitingFirstRead')}</Alert>
+      )}
+
       <Routes>
         {overview && oldPaths.map((path) => <Route key={path} path={path} element={<ToNetwork />} />)}
         {overview && (
@@ -131,6 +136,7 @@ export function FleetWorkspace({
                 events={fleet.events}
                 sseConnected={fleet.sseConnected}
                 devicesById={devicesById}
+                unreadTargets={unreadTargets}
               />
             }
           />
@@ -176,6 +182,13 @@ export function FleetWorkspace({
           <Stack gap="md">
             <DevicesScreen state={fleet.state} flow={fleet.flow} />
             {/* Standalone Netplane's targets come from its configuration file. */}
+            {overview && unreadTargets.length > 0 && (
+              <Alert color="red" title={t('netplane.targets.state.failed')}>
+                {unreadTargets.map(({ id, name, error }) => (
+                  <Text key={id} size="sm" style={{ overflowWrap: 'anywhere' }}>{name}: {engineText(error)}</Text>
+                ))}
+              </Alert>
+            )}
             {!overview && canReadTargets && fleet.state && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
           </Stack>
         )} />

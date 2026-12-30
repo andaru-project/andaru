@@ -208,9 +208,9 @@ describe('Ingress base href routing', () => {
 
       // Structured JSON error responses surface their message field instead of raw JSON.
       fetchSpy.mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { code: 'FLEET_UNAVAILABLE', message: 'Fleet subsystem disabled.' } }), { status: 503 }),
+        new Response(JSON.stringify({ error: { code: 'STORE_UNAVAILABLE', message: 'The settings could not be read.' } }), { status: 503 }),
       );
-      await expect(api.getState()).rejects.toThrow('Fleet subsystem disabled.');
+      await expect(api.getState()).rejects.toThrow('The settings could not be read.');
     } finally {
       configureNetplaneApi(null);
       setRoutePrefix('');
