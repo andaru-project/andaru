@@ -34,12 +34,6 @@ var (
 	errPfbPending = errors.New("an apply waits for its confirmation")
 )
 
-// pfbFile is the settings file that Core reads.
-type pfbFile struct {
-	on bool // a list is on, not DNS alone
-	pfblockerng.FileState
-}
-
 // pfbLive is what the engine knows of the configuration that runs.
 type pfbLive struct {
 	// pending says that an apply or a rollback has not ended.
@@ -60,7 +54,7 @@ type pfbUpdates struct {
 	// unlocking is held from the read of the temporary unlocks to their change.
 	unlocking sync.Mutex
 	core      pfblockerng.Client
-	file      func() (pfbFile, error)
+	file      func() (pfblockerng.FileState, error)
 	live      func(context.Context) (pfbLive, error)
 	// follow writes the token into the settings file of a generation that runs and is confirmed (Realizer.FollowLists).
 	follow func(ctx context.Context, id int) error
@@ -91,23 +85,23 @@ type pfbUpdates struct {
 
 func newPfbUpdates(stateDir string, store *config.Store, follow func(ctx context.Context, id int) error) *pfbUpdates {
 	return &pfbUpdates{core: pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket},
-		file:    func() (pfbFile, error) { return readPfbFile(systemRoot + pfblockerng.SettingsFile) },
+		file:    func() (pfblockerng.FileState, error) { return readPfbFile(systemRoot + pfblockerng.SettingsFile) },
 		live:    livePfb(stateDir, store),
 		follow:  follow,
 		damaged: func() bool { return generation.ListsDamaged(systemRoot) },
 		now:     time.Now, poke: make(chan struct{}, 1), looking: make(chan struct{}, 1)}
 }
 
-func readPfbFile(path string) (pfbFile, error) {
+// readPfbFile is the state of the settings file at path, the zero one without a file.
+func readPfbFile(path string) (pfblockerng.FileState, error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return pfbFile{}, nil
+		return pfblockerng.FileState{}, nil
 	}
 	if err != nil {
-		return pfbFile{}, err
+		return pfblockerng.FileState{}, err
 	}
-	state, err := pfblockerng.ReadFile(content)
-	return pfbFile{state.Lists, state}, err
+	return pfblockerng.ReadFile(content)
 }
 
 func livePfb(stateDir string, store *config.Store) func(context.Context) (pfbLive, error) {
@@ -252,7 +246,7 @@ func (u *pfbUpdates) turn(ctx context.Context) (time.Duration, error) {
 
 // pfbSeen is what one look found.
 type pfbSeen struct {
-	file   pfbFile
+	file   pfblockerng.FileState
 	live   pfbLive
 	update pfblockerng.UpdateState
 }
@@ -262,7 +256,7 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.file, err = u.file(); err != nil {
 		return seen, err
 	}
-	if !seen.file.on {
+	if !seen.file.Lists {
 		return seen, errPfbOff
 	}
 	if seen.live, err = u.live(ctx); err != nil {
@@ -305,7 +299,9 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 }
 
 // follows says whether Core was told of the file's token.
-func (u *pfbUpdates) follows(file pfbFile) bool { return file.Token != "" && file.Token == u.settled }
+func (u *pfbUpdates) follows(file pfblockerng.FileState) bool {
+	return file.Token != "" && file.Token == u.settled
+}
 
 // settle has Core follow the confirmed settings. The scripts go first: the token has Core start an Update that may run them.
 // What fails here is tried again at the next look.
@@ -379,7 +375,7 @@ func (u *pfbUpdates) updateNow(ctx context.Context, parse bool, download string)
 // lists are the lists and feeds that failed while a list is on, and whether that is known yet. It waits for no look.
 func (u *pfbUpdates) lists() (failed []pfblockerng.ListFailure, known bool, err error) {
 	file, err := u.file()
-	if err != nil || !file.on {
+	if err != nil || !file.Lists {
 		return nil, err == nil, err
 	}
 	if p := u.failed.Load(); p != nil {
@@ -391,7 +387,7 @@ func (u *pfbUpdates) lists() (failed []pfblockerng.ListFailure, known bool, err 
 // told is what there is to tell of the Updates while a list is on. It waits for no look.
 func (u *pfbUpdates) told() (int32, error) {
 	file, err := u.file()
-	if err != nil || !file.on {
+	if err != nil || !file.Lists {
 		return pfbFine, err
 	}
 	return u.trouble.Load(), nil

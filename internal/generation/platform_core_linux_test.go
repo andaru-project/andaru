@@ -2,6 +2,7 @@ package generation
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -167,7 +168,11 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	}
 	ready := func(told pfblockerng.DNSChange) {
 		t.Helper()
-		if err := b.r.waitFor(t.Context(), func() error { return b.r.dnsServes(t.Context(), core, told) }); err != nil {
+		set := []placed{{path: pfblockerng.PlatformFile, data: []byte(document)}, {path: pfblockerng.SettingsFile, data: []byte(settings)}}
+		if err := b.r.waitFor(t.Context(), func() error {
+			_, err := b.r.dnsFollows(t.Context(), core, told)
+			return cmp.Or(err, b.r.dnsServes(t.Context(), set))
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -187,7 +192,7 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	until("a stranger on the open listener", coreStranger6, coreListener6, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
 	until("a stranger on another listener", coreStranger, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "REFUSED")
 
-	// No other server is asked for Unbound.
+	// The settings name no other server to ask, and this network has none.
 	silence()
 	until("a name while Unbound does not answer", coreClient, coreListener4, "silent.home.arpa.", dns.TypeA, "SERVFAIL")
 
@@ -203,7 +208,7 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.dnsServes(t.Context(), core, told); err == nil {
+	if _, err := b.r.dnsFollows(t.Context(), core, told); err == nil {
 		t.Fatal("a pfB-DNS that is off serves")
 	}
 	writeFile(t, b.net.root+pfblockerng.SettingsFile, settings)

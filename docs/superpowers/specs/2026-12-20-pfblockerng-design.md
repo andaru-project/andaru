@@ -686,7 +686,7 @@ everything where they know it, and its documentation fits both. The look is Anda
 
 - **The platform document** tells Core the addresses to listen on, the local domain, the static leases, the DHCP
   clients' names, who may ask and, in forward mode, the upstream servers. `andaru realize` writes it by a rename and sends
-  `PlatformChanged` to a Core that runs, in each apply and at each sync, changed or not: only Core knows what it has read and
+  `PlatformChanged` (or `SettingsChanged`, with pfB-DNS on) to a Core that runs, in each apply and at each sync, changed or not: only Core knows what it has read and
   bound since its start, and a repeated notice costs it next to nothing. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
   state folder, where Core looks unless it is told a path, the document of an unconfirmed generation would outlive a reboot.
 - **What changes outside an apply** is written by the jobs that write Unbound's files today: the lease sync, and the sync
@@ -704,11 +704,15 @@ everything where they know it, and its documentation fits both. The look is Anda
   DNS's type, without which Unbound may not bind it over TCP.
 - **An apply waits** for pfB-DNS, as it waits for Unbound today. Both files are placed first. Then `SettingsChanged`
   answers with a generation, which `PlatformChanged` does not, and `GetDNSStatus` says what became of that one. Where pfB-DNS
-  answers DNS it has to be `serving`, and every listener whose address the box has by now `listening`. Otherwise the apply
-  fails and rolls back. Where it does not, the apply does not ask: a box without a DNS service has no platform document, and
+  answers DNS it has to be `serving`. Once networkd has set the addresses, each one in the document that the box has must be
+  among those that Core says it listens on, for UDP and TCP: Core leaves an address that it does not serve on, as an IPv4
+  link-local one, out without a word. Otherwise the apply fails and rolls back. Where it does not, the apply does not ask: a box without a DNS service has no platform document, and
   Core may never say that it stopped.
 - **Port 53 has one owner at a time.** Core stops before Unbound takes the port back, and Unbound has left it before Core is
-  told.
+  told. Core is told right after Unbound, before the other services, as nothing answers DNS in between.
+- **A restore goes on without a Core that does not take its settings** in 5 s. The address sync, at most a minute apart, has
+  Core read them again while pfB-DNS is on (`SettingsChanged`, which reads the platform document too), so DNS comes back by
+  itself. The engine does so only while a list is on.
 - **With no DNS service configured**, pfB-DNS does not answer, as Unbound does not today. The IP lists work all the same.
 - **Dynamic DNS stays as it is.** Whether pfB-DNS answers for such names itself, and follows a host's stable IPv6
   addresses, is decided with the local overrides in [#289](https://github.com/andaru-project/andaru/issues/289), which

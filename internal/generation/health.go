@@ -141,10 +141,10 @@ func (r Realizer) generationHealth(ctx context.Context, set []placed, fault func
 			switch unit {
 			case coreUnit:
 				core := pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}
-				if err := core.Version(ctx); err != nil || !servesDNS(set) {
+				if err := core.Version(ctx); err != nil {
 					return err
 				}
-				return r.dnsServes(ctx, core, pfblockerng.DNSChange{})
+				return r.dnsServes(ctx, set)
 			case OutpostUnit:
 				return r.outpostListens()
 			}

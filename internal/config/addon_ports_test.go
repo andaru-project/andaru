@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // portsDeclaration has a LAN with the management address, a WAN, a held virtual address, one answered by proxy ARP, a
@@ -262,4 +264,22 @@ func TestOnlyDisablesKeepsPorts(t *testing.T) {
 	if onlyDisables(saved, entry) {
 		t.Fatal("a disable that drops a port passed")
 	}
+}
+
+// Behind pfB-DNS, Unbound has a port of loopback, and in forward mode it has not.
+func TestUnboundsPortIsAHostListener(t *testing.T) {
+	for mode, want := range map[render.DNSMode]int{render.DNSRecursive: 2, render.DNSForward: 0} { // UDP and TCP
+		found := 0
+		for _, l := range hostListeners(&declaration{DNS: &dnsService{Mode: mode}}) {
+			if l.port == pfblockerng.UnboundProxyPort {
+				found++
+			}
+		}
+		if found != want {
+			t.Errorf("%s: %d listeners, not %d", mode, found, want)
+		}
+	}
+	d := metricsFixture(t, map[string]any{"port": pfblockerng.UnboundProxyPort})
+	d["dns"] = map[string]any{"mode": "recursive", "segments": []any{}}
+	refusedAt(t, d, "/metrics/port")
 }

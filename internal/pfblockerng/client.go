@@ -81,21 +81,26 @@ func (c Client) SettingsChanged(ctx context.Context) (told DNSChange, err error)
 	return told, err
 }
 
-// The states of pfB-DNS.
+// DNSState is a state of pfB-DNS.
+type DNSState string
+
 const (
-	DNSStarting = "starting"
-	DNSServing  = "serving"
-	DNSStopped  = "stopped"
-	DNSFailed   = "failed" // Core tries again after 30 s
+	DNSStarting DNSState = "starting"
+	DNSServing  DNSState = "serving"
+	DNSStopped  DNSState = "stopped"
+	DNSFailed   DNSState = "failed" // Core tries again after 30 s, or once it is told again
 )
+
+// listening is the state of a listener that pfB-DNS serves on.
+const listening = "listening"
 
 // DNSStatus is what pfB-DNS does.
 type DNSStatus struct {
 	// Applied is the last change that it follows.
 	Applied DNSChange
-	State   string
-	// Refused are the addresses that it cannot serve on.
-	Refused []netip.Addr
+	State   DNSState
+	// Listening are the addresses that it serves on, for UDP and TCP.
+	Listening []netip.Addr
 }
 
 // Follows says whether told is in effect. Another run of Core has read the settings at its start.
@@ -108,7 +113,7 @@ func (c Client) DNSStatus(ctx context.Context) (DNSStatus, error) {
 	var answer struct {
 		Instance   string
 		Generation uint64
-		Outcome    struct{ State string }
+		Outcome    struct{ State DNSState }
 		Status     *struct {
 			Listeners []struct{ Address, State string }
 		}
@@ -122,20 +127,22 @@ func (c Client) DNSStatus(ctx context.Context) (DNSStatus, error) {
 	default:
 		return DNSStatus{}, errors.New("GetDNSStatus: the answer does not say what pfB-DNS does")
 	}
-	if answer.Status != nil {
-		for _, l := range answer.Status.Listeners {
-			if l.State == "listening" {
-				continue
-			}
-			at, err := netip.ParseAddrPort(l.Address)
-			if err != nil {
-				return DNSStatus{}, errors.New("GetDNSStatus: a listener's address does not read")
-			}
-			if !slices.Contains(s.Refused, at.Addr()) { // one for UDP and one for TCP
-				s.Refused = append(s.Refused, at.Addr())
-			}
+	if answer.Status == nil {
+		return s, nil
+	}
+	missing := map[netip.Addr]bool{}
+	for _, l := range answer.Status.Listeners {
+		at, err := netip.ParseAddrPort(l.Address)
+		if err != nil {
+			return DNSStatus{}, errors.New("GetDNSStatus: a listener's address does not read")
+		}
+		if l.State != listening {
+			missing[at.Addr()] = true
+		} else if !slices.Contains(s.Listening, at.Addr()) {
+			s.Listening = append(s.Listening, at.Addr())
 		}
 	}
+	s.Listening = slices.DeleteFunc(s.Listening, func(a netip.Addr) bool { return missing[a] })
 	return s, nil
 }
 
