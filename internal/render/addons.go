@@ -763,9 +763,6 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
 			"/etc/machine-id:/etc/machine-id:ro")
 		journalLines = []string{"SupplementaryGroups=systemd-journal"}
-		// The firewall log's journald makes its folder when it starts, which may be at the first logged packet: journalctl
-		// never sees a folder made after it began to follow the journal.
-		unitLines = append(slices.Clone(unitLines), "Wants=systemd-journald@firewall.service", "After=systemd-journald@firewall.service")
 	}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)

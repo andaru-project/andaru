@@ -8,8 +8,6 @@ ConditionPathExists=!/run/andaru-boot/safe-mode
 ConditionPathExists=!/var/lib/andaru/engine/safe-mode-next
 ConditionPathExists=!/run/andaru-boot/addons-held
 ConditionKernelCommandLine=!andaru.safe=1
-Wants=systemd-journald@firewall.service
-After=systemd-journald@firewall.service
 
 [Service]
 Type=notify
