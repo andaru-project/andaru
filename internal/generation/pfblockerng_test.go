@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -96,6 +97,7 @@ func (f *fakePfBlockerNG) start() {
 		defer f.mu.Unlock()
 		f.calls = append(f.calls, method+" "+string(content))
 		if method == f.hangs {
+			_, _ = io.Copy(io.Discard, r.Body) // only then does the server see that the client is gone
 			<-r.Context().Done()
 			return
 		}
