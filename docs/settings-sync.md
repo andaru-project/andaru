@@ -118,6 +118,10 @@ The repository leaves out the devices under **Network › Devices** until you tu
 panel, once settings sync is enabled. The next commit then adds them, each credential encrypted like every other secret,
 and each later change to a device is a commit.
 
+**Upgrade every node that shares the repository before you turn it on.** A version of Andaru that does not know the file
+cannot accept a commit that holds it. If you choose **Keep this node's settings** on such a node instead, its commit
+removes the file, and the devices are left out for every node.
+
 The choice belongs to the repository, so it is the same for every node that shares it:
 
 - **Turned on:** the other nodes hold the commit as a pending import. Accepting it replaces their devices with the
@@ -131,10 +135,7 @@ A node that restores from or joins a repository with the devices gets them; from
 **Keep this node's settings** also keeps whether the devices are included, as they were on this node.
 
 Turning it on or off takes your account password and the capabilities `backups.create` and `backups.exportSecrets`, and
-is audited. Through the API it is `PUT /api/v1/sync/netplane` with `{"include": true, "password": "…"}`. Upgrade every
-node before you turn it on: a version of Andaru that does not know the file cannot accept a commit that holds it. If
-you choose **Keep this node's settings** on such a node instead, its commit removes the file, and the devices are left
-out for every node.
+is audited. Through the API it is `PUT /api/v1/sync/netplane` with `{"include": true, "password": "…"}`.
 
 ## Protect the repository
 
