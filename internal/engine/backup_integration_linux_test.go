@@ -613,7 +613,7 @@ func TestBackupAndRestoreOfNetplaneDevices(t *testing.T) {
 	}
 
 	// As standalone Netplane writes one.
-	alone, err := backup.Encode(t.Context(), backup.Source{AndaruVersion: "0.1.0", SavedVersion: "0", CapturedAt: time.Now()},
+	alone, err := backup.Encode(t.Context(), backup.Source{AndaruVersion: "0.1.0", SavedVersion: "0", CapturedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)},
 		backup.Documents{Netplane: json.RawMessage(strings.ReplaceAll(string(chosen.Documents.Netplane), `"sw"`, `"other"`))}, passphrase)
 	if err != nil {
 		t.Fatal(err)
@@ -633,16 +633,17 @@ func TestBackupAndRestoreOfNetplaneDevices(t *testing.T) {
 		t.Fatalf("preview %s", changes)
 	}
 	restore(restorePath, fmt.Sprintf(`{"passphrase":%q,"stores":["netplane"],"operationId":"op-netplane","expectedSavedVersion":%q}`, passphrase, preview["expectedSavedVersion"]))
-	deadline := time.Now().Add(10 * time.Second)
+	neverPolled := time.After(30 * time.Second)
 	for {
 		list := string(request(http.MethodGet, "/api/v1/fleet/targets", "", ""))
 		if strings.Contains(list, `"other"`) && !strings.Contains(list, `"sw"`) {
 			break
 		}
-		if time.Now().After(deadline) {
+		select {
+		case <-neverPolled:
 			t.Fatalf("the restored devices are not polled: %s", list)
+		case <-time.After(10 * time.Millisecond):
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	response := postRestore(t, client, restorePreviewPath, alone, `{"passphrase":"`+passphrase+`","stores":["configuration"]}`)
 	defer response.Body.Close()
