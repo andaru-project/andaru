@@ -1,5 +1,5 @@
-// Walks a built web UI in a real browser against a running engine: a deep link, sign-in, the menus, back and forward,
-// a reload, redirects and sign-out. No CI job runs it; it is for a person or an agent that changed the UI.
+// Walks a built web UI in a real browser against a running engine: a deep link, sign-in, the menus, the keyboard's
+// way past the menu, back and forward, a reload, rows of tabs at a phone's width, redirects and sign-out. No CI job runs it; it is for a person or an agent that changed the UI.
 //
 // The browser opens the box's own address, as the engine accepts a sign-in only there, and gets the pages from the
 // build on this machine (ANDARU_DIST) under the content security policy andaru-web gives them; only /api/ reaches the
@@ -123,10 +123,12 @@ async function serve(route) {
   });
 }
 
+const phone = { width: 390, height: 844 };
+const desktop = { width: 1440, height: 900 };
 const args = ['--ignore-certificate-errors'];
 if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
+const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: true });
 await context.route('**/*', serve);
 const page = await context.newPage();
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`); });
@@ -187,6 +189,31 @@ async function menu(group, item) {
   await link.click();
   return true;
 }
+// expect fails the next step when what the page shows is not as said.
+function expect(holds, what) {
+  if (!holds) problems.push(`expected: ${what}`);
+}
+// The least height of a control under a finger (styles.css, below 900px).
+const finger = 44;
+
+// tabs checks the first row of tabs of a page at a phone's width: one line of tabs a finger can hit, that scrolls
+// within its row, shows that it goes on, and brings the tab that is chosen into view.
+async function tabs() {
+  const row = page.getByRole('tablist').first();
+  await row.waitFor({ timeout: patience });
+  const all = row.getByRole('tab');
+  const boxes = await all.evaluateAll((list) => list.map((tab) => { const { top, height } = tab.getBoundingClientRect(); return { top, height }; }));
+  expect(boxes.every((box) => box.top === boxes[0].top), 'the tabs are on one line');
+  expect(boxes.every((box) => box.height >= finger), `each tab is ${finger}px high or more`);
+  const wider = await row.evaluate((r) => r.scrollWidth > r.clientWidth);
+  if (wider) expect(await row.evaluate((r) => r.hasAttribute('data-more-after')), 'a row with more tabs than fit says so at its end');
+  await all.last().click();
+  // The row has scrolled when it says that tabs are cut off before it.
+  if (wider) await row.and(page.locator('[data-more-before]')).waitFor({ timeout: patience }).catch(() => expect(false, 'the row scrolls to the last tab'));
+  expect(await all.last().evaluate((tab) => { const row = tab.closest('[role="tablist"]').getBoundingClientRect(); const { left, right } = tab.getBoundingClientRect(); return left >= row.left - 1 && right <= row.right + 1; }), 'the last tab is in view once chosen');
+}
+const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
 const signInButton = () => page.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ timeout: patience });
 
 try {
@@ -206,12 +233,21 @@ try {
   await menu('Firewall', 'Rules');
   await step('menu: Firewall > Rules', '/firewall/rules', 'Rules');
   if (await menu('pfBlockerNG', 'General')) await step('menu: pfBlockerNG > General', '/pfblockerng/general');
-  if (await menu('pfBlockerNG', 'IP')) await step('menu: pfBlockerNG > IP', '/pfblockerng/ip');
+  const pfblockerng = await menu('pfBlockerNG', 'IP');
+  if (pfblockerng) await step('menu: pfBlockerNG > IP', '/pfblockerng/ip');
   const netplane = await menu('Network', 'Devices');
   if (netplane) await step('menu: Network > Devices (Netplane)', '/network/devices');
   if (await menu('Network', 'Topology')) await step('menu: Network > Topology (Netplane)', '/network/topology');
   await menu('System', 'Users');
-  await step('menu: System > Users', '/system/users', 'Users');
+  await page.locator('main h2:focus').waitFor({ timeout: patience }).catch(() => expect(false, 'a page opened from the menu has the focus on its heading'));
+  await step('menu: System > Users, with the focus on the heading', '/system/users', 'Users');
+  // The link past the menu is the first stop of the keyboard, and shows only with the focus.
+  const skip = page.getByRole('link', { name: 'Skip to content', exact: true });
+  await skip.focus();
+  expect(await skip.isVisible(), 'the link past the menu shows when it has the focus');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => document.activeElement?.id === 'main'), 'the link past the menu takes the focus to the content');
+  await step('link past the menu', '/system/users', 'Users');
   await menu('System', 'Backups');
   await step('menu: System > Backups', '/system/backups');
   await page.goBack();
@@ -226,6 +262,33 @@ try {
     await page.goto(box.origin + '/network/vlans/flow?vlan=10');
     await step('deep link with a query: /network/vlans/flow?vlan=10', '/network/vlans/flow?vlan=10');
   }
+  await page.goto(box.origin + '/changes');
+  await step('deep link opened directly: /changes', '/changes');
+  // The notice is there only while the box has saved changes that are not applied.
+  const waiting = page.getByRole('status', { name: 'Saved changes are not applied yet', exact: true });
+  if (await waiting.isVisible()) {
+    expect(await waiting.getByRole('link').count() === 1, 'the notice of waiting changes has one button');
+    expect((await waiting.boundingBox()).height < 2 * finger, 'the notice of waiting changes takes one line');
+    await step('notice of waiting changes', '/changes');
+  } else console.log('skip notice of waiting changes (the box has none)');
+  if (await menu('pfBlockerNG', 'Feeds')) await step('menu: pfBlockerNG > Feeds', '/pfblockerng/feeds');
+  if (await menu('Diagnostics', 'Tools & events')) await step('menu: Diagnostics > Tools & events (Netplane)', '/network/diagnostics');
+  // A phone: nothing is wider than the page, and a row of tabs scrolls within itself.
+  await page.setViewportSize(phone);
+  await page.goto(box.origin + '/system/certificates');
+  await tabs();
+  expect(await fits(), 'the page is no wider than the phone');
+  await step(`phone of ${phone.width}px: tabs of /system/certificates`, '/system/certificates');
+  if (pfblockerng) {
+    await page.goto(box.origin + '/pfblockerng/ip');
+    await tabs();
+    expect(await fits(), 'the page is no wider than the phone');
+    await step(`phone of ${phone.width}px: tabs of /pfblockerng/ip`, '/pfblockerng/ip');
+  }
+  await page.goto(box.origin + '/');
+  expect(await fits(), 'the page is no wider than the phone');
+  await step(`phone of ${phone.width}px: Dashboard`, '/', 'Dashboard');
+  await page.setViewportSize(desktop);
   await page.goto(box.origin + '/no/such/page');
   await step('unknown path redirects to the dashboard', '/', 'Dashboard');
   await page.locator('main a[href="/system/details"]').first().click();
