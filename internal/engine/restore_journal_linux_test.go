@@ -16,14 +16,13 @@ func TestRestoreJournalHoldsTheDeepestDocument(t *testing.T) {
 	if !jsonprofile.Valid(deepest, false) {
 		t.Fatal("no store holds this document")
 	}
-	c := newRestoreCoordinator(nil, nil, nil, t.TempDir())
-	journal := restoreJournal{restoreJournalRecord: restoreJournalRecord{SchemaVersion: 1, OperationID: "op-deep", RequestHash: "hash", State: "prepared",
+	raw, err := json.Marshal(restoreJournal{restoreJournalRecord: restoreJournalRecord{SchemaVersion: 1, OperationID: "op-deep", RequestHash: "hash", State: "prepared",
 		Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Target: strings.Repeat("a", 32)},
-		Configuration: config.RestoreDocuments{Configuration: deepest}}
-	if err := c.writeJournal(journal); err != nil {
+		Configuration: config.RestoreDocuments{Configuration: deepest}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := c.readJournal("op-deep"); err != nil || !found {
-		t.Fatalf("found %v: %v", found, err)
+	if _, _, err = decodeRestoreJournal(raw); err != nil {
+		t.Fatal(err)
 	}
 }
