@@ -5,7 +5,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,21 +139,19 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 					t.Fatal(err)
 				}
 				b.head = saved.SavedVersion
-				roles, err := configuration.Roles(ctx, b.head)
+				input, err := configuration.RealizationInput(ctx, &b.head)
 				if err != nil {
 					t.Fatal(err)
 				}
-				snapshot, err := customRoleSnapshot(roles)
-				if err != nil {
-					t.Fatal(err)
-				}
-				b.roles = snapshot.Roles
+				b.roles = input.Authorization.Roles
 				next = `{"savedVersion":"` + string(b.head) + `"}`
 			}
 
 			const origin = "https://router.example"
-			browser := &webAPI{identities: store, configuration: configuration, stateDir: b.state, rootAPI: b.h,
-				hosts: map[string]struct{}{"router.example": {}}}
+			rootAPI := newHandler(b.applies.read.Links, newSavedHandler(configuration, b.applies.read.Links, b.applies.read.Facts, b.applies, nil))
+			browser := &webAPI{identities: store, configuration: configuration, stateDir: b.state, rootAPI: rootAPI,
+				hosts: map[string]struct{}{"router.example": {}}, origins: map[string]struct{}{origin: {}}}
+			logged := journal(t)
 			signIn := func() identity.LoginResult {
 				t.Helper()
 				session, err := store.AuthenticatePassword(ctx, "rootadmin", password, "192.0.2.20", b.authorizationState().AuthorizationEpoch)
@@ -163,35 +160,48 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 				}
 				return session
 			}
-			list := func(session identity.LoginResult) *httptest.ResponseRecorder {
+			call := func(session identity.LoginResult, method, path, body string) *httptest.ResponseRecorder {
 				t.Helper()
-				r := httptest.NewRequest(http.MethodGet, origin+appliesPath, nil)
+				r := httptest.NewRequest(method, origin+path, strings.NewReader(body))
 				r.Header.Set(WebSourceHeader, "192.0.2.20")
+				r.Header.Set("Origin", origin)
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set(webCSRFHeader, session.CSRFSecret)
 				r.AddCookie(&http.Cookie{Name: webSessionCookie, Value: session.SessionCookie})
 				w := httptest.NewRecorder()
 				browser.ServeHTTP(w, r.WithContext(context.WithValue(ctx, peerKey{}, peerIdentity{uid: 123, verified: true, web: true})))
 				return w
 			}
-			requireList := func(stage string, w *httptest.ResponseRecorder) {
+			list := func(session identity.LoginResult) *httptest.ResponseRecorder {
+				return call(session, http.MethodGet, appliesPath, "")
+			}
+			requireOK := func(stage string, w *httptest.ResponseRecorder) {
 				t.Helper()
 				if w.Code != http.StatusOK {
 					t.Errorf("%s: status=%d body=%s", stage, w.Code, w.Body)
 				}
 			}
 			session := signIn()
-			requireList("before apply", list(session))
+			requireOK("before apply", list(session))
 			b.beforeVerb = func() {
 				if rolesChange {
-					var logged strings.Builder
-					previous := slog.Default()
-					slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-					defer slog.SetDefault(previous)
+					before := logged.Len()
 					assertAPIError(t, list(session), http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
-					if !strings.Contains(logged.String(), authz.ErrTransitionInProgress.Error()) {
-						t.Errorf("authentication unavailability reason missing from log: %s", logged.String())
+					newLogs := logged.String()[before:]
+					if !strings.Contains(newLogs, authz.ErrTransitionInProgress.Error()) {
+						t.Error("authentication unavailability reason missing from log")
+					}
+					_, sessionSecret, _ := strings.Cut(session.SessionCookie, ".")
+					if strings.Contains(newLogs, sessionSecret) {
+						t.Error("authentication unavailability log contained the session secret")
 					}
 				} else {
-					requireList("during activation of unchanged roles", list(session))
+					requireOK("during activation of unchanged roles", list(session))
+					requireOK("upgrade preview during activation", call(session, http.MethodPost, "/api/v1/config/upgrade/preview", `{}`))
+					assertAPIError(t, call(session, http.MethodPost, "/api/v1/config/roles", `{"name":"New role","capabilities":["configuration.read"]}`),
+						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+					assertAPIError(t, call(session, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"create","collection":"roles","value":{"name":"New role","capabilities":["configuration.read"]}}]}`),
+						http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
 				}
 			}
 			applied := b.apply(next)
@@ -199,12 +209,12 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 				assertAPIError(t, list(session), http.StatusUnauthorized, "AUTHENTICATION_FAILED")
 				session = signIn()
 			}
-			requireList("before confirmation", list(session))
+			requireOK("before confirmation", list(session))
 			b.beforeVerb = func() {
-				requireList("during confirmation", list(session))
+				requireOK("during confirmation", list(session))
 			}
 			b.decode(b.call(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", ""), http.StatusOK)
-			requireList("after confirmation", list(session))
+			requireOK("after confirmation", list(session))
 		})
 	}
 }

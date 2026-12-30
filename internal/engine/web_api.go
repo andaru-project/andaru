@@ -735,7 +735,8 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	var principal identity.Principal
 	var snapshot authz.Snapshot
 	var epoch uint64
-	err := h.withAuthorizationSnapshot(r.Context(), true, func(live authz.Snapshot, liveEpoch uint64) error {
+	readOnly := !requestChangesState(r.Method) || (r.Method == http.MethodPost && changesNothing[r.URL.Path])
+	err := h.withAuthorizationSnapshot(r.Context(), readOnly, func(live authz.Snapshot, liveEpoch uint64) error {
 		snapshot, epoch = live, liveEpoch
 		var authErr error
 		principal, authErr = h.identities.AuthenticateSession(r.Context(), selector, secret, epoch, activity)
@@ -794,8 +795,8 @@ func (h *webAPI) withAuthorizationSnapshot(ctx context.Context, allowUnchangedTr
 		if !allowUnchangedTransition {
 			return authz.ErrTransitionInProgress
 		}
-		// During the handoff to realize, a browser session can use the live authorization if the
-		// transition keeps the same digest and epoch. The authorization lock still protects the check.
+		// During the handoff to realize, browser reads can use the live authorization when the
+		// staged digest matches. The session still has to authenticate against the live epoch.
 		state, err := lock.Read()
 		if err != nil {
 			return err
@@ -812,17 +813,13 @@ func (h *webAPI) withAuthorizationSnapshot(ctx context.Context, allowUnchangedTr
 }
 
 func (h *webAPI) readLiveAuthorization(ctx context.Context) (authz.Snapshot, uint64, error) {
-	lock, err := authz.Acquire(ctx, h.stateDir)
-	if err != nil {
-		return authz.Snapshot{}, 0, err
-	}
-	defer lock.Close()
-	if _, pending, err := lock.Pending(); err != nil {
-		return authz.Snapshot{}, 0, err
-	} else if pending {
-		return authz.Snapshot{}, 0, authz.ErrTransitionInProgress
-	}
-	return liveAuthorizationLocked(ctx, h.stateDir, h.configuration, lock)
+	var snapshot authz.Snapshot
+	var epoch uint64
+	err := h.withLiveAuthorization(ctx, func(live authz.Snapshot, liveEpoch uint64) error {
+		snapshot, epoch = live, liveEpoch
+		return nil
+	})
+	return snapshot, epoch, err
 }
 
 func (h *webAPI) validateCSRF(w http.ResponseWriter, r *http.Request, sessionSelector, sessionSecret string) bool {
