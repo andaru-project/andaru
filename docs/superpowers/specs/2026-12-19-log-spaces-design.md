@@ -7,7 +7,7 @@ Issue: [#674](https://github.com/andaru-project/andaru/issues/674). Used later b
 ## Decision
 
 1. **The firewall log moves to a journal namespace, `firewall`**, with its own size limit and retention. The namespace
-   for DNS answers, `dns`, comes with #112: nothing writes to it before.
+   for DNS answers, `dns`, came with [#803](https://github.com/andaru-project/andaru/issues/803).
 2. **Andaru's rules log to netlink group 1** in place of the kernel log. A small reader of Andaru's own,
    `andaru firewall-log`, writes each packet to the namespace. pfBlockerNG's rules will log to group 2.
 3. **The reader has one queue, the kernel's, and one loss count, the kernel's.** It writes to the journal and waits
@@ -42,7 +42,7 @@ The reader follows `go/pfb_nft_outpost` in the pfBlockerNG repository, which rea
 
 **Unit.** `andaru-firewall-log.service` runs as a static user of the same name, with `CAP_NET_ADMIN` as its only
 capability, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, and the rest of `andaru-outbound.service`'s sandbox. It always
-runs. While nothing is logged it is idle, and the namespace's journald ends by itself; its socket stays.
+runs. While nothing is logged it is idle, and so is the namespace's journald.
 
 - It needs `systemd-journald@firewall.socket`, which stops when no unit wants it.
 - It starts early (`DefaultDependencies=no`, wanted by `sysinit.target`). The namespace's socket comes later in the boot;
@@ -215,9 +215,28 @@ The retention panel's help says that it covers every other log. The source is ca
 | Outpost | `--log-group 2`, `CAP_NET_ADMIN`, `AF_NETLINK` |
 | Rules of pfBlockerNG's lists | `log prefix "pfB <action> <list> <side> <id>" group 2`, never group 1 as well: each packet is logged once |
 | Units | Core's wants both `systemd-journald@….socket` units, and its sandbox allows `AF_UNIX` and shows both paths. The sockets are open to all users, so it needs no group |
-| `dns` namespace | Made there: its limits, its source on the Logs page and `andaru-syslog@dns`. Its rate limit must be measured: 10000 in 30 s is too little for a busy resolver that logs each reply |
+| `dns` namespace | [Below](#the-dns-log) |
 | Firewall source | Core's unit beside the reader's, on the page and in the forwarding |
-| Core's own output | `LogRateLimitBurst=` for its unit, and systemd's default `SyslogLevelPrefix=` left alone |
+| Core's own output | No `LogRateLimitBurst=` for its unit: systemd takes a unit's number for all that it logs, so it would replace that of the DNS log. Systemd's default `SyslogLevelPrefix=` left alone |
+
+## The DNS log
+
+Added with [#803](https://github.com/andaru-project/andaru/issues/803). What pfB-DNS answers and blocks goes to the
+namespace `dns`. What Unbound and Core say about themselves stays in the main journal.
+
+- **Limits:** 1024 MB, and the days of `logs.retentionDays`, which covers every log but the firewall log. It has no
+  settings of its own yet. At the measured 1.2 KB an entry, 1 GB holds about 900,000 answers: a day at 10 a second.
+- **Rate limit:** 100000 in 30 s, at least 3,300 a second. journald multiplies the number by up to 3.25 with this size,
+  and by less the fuller the log is, down to 1. Its default, 10000, let 32,500 through while the log was empty, and lost
+  half of 2,000 answers a second. Without a limit journald wrote 35,000 a second and used a whole core, so a client that
+  floods the resolver would fill the log in half a minute.
+- **The DNS source** reads two journals with one `journalctl --namespace=+dns`: Unbound's entries in the main one and
+  Core's `pfblockerng` entries in this one. Core's own messages (`pfblockerng-core`) stay in the Andaru source.
+- **Forwarding** the DNS source runs `rsyslog.service` for Unbound's entries and `andaru-syslog@dns` for the answers.
+
+Measured in a container with systemd 262.2 and rsyslog 8.2604, with entries as Core writes them. journald counts what
+its limit dropped, and the page and the syslog server both got that count, with the first entry it took after the 30 s.
+An apply that changes the retention restarts this journald, which then forgets a count it has not written yet.
 
 ## The gate on a booted box
 
