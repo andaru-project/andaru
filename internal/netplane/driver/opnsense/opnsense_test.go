@@ -236,7 +236,7 @@ func TestOpnsenseSectionsUnavailableOrAbsent(t *testing.T) {
 		t.Fatalf("absent services: unavailable=%v dhcp=%v vpns=%v", snap.Unavailable, snap.DHCP, snap.VPNs)
 	}
 
-	// A privilege the API user lacks (403) leaves out one source of several, and marks a section without another.
+	// A privilege the API user lacks (403) leaves out a source, and marks a section that no source gave.
 	r = baseRoutes()
 	for _, p := range []string{"/api/kea/leases4/search", "/api/dnsmasq/leases/search", "/api/diagnostics/interface/search_ndp", "/api/wireguard/service/show"} {
 		r[p] = "403"
@@ -244,6 +244,17 @@ func TestOpnsenseSectionsUnavailableOrAbsent(t *testing.T) {
 	snap, err = testDriver().Poll(context.Background(), target(fixtureServer(t, r).URL))
 	if err != nil || !slices.Equal(snap.Unavailable, []driver.Section{driver.SectionVPNs}) || len(snap.Neighbors) != 2 || len(snap.DHCP) != 1 {
 		t.Fatalf("refused sections: err=%v unavailable=%v neighbors=%d dhcp=%d", err, snap.Unavailable, len(snap.Neighbors), len(snap.DHCP))
+	}
+
+	r = baseRoutes()
+	for _, p := range []string{"/api/routes/gateway/status", "/api/diagnostics/interface/search_arp", "/api/diagnostics/interface/search_ndp", "/api/dhcpv4/leases/search_lease", "/api/diagnostics/firewall/pf_states"} {
+		r[p] = "403"
+	}
+	delete(r, "/api/kea/leases4/search") // not in use
+	delete(r, "/api/dnsmasq/leases/search")
+	snap, err = testDriver().Poll(context.Background(), target(fixtureServer(t, r).URL))
+	if want := []driver.Section{driver.SectionGateways, driver.SectionNeighbors, driver.SectionDHCP, driver.SectionFirewalls}; err != nil || !slices.Equal(snap.Unavailable, want) {
+		t.Fatalf("refused alone: err=%v unavailable=%v, want %v", err, snap.Unavailable, want)
 	}
 
 	// Any other failure keeps the last data, even when another DHCP server answered.

@@ -324,6 +324,19 @@ func (s *Server) missingParts() []missingParts {
 	return out
 }
 
+// failsToRead says whether a target keeps failing, or keeps failing to give one of parts.
+func (s *Server) failsToRead(parts []driver.Section) bool {
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
+	statuses := s.pollStatus()
+	for id := range s.targets {
+		if statuses[id].KeepsFailing() || slices.ContainsFunc(statuses[id].MissingParts(), func(p driver.Section) bool { return slices.Contains(parts, p) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
 func (s *Server) awaitingFirstRead() bool {
 	s.targetsMu.RLock()
@@ -657,7 +670,11 @@ func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *m
 
 	found := targetMAC != "" && (len(fdbHits) > 0 || len(clientHits) > 0)
 	summary := msg.New(diagnosticFdbNoMatch).With(map[string]any{"query": query})
-	if slices.ContainsFunc(s.missingParts(), func(m missingParts) bool { return slices.Contains(m.Parts, driver.SectionFDB) }) {
+	used := []driver.Section{driver.SectionFDB, driver.SectionClients}
+	if macErr != nil {
+		used = append(used, driver.SectionNeighbors, driver.SectionDHCP)
+	}
+	if s.failsToRead(used) {
 		summary = msg.New(diagnosticFdbNoMatchKnown).With(map[string]any{"query": query})
 	}
 	if awaiting {

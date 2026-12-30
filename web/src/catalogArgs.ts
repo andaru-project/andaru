@@ -2988,6 +2988,7 @@ export interface CatalogArgs {
   "netplane.overview.attention.lastSeen": { time: string | number };
   "netplane.overview.attention.none": Record<never, never>;
   "netplane.overview.attention.noneKnown": Record<never, never>;
+  "netplane.overview.attention.noneKnownWithoutFlow": Record<never, never>;
   "netplane.overview.attention.noneWithoutFlow": Record<never, never>;
   "netplane.overview.attention.optical": { port: string | number; state: string | number };
   "netplane.overview.attention.pending": Record<never, never>;
@@ -3023,6 +3024,7 @@ export interface CatalogArgs {
   "netplane.overview.kpi.activeClients": Record<never, never>;
   "netplane.overview.kpi.allOnline": Record<never, never>;
   "netplane.overview.kpi.clean": Record<never, never>;
+  "netplane.overview.kpi.cleanKnown": Record<never, never>;
   "netplane.overview.kpi.devicesOnline": Record<never, never>;
   "netplane.overview.kpi.drivers": { count: number };
   "netplane.overview.kpi.issues": { count: number };

@@ -143,12 +143,12 @@ export function OverviewScreen({
           <Text
             size="xl"
             fw={700}
-            c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : 'green'}
+            c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : incomplete ? 'dimmed' : 'green'}
           >
             {!flowLoaded
               ? t('netplane.overview.kpi.unavailable')
               : findings.length === 0
-                ? t('netplane.overview.kpi.clean')
+                ? t(incomplete ? 'netplane.overview.kpi.cleanKnown' : 'netplane.overview.kpi.clean')
                 : t('netplane.overview.kpi.issues', { count: findings.length })}
           </Text>
           <FindingCounts
@@ -240,7 +240,7 @@ export function OverviewScreen({
             >
               {totalAttention > 0
                 ? t('netplane.overview.attention.findings', { count: totalAttention })
-                : !flowLoaded ? t('netplane.overview.attention.pending') : t(incomplete ? 'netplane.overview.attention.incomplete' : 'netplane.overview.attention.allClear')}
+                : t(incomplete ? 'netplane.overview.attention.incomplete' : flowLoaded ? 'netplane.overview.attention.allClear' : 'netplane.overview.attention.pending')}
             </Badge>
           </Group>
           <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
@@ -337,7 +337,7 @@ export function OverviewScreen({
               <Text size="sm" c="dimmed">
                 {flowLoaded
                   ? t(incomplete ? 'netplane.overview.attention.noneKnown' : 'netplane.overview.attention.none')
-                  : t('netplane.overview.attention.noneWithoutFlow')}
+                  : t(incomplete ? 'netplane.overview.attention.noneKnownWithoutFlow' : 'netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>
           )}
