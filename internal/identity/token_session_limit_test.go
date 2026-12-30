@@ -347,16 +347,15 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 	if err = s.ValidateCSRF(ctx, sessionSelector, sessionSecret, csrfSelector, "wrong-secret"); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("wrong CSRF credential: %v", err)
 	}
-	rotatedCSRF, err := s.RotateCSRF(ctx, sessionSelector, sessionSecret, 7)
-	if err != nil {
-		t.Fatal(err)
+	// Another page of the session gets the same token, which is not the session's own secret.
+	if token, err := s.SessionCSRF(ctx, sessionSelector, sessionSecret, 7); err != nil || token != csrfSelector+"."+csrfSecret {
+		t.Fatalf("a second page's CSRF token differs from the first one's, or: %v", err)
 	}
-	rotatedSelector, rotatedSecret := splitCredential(t, rotatedCSRF)
-	if err = s.ValidateCSRF(ctx, sessionSelector, sessionSecret, csrfSelector, csrfSecret); !errors.Is(err, ErrAuthentication) {
-		t.Fatalf("rotated CSRF credential remained valid: %v", err)
+	if csrfSelector == csrfSecret || csrfSelector == sessionSecret || csrfSecret == sessionSecret {
+		t.Fatal("two of the session secret and the CSRF token's parts are the same")
 	}
-	if err = s.ValidateCSRF(ctx, sessionSelector, sessionSecret, rotatedSelector, rotatedSecret); err != nil {
-		t.Fatalf("rotated CSRF credential rejected: %v", err)
+	if err = s.ValidateCSRF(ctx, sessionSelector, sessionSecret, csrfSelector, csrfSecret); err != nil {
+		t.Fatalf("the CSRF token is refused after a second page asked for it: %v", err)
 	}
 	if err = s.Close(); err != nil {
 		t.Fatal(err)
