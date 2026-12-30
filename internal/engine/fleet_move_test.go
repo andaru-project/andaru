@@ -362,3 +362,16 @@ func TestFleetMovesManyDevices(t *testing.T) {
 		t.Fatalf("moved %d devices in %d versions", len(devices.saved), devices.version)
 	}
 }
+
+// A database that cannot be read is reported and left alone, and keeps no saved device from being followed.
+func TestFleetStartsWithADamagedOldDatabase(t *testing.T) {
+	dir, log := t.TempDir(), &strings.Builder{}
+	devices := &memoryDevices{saved: map[string]config.NetplaneDevice{"a": {ID: "a", Driver: "snmp", Endpoint: "192.0.2.7", Version: "1"}}}
+	if err := os.WriteFile(filepath.Join(dir, "netplane.db"), []byte(strings.Repeat("damaged ", 1024)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fleet := openMoved(t, dir, devices, log)
+	if len(fleet.targets) != 1 || len(filesLeft(t, dir)) != 1 || !strings.Contains(log.String(), "netplane.db") {
+		t.Fatalf("follows %+v, files %v, log %s", fleet.targets, filesLeft(t, dir), log)
+	}
+}
