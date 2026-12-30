@@ -132,9 +132,12 @@ type SecretMetadata struct {
 
 // Device is the canonical representation of a managed switch, router, firewall, or AP.
 type Device struct {
-	ID             string          `json:"id"`
-	Driver         string          `json:"driver"`
-	TargetID       string          `json:"target_id"`
+	ID       string `json:"id"`
+	Driver   string `json:"driver"`
+	TargetID string `json:"target_id"`
+	// TargetVersion is the saved version of the target it was read with, whatever the device says; standalone Netplane
+	// has none. The same ID with another version may be another device.
+	TargetVersion  string          `json:"target_version,omitempty"`
 	Name           string          `json:"name"`
 	Hostname       string          `json:"hostname,omitempty"`
 	Vendor         string          `json:"vendor,omitempty"`

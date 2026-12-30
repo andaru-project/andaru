@@ -10,7 +10,7 @@ import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
   countryDataFailure, hasCountryAccess, listFailures,
-  actionColor, limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
+  limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbReputation, type PfbFailure, type PfbFamily, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -128,7 +128,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>
       <Table.Td data-label={t('pfb.list.action')}>
-        <Badge variant="light" color={actionColor[action]}>{t(`pfb.action.${action}`)}</Badge>
+        <Badge variant="light" color="gray">{t(`pfb.action.${action}`)}</Badge>
         <Text size="xs" c="dimmed">{directions(list)}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.list.entries')}><Text size="sm">{contents(list)}</Text></Table.Td>

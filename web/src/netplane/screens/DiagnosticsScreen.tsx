@@ -39,7 +39,7 @@ export function DiagnosticsScreen({
 }: Props) {
   const timeZone = useTimeZone();
   const [diagKind, setDiagKind] = useState<string>('fdb_lookup');
-  const [diagDeviceId, setDiagDeviceId] = useState<string>('');
+  const [chosen, setChosen] = useState<Pick<Device, 'id' | 'target_version'> | null>(null);
   const [diagTarget, setDiagTarget] = useState('');
   const [pingCount, setPingCount] = useState<number | string>(3);
   const [diagBusy, setDiagBusy] = useState(false);
@@ -52,8 +52,12 @@ export function DiagnosticsScreen({
 
   const capableDevices = devices.filter((d) => d.capabilities.includes(`cap:diag_${diagKind}`));
 
+  // Its target may have been pointed at another device since, which then has the same id.
+  const found = devices.find((d) => d.id === chosen?.id);
+  const device = found?.target_version === chosen?.target_version ? found : undefined;
+
   // Enter in the target field and the Run button both go through runDiag, so it owns the checks.
-  const canRun = canRunDiagnostics && diagTarget.trim() !== '' && (diagKind === 'fdb_lookup' || diagDeviceId !== '');
+  const canRun = canRunDiagnostics && diagTarget.trim() !== '' && (diagKind === 'fdb_lookup' || device);
 
   const runDiag = async () => {
     if (!canRun || busyRef.current) return;
@@ -68,7 +72,8 @@ export function DiagnosticsScreen({
           : undefined;
       setResult(await api.runDiagnostic({
         kind: diagKind,
-        device_id: diagKind === 'fdb_lookup' ? undefined : diagDeviceId || undefined,
+        device_id: device?.id,
+        target_version: device?.target_version,
         target: diagTarget.trim(),
         params,
       }));
@@ -100,9 +105,8 @@ export function DiagnosticsScreen({
               onChange={(v) => {
                 const kind = v ?? 'fdb_lookup';
                 setDiagKind(kind);
-                if (!devices.find((d) => d.id === diagDeviceId)?.capabilities.includes(`cap:diag_${kind}`)) {
-                  setDiagDeviceId('');
-                }
+                setDiagError(null);
+                if (!device?.capabilities.includes(`cap:diag_${kind}`)) setChosen(null);
               }}
               data={[
                 { value: 'fdb_lookup', label: t('netplane.diagnostics.run.kind.fdbLookup') },
@@ -114,8 +118,12 @@ export function DiagnosticsScreen({
               <Select
                 label={t('netplane.diagnostics.run.device')}
                 placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : t('netplane.diagnostics.run.device.none', { kind: diagKind })}
-                value={diagDeviceId || null}
-                onChange={(v) => setDiagDeviceId(v ?? '')}
+                value={device?.id ?? null}
+                error={found && !device && t('netplane.diagnostics.run.device.changed')}
+                onChange={(v) => {
+                  setChosen(devices.find((d) => d.id === v) ?? null);
+                  setDiagError(null);
+                }}
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}

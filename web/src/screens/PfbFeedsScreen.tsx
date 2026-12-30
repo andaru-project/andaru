@@ -309,7 +309,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
                   <Info info={g.info?.filter((i) => i.warning)} />
                   <Group gap="xs" wrap="wrap">
                     <Text size="xs" c="dimmed">{t('pfb.feeds.suggested')}</Text>
-                    <Badge size="sm" variant="light" color={g.action === 'permit' ? 'green' : 'red'}>{t(`pfb.action.${g.action}`)}</Badge>
+                    <Badge size="sm" variant="light" color="gray">{t(`pfb.action.${g.action}`)}</Badge>
                     {everyLabel(g.every) && <Text size="xs" c="dimmed">{everyLabel(g.every)}</Text>}
                   </Group>
                   {feeds.length < g.feeds.length && <Text size="xs" c="dimmed">{t('pfb.feeds.showing', { shown: feeds.length, count: g.feeds.length })}</Text>}

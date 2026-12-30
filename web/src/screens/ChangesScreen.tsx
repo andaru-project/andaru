@@ -207,7 +207,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
                 <Stack gap="xs">{changes.versions.map((version) => <div key={version.id}><Text fw={600} className="tabular">{t('changes.review.version', { version: version.id, actor: version.actor, time: formatTimestamp(version.createdAt, timeZone) })}</Text><Text size="sm" c="dimmed">{t('changes.review.objects', { count: version.changes.length })}</Text></div>)}</Stack>
                 {changed.length === 0 ? <Text role="status">{t('changes.review.noDifference')}</Text> : changed.map((item) => (
                   <div key={`${item.collection} ${item.id}`} aria-label={t(`changes.kind.label.${item.kind}`, { label: item.label })}>
-                    <Group gap="xs"><Badge color={item.kind === 'created' ? 'green' : item.kind === 'deleted' ? 'red' : 'yellow'}>{t(`changes.kind.${item.kind}`)}</Badge><Text fw={600}>{item.label}</Text><Text size="sm" c="dimmed">{item.collection}</Text></Group>
+                    <Group gap="xs"><Badge variant="light" color="gray">{t(`changes.kind.${item.kind}`)}</Badge><Text fw={600}>{item.label}</Text><Text size="sm" c="dimmed">{item.collection}</Text></Group>
                     {item.kind === 'changed' ? (
                       <ScrollArea><Table withTableBorder className="data-table"><Table.Thead><Table.Tr><Table.Th>{t('changes.column.field')}</Table.Th><Table.Th>{t('changes.column.live')}</Table.Th><Table.Th>{t('changes.column.saved')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
                         {fieldChanges(item.before, item.after).map((change) => (

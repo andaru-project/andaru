@@ -198,9 +198,6 @@ export function listFigures(counters: FirewallCounters | undefined, list: { id: 
   return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
 }
 
-// The color of a list's action, and the directions its rule takes, as the lists' tables show them.
-export const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray', exempt: 'teal' };
-
 // hasRule says whether an action has rules of its own: an Alias list has a set alone, and an Exempt list neither.
 export const hasRule = (action: string) => action !== 'alias' && action !== 'exempt';
 
