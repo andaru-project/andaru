@@ -128,6 +128,7 @@ it('offers Confirm and Roll back while an apply awaits confirmation', async () =
   render(notice(awaiting(deadline), admin, onChanged));
 
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
   expect(onChanged).toHaveBeenCalled();
