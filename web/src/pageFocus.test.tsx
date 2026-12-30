@@ -10,7 +10,7 @@ import { Shell } from './Shell';
 import { fetchRoutes, jsonResponse } from './test/fetch';
 import { apply, pointers, session } from './test/fixtures';
 import { emptyFleet } from './test/fleet';
-import { act, render, screen, waitFor } from './test/render';
+import { act, fireEvent, render, screen, waitFor } from './test/render';
 
 let navigate: NavigateFunction;
 function Navigator() {
@@ -93,9 +93,12 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
   it('keeps the focus where it is when only the address of the same page changes', async () => {
     await mount(shell);
     const link = screen.getByRole('link', { name: 'Devices' });
+    act(() => { void navigate('/network/devices'); });
+    await waitFor(async () => expect(await heading('Devices')).toHaveFocus());
+    scrollTo.mockClear();
     link.focus();
-    act(() => { void navigate('/network/clients?filter=x'); });
-    act(() => { void navigate('/network/clients?filter=y', { replace: true }); });
+    act(() => { void navigate('/network/devices?filter=x'); });
+    act(() => { void navigate('/network/devices?filter=y', { replace: true }); });
     expect(link).toHaveFocus();
     expect(scrollTo).not.toHaveBeenCalled();
   });
@@ -107,6 +110,9 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('main')).toHaveFocus();
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    // Another window has the focus for a while.
+    fireEvent.blur(screen.getByRole('main'));
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex');
     // Safari would give every click on a button in the page to it.
     await userEvent.tab();
     expect(screen.getByRole('main')).not.toHaveAttribute('tabindex');
