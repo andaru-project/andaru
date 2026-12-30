@@ -154,6 +154,8 @@ it.each([
   ['no bar at a row without a severity', '.np-alert-row:not(.crit, .warn)', 'border-left-color: Canvas;'],
   ['the frame of a progress bar', '.mantine-Progress-root', 'border: 1px solid CanvasText;'],
   ['its length', '.mantine-Progress-section', 'background-color: Highlight;'],
+  ['work of unknown length', '.mantine-Progress-section[data-animated]', 'background-image: repeating-linear-gradient(45deg, Canvas 0 6px, transparent 6px 12px); forced-color-adjust: none;'],
+  ['what the option of a list holds', '[data-combobox-selected] *', 'background-color: transparent !important; color: HighlightText !important;'],
   ['the colours to choose from', '.mantine-ColorSwatch-root', 'forced-color-adjust: none;'],
   ['the dots', '.mantine-Badge-root[data-variant="dot"]::before, .addon-error-dot, .np-port-led, .np-vlan-swatch, .traffic-dot', 'forced-color-adjust: none; outline: 1px solid CanvasText;'],
 ])('shows %s when the system forces its colours', (_, selector, declarations) => {
