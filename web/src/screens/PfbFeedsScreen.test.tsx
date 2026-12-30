@@ -172,7 +172,7 @@ describe('PfbFeedsScreen', () => {
     it('says so when the feed that a link names is gone, where the link leads', async () => {
       routes(mine);
       renderFeeds(allCaps, '/pfblockerng/feeds?family=ipv4#feed-id-lost');
-      expect((await screen.findByText('This feed is gone')).closest('#feed-id-lost')).toHaveTextContent('The feed that you followed a link to is no longer in the saved settings.');
+      expect((await screen.findByText('This feed is gone')).closest('#feed-id-lost')).toHaveTextContent('It is no longer in the saved settings.');
       expect(namesShown()).toEqual(['isc', 'own']);
     });
   });

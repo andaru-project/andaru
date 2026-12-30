@@ -238,7 +238,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
-                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} bg={linked ? 'var(--mantine-primary-color-light)' : undefined}>
+                  <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { boxShadow: 'inset 4px 0 0 var(--mantine-primary-color-filled)' } : undefined}>
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>

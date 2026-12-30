@@ -6099,7 +6099,7 @@
   "pfb.feeds.filter": "Filter",
   "pfb.feeds.filterPlaceholder": "Group, provider or feed",
   "pfb.feeds.gone": "This feed is gone",
-  "pfb.feeds.goneText": "The feed that you followed a link to is no longer in the saved settings.",
+  "pfb.feeds.goneText": "It is no longer in the saved settings.",
   "pfb.feeds.held.credentials": "Cannot be added until its credentials are complete",
   "pfb.feeds.held.discontinued": "Cannot be added: discontinued",
   "pfb.feeds.held.fields": "Credentials {credentials} have no field {fields}: add it to them to use this feed",
