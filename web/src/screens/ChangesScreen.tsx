@@ -170,8 +170,15 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     <Stack>
       <div><Title order={2}>{t('page.changes')}</Title><Text c="dimmed">{t('changes.description')}</Text></div>
       {stateError && connected && <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert>}
-      {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><ReloadButton resource={asked} /></Group></Stack></Alert>}
-      {stale && !review.error && <Alert color="yellow" role="status" title={stale}><ReloadButton resource={asked} /></Alert>}
+      {/* One notice for both, so that its button, and the focus on it, stays when a reload turns one into the other. */}
+      {(review.error ? connected || !detail : stale) && (
+        <Alert color={review.error ? 'red' : 'yellow'} role={review.error ? 'alert' : 'status'} title={review.error ? t('changes.reviewFailed') : stale}>
+          <Stack gap="xs" align="flex-start">
+            {review.error && <Text size="sm">{review.error}</Text>}
+            <ReloadButton resource={asked} />
+          </Stack>
+        </Alert>
+      )}
       {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
       {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
