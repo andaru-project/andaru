@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
 import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from './api';
 import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
@@ -159,6 +159,21 @@ describe('a page that is still loading', () => {
     act(() => { void navigate('/network/devices/sw1'); });
     act(() => { void navigate(-1); });
     expect(await heading('Clients')).not.toHaveFocus();
+  });
+
+  // Outside act, as in a browser, a page can show some time before the effects of the one before are cleaned up.
+  it('has nothing to do with the page after it', async () => {
+    await mount(andaru);
+    act(() => { void navigate('/firewall/zones'); });
+    await waitFor(async () => expect(await heading('Zones')).toHaveFocus());
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    scrollTo.mockClear();
+    void navigate('/firewall/aliases');
+    await waitFor(async () => expect(await heading('Aliases')).toHaveFocus());
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    void navigate(-1);
+    expect(await heading('Zones')).not.toHaveFocus();
   });
 
   // The page then shows another heading, in place of the one that had the focus.
