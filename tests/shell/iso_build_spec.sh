@@ -18,10 +18,20 @@ Describe 'image/iso/build.sh'
 echo "podman $*" >>"$FAKE_LOG"
 case " $* " in
 *" --strict "*) cat >/dev/null; echo '{"ignition":{"version":"3.5.0"}}'; exit ;;
+*" sh -c "*)
+  # The script for the container, on the work directory, with the stand-ins for its tools.
+  for v; do case $v in *:/w:z) w=${v%:/w:z} ;; esac; done
+  for script; do :; done
+  mkdir "$w/tmp"
+  echo VERSION_ID=44 >"$w/version"
+  exec sh -c "$(printf '%s' "$script" | sed "s|/tmp/|$w/tmp/|g; s|/usr/lib/os-release|$w/version|; s|/w/|$w/|g")" ;;
 esac
 case $1 in
 create) echo ctr1; exit ;;
-cp) printf '%b' "$FAKE_OSRELEASE" >"$3"; exit ;;
+cp) case $2 in
+  */SOURCES.txt) [ -z "${FAKE_NO_SOURCES:-}" ] && echo 'the source is there' >"$3" || exit 125 ;;
+  *) printf '%b' "$FAKE_OSRELEASE" >"$3" ;;
+  esac; exit ;;
 rm) exit ;;
 esac
 w=; while [ $# -gt 0 ]; do case $1 in -v) w=${2%%:*}; shift ;; coreos-installer) shift; break ;; esac; shift; done
@@ -49,9 +59,25 @@ EOF
 echo "xorriso $*" >>"$FAKE_LOG"
 case " $* " in
 *" -pvd_info "*) echo "Volume Id    : $FAKE_VOLUME" ;;
+*" -extract /isolinux/ldlinux.c32 "*) [ -n "${FAKE_SYSLINUX:-}" ] && echo "$FAKE_SYSLINUX" >"$7" || exit 5 ;;
+*" /SOURCES.txt "*) : >"$4"; cp "${4%/*}/SOURCES.txt" "$FAKE_LOG.sources" ;;
 *) : >"$4" ;;
 esac
 EOF
+    # Fedora's repositories hold two builds of syslinux for each release; a package is a file with its name.
+    cat >"$work/bin/dnf" <<'EOF'
+#!/bin/sh
+case "$*" in
+"-q --releasever="*" repoquery syslinux-nonlinux") r=${2#*=}; echo "syslinux-1.fc$r syslinux-2.fc$r" ;;
+"-q -y --releasever="*" download --destdir "*)
+  d=$6; shift 6; mkdir "$d"
+  for p; do echo "$p" >"$d/$p.rpm"; done ;;
+*) exit 1 ;;
+esac
+EOF
+    printf '#!/bin/sh\ncat "$1"\n' >"$work/bin/rpm2cpio"
+    printf '#!/bin/sh\ncat\n' >"$work/bin/cpio"
+    printf '#!/bin/sh\nfor f; do :; done\ncat "$f"\n' >"$work/bin/rpm"
     chmod +x "$work/bin/"*
     PATH=$work/bin:$PATH
     export FAKE_LOG="$log" FAKE_AMD64="$amd64" FAKE_ARCH=arm64 FAKE_LISTED="$arm64" FAKE_VOLUME=fedora-coreos-44.20261023.3.1
@@ -74,7 +100,9 @@ EOF
     The contents of file "$log" should include "skopeo inspect --raw docker://ghcr.io/andaru-project/andaru@$index"
     # The image's own andaru, for the installer's password hash.
     The contents of file "$log" should include "podman cp ctr1:/usr/bin/andaru "
-    The contents of file "$log" should include "/andaru /andaru -boot_image any replay"
+    The contents of file "$log" should include "/andaru /andaru -map "
+    # Where the source of what is on it is.
+    The contents of file "$log" should include "/SOURCES.txt /SOURCES.txt -boot_image any replay"
   End
 
   It 'refuses a digest with a second line'
@@ -158,6 +186,51 @@ x"
     The status should be failure
     The output should include 'Fedora CoreOS'
     The error should equal 'build.sh: coreos-installer did not download fedora-coreos-44.20261023.3.1-live-iso.aarch64.iso'
+  End
+  Describe 'puts the notice of the image, and the syslinux the x86_64 ISO starts with, on the ISO:'
+    Parameters
+      syslinux-2.fc44
+      syslinux-1.fc44
+      syslinux-1.fc43
+    End
+    It "$1"
+      x86_64() {
+        export FAKE_SYSLINUX="$1" FAKE_INDEX="{\"manifests\":[{\"digest\":\"$amd64\"}]}"
+        ARCH=x86_64 DIGEST=$amd64
+        build >/dev/null
+      }
+      export FAKE_KARGS='console=ttyS0,115200n8 systemd.show_status=false loglevel=3'
+      When call x86_64 "$1"
+      The status should be success
+      The contents of file "$log.sources" should equal "the source is there
+$1"
+    End
+  End
+  It 'puts the notice alone on the aarch64 ISO'
+    aarch64() { build >/dev/null; }
+    When call aarch64
+    The status should be success
+    The contents of file "$log.sources" should equal 'the source is there'
+  End
+  It 'refuses an x86_64 live ISO without isolinux'
+    export ARCH=x86_64 DIGEST="$amd64"
+    When run build
+    The status should equal 1
+    The output should be present
+    The error should include 'live-iso.x86_64.iso has no isolinux/ldlinux.c32'
+  End
+  It 'refuses an x86_64 live ISO with a syslinux it cannot name'
+    export ARCH=x86_64 DIGEST="$amd64" FAKE_SYSLINUX=syslinux-1.fc42
+    When run build
+    The status should equal 1
+    The output should be present
+    The error should include "build.sh: no syslinux of Fedora is the one on fedora-coreos-44.20261023.3.1-live-iso.x86_64.iso"
+  End
+  It 'refuses an image that does not say where its source is'
+    export FAKE_NO_SOURCES=1
+    When run build
+    The status should not equal 0
+    The path "$work/out/a.iso" should not be exist
   End
   It 'refuses a live ISO whose volume ID names another build'
     export FAKE_VOLUME=fedora-coreos-44.20260101.3.0

@@ -99,6 +99,10 @@ type Status struct {
 	CheckedAt      *time.Time        `json:"checkedAt,omitempty"`
 	Error          *msg.Error        `json:"error,omitempty"`
 	RebootNeeded   bool              `json:"rebootNeeded"`
+	// Boot is the boot in which bootc said this, in the file only: what was staged before a restart no longer is.
+	Boot string `json:"boot,omitempty"`
+	// Failed is the last update that did not pass, in the API only: the record has it.
+	Failed *FailedUpdate `json:"failed,omitempty"`
 }
 
 // CommandRunner runs a host command and returns its combined or standard output.
@@ -111,6 +115,7 @@ type Manager struct {
 	RunWithProgress ProgressRunner
 	CheckIdle       func(context.Context) error
 	Now             func() time.Time
+	BootID          func() string // nil is the kernel's
 }
 
 // DefaultCommandRunner executes host commands via os/exec.
@@ -339,7 +344,13 @@ func (m Manager) readLiveBootc(ctx context.Context) (Status, error) {
 		}
 		return Status{}, err
 	}
-	return ParseBootcStatus(raw)
+	st, err := ParseBootcStatus(raw)
+	if m.BootID != nil {
+		st.Boot = m.BootID()
+	} else {
+		st.Boot = BootID()
+	}
+	return st, err
 }
 
 func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time) Status {

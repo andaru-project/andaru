@@ -11,7 +11,8 @@
 #   trial   from and image, the snapshot's name, boots, phase (restoring once the state is being put back), booted (when
 #           its last boot began), version, digest, checks (what fails: check and target), why and detail
 #   failed  the last update that did not pass: the trial's image, version, digest, booted, checks, why and detail, with
-#           at (when it ended) and reverted (the image before it runs again, with the state from before the update)
+#           at (when it ended) and reverted (the image before it runs again, with the state from before the update). Gone
+#           once an update has passed
 # why is checks, boots (three boots without a result), left (another image was started) or snapshot (there was none).
 # shellcheck disable=SC2016 # jq's variables
 set -eu
@@ -233,7 +234,7 @@ go_back() {
 		# Without a trial nothing was changed yet, so nothing is put back. The disk may be too full to say so.
 		describe
 		rec=$(printf %s "$rec" | jq -c --arg image "$booted" --arg version "$version" --arg digest "$digest" --arg why "$1" \
-			--arg detail "$2" --arg booted "$(now)" \
+			--arg detail "$2" --arg booted "$began" \
 			'.trial = {image: $image, version: $version, digest: $digest, booted: $booted, why: $why, detail: $detail}')
 		end true || echo "the reason is not recorded" >&2
 	fi
@@ -255,6 +256,7 @@ boot | table)
 		table
 		exit
 	fi
+	began=$(now) # before the snapshot, which may take a while: from here on the logs tell of its failure
 	if [ ! -e "$state" ] && is_btrfs "$lib"; then
 		btrfs subvolume create "$state" >/dev/null
 		chmod 0711 "$state"

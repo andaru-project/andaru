@@ -43,11 +43,12 @@ type noticeBench struct {
 	clock       time.Time
 	fail        error
 	said        []notify.Raise
+	audits      auditLog
 }
 
 func newNoticeBench(t *testing.T) *noticeBench {
 	b := &noticeBench{dir: t.TempDir()}
-	b.notices = newNotices(nil, b.dir, func(context.Context) (bool, error) { return b.waiting, b.fail })
+	b.notices = newNotices(nil, b.dir, func(context.Context) (bool, error) { return b.waiting, b.fail }, b.audits.Append)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func(path string) (float64, error) {
 		if path == systemDisk {
@@ -69,6 +70,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
 	b.listsEmpty = func() bool { return b.unlisted }
 	b.now = func() time.Time { return b.clock }
+	b.undone.dir = t.TempDir()
 	return b
 }
 

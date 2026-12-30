@@ -68,6 +68,19 @@
         }
       }
     },
+    "/api/v1/session/update-trial": {
+      "get": {
+        "operationId": "getUpdateTrial",
+        "summary": "Whether an update is on trial, during which every change is refused with 409 UPDATE_TRIAL",
+        "x-andaru-web-auth-route": true,
+        "responses": {
+          "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
+          "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
+          "401": {"description": "Session is missing or invalid"},
+          "503": {"description": "Identity or authorization is unavailable"}
+        }
+      }
+    },
     "/api/v1/session/preferences": {
       "get": {
         "operationId": "getOwnPreferences",
@@ -14531,7 +14544,7 @@
       },
       "UpdateStatus": {
         "type": "object",
-        "description": "The software update state. error is why the last check, download or rollback failed; progress is bootc's own, in English.",
+        "description": "The software update state. error is why the last check, download or rollback failed; progress is bootc's own, in English. failed is the last update that did not pass its check after the restart, absent for none, while an update is on trial and once one has passed; available never names it.",
         "required": ["supported", "state", "rebootNeeded"],
         "properties": {
           "supported": { "type": "boolean" },
@@ -14545,7 +14558,24 @@
           "rollbackQueued": { "type": "boolean" },
           "checkedAt": { "type": "string", "format": "date-time" },
           "error": { "$ref": "#/components/schemas/EngineMessage" },
-          "rebootNeeded": { "type": "boolean" }
+          "rebootNeeded": { "type": "boolean" },
+          "failed": { "$ref": "#/components/schemas/FailedUpdate" }
+        }
+      },
+      "FailedUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An update that did not pass its check. reverted says that it was undone: the version before it runs, with the state from before the update; otherwise there was none to go back to. reason says why and found what the check last found failing. booted is when its last start began, by which the logs show it, and at when its trial ended. place is where the image is now: it runs (booted), the next start is into it (staged), or it can be tried again by a rollback (rollback) or by staging the update (available); absent when it is none of these.",
+        "required": ["reverted", "reason", "found"],
+        "properties": {
+          "version": { "type": "string" },
+          "digest": { "type": "string" },
+          "booted": { "type": "string", "format": "date-time" },
+          "at": { "type": "string", "format": "date-time" },
+          "reverted": { "type": "boolean" },
+          "reason": { "$ref": "#/components/schemas/EngineMessage" },
+          "found": { "type": "array", "items": { "$ref": "#/components/schemas/EngineMessage" } },
+          "place": { "enum": ["booted", "staged", "rollback", "available"] }
         }
       },
       "ErrorDetail": {

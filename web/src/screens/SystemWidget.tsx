@@ -68,6 +68,10 @@ export function updateNotice(update?: UpdateStatus): UpdateNotice | null {
       navLabel: t('system.update.availableNav'),
     };
   }
+  if (update.state === 'up_to_date' && update.failed?.place) {
+    const { version } = update.failed;
+    return { color: 'orange', variant: 'light', pillLabel: version ? t('system.update.notPassed', { version }) : t('system.update.notPassedUnnamed') };
+  }
   if (update.state === 'up_to_date') {
     return { color: 'green', variant: 'light', pillLabel: t('system.update.upToDate') };
   }

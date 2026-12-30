@@ -83,7 +83,8 @@ func (r Realizer) Health(ctx context.Context) ([]update.Fault, map[string]string
 		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-P", "InvocationID", unit)
 		runs[unit] = strings.TrimSpace(string(out))
 		if err != nil {
-			runs[unit] = rand.Text() // a run of its own: the next look differs from it
+			slog.Warn("which run of a unit this is cannot be read", "unit", unit, "error", err)
+			runs[unit] = update.UnknownRun + rand.Text() // the next look differs from it
 		}
 	}
 	return faults, runs

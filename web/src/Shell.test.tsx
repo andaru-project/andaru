@@ -1095,3 +1095,35 @@ it('offers the pfBlockerNG pages by what each shows: Update to whom may read the
   );
   await waitFor(() => expect(names()).toEqual(['General', 'IP', 'Update', 'Feeds']));
 });
+
+const trialBanner = 'Andaru is checking the update';
+
+it('says on every page that an update is on trial, for any role, until it is over', async () => {
+  const polls = fakePolls();
+  let onTrial = true;
+  fetchRoutes({
+    '/api/v1/session/update-trial': () => jsonResponse(200, { onTrial }),
+  });
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText(trialBanner)).toBeVisible();
+  onTrial = false;
+  await polls.polled(5_000, () => expect(screen.queryByText(trialBanner)).not.toBeInTheDocument());
+  await polls.stopped(5_000);
+});
+
+it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]])('shows no trial for %s', async (_, body) => {
+  const fetchMock = fetchRoutes({ '/api/v1/session/update-trial': () => jsonResponse(200, body) });
+  mount('/system/session');
+  await act(async () => { await fetchMock.mock.results.at(-1)?.value; });
+  expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/session/update-trial')).toBe(true);
+  expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
+});
+
+it('shows the trial after a first read that failed', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Starting', details: [] } });
+  fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  mount('/system/session');
+  answer = () => jsonResponse(200, { onTrial: true });
+  await polls.polled(5_000, () => expect(screen.getByText(trialBanner)).toBeVisible());
+});

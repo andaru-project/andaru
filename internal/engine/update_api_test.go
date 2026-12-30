@@ -298,6 +298,13 @@ func TestReconcileBootedStatusRollbackAndSameVersionRebuild(t *testing.T) {
 
 	// Queued rollback reconciles once booted into the rollback version.
 	buildVersion = "0.5.0-a.3"
+	for offered, want := range map[string]string{"sha256:2": update.StateUpToDate, "sha256:3": update.StateAvailable} {
+		st := reconcileBootedStatus(update.Status{State: update.StateStaged, RebootNeeded: true, RollbackQueued: true, Booted: &update.Deployment{Version: "older"},
+			Rollback: &update.Deployment{Version: buildVersion, Digest: "sha256:2"}, Available: &update.Deployment{Version: "x", Digest: offered}})
+		if st.State != want || (st.Available != nil) != (want == update.StateAvailable) {
+			t.Errorf("%s on offer after a rollback into sha256:2: %+v", offered, st)
+		}
+	}
 	rolledBack := reconcileBootedStatus(update.Status{
 		Supported:      true,
 		State:          update.StateStaged,

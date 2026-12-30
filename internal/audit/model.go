@@ -108,6 +108,8 @@ const (
 	// ActionFactoryResetStarted names who started a factory reset. The new installation's audit store records it again
 	// from the install seed, as the old store is deleted.
 	ActionFactoryResetStarted Action = "factory_reset.started"
+	// ActionUpdateReverted is an update that did not pass its trial and was undone, at the time it was; the target is its version.
+	ActionUpdateReverted Action = "update.reverted"
 )
 
 const (
@@ -313,6 +315,7 @@ var actionRules = map[Action]actionRule{
 	ActionSyncEnabled:            {category: CategoryProtected},
 	ActionSyncDisabled:           {category: CategoryProtected},
 	ActionFactoryResetStarted:    {category: CategoryProtected},
+	ActionUpdateReverted:         {category: CategoryProtected},
 }
 
 // CategoryOf is the category an action is recorded in.
@@ -370,7 +373,7 @@ func validTarget(action Action, target string) bool {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
 			ActionSetupCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
-			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled, ActionFactoryResetStarted:
+			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled, ActionFactoryResetStarted, ActionUpdateReverted:
 			return true
 		default:
 			return false
@@ -414,6 +417,8 @@ func validTarget(action Action, target string) bool {
 		return plainAddress(address) && unlockDuration.MatchString(duration)
 	case ActionPfBlockerNGLocked:
 		return plainAddress(target)
+	case ActionUpdateReverted:
+		return safeText(target, 128)
 	case ActionSecretExported:
 		return target == "sync-identity"
 	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -203,18 +204,35 @@ func TestTrialPassesInTheLastMoment(t *testing.T) {
 }
 
 func TestTrialFails(t *testing.T) {
-	for name, health := range map[string]func(at time.Duration) ([]Fault, map[string]string){
-		"never healthy": func(time.Duration) ([]Fault, map[string]string) {
+	// The checks are what the way back tells the administrator.
+	for name, c := range map[string]struct {
+		health func(at time.Duration) ([]Fault, map[string]string)
+		checks []Fault
+	}{
+		"never healthy": {func(time.Duration) ([]Fault, map[string]string) {
 			return []Fault{{"engine", "engine"}, {"network", "lan0"}}, units()
-		},
+		}, []Fault{{"engine", "engine"}, {"network", "lan0"}}},
 		// Healthy at each look, but never the same run of the unit.
-		"a unit that starts again and again": func(at time.Duration) ([]Fault, map[string]string) {
-			return nil, map[string]string{"engine": at.String()}
-		},
+		"a unit that starts again and again": {func(at time.Duration) ([]Fault, map[string]string) {
+			return nil, map[string]string{"engine": at.String(), "kea": "1"}
+		}, []Fault{{"restart", "engine"}}},
+		"two that take turns": {func(at time.Duration) ([]Fault, map[string]string) {
+			n := int(at / lookEvery)
+			return nil, map[string]string{"engine": strconv.Itoa(n / 2), "kea": strconv.Itoa((n + 1) / 2)}
+		}, []Fault{{"restart", "kea"}, {"restart", "engine"}}},
+		"runs that cannot be read": {func(at time.Duration) ([]Fault, map[string]string) {
+			return nil, map[string]string{"engine": UnknownRun + at.String()}
+		}, nil},
+		"that one, after another was slow to start": {func(at time.Duration) ([]Fault, map[string]string) {
+			if at < 30*time.Second {
+				return []Fault{{"web", "web"}}, units()
+			}
+			return nil, map[string]string{"engine": at.String(), "kea": "1"}
+		}, []Fault{{"restart", "engine"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				b := &box{dir: t.TempDir(), health: health}
+				b := &box{dir: t.TempDir(), health: c.health}
 				putRecord(t, b.dir, trialRecord+`}`)
 				start := time.Now()
 				if err := b.check().Run(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
@@ -227,7 +245,7 @@ func TestTrialFails(t *testing.T) {
 				if err := json.Unmarshal([]byte(trialRecord+`}`), &want); err != nil {
 					t.Fatal(err)
 				}
-				want.Trial.Checks, _ = health(0) // what the way back tells the administrator, beside all the script wrote
+				want.Trial.Checks = c.checks // beside all the script wrote
 				if got := recordOf(t, b.dir); !reflect.DeepEqual(got, want) {
 					t.Errorf("the record is %+v, want %+v", got, want)
 				}
@@ -457,4 +475,25 @@ func TestListNamesTheFaults(t *testing.T) {
 	if got := list([]Fault{{"lists", ""}, {"service", "kea"}}); got != "lists, service kea" {
 		t.Error(got)
 	}
+}
+
+// The last look may find a service that starts again and again running: the record keeps what failed.
+func TestTrialKeepsWhatFailedBetweenGoodLooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		putRecord(t, dir, trialRecord+`}`)
+		kea := Fault{CheckService, "kea"}
+		b := &box{dir: dir, health: func(at time.Duration) ([]Fault, map[string]string) {
+			if at%(30*time.Second) == 0 && at < checkTime-20*time.Second {
+				return []Fault{kea}, units()
+			}
+			return nil, units()
+		}}
+		if err := b.check().Run(t.Context()); err == nil {
+			t.Fatal("passed")
+		}
+		if got := recordOf(t, dir).Trial; got == nil || !slices.Equal(got.Checks, []Fault{kea}) {
+			t.Errorf("recorded %+v", got)
+		}
+	})
 }

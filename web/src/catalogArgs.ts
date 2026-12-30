@@ -589,6 +589,7 @@ export interface CatalogArgs {
   "audit.action.sync.settings_changed": Record<never, never>;
   "audit.action.token.created": Record<never, never>;
   "audit.action.token.revoked": Record<never, never>;
+  "audit.action.update.reverted": Record<never, never>;
   "audit.action.upnp.mappings_cleared": Record<never, never>;
   "audit.action.vpn.ipsec.initiated": Record<never, never>;
   "audit.action.vpn.ipsec.terminated": Record<never, never>;
@@ -4667,6 +4668,8 @@ export interface CatalogArgs {
   "shell.sessionDetails": Record<never, never>;
   "shell.timeZoneNote": Record<never, never>;
   "shell.title": Record<never, never>;
+  "shell.trial.text": Record<never, never>;
+  "shell.trial.title": Record<never, never>;
   "shell.upgrade.link": Record<never, never>;
   "shell.upgrade.text": Record<never, never>;
   "shell.upgrade.title": Record<never, never>;
@@ -4716,6 +4719,8 @@ export interface CatalogArgs {
   "system.update.failed": Record<never, never>;
   "system.update.fallbackName": Record<never, never>;
   "system.update.newVersion": Record<never, never>;
+  "system.update.notPassed": { version: string | number };
+  "system.update.notPassedUnnamed": Record<never, never>;
   "system.update.reboot": { version: string | number };
   "system.update.rebootNav": Record<never, never>;
   "system.update.upToDate": Record<never, never>;
@@ -4969,6 +4974,19 @@ export interface CatalogArgs {
   "updates.download.layers": { count: number };
   "updates.download.metadata": Record<never, never>;
   "updates.download.metadataCached": { count: number };
+  "updates.failed.again": Record<never, never>;
+  "updates.failed.againNote": Record<never, never>;
+  "updates.failed.at": Record<never, never>;
+  "updates.failed.badge": Record<never, never>;
+  "updates.failed.booted": Record<never, never>;
+  "updates.failed.changed": Record<never, never>;
+  "updates.failed.found": Record<never, never>;
+  "updates.failed.leftBadge": Record<never, never>;
+  "updates.failed.logs": Record<never, never>;
+  "updates.failed.staysNote": Record<never, never>;
+  "updates.failed.title": Record<never, never>;
+  "updates.failed.undoneNote": Record<never, never>;
+  "updates.failed.undoneTitle": Record<never, never>;
   "updates.intro": Record<never, never>;
   "updates.lastChecked": Record<never, never>;
   "updates.lastCheckedAt": { time: string | number };
@@ -5000,6 +5018,7 @@ export interface CatalogArgs {
   "updates.rollback.retained": Record<never, never>;
   "updates.rollback.title": Record<never, never>;
   "updates.running": Record<never, never>;
+  "updates.staged.againNote": Record<never, never>;
   "updates.staged.badge": Record<never, never>;
   "updates.staged.note": Record<never, never>;
   "updates.staged.reboot": Record<never, never>;

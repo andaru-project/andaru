@@ -22,5 +22,9 @@ export function fakePolls(also: Faked[] = [], now?: Date) {
       act(() => { vi.advanceTimersByTime(milliseconds); });
       return vi.waitFor(check);
     },
+    // stopped waits until no interval of milliseconds runs.
+    async stopped(milliseconds: number) {
+      await vi.waitFor(() => expect(running(milliseconds)).toBe(false));
+    },
   };
 }

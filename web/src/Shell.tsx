@@ -66,6 +66,7 @@ interface ShellProps {
 
 const systemPollMilliseconds = 60_000;
 const retryMilliseconds = 15_000;
+const trialPollMilliseconds = 5_000;
 
 const pendingBadges: Record<NonNullable<ReturnType<typeof pendingNotice>>['kind'], { color: string; variant: 'light' | 'filled'; label: string }> = {
   unapplied: { color: 'yellow', variant: 'light', label: t('shell.pending.unapplied') },
@@ -148,6 +149,13 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const loadUpdate = useCallback(() => (canReadStatus ? api.updateStatus() : Promise.resolve(undefined)), [api, canReadStatus]);
   const update = useResource(loadUpdate, onSessionLost, true);
   useVisiblePoll(update.refresh, systemPollMilliseconds, canReadStatus);
+
+  // Whether an update is on trial, for everyone who is signed in. A trial begins with a start of the box, which ends every
+  // session, so the page reads it once and then polls until the trial is over.
+  const loadTrial = useCallback(() => api.updateOnTrial(), [api]);
+  const trial = useResource(loadTrial, onSessionLost, true);
+  const onTrial = trial.data === true;
+  useVisiblePoll(trial.refresh, trialPollMilliseconds, onTrial || trial.error !== '');
 
   // Saves, applies and notification changes reach the shell on one event stream, dispatched by event type so each
   // change reloads only its own resource. With no type (the stream opened or failed) or one it does not know, every
@@ -369,6 +377,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}
         {connected && !onChangesPage && changes.error && <Alert color="orange" role="alert" title={t('shell.changesFailed')}>{changes.error}</Alert>}
         {connected && upgrade.error && !onUpgradePage && <Alert color="orange" role="alert" title={t('shell.upgradeFailed')}>{upgrade.error}</Alert>}
+        {onTrial && <Alert color="blue" role="status" title={t('shell.trial.title')}>{t('shell.trial.text')}</Alert>}
         {upgradePending && !onUpgradePage && <Alert color="orange" role="status" title={t('shell.upgrade.title')}>{t('shell.upgrade.text')} <Anchor component={Link} to="/system/upgrade">{t('shell.upgrade.link')}</Anchor></Alert>}
         {system.data?.info.recovery?.active && (
           <Alert color="red" role="alert" title={t('shell.recovery.title')}>

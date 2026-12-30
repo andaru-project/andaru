@@ -1,6 +1,7 @@
 # The tools the shell job runs, at pinned versions and checksums (#323). The job copies them out of this image instead
 # of downloading them from GitHub releases on every run. ci.yml tags it with a hash of this directory, so a change here
-# builds a new image once.
+# builds a new image once. Anyone can pull it, so ShellCheck (GPL-3.0) comes with its license and the place of its source;
+# ShellSpec's folder has its own license.
 FROM docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS fetch
 ARG SHELLSPEC_VERSION=0.28.1
 ARG SHELLSPEC_SHA256=350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
@@ -16,7 +17,11 @@ RUN set -eu; \
 		"https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"; \
 	echo "$SHELLCHECK_SHA256  /tmp/shellcheck.tar.xz" | sha256sum -c -; \
 	tar -xJf /tmp/shellcheck.tar.xz -C /tmp; \
-	install -m 0755 "/tmp/shellcheck-v$SHELLCHECK_VERSION/shellcheck" /tools/shellcheck
+	install -m 0755 "/tmp/shellcheck-v$SHELLCHECK_VERSION/shellcheck" /tools/shellcheck; \
+	mkdir -p /tools/licenses/shellcheck; \
+	cp "/tmp/shellcheck-v$SHELLCHECK_VERSION/LICENSE.txt" /tools/licenses/shellcheck/; \
+	echo "The source of /tools/shellcheck: https://github.com/koalaman/shellcheck/tree/v$SHELLCHECK_VERSION" \
+		>/tools/licenses/shellcheck/SOURCE.txt
 
 FROM scratch
 COPY --from=fetch /tools /tools

@@ -309,6 +309,10 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.preferences(w, r, source)
 		return
 	}
+	if r.URL.Path == updateTrialPath {
+		h.updateTrial(w, r, source)
+		return
+	}
 	if r.URL.Path == eventsPath {
 		h.eventStream(w, r, source)
 		return
