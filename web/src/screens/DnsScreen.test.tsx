@@ -112,6 +112,9 @@ describe('DnsScreen', () => {
     expect(await screen.findByText('DNS service is off')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Enable DNS service' }));
 
+    // Nothing is saved yet.
+    expect(screen.getByText('Configuring')).toBeInTheDocument();
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
     // Eligible non-WAN segments are pre-selected with their listen addresses shown.
     expect(screen.getByText('192.168.10.1, fd00:10::1').parentElement).toHaveTextContent('DNS address 192.168.10.1, fd00:10::1');
     expect(screen.getByText('192.168.20.1').parentElement).toHaveTextContent('DNS address 192.168.20.1');
