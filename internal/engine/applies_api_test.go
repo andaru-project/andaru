@@ -53,6 +53,7 @@ type applyBench struct {
 	skip        bool          // Realize fails before the verb runs
 	block       chan struct{} // Realize waits here when set
 	beforeVerb  func()
+	onDisarm    func() // runs as the rollback timer is stopped
 	afterVerb   func()
 	reading     func() // the apply reads the host, before it stores a generation
 	afterArm    func()
@@ -211,7 +212,12 @@ func (b *applyBench) Arm(_ context.Context, id, seconds int) error {
 	return b.armErr
 }
 
-func (b *applyBench) Disarm(_ context.Context, id int) { b.note("disarm %d", id) }
+func (b *applyBench) Disarm(_ context.Context, id int) {
+	b.note("disarm %d", id)
+	if b.onDisarm != nil {
+		b.onDisarm()
+	}
+}
 
 func (b *applyBench) Realize(ctx context.Context, verb string, id int, extra ...string) error {
 	b.note("%s", strings.Join(append([]string{verb, fmt.Sprint(id)}, extra...), " "))

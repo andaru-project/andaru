@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,8 +58,9 @@ func TestApplyBlocksAccountEditAcrossActivationGap(t *testing.T) {
 // A helper killed once it has recorded its result, before its cleanup, leaves the authorization transition staged, which
 // refuses sign-ins and writes. The rollback timer would remove it, so the engine stops that only once it is gone.
 func TestTransitionLeftByAKilledHelper(t *testing.T) {
+	transitionFile := func(b *applyBench) string { return filepath.Join(b.state, "authorization-transition.json") }
 	kill := func(b *applyBench, left func(staged []byte) []byte) {
-		transition := filepath.Join(b.state, "authorization-transition.json")
+		transition := transitionFile(b)
 		var staged []byte
 		b.beforeVerb = func() { staged, _ = os.ReadFile(transition) }
 		b.afterVerb = func() {
@@ -107,15 +109,29 @@ func TestTransitionLeftByAKilledHelper(t *testing.T) {
 			confirm(b, id)
 			return id
 		}, true},
+		{"activation, then a requested rollback", func(b *applyBench) string {
+			kill(b, asStaged)
+			id := b.apply(applyBody).ID
+			kill(b, asStaged)
+			if g := b.decode(b.call(http.MethodPost, appliesPath+"/"+id+"/rollback", ""), http.StatusOK); g.State != generation.RolledBack {
+				b.t.Fatalf("state %q", g.State)
+			}
+			return id
+		}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			b := newApplyBench(t)
+			b.onDisarm = func() {
+				if _, err := os.Lstat(transitionFile(b)); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("rollback timer stopped with a transition staged: %v", err)
+				}
+			}
 			id := test.run(b)
 			if got := slices.Contains(b.calls, "disarm "+id); got != test.cleared {
 				t.Errorf("rollback timer stopped: %v, want %v (%q)", got, test.cleared, b.calls)
 			}
 			if err := b.coordinator.withAuthorizationLock(t.Context(), func() error { return nil }); (err == nil) != test.cleared {
-				t.Errorf("authorization: %v", err)
+				t.Errorf("writes allowed: %v, want %v (%v)", err == nil, test.cleared, err)
 			}
 		})
 	}
