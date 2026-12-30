@@ -22,8 +22,8 @@
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration, a change
 #     made on the update included (update.sh);
 #   - while an update is on trial, a change is refused; what fails on the box is noted for the trial of the next one;
-#   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it
-#     (#712);
+#   - after an update whose engine cannot start, the box comes back by itself with the image and the state from before it,
+#     and a notification says so (#712);
 #   - after an update whose kernel panics, the boot loader starts the image before it, which stays the default one;
 #   - /var is the running installation's directory on the partition andaru-var, with the file system and the options
 #     chosen, on the box installed, updated and reset (var.sh);
@@ -295,6 +295,11 @@ until_check() {
 		[ "$(date +%s)" -lt "$end" ] || fail "$1 within 300 s: GET $3 answers $(cat "$work/body")"
 		sleep 2
 	done
+}
+# told REASON: waits for the notification that an update was undone, for the reason of this message key.
+told() {
+	until_check "no notification tells of the update" \
+		".items | any(.link == \"/system/updates\" and any(.lines[]; .key == \"$1\"))" /api/v1/notifications
 }
 # generate KIND BODY: generates a PKI object and prints its ID.
 generate() {
@@ -622,6 +627,7 @@ until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/s
 rebooted "$installed" 1200
 root_shell
 as_root undone 300 "sh update.sh undone $FS" || fail "the box after the failed update: $(echo "$out" | tail -n 20)"
+told update.why.checks
 as_root var 60 "sh var.sh $FS" || fail "the box's /var after the failed update: $(echo "$out" | tail -n 20)"
 
 log "an update whose kernel panics"
@@ -634,6 +640,7 @@ until_check "the update is not staged" ".staged.digest == \"$broken\"" /api/v1/s
 rebooted "$installed" 300 3
 root_shell
 as_root unstarted 60 'sh update.sh unstarted' || fail "the box after the update that did not start: $(echo "$out" | tail -n 20)"
+told update.why.start
 
 if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"

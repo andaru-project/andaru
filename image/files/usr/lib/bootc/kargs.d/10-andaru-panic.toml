@@ -1,2 +1,0 @@
-# A kernel that panics restarts the box, after time to read why: the boot loader counts the starts of an update.
-kargs = ["panic=10"]

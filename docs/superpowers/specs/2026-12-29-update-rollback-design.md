@@ -350,7 +350,8 @@ The early unit cannot count the starts of an image whose kernel never gets to it
   whenever the default entry changes, a counter is set to three before and removed after it: a cut in between only has the
   boot loader count again.
   When the change fails, `back` stays, and every start is into the previous image.
-- **`panic=10`** in the kernel's arguments restarts a box whose kernel panics.
+- **`panic=10`** in the kernel's arguments restarts a box whose kernel panics. The installer sets it, as bootc adds of an
+  image's arguments only those that the running image does not have. Updates and a factory reset keep it.
 
 Somebody who picks the previous image in the boot menu while starts are left changes nothing: the update stays the
 default entry and is counted again.

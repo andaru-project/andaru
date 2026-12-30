@@ -232,8 +232,8 @@ func (b Box) bootEntry(d deployment) ([]string, string, error) {
 }
 
 // keptArguments are the kernel arguments a reset keeps: those that find the disk, mount /var and reach the console, and the
-// two that every installed box has. Each names its family too, as rd.luks names rd.luks.uuid.
-var keptArguments = []string{"root", "rootflags", "rootfstype", "rw", "boot", "console", "ignition.platform.id", "mitigations",
+// three that every installed box has. Each names its family too, as rd.luks names rd.luks.uuid.
+var keptArguments = []string{"root", "rootflags", "rootfstype", "rw", "boot", "console", "ignition.platform.id", "mitigations", "panic",
 	"andaru.fs", "andaru.btrfs.compress", "andaru.btrfs.atime", "andaru.btrfs.autodefrag", // andaru-var-generator
 	"rd.auto", "rd.driver.pre", "rd.luks", "rd.md", "rd.lvm", "rd.dm"}
 

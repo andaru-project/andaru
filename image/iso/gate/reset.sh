@@ -17,5 +17,6 @@ check "files of the old installation" "$(find /var /etc -xdev -name gate-old)" '
 check "log entries of the old installation" "$(journalctl --quiet --grep='^gate-old$' || :)" ''
 check "failed units" "$(systemctl --failed --no-legend --plain)" ''
 check "the daily update check" "$(systemctl is-enabled andaru-update-check.timer) $(systemctl is-active andaru-update-check.timer)" 'enabled active'
+check "the restart after a kernel panic" "$(grep -ow 'panic=[0-9]*' /proc/cmdline)" panic=10
 check SELinux "$(getenforce)" Enforcing
 sh denials.sh boot
