@@ -3,7 +3,7 @@ import { createTheme, MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { api } from './api';
 import type { Device, DiagnosticResult, Link, NetplaneEvent, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
 import { App } from './App';
@@ -18,7 +18,7 @@ import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey } from './vlanUtils';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
-import { formatTimestamp } from '../timezone';
+import { formatTimestamp, setTimeZone } from '../timezone';
 
 const testTheme = createTheme({ primaryColor: 'teal', defaultRadius: 'sm' });
 
@@ -74,10 +74,12 @@ describe('OverviewScreen', () => {
   });
 
   it('says when the oldest reading it shows was made, not when the report was', () => {
+    setTimeZone('Europe/Amsterdam');
+    onTestFinished(() => setTimeZone('local'));
     const at = (id: string, last_seen: string, online = true) => ({ ...device, id, name: id, online, last_seen });
     const devices = [at('new', '2025-12-31T09:00:00Z'), at('old', '2025-12-31T03:00:00Z'), at('gone', '2025-01-01T00:00:00Z', false)];
     wrap(<OverviewScreen state={{ ...emptyState, devices }} topology={emptyTopology} flow={emptyFlow} events={[]} sseConnected devicesById={new Map()} />);
-    expect(screen.getByRole('heading', { name: 'Overview' }).parentElement).toHaveTextContent(`updated ${formatTimestamp('2025-12-31T03:00:00Z')}`);
+    expect(screen.getByRole('heading', { name: 'Overview' }).parentElement).toHaveTextContent(`updated ${formatTimestamp('2025-12-31T03:00:00Z', 'Europe/Amsterdam')}`);
   });
 
   it('reports a loaded report without findings as clean', () => {

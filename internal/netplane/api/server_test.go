@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -714,27 +715,26 @@ func TestBrowserGuards(t *testing.T) {
 
 // Samples older than they are kept are not given out, also when no poll has removed them yet.
 func TestSamplesEndAtTheRetention(t *testing.T) {
-	srv, _ := newTestServer(t, "")
-	now := time.Now().UTC()
-	for _, age := range []time.Duration{48 * time.Hour, time.Hour} { // the second save removes the sample of the first
-		if _, err := srv.opts.Store.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "old", CollectedAt: now.Add(-age),
-			Links: []model.Link{{DeviceID: "d", IfName: "p1", Rates: &model.PortRates{RxBps: float64(age / time.Hour)}}}}); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		srv, _ := newTestServer(t, "")
+		began := time.Now()
+		if _, err := srv.opts.Store.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "old", CollectedAt: began,
+			Links: []model.Link{{DeviceID: "d", IfName: "p1", Rates: &model.PortRates{RxBps: 1}}}}); err != nil {
 			t.Fatal(err)
 		}
-		if age == 48*time.Hour {
-			if got, err := srv.opts.Store.QueryLinkSamples(t.Context(), "d", "p1", now.Add(-72*time.Hour)); err != nil || len(got) != 1 {
-				t.Fatalf("stored samples = %v, %v, want the old one", got, err)
-			}
+		for _, tc := range []struct {
+			after time.Duration
+			want  bool
+		}{{srv.opts.Store.Retention(), true}, {time.Second, false}} {
+			time.Sleep(tc.after)
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
-			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "rx_bps") {
-				t.Errorf("GET = %d %s, want no sample of two days ago", rec.Code, rec.Body.String())
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"rx_bps":1,`) != tc.want {
+				t.Errorf("after %s: GET = %d %s, want the sample: %v", time.Since(began), rec.Code, rec.Body.String(), tc.want)
 			}
 		}
-	}
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
-	if !strings.Contains(rec.Body.String(), `"rx_bps":1,`) {
-		t.Errorf("GET = %s, want the sample of an hour ago", rec.Body.String())
-	}
+		if got, err := srv.opts.Store.QueryLinkSamples(t.Context(), "d", "p1", began); err != nil || len(got) != 1 {
+			t.Errorf("stored samples = %v, %v, want the one no poll has removed", got, err)
+		}
+	})
 }
