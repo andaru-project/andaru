@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -657,4 +658,86 @@ func TestBrowserGuards(t *testing.T) {
 			t.Errorf("trusted peer with ingress path %q: got %d, want %d", path, rec.Code, want)
 		}
 	}
+}
+
+// An answer says whether devices may be missing only because they were not read yet: until each enabled target was read
+// once or failed twice, and again after one is added, enabled or changed.
+func TestStateSaysWhetherItAwaitsAFirstRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reg := driver.NewRegistry()
+		_ = reg.Register(apiMockDriver{})
+		st := store.New()
+		sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+		srv := New(Options{Store: st, Registry: reg, Poller: sched, SkipBrowserGuards: true})
+		good := driver.TargetConfig{ID: "good", Driver: "mock", Enabled: true, PollInterval: 30 * time.Second}
+		down := driver.TargetConfig{ID: "down", Driver: "missing", Enabled: true, PollInterval: 30 * time.Second}
+		off := driver.TargetConfig{ID: "off", Driver: "mock"}
+		var targets []driver.TargetConfig
+		set := func(now ...driver.TargetConfig) {
+			targets = now
+			srv.SetTargets(now)
+		}
+		check := func(when string, want bool) {
+			t.Helper()
+			if _, got := readState(t, srv); got != want {
+				t.Errorf("%s: awaiting %v, want %v", when, got, want)
+			}
+		}
+		poll := func() {
+			sched.PollDue(t.Context(), targets)
+			time.Sleep(30 * time.Second)
+		}
+		check("no target", false)
+		set(off)
+		check("only a disabled target", false)
+		set(good, down, off)
+		check("nothing read", true)
+		poll()
+		check("one read, the other failed once", true)
+		poll()
+		check("one read, the other failed twice", false)
+		good.Generation = sched.Supersede(good.ID)
+		set(good, down, off)
+		check("a target was changed", true)
+		poll()
+		check("the changed target was read", false)
+		off.Enabled = true
+		set(good, down, off)
+		check("a target was enabled", true)
+		poll()
+		check("the enabled target was read", false)
+	})
+}
+
+// A poll that ends while the answer is made must not give the state of before it as a complete one.
+func TestStateOfBeforeAPollIsNotComplete(t *testing.T) {
+	reg := driver.NewRegistry()
+	_ = reg.Register(apiMockDriver{})
+	st := store.New()
+	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
+	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		if err := sched.PollOnce(t.Context(), target); err != nil { // it ends just before the status is read
+			t.Error(err)
+		}
+		return sched.Status()
+	}
+	if devices, awaiting := readState(t, srv); devices == 0 && !awaiting {
+		t.Error("an empty state is given as complete")
+	}
+}
+
+func readState(t *testing.T, srv *Server) (devices int, awaiting bool) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+	var got struct {
+		Devices  []model.Device `json:"devices"`
+		Awaiting *bool          `json:"awaiting_first_read"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Awaiting == nil {
+		t.Fatalf("state = %s, %v, want awaiting_first_read", rec.Body, err)
+	}
+	return len(got.Devices), *got.Awaiting
 }

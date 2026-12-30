@@ -96,6 +96,7 @@ type Server struct {
 	csrf           *http.CrossOriginProtection
 	targetsMu      sync.RWMutex
 	targets        map[string]driver.TargetConfig
+	pollStatus     func() map[string]poller.TargetStatus // the poller's
 }
 
 // New constructs a Server ready to mount on an http.Server.
@@ -116,6 +117,10 @@ func New(opts Options) *Server {
 	}
 	for _, t := range opts.Targets {
 		s.targets[t.ID] = t
+	}
+	s.pollStatus = func() map[string]poller.TargetStatus { return nil }
+	if opts.Poller != nil {
+		s.pollStatus = opts.Poller.Status
 	}
 
 	s.registerRoutes()
@@ -243,9 +248,30 @@ func (s *Server) noteRead() {
 	}
 }
 
-func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	state := s.opts.Store.LoadState()
-	writeJSON(w, http.StatusOK, state)
+// stateView is the state, and whether what it lacks may only not have been read yet.
+type stateView struct {
+	*store.NetworkState
+	AwaitingFirstRead bool `json:"awaiting_first_read"`
+}
+
+func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
+	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
+	// the next read, and never the other way round.
+	awaiting := s.awaitingFirstRead()
+	writeJSON(w, http.StatusOK, stateView{s.opts.Store.LoadState(), awaiting})
+}
+
+// awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
+func (s *Server) awaitingFirstRead() bool {
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
+	statuses := s.pollStatus()
+	for id, t := range s.targets {
+		if t.Enabled && !statuses[id].ReadOrGivenUp() {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
@@ -329,12 +355,9 @@ type targetView struct {
 }
 
 func (s *Server) handleListTargets(w http.ResponseWriter, _ *http.Request) {
-	var statuses map[string]poller.TargetStatus
 	s.targetsMu.RLock()
 	// Read after the targets: a saved target's old status is dropped before the target is replaced here.
-	if s.opts.Poller != nil {
-		statuses = s.opts.Poller.Status()
-	}
+	statuses := s.pollStatus()
 	items := make([]targetView, 0, len(s.targets))
 	for _, t := range s.targets {
 		item := targetView{TargetConfig: t} // ResolvedSecrets is json:"-"

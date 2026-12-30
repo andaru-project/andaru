@@ -34,6 +34,12 @@ const (
 	pollerTopologyUpdated msg.Key = "netplane.poller.topologyUpdated"
 )
 
+// ReadOrGivenUp says that the target was read since its status began (the start, or its last change), or failed often
+// enough to count as down. Until then, what the store lacks of it says nothing about it.
+func (t TargetStatus) ReadOrGivenUp() bool {
+	return !t.LastSuccess.IsZero() || t.ConsecutiveFailures >= offlineAfterFailures
+}
+
 // Scheduler polls the configured targets, each on its own.
 type Scheduler struct {
 	registry *driver.Registry

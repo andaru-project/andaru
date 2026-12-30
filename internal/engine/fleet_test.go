@@ -191,11 +191,24 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 		t.Fatalf("POST /api/v1/fleet/targets with local://engine = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 
+	// Whoever may read the state learns from it alone whether the devices were read, without the right to list the targets.
+	fleetState := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, withCaps(httptest.NewRequest(http.MethodGet, "/api/v1/fleet/state", nil), authz.StatusRead))
+		return rec.Body.String()
+	}
+	if got := fleetState(); !strings.Contains(got, `"awaiting_first_read":true`) {
+		t.Fatalf("state before the host was read = %s", got)
+	}
+
 	// Trigger local host refresh and verify local Andaru appears in topology and VLAN flow.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, withRoot(httptest.NewRequest(http.MethodPost, "/api/v1/fleet/targets/local/poll", nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/v1/fleet/targets/local/poll = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := fleetState(); !strings.Contains(got, `"awaiting_first_read":false`) {
+		t.Fatalf("state after the host was read = %s", got)
 	}
 
 	rec = httptest.NewRecorder()

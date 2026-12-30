@@ -12378,7 +12378,7 @@
         "summary": "Read current fleet network state",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

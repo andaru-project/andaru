@@ -35,7 +35,7 @@
         "operationId": "getState",
         "summary": "Merged observed/live network state across all targets",
         "responses": {
-          "200": { "description": "NetworkState" }
+          "200": { "description": "NetworkState. awaiting_first_read (boolean, always there) is true while an enabled target has neither been read nor failed twice in a row since the server started or the target was added, enabled or changed. Until it is false, devices and clients can be missing only because they were not read yet." }
         }
       }
     },
