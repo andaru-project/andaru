@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -170,17 +171,18 @@ const (
 	sshListener  = "SSH"
 )
 
-// UnboundPortTaken are the services of a saved configuration on the port that Unbound has on loopback behind pfB-DNS. An apply
-// is refused for them, not a save: a configuration saved before Unbound had that port still opens.
-func UnboundPortTaken(raw []byte) []FieldError {
-	d, err := decodeDeclaration(raw)
-	if err != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
+// UnboundPortTaken are the services in value, a saved configuration as RealizationInput has it, on the port that Unbound has on
+// loopback behind pfB-DNS. An apply is refused for them, not a save: a configuration saved before Unbound had that port still
+// opens. The metrics are not among them: they listen on the addresses of their segments only.
+func UnboundPortTaken(value []byte) []FieldError {
+	var d declaration
+	if json.Unmarshal(value, &d) != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
 		return nil
 	}
 	d.reserveUnbound = true
 	var out []FieldError
 	validateAddonPortConflicts(&d, func(path string, m *msg.Error) { out = append(out, fieldError(path, m)) })
-	return slices.Concat(out, validateWireGuard(&d), validateMetrics(&d), validateSSH(&d), validateOpenVPN(&d))
+	return slices.Concat(out, validateWireGuard(&d), validateSSH(&d), validateOpenVPN(&d))
 }
 
 // hostListeners are the ports the firewall's own services take. The services that listen on every address count

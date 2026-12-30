@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -270,26 +269,40 @@ func TestOnlyDisablesKeepsPorts(t *testing.T) {
 
 // Behind pfB-DNS, Unbound has a port of loopback, which an apply keeps the other services off.
 func TestUnboundPortTaken(t *testing.T) {
-	for mode, want := range map[render.DNSMode][]string{render.DNSRecursive: {"/metrics/port"}, render.DNSForward: nil} {
-		for port, want := range map[int][]string{pfblockerng.UnboundProxyPort: want, pfblockerng.UnboundProxyPort + 1: nil} {
-			d := metricsFixture(t, map[string]any{"port": port})
-			dns := map[string]any{"mode": mode, "segments": []any{}}
-			if mode == render.DNSForward {
-				dns["upstreams"] = []any{map[string]any{"protocol": "do53", "address": "192.0.2.53"}}
-			}
-			d["dns"] = dns
-			accepted(t, d) // a configuration saved before still opens
-			raw, err := json.Marshal(d)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, e := range UnboundPortTaken(raw) {
-				got = append(got, e.Path)
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("%s, port %d: %q, not %q", mode, port, got, want)
-			}
+	const taken = pfblockerng.UnboundProxyPort
+	for name, c := range map[string]struct {
+		mode                    render.DNSMode
+		ssh, wireguard, metrics int
+		want                    []string
+	}{
+		"SSH and WireGuard": {render.DNSRecursive, taken, taken, 9100, []string{"/vpn/wireguard/0/listenPort", "/management/ssh/port"}},
+		"the metrics":       {render.DNSRecursive, 2222, 51820, taken, nil}, // not on loopback
+		"another port":      {render.DNSRecursive, taken + 1, taken + 1, 9100, nil},
+		"forward mode":      {render.DNSForward, taken, taken, 9100, nil},
+	} {
+		d := withSSH(wgFixture(t, wgIface(map[string]any{"listenPort": c.wireguard})), true, c.ssh)
+		d["metrics"] = metricsMap(map[string]any{"port": c.metrics})
+		dns := map[string]any{"mode": c.mode, "segments": []any{}}
+		if c.mode == render.DNSForward {
+			dns["upstreams"] = []any{map[string]any{"protocol": "do53", "address": "192.0.2.53"}}
+		}
+		d["dns"] = dns
+		// A configuration saved before still opens. The engine has the gate read it with what is known of its secrets.
+		state := seededState(t)
+		state.Config = accepted(t, d)
+		for _, name := range []string{"WG0_KEY", "metrics_pw"} {
+			state.Secrets.Scopes["core"][name] = secretEntry{Kind: "password", Value: "TEST_ONLY", Version: "7"}
+		}
+		saved, err := publicSnapshot(state)
+		if err != nil || !strings.Contains(string(saved.Value), `"isSet"`) {
+			t.Fatalf("%s %v", saved.Value, err)
+		}
+		var got []string
+		for _, e := range UnboundPortTaken(saved.Value) {
+			got = append(got, e.Path)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
 		}
 	}
 }

@@ -261,9 +261,8 @@ func TestVirtualDNSGate(t *testing.T) {
 // Unbound shares its port behind pfB-DNS with no other service.
 func TestUnboundPortGate(t *testing.T) {
 	in := taken()
-	in.Declaration = []byte(fmt.Sprintf(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"virtualAddresses":[{"id":"vip_00000000-0000-4000-8000-000000000001","name":"vip","address":"172.16.53.53"}],
-		"metrics":{"enabled":true,"nodeExporter":false,"auth":{"method":"none"},"port":%d,"segments":[],"virtualAddresses":["vip_00000000-0000-4000-8000-000000000001"]},"dns":{"mode":"recursive","segments":[]}}`, pfblockerng.UnboundProxyPort))
-	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/metrics/port" {
+	in.Declaration = []byte(fmt.Sprintf(`{"management":{"ssh":{"enabled":true,"port":%d}},"dns":{"mode":"recursive"}}`, pfblockerng.UnboundProxyPort))
+	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/management/ssh/port" {
 		t.Errorf("a taken port: %+v", got)
 	}
 }
