@@ -121,8 +121,9 @@ and each later change to a device is a commit.
 The choice belongs to the repository, so it is the same for every node that shares it:
 
 - **Turned on:** the other nodes hold the commit as a pending import. Accepting it replaces their devices with the
-  repository's, at once and without an apply. Both nodes then poll the same devices, each with its own observations, so
-  a standby already shows them when it takes over. A device that only one node can reach shows as failing on the other.
+  repository's, at once and without an apply. Each node then reads the same devices while someone looks at them there,
+  and keeps its own observations, so a standby has them when it takes over. A device that only one
+  node can reach shows as failing on the other.
 - **Turned off:** the next commit removes the file. Every node keeps the devices it has, and later changes to them stay
   on that node. Earlier commits still hold the devices with their encrypted credentials.
 
@@ -342,7 +343,8 @@ apply it. Some settings take effect when they are saved, without an apply, so th
 - **ACME:** orders and renewals follow the restored orders from the next check.
 - **Notification channels:** notifications go to the restored channels from then on.
 - **Certificates:** services already running with a certificate get the restored version of that certificate.
-- **Netplane devices:** polling follows the restored devices at once, when the repository includes them.
+- **Netplane devices:** the restored devices replace those of before, when the repository includes them. Andaru reads
+  them when someone next looks at them.
 - **Alias feeds:** the restored dynamic aliases' lists are fetched from their URLs.
 - **History retention:** older saved versions are removed down to the restored number to keep.
 - **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
