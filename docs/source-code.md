@@ -30,8 +30,8 @@ podman run --rm ghcr.io/andaru-project/andaru:<version> cat /usr/share/licenses/
   license texts, under `/usr/share/licenses/andaru/` and `/usr/share/licenses/pfblockerng/`.
 
 Fedora may remove old source RPMs. A release that is not a prerelease therefore has copies of them among its files, in
-parts: `andaru-<version>-sources.tar.00` and so on. They are listed in the release's signed `SHA256SUMS`, which [Getting Started](getting-started.md)
-shows how to check. To unpack them:
+parts: `andaru-<version>-sources.tar.00` and so on. They are listed in the release's signed `SHA256SUMS`, which
+[Getting Started](getting-started.md) shows how to check. To unpack them:
 
 ```sh
 cat andaru-<version>-sources.tar.* | tar -xf -
