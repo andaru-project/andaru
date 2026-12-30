@@ -142,12 +142,9 @@ func (r Realizer) FillAliases(ctx context.Context) error {
 	return r.loadScript(ctx, fill)
 }
 
-// loadScript runs nft -f on a script written beside the generations.
+// loadScript runs nft -f on a script written under /run: a boot also restores from a disk that takes no writes.
 func (r Realizer) loadScript(ctx context.Context, script []byte) error {
-	f, err := os.CreateTemp(r.dir(), "filter-*.nft")
-	if err != nil { // a disk mounted read-only, from which a boot still restores
-		f, err = os.CreateTemp(filepath.Join(r.Root, "/run"), "andaru-filter-*.nft")
-	}
+	f, err := os.CreateTemp(filepath.Join(r.Root, "/run"), "andaru-filter-*.nft")
 	if err != nil {
 		return err
 	}

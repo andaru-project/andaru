@@ -203,7 +203,7 @@ func halfPlaced(t *testing.T, files map[string]string) *bench {
 	return b
 }
 
-// The catch-all comes before anything that may hang or fail, a command or a write: without it, the factory network's DHCP
+// The catch-all comes before every command and every step that may fail: without it, the factory network's DHCP
 // would run on every port, WAN's too, once the boot unit's time is over.
 func TestBootKeepsThePortsDownFirst(t *testing.T) {
 	b := newBench(t)

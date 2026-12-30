@@ -113,7 +113,8 @@ func (r Realizer) copyKeptFirst(ctx context.Context, id int, seed bool) {
 }
 
 // Boot puts the confirmed generation into /run before networkd starts. It renders nothing. What it cannot read or write
-// beside the generations it reports, and goes on. A host on which it brings up no generation gets the bare filter.
+// beside the generations it reports, and goes on. A host on which it brings up neither a generation nor the kept LAN
+// gets the bare filter.
 func (r Realizer) Boot(ctx context.Context) error {
 	// Before anything that may hang until the unit's time is over, a write too: DHCPv4 uses packet sockets that bypass
 	// the filter, so only the catch-all keeps WAN from taking a lease from the factory network. A generation replaces it.
