@@ -714,6 +714,12 @@ path.traffic-sent {
   color: var(--andaru-warning-text);
 }
 
+/* An alert's message clips what overflows it: room at its edges for the focus ring of a link or button there. */
+.mantine-Alert-message {
+  margin: -4px;
+  padding: 4px;
+}
+
 /* A link inside an alert takes the alert's text colour, underlined: the link colour is under 4:1 on dark tints. A
    link drawn as a button keeps the button's colours. */
 .mantine-Alert-root a:not(.mantine-Button-root) {

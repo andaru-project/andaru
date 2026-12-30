@@ -3877,6 +3877,7 @@ export interface CatalogArgs {
   "pending.failed": Record<never, never>;
   "pending.remaining": { remaining: string | number };
   "pending.review": Record<never, never>;
+  "pending.reviewOnly": Record<never, never>;
   "pending.rollBack": Record<never, never>;
   "pending.rolledBack": Record<never, never>;
   "pending.unapplied": Record<never, never>;

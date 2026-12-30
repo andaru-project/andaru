@@ -21,8 +21,11 @@ afterEach(() => vi.useRealTimers());
 
 it('says saved changes are not applied when the engine reports unapplied changes', () => {
   render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }));
-  expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');
-  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+  expect(screen.getByRole('status', { name: 'Saved changes are not applied yet' })).toHaveTextContent('Saved changes are not applied yet');
+  // Drawn as a button, which styles.css makes 44 px high on a phone.
+  const review = screen.getByRole('link', { name: 'Review and apply' });
+  expect(review).toHaveAttribute('href', '/changes');
+  expect(review).toHaveClass('mantine-Button-root');
 });
 
 // The page is open to every account that may read the configuration; it holds back Apply by itself.
@@ -166,7 +169,7 @@ it('hides Roll back without configuration.apply', () => {
 
 it('shows a reader when an awaited confirmation ends, without Confirm and Roll back', () => {
   render(notice(awaiting('2026-11-21T12:00:00Z'), session(['configuration.read'])));
-  expect(screen.getByRole('status')).toHaveTextContent('Applied, awaiting confirmation');
+  expect(screen.getByRole('status')).toHaveTextContent(`Applied, awaiting confirmation: rolls back at ${clock('2026-11-21T12:00:00Z')}`);
   expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });

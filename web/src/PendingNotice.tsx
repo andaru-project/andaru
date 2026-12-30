@@ -39,10 +39,10 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   if (!notice) return null;
   if (notice.kind === 'unapplied') {
     return (
-      <Alert color="yellow" role="status" py="xs">
+      <Alert color="yellow" role="status" aria-label={t('pending.unapplied')} py="xs">
         <Group justify="space-between" wrap="nowrap">
           <Text size="sm" fw={700}>{t('pending.unapplied')}</Text>
-          <Button component={Link} to="/changes" size="xs" flex="none">{t('pending.review')}</Button>
+          <Button component={Link} to="/changes" size="xs" flex="none">{t(session.capabilities.includes('configuration.apply') ? 'pending.review' : 'pending.reviewOnly')}</Button>
         </Group>
       </Alert>
     );
