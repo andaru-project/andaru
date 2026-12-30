@@ -405,9 +405,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 }
 
 func writeAuthenticationUnavailable(w http.ResponseWriter, r *http.Request, message *msg.Error, err error) {
-	if !clientLeft(r) { // which is what failed then
-		slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
-	}
+	slog.ErrorContext(r.Context(), "authentication unavailable", "error", err)
 	writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", message)
 }
 
