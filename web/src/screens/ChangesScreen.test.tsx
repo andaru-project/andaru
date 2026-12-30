@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { clock, type ChangeState } from '../changes';
 import { badgeColor } from '../test/badge';
@@ -176,6 +176,7 @@ it('lists the findings of a refused apply', async () => {
     findings: [{ severity: 'error', code: 'WOULD_UNCONFIGURE', path: 'enp1s0', message: 'Applying would unconfigure enp1s0.' }],
   }) });
   show(unapplied);
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   expect(await screen.findByText('This configuration cannot be applied to this firewall as it stands.')).toBeInTheDocument();
@@ -184,11 +185,51 @@ it('lists the findings of a refused apply', async () => {
   expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
   // By the button, as the top of a long page is out of sight there, and with the focus the button lost.
   expect(refused).toHaveFocus();
+  expect(scrolled.mock.contexts).toEqual([refused]);
   expect(refused.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
 });
 
-it('does not call it a refusal when the connection is lost during the apply', async () => {
-  routes({ 'POST /api/v1/applies': () => new TypeError('Failed to fetch') });
+it('shows a refusal without taking the focus from whoever went elsewhere, also when its notice moves', async () => {
+  let refuse: (response: Response) => void = () => {};
+  let applied = false;
+  routes({
+    '/api/v1/applies': () => jsonResponse(200, applied ? { ...live, unapplied: false } : live),
+    'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }),
+  });
+  show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const elsewhere = screen.getByRole('radio', { name: '300 seconds' });
+  act(() => elsewhere.focus());
+  await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
+  expect(await screen.findByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  expect(elsewhere).toHaveFocus();
+
+  // The card with the button goes, as the review it reloads has nothing left to apply.
+  await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
+  const link = document.body.appendChild(document.createElement('button'));
+  onTestFinished(() => link.remove());
+  link.focus();
+  applied = true;
+  await act(async () => { refuse(failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')()); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
+  expect(screen.getByRole('alert', { name: 'The engine refused the apply' })).toBeInTheDocument();
+  expect(link).toHaveFocus();
+});
+
+it('titles a fault of the engine as no refusal', async () => {
+  routes({ 'POST /api/v1/applies': failure(503, 'UNAVAILABLE', 'The store is busy.') });
+  show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The store is busy.');
+  expect(screen.queryByText('The engine refused the apply')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['the connection is lost', () => new TypeError('Failed to fetch')],
+  ['a proxy gives up waiting for the engine', () => new Response('<html>', { status: 504 })],
+])('does not call it a refusal when %s during the apply', async (_, answer) => {
+  routes({ 'POST /api/v1/applies': answer });
   show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));

@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, reportError } from '../api';
+import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
 import { engineText, t } from '../i18n';
 import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -43,14 +43,15 @@ interface Refusal {
   standby: boolean;
 }
 
-// RefusalAlert stands by the Apply button and takes the focus, which the button lost while it was disabled: the page
-// is long, and its top is out of sight there.
-function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeRole: boolean }) {
+// RefusalAlert stands by the Apply button: the page is long, and its top is out of sight there. It takes the focus,
+// which the button lost while it was disabled, unless the person took it elsewhere meanwhile.
+function RefusalAlert({ refusal, canChangeRole, button }: { refusal: Refusal; canChangeRole: boolean; button: RefObject<HTMLButtonElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (document.activeElement !== document.body && document.activeElement !== button.current) return;
     ref.current?.scrollIntoView?.({ block: 'nearest' });
     ref.current?.focus();
-  }, []);
+  }, [button]);
   return (
     <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.refused && t('changes.refused')}>
       <Stack gap="xs">
@@ -74,6 +75,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
   const [applying, setApplying] = useState('');
   const [message, setMessage] = useState('');
+  const applyButton = useRef<HTMLButtonElement>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
@@ -144,7 +146,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
-      } else if (error instanceof ApiError && status === 0) {
+      } else if (withoutAnswer(error)) {
         refuse(t('changes.applyConnectionLost'));
       } else {
         reportError(error, onSessionLost, refuse);
@@ -183,7 +185,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const applyShown = detail && changes;
-  const refusalAlert = refusal && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
+  const refusalAlert = refusal && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} button={applyButton} />;
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -273,7 +275,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
                   <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={t('changes.seconds', { count: Number(seconds) })} />)}</Group>
                 </Radio.Group>
-                <Button disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
+                <Button ref={applyButton} disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
               </Group>
             )}
           </Stack>
