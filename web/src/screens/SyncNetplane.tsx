@@ -22,29 +22,29 @@ export function SyncNetplane({ api, session, status, reload, onSessionLost }: Sy
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ message: string; n: number } | null>(null);
+  const [error, setError] = useState('');
 
   function open(include: boolean | null) {
     setChoice(include);
     setPassword('');
     setPasswordError('');
-    setError(null);
+    setError('');
   }
 
   async function save(include: boolean) {
     if (busy) return;
     if (!password) return setPasswordError(t('backups.sync.passwordRequired'));
     setBusy(true);
-    setError(null);
+    setError('');
     try {
       await api.includeSyncNetplane(include, password);
       open(null);
     } catch (err) {
       setPassword('');
-      reportError(err, onSessionLost, (message) => setError((prev) => ({ message, n: (prev?.n ?? 0) + 1 })));
+      reportError(err, onSessionLost, setError);
     } finally {
+      await reload(); // the switch shows the choice before it takes another
       setBusy(false);
-      void reload();
     }
   }
 
@@ -68,7 +68,7 @@ export function SyncNetplane({ api, session, status, reload, onSessionLost }: Sy
         password={password}
         onPassword={(value) => { setPassword(value); setPasswordError(''); }}
         error={passwordError || undefined}
-        actionError={error && <ActionError key={error.n} message={error.message} />}
+        actionError={error && <ActionError message={error} />}
         onSubmit={() => void save(include)}
         onClose={() => open(null)}
       />

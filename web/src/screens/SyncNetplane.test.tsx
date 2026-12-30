@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
@@ -8,10 +8,6 @@ import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
 
 const label = /^Include Netplane devices/;
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 function renderPanel(caps = ['backups.create', 'backups.exportSecrets']) {
   return render(<SyncPanel api={new ApiClient('csrf-tok')} session={session(caps)} onRestored={vi.fn()} onSessionLost={vi.fn()} />);
@@ -22,8 +18,9 @@ describe('SyncNetplane', () => {
     const user = userEvent.setup();
     const sent: Array<Record<string, unknown>> = [];
     let st: SyncStatus = syncStatus({ enabled: true });
+    let answer = Promise.resolve();
     fetchRoutes({
-      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/sync': () => answer.then(() => jsonResponse(200, st)),
       'PUT /api/v1/sync/netplane': (init) => {
         const body = JSON.parse(String(init?.body)) as { include: boolean; password: string };
         sent.push(body);
@@ -42,7 +39,14 @@ describe('SyncNetplane', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Wrong password');
     expect(screen.getByRole('switch', { name: label, hidden: true })).not.toBeChecked();
     await user.type(within(dialog).getByLabelText(/^Account password/), 'hunter22');
+    // Until the status is read again, the switch still shows the old choice and takes no other.
+    let read = () => {};
+    answer = new Promise((resolve) => { read = resolve; });
     await user.click(within(dialog).getByRole('button', { name: 'Include the devices' }));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('switch', { name: label })).toBeDisabled();
+    read();
     await vi.waitFor(() => expect(screen.getByRole('switch', { name: label })).toBeChecked());
 
     await user.click(screen.getByRole('switch', { name: label }));

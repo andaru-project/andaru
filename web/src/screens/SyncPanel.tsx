@@ -37,7 +37,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
             </Group>
             <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
             <SyncStatusView api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
-            {status.enabled && <SyncNetplane api={api} session={session} status={status} reload={reload} onSessionLost={onSessionLost} />}
+            {/* A confirmation is for the repository it was opened on. */}
+            {status.enabled && <SyncNetplane key={status.repositoryUrl} api={api} session={session} status={status} reload={reload} onSessionLost={onSessionLost} />}
             <SyncSetup api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
           </Stack>
         )}
