@@ -1337,6 +1337,53 @@ main h2:focus-visible {
     background: HighlightText;
   }
 
+  /* The same fill for the page that is open and for the chosen button of a group. The other pages would show the bar
+     that is transparent otherwise. */
+  .nav-item {
+    border-left-color: Canvas;
+  }
+
+  .nav-item[data-active],
+  .nav-item[data-active]:hover,
+  .np-vlan-pill[aria-pressed="true"],
+  .mantine-Button-root[aria-pressed="true"],
+  .mantine-Button-root[aria-checked="true"] {
+    --mantine-primary-color-filled: CanvasText;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /* A frame for what holds texts in colours of their own. */
+  .np-port-tile.selected,
+  .np-alert-row.selected {
+    box-shadow: none;
+    outline: 4px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .np-alert-row {
+    border-left-color: Canvas;
+  }
+
+  .np-alert-row.crit,
+  .np-alert-row.warn {
+    border-left-color: CanvasText;
+  }
+
+  .mantine-Progress-root {
+    border: 1px solid CanvasText;
+  }
+
+  .mantine-Progress-section {
+    background-color: Highlight;
+  }
+
+  .mantine-ColorSwatch-root {
+    forced-color-adjust: none;
+  }
+
   /* The ring shows a dot whose own colour is faint on the system's ground. */
   .mantine-Badge-root[data-variant="dot"]::before,
   .addon-error-dot,

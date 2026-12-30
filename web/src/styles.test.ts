@@ -147,6 +147,12 @@ it.each([
   ['the knob', '.mantine-Switch-thumb', 'background: CanvasText;'],
   ['a switch that is on', '.mantine-Switch-input:checked + .mantine-Switch-track', 'background: Highlight;'],
   ['its knob', '.mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb', 'background: HighlightText;'],
+  ['no bar at the other pages in the menu', '.nav-item', 'border-left-color: Canvas;'],
+  ['the open page and the chosen button', '.nav-item[data-active], .nav-item[data-active]:hover, .np-vlan-pill[aria-pressed="true"], .mantine-Button-root[aria-pressed="true"], .mantine-Button-root[aria-checked="true"]', '--mantine-primary-color-filled: CanvasText; background: Highlight; border-color: Highlight; color: HighlightText; forced-color-adjust: none;'],
+  ['the chosen port and row', '.np-port-tile.selected, .np-alert-row.selected', 'box-shadow: none; outline: 4px solid Highlight; outline-offset: -2px;'],
+  ['the frame of a progress bar', '.mantine-Progress-root', 'border: 1px solid CanvasText;'],
+  ['its length', '.mantine-Progress-section', 'background-color: Highlight;'],
+  ['the colours to choose from', '.mantine-ColorSwatch-root', 'forced-color-adjust: none;'],
   ['the dots', '.mantine-Badge-root[data-variant="dot"]::before, .addon-error-dot, .np-port-led, .np-vlan-swatch, .traffic-dot', 'forced-color-adjust: none; outline: 1px solid CanvasText;'],
 ])('shows %s when the system forces its colours', (_, selector, declarations) => {
   const css = read('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
