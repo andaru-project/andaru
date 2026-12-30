@@ -206,6 +206,13 @@ it('says after a factory reset how to come back, at the address, also after a tr
   expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
 });
 
+it('says after a factory reset whose answer did not arrive whole how to come back, at the offer\'s address', async () => {
+  await resetBox(() => new Response('{"state":', { status: 202 }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveTextContent('The box is restarting.');
+  expect(within(notice).getByRole('link', { name: 'Open the box at https://192.168.1.1:8443' })).toHaveAttribute('href', 'https://192.168.1.1:8443/');
+});
+
 it('says what an old password that still works means when the connection was lost, without a link it cannot make', async () => {
   await resetBox(() => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } }), { dhcp: { enabled: false } });
   const notice = await screen.findByRole('alert');

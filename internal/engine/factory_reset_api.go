@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -22,6 +23,8 @@ const (
 const (
 	factoryResetPath    = "/api/v1/system/factory-reset"
 	factoryResetBodyMax = 4 << 10
+	// webInterfacePort is where andaru-web listens, as the renderer has it.
+	webInterfacePort = "8443"
 )
 
 // factoryResetRequest carries the caller's password, which the restore's rule asks of a session, admin's password on
@@ -151,5 +154,5 @@ func keptURL(lan []byte) string {
 	if address == "" {
 		return ""
 	}
-	return "https://" + address + ":8443"
+	return "https://" + net.JoinHostPort(address, webInterfacePort)
 }
