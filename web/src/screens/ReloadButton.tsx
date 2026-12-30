@@ -4,9 +4,9 @@ import { focusOn } from '../focusOn';
 import { t } from '../i18n';
 import type { Resource } from '../useResource';
 
-// ReloadButton stands in the message about a first read that failed. While it reads it is disabled, which can cost it the
-// focus, and once the read succeeds it is gone: the focus then goes to the heading of the page, unless the person took
-// it elsewhere.
+// ReloadButton stands in the message that asks for another read, as one that failed does. While it reads it is disabled,
+// which can cost it the focus, and once the read succeeds it is gone: the focus then goes to the heading of the page,
+// unless the person took it elsewhere.
 export function ReloadButton({ resource: { loading, reload }, children = t('common.reload'), ...props }: { resource: Pick<Resource<unknown>, 'loading' | 'reload'> } & ButtonProps) {
   const button = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);

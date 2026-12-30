@@ -8,6 +8,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Finding, Session, VersionInfo } from '../types';
 import { useResource } from '../useResource';
 import { HistoryRetentionPanel } from './HistoryRetentionPanel';
+import { ReloadButton } from './ReloadButton';
 
 interface ChangesScreenProps {
   api: ApiClient;
@@ -84,12 +85,12 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const refreshReview = review.refresh;
 
   // A reload the user asks for starts over: old answers no longer describe the review.
-  const reload = useCallback(() => {
+  const asked = { loading: review.loading, reload: () => {
     setMessage('');
     setRefused([]);
     onChanged();
-    void reloadReview();
-  }, [onChanged, reloadReview]);
+    return reloadReview();
+  } };
 
   const reconnect = useCallback(() => {
     setMessage('');
@@ -169,8 +170,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     <Stack>
       <div><Title order={2}>{t('page.changes')}</Title><Text c="dimmed">{t('changes.description')}</Text></div>
       {stateError && connected && <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert>}
-      {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Group></Stack></Alert>}
-      {stale && !review.error && <Alert color="yellow" role="status" title={stale}><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Alert>}
+      {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><ReloadButton resource={asked} /></Group></Stack></Alert>}
+      {stale && !review.error && <Alert color="yellow" role="status" title={stale}><ReloadButton resource={asked} /></Alert>}
       {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
       {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
