@@ -518,11 +518,11 @@ path.traffic-sent {
     margin-block: 0.75rem;
   }
 
-  /* The box itself too, for one without a visible label. */
+  /* The box itself too, for one without a visible label. The inset counts from inside its border. */
   .mantine-Checkbox-input::before,
-  .mantine-Radio-input::before {
+  .mantine-Radio-radio::before {
     content: '';
-    inset: -0.75rem;
+    inset: calc(-0.75rem - 1px);
     position: absolute;
   }
 
@@ -536,7 +536,7 @@ path.traffic-sent {
 
   /* Beside a widget's title or a value it reaches over the space around it, so the two stay on one line. */
   .widget > .mantine-Group-root .mantine-Anchor-root,
-  .facts td > .mantine-Anchor-root {
+  .facts .mantine-Anchor-root {
     margin-block: calc((1lh - 2.75rem) / 2);
   }
 

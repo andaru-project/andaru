@@ -1,5 +1,8 @@
+import { Checkbox, MantineProvider, Radio } from '@mantine/core';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { theme } from './theme';
 
@@ -97,7 +100,11 @@ it('makes tabs, checkboxes, radio buttons and links that stand alone 44px high o
   const height = String.raw`padding-block: calc\(\(2\.75rem - 1lh\) / 2\);`;
   expect(phone).toMatch(/\.mantine-Tabs-tab,[^{}]*\{\s*min-height: 2\.75rem;/);
   expect(phone).toMatch(new RegExp(String.raw`\.mantine-Checkbox-label,\s*\.mantine-Radio-label \{\s*${height}`));
-  expect(phone).toMatch(/\.mantine-Checkbox-input::before,\s*\.mantine-Radio-input::before \{[^}]*inset: -0\.75rem;/);
+  expect(phone).toMatch(/\.mantine-Checkbox-input::before,\s*\.mantine-Radio-radio::before \{[^}]*inset: calc\(-0\.75rem - 1px\);/);
+  for (const [control, name] of [[createElement(Checkbox), 'mantine-Checkbox-input'], [createElement(Radio), 'mantine-Radio-radio']] as const) {
+    expect(renderToStaticMarkup(createElement(MantineProvider, null, control))).toMatch(new RegExp(`<input[^>]*${name}`));
+  }
+  expect(phone).toMatch(/\.facts \.mantine-Anchor-root \{\s*margin-block: /);
   expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
 });
 
