@@ -21,6 +21,11 @@
   --mantine-color-text: #17212c;
   --mantine-color-dimmed: #526171;
   --mantine-color-default-border: #c9d0d8;
+  /* The text of a light badge or button on its tint: Mantine's is 2.7:1 (yellow) to 4.3:1 (teal), these are 4.8:1. */
+  --mantine-color-yellow-light-color: #a55500;
+  --mantine-color-orange-light-color: #b73d0d;
+  --mantine-color-green-light-color: #257736;
+  --mantine-color-teal-light-color: #077655;
 }
 
 /* Mantine's dark dimmed text is 4.0:1 on its dark surfaces; this is 5.4:1 and still reads as secondary. */
@@ -576,7 +581,8 @@ path.traffic-sent {
     width: 1px;
   }
 
-  /* The dot stands by the name, not by the notifications. */
+  /* The dot stands by the name, not by the notifications. Forced colours would draw an empty frame around it, and need
+     1px for its ring. */
   .app-session {
     flex-grow: 1;
     gap: 0.5rem;
@@ -584,8 +590,9 @@ path.traffic-sent {
   }
 
   .quiet-badge {
+    border: 0;
     margin-inline-end: auto;
-    padding-inline-start: 0;
+    padding-inline-start: 1px;
   }
 
   /* A lost connection needs the room of the name, and below 360px that of the mark. It stays clear of the mark and
@@ -1284,6 +1291,60 @@ main h2:focus-visible {
   /* As specific as Mantine's rule for a tab under the pointer, which would give it the chosen tab's line. */
   .mantine-Tabs-tab:not([data-active]) {
     border-bottom: 4px solid Canvas;
+  }
+
+  /* Backgrounds alone mark the chosen segment and a switch that is on, and draw the dots: they would be gone. */
+  .mantine-SegmentedControl-root {
+    border: 1px solid CanvasText;
+  }
+
+  .mantine-SegmentedControl-indicator {
+    background: Highlight;
+  }
+
+  /* Without the system's own box behind the text, which would cover the mark. Mantine's own colours for a disabled
+     label, which it does not mark as active, and for the focus ring would then come through. */
+  .mantine-SegmentedControl-input:checked + .mantine-SegmentedControl-label {
+    --mantine-color-disabled-color: HighlightText;
+    --mantine-primary-color-filled: CanvasText;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /* Mantine's tick stays white, on a box that is white in a light palette. Its rule for a disabled box weighs more. */
+  .mantine-Checkbox-icon {
+    color: CanvasText !important;
+  }
+
+  .mantine-Switch-track {
+    border: 1px solid CanvasText;
+  }
+
+  .mantine-Switch-thumb {
+    background: CanvasText;
+  }
+
+  /* Mantine's own dot on the knob, for forced colours: the frame and the fill say it now. */
+  .mantine-Switch-thumb::before {
+    display: none;
+  }
+
+  .mantine-Switch-input:checked + .mantine-Switch-track {
+    background: Highlight;
+  }
+
+  .mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb {
+    background: HighlightText;
+  }
+
+  /* The ring shows a dot whose own colour is faint on the system's ground. */
+  .mantine-Badge-root[data-variant="dot"]::before,
+  .addon-error-dot,
+  .np-port-led,
+  .np-vlan-swatch,
+  .traffic-dot {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
   }
 }
 

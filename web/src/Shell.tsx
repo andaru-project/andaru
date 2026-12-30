@@ -350,7 +350,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   return (
     <AppFrame
       product="Andaru"
-      // The host name says which firewall this is, at every width. The version is on the dashboard and the details page.
+      // The host name says which firewall this is, at every width, except on a phone while the connection is lost. The version is on the dashboard and the details page.
       subtitle={hostname}
       baseTitle={t('shell.title')}
       pageTitles={pageTitles}

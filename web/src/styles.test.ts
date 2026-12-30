@@ -1,4 +1,4 @@
-import { Checkbox, MantineProvider, Radio } from '@mantine/core';
+import { Checkbox, DEFAULT_THEME, MantineProvider, Radio } from '@mantine/core';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -136,6 +136,35 @@ it('marks the chosen tab when the system forces its colours', () => {
   const forced = /@media \(forced-colors: active\) \{\s*\.mantine-Tabs-list([\s\S]*?)\n\}/.exec(read('src/styles.css'))?.[1] ?? '';
   expect(forced).toMatch(/\.mantine-Tabs-tab:not\(\[data-active\]\) \{\s*border-bottom: 4px solid Canvas;/);
   expect(forced).toMatch(/\.mantine-Tabs-tab\[data-active\] \{\s*border-bottom: 4px solid Highlight;/);
+});
+
+it.each([
+  ['the chosen segment', '.mantine-SegmentedControl-indicator', 'background: Highlight;'],
+  ['its text, also disabled, and its focus ring', '.mantine-SegmentedControl-input:checked + .mantine-SegmentedControl-label', '--mantine-color-disabled-color: HighlightText; --mantine-primary-color-filled: CanvasText; color: HighlightText; forced-color-adjust: none;'],
+  ['the frame of the segments', '.mantine-SegmentedControl-root', 'border: 1px solid CanvasText;'],
+  ['a tick', '.mantine-Checkbox-icon', 'color: CanvasText !important;'],
+  ['the frame of a switch', '.mantine-Switch-track', 'border: 1px solid CanvasText;'],
+  ['the knob', '.mantine-Switch-thumb', 'background: CanvasText;'],
+  ['a switch that is on', '.mantine-Switch-input:checked + .mantine-Switch-track', 'background: Highlight;'],
+  ['its knob', '.mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb', 'background: HighlightText;'],
+  ['the dots', '.mantine-Badge-root[data-variant="dot"]::before, .addon-error-dot, .np-port-led, .np-vlan-swatch, .traffic-dot', 'forced-color-adjust: none; outline: 1px solid CanvasText;'],
+])('shows %s when the system forces its colours', (_, selector, declarations) => {
+  const css = read('src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const forced = css.slice(css.indexOf('@media (forced-colors: active)')).replace(/\s+/g, ' ');
+  expect(forced).toContain(` ${selector} { ${declarations} }`);
+});
+
+// Mantine's own are under 4.5:1 on the tint of a light badge in the light scheme.
+it('writes light badges in a colour that reads on their tint', () => {
+  const css = read('src/styles.css');
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (const color of ['yellow', 'orange', 'green', 'teal']) {
+    const text = new RegExp(`--mantine-color-${color}-light-color: (#[0-9a-f]{6});`).exec(css)?.[1] ?? '#ffffff';
+    expect((luminance(DEFAULT_THEME.colors[color][1]) + 0.05) / (luminance(text) + 0.05), color).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 // The blue of the focus ring is 1.8:1 on a dark yellow alert.
