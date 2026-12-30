@@ -6476,7 +6476,7 @@
   "pfb.update.schedule.savedOn": "In the saved settings, scheduled Updates are on, counted from {slot}.",
   "pfb.update.schedule.what": "the schedule",
   "pfb.update.state.coreOff": "Core is not answering.",
-  "pfb.update.state.coreOffText": "Core downloads the feeds and makes the lists. Until it answers again, they are not updated, and the firewall keeps them as last loaded. System › Logs may say why.",
+  "pfb.update.state.coreOffText": "Core downloads the feeds and makes the lists. Andaru cannot check now whether they are being updated. System › Logs may say why.",
   "pfb.update.state.failed": "The last Update failed.",
   "pfb.update.state.outpostOff": "Outpost is not running.",
   "pfb.update.state.outpostOffText": "Outpost puts the lists into the firewall's sets. Until it runs again, the firewall keeps them as last loaded. System › Logs may say why.",

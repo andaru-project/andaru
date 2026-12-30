@@ -143,7 +143,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
           {(s) => {
             if (!s) return null;
             const failures = s.failures ?? [];
-            const held = s.applyPending || s.updating;
+            const held = s.applyPending || s.updating || !s.core;
             return (
             <Stack>
               {!s.enabled ? (
@@ -164,7 +164,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
                     )}
                     {s.update?.result === 'skipped' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
                     {s.update?.result === 'failed' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
-                    {failures.length > 0 && <div><Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor></div>}
+                    {failures.length > 0 && <Group><Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor></Group>}
                     {canWrite && (
                       <Stack gap="xs" mt="xs">
                         <Group gap="sm">
@@ -206,12 +206,14 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
       {canReadConfig && (
         <Loaded resource={settings} what={t('pfb.update.schedule.what')}>
           {() => ip && (
-            <Text size="sm">
-              {/* These settings are the saved ones, and the next check follows the running ones. */}
-              {ip.scheduledUpdates ? t(saved ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t(saved ? 'pfb.update.schedule.savedOff' : 'pfb.update.schedule.off')}
-              {(saved || ip.scheduledUpdates) && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
-              {' '}<Anchor component={Link} to="/pfblockerng/general" inherit>{t('pfb.update.schedule.change')}</Anchor>
-            </Text>
+            <Stack gap={4} align="flex-start">
+              <Text size="sm">
+                {/* These settings are the saved ones, and the next check follows the running ones. */}
+                {ip.scheduledUpdates ? t(saved ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t(saved ? 'pfb.update.schedule.savedOff' : 'pfb.update.schedule.off')}
+                {(saved || ip.scheduledUpdates) && status.data?.nextScheduled && <> {t('pfb.update.nextScheduled', { time: formatTimestamp(status.data.nextScheduled, timeZone) })}</>}
+              </Text>
+              <Anchor component={Link} to="/pfblockerng/general" size="sm">{t('pfb.update.schedule.change')}</Anchor>
+            </Stack>
           )}
         </Loaded>
       )}
