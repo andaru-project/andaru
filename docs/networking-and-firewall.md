@@ -90,9 +90,10 @@ time it leaves them alone and opens no connection to them. When you open a page 
 while, it first shows what Andaru saw last, and updates by itself when the devices have
 answered, usually within a few seconds. A device that has gone away in the meantime shows as
 offline after two failed reads, usually within a minute. Andaru keeps what it reads in memory
-only: after a restart, the pages are empty until the devices have answered. What changed
-while nobody was looking shows on the pages, but not in the list of events, and traffic rates
-return with the second read.
+only: after a restart, the pages show just this firewall until the devices have answered, and
+say so. What changed while nobody was looking shows on the pages, but not in the list of
+events, except that an optical alarm is listed again after a restart. Traffic rates return
+once a port was read twice.
 
 If you write a program that uses the API, let it ask for the devices as often as it needs
 fresh data. After a while without questions, the first answer is what Andaru saw last, and
@@ -133,7 +134,9 @@ secrets. An appliance that kept them in files of their own (`fleet-secrets.enc` 
 database in which it kept what it had read from the devices (`netplane.db`). If a device cannot be
 moved, the log of the engine names it and says why, and the files stay with every
 credential they hold, also those you change or remove later. Add that device again, and drop
-the old one with `DELETE /api/v1/fleet/targets/<id>`.
+the old one with `DELETE /api/v1/fleet/targets/<id>`. If the log says that `netplane.db`
+itself cannot be read, Andaru cannot tell which devices it held: add them again. The old
+files then stay where they are.
 
 A [portable backup](operations.md#portable-backups-system--backups) can include the
 devices, and you can move them to or from a standalone Netplane that way. A
