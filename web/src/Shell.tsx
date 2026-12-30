@@ -298,6 +298,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
       await onLogout();
     } catch (error) {
       reportError(error, onSessionLost, setSignOutError);
+      window.scrollTo(0, 0); // the message is at the top of the page, the menu at hand everywhere
     }
   }
 

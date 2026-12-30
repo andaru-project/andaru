@@ -183,8 +183,10 @@ it('keeps the session and says so when the sign-out is refused, and signs out on
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   };
 
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   await signOut();
   expect(await screen.findByRole('alert', { name: 'You are still signed in' })).toHaveTextContent('Try again later.');
+  expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
   ready = true;
   await signOut();
   expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
