@@ -60,8 +60,8 @@ export function OverviewScreen({
   const gateways = state?.gateways ?? [];
   const firewalls = state?.firewalls ?? [];
   const findings = flow?.findings ?? [];
-  // No report yet (first load, or it has never loaded): VLAN health is unknown, not clean.
-  const flowLoaded = flow != null;
+  // No report yet, or one over no devices as none was read so far: VLAN health is unknown, not clean.
+  const flowLoaded = flow != null && devices.length > 0;
 
   const onlineDevices = devices.filter((d) => d.online).length;
   const offlineDevices = devices.filter((d) => !d.online);
@@ -89,7 +89,8 @@ export function OverviewScreen({
   const poeCoverageText = t('netplane.overview.poe.coverage', { count: poeCoverage });
   const hasWanOrPoe = primaryGw != null || hasPoeData;
 
-  const generatedAt = flow?.generated_at || topology?.generated_at;
+  // The oldest reading shown. The reports are made at each request, also from data of long ago.
+  const updatedAt = devices.filter((d) => d.online).map((d) => d.last_seen).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 
   return (
     <Stack gap="md">
@@ -99,7 +100,7 @@ export function OverviewScreen({
           <Text size="sm" c="dimmed">
             {t('netplane.overview.subtitle.devices', { count: devices.length })}
             {drivers.length > 0 ? ` ${t('netplane.overview.subtitle.drivers', { count: drivers.length })}` : ''}
-            {generatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTime(generatedAt, timeZone) })}` : ''}
+            {updatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTimestamp(updatedAt, timeZone) })}` : ''}
           </Text>
         </div>
         <Group gap="xs">
@@ -118,9 +119,11 @@ export function OverviewScreen({
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
           <Text size="xl" fw={700} ff="monospace">{onlineDevices} / {devices.length}</Text>
           <Group gap={6} wrap="wrap">
-            <Badge size="xs" variant="dot" color={offlineDevices.length === 0 ? 'green' : 'red'}>
-              {offlineDevices.length === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineDevices.length })}
-            </Badge>
+            {devices.length > 0 && (
+              <Badge size="xs" variant="dot" color={offlineDevices.length === 0 ? 'green' : 'red'}>
+                {offlineDevices.length === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineDevices.length })}
+              </Badge>
+            )}
             {drivers.length > 0 && (
               <Text size="xs" c="dimmed">{t('netplane.overview.kpi.drivers', { count: drivers.length })}</Text>
             )}

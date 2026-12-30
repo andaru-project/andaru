@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -124,11 +126,7 @@ func runServe(args []string) error {
 	st.SetRetention(cfg.Retention)
 
 	if *cfgPath != "" {
-		enabled := map[string]bool{}
-		for _, t := range cfg.Targets {
-			enabled[t.ID] = t.Enabled
-		}
-		if err := st.PruneTargets(ctx, enabled); err != nil {
+		if err := pruneTargets(ctx, st, cfg.Targets); err != nil {
 			return fmt.Errorf("prune stale targets: %w", err)
 		}
 		for _, t := range cfg.Targets {
@@ -147,6 +145,7 @@ func runServe(args []string) error {
 	bus := events.NewBus()
 	sched := poller.New(reg, st, bus, logger)
 
+	var polls sync.WaitGroup // those that reads started
 	srv := api.New(api.Options{
 		Version:             Version,
 		Store:               st,
@@ -162,6 +161,12 @@ func runServe(args []string) error {
 		TrustedOrigins:      cfg.Server.TrustedOrigins,
 		WebFS:               embeddedWebFS(),
 		Logger:              logger,
+		// Nothing else polls the devices: while nobody reads them, they are left alone.
+		OnRead: func() {
+			if ctx.Err() == nil {
+				polls.Go(func() { sched.PollDue(ctx, cfg.Targets) })
+			}
+		},
 	})
 
 	httpSrv := &http.Server{
@@ -172,12 +177,6 @@ func runServe(args []string) error {
 		// Request contexts end on SIGTERM so open SSE streams don't stall Shutdown for its full timeout.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-
-	pollDone := make(chan struct{})
-	go func() {
-		sched.Run(ctx, cfg.Targets)
-		close(pollDone)
-	}()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -194,13 +193,29 @@ func runServe(args []string) error {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
-		<-pollDone
+		polls.Wait()
 		return nil
 	case err := <-errCh:
 		stop()
-		<-pollDone
+		polls.Wait()
 		return err
 	}
+}
+
+// pruneTargets drops what is stored of every target that is gone, disabled, or has another address or driver now: a
+// read gets what is stored, and that would be another device's.
+func pruneTargets(ctx context.Context, st *store.Store, targets []driver.TargetConfig) error {
+	stored, err := st.ListTargets(ctx)
+	if err != nil {
+		return err
+	}
+	keep := map[string]bool{}
+	for _, t := range targets {
+		keep[t.ID] = t.Enabled && !slices.ContainsFunc(stored, func(old driver.TargetConfig) bool {
+			return old.ID == t.ID && (old.Driver != t.Driver || old.Endpoint != t.Endpoint)
+		})
+	}
+	return st.PruneTargets(ctx, keep)
 }
 
 func registerDrivers(reg *driver.Registry) {

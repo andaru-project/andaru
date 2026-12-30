@@ -34,14 +34,12 @@ const (
 	pollerTopologyUpdated msg.Key = "netplane.poller.topologyUpdated"
 )
 
-// Scheduler polls the configured targets, each apart from the others: all the time (Run), or only when they are read
-// (PollDue).
+// Scheduler polls the configured targets, each on its own.
 type Scheduler struct {
-	registry   *driver.Registry
-	store      *store.Store
-	bus        *events.Bus
-	logger     *slog.Logger
-	maxBackoff time.Duration
+	registry *driver.Registry
+	store    *store.Store
+	bus      *events.Bus
+	logger   *slog.Logger
 
 	mu     sync.RWMutex
 	topoMu sync.Mutex
@@ -55,7 +53,7 @@ type Scheduler struct {
 	// that after Supersede no older result is stored.
 	commitMu sync.RWMutex
 
-	// pollLocks serializes polls of one target (Run's loop, a read, a manual poll), so a
+	// pollLocks serializes polls of one target (one a read started vs a manual API poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
 	pollLocks sync.Map // target ID -> *targetPolls
 }
@@ -80,6 +78,9 @@ const (
 // poll interval; without this, the read meant to start the next poll is just too soon, and a whole round is lost.
 const dueTolerance = time.Second
 
+// maxBackoff is the longest wait between polls of a failing target, unless its interval is longer.
+const maxBackoff = 2 * time.Minute
+
 // New creates a Scheduler wired to the given Registry, Store, and EventBus.
 func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Logger) *Scheduler {
 	if logger == nil {
@@ -90,38 +91,13 @@ func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Lo
 		store:      st,
 		bus:        bus,
 		logger:     logger,
-		maxBackoff: 2 * time.Minute,
 		status:     make(map[string]TargetStatus),
 		generation: make(map[string]uint64),
 	}
 }
 
-// SetMaxBackoff overrides the maximum backoff cap on consecutive target failures.
-func (s *Scheduler) SetMaxBackoff(d time.Duration) {
-	if d > 0 {
-		s.maxBackoff = d
-	}
-}
-
-// Run starts polling loops for all enabled targets and blocks until ctx is cancelled
-// and all worker goroutines have exited.
-func (s *Scheduler) Run(ctx context.Context, targets []driver.TargetConfig) {
-	var wg sync.WaitGroup
-	for _, cfg := range targets {
-		if !cfg.Enabled {
-			continue
-		}
-		wg.Add(1)
-		go func(c driver.TargetConfig) {
-			defer wg.Done()
-			s.runTarget(ctx, c)
-		}(cfg)
-	}
-	wg.Wait()
-}
-
 // PollDue polls, once, each enabled target whose next poll is due and that is not being polled, and blocks until those
-// polls have ended. Called whenever the devices are read, in place of Run, it polls them only while someone reads.
+// polls have ended. Called whenever the devices are read, it polls them only while someone reads.
 func (s *Scheduler) PollDue(ctx context.Context, targets []driver.TargetConfig) {
 	var wg sync.WaitGroup
 	for _, cfg := range targets {
@@ -393,29 +369,6 @@ func (s *Scheduler) superseded(cfg driver.TargetConfig) bool {
 	return cfg.Generation != s.generation[cfg.ID]
 }
 
-func (s *Scheduler) runTarget(ctx context.Context, cfg driver.TargetConfig) {
-	baseInterval := s.pollInterval(cfg)
-
-	failures := 0
-	for {
-		if err := s.PollOnce(ctx, cfg); err != nil {
-			failures++
-			s.logger.Warn("target poll failed", "target", cfg, "failures", failures, "err", err)
-		} else {
-			failures = 0
-		}
-
-		wait := backoffDuration(baseInterval, failures, s.maxBackoff)
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
 // pollInterval is the target's interval (default 15s), raised to its driver's floor.
 func (s *Scheduler) pollInterval(cfg driver.TargetConfig) time.Duration {
 	d := cfg.PollInterval
@@ -437,7 +390,7 @@ func (s *Scheduler) minInterval(cfg driver.TargetConfig) time.Duration {
 
 // pollWait is how long to wait from one poll of the target to the next, after the failures there were.
 func (s *Scheduler) pollWait(cfg driver.TargetConfig) time.Duration {
-	return backoffDuration(s.pollInterval(cfg), s.Status()[cfg.ID].ConsecutiveFailures, s.maxBackoff)
+	return backoffDuration(s.pollInterval(cfg), s.Status()[cfg.ID].ConsecutiveFailures, maxBackoff)
 }
 
 func backoffDuration(base time.Duration, failures int, capDur time.Duration) time.Duration {

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -479,6 +480,40 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 	}
 }
 
+// Only a read that is let in counts as one: Home Assistant's, with the token, and its ingress page's.
+func TestOnlyAnAllowedReadCounts(t *testing.T) {
+	srv, _ := newTestServer(t, "test-token")
+	reads := 0
+	srv.opts.OnRead = func() { reads++ }
+	for _, tc := range []struct {
+		name, path, token, from string
+		want                    int
+	}{
+		{"with the token", "/api/v1/state", "test-token", "192.0.2.7:4000", 1},
+		{"through ingress", "/api/v1/state", "", "172.30.32.2:4000", 1},
+		{"without either", "/api/v1/state", "", "192.0.2.7:4000", 0},
+		{"with a wrong token", "/api/v1/state", "wrong", "192.0.2.7:4000", 0},
+		{"the health check", "/api/v1/health", "test-token", "192.0.2.7:4000", 0},
+		{"the page itself", "/", "test-token", "192.0.2.7:4000", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads = 0
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.RemoteAddr = tc.from
+			if tc.name == "through ingress" {
+				req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/abc123")
+			}
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			srv.ServeHTTP(httptest.NewRecorder(), req)
+			if reads != tc.want {
+				t.Errorf("%d reads, want %d", reads, tc.want)
+			}
+		})
+	}
+}
+
 func TestSSEEventStream(t *testing.T) {
 	srv, bus := newTestServer(t, "")
 	ts := httptest.NewServer(srv)
@@ -676,4 +711,30 @@ func TestBrowserGuards(t *testing.T) {
 			t.Errorf("trusted peer with ingress path %q: got %d, want %d", path, rec.Code, want)
 		}
 	}
+}
+
+// Samples older than they are kept are not given out, also when no poll has removed them yet.
+func TestSamplesEndAtTheRetention(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv, _ := newTestServer(t, "")
+		began := time.Now()
+		if _, err := srv.opts.Store.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "old", CollectedAt: began,
+			Links: []model.Link{{DeviceID: "d", IfName: "p1", Rates: &model.PortRates{RxBps: 1}}}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			after time.Duration
+			want  bool
+		}{{srv.opts.Store.Retention(), true}, {time.Second, false}} {
+			time.Sleep(tc.after)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/devices/d/links/p1/samples?since=72h", nil))
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"rx_bps":1,`) != tc.want {
+				t.Errorf("after %s: GET = %d %s, want the sample: %v", time.Since(began), rec.Code, rec.Body.String(), tc.want)
+			}
+		}
+		if got, err := srv.opts.Store.QueryLinkSamples(t.Context(), "d", "p1", began); err != nil || len(got) != 1 {
+			t.Errorf("stored samples = %v, %v, want the one no poll has removed", got, err)
+		}
+	})
 }

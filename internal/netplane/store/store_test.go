@@ -619,3 +619,53 @@ func TestOpenRetriesFailedErasure(t *testing.T) {
 		}
 	}
 }
+
+// A 32-bit counter that may have started again more than once between two readings gives no rate.
+func TestNoBitrateWhenACounterMayHaveWrapped(t *testing.T) {
+	t0 := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		speed     int
+		counter32 bool
+		after     time.Duration
+		want      bool
+	}{
+		{"1 Gbit/s, before it can", 1000, true, 34 * time.Second, true},
+		{"1 Gbit/s, when it can", 1000, true, 35 * time.Second, false},
+		{"100 Mbit/s", 100, true, 5 * time.Minute, true},
+		{"64 bits", 1000, false, 5 * time.Minute, true},
+		{"unknown speed", 0, true, 5 * time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := openTestStore(t)
+			var snap *driver.Snapshot
+			for i, at := range []time.Time{t0, t0.Add(tc.after)} {
+				snap = &driver.Snapshot{TargetID: "t", CollectedAt: at, Links: []model.Link{{DeviceID: "d", IfName: "p1", SpeedMbps: tc.speed,
+					Counters: &model.PortCounters{RxBytes: uint64(1000 * (i + 1)), Counter32: tc.counter32}}}}
+				if _, err := st.SaveSnapshot(t.Context(), snap); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := snap.Links[0].Rates != nil; got != tc.want {
+				t.Errorf("rate %+v, want one: %v", snap.Links[0].Rates, tc.want)
+			}
+		})
+	}
+}
+
+// A target that stopped answering has no traffic rate, so it does not keep the last one.
+func TestOfflineTargetHasNoBitrate(t *testing.T) {
+	st := openTestStore(t)
+	t0 := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	if _, err := st.SaveSnapshot(t.Context(), &driver.Snapshot{TargetID: "t", CollectedAt: t0, Links: []model.Link{{DeviceID: "d", IfName: "p1", LinkUp: true,
+		Rates: &model.PortRates{RxBps: 1000}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.MarkTargetOffline(t.Context(), "t", t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := st.LoadState(t.Context())
+	if err != nil || len(state.Links) != 1 || state.Links[0].Rates != nil {
+		t.Errorf("state = %+v, %v, want the link without a rate", state, err)
+	}
+}
