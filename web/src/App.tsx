@@ -52,8 +52,9 @@ export function App() {
   // sign-out.
   const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
 
-  // The session whose sign-out waits for its answer.
-  const [signingOut, setSigningOut] = useState<Session | null>(null);
+  // The session whose sign-out waits for its answer, and whether the button shows that.
+  const signingOut = useRef<Session | null>(null);
+  const [waiting, setWaiting] = useState(false);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -103,6 +104,7 @@ export function App() {
 
   const endSession = useCallback((text: ReactNode, tone: 'info' | 'warning', stays = false) => {
     api.clearSession();
+    setUnreachable(null);
     setSession(null);
     setNotice({ text, tone, stays });
   }, [api]);
@@ -128,8 +130,9 @@ export function App() {
   // nothing of the session stays in view, and a later refusal does not tell either.
   // One request at a time, and an answer that comes after its session ends nothing.
   async function logout(again = false) {
-    if (signingOut === session) return;
-    setSigningOut(session);
+    if (signingOut.current === session) return;
+    signingOut.current = session;
+    setWaiting(true);
     try {
       await api.logout();
       if (current.current !== session) return;
@@ -143,12 +146,16 @@ export function App() {
       if (error instanceof ApiError && error.code === 'CSRF_FAILED') void connect();
       else setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
     } finally {
-      setSigningOut((of) => (of === session ? null : of));
+      if (signingOut.current === session) {
+        signingOut.current = null;
+        setWaiting(false);
+      }
     }
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button loading={signingOut !== null} onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
+  // Not disabled while it waits, which would take the focus from it.
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button aria-busy={waiting} leftSection={waiting && <Loader size="xs" color="white" />} onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

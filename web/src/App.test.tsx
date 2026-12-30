@@ -226,6 +226,8 @@ it('sends one sign-out at a time, and opens what the browser holds when another 
   next(() => new Promise<Response>((resolve) => { answer = resolve; }));
   await userEvent.click(retry);
   await userEvent.click(retry);
+  expect(retry).toHaveAttribute('aria-busy', 'true');
+  expect(retry).toHaveFocus();
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(2);
 
   answer(jsonResponse(403, { error: { code: 'CSRF_FAILED', message: 'Refused.', details: [] } }));
@@ -256,6 +258,25 @@ it('leaves the next session alone when the answer to an earlier sign-out comes l
   await screen.findByRole('button', { name: 'Account (admin)' });
   await act(async () => { answer(jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } })); });
   expect(screen.getByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+});
+
+it('opens the sign-in form when the engine says that the session is over after a sign-out without an answer', async () => {
+  let answer!: (response: Response) => void;
+  fetchRoutes({
+    '/api/v1/session': session(['users.read']),
+    '/api/v1/session/oidc': { configured: false },
+    'DELETE /api/v1/session': () => new TypeError('offline'),
+    [`/api/v1/users/${account.id}`]: () => new Promise<Response>((resolve) => { answer = resolve; }),
+  });
+  render(<App />);
+  for (const name of ['Change password', 'Sign out']) {
+    await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name }));
+  }
+  await screen.findByRole('alert', { name: 'Andaru did not confirm that you signed out' });
+
+  answer(jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Sign in.', details: [] } }));
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
 });
 
 it('offers a retry instead of the sign-in form when the service cannot answer yet, and keeps the session', async () => {
