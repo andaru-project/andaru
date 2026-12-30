@@ -274,7 +274,7 @@ func (r Realizer) files(g Generation) ([]placed, error) {
 		case "0400":
 			mode = 0o400
 		case "0640":
-			// A WireGuard key: networkd reads it as the systemd-network group. Core reads its settings and hooks as its own.
+			// A WireGuard key: networkd reads it as the systemd-network group. Core reads its files as its own.
 			if coreFile.MatchString(f.Path) {
 				gid, err = r.group(filepath.Dir(pfblockerng.SettingsFile), coreGroup)
 			} else {
@@ -572,6 +572,12 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	}
 	if err := r.web(ctx, from, to); err != nil {
 		return err
+	}
+	// The services may have changed the DHCP clients' names.
+	if document, err := r.placePlatform(to); err != nil {
+		return err
+	} else if document != nil {
+		r.tellPlatform(ctx, document)
 	}
 	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
 	return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })

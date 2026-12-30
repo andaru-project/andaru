@@ -287,8 +287,8 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
 	// limit refuses the zones' restart too. SSH follows after the zones' listeners, which it shares. The route to
-	// the IPv6 internet comes and goes with them as well.
-	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.followSSH(ctx), r.followIPv6Route(ctx), r.syncDelegated(ctx))
+	// the IPv6 internet comes and goes with them as well. Core is told last, so that nothing waits for it.
+	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.followSSH(ctx), r.followIPv6Route(ctx), r.syncDelegated(ctx), r.followPlatform(ctx))
 }
 
 // keaUnbound names the interface in Kea's errors for a port it could not bind.

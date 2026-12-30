@@ -112,6 +112,96 @@ ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443
 ANDARU_WEB_TLS_CERT=/etc/andaru/tls/web.crt
 ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
 
+### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns
+{
+  "version": 1,
+  "dns": {
+    "interfaces": {
+      "state": "loaded",
+      "interfaces": {
+        "all": {
+          "state": "up",
+          "addresses": [
+            "192.0.2.1",
+            "fd00:1::1"
+          ]
+        }
+      }
+    },
+    "resolver": {
+      "state": "loaded",
+      "enabled": true,
+      "port": "53",
+      "backendPort": "10053",
+      "loopback": "127.0.0.1"
+    },
+    "system": {
+      "state": "loaded",
+      "domain": "home.arpa",
+      "servers": []
+    },
+    "overrides": {
+      "state": "absent"
+    },
+    "acls": {
+      "state": "loaded",
+      "rows": [
+        {
+          "netblock": "127.0.0.0/8",
+          "action": "allow"
+        },
+        {
+          "netblock": "::1/128",
+          "action": "allow"
+        },
+        {
+          "netblock": "192.0.2.0/24",
+          "action": "allow"
+        },
+        {
+          "netblock": "fd00:1::/64",
+          "action": "allow"
+        },
+        {
+          "netblock": "fd00:beef:1::/48",
+          "action": "allow"
+        }
+      ]
+    },
+    "dhcp": {
+      "static": {
+        "state": "loaded",
+        "maps": [
+          {
+            "hostname": "nas",
+            "domain": "home.arpa",
+            "address": "fd00:1::10"
+          }
+        ]
+      },
+      "leases": {
+        "v4": {
+          "state": "loaded",
+          "leases": []
+        },
+        "v6": {
+          "state": "loaded",
+          "leases": []
+        }
+      }
+    }
+  },
+  "firewall": {
+    "state": "absent"
+  },
+  "aliases": {
+    "state": "absent"
+  },
+  "schedules": {
+    "state": "absent"
+  }
+}
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01
