@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
-import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, type ChangeState } from '../changes';
+import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Finding, Session, VersionInfo } from '../types';
 import { useResource } from '../useResource';
@@ -49,6 +49,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // standby says the engine refused the apply because this node is a standby: the message links to its role.
   const [standby, setStandby] = useState(false);
   const remaining = useCountdown(state?.windowEnd);
+  const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
 
   // The review reads its own live and head versions and keeps them until reloaded, so a save made
   // meanwhile never swaps what Apply sends.
@@ -182,7 +183,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
               ? t('changes.awaiting.live', { id: latest.id, version: latest.savedVersion, deadline: remaining ? t('changes.awaiting.deadlineLeft', { deadline, remaining }) : deadline })
               : t('changes.awaiting.lost', { deadline })}</Text>
             <Group>
-              {canConfirm && <Button size="xs" loading={busy === 'confirmation'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'confirmation')}>{t('pending.confirm')}</Button>}
+              {canConfirm && <Button size="xs" loading={busy === 'confirmation'} disabled={Boolean(busy) || over} onClick={() => void finish(latest.id, 'confirmation')}>{t('pending.confirm')}</Button>}
               {canApply && <Button size="xs" color="red" variant="default" loading={busy === 'rollback'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'rollback')}>{t('pending.rollBack')}</Button>}
             </Group>
           </Stack>

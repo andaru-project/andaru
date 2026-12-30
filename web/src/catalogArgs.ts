@@ -543,7 +543,10 @@ export interface CatalogArgs {
   "app.factoryReset.uncertain": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
+  "app.signOutUnknown": Record<never, never>;
   "app.signedOut": Record<never, never>;
+  "app.unavailable.retry": Record<never, never>;
+  "app.unavailable.title": Record<never, never>;
   "audit.action.account.created": Record<never, never>;
   "audit.action.account.deleted": Record<never, never>;
   "audit.action.account.disabled": Record<never, never>;
@@ -4740,6 +4743,7 @@ export interface CatalogArgs {
   "shell.safeMode.textReasons": { reasons: string | number };
   "shell.safeMode.title": Record<never, never>;
   "shell.sessionDetails": Record<never, never>;
+  "shell.signOutFailed": Record<never, never>;
   "shell.timeZoneNote": Record<never, never>;
   "shell.title": Record<never, never>;
   "shell.trial.text": Record<never, never>;
