@@ -1337,8 +1337,8 @@ main h2:focus-visible {
     background: HighlightText;
   }
 
-  /* The same fill for the page that is open and for the chosen button of a group. The other pages would show the bar
-     that is transparent otherwise. */
+  /* The same fill for the page that is open, the chosen button of a group, and the option of a list that Enter takes.
+     The other pages would show the bar that is transparent otherwise. */
   .nav-item {
     border-left-color: Canvas;
   }
@@ -1347,7 +1347,8 @@ main h2:focus-visible {
   .nav-item[data-active]:hover,
   .np-vlan-pill.active[aria-pressed="true"],
   .mantine-Button-root[aria-pressed="true"],
-  .mantine-Button-root[aria-checked="true"] {
+  .mantine-Button-root[aria-checked="true"],
+  [data-combobox-selected] {
     --mantine-primary-color-filled: CanvasText;
     background: Highlight;
     border-color: Highlight;
@@ -1373,13 +1374,11 @@ main h2:focus-visible {
   }
 
   .np-alert-row {
-    border-left-color: Canvas;
     position: relative;
   }
 
-  .np-alert-row.crit,
-  .np-alert-row.warn {
-    border-left-color: CanvasText;
+  .np-alert-row:not(.crit, .warn) {
+    border-left-color: Canvas;
   }
 
   .mantine-Progress-root {
