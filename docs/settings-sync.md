@@ -131,7 +131,9 @@ A node that restores from or joins a repository with the devices gets them; from
 
 Turning it on or off takes your account password and the capabilities `backups.create` and `backups.exportSecrets`, and
 is audited. Through the API it is `PUT /api/v1/sync/netplane` with `{"include": true, "password": "…"}`. Upgrade every
-node before you turn it on: a version of Andaru that does not know the file cannot accept a commit that holds it.
+node before you turn it on: a version of Andaru that does not know the file cannot accept a commit that holds it. If
+you choose **Keep this node's settings** on such a node instead, its commit removes the file, and the devices are left
+out for every node.
 
 ## Protect the repository
 
@@ -253,9 +255,10 @@ before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a p
 
 A head that changes the shared settings or this node's own folder waits in the panel under **Settings from the
 repository are waiting**. The panel shows the commit, who signed it and when, and the objects it would save: each
-created, updated or deleted object with its changed fields, the accounts whose password or roles change, and whether
-each change takes effect once saved or at the next apply. A change to users or their credentials ends every session
-when it is accepted, yours too: sign in again with an account the repository holds.
+created, updated or deleted object with its changed fields and the address of each new or moved Netplane device, the
+accounts whose password or roles change, and whether each change takes effect once saved or at the next apply. A
+change to users or their credentials ends every session when it is accepted, yours too: sign in again with an account
+the repository holds.
 
 When this node also saved changes it has not pushed, the panel says **Both this node and the repository changed
 settings**: a conflict. Choose one of:
