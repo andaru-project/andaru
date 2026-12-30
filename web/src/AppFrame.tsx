@@ -77,13 +77,18 @@ function usePageFocus(main: RefObject<HTMLElement | null>) {
     const taken = () => document.activeElement !== left && document.activeElement !== document.body;
     if (taken()) return;
     if (newPage) window.scrollTo(0, 0);
+    // The heading of a page that could not be read goes away when it is read at last: the one after it takes over.
+    let landed: HTMLElement | undefined;
+    // Says whether the focus is out of this arrival's hands.
     const land = () => {
-      if (taken()) return true;
+      if (landed?.isConnected) return document.activeElement !== landed;
+      if (landed ? document.activeElement !== document.body : taken()) return true;
       const target = id ? document.getElementById(id) : main.current?.querySelector('h2');
       if (!target) return false;
-      if (id) target.scrollIntoView();
+      if (id && !landed) target.scrollIntoView();
       focusOn(target);
-      return true;
+      landed = target;
+      return false;
     };
     if (land()) return;
     const loading = new MutationObserver(() => { if (land()) loading.disconnect(); });

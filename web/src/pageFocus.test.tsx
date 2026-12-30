@@ -159,4 +159,27 @@ describe('a page that is still loading', () => {
     act(() => { void navigate(-1); });
     expect(await heading('Clients')).not.toHaveFocus();
   });
+
+  // The page then shows another heading, in place of the one that had the focus.
+  it('keeps the focus on the heading when a page that could not be read is read at last, unless it went elsewhere', async () => {
+    const failed = () => jsonResponse(503, { error: { code: 'X', message: 'Not now.' } });
+    let interfaces = failed;
+    await mount(andaru, { '/api/v1/status/links': () => interfaces() });
+    for (const elsewhere of [false, true]) {
+      interfaces = failed;
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      act(() => { void navigate('/network/interfaces'); });
+      const before = await heading('Interfaces');
+      await waitFor(() => expect(before).toHaveFocus());
+      const link = screen.getByRole('link', { name: 'Devices' });
+      if (elsewhere) link.focus();
+      interfaces = () => jsonResponse(200, { items: [] });
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      await waitFor(() => expect(before).not.toBeInTheDocument());
+      expect(elsewhere ? link : await heading('Interfaces')).toHaveFocus();
+      vi.useRealTimers();
+      act(() => { void navigate('/network/clients'); });
+      await heading('Clients');
+    }
+  });
 });
