@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -103,7 +104,7 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 				got = err.Error()
 				continue
 			}
-			if got = dns.RcodeToString[answer.Rcode]; len(answer.Answer) == 1 {
+			if got = dns.RcodeToString[answer.Rcode]; answer.Rcode == dns.RcodeSuccess && len(answer.Answer) == 1 {
 				got = strings.TrimSuffix(dns.Field(answer.Answer[0], 1), ".")
 			}
 			if got == want {
@@ -177,6 +178,7 @@ func startCore(t *testing.T, program, root string, log *bytes.Buffer) (stop func
 	core := exec.Command(program, "--socket", root+pfblockerng.CoreSocket, "--allow-uid", "0", "--state-dir", root+"/state", "--settings-file", settings,
 		"--dns-host", "--dns-journal", root+"/journal", "--dns-platform-file", root+pfblockerng.PlatformFile)
 	core.Stdout, core.Stderr = log, log
+	core.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // also when the test ends without its cleanup
 	if err := core.Start(); err != nil {
 		t.Fatal(err)
 	}

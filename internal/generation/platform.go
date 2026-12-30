@@ -21,13 +21,17 @@ const (
 	platformLimit = 2 * time.Second
 )
 
-// leaseNames are the names in conf, the file that the lease sync writes for Unbound.
-func leaseNames(conf string) (names []pfblockerng.Name) {
+// staticMark ends the record of a static lease in the file that the lease sync writes for Unbound, to which it is a comment.
+const staticMark = " # static"
+
+// leaseNames are the names in conf, that file: those of static leases, and those that DHCP clients gave.
+func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	for line := range strings.Lines(conf) {
 		record, ok := strings.CutPrefix(strings.TrimSpace(line), "local-data: ")
 		if !ok {
 			continue
 		}
+		record, isStatic := strings.CutSuffix(record, staticMark)
 		// "name. TTL IN A address"
 		f := strings.Fields(strings.Trim(record, `"`))
 		if len(f) != 5 {
@@ -35,9 +39,14 @@ func leaseNames(conf string) (names []pfblockerng.Name) {
 		}
 		fqdn, address := f[0], f[4]
 		host, domain, _ := strings.Cut(strings.TrimSuffix(fqdn, "."), ".")
-		names = append(names, pfblockerng.Name{Hostname: host, Domain: domain, Address: address})
+		name := pfblockerng.Name{Hostname: host, Domain: domain, Address: address}
+		if isStatic {
+			static = append(static, name)
+		} else {
+			leases = append(leases, name)
+		}
 	}
-	return names
+	return static, leases
 }
 
 // withLeaseNames is set with the DHCP clients' names, which no generation holds, in its platform document: those that Unbound has.
@@ -52,7 +61,8 @@ func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	}
 	set = slices.Clone(set)
 	set[i].sha256 = ""
-	set[i].data, err = pfblockerng.WithLeases(set[i].data, leaseNames(string(conf)))
+	static, leases := leaseNames(string(conf))
+	set[i].data, err = pfblockerng.WithLeases(set[i].data, static, leases)
 	return set, err
 }
 

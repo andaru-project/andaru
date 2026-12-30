@@ -2,7 +2,9 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +36,7 @@ func (b *bench) platform() string {
 // wantPlatform fails unless the platform document on the box is that of address with names.
 func (b *bench) wantPlatform(what, address string, names ...pfblockerng.Name) {
 	b.t.Helper()
-	want, err := pfblockerng.WithLeases(platformDocument(address), names)
+	want, err := pfblockerng.WithLeases(platformDocument(address), nil, names)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -253,6 +255,26 @@ func TestAddressSyncTellsCore(t *testing.T) {
 	}
 	if err := b.r.SyncPrefixes(t.Context()); err == nil || !strings.Contains(err.Error(), "follow the platform document") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A record of the lease sync says whether its name is a static lease's, whatever else has the name.
+func TestLeaseNames(t *testing.T) {
+	var cfg kea6Config
+	if err := json.Unmarshal([]byte(`{"Dhcp6":{"subnet6":[{"id":1,"valid-lifetime":7200,
+		"user-context":{"andaru":{"delegated":true,"names":true,"register":true,"domain":"home.arpa"}},
+		"reservations":[{"hostname":"NAS","ip-addresses":["2001:db8::10"]}]}]}}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	records := lease6Records(cfg, []keaLease{{Address: "2001:db8::130", Hostname: "phone", Subnet: 1, Valid: 7200, Type: "IA_NA"}}, nil)
+	records = append(records, `local-data: "nas.home.arpa. 2400 IN A 192.0.2.130"`) // a client's, from before the static lease
+	static, leases := leaseNames("server:\n\t" + strings.Join(records, "\n\t") + "\n")
+	if want := []pfblockerng.Name{{Hostname: "nas", Domain: "home.arpa", Address: "2001:db8::10"}}; !slices.Equal(static, want) {
+		t.Errorf("static %+v", static)
+	}
+	if want := []pfblockerng.Name{{Hostname: "phone", Domain: "home.arpa", Address: "2001:db8::130"},
+		{Hostname: "nas", Domain: "home.arpa", Address: "192.0.2.130"}}; !slices.Equal(leases, want) {
+		t.Errorf("clients %+v", leases)
 	}
 }
 

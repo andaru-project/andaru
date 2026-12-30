@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // PlatformFile is the platform document: what Core's pfB-DNS has to know of the box to serve DNS on it.
@@ -157,25 +156,16 @@ func (d *document) encode() []byte {
 	return append(raw, '\n')
 }
 
-// setLeases gives d the names of DHCP clients. They state no end: the lease sync takes an ended one out, as it does for Unbound,
-// and a renewal changes nothing.
+// setLeases gives d the names of DHCP clients. They state no end: the lease sync takes an ended one out, as it does for
+// Unbound, and a renewal alone changes nothing. Core gives a lease no name that a static one has, so a client that had the name
+// before does not keep it.
 func (d *document) setLeases(names []Name) {
 	dhcp := &d.DNS.DHCP
 	v4, v6 := &dhcp.Leases.V4, &dhcp.Leases.V6
 	*v4, *v6 = leases{docSection{sectionLoaded}, []lease{}}, leases{docSection{sectionLoaded}, []lease{}}
-	static := map[string]bool{}
-	for _, s := range dhcp.Static.Maps {
-		static[strings.ToLower(s.Hostname)] = true
-	}
 	for _, n := range names {
 		a, err := netip.ParseAddr(n.Address)
 		if err != nil {
-			continue
-		}
-		// Core gives no lease a static name. The lease sync gives one only to the same static host: its address in a
-		// delegated prefix, which no generation knows.
-		if static[strings.ToLower(n.Hostname)] {
-			dhcp.Static.Maps = append(dhcp.Static.Maps, n)
 			continue
 		}
 		family := v6
@@ -186,12 +176,14 @@ func (d *document) setLeases(names []Name) {
 	}
 }
 
-// WithLeases is raw, a document as Document makes it, with the names of DHCP clients.
-func WithLeases(raw []byte, names []Name) ([]byte, error) {
+// WithLeases is raw, a document as Document makes it, with the names of DHCP clients, and with the static names whose
+// addresses no generation knows: those in a delegated prefix.
+func WithLeases(raw []byte, static, clients []Name) ([]byte, error) {
 	var d document
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return nil, fmt.Errorf("read the platform document: %w", err)
 	}
-	d.setLeases(names)
+	d.DNS.DHCP.Static.Maps = append(d.DNS.DHCP.Static.Maps, static...)
+	d.setLeases(clients)
 	return d.encode(), nil
 }

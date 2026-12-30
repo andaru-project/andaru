@@ -40,12 +40,14 @@ Describe 'pfBlockerNG packaging'
   End
 
   It 'gives Core only the right to bind port 53 and the Outpost only CAP_NET_ADMIN'
-    When call grep -h 'Capabilit' "$core" "$outpost"
+    When call grep -hE '^(Capabilit|AmbientCapabilit|SocketBind)' "$core" "$outpost"
     The line 1 of output should equal 'CapabilityBoundingSet=CAP_NET_BIND_SERVICE'
     The line 2 of output should equal 'AmbientCapabilities=CAP_NET_BIND_SERVICE'
-    The line 3 of output should equal 'CapabilityBoundingSet=CAP_NET_ADMIN'
-    The line 4 of output should equal 'AmbientCapabilities=CAP_NET_ADMIN'
-    The lines of output should equal 4
+    The line 3 of output should equal 'SocketBindDeny=1-52'
+    The line 4 of output should equal 'SocketBindDeny=54-1023'
+    The line 5 of output should equal 'CapabilityBoundingSet=CAP_NET_ADMIN'
+    The line 6 of output should equal 'AmbientCapabilities=CAP_NET_ADMIN'
+    The lines of output should equal 6
   End
 
   It 'makes the folder that the Outpost serves local feeds from'
