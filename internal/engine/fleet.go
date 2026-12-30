@@ -362,7 +362,7 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 	}
 	snap.PollInterval = fleetLocalInterval
 	if configErr != nil {
-		f.logger.Warn("local host fleet snapshot lacks the saved configuration", "error", configErr)
+		f.logger.Warn("local host fleet snapshot lacks the saved configuration", "error", configErr, "cause", errors.Unwrap(configErr)) // the store names only its code
 		configErr = msg.New(configSavedUnavailable)
 	}
 	return f.poller.IngestSnapshot(snap, configErr)
