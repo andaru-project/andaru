@@ -3,16 +3,20 @@
 //
 // The browser opens the box's own address, as the engine accepts a sign-in only there, and gets the pages from the
 // build on this machine (ANDARU_DIST) under the content security policy andaru-web gives them; only /api/ reaches the
-// box. It signs in and out and reads: it saves nothing. The account's language must be English, and the box must have
-// no upgrade question open, which would take the dashboard's place.
+// box. It signs in and out and reads: it saves nothing. The account's language must be English, its dashboard must
+// show the System card, and the box must have no upgrade question open, which would take the dashboard's place.
+//
+// The walk does not check the box's certificate, which an installation signs itself: the password goes to whoever
+// answers at the address. Walk a box whose password is for tests, over a network or a tunnel that is trusted.
 //
 //   npm run build
 //   npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium
 //   ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
 //
-// The walk only reads. Besides the sign-in, the sign-out and the page's question about an upgrade, a request that
-// could change the box (any method but GET and HEAD) is not sent, and fails the step that made it. --allow-changes sends them: only for a walk whose added
-// steps are meant to change a box that may be changed.
+// The walk only reads. Besides the sign-in, the sign-out and the requests the engine knows to change nothing, a
+// request that could change the box (any method but GET and HEAD) is not sent, and fails the step that made it.
+// --allow-changes sends them: only for a walk whose added steps are meant to change a box that may be changed. A
+// request to another address than the box's is never sent.
 //
 // ANDARU_URL            the address the box's web interface answers at
 // ANDARU_PASSWORD_FILE  a file outside the repository that holds the password
@@ -22,8 +26,8 @@
 // ANDARU_CHROMIUM       the browser to run, when it is not the one playwright-core installs
 //
 // Each step waits for its address and heading, takes a screenshot, and fails on a console error or warning, a page
-// error or an answer of 400 or more. The screenshots show the box: they go to a new directory for temporary files
-// unless one is named, never into the repository. Copy the file to add the steps of the screen you changed.
+// error, a request that failed or an answer of 400 or more. The screenshots show the box: they go to a new directory
+// for temporary files unless one is named, and a directory inside the repository is refused. Copy the file to add the steps of the screen you changed.
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,8 +37,9 @@ import { fileURLToPath } from 'node:url';
 
 const usage = `Usage: ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
 
-Walks a build of the web UI in a browser against the box at ANDARU_URL. It only reads: besides the sign-in and the
-sign-out, a request that could change the box is not sent, and fails its step.
+Walks a build of the web UI in a browser against the box at ANDARU_URL, which must be https. It only reads: besides
+the sign-in, the sign-out and the requests the engine knows to change nothing, a request that could change the box is
+not sent, and fails its step. It does not check the box's certificate: use a password that is for tests.
 
   --allow-changes  send such requests; only when the walk's steps are meant to change a box that may be changed
   --help           show this
@@ -57,15 +62,24 @@ const { chromium } = await import('playwright-core').catch(() => {
   process.exit(2);
 });
 const box = new URL(ANDARU_URL);
+if (box.protocol !== 'https:') {
+  console.error('ANDARU_URL must be https: the walk sends the password there.');
+  process.exit(2);
+}
 // "" walks the box's own pages.
 const dist = process.env.ANDARU_DIST === '' ? '' : resolve(process.env.ANDARU_DIST ?? fileURLToPath(new URL('../dist', import.meta.url)));
 if (dist && !existsSync(join(dist, 'index.html'))) {
   console.error(`${dist} holds no build: npm run build`);
   process.exit(2);
 }
+const repository = fileURLToPath(new URL('../..', import.meta.url));
 const shots = shotsArgument ? resolve(shotsArgument) : mkdtempSync(join(tmpdir(), 'andaru-walk-'));
+if ((shots + sep).startsWith(repository)) {
+  console.error(`${shots} is inside the repository: the screenshots show the box, name a directory outside it.`);
+  process.exit(2);
+}
 mkdirSync(shots, { recursive: true });
-// A step that never ends fails after this long; it decides nothing else.
+// A wait that never ends fails after this long; it decides nothing else.
 const patience = 15000;
 
 // The policy of internal/web, whose index carries a nonce for its styles.
@@ -73,20 +87,30 @@ const csp = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ances
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.html': 'text/html', '.json': 'application/json', '.txt': 'text/plain' };
 
 const problems = [];
-// What the walk sends besides reads: the sign-in and the sign-out, and the question every page asks about an upgrade,
-// a POST that the engine asks only the right to read for.
-const sentAlways = ['/api/v1/session', '/api/v1/config/upgrade/preview'];
+// What the walk sends besides reads: the sign-in and the sign-out, and the POSTs that change nothing
+// (changesNothing in internal/engine/update_trial.go), among them the question every page asks about an upgrade.
+const sentAlways = ['/api/v1/session', '/api/v1/config/upgrade/preview', '/api/v1/restores/preview', '/api/v1/vpn/wireguard/keypair'];
 
 // serve answers every request but the API's from the build, as andaru-web does, and lets only reads, the sign-in and
-// the sign-out through to the box unless changes are allowed.
+// the sign-out through to the box unless changes are allowed. Nothing goes to another address: the build under test
+// fills in the password.
 async function serve(route) {
-  const { pathname } = new URL(route.request().url());
+  const { origin, pathname } = new URL(route.request().url());
   const method = route.request().method();
+  const reads = method === 'GET' || method === 'HEAD';
+  if (origin !== box.origin) {
+    // A data: or blob: address stays in the browser.
+    if (origin === 'null') return route.continue();
+    problems.push(`not sent, as it leaves the box: ${method} ${origin}${pathname}`);
+    return route.abort();
+  }
   if (pathname.startsWith('/api/') || !dist) {
-    if (allowChanges || method === 'GET' || method === 'HEAD' || sentAlways.includes(pathname)) return route.continue();
+    if (allowChanges || reads || sentAlways.includes(pathname)) return route.continue();
     problems.push(`not sent, as the walk only reads: ${method} ${pathname}`);
     return route.abort();
   }
+  // andaru-web answers so too.
+  if (!reads) return route.fulfill({ status: 405 });
   const file = join(dist, normalize(pathname));
   if (pathname !== '/' && file.startsWith(dist + sep) && existsSync(file) && statSync(file).isFile()) {
     return route.fulfill({ body: readFileSync(file), headers: { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } });
@@ -102,11 +126,21 @@ const args = ['--ignore-certificate-errors'];
 if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
-await context.route(`${box.origin}/**`, serve);
+await context.route('**/*', serve);
 const page = await context.newPage();
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`); });
 page.on('pageerror', (e) => problems.push(`pageerror: ${String(e).slice(0, 300)}`));
 page.on('response', (r) => { if (r.status() >= 400) problems.push(`http ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`); });
+// The requests a step waits for: all but the stream of events, which stays open. A request that a new page cut off
+// (ERR_ABORTED) failed for no fault of the page.
+const pending = new Set();
+const live = (r) => r.resourceType() !== 'eventsource';
+page.on('request', (r) => { if (live(r)) pending.add(r); });
+page.on('requestfinished', (r) => pending.delete(r));
+page.on('requestfailed', (r) => {
+  pending.delete(r);
+  if (live(r) && r.failure()?.errorText !== 'net::ERR_ABORTED') problems.push(`failed: ${r.method()} ${new URL(r.url()).pathname} ${r.failure()?.errorText ?? ''}`);
+});
 
 let count = 0;
 let failed = false;
@@ -119,8 +153,11 @@ async function step(what, wantPath, wantHeading) {
   try {
     await page.waitForURL((u) => u.pathname + u.search === wantPath, { timeout: patience });
     if (wantHeading) await page.getByRole('heading', { name: wantHeading, exact: true }).first().waitFor({ timeout: patience });
-    // For the screenshot only: a page that still loads is photographed as it is.
-    await page.waitForLoadState('networkidle', { timeout: patience }).catch(() => {});
+    // The page's requests have their answers, so that a refused one fails this step and not a later one.
+    await page.waitForFunction(() => document.readyState === 'complete', undefined, { timeout: patience });
+    const late = setTimeout(() => { note = `no answer to ${[...pending].map((r) => new URL(r.url()).pathname).join(', ')}`; pending.clear(); }, patience);
+    while (pending.size) await new Promise((again) => setTimeout(again, 50));
+    clearTimeout(late);
   } catch (e) {
     note = String(e).split('\n')[0].slice(0, 160);
   }
@@ -149,7 +186,7 @@ async function menu(group, item) {
   await link.click();
   return true;
 }
-const signInButton = () => page.getByRole('button', { name: 'Sign in' }).waitFor({ timeout: patience });
+const signInButton = () => page.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ timeout: patience });
 
 try {
   // A deep link without a session shows the sign-in; after it, the page that was asked for.
@@ -157,8 +194,9 @@ try {
   await signInButton();
   await step('deep link /firewall/aliases with no session: sign-in page', '/firewall/aliases');
   await page.getByLabel('Login').fill(ANDARU_LOGIN);
-  await page.getByLabel('Password').first().fill(readFileSync(ANDARU_PASSWORD_FILE, 'utf8').trim());
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  // Only the end of the line is not the password's: a password may start or end with a space.
+  await page.getByLabel('Password').first().fill(readFileSync(ANDARU_PASSWORD_FILE, 'utf8').replace(/\r?\n$/, ''));
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await step('sign in: lands on the page asked for', '/firewall/aliases', 'Aliases');
   await page.getByRole('navigation').getByRole('link', { name: 'Dashboard', exact: true }).click();
   await step('menu: Dashboard', '/', 'Dashboard');
@@ -205,7 +243,12 @@ try {
 } catch (e) {
   // What stops the walk outside a step: a control that is not there, a build that cannot be read.
   failed = true;
-  console.log(`FAIL after step ${count} at ${path()}: ${String(e).split('\n')[0].slice(0, 300)}`);
+  console.log(`FAIL after step ${count} at ${path()}: ${[String(e).split('\n')[0].slice(0, 300), ...problems].join(' | ')}`);
+  // A walk that stopped signed in leaves no session on the box.
+  await page.evaluate(async () => {
+    const session = await fetch('/api/v1/session');
+    if (session.ok) await fetch('/api/v1/session', { method: 'DELETE', headers: { 'X-Andaru-CSRF': (await session.json()).csrfToken } });
+  }).catch(() => {});
 }
 
 await browser.close();
