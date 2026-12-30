@@ -20,6 +20,7 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { engineText, t } from '../../i18n';
+import { formatTimestamp, useTimeZone } from '../../timezone';
 import { api, type TargetConfig } from '../api';
 import { DriverBadge } from '../components/Badges';
 import { CardHeader } from '../components/ui';
@@ -103,13 +104,15 @@ export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
 }
 
 function TargetState({ target: { enabled, status } }: { target: TargetConfig }) {
+  const timeZone = useTimeZone();
   if (!enabled) return <Badge size="xs" variant="dot" color="gray">{t('common.disabled')}</Badge>;
   if (!status) return <Badge size="xs" variant="dot" color="gray">{t('netplane.targets.state.waiting')}</Badge>;
-  if (!status.last_error) return <Badge size="xs" variant="dot" color="green">{t('netplane.targets.state.polled')}</Badge>;
+  const { last_attempt: at, last_error: error } = status;
   return (
     <Stack gap={2} align="flex-start">
-      <Badge size="xs" variant="dot" color="red">{t('netplane.targets.state.failed')}</Badge>
-      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>{engineText(status.last_error)}</Text>
+      <Badge size="xs" variant="dot" color={error ? 'red' : 'green'}>{t(error ? 'netplane.targets.state.failed' : 'netplane.targets.state.polled')}</Badge>
+      {at && <Text size="xs" c="dimmed">{formatTimestamp(at, timeZone)}</Text>}
+      {error && <Text size="xs" style={{ overflowWrap: 'anywhere' }}>{engineText(error)}</Text>}
     </Stack>
   );
 }

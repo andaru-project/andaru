@@ -56,8 +56,27 @@ type Scheduler struct {
 
 	// pollLocks serializes polls of one target (background loop vs manual API poll), so a
 	// failed attempt can never mark offline a snapshot that a concurrent poll just saved.
-	pollLocks sync.Map // target ID -> *sync.Mutex
+	pollLocks sync.Map // target ID -> *targetPolls
 }
+
+// targetPolls is held while its target is polled, and guards what is known of the target's polls.
+type targetPolls struct {
+	sync.Mutex
+	ended time.Time // the last one; zero before the first
+	// paused is set when nobody read the target for long, until what is stored is from after that.
+	paused bool
+}
+
+// A target was paused when it was not polled for pausedIntervals times as long as it would have waited, and for no less
+// than minPause: a reader need not be as fast as the shortest interval.
+const (
+	pausedIntervals = 3
+	minPause        = time.Minute
+)
+
+// dueTolerance lets a read that comes a moment early start the poll. A reader's timer often runs at a divisor of the
+// poll interval; without this, the read meant to start the next poll is just too soon, and a whole round is lost.
+const dueTolerance = time.Second
 
 // New creates a Scheduler wired to the given Registry, Store, and EventBus.
 func New(reg *driver.Registry, st *store.Store, bus *events.Bus, logger *slog.Logger) *Scheduler {
@@ -99,6 +118,44 @@ func (s *Scheduler) Run(ctx context.Context, targets []driver.TargetConfig) {
 	wg.Wait()
 }
 
+// PollDue polls, once, each enabled target whose next poll is due and that is not being polled, and blocks until those
+// polls have ended. Called whenever the devices are read, in place of Run, it polls them only while someone reads.
+func (s *Scheduler) PollDue(ctx context.Context, targets []driver.TargetConfig) {
+	var wg sync.WaitGroup
+	for _, cfg := range targets {
+		if cfg.Enabled {
+			wg.Go(func() { s.pollIfDue(ctx, cfg) })
+		}
+	}
+	wg.Wait()
+}
+
+func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
+	polls := s.targetPolls(cfg.ID)
+	if !polls.TryLock() {
+		return
+	}
+	defer polls.Unlock()
+	st := s.Status()[cfg.ID]
+	wait := backoffDuration(s.pollInterval(cfg), st.ConsecutiveFailures, s.maxBackoff)
+	// The interval counts from the last poll's start. A device that takes long to answer still gets half of it to
+	// itself: the end of a poll makes an open page read again, which would otherwise start the next at once.
+	if !st.LastAttempt.IsZero() && (time.Since(st.LastAttempt) < wait-dueTolerance || time.Since(polls.ended) < wait/2-dueTolerance) {
+		return
+	}
+	if polls.ended.IsZero() || time.Since(polls.ended) > max(pausedIntervals*wait, minPause) {
+		polls.paused = true
+	}
+	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil {
+		s.logger.Warn("target poll failed", "target", cfg, "failures", st.ConsecutiveFailures+1, "err", err)
+	}
+}
+
+func (s *Scheduler) targetPolls(targetID string) *targetPolls {
+	polls, _ := s.pollLocks.LoadOrStore(targetID, &targetPolls{})
+	return polls.(*targetPolls)
+}
+
 // offlineAfterFailures is how many consecutive failed polls mark a target's devices offline;
 // one failure alone is often a transient timeout.
 const offlineAfterFailures = 2
@@ -107,9 +164,15 @@ const offlineAfterFailures = 2
 // emitting diff events, and updating the solved topology snapshot. The result of a configuration that was replaced or
 // removed meanwhile (Supersede), good or bad, says nothing about the target now: it is dropped, without an error.
 func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error {
-	lock, _ := s.pollLocks.LoadOrStore(cfg.ID, &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	polls := s.targetPolls(cfg.ID)
+	polls.Lock()
+	defer polls.Unlock()
+	return s.poll(ctx, cfg, polls)
+}
+
+// poll is PollOnce for a caller that holds polls, the target's own.
+func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *targetPolls) error {
+	defer func() { polls.ended = time.Now() }()
 	if s.superseded(cfg) {
 		return nil // replaced while it waited: its credentials are not sent to its address any more
 	}
@@ -138,7 +201,7 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		// Retried on every failure past the threshold, so a failed mark is recovered; it
 		// re-solves the topology when something went offline or a previous save failed.
 		if s.recordError(cfg, now, err) >= offlineAfterFailures {
-			s.markOffline(ctx, cfg, now)
+			s.markOffline(ctx, cfg, now, polls)
 		}
 		return err
 	}
@@ -150,6 +213,7 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 	}
 
 	snap.PollInterval = s.pollInterval(cfg)
+	snap.AfterPause = polls.paused
 	prev, err := s.store.SaveSnapshot(ctx, snap)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -159,6 +223,7 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		return err
 	}
 
+	polls.paused = false
 	s.recordSuccess(cfg, now)
 	// Log when a section stops refreshing and when its carried data runs out, not on every
 	// poll of a permanent failure.
@@ -172,7 +237,8 @@ func (s *Scheduler) PollOnce(ctx context.Context, cfg driver.TargetConfig) error
 		}
 	}
 
-	if s.bus != nil {
+	// After a pause, a difference happened some time during it, not now: the state shows it, no event does.
+	if s.bus != nil && (prev == nil || !snap.AfterPause) {
 		for _, ev := range events.DiffSnapshots(prev, snap) {
 			s.bus.Publish(ev)
 		}
@@ -188,9 +254,9 @@ func (s *Scheduler) IngestSnapshot(ctx context.Context, snap *driver.Snapshot) e
 	if snap == nil || snap.TargetID == "" {
 		return fmt.Errorf("snapshot target_id is required")
 	}
-	lock, _ := s.pollLocks.LoadOrStore(snap.TargetID, &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	polls := s.targetPolls(snap.TargetID)
+	polls.Lock()
+	defer polls.Unlock()
 
 	now := time.Now().UTC()
 	if snap.CollectedAt.IsZero() {
@@ -224,8 +290,8 @@ func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
-// device.offline / client.left events, and re-solves the topology.
-func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, now time.Time) {
+// device.offline / client.left events unless they may be from a pause, and re-solves the topology.
+func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, now time.Time, polls *targetPolls) {
 	prev, curr, err := s.store.MarkTargetOffline(ctx, cfg.ID, now)
 	if err != nil {
 		s.logger.Warn("mark target offline failed", "target_id", cfg.ID, "err", err)
@@ -235,7 +301,9 @@ func (s *Scheduler) markOffline(ctx context.Context, cfg driver.TargetConfig, no
 		return
 	}
 	evs := events.DiffSnapshots(prev, curr)
-	if s.bus != nil {
+	afterPause := polls.paused
+	polls.paused = false
+	if s.bus != nil && !afterPause {
 		for _, ev := range evs {
 			s.bus.Publish(ev)
 		}

@@ -179,7 +179,8 @@ export function useFleetData({
       try {
         const parsed = JSON.parse(e.data) as NetplaneEvent;
         setEvents((prev) => [parsed, ...prev].slice(0, 50));
-        if (parsed.type === 'topology.updated') {
+        // Reading makes the engine poll the devices, so a hidden page does not: it reads when it is shown again.
+        if (parsed.type === 'topology.updated' && document.visibilityState === 'visible') {
           backgroundRef.current();
         }
       } catch {

@@ -89,8 +89,9 @@ type fleetService struct {
 	targets     map[string]npdriver.TargetConfig
 	runCtx      context.Context
 	pollMu      sync.Mutex
+	pollCtx     context.Context // of the polls that reads start; nil before Start and after Close
 	pollCancel  context.CancelFunc
-	pollers     sync.WaitGroup // the polling loops, replaced ones that are still ending included
+	pollers     sync.WaitGroup // the polls that reads started, canceled ones that are still ending included
 	localCancel context.CancelFunc
 	localDone   chan struct{}
 }
@@ -165,6 +166,7 @@ func openFleetService(ctx context.Context, stateDir, socket string, local localH
 		Targets:           fs.allTargetConfigsLocked(),
 		SkipBrowserGuards: true,
 		Logger:            logger,
+		OnRead:            fs.pollDue,
 	})
 	return fs, nil
 }
@@ -211,7 +213,7 @@ func (f *fleetService) Close() error {
 	if f.pollCancel != nil {
 		f.pollCancel()
 	}
-	f.pollCancel = nil
+	f.pollCtx, f.pollCancel = nil, nil
 	f.pollMu.Unlock()
 
 	if localDone != nil {
@@ -221,27 +223,36 @@ func (f *fleetService) Close() error {
 	return f.store.Close()
 }
 
-// reloadPoller polls the targets as they now are. It does not wait for the loops it stops: one may be held up by a slow
-// manual poll, and what they still read of a changed target is dropped (Scheduler.Supersede).
-//
-// Only here do the loops start, so whether devices are polled all the time is decided here: they are.
+// reloadPoller ends the polls that run, whose targets may have changed. It does not wait for them: one may be held up by a
+// slow device, and what they still read of a changed target is dropped (Scheduler.Supersede). The next read of the
+// devices starts new ones.
 func (f *fleetService) reloadPoller() {
 	f.pollMu.Lock()
 	defer f.pollMu.Unlock()
 	if f.pollCancel != nil {
 		f.pollCancel()
-		f.pollCancel = nil
 	}
 	f.mu.Lock()
 	runCtx := f.runCtx
+	f.mu.Unlock()
+	if runCtx != nil {
+		f.pollCtx, f.pollCancel = context.WithCancel(runCtx)
+	}
+}
+
+// pollDue starts a poll of the devices whose next one is due, and does not wait for it. It is called at each read of the
+// devices, and nothing else polls them: while nobody looks, no device is polled and the service that reads them stays off.
+func (f *fleetService) pollDue() {
+	f.pollMu.Lock()
+	defer f.pollMu.Unlock()
+	if f.pollCtx == nil {
+		return // not started, or closed
+	}
+	ctx := f.pollCtx
+	f.mu.Lock()
 	remote := f.remoteTargetConfigsLocked()
 	f.mu.Unlock()
-	if runCtx == nil || runCtx.Err() != nil || len(remote) == 0 {
-		return
-	}
-	pollCtx, cancel := context.WithCancel(runCtx)
-	f.pollCancel = cancel
-	f.pollers.Go(func() { f.poller.Run(pollCtx, remote) })
+	f.pollers.Go(func() { f.poller.PollDue(ctx, remote) })
 }
 
 func (f *fleetService) remoteTargetConfigsLocked() []npdriver.TargetConfig {

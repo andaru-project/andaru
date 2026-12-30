@@ -71,6 +71,7 @@ type Options struct {
 	SkipBrowserGuards   bool     // true when mounted inside an authenticated host (e.g. internal/engine)
 	WebFS               fs.FS    // optional embedded SPA root containing index.html
 	Logger              *slog.Logger
+	OnRead              func() // called at each read of device data, before the answer; must not block
 }
 
 // DeviceDetail aggregates a device with all its associated observed entities.
@@ -161,13 +162,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
-	s.mux.HandleFunc("GET /api/v1/state", s.handleState)
-	s.mux.HandleFunc("GET /api/v1/devices", s.handleListDevices)
-	s.mux.HandleFunc("GET /api/v1/devices/{id}", s.handleGetDevice)
-	s.mux.HandleFunc("GET /api/v1/devices/{id}/links/{ifName}/samples", s.handleLinkSamples)
-	s.mux.HandleFunc("GET /api/v1/topology", s.handleTopology)
-	s.mux.HandleFunc("GET /api/v1/vlans/flow", s.handleVLANFlow)
-	s.mux.HandleFunc("GET /api/v1/clients", s.handleClients)
+	s.mux.HandleFunc("GET /api/v1/state", s.read(s.handleState))
+	s.mux.HandleFunc("GET /api/v1/devices", s.read(s.handleListDevices))
+	s.mux.HandleFunc("GET /api/v1/devices/{id}", s.read(s.handleGetDevice))
+	s.mux.HandleFunc("GET /api/v1/devices/{id}/links/{ifName}/samples", s.read(s.handleLinkSamples))
+	s.mux.HandleFunc("GET /api/v1/topology", s.read(s.handleTopology))
+	s.mux.HandleFunc("GET /api/v1/vlans/flow", s.read(s.handleVLANFlow))
+	s.mux.HandleFunc("GET /api/v1/clients", s.read(s.handleClients))
 	s.mux.HandleFunc("GET /api/v1/targets", s.handleListTargets)
 	s.mux.HandleFunc("POST /api/v1/targets/{id}/poll", s.handlePollTarget)
 	s.mux.HandleFunc("POST /api/v1/diagnostics", s.handleRunDiagnostic)
@@ -228,6 +229,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 	writeRawJSON(w, openAPIJSON)
+}
+
+// read is h for a route that answers with what was read from the devices.
+func (s *Server) read(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.noteRead()
+		h(w, r)
+	}
+}
+
+func (s *Server) noteRead() {
+	if s.opts.OnRead != nil {
+		s.opts.OnRead()
+	}
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -448,6 +463,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 
 	// Built-in cross-vendor fdb_lookup resolves any MAC or IP against merged state.
 	if req.Kind == model.DiagFdbLookup {
+		s.noteRead()
 		res, err := s.runFdbLookup(r.Context(), req, started)
 		if err != nil {
 			writeKeyed(w, http.StatusInternalServerError, "DIAG_ERROR", msg.Wrap(apiDiagnosticFailed, err))

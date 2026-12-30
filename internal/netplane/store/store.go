@@ -383,6 +383,9 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 				txBps = model.ComputeBitrate(uint64(prevTx), l.Counters.TxBytes, elapsed, l.Counters.Counter32)
 			}
 			l.Rates = &model.PortRates{RxBps: rxBps, TxBps: txBps}
+			if snap.AfterPause {
+				l.Rates = nil
+			}
 
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO link_counter_state (target_id, device_id, if_name, collected_at, rx_bytes, tx_bytes, counter32)
@@ -418,7 +421,8 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *driver.Snapshot) (*drive
 			poeW = l.PoE.Watts
 		}
 
-		if l.Counters != nil || l.Rates != nil || sfpRx != nil || sfpTemp != nil || poeW != nil {
+		// Counters without a rate are the first after a pause: a sample of them would say 0.
+		if l.Rates != nil || l.Counters == nil && (sfpRx != nil || sfpTemp != nil || poeW != nil) {
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO link_samples (target_id, device_id, if_name, ts, rx_bps, tx_bps, rx_errors, tx_errors, sfp_rx_dbm, sfp_temp_c, poe_watts)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

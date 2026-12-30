@@ -1,5 +1,6 @@
 // FakeEventSource stands in for the browser's EventSource, which jsdom lacks. Tests drive the streams it opened.
-export class FakeEventSource {
+// Named events, as the fleet's stream uses, reach it with dispatchEvent.
+export class FakeEventSource extends EventTarget {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
   static readonly CLOSED = 2;
@@ -10,6 +11,7 @@ export class FakeEventSource {
   onerror: (() => void) | null = null;
 
   constructor(readonly url: string) {
+    super();
     FakeEventSource.opened.push(this);
   }
 
@@ -32,10 +34,6 @@ export class FakeEventSource {
   close() {
     this.readyState = FakeEventSource.CLOSED;
   }
-
-  // Named events, as the fleet's stream uses; they never fire here.
-  addEventListener() {}
-  removeEventListener() {}
 }
 
 // openStreams are the bus event streams a page holds now.

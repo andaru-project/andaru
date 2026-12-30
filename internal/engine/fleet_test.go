@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -500,42 +501,112 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	}
 }
 
-// A save does not wait for a slow manual poll of another device, even with a polling loop queued behind it.
-func TestFleetSaveDoesNotWaitForManualPoll(t *testing.T) {
-	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{}, nil)
+// A save does not wait for a slow poll of another device, whoever started it.
+func TestFleetSaveDoesNotWaitForAPoll(t *testing.T) {
+	for _, tc := range []struct{ name, method, path string }{
+		{"asked for", http.MethodPost, "/targets/slow/poll"},
+		{"started by a read", http.MethodGet, "/state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
+			fleet, call := startedFleet(t, held)
+			call(http.MethodPost, "/targets", `{"id":"slow","driver":"held","endpoint":"192.0.2.9"}`)
+			polled := make(chan struct{})
+			go func() {
+				defer close(polled)
+				call(tc.method, tc.path, "")
+			}()
+			<-held.started
+			call(http.MethodPost, "/targets", `{"id":"other","driver":"snmp","endpoint":"192.0.2.10","enabled":false,"secrets":{"community":"c"}}`)
+			close(held.release)
+			<-polled
+			if err := fleet.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// startedFleet is a running fleet with one more driver, and a way to call its API. The test closes it.
+func startedFleet(t *testing.T, drv npdriver.Driver) (*fleetService, func(method, path, body string)) {
+	t.Helper()
+	fleet, err := openFleetService(t.Context(), t.TempDir(), netplaneService(t), localHostSource{
+		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no host here") },
+	}, nil)
 	if err != nil {
 		t.Fatalf("openFleetService: %v", err)
 	}
-	defer func() { _ = fleet.Close() }()
-	held := &heldDriver{started: make(chan struct{}), release: make(chan error)}
-	if err := fleet.reg.Register(held); err != nil {
+	if err := fleet.reg.Register(drv); err != nil {
 		t.Fatal(err)
 	}
-	call := func(path, body string) {
+	fleet.Start(t.Context())
+	return fleet, func(method, path, body string) {
 		rec := httptest.NewRecorder()
-		fleet.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, fleetAPIPrefix+path, strings.NewReader(body)))
-		if rec.Code != http.StatusOK {
-			t.Errorf("POST %s = %d: %s", path, rec.Code, rec.Body.String())
+		fleet.ServeHTTP(rec, httptest.NewRequest(method, fleetAPIPrefix+path, strings.NewReader(body)))
+		if rec.Code != http.StatusOK && rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d: %s", method, path, rec.Code, rec.Body.String())
 		}
 	}
-	call("/targets", `{"id":"slow","driver":"held","endpoint":"192.0.2.9"}`)
-	polled := make(chan struct{})
-	go func() {
-		defer close(polled)
-		call("/targets/slow/poll", "")
-	}()
-	<-held.started
-	runCtx, stop := context.WithCancel(t.Context())
-	fleet.mu.Lock()
-	fleet.runCtx = runCtx
-	fleet.mu.Unlock()
-	fleet.reloadPoller() // its loop waits for the manual poll, which ends only below
-	call("/targets", `{"id":"other","driver":"snmp","endpoint":"192.0.2.10","enabled":false,"secrets":{"community":"c"}}`)
-	stop()
-	go func() {
-		for range held.started { // the loops' own polls, now that the device is free
-		}
-	}()
-	close(held.release)
-	<-polled
+}
+
+// countingDriver counts the polls.
+type countingDriver struct{ polls atomic.Int32 }
+
+func (*countingDriver) Kind() string                               { return "counting" }
+func (*countingDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (d *countingDriver) Poll(context.Context, npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+	d.polls.Add(1)
+	return &npdriver.Snapshot{}, nil
+}
+
+// Other devices are polled when what was read from them is read, and by nothing else (#749).
+func TestFleetPollsOnlyWhenRead(t *testing.T) {
+	for _, tc := range []struct {
+		method, path, body string
+		want               int32
+	}{
+		{"", "", "", 0}, // started, and nothing asked
+		{http.MethodGet, "/state", "", 1},
+		{http.MethodGet, "/devices", "", 1},
+		{http.MethodGet, "/devices/d", "", 1},
+		{http.MethodGet, "/devices/d/links/lan1/samples", "", 1},
+		{http.MethodGet, "/topology", "", 1},
+		{http.MethodGet, "/vlans/flow", "", 1},
+		{http.MethodGet, "/clients", "", 1},
+		{http.MethodPost, "/diagnostics", `{"kind":"fdb_lookup","target":"192.0.2.9"}`, 1},
+		{http.MethodPost, "/diagnostics", `{"kind":"ping","target":"192.0.2.9","device_id":"d"}`, 0},
+		{http.MethodGet, "/targets", "", 0},
+		{http.MethodGet, "/health", "", 0},
+	} {
+		t.Run(tc.method+" "+tc.path+tc.body, func(t *testing.T) {
+			drv := &countingDriver{}
+			fleet, call := startedFleet(t, drv)
+			call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9"}`)
+			if tc.path != "" {
+				call(tc.method, tc.path, tc.body)
+			}
+			if err := fleet.Close(); err != nil { // waits for the polls that were started
+				t.Error(err)
+			}
+			if got := drv.polls.Load(); got != tc.want {
+				t.Errorf("%d polls, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// Listening to the events is not reading the devices.
+func TestFleetEventStreamPollsNothing(t *testing.T) {
+	drv := &countingDriver{}
+	fleet, call := startedFleet(t, drv)
+	call(http.MethodPost, "/targets", `{"id":"sw","driver":"counting","endpoint":"192.0.2.9"}`)
+	ctx, hangUp := context.WithCancel(t.Context())
+	hangUp()
+	fleet.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, fleetAPIPrefix+"/events/stream", nil))
+	if err := fleet.Close(); err != nil {
+		t.Error(err)
+	}
+	if got := drv.polls.Load(); got != 0 {
+		t.Errorf("%d polls, want none", got)
+	}
 }

@@ -62,6 +62,9 @@ type Snapshot struct {
 	// PollInterval is the target's poll interval, set by the poller so the store can size the
 	// one-time carry-over window; zero means unknown.
 	PollInterval time.Duration `json:"-"`
+	// AfterPause is set by the poller when the target was not polled for long before this: a bit rate
+	// worked out from the counters of before would be an average over that time, so the store leaves it out.
+	AfterPause bool `json:"-"`
 }
 
 // Inventory is the observed network state a snapshot carries and the store aggregates.
