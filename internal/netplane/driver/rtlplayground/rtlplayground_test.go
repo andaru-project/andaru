@@ -783,6 +783,21 @@ func TestFdbStreamRefused(t *testing.T) {
 	}
 }
 
+// A switch that stops serving /fdb is read page by page at once, not when the last table is due.
+func TestFdbStreamRefusedLater(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.fdb = []string{onePage}
+	f.setStream(oneEntry, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "s3cret")
+		f.setStream("", 2)
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:20" {
+			t.Fatalf("fdb = %+v", snap.FDB)
+		}
+	})
+}
+
 // Without a table to replay, a failed read is unavailable, not empty: the poller then keeps
 // the stored one. A refusal is no failure.
 func TestFdbStreamFailedFirstReadIsUnavailable(t *testing.T) {
@@ -793,6 +808,10 @@ func TestFdbStreamFailedFirstReadIsUnavailable(t *testing.T) {
 	}
 	f.failStream(http.StatusNotFound)
 	if snap := pollAs(t, New(), srv, ""); len(snap.Unavailable) != 0 {
+		t.Fatalf("unavailable = %v", snap.Unavailable)
+	}
+	f.fdbNull = true // the pages stand in for /fdb, and fail
+	if snap := pollAs(t, New(), srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
 		t.Fatalf("unavailable = %v", snap.Unavailable)
 	}
 }

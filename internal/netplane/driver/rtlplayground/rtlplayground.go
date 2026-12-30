@@ -219,6 +219,9 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			st.fdbCounts, st.streamErr, st.noStream = counts, false, false
 		case ctx.Err() != nil: // cancelled by the caller, not the device's fault
 		case errors.Is(err, errNoFDBStream):
+			if !st.noStream {
+				st.fdbS.next = time.Time{} // the pages take over now
+			}
 			st.streamNext, st.streamErr, st.noStream = done.Add(fdbEvery), false, true
 		default:
 			// One failure is not worth a walk of up to maxFdbPages requests; two in a row are.
@@ -875,7 +878,8 @@ func buildSnapshot(cfg driver.TargetConfig, samples []sample, st *target, now ti
 		Links:     links,
 		LagGroups: groups,
 	}
-	if st.fdbS.ok.IsZero() && st.streamErr { // no table to replay: the stored one stands in for a while
+	if st.fdbS.ok.IsZero() && (st.streamErr || st.noStream && st.password != "") {
+		// The read failed and there is no table to replay: the stored one stands in for a while.
 		snap.MarkUnavailable(driver.SectionFDB)
 	}
 	for _, n := range st.lldp {
