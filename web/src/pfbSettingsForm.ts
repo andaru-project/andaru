@@ -7,16 +7,31 @@ import type { SavedObject } from './types';
 // The saved settings of all lists as one read gave them, with the read's place in the order of reads.
 export interface LoadedSettings { saved: SavedObject<PfbIPSettings> | null; seq: number }
 
+// A form on one of several tabs: whether its tab is shown, and what hears that a refusal stands in it, or no longer.
+export interface FormOnTab { shown: boolean; onRefused(refused: boolean): void }
+
 // useFocusRefused brings the first refused field of a form into view and focuses it, each time tick grows; with no field
-// refused, it brings the first alert into view (the failure above the form, or one beside a control).
-export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number) {
+// refused, it brings the first alert into view (the failure above the form, or one beside a control). When that happens
+// while the form is not shown, the alert comes into view once it is, and the focus stays where the person has it.
+export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number, shown = true) {
+  const handled = useRef(0);
+  const missed = useRef(0);
   useEffect(() => {
-    if (tick === 0) return;
+    if (tick === handled.current) return;
+    if (!shown) {
+      missed.current = tick;
+      return;
+    }
+    handled.current = tick;
     const form = formRef.current;
+    if (missed.current === tick) {
+      form?.querySelector('[role="alert"]')?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
     (field ?? form?.querySelector<HTMLElement>('[role="alert"]'))?.scrollIntoView?.({ block: 'center' });
     field?.focus();
-  }, [formRef, tick]);
+  }, [formRef, tick, shown]);
 }
 
 // usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
@@ -24,7 +39,7 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
 // gets it with the place of the last read before it, so a form shown before that read lands starts from it too. A change
 // elsewhere counts as one only when it changes what draftOf gives: a save writes the rest as it was last read. So draftOf
 // has to give all that the form saves, also which secret is stored.
-export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
+export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, onRefused, onSaved, onConflict, onSessionLost }: Partial<FormOnTab> & {
   api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const [seen, setSeen] = useState(loaded);
@@ -39,6 +54,8 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [focusTick, setFocusTick] = useState(0);
+  const refused = errors.size > 0 || failure !== '';
+  useEffect(() => { onRefused?.(refused); }, [onRefused, refused]);
 
   if (loaded !== seen && !busy) {
     setSeen(loaded);
@@ -115,6 +132,6 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
 
   return {
     draft, patch, saved, err: (k: string) => errors.get(k), setErrors, submit,
-    frame: { focusTick, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
+    frame: { focusTick, shown, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
   };
 }

@@ -1,3 +1,6 @@
+import { VisuallyHidden } from '@mantine/core';
+import { t } from '../i18n';
+
 // A pencil to start arranging, a tick to finish: the button's words say the same.
 export function EditMark({ editing }: { editing: boolean }) {
   return (
@@ -71,4 +74,9 @@ export function ShieldMark() {
       <path d="M8 1.8 2.8 3.8v3.9c0 3.2 2.2 5.6 5.2 6.5 3-.9 5.2-3.3 5.2-6.5V3.8Z" />
     </svg>
   );
+}
+
+// Red dot on a tab with a refused save or field.
+export function ErrorDot() {
+  return <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>{t('addons.form.tab.hasErrors')}</VisuallyHidden></>;
 }

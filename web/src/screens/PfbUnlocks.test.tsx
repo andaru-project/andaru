@@ -16,7 +16,7 @@ const failure = (status: number, code: string, message: string) => () => jsonRes
 function show(canChange = true, onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<UnlocksSection api={api} canChange={canChange} onSessionLost={onSessionLost} />);
+  return render(<UnlocksSection shown api={api} canChange={canChange} onSessionLost={onSessionLost} />);
 }
 
 const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => `${String(url)} ${String(init?.body ?? '')}`);

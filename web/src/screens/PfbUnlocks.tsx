@@ -1,11 +1,11 @@
 import { Alert, Button, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
 import { useCountdown } from '../changes';
 import { t } from '../i18n';
 import { someNames } from '../pfbCountries';
 import { pfbUnlockDefault, pfbUnlockDurations, type PfbUnlock, type PfbUnlockDuration } from '../pfblockerng';
-import { usePolledResource } from '../useResource';
+import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
 const firstRows = 20;
@@ -18,13 +18,20 @@ function TimeLeft({ end }: { end: number }) {
 }
 
 // UnlocksSection shows the blocked addresses that are let through for a while, adds one and ends one. It is no part of the
-// settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh.
-export function UnlocksSection({ api, canChange, onSessionLost, ref }: { api: ApiClient; canChange: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
-  const resource = usePolledResource(useCallback(async () => {
+// settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh. While it is not
+// shown it reads nothing, and keeps its height for when it is again: what is below then stays where it was scrolled to.
+export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { api: ApiClient; shown: boolean; canChange: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
+  const resource = useResource(useCallback(async () => {
     const sent = performance.now(); // counted from here, a slow answer shows too little time left, never too much
     return { ...await api.pfbUnlocks(), sent };
-  }, [api]), onSessionLost, 10_000);
-  const { reload } = resource;
+  }, [api]), onSessionLost);
+  const { reload, refresh } = resource;
+  useVisiblePoll(refresh, 10_000, shown);
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    if (shown && !wasShown.current) refresh();
+    wasShown.current = shown;
+  }, [refresh, shown]);
   useImperativeHandle(ref, () => ({ reload: () => void reload() }), [reload]);
   const [address, setAddress] = useState('');
   const [duration, setDuration] = useState<PfbUnlockDuration>(pfbUnlockDefault);

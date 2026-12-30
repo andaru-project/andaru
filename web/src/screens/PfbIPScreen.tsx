@@ -15,10 +15,10 @@ import {
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FirewallCounters, OrderedList, SavedObject, SecretView, Session, Snapshot } from '../types';
-import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
+import { usePfbSettingsForm, type FormOnTab, type LoadedSettings } from '../pfbSettingsForm';
 import { usePolledResource, useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
-import { EditMark, Grip } from './Marks';
+import { EditMark, ErrorDot, Grip } from './Marks';
 import { PfbListEditor } from './PfbListEditor';
 import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { CounterFigures } from './FirewallCounters';
@@ -159,6 +159,12 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const [opened, setOpened] = useState([tab]);
   // It is hidden with display-none: Mantine's other way ends its effects, and the hook then drops the answer of a save.
   if (!opened.includes(tab)) setOpened([...opened, tab]);
+  // The tabs whose form has a refused save, marked also while another tab is shown.
+  const [refused, setRefused] = useState<Partial<Record<Tab, boolean>>>({});
+  const [onRefused] = useState(() => {
+    const of = (name: Tab) => (now: boolean) => setRefused((all) => ({ ...all, [name]: now }));
+    return { general: of('general'), geoip: of('geoip'), reputation: of('reputation') };
+  });
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
     const seq = ++readSeq.current;
@@ -170,7 +176,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   // What the firewall holds of each list and what its rules matched. Each read runs the realizer, which counts the lines
   // of each set's file.
   const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
-  const unlocks = useRef<{ reload(): void }>(null); // there on General only
+  const unlocks = useRef<{ reload(): void }>(null); // there once General was opened
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
   // What a settings save answered stands on every tab until a read made after it lands: a form shown in between
   // starts from it, not from the read before the save.
@@ -187,24 +193,24 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Title order={2}>{t('pfb.ip.title')}</Title>
           <Text c="dimmed">{t('pfb.ip.intro')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); if (tab === 'general') unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
       </Group>
       <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false} keepMountedMode="display-none">
         <Tabs.List>
-          <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
+          <Tabs.Tab value="general" rightSection={refused.general && <ErrorDot />}>{t('pfb.ip.tab.general')}</Tabs.Tab>
           {(['ipv4', 'ipv6'] as const).map((family) => {
             const count = resource.data?.lists.items.filter((i) => i.value.family === family).length;
             return <Tabs.Tab key={family} value={family}>{count === undefined ? familyName[family] : t('pfb.ip.tab.lists', { family: familyName[family], count })}</Tabs.Tab>;
           })}
-          <Tabs.Tab value="geoip">{t('pfb.ip.tab.geoip')}</Tabs.Tab>
-          <Tabs.Tab value="reputation">{t('pfb.ip.tab.reputation')}</Tabs.Tab>
+          <Tabs.Tab value="geoip" rightSection={refused.geoip && <ErrorDot />}>{t('pfb.ip.tab.geoip')}</Tabs.Tab>
+          <Tabs.Tab value="reputation" rightSection={refused.reputation && <ErrorDot />}>{t('pfb.ip.tab.reputation')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general" pt="md" keepMounted={opened.includes('general')}>
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                {tab === 'general' && <UnlocksSection ref={unlocks} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />}
-                <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
+                <UnlocksSection ref={unlocks} shown={tab === 'general'} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />
+                <IPSettingsForm shown={tab === 'general'} onRefused={onRefused.general} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} feeds={data.feeds} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
@@ -214,13 +220,13 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         <Tabs.Panel value="geoip" pt="md" keepMounted={opened.includes('geoip')}>
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
-            {(data) => <GeoIPForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+            {(data) => <GeoIPForm shown={tab === 'geoip'} onRefused={onRefused.geoip} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         <Tabs.Panel value="reputation" pt="md" keepMounted={opened.includes('reputation')}>
           {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
-            {(data) => <ReputationForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+            {(data) => <ReputationForm shown={tab === 'reputation'} onRefused={onRefused.reputation} api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         {(['ipv4', 'ipv6'] as const).map((family) => (
@@ -370,10 +376,10 @@ function ipDraftOf(s: PfbIPSettings | null): IPDraft {
   };
 }
 
-function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onConflict, onSessionLost }: {
+function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
-  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, onSaved, onConflict, onSessionLost });
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
   const storedToken = saved?.ipinfoToken;
   const change = () => ({
@@ -454,10 +460,10 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
 
 const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false, storedKey: s?.maxmind?.licenseKey });
 
-function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, onSaved, onConflict, onSessionLost }: {
+function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
-  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, onSaved, onConflict, onSessionLost });
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
   // Without an access Core counts a daily check that asked nothing, and an old failure is not one of this access.
   const access = hasCountryAccess(saved);
@@ -499,10 +505,10 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, onSaved, 
 
 const reputationDraftOf = (s: PfbIPSettings | null): PfbReputation => ({ ...pfbDefaultReputation, ...s?.reputation });
 
-function ReputationForm({ api, loaded, readSeq, canWrite, status, onSaved, onConflict, onSessionLost }: {
+function ReputationForm({ api, loaded, readSeq, canWrite, status, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
-  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: reputationDraftOf, onSaved, onConflict, onSessionLost });
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: reputationDraftOf, shown, onRefused, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
   const excluded = draft.excludedCountries ?? [];
   // A limit set elsewhere, such as by the command line, is offered with pfBlockerNG's own.

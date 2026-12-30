@@ -798,11 +798,25 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save IP settings' })).toHaveAttribute('data-loading'));
     fireEvent.click(screen.getByRole('tab', { name: 'GeoIP' }));
     await stopped(10_000);
+    expect(reads()).toBe(2);
     answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/place', message: 'Not this place.' }] } }));
     await waitFor(() => expect(screen.getByText('Not this place.')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    // The tab says so to whoever stays elsewhere, and the message comes into view once, on return.
+    const marked = await screen.findByRole('tab', { name: 'General(has errors)' });
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const shown = () => scrolled.mock.contexts.map((element) => (element as Element).textContent);
+    marked.focus();
+    fireEvent.click(marked);
     expect(screen.getByText('Not this place.')).toBeVisible();
     expect(screen.getByRole('radio', { name: 'Your own rules first' })).toBeChecked();
+    expect(shown()).toEqual([expect.stringContaining('The settings were not saved')]);
+    expect(marked).toHaveFocus();
+    await waitFor(() => expect(reads()).toBe(3));
+    fireEvent.click(screen.getByRole('tab', { name: 'GeoIP' }));
+    fireEvent.click(marked);
+    expect(shown()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByRole('tab', { name: 'General' })).toBeInTheDocument();
   });
 
   // A form shown after a save but before the read after it lands starts from what the save answered, so its own save
