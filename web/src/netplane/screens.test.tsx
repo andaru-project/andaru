@@ -147,7 +147,7 @@ describe('DiagnosticsScreen', () => {
     const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockRejectedValue(new Error('refused'));
     const screenOf = (version?: string) => (
       <MantineProvider>
-        <DiagnosticsScreen devices={[{ ...device, capabilities: ['cap:diag_ping'], target_version: version }]} events={[]} sseConnected />
+        <DiagnosticsScreen devices={version ? [{ ...device, capabilities: ['cap:diag_ping'], target_version: version }] : []} events={[]} sseConnected />
       </MantineProvider>
     );
     const choose = (label: string, option: string) => {
@@ -163,14 +163,17 @@ describe('DiagnosticsScreen', () => {
     expect(await screen.findByText('refused')).toBeInTheDocument();
     expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ device_id: device.id, target_version: '4' }));
 
+    rerender(screenOf()); // not read yet, which says nothing of a change
+    expect(run).toBeDisabled();
+    expect(screen.queryByText(/Choose it again/)).not.toBeInTheDocument();
     rerender(screenOf('5'));
-    expect(screen.getByText('The device was changed or removed since you chose it. Choose it again.')).toBeInTheDocument();
+    expect(screen.getByText('The device was changed since you chose it. Choose it again.')).toBeInTheDocument();
     expect(run).toBeDisabled();
     fireEvent.keyDown(screen.getByLabelText('Target (IP or hostname)'), { key: 'Enter' });
     expect(runDiagnostic).toHaveBeenCalledTimes(1);
 
     choose('Device', 'Switch (openwrt)');
-    expect(screen.queryByText(/Choose it again/)).not.toBeInTheDocument();
+    for (const old of [/Choose it again/, 'refused']) expect(screen.queryByText(old)).not.toBeInTheDocument();
     fireEvent.click(run);
     await waitFor(() => expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ target_version: '5' })));
   });

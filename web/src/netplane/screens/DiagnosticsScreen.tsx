@@ -53,7 +53,8 @@ export function DiagnosticsScreen({
   const capableDevices = devices.filter((d) => d.capabilities.includes(`cap:diag_${diagKind}`));
 
   // Its target may have been pointed at another device since, which then has the same id.
-  const device = chosen && devices.find((d) => d.id === chosen.id && d.target_version === chosen.target_version);
+  const found = devices.find((d) => d.id === chosen?.id);
+  const device = found?.target_version === chosen?.target_version ? found : undefined;
 
   // Enter in the target field and the Run button both go through runDiag, so it owns the checks.
   const canRun = canRunDiagnostics && diagTarget.trim() !== '' && (diagKind === 'fdb_lookup' || device);
@@ -71,7 +72,8 @@ export function DiagnosticsScreen({
           : undefined;
       setResult(await api.runDiagnostic({
         kind: diagKind,
-        ...(diagKind !== 'fdb_lookup' && device && { device_id: device.id, target_version: device.target_version }),
+        device_id: device?.id,
+        target_version: device?.target_version,
         target: diagTarget.trim(),
         params,
       }));
@@ -116,8 +118,11 @@ export function DiagnosticsScreen({
                 label={t('netplane.diagnostics.run.device')}
                 placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : t('netplane.diagnostics.run.device.none', { kind: diagKind })}
                 value={device?.id ?? null}
-                error={chosen && !device && t('netplane.diagnostics.run.device.changed')}
-                onChange={(v) => setChosen(devices.find((d) => d.id === v) ?? null)}
+                error={found && !device && t('netplane.diagnostics.run.device.changed')}
+                onChange={(v) => {
+                  setChosen(devices.find((d) => d.id === v) ?? null);
+                  setDiagError(null);
+                }}
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}

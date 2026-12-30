@@ -491,18 +491,19 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	}
 }
 
-// whereDriver says where a diagnostic ran, and its devices claim a target version of their own.
-type whereDriver struct{}
+// whereDriver keeps where its diagnostics ran, and its devices claim a target version of their own.
+type whereDriver struct{ ran []string }
 
-func (whereDriver) Kind() string                               { return "where" }
-func (whereDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
-func (whereDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+func (*whereDriver) Kind() string                               { return "where" }
+func (*whereDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (*whereDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriver.Snapshot, error) {
 	return &npdriver.Snapshot{Inventory: npdriver.Inventory{Devices: []npmodel.Device{
 		{ID: "where:" + cfg.ID, TargetID: cfg.ID, TargetVersion: "claimed", Name: cfg.Name, Online: true},
 	}}}, nil
 }
-func (whereDriver) RunDiagnostic(_ context.Context, cfg npdriver.TargetConfig, req npmodel.DiagnosticRequest) (*npmodel.DiagnosticResult, error) {
-	return &npmodel.DiagnosticResult{DeviceID: req.DeviceID, OK: true, RawOutput: "ran at " + cfg.Endpoint}, nil
+func (w *whereDriver) RunDiagnostic(_ context.Context, cfg npdriver.TargetConfig, req npmodel.DiagnosticRequest) (*npmodel.DiagnosticResult, error) {
+	w.ran = append(w.ran, cfg.Endpoint)
+	return &npmodel.DiagnosticResult{DeviceID: req.DeviceID, OK: true}, nil
 }
 
 // A device keeps its ID when its address is changed to another one's: a diagnostic runs on the one that was chosen, or
@@ -510,7 +511,8 @@ func (whereDriver) RunDiagnostic(_ context.Context, cfg npdriver.TargetConfig, r
 func TestFleetDiagnosticRunsOnTheChosenDevice(t *testing.T) {
 	fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{}, nil)
 	defer fleet.Close()
-	if err := fleet.reg.Register(whereDriver{}); err != nil {
+	drv := &whereDriver{}
+	if err := fleet.reg.Register(drv); err != nil {
 		t.Fatal(err)
 	}
 	save := func(endpoint string) {
@@ -528,23 +530,24 @@ func TestFleetDiagnosticRunsOnTheChosenDevice(t *testing.T) {
 		}
 	}
 	choose := func() string { return fleet.store.LoadState().Device("where:fw").TargetVersion }
-	run := func(version string) (int, string) {
+	run := func(version string) (int, string, string) {
+		drv.ran = nil
 		rec := callFleet(fleet, http.MethodPost, "/diagnostics", `{"kind":"ping","device_id":"where:fw","target_version":"`+version+`","target":"192.0.2.1"}`, "")
-		return rec.Code, rec.Body.String()
+		return rec.Code, strings.Join(drv.ran, " "), rec.Body.String()
 	}
 
 	save("192.0.2.9")
 	first := choose()
-	if code, body := run(first); code != http.StatusOK || !strings.Contains(body, "ran at 192.0.2.9") {
-		t.Errorf("chosen and unchanged = %d: %s", code, body)
+	if code, ran, body := run(first); code != http.StatusOK || ran != "192.0.2.9" {
+		t.Errorf("chosen and unchanged = %d, ran at %q: %s", code, ran, body)
 	}
 	save("192.0.2.10")
-	if code, body := run(first); code != http.StatusConflict || !strings.Contains(body, "TARGET_CHANGED") || strings.Contains(body, "ran at") {
-		t.Errorf("changed since it was chosen = %d: %s, want TARGET_CHANGED", code, body)
+	if code, ran, body := run(first); code != http.StatusConflict || !strings.Contains(body, "TARGET_CHANGED") || ran != "" {
+		t.Errorf("changed since it was chosen = %d, ran at %q: %s, want TARGET_CHANGED", code, ran, body)
 	}
 	for _, version := range []string{choose(), ""} { // chosen again, and a client that does not say what it chose
-		if code, body := run(version); code != http.StatusOK || !strings.Contains(body, "ran at 192.0.2.10") {
-			t.Errorf("version %q = %d: %s", version, code, body)
+		if code, ran, body := run(version); code != http.StatusOK || ran != "192.0.2.10" {
+			t.Errorf("version %q = %d, ran at %q: %s", version, code, ran, body)
 		}
 	}
 }
