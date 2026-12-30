@@ -151,7 +151,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
               ) : (
                 <Paper withBorder p="md" component="section" aria-label={t('pfb.update.state.title')}>
                   <Stack gap="xs">
-                    {states(s).map((sentence) => <Title order={3} size="h4" c={!s.core || !s.outpost ? 'var(--mantine-color-error)' : undefined} key={sentence}>{sentence}</Title>)}
+                    {states(s).map((sentence) => <Title order={3} size="h4" c={!s.core || !s.outpost ? 'light-dark(var(--mantine-color-red-9), var(--mantine-color-red-4))' : undefined} key={sentence}>{sentence}</Title>)}
                     {(['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
                     {s.waiting && <Text size="sm">{waitReason(s, timeZone)}</Text>}
                     {changes?.applies.unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
