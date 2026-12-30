@@ -3,6 +3,7 @@
 package rtlplayground
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"net/http"
@@ -15,16 +16,17 @@ import (
 )
 
 // dumpOf is a complete dump of a counter set. Every 32-bit half of
-// every value tells its port, its value's number and which half it is.
+// every value tells its port, its value's number and which half it is; an RTL836x's high halves
+// are 0, as its values are single counters.
 func dumpOf(set mibSetID, ports ...byte) []byte {
-	perPort := map[mibSetID]byte{mibSetRTL837x: 52, mibSetRTL836x: 58}[set]
+	perPort := map[mibSetID]byte{mibSetRTL837x: rtl837xValues, mibSetRTL836x: rtl836xValues}[set]
 	b := append([]byte("RMIB"), 1, byte(set), byte(len(ports)), perPort)
 	for _, p := range ports {
 		b = append(b, p)
 		for i := range perPort {
 			upper := half(p, i, 1)
 			if set == mibSetRTL836x {
-				upper = 0 // its values are single 32-bit counters
+				upper = 0
 			}
 			b = binary.BigEndian.AppendUint32(b, uint32(upper))
 			b = binary.BigEndian.AppendUint32(b, uint32(half(p, i, 0)))
@@ -83,33 +85,38 @@ func checkOptionals(t *testing.T, got *model.PortCounters, want model.PortCounte
 func TestMIBCounters(t *testing.T) {
 	for name, tt := range map[string]struct {
 		set  mibSetID
-		want model.PortCounters
+		want func(port byte) model.PortCounters
 	}{
 		// By the tables of the firmware's doc/api.md
-		"RTL837x": {mibSetRTL837x, model.PortCounters{
-			RxPause:        new(half(9, 12, 0)),
-			TxPause:        new(half(9, 13, 1)),
-			TxCollisions:   new(half(9, 20, 1)),
-			LateCollisions: new(half(9, 10, 0)),
-			RxFragments:    new(half(9, 18, 0)),
-			RxJabbers:      new(half(9, 19, 0)),
-			SymbolErrors:   new(half(9, 11, 0)),
+		"RTL837x": {mibSetRTL837x, func(port byte) model.PortCounters {
+			return model.PortCounters{
+				RxPause:        new(half(port, 12, 0)),
+				TxPause:        new(half(port, 13, 1)),
+				TxCollisions:   new(half(port, 20, 1)),
+				LateCollisions: new(half(port, 10, 0)),
+				RxFragments:    new(half(port, 18, 0)),
+				RxJabbers:      new(half(port, 19, 0)),
+				SymbolErrors:   new(half(port, 11, 0)),
+			}
 		}},
-		"RTL836x": {mibSetRTL836x, model.PortCounters{
-			RxPause:        new(half(9, 3, 0)),
-			TxPause:        new(half(9, 35, 0)),
-			TxCollisions:   new(half(9, 33, 0)),
-			LateCollisions: new(half(9, 32, 0)),
-			RxFragments:    new(half(9, 5, 0)),
-			RxJabbers:      new(half(9, 6, 0)),
-			SymbolErrors:   new(half(9, 2, 0)),
+		"RTL836x": {mibSetRTL836x, func(port byte) model.PortCounters {
+			return model.PortCounters{
+				RxPause:        new(half(port, 3, 0)),
+				TxPause:        new(half(port, 35, 0)),
+				TxCollisions:   new(half(port, 33, 0)),
+				LateCollisions: new(half(port, 32, 0)),
+				RxFragments:    new(half(port, 5, 0)),
+				RxJabbers:      new(half(port, 6, 0)),
+				SymbolErrors:   new(half(port, 2, 0)),
+			}
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeSwitch(t)
 			f.setMIB(dumpOf(tt.set, 2, 9), 0) // lan1 is not in it
 			snap := pollAs(t, New(), srv, "")
-			checkOptionals(t, countersOf(t, snap, "lan9"), tt.want)
+			checkOptionals(t, countersOf(t, snap, "lan2"), tt.want(2))
+			checkOptionals(t, countersOf(t, snap, "lan9"), tt.want(9))
 			checkOptionals(t, countersOf(t, snap, "lan1"), model.PortCounters{})
 			if countersOf(t, snap, "lan1").RxBytes == 0 {
 				t.Error("the counters of /metrics are gone")
@@ -120,44 +127,95 @@ func TestMIBCounters(t *testing.T) {
 
 // A counter that is 0 on the switch is 0, not absent.
 func TestMIBZeroIsNotAbsent(t *testing.T) {
-	f, srv := newFakeSwitch(t)
-	body := dumpOf(mibSetRTL837x, 9)
-	clear(body[mibHeaderSize+1:])
-	f.setMIB(body, 0)
-	checkOptionals(t, countersOf(t, pollAs(t, New(), srv, ""), "lan9"), model.PortCounters{
-		RxPause:        new(uint64(0)),
-		TxPause:        new(uint64(0)),
-		TxCollisions:   new(uint64(0)),
-		LateCollisions: new(uint64(0)),
-		RxFragments:    new(uint64(0)),
-		RxJabbers:      new(uint64(0)),
-		SymbolErrors:   new(uint64(0)),
-	})
+	for _, set := range []mibSetID{mibSetRTL837x, mibSetRTL836x} {
+		f, srv := newFakeSwitch(t)
+		body := dumpOf(set, 9)
+		clear(body[mibHeaderSize+1:])
+		f.setMIB(body, 0)
+		checkOptionals(t, countersOf(t, pollAs(t, New(), srv, ""), "lan9"), model.PortCounters{
+			RxPause:        new(uint64(0)),
+			TxPause:        new(uint64(0)),
+			TxCollisions:   new(uint64(0)),
+			LateCollisions: new(uint64(0)),
+			RxFragments:    new(uint64(0)),
+			RxJabbers:      new(uint64(0)),
+			SymbolErrors:   new(uint64(0)),
+		})
+	}
 }
 
-// Without a usable dump the fields are absent, the poll succeeds, and /mib is left alone for a
-// while: longer when the switch does not serve what the driver reads than after a failure.
+// Without a usable dump the poll succeeds, and /mib is left alone for a while. What the last good
+// one said stays after a failure, and goes when the switch does not serve what the driver reads.
 func TestMIBUnusable(t *testing.T) {
+	good := dumpOf(mibSetRTL837x, 1, 9)
 	edited := func(at int, b byte) []byte {
-		d := dumpOf(mibSetRTL837x, 1, 9)
+		d := bytes.Clone(good)
 		d[at] = b
 		return d
 	}
 	for name, tt := range map[string]struct {
-		body []byte
-		code int
-		wait time.Duration
+		body   []byte
+		code   int
+		failed bool // else it is not served
 	}{
-		"older firmware":   {nil, http.StatusNotFound, fdbEvery},
-		"refused":          {nil, http.StatusForbidden, fdbEvery},
-		"another page":     {[]byte("<!doctype html><title>Sign in</title>"), 0, fdbEvery},
-		"unknown version":  {edited(4, 2), 0, fdbEvery},
-		"unknown set":      {edited(5, 3), 0, fdbEvery},
-		"unexpected count": {edited(7, 58), 0, fdbEvery},
-		"server error":     {nil, http.StatusBadGateway, retryAfter},
-		"empty":            {[]byte{}, 0, retryAfter},
-		"cut short":        {dumpOf(mibSetRTL837x, 1, 9)[:mibHeaderSize+1+52*8], 0, retryAfter},
-		"too long":         {append(dumpOf(mibSetRTL837x, 1, 9), 0), 0, retryAfter},
+		"older firmware":     {code: http.StatusNotFound},
+		"refused":            {code: http.StatusForbidden},
+		"another page":       {body: []byte("<!doctype html><title>Sign in</title>")},
+		"another format":     {body: edited(0, 'X')},
+		"unknown version":    {body: edited(mibVersionAt, mibVersion+1)},
+		"unknown set":        {body: edited(mibSetAt, 3)},
+		"unknown, empty set": {body: []byte{'R', 'M', 'I', 'B', mibVersion, 3, 1, 0, 9}},
+		"unexpected count":   {body: edited(mibPerPortAt, rtl836xValues)},
+		"server error":       {code: http.StatusBadGateway, failed: true},
+		"proxy is busy":      {code: http.StatusTooManyRequests, failed: true},
+		"empty":              {body: []byte{}, failed: true},
+		"cut in the header":  {body: good[:mibHeaderSize-1], failed: true},
+		"cut after a port":   {body: good[:mibHeaderSize+1+rtl837xValues*mibValueSize], failed: true},
+		"too long":           {body: append(bytes.Clone(good), 0), failed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, srv := newFakeSwitch(t)
+			f.setMIB(good, 0)
+			synctest.Test(t, func(t *testing.T) {
+				// The wait runs from the failure, which comes this long after the poll's start.
+				gap := requestGap
+				requestGap = 5 * time.Second
+				defer func() { requestGap = gap }()
+				drv := New()
+				pollAs(t, drv, srv, "")
+				f.setMIB(tt.body, tt.code)
+				if c := countersOf(t, pollAs(t, drv, srv, ""), "lan9"); (c.RxPause != nil) != tt.failed {
+					t.Fatalf("pause frames known: %v after the reading, want %v", c.RxPause != nil, tt.failed)
+				}
+
+				f.setMIB(good, 0)
+				wait := notServedRetry
+				if tt.failed {
+					wait = retryAfter
+				}
+				time.Sleep(wait - time.Second)
+				if pollAs(t, drv, srv, ""); f.count("/mib") != 2 {
+					t.Fatalf("%d requests before the wait was over, want 2", f.count("/mib"))
+				}
+				time.Sleep(time.Second)
+				if c := countersOf(t, pollAs(t, drv, srv, ""), "lan9"); f.count("/mib") != 3 || c.RxPause == nil {
+					t.Fatalf("%d requests after the wait, counters %+v", f.count("/mib"), c)
+				}
+			})
+		})
+	}
+}
+
+// The last good reading stays while /mib fails, for as long as mibKeep and the switch's uptime.
+func TestMIBKeptWhileItFails(t *testing.T) {
+	for name, tt := range map[string]struct {
+		restarted bool
+		age       time.Duration
+		kept      bool
+	}{
+		"young enough":         {false, mibKeep, true},
+		"too old":              {false, mibKeep + time.Second, false},
+		"the switch restarted": {true, time.Minute, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, srv := newFakeSwitch(t)
@@ -165,17 +223,15 @@ func TestMIBUnusable(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				drv := New()
 				pollAs(t, drv, srv, "")
-				f.setMIB(tt.body, tt.code)
-				checkOptionals(t, countersOf(t, pollAs(t, drv, srv, ""), "lan9"), model.PortCounters{})
-
-				f.setMIB(dumpOf(mibSetRTL837x, 1, 9), 0)
-				time.Sleep(tt.wait - time.Second)
-				if pollAs(t, drv, srv, ""); f.count("/mib") != 2 {
-					t.Fatalf("%d requests before the wait was over, want 2", f.count("/mib"))
+				f.setMIB(nil, http.StatusBadGateway)
+				if tt.restarted {
+					f.mu.Lock()
+					f.metrics = bytes.Replace(f.metrics, []byte("node_boot_time_seconds 1795315744"), []byte("node_boot_time_seconds 1795356695"), 1) // 30 seconds ago
+					f.mu.Unlock()
 				}
-				time.Sleep(time.Second)
-				if c := countersOf(t, pollAs(t, drv, srv, ""), "lan9"); c.RxPause == nil {
-					t.Fatal("not read again after the wait")
+				time.Sleep(tt.age)
+				if c := countersOf(t, pollAs(t, drv, srv, ""), "lan9"); (c.RxPause != nil) != tt.kept || c.RxBytes == 0 {
+					t.Fatalf("counters = %+v, want the old reading kept: %v", c, tt.kept)
 				}
 			})
 		})
@@ -187,10 +243,15 @@ func TestMIBCancelled(t *testing.T) {
 	f, srv := newFakeSwitch(t)
 	f.setMIB(dumpOf(mibSetRTL837x, 1, 9), 0)
 	ctx, cancel := context.WithCancel(t.Context())
+	f.mu.Lock()
 	f.onMIB = cancel
+	f.mu.Unlock()
 	drv := New()
 	if _, err := drv.Poll(ctx, cfgFor(srv, "")); err != nil {
 		t.Fatal(err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("/mib was not asked for")
 	}
 	f.mu.Lock()
 	f.onMIB = nil

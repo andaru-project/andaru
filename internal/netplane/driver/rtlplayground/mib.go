@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/andaru-project/andaru/internal/netplane/model"
 )
@@ -19,7 +20,11 @@ import (
 const (
 	mibMagic      = "RMIB"
 	mibVersion    = 1
-	mibHeaderSize = len(mibMagic) + 4
+	mibVersionAt  = len(mibMagic)
+	mibSetAt      = mibVersionAt + 1
+	mibPortsAt    = mibSetAt + 1
+	mibPerPortAt  = mibPortsAt + 1
+	mibHeaderSize = mibPerPortAt + 1
 	mibValueSize  = 8
 )
 
@@ -31,35 +36,57 @@ const (
 	mibSetRTL836x mibSetID = 2
 )
 
-// mibValues are the values of one port. An RTL837x packs two 32-bit counters into most of
-// them; an RTL836x has one in the low half of each, except for its 64-bit octet counters.
+// The values of an RTL837x port that hold what the driver reads, by the firmware's doc/api.md. Most
+// hold two 32-bit counters: H and L say whether it is the high or the low half.
+const (
+	rtl837xLateCollisionsL = 10
+	rtl837xSymbolErrorsL   = 11
+	rtl837xRxPauseL        = 12
+	rtl837xTxPauseH        = 13
+	rtl837xRxFragmentsL    = 18
+	rtl837xRxJabbersL      = 19
+	rtl837xCollisionsH     = 20
+	rtl837xValues          = 52 // for each port
+)
+
+// The same of an RTL836x port, where a value is one counter.
+const (
+	rtl836xSymbolErrors   = 2
+	rtl836xRxPause        = 3
+	rtl836xRxFragments    = 5
+	rtl836xRxJabbers      = 6
+	rtl836xLateCollisions = 32
+	rtl836xCollisions     = 33
+	rtl836xTxPause        = 35
+	rtl836xValues         = 58 // for each port
+)
+
+// mibValues are the values of one port.
 type mibValues []byte
 
-func (v mibValues) high(value int) *uint64 { return v.counter(value * mibValueSize) }
-func (v mibValues) low(value int) *uint64  { return v.counter(value*mibValueSize + 4) }
-
-func (v mibValues) counter(offset int) *uint64 {
-	return new(uint64(binary.BigEndian.Uint32(v[offset:])))
+func (v mibValues) whole(value int) *uint64 {
+	return new(binary.BigEndian.Uint64(v[value*mibValueSize:]))
 }
+func (v mibValues) high(value int) *uint64 { return new(*v.whole(value) >> 32) }
+func (v mibValues) low(value int) *uint64  { return new(*v.whole(value) & math.MaxUint32) }
 
 type mibSet struct {
 	perPort int // values for each port
 	fill    func(*model.PortCounters, mibValues)
 }
 
-// mibSets has the values in the order of the firmware's doc/api.md.
 var mibSets = map[mibSetID]mibSet{
-	mibSetRTL837x: {52, func(c *model.PortCounters, v mibValues) {
-		c.RxPause, c.TxPause = v.low(12), v.high(13)
-		c.TxCollisions, c.LateCollisions = v.high(20), v.low(10)
-		c.RxFragments, c.RxJabbers = v.low(18), v.low(19)
-		c.SymbolErrors = v.low(11)
+	mibSetRTL837x: {rtl837xValues, func(c *model.PortCounters, v mibValues) {
+		c.RxPause, c.TxPause = v.low(rtl837xRxPauseL), v.high(rtl837xTxPauseH)
+		c.TxCollisions, c.LateCollisions = v.high(rtl837xCollisionsH), v.low(rtl837xLateCollisionsL)
+		c.RxFragments, c.RxJabbers = v.low(rtl837xRxFragmentsL), v.low(rtl837xRxJabbersL)
+		c.SymbolErrors = v.low(rtl837xSymbolErrorsL)
 	}},
-	mibSetRTL836x: {58, func(c *model.PortCounters, v mibValues) {
-		c.RxPause, c.TxPause = v.low(3), v.low(35)
-		c.TxCollisions, c.LateCollisions = v.low(33), v.low(32)
-		c.RxFragments, c.RxJabbers = v.low(5), v.low(6)
-		c.SymbolErrors = v.low(2)
+	mibSetRTL836x: {rtl836xValues, func(c *model.PortCounters, v mibValues) {
+		c.RxPause, c.TxPause = v.whole(rtl836xRxPause), v.whole(rtl836xTxPause)
+		c.TxCollisions, c.LateCollisions = v.whole(rtl836xCollisions), v.whole(rtl836xLateCollisions)
+		c.RxFragments, c.RxJabbers = v.whole(rtl836xRxFragments), v.whole(rtl836xRxJabbers)
+		c.SymbolErrors = v.whole(rtl836xSymbolErrors)
 	}},
 }
 
@@ -84,7 +111,7 @@ func parseMIB(body []byte) (mibDump, error) {
 	if !bytes.HasPrefix(body, []byte(mibMagic)) {
 		return mibDump{}, fmt.Errorf("not a counter dump: %w", errNotServed)
 	}
-	version, setNumber, ports, perPort := body[4], mibSetID(body[5]), int(body[6]), int(body[7])
+	version, setNumber, ports, perPort := body[mibVersionAt], mibSetID(body[mibSetAt]), int(body[mibPortsAt]), int(body[mibPerPortAt])
 	set, known := mibSets[setNumber]
 	if version != mibVersion || !known || perPort != set.perPort {
 		return mibDump{}, fmt.Errorf("version %d, set %d of %d counters: %w", version, setNumber, perPort, errNotServed)

@@ -69,7 +69,7 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == "/metrics" {
 		f.mu.Lock()
-		fail := f.failMetrics > 0
+		fail, metrics := f.failMetrics > 0, f.metrics
 		if fail {
 			f.failMetrics--
 		}
@@ -78,7 +78,7 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = w.Write(f.metrics)
+		_, _ = w.Write(metrics)
 		return
 	}
 	if r.URL.Path == "/mib" {
@@ -224,7 +224,7 @@ func TestMetricsOnlyPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
 	}
-	if !slices.Equal(f.paths, []string{"/metrics", "/mib", "/fdb"}) {
+	if !slices.Equal(f.paths, []string{"/metrics", "/fdb", "/mib"}) {
 		t.Fatalf("without a password only the exporter may be asked, got %v", f.paths)
 	}
 	snap.Normalize()
@@ -843,7 +843,9 @@ func TestFdbStreamCancelled(t *testing.T) {
 	f.setStream(oneEntry, 1)
 	f.failStream(0)
 	ctx, cancel := context.WithCancel(t.Context())
+	f.mu.Lock()
 	f.onStream = cancel
+	f.mu.Unlock()
 	drv := New()
 	if _, err := drv.Poll(ctx, cfgFor(srv, "")); err != nil {
 		t.Fatal(err)
@@ -906,6 +908,9 @@ func TestExporterURL(t *testing.T) {
 		"http://192.0.2.10:9100/metrics":           "http://192.0.2.10:9100/fdb",
 		"http://192.0.2.10:9100/metrics?mib=1":     "http://192.0.2.10:9100/fdb?mib=1",
 		"https://proxy.test/sw%2F1/metrics?t=sw+1": "https://proxy.test/sw%2F1/fdb?t=sw+1",
+		"https://proxy.test/rack//sw/metrics":      "https://proxy.test/rack//sw/fdb",
+		"https://proxy.test/a/../metrics":          "https://proxy.test/a/../fdb",
+		"https://proxy.test/sw%2Fmetrics":          "",
 		"http://proxy.test/probe?target=sw1":       "",
 		"http://proxy.test/sw1-metrics":            "",
 	} {

@@ -298,6 +298,20 @@ describe('PortFaceplate', () => {
     expect(screen.getAllByText(/usually point to the cable/)).toHaveLength(1);
   });
 
+  it.each([
+    ['rx_pause', /cannot keep up/],
+    ['tx_pause', /cannot keep up/],
+    ['tx_collisions', /same speed and duplex/],
+    ['late_collisions', /same speed and duplex/],
+    ['rx_fragments', /usually point to the cable/],
+    ['rx_jabbers', /usually point to the cable/],
+    ['symbol_errors', /usually point to the cable/],
+  ])('says what %s points to, and nothing else', (name, hint) => {
+    wrap(faceplate([port(10, { counters: { ...counters, [name]: 1 } })]));
+    const hints = [/cannot keep up/, /same speed and duplex/, /usually point to the cable/];
+    expect(hints.filter((h) => screen.queryByText(h)).map(String)).toEqual([String(hint)]);
+  });
+
   it('explains no hardware counter at 0 and leaves out one the device does not report', () => {
     wrap(faceplate([port(10, { counters: { ...counters, rx_pause: 0 } })]));
     expect(screen.getByText('Pause frames received 0')).toBeInTheDocument();

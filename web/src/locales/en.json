@@ -5050,7 +5050,7 @@
   "netplane.port.hint": "Click any port to inspect VLANs, peer link, counters, and DOM",
   "netplane.port.hw.collisions": "Collisions {value}",
   "netplane.port.hw.collisionsHint": "Collisions are normal only on a half-duplex link. Otherwise, and when they are late, check that both ends use the same speed and duplex.",
-  "netplane.port.hw.damagedHint": "Damaged frames and signal errors usually point to the cable, a plug or the SFP module, above all when the number keeps rising. Damaged short frames also appear when one end uses full duplex and the other half duplex.",
+  "netplane.port.hw.damagedHint": "Damaged frames and signal errors usually point to the cable, a plug or the SFP module, above all when the number keeps rising. Damaged short frames also come from collisions: on a half-duplex link, or when only one end uses full duplex.",
   "netplane.port.hw.fragments": "Damaged short frames {value}",
   "netplane.port.hw.jabbers": "Damaged long frames {value}",
   "netplane.port.hw.lateCollisions": "Late collisions {value}",

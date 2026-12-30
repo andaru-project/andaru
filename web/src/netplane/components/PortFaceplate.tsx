@@ -55,7 +55,7 @@ function hardwareCounters(c: NonNullable<Link['counters']>) {
     [c.rx_jabbers, 'netplane.port.hw.jabbers', damaged],
     [c.symbol_errors, 'netplane.port.hw.symbolErrors', damaged],
   ] as const).flatMap(([value, key, hint]) =>
-    value == null ? [] : [{ text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
+    value == null ? [] : [{ key, text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
 }
 
 interface Props {
@@ -356,8 +356,8 @@ export function PortFaceplate({
                 <Stack gap={4} pt="xs" style={{ borderTop: '1px solid var(--np-border)' }}>
                   <Group gap="4px 16px" wrap="wrap">
                     <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.hw.title')}</Text>
-                    {selHardware.map(({ text }) => (
-                      <Text key={text} size="xs" ff="monospace">{text}</Text>
+                    {selHardware.map(({ key, text }) => (
+                      <Text key={key} size="xs" ff="monospace">{text}</Text>
                     ))}
                   </Group>
                   {[...new Set(selHardware.map(({ hint }) => hint))].map((hint) => hint && (
