@@ -558,15 +558,26 @@ path.traffic-sent {
 /* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
-  /* The table's header row stays for assistive technology, out of sight. So does the product's name, where the
-     header has no room: the mark alone carries it. */
+  /* The table's header row stays for assistive technology, out of sight. So do the product's name, which the mark
+     carries, and the word Connected, which its dot carries: the box's name needs their room. */
   .data-table thead,
-  .app-title {
+  .app-title,
+  .quiet-badge .mantine-Badge-label {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
     position: absolute;
     width: 1px;
+  }
+
+  /* The dot stands by the name, not by the notifications. */
+  .app-session {
+    flex-grow: 1;
+    justify-content: flex-end;
+  }
+
+  .quiet-badge {
+    margin-inline-end: auto;
   }
 
   .data-table,
