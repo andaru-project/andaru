@@ -170,6 +170,10 @@ describe('PfbFeedsScreen', () => {
       renderFeeds();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Failed only' }));
       expect(namesShown()).toEqual(['own']);
+      status = { ...failing, core: false, feeds: [{ id: 'id-own', checkedAt: '2026-12-30T08:00:00Z' }] };
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(await screen.findByText(/Last checked/)).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Failed only' })).toBeChecked();
       status = { core: false, feeds: [], failures: [] };
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Failed only' })).toBeNull());
@@ -235,6 +239,15 @@ describe('PfbFeedsScreen', () => {
       await waitFor(() => expect(namesShown()).toEqual(['isc']));
       expect(fetched.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
       expect(screen.queryByText(lost)).toBeNull();
+    });
+
+    it('says why the linked feed was not deleted, also when its family is another now', async () => {
+      routes({ ...mine, 'DELETE /api/v1/config/pfblockerng/ipFeeds/id-six': () => jsonResponse(503, { error: { code: 'STORE_UNAVAILABLE', message: 'Try again.' } }) });
+      renderFeeds(allCaps, '/pfblockerng/feeds?family=ipv4#feed-id-six');
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete six' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete feed' })).getByRole('button', { name: 'Delete feed' }));
+      expect(await screen.findByText('Try again.')).toBeInTheDocument();
+      expect(namesShown()).toEqual(['six', 'typed']);
     });
 
     it('keeps the linked feed marked when another is deleted', async () => {

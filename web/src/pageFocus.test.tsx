@@ -53,9 +53,11 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
 
   it('goes to the place that the address names when it opens there', async () => {
     fetchRoutes(routes);
-    render(<MemoryRouter initialEntries={['/network/clients#main']}>{shell}</MemoryRouter>);
-    await heading('Clients');
-    expect(document.getElementById('main')).toHaveFocus();
+    render(<MemoryRouter initialEntries={['/network/clients#place']}>{shell}</MemoryRouter>);
+    const place = document.createElement('section');
+    place.id = 'place';
+    (await heading('Clients')).after(place);
+    await waitFor(() => expect(place).toHaveFocus());
   });
 
   it('goes to the top and the heading of a page chosen in the menu', async () => {

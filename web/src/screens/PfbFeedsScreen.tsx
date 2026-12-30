@@ -188,7 +188,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
   const [filter, setFilter] = useState('');
   const [failedOnly, setFailedOnly] = useState(false);
   const navigate = useNavigate();
-  const { hash, search } = useLocation();
+  const { hash } = useLocation();
   const place = hash.slice(1);
   const gone = place.startsWith(feedAnchor('')) && !data.feeds.some((f) => feedAnchor(f.value.id) === place);
   const failure = (id: string) => status?.failures.find((x) => x.kind === 'feed' && x.id === id);
@@ -205,7 +205,7 @@ function SavedFeeds({ api, catalog, family, data, status, canWrite, onEdit, onCh
 
   async function remove({ value, version }: SavedObject<PfbFeed>) {
     // Whoever deletes the linked feed knows that it is gone. The router is slow to follow, so it goes first.
-    if (feedAnchor(value.id) === place) void navigate({ search }, { replace: true });
+    if (feedAnchor(value.id) === place) void navigate({ search: `?family=${family}` }, { replace: true });
     setBusy(true);
     setError('');
     try {
