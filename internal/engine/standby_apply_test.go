@@ -64,7 +64,9 @@ func standbyBench(t *testing.T) (*applyBench, *syncCoordinator) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(pfbtest.New(t).Socket, filepath.Join(b.root, pfblockerng.CoreSocket)); err != nil {
+	core := pfbtest.New(t)
+	core.Listen = []string{"10.0.1.19", "10.0.1.20"}
+	if err := os.Symlink(core.Socket, filepath.Join(b.root, pfblockerng.CoreSocket)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(b.root, "proc/net/unix"), []byte("0000000000000000: 00000002 00000000 00010000 0005 01 2 /run/pfblockerng-outpost/jobs.sock\n"), 0o644); err != nil {

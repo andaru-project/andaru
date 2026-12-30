@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
@@ -27,7 +27,9 @@ const (
 
 // pfblockerngStep runs a step of pfBlockerNG's, whose fault fails an apply but no restore: that would lose the configuration
 // that ran for an older one, and a long wait would leave the add-ons' check no time. systemd goes on with a restart or a stop
-// that it took and nobody waits for, and the engine tells Core of its settings until it takes them.
+// that it took and nobody waits for, and Core is told of its settings until it takes them, by the engine while a list is on and
+// by the address sync while pfB-DNS is. A stop that takes longer than it may leaves Unbound without port 53: the restore fails
+// then, and is tried again.
 // shortcut: a stop that never reaches systemd leaves both units running without a file until lists are on again or a reboot;
 // have an apply without lists stop them when that is seen to happen.
 func (r Realizer) pfblockerngStep(ctx context.Context, step func(context.Context) error) error {
@@ -45,16 +47,19 @@ func (r Realizer) pfblockerngStep(ctx context.Context, step func(context.Context
 // servesDNS says whether pfBlockerNG's Core answers DNS by set's settings file.
 func servesDNS(set []placed) bool {
 	f, ok := find(set, pfblockerng.SettingsFile)
-	if !ok {
-		return false
-	}
-	state, err := pfblockerng.ReadFile(f.data)
+	return ok && turnsDNSOn(f.data)
+}
+
+// turnsDNSOn says whether Core answers DNS by a settings file with this content.
+func turnsDNSOn(settings []byte) bool {
+	state, err := pfblockerng.ReadFile(settings)
 	return err == nil && state.ServesDNS
 }
 
 // stopPfBlockerNG stops Core and its Outpost when to has no settings file, and when to has Unbound answer DNS, which cannot
-// start while Core may have the port. With no DNS service Unbound does not start. It comes before the box's settings file goes, which says whether Core has it: systemd
-// does not look at the units' condition again when it restarts a program that ended.
+// start while Core may have the port. With no DNS service Unbound does not start. It comes before the box's settings file
+// goes, which says whether Core has it: systemd does not look at the units' condition again when it restarts a program that
+// ended.
 func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error {
 	held, ok := find(from, pfblockerng.SettingsFile)
 	if !ok {
@@ -65,8 +70,10 @@ func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error 
 			return nil
 		}
 		// A recovery does not know which file Core was last told of.
-		if data, err := os.ReadFile(r.Root + pfblockerng.SettingsFile); err == nil && placedDigest(held) != "" && !servesDNS([]placed{{path: pfblockerng.SettingsFile, data: data}}) {
-			return nil
+		if placedDigest(held) != "" {
+			if settings, err := os.ReadFile(r.Root + pfblockerng.SettingsFile); err == nil && !turnsDNSOn(settings) {
+				return nil
+			}
 		}
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", coreUnit, OutpostUnit); err != nil {
@@ -86,8 +93,14 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	prev, had := find(from, pfblockerng.SettingsFile)
 	same := had && placedDigest(prev) != "" && placedDigest(prev) == placedDigest(next)
 	dns := servesDNS(to)
-	if !r.runs(ctx, OutpostUnit) || !r.runs(ctx, coreUnit) {
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", OutpostUnit, coreUnit); err != nil {
+	var down []string
+	for _, unit := range []string{OutpostUnit, coreUnit} {
+		if !r.runs(ctx, unit) {
+			down = append(down, unit)
+		}
+	}
+	if len(down) > 0 {
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", append([]string{"restart"}, down...)...); err != nil {
 			return fmt.Errorf("start pfBlockerNG: %w", err)
 		}
 	} else if same && !dns { // the addresses that DNS is served on are in the platform document
@@ -105,17 +118,20 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 		return fmt.Errorf("pfBlockerNG's Core is not answering: %w", err)
 	}
 	// One just started has read the file; being told again changes nothing.
-	told, err := core.SettingsChanged(ctx)
-	if err != nil {
+	var told pfblockerng.DNSChange
+	if err := r.waitFor(ctx, func() (err error) {
+		told, err = core.SettingsChanged(ctx)
+		return err
+	}); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core does not take its settings: %w", err)
 	}
 	if !dns {
 		return nil
 	}
 	if err := r.waitFor(ctx, func() error {
-		err := r.dnsServes(ctx, core, told)
-		if errors.Is(err, errListener) {
-			r.tellPlatform(ctx) // the address came after Core had tried it
+		_, err := r.dnsFollows(ctx, core, told)
+		if errors.Is(err, errTellAgain) {
+			r.tellPlatform(ctx)
 		}
 		return err
 	}); err != nil {
@@ -124,41 +140,67 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	return nil
 }
 
-// errListener is an address of the box that pfB-DNS does not serve on.
-var errListener = errors.New("pfB-DNS does not serve on an address of the firewall")
+// errTellAgain is a fault of pfB-DNS that being told again of the platform may end, sooner than Core tries again itself.
+var errTellAgain = errors.New("pfB-DNS does not serve")
 
-// dnsServes fails unless pfB-DNS follows told and serves on each of its addresses that the box has.
-func (r Realizer) dnsServes(ctx context.Context, core pfblockerng.Client, told pfblockerng.DNSChange) error {
+// dnsFollows is what a pfB-DNS does that follows told and serves, and an error for one that does not.
+func (r Realizer) dnsFollows(ctx context.Context, core pfblockerng.Client, told pfblockerng.DNSChange) (pfblockerng.DNSStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	status, err := core.DNSStatus(ctx)
 	switch {
 	case err != nil:
-		return err
+		return status, err
+	case status.State == pfblockerng.DNSFailed:
+		return status, fmt.Errorf("%w: it did not start", errTellAgain)
 	case status.State != pfblockerng.DNSServing:
-		return fmt.Errorf("pfB-DNS is %s", status.State)
+		return status, fmt.Errorf("pfB-DNS is %s", status.State)
 	case !status.Follows(told):
-		return errors.New("pfB-DNS does not follow its settings yet")
-	case len(status.Refused) == 0:
+		return status, errors.New("pfB-DNS does not follow its settings yet")
+	}
+	return status, nil
+}
+
+// dnsServes fails unless pfB-DNS serves on each address of set's platform document that the box has. Without pfB-DNS in set
+// there is nothing to look at.
+func (r Realizer) dnsServes(ctx context.Context, set []placed) error {
+	platform, ok := find(set, pfblockerng.PlatformFile)
+	if !ok || !servesDNS(set) {
 		return nil
 	}
-	data, err := r.Run(ctx, "/usr/bin/ip", "-d", "-j", "address", "show")
+	listen, err := pfblockerng.ListenAddresses(platform.data)
 	if err != nil {
 		return err
 	}
-	links, err := host.ParseLinks(data)
+	status, err := r.dnsFollows(ctx, pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}, pfblockerng.DNSChange{})
+	if err != nil {
+		return err
+	}
+	links, err := r.links(ctx)
 	if err != nil {
 		return err
 	}
 	for _, l := range links {
 		for _, a := range l.Addresses {
 			// Nothing can be served on an address that another host may have.
-			if at, err := netip.ParseAddr(a.Address); err == nil && !a.Tentative && !a.DADFailed && slices.Contains(status.Refused, at) {
-				return fmt.Errorf("%w: %s", errListener, at)
+			if at, err := netip.ParseAddr(a.Address); err == nil && !a.Tentative && !a.DADFailed && slices.Contains(listen, at) && !slices.Contains(status.Listening, at) {
+				return fmt.Errorf("%w on %s", errTellAgain, at)
 			}
 		}
 	}
 	return nil
+}
+
+// dnsUnserved is why DNS is not served as set has it, nil when it is.
+func (r Realizer) dnsUnserved(ctx context.Context, set []placed) *msg.Error {
+	err := r.dnsServes(ctx, set)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errTellAgain) {
+		r.tellPlatform(ctx) // an address may have come after Core tried it
+	}
+	return msg.Wrap(activateFailed, err)
 }
 
 // outpostListens asks the kernel whether the Outpost's socket takes connections. It makes none: the Outpost talks to Core's

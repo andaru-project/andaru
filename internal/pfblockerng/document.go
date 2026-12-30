@@ -171,7 +171,7 @@ type IPSettings struct {
 	KillStates bool `json:"killStates"`
 }
 
-// Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
+// Read is the section of a declaration, or nil when no list in it is on. Core may still run then, to answer DNS (ForDNS).
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
 	if err != nil || !s.on() {

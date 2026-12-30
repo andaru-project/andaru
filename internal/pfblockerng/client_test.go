@@ -243,17 +243,18 @@ func TestClientDNSStatus(t *testing.T) {
 		`{"instance":"one","generation":2,"outcome":{"state":"failed"}}`:   true,
 		`{"instance":"two","generation":0,"outcome":{"state":"stopped"}}`:  true,
 	} {
-		if s, err := status(answer); err != nil || s.Follows(told) != follows || !strings.Contains(answer, `"`+s.State+`"`) || s.Refused != nil {
+		if s, err := status(answer); err != nil || s.Follows(told) != follows || !strings.Contains(answer, `"`+string(s.State)+`"`) || s.Listening != nil {
 			t.Errorf("%s: %+v %v", answer, s, err)
 		}
 	}
 	s, err := status(`{"instance":"one","generation":1,"outcome":{"state":"serving"},"status":{"listeners":[
-		{"transport":"udp","address":"127.0.0.1:53","state":"listening"},{"transport":"udp","address":"192.0.2.1:53","state":"error","error":"hunter2"},
-		{"transport":"tcp","address":"192.0.2.1:53","state":"error"},{"transport":"udp","address":"[2001:db8::1]:53","state":"error"}]}}`)
-	if want := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}; err != nil || !slices.Equal(s.Refused, want) {
-		t.Errorf("refused %v %v", s.Refused, err)
+		{"transport":"udp","address":"127.0.0.1:53","state":"listening"},{"transport":"udp","address":"192.0.2.1:53","state":"refused","error":"hunter2"},
+		{"transport":"tcp","address":"192.0.2.1:53","state":"listening"},{"transport":"udp","address":"[2001:db8::1]:53","state":"refused"}]}}`)
+	// On 192.0.2.1 for TCP alone, which is not to serve on it.
+	if want := []netip.Addr{netip.MustParseAddr("127.0.0.1")}; err != nil || !slices.Equal(s.Listening, want) {
+		t.Errorf("listening %v %v", s.Listening, err)
 	}
-	for _, answer := range []string{`{}`, `{"outcome":{"state":"hunter2"}}`, `{"outcome":{"state":"serving"},"status":{"listeners":[{"address":"hunter2","state":"error"}]}}`} {
+	for _, answer := range []string{`{}`, `{"outcome":{"state":"hunter2"}}`, `{"outcome":{"state":"serving"},"status":{"listeners":[{"address":"hunter2","state":"refused"}]}}`} {
 		if s, err := status(answer); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %+v %v", answer, s, err)
 		}

@@ -74,7 +74,11 @@ func golden(result Result) string {
 		if f.Owner != "" {
 			owner = " owner=" + f.Owner
 		}
-		fmt.Fprintf(&b, "### %s %s%s secret=%v sources=%s\n%s\n", f.Path, f.Mode, owner, f.Secret, strings.Join(f.Sources, ","), f.Real())
+		fmt.Fprintf(&b, "### %s %s%s secret=%v sources=%s\n", f.Path, f.Mode, owner, f.Secret, strings.Join(f.Sources, ","))
+		if f.Path == pfblockerng.SettingsFile { // long, and internal/pfblockerng has it in a golden file of its own
+			continue
+		}
+		fmt.Fprintf(&b, "%s\n", f.Real())
 		if f.Secret {
 			fmt.Fprintf(&b, "### %s (as shown)\n%s\n", f.Path, f.Content)
 		}

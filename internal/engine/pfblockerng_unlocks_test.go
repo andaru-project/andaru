@@ -154,7 +154,7 @@ func TestPfbUnlockRefused(t *testing.T) {
 	if w := call("GET", pfbUnlocksPath, ""); w.Code != 503 || !strings.Contains(w.Body.String(), "PFBLOCKERNG_UNAVAILABLE") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{}
 	refused(`{"address":"192.0.2.1","duration":"5m"}`, 409, "PFBLOCKERNG_OFF", "")
 	if w := call("GET", pfbUnlocksPath, ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"enabled":false,"queued":false,"unlocks":[]}` {
 		t.Fatalf("%d %s", w.Code, w.Body)

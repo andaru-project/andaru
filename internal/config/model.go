@@ -397,12 +397,12 @@ type staticLease struct {
 
 // dnsService is the DNS service for the firewall and the segments it serves; it names no backend.
 type dnsService struct {
-	Mode           string     `json:"mode"`
-	Upstreams      []upstream `json:"upstreams,omitempty"`
-	Segments       []string   `json:"segments"`
-	LocalDomain    string     `json:"localDomain,omitempty"`
-	SearchDomains  []string   `json:"searchDomains,omitempty"`
-	RegisterLeases *bool      `json:"registerLeases,omitempty"`
+	Mode           render.DNSMode `json:"mode"`
+	Upstreams      []upstream     `json:"upstreams,omitempty"`
+	Segments       []string       `json:"segments"`
+	LocalDomain    string         `json:"localDomain,omitempty"`
+	SearchDomains  []string       `json:"searchDomains,omitempty"`
+	RegisterLeases *bool          `json:"registerLeases,omitempty"`
 	// VirtualAddresses the DNS service also listens on.
 	VirtualAddresses []string `json:"virtualAddresses,omitempty"`
 }

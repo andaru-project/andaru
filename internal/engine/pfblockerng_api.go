@@ -254,7 +254,7 @@ var localeTag = regexp.MustCompile(`^[A-Za-z0-9-]{1,35}$`)
 // locale. Without a list that is on Core does not run, and the image's is read, whose texts are there in every locale. The
 // page asks when it opens and on Refresh.
 func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog, error) {
-	if file, err := a.updates.file(); err == nil && file.on {
+	if file, err := a.updates.file(); err == nil && file.Lists {
 		ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 		defer cancel()
 		catalog, err := a.updates.core.Catalog(ctx, locale)

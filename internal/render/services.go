@@ -56,7 +56,7 @@ type dhcpEntry struct {
 	} `json:"staticLeases"`
 }
 type dnsService struct {
-	Mode      string `json:"mode"`
+	Mode      DNSMode `json:"mode"`
 	Upstreams []struct {
 		Address, Protocol string
 		TLSName           string `json:"tlsName"`
@@ -101,7 +101,7 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 }
 
 // pfbDNS says whether pfB-DNS, in pfBlockerNG's Core, answers DNS, with Unbound behind it. In forward mode Unbound still does.
-func (r *renderer) pfbDNS() bool { return r.d.DNS != nil && r.d.DNS.Mode != "forward" }
+func (r *renderer) pfbDNS() bool { return r.d.DNS != nil && r.d.DNS.Mode != DNSForward }
 
 // services renders the DHCP server, the DNS service and the host's resolver.
 func (r *renderer) services() {
@@ -281,7 +281,7 @@ func (r *renderer) services() {
 		}
 		lines = append(lines, fmt.Sprintf("\tlocal-data: %q", fqdn+" 3600 IN "+record+" "+n.Address), fmt.Sprintf("\tlocal-data-ptr: %q", n.Address+" 3600 "+fqdn))
 	}
-	if d.DNS.Mode == "forward" {
+	if d.DNS.Mode == DNSForward {
 		tls := d.DNS.Upstreams[0].Protocol == "dot"
 		if tls {
 			lines = append(lines, "\ttls-cert-bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem")

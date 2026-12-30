@@ -49,8 +49,8 @@ func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	return static, leases
 }
 
-// withLeaseNames is set with the names that no generation holds in its platform document, those that Unbound has: of the DHCP clients,
-// and of static leases in a delegated prefix.
+// withLeaseNames is set with the names that no generation holds in its platform document, those that Unbound has: of the
+// DHCP clients, and of static leases in a delegated prefix.
 func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.PlatformFile })
 	if i < 0 {
@@ -86,12 +86,19 @@ func (r Realizer) placePlatform(set []placed) (bool, error) {
 
 // tellPlatform has a Core that runs read the platform document again and try its listeners whose addresses the box lacked. It
 // is told each time, whatever it was told before: what did not change costs Core next to nothing, and only Core knows what it
-// read and bound since its start. A Core that does not run reads the document when it starts. A fault is only logged, and the
+// read and bound since its start. With pfB-DNS on it reads its settings again too, which it may have missed: a restore goes on
+// without a Core that does not take them. A Core that does not run reads the document when it starts. A fault is only logged, and the
 // address sync, a minute later at most, tries again.
 func (r Realizer) tellPlatform(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, platformLimit)
 	defer cancel()
-	err := pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}.PlatformChanged(ctx)
+	core := pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}
+	var err error
+	if settings, unread := os.ReadFile(r.Root + pfblockerng.SettingsFile); unread == nil && turnsDNSOn(settings) {
+		_, err = core.SettingsChanged(ctx) // has it read both
+	} else {
+		err = core.PlatformChanged(ctx)
+	}
 	if err != nil && !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ECONNREFUSED) {
 		slog.Warn("tell pfBlockerNG's Core that the platform changed", "error", err)
 	}

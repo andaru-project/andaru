@@ -9,6 +9,8 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of add-ons' ports.
@@ -179,6 +181,11 @@ func hostListeners(d *declaration) []hostListener {
 		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
 		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
 		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
+	if d.DNS != nil && d.DNS.Mode != render.DNSForward {
+		// Unbound behind pfB-DNS, on loopback.
+		unbound := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
+		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, "DNS", unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, "DNS", unbound})
+	}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
