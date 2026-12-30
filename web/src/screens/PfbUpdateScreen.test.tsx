@@ -141,20 +141,29 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 
-  it('does not say whether an Update started when its answer is lost, and reads the state again', async () => {
-    let answer = (): Response | Error => new TypeError('connection reset');
+  it.each([
+    ['on the way to the browser', () => new TypeError('connection reset')],
+    ['behind the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } })],
+  ])('does not say whether an Update started when its answer is lost %s, and reads the state again', async (_, noAnswer) => {
+    let answer: () => Response | Error = noAnswer;
     let updating = false;
+    let read = Promise.resolve();
+    let release = () => {};
     fetchRoutes({
-      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, outpost: true, updating }),
+      '/api/v1/pfblockerng/status': async () => { await read; return jsonResponse(200, { ...status, outpost: true, updating }); },
       'POST /api/v1/pfblockerng/update': () => { updating = true; return answer(); },
     });
     renderUpdate();
     const button = await screen.findByRole('button', { name: 'Update now' });
+    read = new Promise((resolve) => { release = resolve; });
     fireEvent.click(button);
     const lost = await screen.findByRole('alert');
     expect(lost).toHaveTextContent('The Update may have started');
     expect(lost).toHaveTextContent('check below whether an Update started before you try again');
     expect(screen.queryByText('The Update was not started')).toBeNull();
+    // Nobody can ask again on the state from before the click.
+    expect(button).toBeDisabled();
+    release();
     expect(await screen.findByText('An Update is running.')).toBeInTheDocument();
 
     // An answer that refuses the next one is known again.
@@ -164,6 +173,15 @@ describe('PfbUpdateScreen', () => {
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     expect(await screen.findByText('The Update was not started')).toBeInTheDocument();
+    expect(screen.queryByText('The Update may have started')).toBeNull();
+
+    answer = noAnswer;
+    updating = false;
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await screen.findByText('The Update may have started');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
     expect(screen.queryByText('The Update may have started')).toBeNull();
   });
 

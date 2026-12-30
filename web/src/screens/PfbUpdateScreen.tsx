@@ -134,8 +134,8 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
       await status.reload();
     } catch (requestError) {
       if (!mounted.current) return;
-      if (requestError instanceof ApiError && requestError.status === 0) {
-        // Without an answer the Update may run. A read that fails too is repeated once the connection is back.
+      if (requestError instanceof ApiError && [0, 502].includes(requestError.status)) {
+        // Without an answer, here or at the web server (502), the Update may run. A read that fails too is repeated once the connection is back.
         setLost(true);
         await status.reload();
       } else reportError(requestError, onSessionLost, setError);
