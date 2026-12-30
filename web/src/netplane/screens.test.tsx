@@ -17,6 +17,7 @@ import { VlanFlowScreen } from './screens/VlanFlowScreen';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey } from './vlanUtils';
+import { badgeColor } from '../test/badge';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -95,6 +96,26 @@ describe('OverviewScreen', () => {
     );
     expect(screen.getByText('Clean')).toBeInTheDocument();
     expect(screen.getByText('All clear')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['with a VLAN report', emptyFlow, 'No problems found, but some readings are not up to date.'],
+    ['before the VLAN report', null, 'No problems found, but some readings are not up to date. VLAN flow analysis is not available yet.'],
+  ])('does not call it all clear while readings are missing, %s', (_, flow, line) => {
+    wrap(
+      <OverviewScreen
+        state={{ ...emptyState, devices: [device], missing_parts: [{ target_id: 't1', parts: ['fdb'] }] }}
+        topology={null}
+        flow={flow}
+        events={[]}
+        sseConnected
+        devicesById={new Map()}
+      />,
+    );
+    expect(badgeColor(screen.getByText('Some readings not up to date'))).toBe('gray');
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText(flow ? 'No problems found' : 'Unavailable').getAttribute('style')).toContain('dimmed');
+    for (const text of ['All clear', 'Clean']) expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 });
 
