@@ -4979,6 +4979,7 @@ export interface CatalogArgs {
   "updates.failed.at": Record<never, never>;
   "updates.failed.badge": Record<never, never>;
   "updates.failed.booted": Record<never, never>;
+  "updates.failed.changed": Record<never, never>;
   "updates.failed.found": Record<never, never>;
   "updates.failed.leftBadge": Record<never, never>;
   "updates.failed.logs": Record<never, never>;

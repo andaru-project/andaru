@@ -2,8 +2,8 @@ package generation
 
 import (
 	"context"
-	"errors"
 	"encoding/pem"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"

@@ -446,6 +446,7 @@ it.each([
   status = now;
   await userEvent.click(again);
   expect(await screen.findByRole('region', { name: 'Staged for next boot' })).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('has changed since this page was loaded');
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
 });
 

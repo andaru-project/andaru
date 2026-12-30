@@ -324,6 +324,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
       // Somebody else may have tried it again or staged another since this page read the status: a second rollback takes
       // the first back, and discards what is staged.
       if (retry && retryOf(await api.updateStatus()) !== kind) {
+        setActionError(t('updates.failed.changed'));
         await update.reload();
         return;
       }
