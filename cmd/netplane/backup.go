@@ -40,7 +40,7 @@ func runBackup(args []string) error {
 	}
 	passphrase := os.Getenv(passphraseEnv) // before the options, which may set a variable of any name
 	if *haOptions != "" {
-		if err := config.ApplyHAOptions(*haOptions); err != nil {
+		if _, err := config.ApplyHAOptions(*haOptions); err != nil {
 			return err
 		}
 	}

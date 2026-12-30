@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -62,7 +64,7 @@ func runServe(args []string) error {
 	cfgPath := fs.String("config", "", "Path to netplane YAML configuration file")
 	listen := fs.String("listen", "", "Override HTTP listen address (default 127.0.0.1:8099 without token, :8099 with token)")
 	dbPath := fs.String("db", "", "Where an older version kept its database; nothing is stored there")
-	haOptions := fs.String("ha-options", "", "Home Assistant add-on options.json to export as environment (api_token, secrets)")
+	haOptions := fs.String("ha-options", "", "Home Assistant add-on options.json: api_token and secrets are exported as environment, and config_file, once it exists, is the configuration unless --config names one")
 	allowUnauth := fs.Bool("allow-unauthenticated", false, "Allow serving the API without a token on non-loopback addresses")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -71,9 +73,14 @@ func runServe(args []string) error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	if *haOptions != "" {
-		if err := config.ApplyHAOptions(*haOptions); err != nil {
+		named, err := config.ApplyHAOptions(*haOptions)
+		if err != nil {
 			return err
 		}
+		if *cfgPath == "" {
+			*cfgPath = addonConfig(named)
+		}
+		deleteAddonDatabase(filepath.Dir(*haOptions), logger)
 	}
 
 	var cfg *config.Config
@@ -208,6 +215,30 @@ func isLoopbackListen(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// addonConfigFile is the add-on's configuration file when its options name none.
+const addonConfigFile = "/config/netplane.yaml"
+
+// addonConfig is the configuration file of the add-on, whose options name one, or "" while there is no such file: the
+// add-on starts without devices until it is written.
+func addonConfig(named string) string {
+	path := cmp.Or(named, addonConfigFile)
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return path
+}
+
+// deleteAddonDatabase deletes what earlier versions of the add-on had read from the devices. They kept it beside the
+// options, in a directory that is the add-on's own, out of the user's reach, and goes into Home Assistant's backups. An
+// add-on that cannot delete the files starts all the same.
+func deleteAddonDatabase(dir string, logger *slog.Logger) {
+	for _, name := range []string{"netplane.db", "netplane.db-wal", "netplane.db-shm"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("cannot delete the database of an older version", "error", err)
+		}
+	}
 }
 
 // ingressOnlyMode says the API answers only the ingress proxy: a Home Assistant add-on (its options given) without a

@@ -209,15 +209,15 @@ The `snmp` driver polls managed switches and routers over SNMP `v2c` (default) o
 ## Home Assistant
 
 The add-on in `andaru-project/netplane-ha` runs `ghcr.io/andaru-project/netplane-ha`, built from this Containerfile's
-`ha` target (`podman build --target ha --build-arg HASS_ARCH=amd64|aarch64 …`): the same binary on Alpine, run as root as Supervisor runs add-ons, by
-`ha-run.sh`. That script reads the add-on's options from `/data/options.json` (`api_token`, `secrets`, `config_file`)
-and starts without targets until the config file exists. With no `api_token`, the add-on's default, the API answers
-only Home Assistant's ingress proxy. Each release publishes and signs it beside this image. Its package follows the
-repository's visibility, public, so Supervisor pulls it anonymously.
+`ha` target (`podman build --target ha --build-arg HASS_ARCH=amd64|aarch64 …`): the same binary on the same base, run
+as root as Supervisor runs add-ons. `netplane serve --ha-options` reads the add-on's options from `/data/options.json`
+(`api_token`, `secrets`, `config_file`) and starts without targets until the config file exists. With no `api_token`,
+the add-on's default, the API answers only Home Assistant's ingress proxy. Each release publishes and signs it beside
+this image. Its package follows the repository's visibility, public, so Supervisor pulls it anonymously.
 
 The add-on's secrets are in its options, so `netplane backup` (above) needs `--ha-options /data/options.json` when it
-runs in the add-on's container. After a `netplane restore`, enter each line of the env file as an entry of the
-`secrets` option.
+runs in the add-on's container. The image has no shell: run `/usr/bin/netplane` itself there, with `docker exec`. After
+a `netplane restore`, enter each line of the env file as an entry of the `secrets` option.
 
 ## Verify
 

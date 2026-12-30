@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 )
 
 // The devices are in the configuration file, and their credentials in the environment or the add-on's options, as they
-// were in every older version: the devices are read with them, and no file changes, the old database included.
+// were in every older version: the devices are read with them, and no file changes. The old database stays too, but in
+// the add-on, whose folder it is in.
 func TestUpgradeKeepsDevicesAndCredentials(t *testing.T) {
 	const name, credential = "NETPLANE_TEST_UPGRADE_TOKEN", "TEST_ONLY"
 	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,32 +29,38 @@ func TestUpgradeKeepsDevicesAndCredentials(t *testing.T) {
 	defer device.Close()
 	for _, tc := range []struct {
 		name string
-		args func(t *testing.T, dir string) []string // that say where the credential is
+		args func(t *testing.T, dir, cfg string) []string // that say where the configuration and the credential are
+		gone []string
 	}{
-		{"standalone", func(t *testing.T, _ string) []string {
+		{"standalone", func(t *testing.T, _, cfg string) []string {
 			t.Setenv(name, credential)
-			return nil
-		}},
-		{"add-on", func(t *testing.T, dir string) []string {
+			return []string{"--config", cfg}
+		}, nil},
+		{"add-on", func(t *testing.T, dir, cfg string) []string {
 			unset(t, name)
 			options := filepath.Join(dir, "options.json")
-			writeText(t, options, `{"api_token":"","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
+			writeText(t, options, `{"config_file":"`+cfg+`","api_token":"","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
 			// The add-on without a token serves only Home Assistant's proxy, which no test can be.
 			return []string{"--ha-options", options, "--allow-unauthenticated"}
-		}},
+		}, []string{"netplane.db", "netplane.db-wal", "netplane.db-shm"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			args := tc.args(t, dir)
 			cfg, database := filepath.Join(dir, "netplane.yaml"), filepath.Join(dir, "netplane.db")
+			args := tc.args(t, dir, cfg)
 			writeText(t, cfg, `targets: [{id: fw, driver: andaru, endpoint: "`+device.URL+`", settings: {allow_insecure_http: true}, secrets: {api_token: "${`+name+`}"}}]`)
-			writeText(t, database, "of an older version")
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				writeText(t, database+suffix, "of an older version")
+			}
 			kept := map[string]string{}
 			files, err := os.ReadDir(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, file := range files {
+				if slices.Contains(tc.gone, file.Name()) {
+					continue
+				}
 				path := filepath.Join(dir, file.Name())
 				kept[path] = readText(t, path)
 			}
@@ -64,7 +72,7 @@ func TestUpgradeKeepsDevicesAndCredentials(t *testing.T) {
 			address := listener.Addr().String()
 			_ = listener.Close()
 			ended := make(chan error, 1)
-			go func() { ended <- runServe(append(args, "--config", cfg, "--db", database, "--listen", address)) }()
+			go func() { ended <- runServe(append(args, "--db", database, "--listen", address)) }()
 			var answer *http.Response
 			for answer == nil {
 				select {
