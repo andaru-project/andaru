@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Menu, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ApiClient, reportError, withoutAnswer } from './api';
+import { ApiClient, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
@@ -124,7 +124,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const navigate = useNavigate();
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
   const [accountError, setAccountError] = useState('');
-  const [signOutError, setSignOutError] = useState<{ title: string; text: string } | null>(null);
+  const [signOutError, setSignOutError] = useState('');
   // WireGuard client private keys generated in this authenticated session stay strictly in memory (never persisted or sent to the appliance) and are cleared on logout/session loss.
   const [wgClientPrivateKeys, setWgClientPrivateKeys] = useState<Record<string, string>>({});
 
@@ -293,11 +293,11 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   };
 
   async function signOut() {
-    setSignOutError(null);
+    setSignOutError('');
     try {
       await onLogout();
     } catch (error) {
-      reportError(error, onSessionLost, (text) => setSignOutError({ title: withoutAnswer(error) ? t('shell.signOutUnknown') : t('shell.signOutFailed'), text }));
+      reportError(error, onSessionLost, setSignOutError);
       window.scrollTo(0, 0); // the message is at the top of the page, the menu at hand everywhere
     }
   }
@@ -383,7 +383,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
       navBadges={navBadges}
     >
       <Stack>
-        {signOutError && <Alert color="red" role="alert" title={signOutError.title}>{signOutError.text}</Alert>}
+        {signOutError && <Alert color="red" role="alert" title={t('shell.signOutFailed')}>{signOutError}</Alert>}
         {accountError && <Alert color="red" role="alert" title={t('shell.accountFailed')}>{accountError}</Alert>}
         {/* Review and apply owns these controls on its own page. */}
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}

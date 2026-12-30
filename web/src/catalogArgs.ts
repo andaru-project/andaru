@@ -546,6 +546,7 @@ export interface CatalogArgs {
   "app.replaced.title": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
+  "app.signOutUnknown": Record<never, never>;
   "app.signedOut": Record<never, never>;
   "app.unavailable.retry": Record<never, never>;
   "app.unavailable.title": Record<never, never>;
@@ -4734,7 +4735,6 @@ export interface CatalogArgs {
   "shell.safeMode.title": Record<never, never>;
   "shell.sessionDetails": Record<never, never>;
   "shell.signOutFailed": Record<never, never>;
-  "shell.signOutUnknown": Record<never, never>;
   "shell.timeZoneNote": Record<never, never>;
   "shell.title": Record<never, never>;
   "shell.trial.text": Record<never, never>;
