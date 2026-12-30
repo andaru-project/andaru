@@ -206,7 +206,6 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   const [unlocked, setUnlocked] = useState(false);
   const [saveError, setSaveError] = useState('');
   const editButton = useRef<HTMLButtonElement>(null);
-  const pageTitle = useRef<HTMLHeadingElement>(null);
   const layout = arrange(all.map((widget) => widget.id), edited ?? preferences.data?.dashboard);
   const placed = layout.order.flatMap((id) => allowed.filter((widget) => widget.id === id));
   const shown = placed.filter((widget) => !layout.hidden.includes(widget.id));
@@ -250,7 +249,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   function dismiss() {
     setDismissed(true);
     store({ gettingStartedDismissed: true });
-    (editButton.current ?? pageTitle.current)?.focus();
+    editButton.current?.focus();
   }
   const snapshot = zoneMap.data?.snapshot;
   const showGettingStarted = snapshot && changes && preferences.data && !dismissed && preferences.data.gettingStartedDismissed !== true;
@@ -296,7 +295,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={2} ref={pageTitle} tabIndex={-1}>{t('page.root')}</Title>
+        <Title order={2}>{t('page.root')}</Title>
         {allowed.length > 0 && <Group gap="xs">
           {unlocked && <Button size="xs" variant="default" onClick={() => save({})}>{t('dashboard.layout.reset')}</Button>}
           {/* The name says what a press does, so it is not also a pressed button. */}
