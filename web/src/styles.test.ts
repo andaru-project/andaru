@@ -140,7 +140,7 @@ it('marks the chosen tab when the system forces its colours', () => {
 
 it.each([
   ['the chosen segment', '.mantine-SegmentedControl-indicator', 'background: Highlight;'],
-  ['its text, also disabled, and its focus ring', '.mantine-SegmentedControl-label[data-active]', '--mantine-color-disabled-color: HighlightText; --mantine-primary-color-filled: CanvasText; color: HighlightText; forced-color-adjust: none;'],
+  ['its text, also disabled, and its focus ring', '.mantine-SegmentedControl-input:checked + .mantine-SegmentedControl-label', '--mantine-color-disabled-color: HighlightText; --mantine-primary-color-filled: CanvasText; color: HighlightText; forced-color-adjust: none;'],
   ['the frame of the segments', '.mantine-SegmentedControl-root', 'border: 1px solid CanvasText;'],
   ['a tick', '.mantine-Checkbox-icon', 'color: CanvasText !important;'],
   ['the frame of a switch', '.mantine-Switch-track', 'border: 1px solid CanvasText;'],

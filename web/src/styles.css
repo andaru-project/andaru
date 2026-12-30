@@ -1302,9 +1302,9 @@ main h2:focus-visible {
     background: Highlight;
   }
 
-  /* Without the system's own box behind the text, which would cover the mark. Mantine's own colours for a label in a
-     disabled fieldset and for the focus ring would then come through. */
-  .mantine-SegmentedControl-label[data-active] {
+  /* Without the system's own box behind the text, which would cover the mark. Mantine's own colours for a disabled
+     label, which it does not mark as active, and for the focus ring would then come through. */
+  .mantine-SegmentedControl-input:checked + .mantine-SegmentedControl-label {
     --mantine-color-disabled-color: HighlightText;
     --mantine-primary-color-filled: CanvasText;
     color: HighlightText;
