@@ -946,7 +946,7 @@ main h2:focus-visible {
   outline-offset: 2px;
 }
 
-/* So does an alert that says why what was pressed did not work. */
+/* An alert that takes the focus, such as one that says why what was pressed did not work. */
 .mantine-Alert-root:focus-visible {
   outline: 2px solid var(--mantine-color-text);
   outline-offset: 2px;

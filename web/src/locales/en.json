@@ -1132,7 +1132,7 @@
   "certificates.what.tlsCrypt": "TLS-Crypt key",
   "changes.activating": "Applying saved version {version}…",
   "changes.apply": "Apply saved version {version}",
-  "changes.applyLost.text": "Its state is unknown until the firewall answers again.",
+  "changes.applyLost.text": "Its state is unknown. If it started, it shows on this page once the firewall answers.",
   "changes.applyLost.title": "Connection lost during the apply",
   "changes.applyOf": "Apply {id} of saved version {version}.",
   "changes.applyResult": "Apply {id}: {state}.",

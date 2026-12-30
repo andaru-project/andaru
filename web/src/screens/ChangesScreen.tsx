@@ -35,7 +35,10 @@ function FindingsList({ findings }: { findings: Finding[] }) {
 
 // Refusal is why the last press of Apply applied nothing, as far as this page knows.
 interface Refusal {
-  title: string;
+  version: string;
+  // lost says that no answer came, or none that can be read: an apply newer than lastApply then answers in its place.
+  lost: boolean;
+  lastApply: string;
   // message is empty when the findings say it all.
   message: string;
   findings: Finding[];
@@ -53,7 +56,7 @@ function RefusalAlert({ refusal, canChangeRole, button }: { refusal: Refusal; ca
     ref.current?.focus();
   }, [button]);
   return (
-    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.title}>
+    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
       <Stack gap="xs">
         {refusal.message && <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>}
         {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
@@ -142,9 +145,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       void reloadReview();
     } catch (error) {
       const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
-      // An answer that cannot be read says as little about the apply as none.
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
-      const refuse = (message: string) => setRefusal({ title: lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: reviewed }), message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: latest?.id ?? '0', message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -187,7 +189,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const applyShown = detail && changes;
-  const refusalAlert = refusal && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} button={applyButton} />;
+  const answered = refusal?.lost && newer(latest?.id ?? '0', refusal.lastApply);
+  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} button={applyButton} />;
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -268,7 +271,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.preview.title')}</Title>
-            {changes.preview.findings.length === 0 && !refusal && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
+            {changes.preview.findings.length === 0 && !(refusalAlert && refusal.version === detail.reviewed) && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
             {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
             {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
             {refusalAlert}
