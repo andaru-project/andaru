@@ -363,7 +363,7 @@ SH
 other_device() {
 	token=$(openssl rand -hex 16)
 	check "another device is added" 200 '.id == "gate-device"' POST /api/v1/fleet/targets "$(jq -nc --arg endpoint "http://$DEVICE" --arg token "$token" \
-		'{id: "gate-device", name: "Gate device", driver: "andaru", endpoint: $endpoint, settings: {allow_insecure_http: true}, secrets: {api_token: $token}}')"
+		'{id: "gate-device", name: "Gate device", driver: "andaru", endpoint: $endpoint, settings: {allow_insecure_http: true}, secrets: {api_token: $token}, expected_version: "0"}')"
 	check "the box reads the other device" 200 '.consecutive_failures == 0 and .last_success' POST /api/v1/fleet/targets/gate-device/poll
 	check "the other device is shown" 200 '[.devices[] | select(.target_id == "gate-device") | .online] == [true]' GET /api/v1/fleet/state
 	grep -qx "Authorization: Bearer $token" "$work/device.log" || fail "the device was not given its credentials: $(cat "$work/device.log")"
