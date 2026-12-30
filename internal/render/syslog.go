@@ -23,8 +23,8 @@ const (
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 )
 
-// coredumpMessageID is the message ID of systemd-coredump's report of a crash.
-const coredumpMessageID = "fc2e22bc6ee647b6b90729ab34a250b1"
+// CoredumpMessageID is the message ID of systemd-coredump's report of a crash.
+const CoredumpMessageID = "fc2e22bc6ee647b6b90729ab34a250b1"
 
 // syslogUnit selects a unit's own entries, and systemd's and systemd-coredump's reports about it. A crash report names
 // the unit and has its message ID in fields any program can send, so its writer must be systemd-coredump. That gives up
@@ -34,7 +34,7 @@ func syslogUnit(units ...string) string {
 	for _, u := range units {
 		out = append(out, fmt.Sprintf(`$!_SYSTEMD_UNIT == %[1]q or ($!_PID == "1" and $!UNIT == %[1]q)`+
 			` or ($!_UID == "0" and $!OBJECT_SYSTEMD_UNIT == %[1]q)`+
-			` or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == %[2]q and $!_SELINUX_CONTEXT startswith "system_u:system_r:systemd_coredump_t:")`, u, coredumpMessageID))
+			` or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == %[2]q and $!_SELINUX_CONTEXT startswith "system_u:system_r:systemd_coredump_t:")`, u, CoredumpMessageID))
 	}
 	return strings.Join(out, "\n  or ")
 }

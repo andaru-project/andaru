@@ -582,6 +582,10 @@ as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2
 	journalctl --namespace=firewall -q -o cat | grep 'max 512M'" ||
 	fail "a service's <3> line is not an error, the kernel's log holds logged packets, or the firewall log's journal does not have the size that services.jq sets: $(echo "$out" | tail -n 20)"
 
+# An update is on trial only when there is an image that passed to go back to. Before the first staging, which would fail
+# after its 202 if the check wrote its result just then, and before the crash below, which would hold the check up.
+as_root installed 700 'sh update.sh passed 1' || fail "the installed image has not passed its check: $(echo "$out" | tail -n 20)"
+
 log "a service's crash report at the syslog server"
 # The made-up report is written first, and rsyslog sends in the journal's order: once the crash's has arrived, the
 # other one would have too. The server's file is emptied for that: no earlier crash is taken for this one.
@@ -599,9 +603,6 @@ log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens
 check "the services' configuration is live" 200 '.pointers.confirmed == .pointers.live' GET /api/v1/applies
 change=$(jq -er .pointers.live "$work/body")
-# An update is on trial only when there is an image that passed to go back to. Before the first staging, which would fail
-# after its 202 if the check wrote its result just then.
-as_root installed 700 'sh update.sh passed 1' || fail "the installed image has not passed its check: $(echo "$out" | tail -n 20)"
 serve_update
 as_root registry 60 "sh update.sh registry $repo $REGISTRY" || fail "the box's registry settings: $(echo "$out" | tail -n 20)"
 update stage 202 .

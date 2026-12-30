@@ -62,7 +62,7 @@ func dnsMatches(coredumpUIDs ...string) []string {
 		"+", "_SYSTEMD_UNIT=" + core, "SYSLOG_IDENTIFIER=pfblockerng",
 		// journald's count of what its rate limit dropped.
 		"+", "_SYSTEMD_UNIT=systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT=" + core,
-		"+", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"}
+		"+", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=" + render.CoredumpMessageID}
 	for _, uid := range coredumpUIDs {
 		matches = append(matches, "_UID="+uid)
 	}

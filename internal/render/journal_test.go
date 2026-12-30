@@ -141,17 +141,16 @@ func TestSyslogUnitReports(t *testing.T) {
 	report := func(unit, messageID, label string) map[string]string {
 		return map[string]string{"_UID": "978", "COREDUMP_UNIT": unit, "MESSAGE_ID": messageID, "_SELINUX_CONTEXT": label}
 	}
-	const crash = "fc2e22bc6ee647b6b90729ab34a250b1"
 	for _, test := range []struct {
 		name   string
 		fields map[string]string
 		want   bool
 	}{
 		// journald found no unit of a writer that had exited.
-		{"a crash", report("unbound.service", crash, coredump), true},
-		{"a crash an ordinary user claims", report("unbound.service", crash, user), false},
-		{"a crash claimed without a label", report("unbound.service", crash, ""), false},
-		{"another unit's crash", report("kea-dhcp4.service", crash, coredump), false},
+		{"a crash", report("unbound.service", CoredumpMessageID, coredump), true},
+		{"a crash an ordinary user claims", report("unbound.service", CoredumpMessageID, user), false},
+		{"a crash claimed without a label", report("unbound.service", CoredumpMessageID, ""), false},
+		{"another unit's crash", report("kea-dhcp4.service", CoredumpMessageID, coredump), false},
 		{"another message of systemd-coredump's", report("unbound.service", "other", coredump), false},
 		{"root's about the unit", map[string]string{"_UID": "0", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, true},
 		{"systemd-coredump's about the unit", map[string]string{"_UID": "978", "OBJECT_SYSTEMD_UNIT": "unbound.service", "_SELINUX_CONTEXT": coredump}, false},
@@ -182,11 +181,11 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 		}
 		return false
 	}
-	var or func() bool
+	var condition func() bool
 	operand := func() bool {
 		tok := next()
 		if tok == "(" {
-			v := or()
+			v := condition()
 			if next() != ")" {
 				t.Fatalf("unbalanced %s", expr)
 			}
@@ -208,21 +207,21 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 			return false
 		}
 	}
-	and := func() bool {
+	// "and" and "or" have one precedence in rsyslog's grammar, and group from the left.
+	condition = func() bool {
 		v := operand()
-		for peek("and") {
-			v = operand() && v
+		for {
+			switch {
+			case peek("and"):
+				v = operand() && v
+			case peek("or"):
+				v = operand() || v
+			default:
+				return v
+			}
 		}
-		return v
 	}
-	or = func() bool {
-		v := and()
-		for peek("or") {
-			v = and() || v
-		}
-		return v
-	}
-	v := or()
+	v := condition()
 	if len(tokens) != 0 {
 		t.Fatalf("%s: left %q", expr, tokens)
 	}
