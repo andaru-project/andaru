@@ -348,8 +348,10 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 		t.Fatalf("wrong CSRF credential: %v", err)
 	}
 	// Another page of the session gets the same token, which is not the session's own secret.
-	if token, err := s.SessionCSRF(ctx, sessionSelector, sessionSecret, 7); err != nil || token != csrfSelector+"."+csrfSecret {
-		t.Fatalf("a second page's CSRF token differs from the first one's, or: %v", err)
+	if token, err := s.SessionCSRF(ctx, sessionSelector, sessionSecret, 7); err != nil {
+		t.Fatal(err)
+	} else if token != csrfSelector+"."+csrfSecret {
+		t.Fatal("a second page's CSRF token differs from the first one's")
 	}
 	// It follows from the session's secret, not from its selector, which others may see.
 	if selector, secret := csrfCredentials(secretBytes); csrfSelector+"."+csrfSecret != credentialPair(selector[:], secret[:]) {
@@ -924,5 +926,17 @@ func TestLimiterRowsExpireSaturateAndSurviveRestart(t *testing.T) {
 	}
 	if _, err = s.AuthenticatePassword(ctx, "otherlogin", "incorrect-password-2026", "198.51.100.88", 1); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("expired source row did not release overload: %v", err)
+	}
+}
+
+// The token is HMAC-SHA256 of two labels with the session's secret as the key, worked out here without this package.
+func TestCSRFTokenIsAKeyedHashOfTheSessionSecret(t *testing.T) {
+	key := make([]byte, sessionSecretBytes)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	selector, secret := csrfCredentials(key)
+	if got, want := credentialPair(selector[:], secret[:]), "MphaDnNV-YqkM1wVTs3r-y4MrN8KsxBI6mDIQrRdSDg.cO1Cb-TzxQNuj7cY_FHE01zyBSXuzr4yvZpOOmBc7D0"; got != want {
+		t.Fatalf("token %s, want %s", got, want)
 	}
 }

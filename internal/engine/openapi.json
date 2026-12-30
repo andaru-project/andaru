@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something is refused with 409 UPDATE_TRIAL (engine.update.trial). Every request signed in with a session cookie, reads included, is refused with 403 CSRF_FAILED when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -203,7 +203,7 @@
             "description": "Session is missing or invalid"
           },
           "403": {
-            "description": "The account has neither configuration.read nor notifications.read"
+            "description": "The account has neither configuration.read nor notifications.read, or X-Andaru-CSRF is not the token of the cookie's session (CSRF_FAILED)"
           },
           "405": {
             "$ref": "#/components/responses/MethodNotAllowed"
@@ -14631,6 +14631,7 @@
                 "enum": [
                   "FORBIDDEN",
                   "CSRF_FAILED",
+                  "IDENTITY_UNAVAILABLE",
                   "NOT_FOUND",
                   "METHOD_NOT_ALLOWED",
                   "INVENTORY_UNAVAILABLE",
@@ -15818,7 +15819,7 @@
     },
     "responses": {
       "OtherSession": {
-        "description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED): the browser has signed in again since the page loaded",
+        "description": "The request carries X-Andaru-CSRF, which a read need not, and it is not the token of the cookie's session (CSRF_FAILED), as when the browser has signed in again since the page loaded",
         "content": {
           "application/json": {
             "schema": {

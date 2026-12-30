@@ -55,7 +55,16 @@ func (f *signInFixture) signedIn(t *testing.T) *browserTab {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &session) != nil {
 		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
 	}
-	return &browserTab{f: f, cookie: cookieNamed(w, webSessionCookie), token: session.CSRFToken}
+	return &browserTab{f: f, cookie: sessionCookie(t, w), token: session.CSRFToken}
+}
+
+func sessionCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookie := cookieNamed(w, webSessionCookie)
+	if cookie == nil {
+		t.Fatalf("a sign-in gave no session: %d %s", w.Code, w.Body)
+	}
+	return cookie
 }
 
 func wantStatus(t *testing.T, what string, w *httptest.ResponseRecorder, want int) {
@@ -81,21 +90,22 @@ func TestAPageOfAnEndedSessionGetsNothingFromTheNextOne(t *testing.T) {
 	f := newSignInFixture(t)
 	for _, next := range []struct {
 		name   string
-		signIn func() *http.Cookie
+		signIn func(t *testing.T) *http.Cookie
 	}{
-		{"another account", func() *http.Cookie { _, w := f.signIn(t); return cookieNamed(w, webSessionCookie) }},
-		{"the same account", func() *http.Cookie { return f.signedIn(t).cookie }},
+		{"another account", func(t *testing.T) *http.Cookie { _, w := f.signIn(t); return sessionCookie(t, w) }},
+		{"the same account", func(t *testing.T) *http.Cookie { return f.signedIn(t).cookie }},
 	} {
 		t.Run(next.name, func(t *testing.T) {
 			first := f.signedIn(t)
 			second := first.open(t)
 			wantStatus(t, "the first account's save", first.send(http.MethodPut, ownPreferences, `{"of":"operator"}`), http.StatusOK)
 			wantStatus(t, "signing out", second.send(http.MethodDelete, "/api/v1/session", ""), http.StatusNoContent)
-			*first.cookie = *next.signIn()
+			*first.cookie = *next.signIn(t)
 			second = second.open(t)
 			wantStatus(t, "the next account's save", second.send(http.MethodPut, ownPreferences, `{"of":"next"}`), http.StatusOK)
 
 			assertAPIError(t, first.send(http.MethodPut, ownPreferences, `{"of":"the old page"}`), http.StatusForbidden, "CSRF_FAILED")
+			assertAPIError(t, first.send(http.MethodDelete, "/api/v1/session", ""), http.StatusForbidden, "CSRF_FAILED")
 			for _, path := range []string{ownPreferences, "/api/v1/session", "/api/v1/sessions", updateTrialPath, appliesPath} {
 				assertAPIError(t, first.send(http.MethodGet, path, ""), http.StatusForbidden, "CSRF_FAILED")
 			}
@@ -110,15 +120,11 @@ func TestAPageOfAnEndedSessionGetsNothingFromTheNextOne(t *testing.T) {
 func TestASaveNeedsTheTokenOfItsOwnSession(t *testing.T) {
 	f := newSignInFixture(t)
 	own, other := f.signedIn(t), f.signedIn(t)
-	for name, token := range map[string]string{"no token": "", "the token of another session": other.token} {
-		for method, path := range map[string]string{http.MethodPut: ownPreferences, http.MethodDelete: "/api/v1/session"} {
-			w := (&browserTab{f: f, cookie: own.cookie, token: token}).send(method, path, `{"of":"nobody"}`)
-			if t.Logf("%s, %s %s", name, method, path); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"CSRF_FAILED"`) {
-				t.Errorf("answered %d %s", w.Code, w.Body)
-			}
-		}
+	for _, token := range []string{"", other.token} {
+		page := &browserTab{f: f, cookie: own.cookie, token: token}
+		assertAPIError(t, page.send(http.MethodPut, ownPreferences, `{"of":"nobody"}`), http.StatusForbidden, "CSRF_FAILED")
+		assertAPIError(t, page.send(http.MethodDelete, "/api/v1/session", ""), http.StatusForbidden, "CSRF_FAILED")
 	}
-	for name, tab := range map[string]*browserTab{"own": own, "other": other} {
-		wantStatus(t, "a save with the "+name+" session's token", tab.send(http.MethodPut, ownPreferences, `{}`), http.StatusOK)
-	}
+	wantStatus(t, "a save in the first session", own.send(http.MethodPut, ownPreferences, `{}`), http.StatusOK)
+	wantStatus(t, "a save in the second session", other.send(http.MethodPut, ownPreferences, `{}`), http.StatusOK)
 }
