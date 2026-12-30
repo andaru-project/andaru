@@ -192,7 +192,7 @@ async function resetBox(answer: () => Response, offer: object) {
 }
 
 it('says after a factory reset how to come back, at the address, also after a try to sign in', async () => {
-  await resetBox(() => jsonResponse(202, { state: 'resetting' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
+  await resetBox(() => jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443' });
   const notice = await screen.findByRole('status');
   expect(notice).toHaveTextContent('The box is restarting.');
   expect(notice).toHaveFocus();

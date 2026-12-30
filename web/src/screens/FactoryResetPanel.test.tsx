@@ -32,12 +32,21 @@ async function fill(current: string, confirmation: string, before?: (dialog: HTM
 
 it('says what is lost and sends both passwords, then ends the session', async () => {
   const api = newApi();
-  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting', url });
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026');
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered);
   expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url, certain: true });
+});
+
+it('says where the reset brings the box back, not where the offer said it would', async () => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting', url: 'https://10.9.8.1:8443' });
+  const onStarted = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url: 'https://10.9.8.1:8443', certain: true });
 });
 
 it('says before the passwords what is kept and where the box comes back, and starts at the current password', async () => {
@@ -266,8 +275,8 @@ it('drops the answer to an offer asked for before the dialog was closed', async 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   const dialog = await openDialog();
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
-  fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []));
-  await Promise.resolve();
+  // act returns once React has rendered what the refusal led to, so an answer that was not dropped shows by then.
+  await act(async () => { fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', [])); });
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
 });
 
