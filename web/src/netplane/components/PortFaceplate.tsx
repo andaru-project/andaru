@@ -13,7 +13,7 @@ import {
   useComputedColorScheme,
 } from '@mantine/core';
 import { useMemo, useState } from 'react';
-import { t } from '../../i18n';
+import { locale, t } from '../../i18n';
 import {
   type Device,
   formatBps,
@@ -38,6 +38,25 @@ import {
 } from '../vlanUtils';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
+
+const number = new Intl.NumberFormat(locale);
+
+/** The counters only some devices report, each with what a value other than 0 points to. */
+function hardwareCounters(c: NonNullable<Link['counters']>) {
+  const pause = t('netplane.port.hw.pauseHint');
+  const collisions = t('netplane.port.hw.collisionsHint');
+  const damaged = t('netplane.port.hw.damagedHint');
+  return ([
+    [c.rx_pause, 'netplane.port.hw.rxPause', pause],
+    [c.tx_pause, 'netplane.port.hw.txPause', pause],
+    [c.tx_collisions, 'netplane.port.hw.collisions', collisions],
+    [c.late_collisions, 'netplane.port.hw.lateCollisions', collisions],
+    [c.rx_fragments, 'netplane.port.hw.fragments', damaged],
+    [c.rx_jabbers, 'netplane.port.hw.jabbers', damaged],
+    [c.symbol_errors, 'netplane.port.hw.symbolErrors', damaged],
+  ] as const).flatMap(([value, key, hint]) =>
+    value == null ? [] : [{ key, text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
+}
 
 interface Props {
   device: Device;
@@ -175,6 +194,7 @@ export function PortFaceplate({
   const selPeer = selected
     ? findPeerForLink(topology, devicesById, device.id, selected.if_name, selLag?.name ?? selected.lag_group_id)
     : null;
+  const selHardware = selected?.counters ? hardwareCounters(selected.counters) : [];
   const selAnoms: VLANFlowFinding[] = selected
     ? findingsForPort(findings, device.id, selected.if_name, selected.lag_group_id)
     : [];
@@ -331,6 +351,20 @@ export function PortFaceplate({
                   </Text>
                 </Stat>
               </div>
+
+              {selHardware.length > 0 && (
+                <Stack gap={4} pt="xs" style={{ borderTop: '1px solid var(--np-border)' }}>
+                  <Group gap="4px 16px" wrap="wrap">
+                    <Text size="11px" fw={700} tt="uppercase" c="dimmed">{t('netplane.port.hw.title')}</Text>
+                    {selHardware.map(({ key, text }) => (
+                      <Text key={key} size="xs" ff="monospace">{text}</Text>
+                    ))}
+                  </Group>
+                  {[...new Set(selHardware.map(({ hint }) => hint))].map((hint) => hint && (
+                    <Text key={hint} size="xs" c="dimmed">{hint}</Text>
+                  ))}
+                </Stack>
+              )}
 
               <Group
                 gap="xs"
