@@ -45,7 +45,7 @@ const (
 	CheckNetwork    Check = "network"
 	CheckService    Check = "service" // a unit runs
 	CheckAnswer     Check = "answer"  // and does its work
-	CheckRestart    Check = "restart" // and was not started again since the look before
+	CheckRestart    Check = "restart" // and was not started again since the last look with another fault
 )
 
 // Fault is a check of the box's health that fails, and what it looked at: a unit or an interface.
