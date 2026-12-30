@@ -258,8 +258,8 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
                         <Text size="sm" fw={600} ff="monospace">{f.name}</Text>
-                        <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>
                         {failed && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
+                        <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>
                       </Group>
                       {f.description && <Text size="xs" c="dimmed">{f.description}</Text>}
                     </Table.Td>
@@ -269,7 +269,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">
-                            <Badge className="wide-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
+                            <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
                             {failed.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(failed.since, timeZone) })}</Text>}
                             <Anchor component={Link} to="/pfblockerng/update" size="xs">{t('page.pfblockerng.update')}</Anchor>
                           </Group>
@@ -278,7 +278,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       )}
                       {checked && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>}
                     </Table.Td>
-                    <Table.Td className={failed ? undefined : 'beside'} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
+                    <Table.Td className={`${used ? 'labelled' : ''} ${failed ? '' : 'beside'}`} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
                     <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">

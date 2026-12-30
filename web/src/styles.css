@@ -688,6 +688,10 @@ path.traffic-sent {
     grid-column: 1;
   }
 
+  .compact td:first-child:not(:has(~ .row-actions)) {
+    grid-column: 1 / -1;
+  }
+
   .compact td.row-actions {
     grid-column: 2;
     grid-row: 1;
@@ -721,20 +725,21 @@ path.traffic-sent {
   }
 
   .compact td.labelled {
+    align-items: baseline;
+    column-gap: 0.35em;
+    display: flex;
     font-size: var(--mantine-font-size-xs);
   }
 
   .compact td.labelled[data-label]::before {
     clip-path: none;
-    display: inline;
+    flex: none;
     letter-spacing: normal;
-    margin-inline-end: 0.35em;
     position: static;
     text-transform: none;
   }
 
-  .compact td.labelled > * {
-    display: inline;
+  .compact td.labelled > .mantine-Text-root {
     font-size: inherit;
   }
 
@@ -773,10 +778,6 @@ path.traffic-sent {
   .compact.rules td.row-actions {
     grid-column: 4;
     grid-row: 2 / span 2;
-  }
-
-  .wide-only {
-    display: none;
   }
 
   /* An interface on a narrow screen: its name and state on one line, then the device and the addresses. */

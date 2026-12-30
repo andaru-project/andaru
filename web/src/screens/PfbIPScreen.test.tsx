@@ -80,7 +80,7 @@ describe('PfbIPScreen', () => {
     await screen.findByText('Drop', { selector: 'p' });
     const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
-    // Once beside the name, for a phone, and once in the state: the styles show one of the two.
+    // Once in the state, and once beside the name, where the styles show it on a phone only.
     expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b)])).toEqual([['Name', 'red'], ['State', 'red']]);
   });
 
