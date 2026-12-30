@@ -79,7 +79,7 @@ type fleetService struct {
 	saved chan struct{}
 	old   *oldTargets // what older versions left, nil once it is moved
 
-	idle   map[string]bool // devices removed or disabled whose last state is still to be deleted; mutateMu guards it
+	idle   map[string]bool // devices removed, disabled or moved to another address whose last state is still to be deleted; mutateMu guards it
 	pruned bool            // pruneState ran, once the saved devices were first known; mutateMu guards it
 
 	mutateMu    sync.Mutex // serializes changes of the devices, across the saved configuration, targets and the poller
@@ -247,15 +247,16 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 		for _, device := range devices {
 			cfg := targetConfig(device, f.addrs)
 			old, known := f.targets[cfg.ID]
+			if cfg.Enabled {
+				delete(f.idle, cfg.ID)
+			}
 			if cfg.Generation = old.Generation; !known || !sameTarget(old, cfg) {
 				changed = true
 				cfg.Generation = f.poller.Supersede(cfg.ID)
-				if !cfg.Enabled {
+				// Another device may answer at a new address, such as one a restore brings under this ID.
+				if !cfg.Enabled || known && (old.Driver != cfg.Driver || old.Endpoint != cfg.Endpoint) {
 					f.idle[cfg.ID] = true
 				}
-			}
-			if cfg.Enabled {
-				delete(f.idle, cfg.ID)
 			}
 			next[cfg.ID] = cfg
 		}
@@ -272,7 +273,7 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 	// Cleared only now that no poll of the old configuration can store the state again.
 	for id := range f.idle {
 		if err := f.store.DeleteTarget(context.WithoutCancel(ctx), id); err != nil {
-			f.logger.Error("the last state of a device no longer polled stays until the next save or start", "target", id, "error", err)
+			f.logger.Error("the last state of a device no longer polled, or polled elsewhere, stays until the next save or start", "target", id, "error", err)
 			continue
 		}
 		delete(f.idle, id)
