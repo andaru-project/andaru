@@ -171,31 +171,51 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-it.each([
-  ['the engine refuses it', () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } }), 'You are still signed in', 'Try again later.'],
-  ['the engine does not answer the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } }), 'Andaru did not confirm that you signed out', 'Not available.'],
-  ['no answer comes', () => new TypeError('offline'), 'Andaru did not confirm that you signed out', 'Cannot reach the Andaru service.'],
-])('keeps the page and says so when %s on a sign-out, and signs out on the next try', async (_, failed, title, text) => {
-  let ready = false;
-  const fetchMock = fetchRoutes({
-    '/api/v1/session': session([]),
-    'DELETE /api/v1/session': () => (ready ? new Response(null, { status: 204 }) : failed()),
-  });
+async function signOutAnswers(first: () => Response | Error) {
+  let answer = first;
+  const fetchMock = fetchRoutes({ '/api/v1/session': session([]), 'DELETE /api/v1/session': () => answer() });
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   render(<App />);
   const signOut = async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   };
+  await signOut();
+  const signedOut = async () => {
+    expect(await screen.findByText('You signed out.')).toBeInTheDocument();
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
+    expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
+  };
+  return { signOut, signedOut, next: (then: () => Response | Error) => { answer = then; } };
+}
+const refusedSignOut = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } });
 
-  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+it('keeps the page and says so when a sign-out is refused, and signs out on the next try', async () => {
+  const { signOut, signedOut, next } = await signOutAnswers(refusedSignOut);
+  expect(await screen.findByRole('alert', { name: 'You are still signed in' })).toHaveTextContent('Try again later.');
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+  next(() => new Response(null, { status: 204 }));
   await signOut();
-  expect(await screen.findByRole('alert', { name: title })).toHaveTextContent(text);
-  expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
-  ready = true;
-  await signOut();
-  expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
-  const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
-  expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
+  await signedOut();
+});
+
+it.each([
+  ['the engine does not answer the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Not available.', details: [] } }), 'Not available.'],
+  ['no answer comes', () => new TypeError('offline'), 'Cannot reach the Andaru service.'],
+])('closes the page and says that it is not certain when %s on a sign-out, until a try is answered', async (_, lost, text) => {
+  const { signedOut, next } = await signOutAnswers(lost);
+  expect(await screen.findByRole('alert', { name: 'Andaru did not confirm that you signed out' })).toHaveTextContent(text);
+  expect(screen.queryByRole('button', { name: 'Account (admin)' })).not.toBeInTheDocument();
+
+  // The first try may have ended the session, so a refusal of the next one does not say that it is still there.
+  next(refusedSignOut);
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Try again later.')).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'Andaru did not confirm that you signed out' })).toBeInTheDocument();
+
+  next(() => new Response(null, { status: 204 }));
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await signedOut();
 });
 
 it('offers a retry instead of the sign-in form when the service cannot answer yet, and keeps the session', async () => {

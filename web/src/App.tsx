@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { safeExternalHttpUrl } from './addons';
-import { ApiClient, ApiError, apiErrorMessage } from './api';
+import { ApiClient, ApiError, apiErrorMessage, withoutAnswer } from './api';
 import { chooseLocale, t } from './i18n';
 import { openReturnPath } from './pages';
 import type { FactoryResetStarted } from './screens/FactoryResetPanel';
@@ -48,8 +48,9 @@ export function App() {
   // sign in.
   const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
-  // Why the page could not ask for the session when it started; the person may still be signed in.
-  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: string } | null>(null);
+  // Why the page does not know whether the person is signed in: it could not ask when it started, or no answer came to a
+  // sign-out.
+  const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -70,7 +71,7 @@ export function App() {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async function connect() {
     setLoading(true);
     setUnreachable(null);
     try {
@@ -80,12 +81,13 @@ export function App() {
       setSession(current);
       setNotice(null);
     } catch (error) {
+      const retry = () => { void connect(); };
       if (error instanceof ApiError && error.status === 401) {
         setSession(null);
       } else if (error instanceof ApiError && error.status === 0) {
-        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry: t('app.disconnected.retry') });
+        setUnreachable({ title: t('app.disconnected.title'), text: t('app.disconnected.text'), retry, label: t('app.disconnected.retry') });
       } else {
-        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry: t('app.unavailable.retry') });
+        setUnreachable({ title: t('app.unavailable.title'), text: apiErrorMessage(error), retry, label: t('app.unavailable.retry') });
       }
     } finally {
       setLoading(false);
@@ -119,15 +121,23 @@ export function App() {
     return current;
   }
 
-  // A refused sign-out leaves the session open, here too: the shell says so.
-  async function logout() {
-    await api.logout();
+  // A refused sign-out leaves the session open, here too: the shell says so. Without an answer it may have worked, so
+  // nothing of the session stays in view, and a later refusal does not tell either.
+  async function logout(again = false) {
+    try {
+      await api.logout();
+    } catch (error) {
+      if (!again && !withoutAnswer(error)) throw error;
+      setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
+      return;
+    }
+    setUnreachable(null);
     setNotice({ text: t('app.signedOut'), tone: 'info' });
     setSession(null);
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={() => void connect()}>{unreachable.retry}</Button></Stack></Alert></Container>;
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }
