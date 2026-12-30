@@ -135,8 +135,35 @@ func TestSyslogAndaruByTrustedFields(t *testing.T) {
 	}
 }
 
-// rsyslogMatch evaluates the part of rsyslog's script language the Andaru source uses ($!field == "text", and, or,
-// parentheses) over an entry's fields, as imjournal hands them: a field it lacks is empty.
+// The reports about a unit that others write, as journald records them on a box.
+func TestSyslogUnitReports(t *testing.T) {
+	const coredump, user = "system_u:system_r:systemd_coredump_t:s0", "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023"
+	report := func(unit, messageID, label string) map[string]string {
+		return map[string]string{"_UID": "978", "COREDUMP_UNIT": unit, "MESSAGE_ID": messageID, "_SELINUX_CONTEXT": label}
+	}
+	const crash = "fc2e22bc6ee647b6b90729ab34a250b1"
+	for _, test := range []struct {
+		name   string
+		fields map[string]string
+		want   bool
+	}{
+		// journald found no unit of a writer that had exited.
+		{"a crash", report("unbound.service", crash, coredump), true},
+		{"a crash an ordinary user claims", report("unbound.service", crash, user), false},
+		{"a crash claimed without a label", report("unbound.service", crash, ""), false},
+		{"another unit's crash", report("kea-dhcp4.service", crash, coredump), false},
+		{"another message of systemd-coredump's", report("unbound.service", "other", coredump), false},
+		{"root's about the unit", map[string]string{"_UID": "0", "OBJECT_SYSTEMD_UNIT": "unbound.service"}, true},
+		{"systemd-coredump's about the unit", map[string]string{"_UID": "978", "OBJECT_SYSTEMD_UNIT": "unbound.service", "_SELINUX_CONTEXT": coredump}, false},
+	} {
+		if got := rsyslogMatch(t, syslogUnit("unbound.service"), test.fields); got != test.want {
+			t.Errorf("%s: forwarded %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
+// rsyslogMatch evaluates the sources' field comparisons and boolean operators over an entry as imjournal hands it
+// to the ruleset. A field it lacks is empty.
 func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 	t.Helper()
 	tokens := regexp.MustCompile(`[()]|"(?:[^"\\]|\\.)*"|[^\s()]+`).FindAllString(expr, -1)
@@ -167,10 +194,19 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 		}
 		op, lit := next(), next()
 		want, err := strconv.Unquote(lit)
-		if err != nil || op != "==" || !strings.HasPrefix(tok, "$!") {
+		if err != nil || !strings.HasPrefix(tok, "$!") {
 			t.Fatalf("not a field test: %s %s %s", tok, op, lit)
 		}
-		return fields[tok[2:]] == want
+		value := fields[tok[2:]]
+		switch op {
+		case "==":
+			return value == want
+		case "startswith":
+			return strings.HasPrefix(value, want)
+		default:
+			t.Fatalf("unsupported field test: %s %s %s", tok, op, lit)
+			return false
+		}
 	}
 	and := func() bool {
 		v := operand()

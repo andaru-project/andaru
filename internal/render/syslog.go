@@ -23,13 +23,18 @@ const (
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 )
 
-// syslogUnit selects a unit's entries as journalctl --unit does: its own, and systemd's and systemd-coredump's about it
-// (a coredump entry by its message ID).
+// coredumpMessageID is the message ID of systemd-coredump's report of a crash.
+const coredumpMessageID = "fc2e22bc6ee647b6b90729ab34a250b1"
+
+// syslogUnit selects a unit's own entries, and systemd's and systemd-coredump's reports about it. A crash report names
+// the unit and has its message ID in fields any program can send, so its writer must be systemd-coredump. That gives up
+// root before it writes, and may have exited when journald looks up its unit; its SELinux label comes with the entry.
 func syslogUnit(units ...string) string {
 	var out []string
 	for _, u := range units {
 		out = append(out, fmt.Sprintf(`$!_SYSTEMD_UNIT == %[1]q or ($!_PID == "1" and $!UNIT == %[1]q)`+
-			` or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == %[1]q or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))`, u))
+			` or ($!_UID == "0" and $!OBJECT_SYSTEMD_UNIT == %[1]q)`+
+			` or ($!COREDUMP_UNIT == %[1]q and $!MESSAGE_ID == %[2]q and $!_SELINUX_CONTEXT startswith "system_u:system_r:systemd_coredump_t:")`, u, coredumpMessageID))
 	}
 	return strings.Join(out, "\n  or ")
 }
