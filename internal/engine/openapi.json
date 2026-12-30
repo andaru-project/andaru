@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something is refused with 409 UPDATE_TRIAL (engine.update.trial). Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something is refused with 409 UPDATE_TRIAL (engine.update.trial). Every request signed in with a session cookie, reads included, is refused with 403 CSRF_FAILED when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -14630,6 +14630,7 @@
                 "type": "string",
                 "enum": [
                   "FORBIDDEN",
+                  "CSRF_FAILED",
                   "NOT_FOUND",
                   "METHOD_NOT_ALLOWED",
                   "INVENTORY_UNAVAILABLE",

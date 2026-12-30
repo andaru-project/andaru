@@ -397,8 +397,8 @@ func (s *store) ValidateCSRF(ctx context.Context, sessionSelector, sessionSecret
 }
 
 // SessionCSRF returns the session's CSRF token, which a page asks for when it loads. That counts as activity. A session
-// from before the token followed from its secret has another one stored and must sign in again to write: an update of
-// the box ends every session.
+// from before the token followed from its secret has another one stored, but none outlives the update: its reboot ends
+// every session.
 func (s *store) SessionCSRF(ctx context.Context, sessionSelector, sessionSecret string, authorizationEpoch uint64) (string, error) {
 	if _, err := s.AuthenticateSession(ctx, sessionSelector, sessionSecret, authorizationEpoch, true); err != nil {
 		return "", err
