@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -41,12 +42,46 @@ var logSources = map[string][]string{
 	// The packets that rules log are in a journal of their own (internal/firewalllog).
 	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
-	"dns":      {"--unit=unbound.service"},
+	"dns":      dnsMatches(coredumpUIDs("/etc/passwd", "/usr/lib/passwd")...),
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
 	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>, cert-sync in
 	// andaru-realize-cert-sync), which it would expand to thousands of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
 	// (journalctl(1)).
 	"andaru": andaruMatches(),
+}
+
+// dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, by the filter that
+// --unit stands for in systemd 262, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
+// Andaru source, so its unit alone does not tell. A crash report names the unit in a field any program can send, so its
+// writer must be one of coredumpUIDs.
+func dnsMatches(coredumpUIDs ...string) []string {
+	const unbound, core = "unbound.service", "pfblockerng-core.service"
+	matches := []string{"--namespace=+dns", "_SYSTEMD_UNIT=" + unbound,
+		"+", "_SYSTEMD_CGROUP=/init.scope", "UNIT=" + unbound,
+		"+", "_UID=0", "OBJECT_SYSTEMD_UNIT=" + unbound,
+		"+", "_SYSTEMD_UNIT=" + core, "SYSLOG_IDENTIFIER=pfblockerng",
+		// journald's count of what its rate limit dropped.
+		"+", "_SYSTEMD_UNIT=systemd-journald@dns.service", "OBJECT_SYSTEMD_UNIT=" + core,
+		"+", "COREDUMP_UNIT=" + unbound, "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"}
+	for _, uid := range coredumpUIDs {
+		matches = append(matches, "_UID="+uid)
+	}
+	return matches
+}
+
+// coredumpUIDs are the users whose crash reports journalctl's --unit believes: root and systemd-coredump, if one of the
+// passwd files names it. An image keeps its system accounts in /usr/lib/passwd (nss-altfiles), which os/user does not
+// read in a binary built without cgo.
+func coredumpUIDs(passwd ...string) []string {
+	for _, file := range passwd {
+		data, _ := os.ReadFile(file)
+		for line := range strings.Lines(string(data)) {
+			if f := strings.Split(line, ":"); len(f) > 2 && f[0] == "systemd-coredump" {
+				return []string{"0", f[2]}
+			}
+		}
+	}
+	return []string{"0"}
 }
 
 // andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, and each of

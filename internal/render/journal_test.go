@@ -23,6 +23,17 @@ func TestJournalRetention(t *testing.T) {
 	if f.Content != "[Journal]\nMaxRetentionSec=7day\n" || f.Mode != "0644" || !slices.Equal(f.Sources, []string{"/logs"}) {
 		t.Fatalf("drop-in %+v", f)
 	}
+	// The DNS log's journal keeps as many days. Its drop-in replaces the image's file whole, so all else is as there.
+	f = metricsFile(t, r, JournaldDNSDropIn)
+	image, err := os.ReadFile("../../packaging/systemd/journald@dns.conf.d/50-andaru.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := regexp.MustCompile(`(?m)^#.*\n`).ReplaceAllString(string(image), "")
+	lines := func(s string) []string { return slices.Sorted(strings.Lines(s)) }
+	if want := strings.Replace(settings, "=30day", "=7day", 1); !slices.Equal(lines(f.Content), lines(want)) || f.Mode != "0644" || !slices.Equal(f.Sources, []string{"/logs"}) {
+		t.Fatalf("the DNS log's drop-in %+v, want %q", f, want)
+	}
 }
 
 // The firewall log's drop-in comes with its settings only, and holds both limits, as it replaces the image's file whole:
@@ -61,7 +72,7 @@ func TestSyslogForwarding(t *testing.T) {
 		return slices.ContainsFunc(r.Files, func(f File) bool { return f.Path == path })
 	}
 	off := with(map[string]any{"enabled": false, "host": "logs.example.com", "transport": "udp", "sources": []any{"dns"}})
-	if has(off, SyslogConf) || has(off, SyslogFirewallConf) || has(off, JournaldDropIn) {
+	if has(off, SyslogConf) || has(off, SyslogFirewallConf) || has(off, SyslogDNSConf) || has(off, JournaldDropIn) || has(off, JournaldDNSDropIn) {
 		t.Fatal("files for a disabled forwarding")
 	}
 	for name, c := range map[string]struct {
@@ -70,14 +81,14 @@ func TestSyslogForwarding(t *testing.T) {
 		files   map[string]string // the configurations and their goldens
 	}{
 		"syslog-udp": {map[string]any{"host": "logs.example.com", "transport": "udp", "sources": []any{"andaru", "firewall", "dhcp", "dns"}}, []string{"/logs"},
-			map[string]string{SyslogConf: "syslog-udp", SyslogFirewallConf: "syslog-udp-firewall"}},
-		"syslog-tcp":    {map[string]any{"host": "192.0.2.10", "port": 1514, "transport": "tcp", "sources": []any{"dns"}}, []string{"/logs"}, map[string]string{SyslogConf: "syslog-tcp"}},
+			map[string]string{SyslogConf: "syslog-udp", SyslogFirewallConf: "syslog-udp-firewall", SyslogDNSConf: "syslog-udp-dns"}},
+		"syslog-tcp":    {map[string]any{"host": "192.0.2.10", "port": 1514, "transport": "tcp", "sources": []any{"dns"}}, []string{"/logs"}, map[string]string{SyslogConf: "syslog-tcp", SyslogDNSConf: "syslog-tcp-dns"}},
 		"syslog-tls":    {map[string]any{"host": "logs.example.com", "transport": "tls", "sources": []any{"dhcp"}}, []string{"/logs"}, map[string]string{SyslogConf: "syslog-tls"}},
 		"syslog-tls-ca": {map[string]any{"host": "logs.example.com", "transport": "tls", "sources": []any{"firewall"}, "caId": ca}, []string{"/logs", "/pki"}, map[string]string{SyslogFirewallConf: "syslog-tls-ca"}},
 	} {
 		c.f["enabled"] = true
 		r := with(c.f)
-		for _, path := range []string{SyslogConf, SyslogFirewallConf} {
+		for _, path := range []string{SyslogConf, SyslogFirewallConf, SyslogDNSConf} {
 			golden, ok := c.files[path]
 			if has(r, path) != ok {
 				t.Fatalf("%s: %s is rendered: %v", name, path, !ok)
@@ -100,7 +111,7 @@ func TestSyslogForwarding(t *testing.T) {
 // Forwarding sends Andaru's entries, not another program's that names itself as one of Andaru's: told by the fields
 // journald sets (systemd.journal-fields(7)), never by the identifier alone.
 func TestSyslogAndaruByTrustedFields(t *testing.T) {
-	i := slices.IndexFunc(syslogSources, func(s struct{ name, match string }) bool { return s.name == "andaru" })
+	i := slices.IndexFunc(syslogSources, func(s struct{ name, conf, match string }) bool { return s.name == "andaru" })
 	for _, e := range []struct {
 		name   string
 		fields map[string]string

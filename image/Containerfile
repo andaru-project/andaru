@@ -131,6 +131,7 @@ COPY packaging/systemd/sshd.service.d/ /usr/lib/systemd/system/sshd.service.d/
 COPY packaging/systemd/networkd.conf.d/ /usr/lib/systemd/networkd.conf.d/
 COPY packaging/systemd/journald.conf.d/ /usr/lib/systemd/journald.conf.d/
 COPY packaging/systemd/journald@firewall.conf.d/ /usr/lib/systemd/journald@firewall.conf.d/
+COPY packaging/systemd/journald@dns.conf.d/ /usr/lib/systemd/journald@dns.conf.d/
 COPY packaging/iproute2/andaru.conf /usr/share/iproute2/rt_protos.d/andaru.conf
 COPY packaging/tmpfiles.d/andaru.conf /usr/lib/tmpfiles.d/andaru.conf
 COPY packaging/sysusers.d/andaru.conf /usr/lib/sysusers.d/andaru.conf

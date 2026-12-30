@@ -114,7 +114,7 @@ func (r Realizer) renamedMetrics(ctx context.Context, g Generation, set []placed
 
 // confUnits are the listener, node_exporter, the rsyslogs and sshd, each with the file runOn runs it on.
 var confUnits = []struct{ unit, conf string }{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf},
-	{syslogFirewallUnit, syslogFirewallConf}, {sshUnit, sshConf}}
+	{syslogFirewallUnit, syslogFirewallConf}, {syslogDNSUnit, syslogDNSConf}, {sshUnit, sshConf}}
 
 // bootMetrics queues confUnits behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {

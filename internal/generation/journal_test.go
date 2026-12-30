@@ -5,14 +5,15 @@ import (
 	"testing"
 )
 
-// journals are the drop-ins of the two journals, and what makes each journald read its own.
+// journals are the drop-ins of the journals, and what makes each journald read its own.
 var journals = []struct{ dropIn, reread string }{
 	{journaldDropIn, "systemctl reload systemd-journald.service"},
 	{journaldFirewallDropIn, "systemctl try-restart systemd-journald@firewall.service"},
+	{journaldDNSDropIn, "systemctl try-restart systemd-journald@dns.service"},
 }
 
 // A journald reads its settings again when its drop-in comes, changes or goes, and is left alone otherwise, also when
-// the other's changes.
+// another's changes.
 func TestJournalSettings(t *testing.T) {
 	for i, j := range journals {
 		if !allowed(j.dropIn) || modeFor(j.dropIn) != "0644" {
@@ -39,8 +40,14 @@ func TestJournalSettings(t *testing.T) {
 			if err := b.r.Confirm(t.Context(), id); err != nil {
 				t.Fatal(err)
 			}
-			if got := b.net.ran(j.reread); got != s.reads || b.net.ran(journals[1-i].reread) != 0 {
-				t.Errorf("%s, step %d: read %d times: %q", j.dropIn, k, got, b.net.argv)
+			for l, other := range journals {
+				want := 0
+				if l == i {
+					want = s.reads
+				}
+				if got := b.net.ran(other.reread); got != want {
+					t.Errorf("%s, step %d: %q ran %d times: %q", j.dropIn, k, other.reread, got, b.net.argv)
+				}
 			}
 		}
 	}
