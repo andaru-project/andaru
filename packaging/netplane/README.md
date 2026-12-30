@@ -170,7 +170,8 @@ The `opnsense` driver reads OPNsense 25.1 or later through its core REST API. Cr
 The `rtlplayground` driver is built for the firmware's small 8051 MCU, which keeps one web connection (shared with its web UI), one exporter connection (shared with Prometheus) and four login sessions:
 
 - Enable the exporter on the switch (`prometheus on`). Every poll reads ports, counters, SFP DOM, temperatures and identity from `http://<host>:9100/metrics`, one request, without logging in.
-- Optionally set the `password` secret to add LLDP, LAG, the management IP and the forwarding table. The driver then keeps a single login session and refreshes that data every 5 to 15 minutes. The firmware has no TLS, so this also needs `allow_insecure_http: true`.
+- Firmware that serves `http://<host>:9100/fdb` also gives its forwarding table there, in one request and without logging in. The driver reads it when the number of learned addresses in `/metrics` changes, and at least every 15 minutes. With a custom `metrics_url`, `fdb` is taken from the same folder as `metrics`.
+- Optionally set the `password` secret to add LLDP, LAG and the management IP, and on firmware without `/fdb` the forwarding table. The driver then keeps a single login session and refreshes that data every 5 to 15 minutes. The firmware has no TLS, so this also needs `allow_insecure_http: true`.
 - Polls run about every 30 seconds at most (a manual poll from the API is not limited), one request at a time, and the driver never calls endpoints that change the switch's state. A wrong password costs one refused login every 2 minutes.
 - Limits of the firmware: `/lldp.json` lists only as many neighbours as fit its 2.5 kB reply (about 4 to 5 with long names). The driver's session lives in memory, so each netplane restart takes a new login slot; the old one ages out after the switch's `session_timeout`.
 

@@ -13,10 +13,13 @@
 // So the driver:
 //   - reads link state, speed, counters, SFP DOM, temperatures and identity from the public
 //     /metrics exporter, once per poll;
+//   - reads the forwarding table from the exporter's public /fdb, in one request, when the
+//     number of learned addresses in /metrics changed and otherwise on a slow schedule;
 //   - only with a password, logs in when it holds no session and refreshes LLDP, LAG,
-//     system information and the forwarding table on slow schedules, replaying the cached
-//     results in every snapshot; a failing data set backs off on its own, and a refused login
-//     or an unreachable web server pauses all JSON work;
+//     system information and, on firmware without /fdb, the forwarding table page by page,
+//     on slow schedules, replaying the cached results in every snapshot; a failing data set
+//     backs off on its own, and a refused login or an unreachable web server pauses all
+//     JSON work;
 //   - sends one request at a time with a pause between requests;
 //   - never calls the endpoints that change state (/l2_del.json, /reset, /cmd, /config, uploads).
 package rtlplayground
@@ -24,6 +27,7 @@ package rtlplayground
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -89,6 +93,9 @@ type target struct {
 	lag                      *lagReply
 	info                     *infoReply
 	fdb                      []l2Entry
+
+	streamNext time.Time // no scheduled /fdb request before this
+	fdbCounts  string    // learnedCounts when /fdb was last read; "" after a failure
 }
 
 // expire drops cached data that has not refreshed for three periods, so a broken login
@@ -188,6 +195,17 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		st.jsonNext = time.Time{} // a corrected password need not wait out the old pause
 	}
 	st.password = c.password
+	counts := learnedCounts(samples)
+	if !now.Before(st.streamNext) || (st.fdbCounts != "" && counts != st.fdbCounts) {
+		err := c.fetchFDBStream(ctx, st, mURL)
+		if done := time.Now(); err == nil {
+			st.fdbS.ok, st.fdbS.next = done, done.Add(fdbEvery)
+			st.streamNext, st.fdbCounts = st.fdbS.next, counts
+		} else if ctx.Err() == nil {
+			// Older firmware has no /fdb: the paged walk below serves the table when it is due.
+			st.streamNext, st.fdbCounts = done.Add(fdbEvery/2), ""
+		}
+	}
 	if c.password != "" && !now.Before(st.jsonNext) {
 		// Best effort: a failure keeps that data set's cache. A refused login, a rejected
 		// session or a transport failure (the web server's only slot busy or dead) pauses all
@@ -491,6 +509,69 @@ func (c *client) fetchFDB(ctx context.Context, st *target) error {
 		idx = int(last) + 1
 	}
 	return errors.New("rtlplayground /l2.json: page limit reached")
+}
+
+// learnedCounts is the exporter's number of learned addresses of every port, comparable
+// between polls; "" when the switch reports none (RTL836x, older firmware).
+func learnedCounts(samples []sample) string {
+	var b strings.Builder
+	for _, s := range samples {
+		if s.name == "rtlplayground_fdb_learned_entries" {
+			fmt.Fprintf(&b, "%s=%s ", s.labels["device"], s.raw)
+		}
+	}
+	return b.String()
+}
+
+// fetchFDBStream reads the whole forwarding table from /fdb beside metricsURL. It keeps the
+// previous table unless the reply is complete, which its last line "end <entries>" shows.
+func (c *client) fetchFDBStream(ctx context.Context, st *target, metricsURL string) error {
+	u, err := url.Parse(metricsURL)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodGet, u.ResolveReference(&url.URL{Path: "fdb"}).String(), nil)
+	if err != nil {
+		return err
+	}
+	resp, body, err := c.do(ctx, req, 256<<10)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("rtlplayground /fdb: HTTP %d", resp.StatusCode)
+	}
+	entries, err := parseFDB(string(body))
+	if err != nil {
+		return fmt.Errorf("rtlplayground /fdb: %w", err)
+	}
+	st.fdb = entries
+	return nil
+}
+
+// parseFDB parses lines of "<12 hex digits> <vlan> <port> <d|s>" up to "end <entries>".
+func parseFDB(body string) ([]l2Entry, error) {
+	table, ok := strings.CutSuffix(body, "\n")
+	lines := strings.Split(table, "\n")
+	last := len(lines) - 1
+	if !ok || lines[last] != "end "+strconv.Itoa(last) {
+		return nil, errors.New("incomplete table")
+	}
+	entries := make([]l2Entry, 0, last)
+	for _, line := range lines[:last] {
+		f := strings.Fields(line)
+		if len(f) != 4 {
+			return nil, fmt.Errorf("bad line %q", line)
+		}
+		mac, err := hex.DecodeString(f[0])
+		vlan, verr := strconv.ParseUint(f[1], 10, 12)
+		port, perr := strconv.ParseUint(f[2], 10, 8)
+		if err != nil || verr != nil || perr != nil || len(mac) != 6 {
+			return nil, fmt.Errorf("bad line %q", line)
+		}
+		entries = append(entries, l2Entry{VLAN: strconv.FormatUint(vlan, 16), MAC: net.HardwareAddr(mac).String(), Port: int(port)})
+	}
+	return entries, nil
 }
 
 func ifName(port int) string { return "lan" + strconv.Itoa(port) }

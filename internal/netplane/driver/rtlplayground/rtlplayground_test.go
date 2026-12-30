@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ type fakeSwitch struct {
 	fdbNull     bool     // answer `null`, like a busy RTL836x table
 	failMetrics int      // fail this many /metrics requests first
 	metrics     []byte
+	stream      string // the /fdb reply; "" answers 404, like firmware without it
 }
 
 func newFakeSwitch(t *testing.T) (*fakeSwitch, *httptest.Server) {
@@ -70,6 +72,17 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write(f.metrics)
+		return
+	}
+	if r.URL.Path == "/fdb" {
+		f.mu.Lock()
+		body := f.stream
+		f.mu.Unlock()
+		if body == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
 		return
 	}
 	if r.URL.Path == "/login" {
@@ -177,8 +190,8 @@ func TestMetricsOnlyPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
 	}
-	if n := len(f.paths); n != 1 || f.paths[0] != "/metrics" {
-		t.Fatalf("without a password only /metrics may be fetched, got %v", f.paths)
+	if !slices.Equal(f.paths, []string{"/metrics", "/fdb"}) {
+		t.Fatalf("without a password only the exporter may be asked, got %v", f.paths)
 	}
 	snap.Normalize()
 	d := snap.Devices[0]
@@ -596,6 +609,81 @@ func TestMediaFor(t *testing.T) {
 	} {
 		if got := mediaFor(tc.speed, tc.up, tc.hasSFP); got != tc.want {
 			t.Errorf("mediaFor(%d, %v, %v) = %s, want %s", tc.speed, tc.up, tc.hasSFP, got, tc.want)
+		}
+	}
+}
+
+// setStream sets the /fdb reply and the learned-address count /metrics reports.
+func (f *fakeSwitch) setStream(body string, learned int) {
+	base, _, _ := strings.Cut(string(f.metrics), "rtlplayground_fdb_learned_entries")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stream = body
+	f.metrics = fmt.Appendf([]byte(base), "rtlplayground_fdb_learned_entries{device=\"lan1\"} %d\n", learned)
+}
+
+func TestFdbStream(t *testing.T) {
+	const one = "02005e005310 1 2 d\n02005e005301 1 0 s\nend 2\n"
+	f, srv := newFakeSwitch(t)
+	f.setStream(one, 1)
+	drv := New()
+	poll := func(password string) *driver.Snapshot {
+		t.Helper()
+		snap, err := drv.Poll(context.Background(), cfgFor(srv, password))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+
+	// No password needed, and the CPU port's own address is dropped.
+	snap := poll("")
+	if len(snap.FDB) != 1 || snap.FDB[0].MAC != "02:00:5e:00:53:10" || snap.FDB[0].VLAN != 1 || snap.FDB[0].LinkName != "lan2" ||
+		!slices.Contains(snap.Devices[0].Capabilities, model.CapFDB) {
+		t.Fatalf("fdb = %+v", snap.FDB)
+	}
+
+	// Unchanged count: the table is replayed, not read again, until it is due.
+	if snap = poll(""); len(snap.FDB) != 1 || f.count("/fdb") != 1 {
+		t.Fatalf("fdb = %+v after %d requests", snap.FDB, f.count("/fdb"))
+	}
+	drv.state("sw1").streamNext = time.Time{}
+	if poll(""); f.count("/fdb") != 2 {
+		t.Fatalf("scheduled /fdb requests = %d, want 2", f.count("/fdb"))
+	}
+
+	// Another count: read again.
+	f.setStream("02005e005310 1 2 d\n02005e005311 10 1 d\nend 2\n", 2)
+	if snap = poll(""); len(snap.FDB) != 2 || snap.FDB[1].VLAN != 10 {
+		t.Fatalf("fdb = %+v", snap.FDB)
+	}
+
+	// A cut reply keeps the table, and is not retried on every poll.
+	f.setStream("02005e005310 1 2 d\n02005e0053", 3)
+	n := f.count("/fdb")
+	poll("")
+	if snap = poll(""); len(snap.FDB) != 2 || f.count("/fdb") != n+1 {
+		t.Fatalf("fdb = %+v after %d more requests", snap.FDB, f.count("/fdb")-n)
+	}
+
+	// With a password the pages are never walked while /fdb answers.
+	f.setStream(one, 1)
+	drv = New()
+	if snap = poll("s3cret"); len(snap.FDB) != 1 || len(snap.LLDP) != 2 || f.count("/l2.json") != 0 {
+		t.Fatalf("fdb = %+v, l2 pages = %d", snap.FDB, f.count("/l2.json"))
+	}
+}
+
+func TestParseFDB(t *testing.T) {
+	if e, err := parseFDB("end 0\n"); err != nil || len(e) != 0 {
+		t.Fatalf("empty table = %v, %v", e, err)
+	}
+	for _, body := range []string{
+		"", "\n", "end 0", "end 1\n", "02005e005310 1 2 d\n", "02005e005310 1 2 d\nend 2\n",
+		"02005e0053 1 2 d\nend 1\n", "02005e005310 5000 2 d\nend 1\n", "02005e005310 1 x d\nend 1\n", "02005e005310 1 2\nend 1\n",
+	} {
+		if e, err := parseFDB(body); err == nil {
+			t.Errorf("parseFDB(%q) = %v, want an error", body, e)
 		}
 	}
 }
