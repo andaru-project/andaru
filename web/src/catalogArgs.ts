@@ -1684,8 +1684,8 @@ export interface CatalogArgs {
   "dhcp.refresh": Record<never, never>;
   "dhcp.saveFailed": Record<never, never>;
   "dhcp.status.active": { count: string | number };
+  "dhcp.status.configured": Record<never, never>;
   "dhcp.status.off": Record<never, never>;
-  "dhcp.status.serving": Record<never, never>;
   "dhcp.summary.dns": { servers: string | number };
   "dhcp.summary.domain": { domain: string | number };
   "dhcp.summary.gateway": { address: string | number };
@@ -1765,6 +1765,7 @@ export interface CatalogArgs {
   "dns.requestFailed": Record<never, never>;
   "dns.reset": Record<never, never>;
   "dns.save": Record<never, never>;
+  "dns.segments.answersOn": Record<never, never>;
   "dns.segments.dhcpDefault": Record<never, never>;
   "dns.segments.help": Record<never, never>;
   "dns.segments.missing": Record<never, never>;
@@ -1772,9 +1773,9 @@ export interface CatalogArgs {
   "dns.segments.none": Record<never, never>;
   "dns.segments.none.after": Record<never, never>;
   "dns.segments.title": Record<never, never>;
+  "dns.status.configured": Record<never, never>;
   "dns.status.configuring": Record<never, never>;
   "dns.status.off": Record<never, never>;
-  "dns.status.serving": Record<never, never>;
   "dns.title": Record<never, never>;
   "dns.upstream.add": Record<never, never>;
   "dns.upstream.address": Record<never, never>;

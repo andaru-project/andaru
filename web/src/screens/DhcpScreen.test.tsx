@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
+import { dotColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -174,6 +175,8 @@ describe('DhcpScreen', () => {
     expect(screen.getByText(/RA mode is unmanaged/)).toBeInTheDocument();
     expect(screen.getByText('Delegated · subnet 2')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Leases (4)' })).toBeInTheDocument();
+    // The page knows the saved settings, not whether the server runs.
+    expect(screen.getAllByText('Configured').map(dotColor)).toEqual(['gray', 'gray']);
   });
 
   it('enables DHCPv4 on an unconfigured segment with suggested upper-half range and extra options', async () => {

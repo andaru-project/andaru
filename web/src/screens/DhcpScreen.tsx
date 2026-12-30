@@ -51,7 +51,7 @@ function DhcpStatusCell({ serving, active, canReadStatus }: { serving: boolean; 
     <Table.Td data-label={t('dhcp.column.status')}>
       {serving ? (
         <Group gap="xs">
-          <Badge variant="dot" color="green">{t('dhcp.status.serving')}</Badge>
+          <Badge variant="dot" color="gray">{t('dhcp.status.configured')}</Badge>
           {canReadStatus && active > 0 && <Text size="xs" c="dimmed" className="tabular">{t('dhcp.status.active', { count: active })}</Text>}
         </Group>
       ) : (
