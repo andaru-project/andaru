@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Anchor, Badge, Button, Collapse, Group, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, reportError } from '../api';
+import { ApiClient, reportError, withoutAnswer } from '../api';
 import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
@@ -134,8 +134,8 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
       await status.reload();
     } catch (requestError) {
       if (!mounted.current) return;
-      if (requestError instanceof ApiError && [0, 502].includes(requestError.status)) {
-        // Without an answer, here or at the web server (502), the Update may run. A read that fails too is repeated once the connection is back.
+      if (withoutAnswer(requestError)) {
+        // The Update may run. A read that fails too is repeated once the connection is back.
         setLost(true);
         await status.reload();
       } else reportError(requestError, onSessionLost, setError);

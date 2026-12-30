@@ -180,8 +180,8 @@ describe('PfbUpdateScreen', () => {
     fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
-    await screen.findByText('The Update may have started');
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    // The theme names the button that closes a notice.
+    fireEvent.click(within((await screen.findByText('The Update may have started')).closest<HTMLElement>('[role=alert]')!).getByRole('button'));
     expect(screen.queryByText('The Update may have started')).toBeNull();
   });
 
