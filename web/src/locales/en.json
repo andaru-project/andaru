@@ -1773,6 +1773,7 @@
   "dns.off.body": "Enable the DNS service to run a recursive or forwarding resolver on selected segments, serve local hostnames, and automatically register DHCP leases.",
   "dns.off.enable": "Enable DNS service",
   "dns.off.title": "DNS service is off",
+  "dns.poweredBy": "Powered by pfB-DNS",
   "dns.protocol.do53": "Plain DNS (port 53)",
   "dns.protocol.dot": "DNS over TLS (port 853)",
   "dns.protocol.label": "Upstream protocol",

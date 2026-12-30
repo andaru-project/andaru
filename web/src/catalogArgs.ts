@@ -1751,6 +1751,7 @@ export interface CatalogArgs {
   "dns.off.body": Record<never, never>;
   "dns.off.enable": Record<never, never>;
   "dns.off.title": Record<never, never>;
+  "dns.poweredBy": Record<never, never>;
   "dns.protocol.do53": Record<never, never>;
   "dns.protocol.dot": Record<never, never>;
   "dns.protocol.label": Record<never, never>;

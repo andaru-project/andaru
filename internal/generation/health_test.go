@@ -57,8 +57,9 @@ func newHealthyBench(t *testing.T) *healthyBench {
 		}
 		return run(ctx, name, args...)
 	}
+	settings, _ := pfblockerng.ForDNS().File(nil, true)
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic, "50-andaru-vl0.netdev": vlanDevice, "50-andaru-vl0.network": vlanNetwork,
-		unboundFile: "server:\n", nodeExporterEnv: "ARGS=a", pfblockerng.SettingsFile: "{}",
+		unboundFile: "server:\n", nodeExporterEnv: "ARGS=a", pfblockerng.SettingsFile: settings,
 		webConf: "ANDARU_WEB_TLS_CERT=" + webTLSCertificate + "\n"})
 	b.pfb.start()
 
@@ -127,6 +128,10 @@ func TestHealthNamesEachFault(t *testing.T) {
 		"a service":            {func(b *healthyBench) { b.net.metrics[nodeExporterUnit] = false }, stopped(nodeExporterUnit)},
 		"the Outpost's socket": {func(b *healthyBench) { writeFile(b.t, b.net.root+"/proc/net/unix", connected) }, mute(OutpostUnit)},
 		"Core's answer":        {func(b *healthyBench) { b.pfb.refuses = "GetVersion" }, mute(coreUnit)},
+		"pfB-DNS":              {func(b *healthyBench) { b.pfb.dns = []dnsState{{state: pfblockerng.DNSFailed}} }, mute(coreUnit)},
+		"pfB-DNS on the LAN": {func(b *healthyBench) {
+			b.pfb.dns = []dnsState{{state: pfblockerng.DNSServing, refused: []string{"192.0.2.1:53"}}}
+		}, mute(coreUnit)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newHealthyBench(t)

@@ -30,6 +30,17 @@ type fakePfBlockerNG struct {
 	hangs   string // the method Core never answers
 	// dead are the units that start and never listen.
 	dead string
+	// told counts the changes that pfB-DNS was told of. dns are its next states, the last of which stays; without one it
+	// serves by what it was told.
+	told int
+	dns  []dnsState
+}
+
+// dnsState is a state of pfB-DNS: how many of the changes it was told of it does not follow yet, and the listeners it has not.
+type dnsState struct {
+	state   string
+	behind  int
+	refused []string
 }
 
 const (
@@ -95,7 +106,11 @@ func (f *fakePfBlockerNG) start() {
 		method := strings.TrimPrefix(r.URL.Path, "/v1/")
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.calls = append(f.calls, method+" "+string(content))
+		shown := string(content)
+		if state, err := pfblockerng.ReadFile(content); err == nil && state.ServesDNS {
+			shown = "with DNS"
+		}
+		f.calls = append(f.calls, method+" "+shown)
 		if method == f.hangs {
 			_, _ = io.Copy(io.Discard, r.Body) // only then does the server see that the client is gone
 			<-r.Context().Done()
@@ -106,7 +121,26 @@ func (f *fakePfBlockerNG) start() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "unavailable", "message": "a s3cret"}})
 			return
 		}
-		_, _ = w.Write([]byte("{}"))
+		answer := map[string]any{}
+		switch method {
+		case "SettingsChanged":
+			f.told++
+			answer = map[string]any{"dnsInstance": "one", "dnsGeneration": f.told}
+		case "GetDNSStatus":
+			now := dnsState{state: pfblockerng.DNSServing}
+			if len(f.dns) > 0 {
+				now = f.dns[0]
+			}
+			if len(f.dns) > 1 {
+				f.dns = f.dns[1:]
+			}
+			listeners := []map[string]string{{"address": "127.0.0.1:53", "state": "listening"}}
+			for _, a := range now.refused {
+				listeners = append(listeners, map[string]string{"address": a, "state": "error"})
+			}
+			answer = map[string]any{"instance": "one", "generation": f.told - now.behind, "outcome": map[string]any{"state": now.state}, "status": map[string]any{"listeners": listeners}}
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 	})}
 	if f.dead == coreUnit {
 		return
@@ -372,6 +406,118 @@ func TestPfBlockerNGStopFailsInARestore(t *testing.T) {
 		t.Fatal("the settings file stayed")
 	}
 	b.wantDisk(one)
+}
+
+// withDNS are the files of a box in recursive mode, where pfB-DNS answers DNS and Unbound resolves for it.
+func withDNS() map[string]string {
+	content, _ := pfblockerng.ForDNS().File(nil, true)
+	files := withSettings(content)
+	files["50-andaru-eth0.network"], files[unboundFile] = uplinkStatic, "server:\n\tinterface: 127.0.0.1@10053\n"
+	return files
+}
+
+// An apply waits until pfB-DNS follows the settings and serves on the addresses that the box has.
+func TestPfBlockerNGServesDNS(t *testing.T) {
+	const asked, retold = "GetDNSStatus with DNS", "PlatformChanged with DNS"
+	for name, c := range map[string]struct {
+		states []dnsState
+		wait   []string // the calls after the first look at pfB-DNS
+		fails  string
+	}{
+		"at once":          {nil, nil, ""},
+		"once it started":  {[]dnsState{{state: pfblockerng.DNSStarting}, {state: pfblockerng.DNSServing}}, []string{asked}, ""},
+		"once it follows":  {[]dnsState{{state: pfblockerng.DNSServing, behind: 1}, {state: pfblockerng.DNSServing}}, []string{asked}, ""},
+		"once it listens":  {[]dnsState{{state: pfblockerng.DNSServing, refused: []string{"192.0.2.1:53"}}, {state: pfblockerng.DNSServing}}, []string{retold, asked}, ""},
+		"of another box":   {[]dnsState{{state: pfblockerng.DNSServing, refused: []string{"203.0.113.7:53", "[2001:db8::7]:53"}}}, nil, ""},
+		"never by failure": {[]dnsState{{state: pfblockerng.DNSFailed}}, nil, "pfB-DNS is failed"},
+		"never on LAN":     {[]dnsState{{state: pfblockerng.DNSServing, refused: []string{"192.0.2.1:53"}}}, nil, "does not serve on an address of the firewall: 192.0.2.1"},
+		"never this one":   {[]dnsState{{state: pfblockerng.DNSServing, behind: 1}}, nil, "does not follow its settings yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			f := newFakePfBlockerNG(b)
+			b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+			f.dns = c.states
+			if c.fails != "" {
+				b.r.VerifyWait = b.r.Poll
+				if err := b.r.Activate(t.Context(), b.gen(withDNS())); err == nil || !strings.Contains(err.Error(), "the DNS service is not answering: ") || !strings.Contains(err.Error(), c.fails) {
+					t.Fatalf("%v", err)
+				}
+				if f.outpost || f.server != nil || b.exists(pfblockerng.SettingsFile[1:]) {
+					t.Fatal("what failed still runs")
+				}
+				return
+			}
+			b.applied(withDNS())
+			want := append([]string{"restart " + bothUnits + " with the file", "GetVersion with DNS", "SettingsChanged with DNS", asked}, c.wait...)
+			if got := f.took(); got != strings.Join(want, "; ") {
+				t.Fatalf("%q", got)
+			}
+		})
+	}
+}
+
+// Core leaves port 53 before Unbound takes it, in an apply and in a rollback, and takes it after Unbound left it.
+func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
+	forward := func(settings string) map[string]string {
+		files := map[string]string{"50-andaru-eth0.network": uplinkStatic, unboundFile: "server:\n\tinterface: 127.0.0.1\n"}
+		if settings != "" {
+			files[pfblockerng.SettingsFile] = settings
+		}
+		return files
+	}
+	for name, settings := range map[string]string{"with lists": "A", "without": ""} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			f := newFakePfBlockerNG(b)
+			b.live(forward(""))
+			run := b.r.Run
+			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if slices.Equal(args, []string{"restart", unboundUnit}) {
+					f.mu.Lock()
+					f.calls = append(f.calls, "restart Unbound")
+					f.mu.Unlock()
+				}
+				return run(ctx, name, args...)
+			}
+			const stops, serves = "stop " + coreUnit + " " + OutpostUnit + " with the file; restart Unbound",
+				"restart Unbound; restart " + bothUnits + " with the file; GetVersion with DNS; SettingsChanged with DNS; GetDNSStatus with DNS"
+			forwards := stops
+			if settings != "" {
+				forwards += "; restart " + bothUnits + " with the file; GetVersion A; SettingsChanged A"
+			}
+			took := func(what, want string) {
+				t.Helper()
+				if got := f.took(); got != want {
+					t.Fatalf("%s: %q, not %q", what, got, want)
+				}
+			}
+			if err := b.r.Confirm(t.Context(), b.applied(withDNS())); err != nil {
+				t.Fatal(err)
+			}
+			took("to pfB-DNS", serves)
+			id := b.applied(forward(settings))
+			took("to Unbound", forwards)
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			if settings != "" { // Core runs, for the lists
+				took("rolled back to pfB-DNS", strings.Replace(serves, "restart "+bothUnits+" with the file; ", "", 1))
+			} else {
+				took("rolled back to pfB-DNS", serves)
+			}
+			if err := b.r.Confirm(t.Context(), b.applied(forward(settings))); err != nil {
+				t.Fatal(err)
+			}
+			f.took()
+			id = b.applied(withDNS())
+			f.took()
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			took("rolled back to Unbound", forwards)
+		})
+	}
 }
 
 // Boot places the file and leaves the start to systemd.

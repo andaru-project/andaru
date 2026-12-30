@@ -49,7 +49,8 @@ func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	return static, leases
 }
 
-// withLeaseNames is set with the DHCP clients' names, which no generation holds, in its platform document: those that Unbound has.
+// withLeaseNames is set with the names that no generation holds in its platform document, those that Unbound has: of the DHCP clients,
+// and of static leases in a delegated prefix.
 func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.PlatformFile })
 	if i < 0 {
@@ -66,7 +67,7 @@ func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	return set, err
 }
 
-// placePlatform brings the platform document of set, a generation's files, up to date with the DHCP clients' names, and
+// placePlatform brings the platform document of set, a generation's files, up to date with the names of withLeaseNames, and
 // says whether set has one. The caller holds the lock.
 func (r Realizer) placePlatform(set []placed) (bool, error) {
 	f, ok := find(set, pfblockerng.PlatformFile)
@@ -96,8 +97,8 @@ func (r Realizer) tellPlatform(ctx context.Context) {
 	}
 }
 
-// followPlatform keeps the live generation's platform document, and Core, up to date with the DHCP clients' names and the
-// box's addresses.
+// followPlatform keeps the live generation's platform document, and Core, up to date with the names of withLeaseNames and
+// the box's addresses.
 func (r Realizer) followPlatform(ctx context.Context) error {
 	if _, err := os.Stat(r.Root + pfblockerng.PlatformFile); errors.Is(err, fs.ErrNotExist) {
 		return nil // no DNS service: the lock and the generation are left alone

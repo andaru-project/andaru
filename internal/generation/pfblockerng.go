@@ -53,7 +53,7 @@ func servesDNS(set []placed) bool {
 }
 
 // stopPfBlockerNG stops Core and its Outpost when to has no settings file, and when to has Unbound answer DNS, which cannot
-// start while Core may have the port. It comes before the box's settings file goes, which says whether Core has it: systemd
+// start while Core may have the port. With no DNS service Unbound does not start. It comes before the box's settings file goes, which says whether Core has it: systemd
 // does not look at the units' condition again when it restarts a program that ended.
 func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error {
 	held, ok := find(from, pfblockerng.SettingsFile)

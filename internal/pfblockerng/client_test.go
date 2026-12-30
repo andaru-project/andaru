@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,5 +222,40 @@ ipl_1ipv4[]1 pfblockerng.failed.unreadable <nil>
 ipl_2ipv4[]1 pfblockerng.failed.unreadable <nil>
 `; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// What pfB-DNS does, and whether it follows what it was told: another run of Core read the settings at its start.
+func TestClientDNSStatus(t *testing.T) {
+	core := pfbtest.New(t)
+	c := pfblockerng.Client{Socket: core.Socket}
+	told, err := c.SettingsChanged(t.Context())
+	if err != nil || told != (pfblockerng.DNSChange{Instance: "one", Generation: 1}) {
+		t.Fatalf("%+v %v", told, err)
+	}
+	status := func(answer string) (pfblockerng.DNSStatus, error) {
+		core.Answer["GetDNSStatus"] = answer
+		return c.DNSStatus(t.Context())
+	}
+	for answer, follows := range map[string]bool{
+		`{"instance":"one","generation":0,"outcome":{"state":"starting"}}`: false,
+		`{"instance":"one","generation":1,"outcome":{"state":"serving"}}`:  true,
+		`{"instance":"one","generation":2,"outcome":{"state":"failed"}}`:   true,
+		`{"instance":"two","generation":0,"outcome":{"state":"stopped"}}`:  true,
+	} {
+		if s, err := status(answer); err != nil || s.Follows(told) != follows || !strings.Contains(answer, `"`+s.State+`"`) || s.Refused != nil {
+			t.Errorf("%s: %+v %v", answer, s, err)
+		}
+	}
+	s, err := status(`{"instance":"one","generation":1,"outcome":{"state":"serving"},"status":{"listeners":[
+		{"transport":"udp","address":"127.0.0.1:53","state":"listening"},{"transport":"udp","address":"192.0.2.1:53","state":"error","error":"hunter2"},
+		{"transport":"tcp","address":"192.0.2.1:53","state":"error"},{"transport":"udp","address":"[2001:db8::1]:53","state":"error"}]}}`)
+	if want := []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}; err != nil || !slices.Equal(s.Refused, want) {
+		t.Errorf("refused %v %v", s.Refused, err)
+	}
+	for _, answer := range []string{`{}`, `{"outcome":{"state":"hunter2"}}`, `{"outcome":{"state":"serving"},"status":{"listeners":[{"address":"hunter2","state":"error"}]}}`} {
+		if s, err := status(answer); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %+v %v", answer, s, err)
+		}
 	}
 }

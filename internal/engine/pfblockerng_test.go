@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -610,6 +611,7 @@ func TestPfbFailuresNotTold(t *testing.T) {
 	}
 }
 
+// A box whose Core only answers DNS has a file and no list on.
 func TestReadPfbFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if f, err := readPfbFile(path); err != nil || f.on {
@@ -621,8 +623,21 @@ func TestReadPfbFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		f, err := readPfbFile(path)
-		if ok := want.Revision != 0; f != (pfbFile{ok, want}) || (err == nil) != ok {
+		if f != (pfbFile{false, want}) || (err == nil) != (want.Revision != 0) {
 			t.Errorf("%s: %+v %v", content, f, err)
+		}
+	}
+	lists, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{}}]}}`))
+	if err != nil || lists == nil {
+		t.Fatal(lists, err)
+	}
+	for settings, on := range map[*pfblockerng.Settings]bool{lists: true, pfblockerng.ForDNS(): false} {
+		content, _ := settings.File(nil, true)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := readPfbFile(path); err != nil || f.on != on {
+			t.Errorf("%+v %v, a list is on: %v", f, err, on)
 		}
 	}
 }

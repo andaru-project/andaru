@@ -8,13 +8,13 @@ This page covers how pfBlockerNG integrates with Andaru — configuration lifecy
 
 Two pfBlockerNG binaries ship inside the Andaru appliance image, each running under its own systemd service, dedicated system user, and sandbox:
 
-- **Core (`pfblockerng-core.service`, user `pfb-core`, `CAP_NET_BIND_SERVICE`):** Downloads and parses feeds, resolves countries/ASNs, runs Starlark scripts and hooks, and manages Update schedules.
+- **Core (`pfblockerng-core.service`, user `pfb-core`, `CAP_NET_BIND_SERVICE`):** Answers DNS (`pfB-DNS`) when **Network › DNS** is in recursive mode, downloads and parses feeds, resolves countries/ASNs, runs Starlark scripts and hooks, and manages Update schedules.
 - **Outpost (`pfblockerng-outpost.service`, user `pfb-outpost`, `CAP_NET_ADMIN`):** Updates `nftables` sets atomically over netlink on behalf of Core.
 
 Key integration principles:
 
 - **Andaru owns the configuration and firewall rules.** Every pfBlockerNG setting lives in Andaru's saved configuration store (with full history, API/CLI access, backups, and settings sync). Andaru writes every `nftables` rule; pfBlockerNG only populates the sets those rules reference.
-- **No on/off switch:** A fresh Andaru appliance has no lists enabled, so Core and Outpost do not start and nothing is blocked until you enable a list.
+- **No on/off switch:** A fresh Andaru appliance has no lists enabled, so nothing is blocked until you enable a list. Core and Outpost run while a list is enabled or `pfB-DNS` answers DNS.
 - **Engine-mediated access:** The web UI never talks to Core directly; Andaru's engine enforces RBAC, validates settings against `pfb-core --check-settings`, and translates status and failure codes without leaking feed URLs or credentials.
 
 ## Configuration, apply, and Updates
