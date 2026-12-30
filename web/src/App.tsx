@@ -40,6 +40,10 @@ function FactoryResetNotice({ url, certain }: FactoryResetStarted) {
   );
 }
 
+// The title takes the focus, so that a screen reader reads the page, and not the button: whoever is typing when the page
+// changes must not press it.
+const focusTitle = (title: HTMLElement | null) => title?.focus();
+
 export function App() {
   const [connected, setConnected] = useState(true);
   const [api, setApi] = useState(() => new ApiClient('', setConnected));
@@ -50,8 +54,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   // Why the page could not ask for the session when it started; the person may still be signed in.
   const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
-  // Another tab signed in anew: lost is the session this page had, current the one the browser holds now.
-  const [replaced, setReplaced] = useState<{ lost: Session; current: Session } | null>(null);
+  // Another tab signed in anew: the session the browser holds now, which is not the one this page had.
+  const [replaced, setReplaced] = useState<Session | null>(null);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -85,21 +89,22 @@ export function App() {
   }, []);
 
   // connect opens the page for the session this browser holds. lost is the one the page had until the engine refused it:
-  // after a new sign-in in another tab, the page opens only for the session the person chose.
-  const connect = useCallback(async function connect(lost?: Session, chosen?: Session) {
+  // after a new sign-in in another tab, the page opens only when the person asks for it. tried is the session that a
+  // retry may open though it was refused before.
+  const connect = useCallback(async function connect(lost?: Session, tried?: Session) {
     const client = begin();
     setLoading(true);
-    let asked = chosen;
+    let refused = tried;
     try {
       const current = await client.currentSession();
       if (latest.current !== client) return;
-      if (lost && current.csrfToken !== chosen?.csrfToken) {
+      if (lost && current.csrfToken !== tried?.csrfToken) {
         // The same session, though it was just refused: opening the page by itself would only go round in circles.
         if (current.csrfToken === lost.csrfToken) {
-          asked = current;
+          refused = current;
           throw new Error();
         }
-        setReplaced({ lost, current });
+        setReplaced(current);
         return;
       }
       openReturnPath(); // before the account's language, which may reload the page
@@ -109,7 +114,7 @@ export function App() {
       setNotice(null);
     } catch (error) {
       if (latest.current !== client) return;
-      const retry = () => { void connect(lost, asked); };
+      const retry = () => { void connect(lost, refused); };
       if (error instanceof ApiError && error.status === 401) {
         if (lost) setNotice({ text: t('app.sessionLost'), tone: 'warning' });
       } else if (error instanceof ApiError && error.status === 0) {
@@ -161,8 +166,8 @@ export function App() {
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
   if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (replaced) {
-    const { login } = replaced.current.account;
-    return <Container size="sm" py="xl"><Alert color="yellow" role="alert" title={t('app.replaced.title')}><Stack><Text>{t('app.replaced.text', { login })}</Text><Button onClick={() => void connect(replaced.lost, replaced.current)}>{t('app.replaced.open', { login })}</Button></Stack></Alert></Container>;
+    const { login } = replaced.account;
+    return <Container size="sm" py="xl"><Alert color="yellow" role="group" title={<span ref={focusTitle} tabIndex={-1}>{t('app.replaced.title')}</span>}><Stack><Text>{t('app.replaced.text', { login })}</Text><Button onClick={() => void connect()}>{t('app.replaced.open', { login })}</Button></Stack></Alert></Container>;
   }
   if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={logout} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;

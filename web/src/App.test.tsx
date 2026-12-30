@@ -399,7 +399,7 @@ it('keeps a new session when a request of the one before it is refused late, and
 // The browser's session, as the engine sees it: a request with the token of another one is refused, whoever is signed in.
 function tabs(...logins: string[]) {
   const signIns = logins.map((login, index) => ({ ...session(['users.read']), account: { ...account, login }, csrfToken: `csrf-${index}` }));
-  const engine = { now: 0, down: false, refuseAll: false };
+  const engine = { now: 0, down: false, refuseAll: false, capabilities: ['users.read'] };
   const answer = (init: RequestInit | undefined, body: () => unknown) => {
     if (engine.down) return new TypeError('connection refused');
     const token = new Headers(init?.headers).get('X-Andaru-CSRF');
@@ -407,7 +407,7 @@ function tabs(...logins: string[]) {
     return jsonResponse(200, body());
   };
   const fetch = fetchRoutes({
-    '/api/v1/session': (init) => answer(init, () => signIns[engine.now]),
+    '/api/v1/session': (init) => answer(init, () => ({ ...signIns[engine.now], capabilities: engine.capabilities })),
     '/api/v1/session/preferences': (init) => answer(init, () => ({})),
     'PUT /api/v1/session/preferences': (init) => answer(init, () => ({})),
     '/api/v1/capabilities': (init) => answer(init, () => ({ items: [] })),
@@ -425,14 +425,15 @@ it('says that another tab signed in anew, and opens as that account only when as
 
   engine.now = 1;
   await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('This page belongs to an earlier sign-inAnother tab is now signed in as viewer. Any unsaved changes on this page were lost.');
+  expect(await screen.findByRole('group', { name: 'This page belongs to an earlier sign-in' })).toHaveTextContent('This page belongs to an earlier sign-inAnother tab is now signed in as viewer. Any unsaved changes on this page were lost.');
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Open Andaru as viewer' })).not.toHaveFocus();
+  expect(screen.getByText('This page belongs to an earlier sign-in')).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'Open Andaru as viewer' })).toBeInTheDocument();
 
-  // Yet another sign-in before the click: the button said another name.
+  // Yet another sign-in before the click: it opens as whoever is signed in then.
   engine.now = 2;
   await userEvent.click(screen.getByRole('button', { name: 'Open Andaru as viewer' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as auditor' }));
   expect(await screen.findByRole('button', { name: 'Account (auditor)' })).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: 'Roles' })).toBeInTheDocument();
 });
@@ -507,4 +508,28 @@ it('never saves for the next account what the page of the one before began to sa
   expect(saves.map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(['csrf-0']);
   expect(screen.getByRole('button', { name: 'Account (viewer)' })).toBeInTheDocument();
   expect(chooseLocale).not.toHaveBeenCalledWith('de');
+});
+
+it('shows the sign-in form when nobody is signed in any more at the click', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  const open = await screen.findByRole('button', { name: 'Open Andaru as viewer' });
+  vi.stubGlobal('fetch', async () => signedOut());
+  await userEvent.click(open);
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+});
+
+it('opens on the dashboard when the account may not open the page', async () => {
+  const { engine } = tabs('admin', 'viewer');
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Users' });
+  engine.now = 1;
+  engine.capabilities = ['audit.read'];
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open Andaru as viewer' }));
+  expect(await screen.findByRole('button', { name: 'Account (viewer)' })).toBeInTheDocument();
+  await waitFor(() => expect(window.location.pathname).toBe('/'));
 });
