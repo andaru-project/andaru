@@ -43,7 +43,7 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 	stage := r.Root + "/run/andaru-preflight"
 	sweep := func() {
 		_ = os.RemoveAll(stage)
-		for _, path := range []string{keaFile, kea6File, unboundFile, sshConf, syslogConf, syslogFirewallConf} {
+		for _, path := range []string{keaFile, kea6File, unboundFile, sshConf, syslogConf, syslogFirewallConf, syslogDNSConf} {
 			_ = os.Remove(r.Root + path + ".preflight")
 		}
 	}
@@ -116,7 +116,7 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 		case f.path == sshConf:
 			check = preflightCheck{"OpenSSH", "/usr/sbin/sshd", []string{"-G", "-f"}} // -t would also need host keys
 			path, err = beside(f.path, f.data)
-		case f.path == syslogConf, f.path == syslogFirewallConf:
+		case isSyslogConf(f.path):
 			check = preflightCheck{"rsyslog", "/usr/sbin/rsyslogd", []string{"-N1", "-f"}}
 			path, err = beside(f.path, f.data)
 		case pppUnit.MatchString(f.path), openvpnUnit.MatchString(f.path), addonService.MatchString(f.path), addonSocket.MatchString(f.path):
