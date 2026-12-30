@@ -97,12 +97,18 @@ func TestSyncNetplaneSwitch(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &status); w.Code != http.StatusOK || err != nil || !status.Netplane {
 		t.Fatalf("choose: %d %s", w.Code, w.Body)
 	}
+	if len(f.sync.poke) != 1 {
+		t.Error("the choice waits for the next timer")
+	}
 	f.sync.cycle(t.Context())
 	if doc := f.committed(t); !strings.Contains(doc, `"id": "sw"`) || !strings.Contains(doc, "ENC[age:") || strings.Contains(doc, "first-community") {
 		t.Fatalf("committed:\n%s", doc)
 	}
 	if st, _ := f.sync.load(); st.Netplane != nil {
 		t.Fatal("the choice outlived its commit")
+	}
+	if status, err := f.sync.status(t.Context()); err != nil || !status.Netplane {
+		t.Fatalf("status once committed: %+v %v", status, err)
 	}
 	// Each change of a device is a commit that names it.
 	saved, err := f.store.NetplaneDevices(t.Context())
@@ -125,7 +131,13 @@ func TestSyncNetplaneSwitch(t *testing.T) {
 	if err != nil || !strings.Contains(string(tree[syncNetplanePath]), "second-community") {
 		t.Fatalf("decrypted %s: %v", tree[syncNetplanePath], err)
 	}
-	f.include(t, false)
+	if w := f.call(api, http.MethodPut, "/api/v1/sync/netplane", `{"password":"unique-admin-password-41","include":false}`, all...); w.Code != http.StatusOK {
+		t.Fatalf("leave out: %d %s", w.Code, w.Body)
+	}
+	f.sync.cycle(t.Context())
+	if doc := f.committed(t); doc != "" {
+		t.Fatalf("left out, committed %q", doc)
+	}
 	if status, err := f.sync.status(t.Context()); err != nil || status.Netplane {
 		t.Fatalf("status after leaving the devices out: %+v %v", status, err)
 	}
@@ -147,10 +159,8 @@ func TestSyncNetplaneSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = restore.Publish(t.Context()); err == nil {
-		err = restore.Close()
-	}
-	if err != nil {
+	_, err = restore.Publish(t.Context())
+	if err = errors.Join(err, restore.Close()); err != nil {
 		t.Fatal(err)
 	}
 	f.sync.cycle(t.Context())
@@ -167,8 +177,48 @@ func TestSyncNetplaneSwitch(t *testing.T) {
 			targets = append(targets, e.Target)
 		}
 	}
-	if !strings.Contains(strings.Join(targets, ","), "netplane included") {
+	if got := strings.Join(targets, ","); !strings.Contains(got, "netplane included") || !strings.Contains(got, "netplane excluded") {
 		t.Errorf("audited %v", targets)
+	}
+}
+
+// A device removed before its owner chose to include the devices never reaches the repository, not even in a commit of
+// a version the node still had to write. From then on each version is committed with the devices it had.
+func TestSyncNetplaneLeavesOutEarlierDevices(t *testing.T) {
+	for _, saveAfter := range []bool{true, false} { // whether the removal is an earlier version, or the newest
+		f := newSyncFixture(t)
+		f.enable(t)
+		f.sync.cycle(t.Context())
+		remove := func(id string) {
+			saved, err := f.store.NetplaneDevices(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(saved, func(d config.NetplaneDevice) bool { return d.ID == id })
+			if err = f.store.DeleteNetplaneDevice(t.Context(), config.SystemActor(), id, &saved[i].Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.saveDevice(t, "sw", "0", "my-community")
+		f.saveDevice(t, "retired", "0", "retired-community")
+		remove("retired")
+		if saveAfter {
+			f.saveZone(t, "Guests")
+		}
+		f.include(t, true)
+		if doc := f.committed(t); !strings.Contains(doc, `"sw"`) {
+			t.Fatalf("committed %q", doc)
+		}
+		if history := f.git(t, "log", "-p", "--format=%B"); strings.Contains(history, "retired") {
+			t.Errorf("save after the removal %v: the history holds the removed device:\n%s", saveAfter, history)
+		}
+		before := f.head(t)
+		f.saveDevice(t, "brief", "0", "brief-community")
+		remove("brief")
+		f.sync.cycle(t.Context())
+		if n := strings.TrimSpace(f.git(t, "rev-list", "--count", before+"..HEAD")); n != "2" {
+			t.Errorf("%s commits for the two versions after the choice", n)
+		}
 	}
 }
 
@@ -277,8 +327,34 @@ func TestSyncNetplaneImportRefused(t *testing.T) {
 		tree[syncNetplanePath] = []byte(strings.Replace(syncNetplaneOf, `"pollInterval":60`, `"pollInterval":0`, 1))
 	})
 	f.pull(t, f.remote, false)
-	if p := f.preview(t); len(p.Errors) != 1 {
+	p := f.preview(t)
+	if len(p.Errors) != 1 {
 		t.Fatalf("preview %+v", p)
+	}
+	// The preview gives no saved version for a head it refuses: an accept sent without the page names the node's.
+	head, err := f.store.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ExpectedSavedVersion = head.SavedVersion
+	if code, body := f.accept(t, p, "accept-1", nil); code == http.StatusOK {
+		t.Fatalf("accepted: %s", body)
+	}
+	if after, err := f.store.Snapshot(t.Context()); err != nil || after.SavedVersion != head.SavedVersion || len(f.devicesOf(t)) != 0 {
+		t.Fatalf("saved version %s, was %s: %v", after.SavedVersion, head.SavedVersion, err)
+	}
+}
+
+// Keeping is refused over a devices document of a newer schema also by a node that leaves the devices out, whose
+// commit would remove a document it cannot read.
+func TestSyncNetplaneKeepNewerSchema(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) {
+		tree[syncNetplanePath] = []byte(strings.Replace(syncNetplaneOf, `"schemaVersion":1`, `"schemaVersion":2`, 1))
+	})
+	f.pull(t, f.remote, false)
+	if code, body := f.keep(t, theirs); code == http.StatusOK || f.head(t) == theirs || !strings.Contains(body, syncNetplanePath) {
+		t.Fatalf("keep: %d %s", code, body)
 	}
 }
 

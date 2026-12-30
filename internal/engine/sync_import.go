@@ -398,13 +398,12 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	current[syncUsersPath], current[syncCredentialsPath] = users.Users, users.UserCredentials
-	if netplane {
-		current[syncNetplanePath] = saved.Netplane
-	} else {
-		saved.Netplane = nil
-	}
+	current[syncNetplanePath] = saved.Netplane // also when left out: the commit then removes the head's
 	if err = config.KeepRefusal(tree, catalog, current); err != nil {
 		return err
+	}
+	if !netplane {
+		saved.Netplane = nil
 	}
 	n, err := strconv.ParseInt(string(saved.SavedVersion), 10, 64)
 	if err != nil {

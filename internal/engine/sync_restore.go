@@ -427,7 +427,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 		return err
 	}
 	if !interrupted || st.BeforeRestore == nil {
-		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners, ExportedRecipient: st.ExportedRecipient}
+		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners, ExportedRecipient: st.ExportedRecipient, Netplane: st.Netplane}
 		if err = c.save(st); err != nil {
 			return err
 		}

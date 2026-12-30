@@ -133,13 +133,14 @@ type syncSettings struct {
 }
 
 // syncBeforeRestore is what a restore or join replaces that its abandon puts back: the allowed signers, which the
-// fetched repository's would otherwise replace on whatever repository is set next, and the exported recipient. The
-// identity file stays the restored one, which that recipient no longer marks exported: enabling on the next
+// fetched repository's would otherwise replace on whatever repository is set next, the exported recipient, and a choice
+// about Netplane's devices that no commit holds yet. The identity file stays the restored one, which that recipient no longer marks exported: enabling on the next
 // repository waits until the administrator exports it again or generates another, so no repository is encrypted to
 // the abandoned one's identity unasked.
 type syncBeforeRestore struct {
 	AllowedSigners    []string `json:"allowedSigners"`
 	ExportedRecipient string   `json:"exportedRecipient"`
+	Netplane          *bool    `json:"netplane,omitempty"`
 }
 
 // exported says id's file was exported, or restored from.
@@ -550,7 +551,7 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		// interrupted, to abandon again.
 		st.Accepted = ""
 		if before := st.BeforeRestore; before != nil {
-			st.AllowedSigners, st.ExportedRecipient, st.BeforeRestore = before.AllowedSigners, before.ExportedRecipient, nil
+			st.AllowedSigners, st.ExportedRecipient, st.Netplane, st.BeforeRestore = before.AllowedSigners, before.ExportedRecipient, before.Netplane, nil
 		}
 		if err = c.save(st); err != nil {
 			return err
@@ -1022,6 +1023,11 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	if err != nil {
 		return err
 	}
+	// Versions saved before the devices were included may hold some that were removed since: only the newest adds them.
+	included, err := c.includesNetplane(ctx, syncSettings{}, head)
+	if err != nil {
+		return err
+	}
 	var missed []config.Version
 	if committed && last < savedNumber {
 		if missed, err = c.versionsBetween(ctx, last, saved.SavedVersion); err != nil {
@@ -1033,7 +1039,7 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if !netplane {
+		if !netplane || !included {
 			docs.Netplane = nil
 		}
 		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, nil); err != nil {
@@ -1154,7 +1160,7 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil || status == "" && restored == nil {
 		return head, err
 	}
-	message := c.message(ctx, docs.SavedVersion, usersOnly, docs.Netplane != nil, restored)
+	message := c.message(ctx, docs.SavedVersion, usersOnly, docs.Netplane != nil && previous[syncNetplanePath] != nil, restored)
 	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
 		// A version already processed still writes the node's folder when an import's join changed it: its changes
 		// are in history already, so the commit names the version only.
@@ -1206,7 +1212,8 @@ func objectNames(raw json.RawMessage, path string, names map[string]string) {
 func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + string(v) + "\n" }
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
-// as the engine's messages are for logs. netplane says the commit holds Netplane's devices: without them it names none.
+// as the engine's messages are for logs. netplane says this commit and the one before hold Netplane's devices: else
+// it names none, since a version that adds them to the repository may have removed one.
 func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly, netplane bool, restored *msg.Error) string {
 	trailer := trailerOf(v)
 	if restored != nil {

@@ -853,7 +853,12 @@ func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (strin
 		t.Fatal(err)
 	}
 	f.b.exportIdentity(t)
+	include := true
 	before := f.b.state(t)
+	before.Netplane = &include // as a new history keeps it
+	if err := f.b.sync.save(before); err != nil {
+		t.Fatal(err)
+	}
 	f.fetchFor(t, node, join)
 	stopped := false
 	f.b.sync.crash = func(point string) error {
@@ -886,9 +891,9 @@ func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
 				}
 				st := f.b.state(t)
 				if !slices.Equal(st.AllowedSigners, before.AllowedSigners) || st.ExportedRecipient != before.ExportedRecipient ||
-					st.BeforeRestore != nil || f.b.head(t) != "" {
-					t.Fatalf("after abandoning: signers %q, want %q; recipient %q, want %q; before restore %+v, head %q",
-						st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient, st.BeforeRestore, f.b.head(t))
+					st.BeforeRestore != nil || f.b.head(t) != "" || st.Netplane == nil || !*st.Netplane {
+					t.Fatalf("after abandoning: signers %q, want %q; recipient %q, want %q; before restore %+v, head %q, Netplane %v",
+						st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient, st.BeforeRestore, f.b.head(t), st.Netplane)
 				}
 				if at == "restore-accepted" { // the identity file is node a's
 					if err := f.b.sync.setEnabled(t.Context(), true); err != errSyncIdentityNotExported {
