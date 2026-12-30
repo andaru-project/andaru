@@ -313,13 +313,13 @@ returned() {
 	fi
 	set_default "$booted"
 }
-# arrived ends the count of an image that has passed. An update is counted afresh, as its kernel may fail at a later start
-# of its trial, whose own count goes on by now.
+# arrived ends the count of an image that has passed, or that is not on trial, as there is no way back from it. An update
+# is counted afresh, as its kernel may fail at a later start of its trial, whose own count goes on by now.
 arrived() {
 	on_disk=$(deployments)
 	# Else somebody chose this image in the boot menu.
 	if [ -z "$(starts)" ] || [ "${on_disk%% *}" != "$booted" ]; then return; fi
-	if passed "$booted"; then uncount; else grub_env set andaru_starts=3; fi
+	if passed "$booted" || [ -z "$(get .trial.image)" ]; then uncount; else grub_env set andaru_starts=3; fi
 }
 
 tmp=$(mktemp)

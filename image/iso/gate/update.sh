@@ -91,6 +91,7 @@ undone)
 	[ "$2" != btrfs ] || [ "$(cat /var/lib/andaru/gate-subvolume/file)" = before ]
 	;;
 unstarted)
+	no_check # it could take the lock from the factory reset too
 	cat $updates/record.json
 	jq -e '.trial == null and .failed.why == "start" and .failed.reverted' $updates/record.json
 	# The box's own arguments, by which it restarted, and the image that runs as the first entry.

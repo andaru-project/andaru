@@ -606,6 +606,13 @@ END
       The value "$(counted)" should equal andaru_starts=3
       The value "$(get .trial.boots)" should equal 1
     End
+    It 'of an image without a way back ends the count'
+      left 0
+      passed
+      When call boots "$new"
+      The status should be success
+      The value "$(counted)" should equal ''
+    End
     It 'of an image that passed ends the count'
       left 0
       passed "$new"
