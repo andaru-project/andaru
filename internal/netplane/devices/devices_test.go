@@ -2,6 +2,8 @@
 package devices
 
 import (
+	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -36,6 +38,18 @@ func TestDecodeRefuses(t *testing.T) {
 	} {
 		if out, err := Decode([]byte(raw)); err == nil || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("%s: %+v %v", name, out, err)
+		}
+	}
+}
+
+func TestDevicePrintsNoCredential(t *testing.T) {
+	d := Device{ID: "sw", Secrets: map[string]string{"community": "a-community"}}
+	log := &strings.Builder{}
+	slog.New(slog.NewJSONHandler(log, nil)).Info("saved", "device", d)
+	slog.New(slog.NewTextHandler(log, nil)).Info("saved", "devices", []Device{d})
+	for _, text := range []string{log.String(), fmt.Sprintf("%v %+v %#v %s", d, &d, []Device{d}, d)} {
+		if strings.Contains(text, "a-community") || !strings.Contains(text, "sw") {
+			t.Errorf("printed %s", text)
 		}
 	}
 }

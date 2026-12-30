@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/andaru-project/andaru/internal/jsonprofile"
 )
@@ -34,6 +35,14 @@ type Device struct {
 	// Secrets are the credentials, by the name the driver knows them by.
 	Secrets map[string]string `json:"secrets,omitempty"`
 }
+
+// Format prints the device without its settings and credentials, for every fmt verb.
+func (d Device) Format(f fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(f, "device %q (%d credentials)", d.ID, len(d.Secrets))
+}
+
+// LogValue implements slog.LogValuer the same way.
+func (d Device) LogValue() slog.Value { return slog.StringValue(fmt.Sprint(d)) }
 
 // Encode writes the document of devices.
 func Encode(devices []Device) (json.RawMessage, error) {
