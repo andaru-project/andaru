@@ -64,8 +64,7 @@ describe('PfbUpdateScreen', () => {
     expect(rows[1].textContent).toContain('Data that all lists use');
     expect(rows[1].textContent).toContain('No reason is known.');
     // Only a feed is checked.
-    expect(rows[1].textContent).toContain('—');
-    expect(rows[1].textContent).not.toContain('No successful check known');
+    expect(within(rows[1]).getAllByRole('cell')[2].textContent).toBe('—');
   });
 
   it.each([
