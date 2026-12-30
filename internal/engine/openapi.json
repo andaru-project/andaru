@@ -12612,7 +12612,7 @@
             "description": "Poll completed"
           },
           "409": {
-            "description": "The device is disabled (TARGET_DISABLED), or was changed or removed while it was read, so that the reading was dropped (TARGET_CHANGED)"
+            "description": "The device is disabled (TARGET_DISABLED), or was changed or removed during the poll (TARGET_CHANGED)"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

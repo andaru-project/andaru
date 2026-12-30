@@ -114,7 +114,7 @@
         "responses": {
           "200": { "description": "TargetStatus" },
           "404": { "description": "Target not found" },
-          "409": { "description": "Target is disabled (TARGET_DISABLED), or was changed or removed while it was read, so that the reading was dropped (TARGET_CHANGED)" }
+          "409": { "description": "Target is disabled (TARGET_DISABLED), or was changed or removed during the poll (TARGET_CHANGED)" }
         }
       }
     },

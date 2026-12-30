@@ -264,6 +264,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
 	// the next read, and never the other way round.
 	awaiting := s.awaitingFirstRead()
+	// A poll that ends between the two can make old_readings wrong until the next read.
 	statuses := s.pollStatus()
 	state := s.opts.Store.LoadState()
 	old := []string{}
