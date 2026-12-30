@@ -269,6 +269,7 @@ it('keeps a new session when a request of the one before it is refused late', as
     await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   };
+  await waitFor(() => expect(reads).toBe(1));
   await signOut();
   await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
   await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
