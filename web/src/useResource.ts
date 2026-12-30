@@ -36,7 +36,8 @@ export function useResource<T>(load: () => Promise<T>, onSessionLost: () => void
   if (connected !== prevConnected) {
     setPrevConnected(connected);
     if (connected && state.disconnected) {
-      setState((current) => (current.disconnected ? { ...current, error: '', disconnected: false } : current));
+      // A first read that is out keeps its message, and the button in it that asked for the read, until the answer.
+      setState((current) => (current.disconnected && !(current.loading && current.data === undefined) ? { ...current, error: '', disconnected: false } : current));
     }
   }
   const latest = useRef(0);
