@@ -491,6 +491,64 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 	}
 }
 
+// whereDriver says where a diagnostic ran, and its devices claim a target version of their own.
+type whereDriver struct{}
+
+func (whereDriver) Kind() string                               { return "where" }
+func (whereDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (whereDriver) Poll(_ context.Context, cfg npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+	return &npdriver.Snapshot{Inventory: npdriver.Inventory{Devices: []npmodel.Device{
+		{ID: "where:" + cfg.ID, TargetID: cfg.ID, TargetVersion: "claimed", Name: cfg.Name, Online: true},
+	}}}, nil
+}
+func (whereDriver) RunDiagnostic(_ context.Context, cfg npdriver.TargetConfig, req npmodel.DiagnosticRequest) (*npmodel.DiagnosticResult, error) {
+	return &npmodel.DiagnosticResult{DeviceID: req.DeviceID, OK: true, RawOutput: "ran at " + cfg.Endpoint}, nil
+}
+
+// A device keeps its ID when its address is changed to another one's: a diagnostic runs on the one that was chosen, or
+// not at all.
+func TestFleetDiagnosticRunsOnTheChosenDevice(t *testing.T) {
+	fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{}, nil)
+	defer fleet.Close()
+	if err := fleet.reg.Register(whereDriver{}); err != nil {
+		t.Fatal(err)
+	}
+	save := func(endpoint string) {
+		t.Helper()
+		saved, _, err := fleet.savedDevice(t.Context(), "fw")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := `{"id":"fw","name":"Branch","driver":"where","endpoint":"` + endpoint + `","expected_version":"` + string(saved.Version) + `"}`
+		if rec := callFleet(fleet, http.MethodPost, "/targets", body, ""); rec.Code != http.StatusOK {
+			t.Fatalf("save = %d: %s", rec.Code, rec.Body)
+		}
+		if rec := callFleet(fleet, http.MethodPost, "/targets/fw/poll", "", ""); rec.Code != http.StatusOK {
+			t.Fatalf("poll = %d: %s", rec.Code, rec.Body)
+		}
+	}
+	choose := func() string { return fleet.store.LoadState().Device("where:fw").TargetVersion }
+	run := func(version string) (int, string) {
+		rec := callFleet(fleet, http.MethodPost, "/diagnostics", `{"kind":"ping","device_id":"where:fw","target_version":"`+version+`","target":"192.0.2.1"}`, "")
+		return rec.Code, rec.Body.String()
+	}
+
+	save("192.0.2.9")
+	first := choose()
+	if code, body := run(first); code != http.StatusOK || !strings.Contains(body, "ran at 192.0.2.9") {
+		t.Errorf("chosen and unchanged = %d: %s", code, body)
+	}
+	save("192.0.2.10")
+	if code, body := run(first); code != http.StatusConflict || !strings.Contains(body, "TARGET_CHANGED") || strings.Contains(body, "ran at") {
+		t.Errorf("changed since it was chosen = %d: %s, want TARGET_CHANGED", code, body)
+	}
+	for _, version := range []string{choose(), ""} { // chosen again, and a client that does not say what it chose
+		if code, body := run(version); code != http.StatusOK || !strings.Contains(body, "ran at 192.0.2.10") {
+			t.Errorf("version %q = %d: %s", version, code, body)
+		}
+	}
+}
+
 // A save does not wait for a slow poll of another device, whoever started it.
 func TestFleetSaveDoesNotWaitForAPoll(t *testing.T) {
 	for _, tc := range []struct{ name, method, path string }{
