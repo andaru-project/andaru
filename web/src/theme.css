@@ -1,5 +1,6 @@
 /* Generated from theme.ts by `npm run theme`; do not edit. */
 :root, :host {
+  --mantine-cursor-type: default;
   --mantine-radius-default: calc(0.25rem * var(--mantine-scale));
   --mantine-primary-color-filled: var(--mantine-color-andaru-filled);
   --mantine-primary-color-filled-hover: var(--mantine-color-andaru-filled-hover);
