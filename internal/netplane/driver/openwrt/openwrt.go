@@ -170,7 +170,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 		IP6Addrs []string `json:"ip6addrs"`
 		Name     string   `json:"name"`
 	}{}
-	if call("luci-rpc", "getHostHints", map[string]any{}, &hostHints) != nil {
+	if err := call("luci-rpc", "getHostHints", map[string]any{}, &hostHints); err != nil && !errors.Is(err, errNoObject) {
 		unavailable = append(unavailable, driver.SectionNeighbors)
 	}
 
@@ -415,6 +415,9 @@ func ubusLogin(ctx context.Context, client *http.Client, ubusURL string, cfg dri
 // errAccessDenied is uhttpd refusing a call: an expired or unknown session, or an ACL refusal.
 var errAccessDenied = errors.New("ubus access denied")
 
+// errNoObject is uhttpd finding no such object: the package that offers it is not installed.
+var errNoObject = errors.New("no such ubus object")
+
 // UBUS_STATUS_NOT_FOUND (no such object, method or, for file.exec, file) and
 // UBUS_STATUS_PERMISSION_DENIED (rpcd refusing a file the session's ACL does not grant).
 // The latter is not errAccessDenied: it never means the session expired.
@@ -443,6 +446,9 @@ func ubusCall(ctx context.Context, client *http.Client, url, sid, object, method
 	if rpcResp.Error != nil {
 		if rpcResp.Error.Code == -32002 { // uhttpd: expired or unknown session, or an ACL refusal
 			return fmt.Errorf("ubus error %d: %s: %w", rpcResp.Error.Code, rpcResp.Error.Message, errAccessDenied)
+		}
+		if rpcResp.Error.Code == -32000 {
+			return fmt.Errorf("ubus error %d: %s: %w", rpcResp.Error.Code, rpcResp.Error.Message, errNoObject)
 		}
 		return fmt.Errorf("ubus error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message)
 	}

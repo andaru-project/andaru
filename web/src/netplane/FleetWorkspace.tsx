@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import './styles.css';
-import { Alert, Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, List, Stack, Text } from '@mantine/core';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
@@ -76,6 +76,12 @@ export function FleetWorkspace({
     unreadTargets,
   } = useFleetLookups(fleet.state, fleet.flow, fleet.targets);
 
+  // Whoever may not list the targets knows one by its device, or by its ID when it has none or several.
+  const targetName = (id: string) => {
+    const own = devices.filter((device) => device.target_id === id);
+    return fleet.targets.find((target) => target.id === id)?.name || (own.length === 1 && own[0].name) || id;
+  };
+
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
   return (
@@ -138,6 +144,17 @@ export function FleetWorkspace({
           </Alert>
         );
       })}
+
+      {Boolean(fleet.state?.missing_parts?.length) && (
+        <Alert color="yellow" role="status" title={t('netplane.fleet.missingParts')}>
+          <Text size="sm">{t('netplane.fleet.missingPartsEffect')}</Text>
+          <List size="sm" style={{ overflowWrap: 'anywhere' }}>
+            {fleet.state?.missing_parts?.map((target) => (
+              <List.Item key={target.target_id}>{t('netplane.fleet.missingPartsOf', { name: targetName(target.target_id), parts: target.parts.map((part) => t(`netplane.fleet.part.${part}`)).join(', ') })}</List.Item>
+            ))}
+          </List>
+        </Alert>
+      )}
 
       <Routes>
         {overview && oldPaths.map((path) => <Route key={path} path={path} element={<ToNetwork />} />)}

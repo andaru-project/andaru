@@ -146,7 +146,8 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			TransferTx uint64 `json:"transfer_tx"`
 		} `json:"data"`
 	}
-	if err := getJSON(ctx, client, baseURL+"/api/v2/status/wireguard/peers", apiKey, &wgResp); err != nil {
+	// Without the WireGuard package pfSense answers 404: there are no VPNs then, and none are missing.
+	if err := getJSON(ctx, client, baseURL+"/api/v2/status/wireguard/peers", apiKey, &wgResp); err != nil && driver.HTTPStatus(err) != http.StatusNotFound {
 		unavailable = append(unavailable, driver.SectionVPNs)
 	}
 

@@ -33,6 +33,7 @@ type fakeSwitch struct {
 	maxConc     int
 	fdb         []string // l2.json rows, as JSON objects, sorted by idx
 	fdbWrap     bool     // pages continue from the table start, like the firmware's hash walk
+	failLLDP    bool     // /lldp.json answers 500
 	fdbNull     bool     // answer `null`, like a busy RTL836x table
 	failMetrics int      // fail this many /metrics requests first
 	metrics     []byte
@@ -149,6 +150,13 @@ func (f *fakeSwitch) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/lldp.json":
+		f.mu.Lock()
+		fail := f.failLLDP
+		f.mu.Unlock()
+		if fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		_, _ = w.Write([]byte(`{"on":true,"tlv":255,"portStatus":[{"port":1,"name":"","permitted":true}],"neighbors":[` +
 			`{"port":1,"chassis":"02:00:5e:00:53:aa","portId":"lan4","sysName":"core-sw","sysDesc":"x","portDesc":"","mgmtAddr":"192.0.2.1","caps":4,"pvid":1,"mtu":1522,"agg":0,"mau":30,"aneg":2,"warn":0,"poe":null,"poeClass":null,"poeReq":null,"ttl":118},` +
 			`{"port":9,"chassis":"192.0.2.9","portId":"","sysName":"nas","sysDesc":"","portDesc":"eth0","mgmtAddr":"","caps":0,"pvid":1,"mtu":1522,"agg":0,"mau":0,"aneg":0,"warn":0,"poe":null,"poeClass":null,"poeReq":null,"ttl":90}]}`))
@@ -837,6 +845,73 @@ func TestFdbStreamFailedFirstReadIsUnavailable(t *testing.T) {
 	if snap := pollAs(t, New(), srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
 		t.Fatalf("unavailable = %v", snap.Unavailable)
 	}
+}
+
+// A switch without /fdb still has none when a later request for it fails.
+func TestFdbStreamRefusedThenFailed(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.failStream(http.StatusNotFound)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "")
+		f.failStream(http.StatusServiceUnavailable)
+		for _, wait := range []time.Duration{notServedRetry, minPollInterval, retryAfter} {
+			time.Sleep(wait)
+			if snap := pollAs(t, drv, srv, ""); len(snap.Unavailable) != 0 {
+				t.Fatalf("unavailable = %v", snap.Unavailable)
+			}
+		}
+		if f.count("/fdb") != 3 {
+			t.Fatalf("%d /fdb requests, want 3", f.count("/fdb"))
+		}
+	})
+}
+
+// A table that was read and then keeps failing until the cache expires is unavailable, also without a password.
+func TestFdbStreamKeepsFailing(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	f.setStream(oneEntry, 1)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		pollAs(t, drv, srv, "")
+		f.failStream(http.StatusNotFound) // one refusal does not take back that there was a table
+		time.Sleep(fdbEvery)
+		pollAs(t, drv, srv, "")
+		f.failStream(http.StatusServiceUnavailable)
+		for range 5 {
+			time.Sleep(fdbEvery)
+			pollAs(t, drv, srv, "")
+		}
+		if snap := pollAs(t, drv, srv, ""); !slices.Contains(snap.Unavailable, driver.SectionFDB) {
+			t.Fatalf("unavailable = %v", snap.Unavailable)
+		}
+	})
+}
+
+// Neighbours that were read once and then fail until the cache expires are unavailable, not gone.
+func TestLldpFailingIsUnavailable(t *testing.T) {
+	f, srv := newFakeSwitch(t)
+	synctest.Test(t, func(t *testing.T) {
+		drv := New()
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+			t.Fatalf("lldp = %+v, unavailable = %v", snap.LLDP, snap.Unavailable)
+		}
+		f.mu.Lock()
+		f.failLLDP = true
+		f.mu.Unlock()
+		time.Sleep(2 * lldpEvery)
+		if snap := pollAs(t, drv, srv, "s3cret"); len(snap.LLDP) == 0 || slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+			t.Fatalf("cached: lldp = %+v, unavailable = %v", snap.LLDP, snap.Unavailable)
+		}
+		time.Sleep(2 * lldpEvery)
+		if snap := pollAs(t, drv, srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+			t.Fatalf("unavailable = %v", snap.Unavailable)
+		}
+		// A driver that starts anew meanwhile, as after an idle time, cannot read them either.
+		if snap := pollAs(t, New(), srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+			t.Fatalf("new driver: unavailable = %v", snap.Unavailable)
+		}
+	})
 }
 
 // A poll cancelled during /fdb is not a failure: the next poll reads the table at once.

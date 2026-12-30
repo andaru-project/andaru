@@ -262,6 +262,13 @@ type stateView struct {
 	// OldReadings are the devices, as last read, that count as online although reading them, or a part of them, keeps
 	// failing: in Andaru, the firewall itself.
 	OldReadings []oldReading `json:"old_readings"`
+	// MissingParts are the targets that answer, but whose last two readings, or more, lack parts that one before had.
+	MissingParts []missingParts `json:"missing_parts"`
+}
+
+type missingParts struct {
+	TargetID string           `json:"target_id"`
+	Parts    []driver.Section `json:"parts"`
 }
 
 type oldReading struct {
@@ -272,7 +279,7 @@ type oldReading struct {
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	state, awaiting := s.loadState()
-	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings()})
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings(), s.missingParts()})
 }
 
 // loadState also says whether what the state lacks may only not have been read yet.
@@ -299,6 +306,21 @@ func (s *Server) oldReadings() []oldReading {
 		}
 	}
 	return old
+}
+
+// missingParts leaves out a target that does not answer at all: its devices are offline, or among oldReadings. It gives no
+// name: a target's configuration is not for everyone who may read the state.
+func (s *Server) missingParts() []missingParts {
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
+	statuses := s.pollStatus()
+	out := []missingParts{}
+	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
+		if parts := statuses[id].MissingParts(); len(parts) > 0 && !statuses[id].KeepsFailing() {
+			out = append(out, missingParts{id, parts})
+		}
+	}
+	return out
 }
 
 // awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.

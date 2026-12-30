@@ -266,6 +266,9 @@ export interface DeviceDetail {
   clients: Client[];
 }
 
+/** A part of a device's reading, by the engine's name for it. */
+type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
+
 export interface NetworkState {
   /** Whether what is missing may only not have been read yet. */
   awaiting_first_read?: boolean;
@@ -274,6 +277,8 @@ export interface NetworkState {
    * is. One with partial was read, except for its configuration.
    */
   old_readings?: (Device & { partial?: boolean })[];
+  /** Targets that answer, but whose last two readings lack parts that one before had. */
+  missing_parts?: { target_id: string; parts: Section[] }[];
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];
