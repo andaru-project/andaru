@@ -1353,6 +1353,8 @@
   "dashboard.notifications.title": "Notifications",
   "dashboard.pfb.left": "{time} left",
   "dashboard.pfb.more": "Update",
+  "dashboard.pfb.off": "pfBlockerNG is not running.",
+  "dashboard.pfb.started": "Started {time}",
   "dashboard.pfb.title": "pfBlockerNG",
   "dashboard.pfb.unlocked.one": "{count} address is unlocked",
   "dashboard.pfb.unlocked.other": "{count} addresses are unlocked",

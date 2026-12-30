@@ -1335,6 +1335,8 @@ export interface CatalogArgs {
   "dashboard.notifications.title": Record<never, never>;
   "dashboard.pfb.left": { time: string | number };
   "dashboard.pfb.more": Record<never, never>;
+  "dashboard.pfb.off": Record<never, never>;
+  "dashboard.pfb.started": { time: string | number };
   "dashboard.pfb.title": Record<never, never>;
   "dashboard.pfb.unlocked": { count: number };
   "dashboard.prefixes.delegated": Record<never, never>;
