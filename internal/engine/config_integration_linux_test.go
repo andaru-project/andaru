@@ -40,7 +40,7 @@ func configurationFixture(t *testing.T) (http.Handler, *config.Store) {
 }
 
 // auditedConfiguration is the configuration API with the security audit its refusals are recorded in.
-func auditedConfiguration(t *testing.T, store *config.Store) http.Handler {
+func auditedConfiguration(t *testing.T, store *config.Store) (http.Handler, *audit.Store) {
 	t.Helper()
 	stateDir := filepath.Join(privateTestDir(t), "state")
 	audits, err := audit.Open(t.Context(), stateDir)
@@ -48,7 +48,7 @@ func auditedConfiguration(t *testing.T, store *config.Store) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { audits.Close() })
-	return newConfigurationHandlerWithPKI(store, &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)})
+	return newConfigurationHandlerWithPKI(store, &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)}), audits
 }
 
 func configCall(h http.Handler, method, path, body, tag string) *httptest.ResponseRecorder {
@@ -1099,7 +1099,7 @@ func TestNotificationChannelsNeedNotificationsManage(t *testing.T) {
 		}
 	}
 	_, store := configurationFixture(t)
-	h := auditedConfiguration(t, store)
+	h, _ := auditedConfiguration(t, store)
 	batch := `{"operations":[{"op":"create","collection":"notifications.channels","localId":"c","value":{"name":"ops","kind":"webhook","webhook":{"url":{"secret":"OPS_URL","set":"https://hooks.example/x","expectedVersion":"0"}}}}]}`
 	for _, s := range []struct {
 		capabilities []authz.Capability

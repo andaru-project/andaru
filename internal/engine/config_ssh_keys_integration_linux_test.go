@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // Setting one of admin's SSH keys takes root or admin's own session, whichever route carries it (#741); removing one
@@ -26,14 +26,8 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	stateDir := filepath.Join(privateTestDir(t), "audit")
-	audits, err := audit.Open(t.Context(), stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { audits.Close() })
-	h := newConfigurationHandlerWithPKI(store, &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)})
-	refusals := 0
+	h, audits := auditedConfiguration(t, store)
+	refusals, answer := 0, "" // the refusals so far, and the last answer's body
 	const keyA, keyB = sshKeyA, sshKeyB
 	type caller struct {
 		kind  authz.ActorKind
@@ -63,11 +57,8 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code == http.StatusForbidden {
+		if answer = rec.Body.String(); rec.Code == http.StatusForbidden {
 			refusals++
-			if !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeys`) {
-				t.Fatalf("refused otherwise: %s", rec.Body)
-			}
 		}
 		return rec
 	}
@@ -106,17 +97,17 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 		t.Errorf("batch without a version: %d", code)
 	}
 	for name, send := range map[string]func(caller, string, string, ...authz.Capability) int{"put": put, "batch": batch} {
-		refused := func(what string, who caller, body string, caps ...authz.Capability) {
+		refused := func(key msg.Key, what string, who caller, body string, caps ...authz.Capability) {
 			t.Helper()
-			if code := send(who, body, version(), caps...); code != http.StatusForbidden {
-				t.Errorf("%s: %s: %d", name, what, code)
+			if code := send(who, body, version(), caps...); code != http.StatusForbidden || !strings.Contains(answer, `"key":"`+string(key)+`"`) {
+				t.Errorf("%s: %s: %d %s, want 403 %s", name, what, code, answer, key)
 			}
 		}
 		for change, body := range map[string]string{"add": management(keyA, keyB), "replace": management(keyB), "relabel": management(keyA + "x")} {
-			refused("token, "+change, token, body, authz.UsersManage)
-			refused("session, "+change, session, body)
-			refused("administrator, "+change, session, body, authz.Catalog()...)
-			refused("admin's token, "+change, adminToken, body, authz.Catalog()...)
+			refused(configSSHKeysForbidden, "token, "+change, token, body, authz.UsersManage)
+			refused(configSSHKeysForbidden, "session, "+change, session, body)
+			refused(configSSHKeysForbidden, "administrator, "+change, session, body, authz.Catalog()...)
+			refused(configSSHKeysForbidden, "admin's token, "+change, adminToken, body, authz.Catalog()...)
 		}
 		// Checked before the keys: the keys compared are those of the version the change replaces.
 		if code := send(token, management(keyA, keyB), "99"); code != http.StatusPreconditionFailed {
@@ -126,21 +117,19 @@ func TestSSHKeysAreSetByTheAdminUser(t *testing.T) {
 			t.Errorf("%s: token keeps the keys: %d", name, code)
 		}
 		// A key under a member the settings do not have is no way around.
-		if code := send(token, strings.Replace(management(keyA, keyB), `"ssh"`, `"SSH"`, 1), version()); code == http.StatusOK {
-			t.Errorf("%s: keys under another spelling were saved", name)
-		}
+		refused(configSSHKeysForbidden, "keys under another spelling", token, strings.Replace(management(keyA, keyB), `"ssh"`, `"SSH"`, 1))
 		if code := send(admin, management(keyA, keyB), version()); code != http.StatusOK {
 			t.Errorf("%s: admin adds a key: %d", name, code)
 		}
-		refused("session removes a key", session, management(keyA))
-		refused("token removes a key", token, management(keyA), authz.UsersManage)
+		refused(configSSHKeysRemovalForbidden, "session removes a key", session, management(keyA))
+		refused(configSSHKeysRemovalForbidden, "token removes a key", token, management(keyA), authz.UsersManage)
 		if code := send(session, management(keyA), version(), authz.UsersManage); code != http.StatusOK {
 			t.Errorf("%s: session with users.manage removes a key: %d", name, code)
 		}
 	}
 	// Deleting the management settings removes the keys with them.
-	if code := call(token, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden {
-		t.Errorf("token deletes the settings with their keys: %d", code)
+	if code := call(token, http.MethodDelete, "/api/v1/config/management", "", `"management.`+version()+`"`).Code; code != http.StatusForbidden || !strings.Contains(answer, string(configSSHKeysRemovalForbidden)) {
+		t.Errorf("token deletes the settings with their keys: %d %s", code, answer)
 	}
 	if denied := len(denials(t, audits)); denied != refusals {
 		t.Errorf("audited %d of %d refusals", denied, refusals)

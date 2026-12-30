@@ -381,7 +381,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if !setsSSHKeys(actor) && slices.ContainsFunc(changes.Operations, changesManagement) {
 			current, _, err := store.Get(r.Context(), config.CollectionManagement, string(config.CollectionManagement))
 			if err != nil {
-				writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
+				writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
 				return
 			}
 			saved := managementSSHKeys(current.Value)
@@ -392,10 +392,10 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				next := managementSSHKeys(o.Value) // none when the change deletes the settings
 				switch {
 				case o.ExpectedVersion == nil:
-					writeMessage(w, r, 428, "PRECONDITION_REQUIRED", msg.New(configVersionRequired))
+					writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(configVersionRequired))
 					return
 				case *o.ExpectedVersion != current.Version:
-					writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
+					writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
 					return
 				case lacksSSHKey(saved, next):
 					deny(msg.New(configSSHKeysForbidden))

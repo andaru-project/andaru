@@ -177,20 +177,28 @@ func TestRestoringAnSSHKeyTakesTheAdminUser(t *testing.T) {
 		return backup.Documents{Configuration: saved.Configuration}
 	}
 	operations := 0
-	restore := func(actor *requestActor, d backup.Documents) *httptest.ResponseRecorder {
+	head := func() string {
 		t.Helper()
 		saved, err := f.store.Export(t.Context(), "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
+		return string(saved.SavedVersion)
+	}
+	restoreOver := func(version string, actor *requestActor, d backup.Documents) *httptest.ResponseRecorder {
+		t.Helper()
 		operations++
 		operation := fmt.Sprintf("restore-ssh-%d", operations)
 		w := httptest.NewRecorder()
 		if _, ok := api.backups.executeRestore(w, asActor(httptest.NewRequest(http.MethodPost, restorePath, nil), actor), d,
-			restoreOptions{OperationID: operation, ExpectedSavedVersion: string(saved.SavedVersion)}, []byte(operation), "sync:"+strings.Repeat("a", 40)); !ok && w.Code == http.StatusOK {
+			restoreOptions{OperationID: operation, ExpectedSavedVersion: version}, []byte(operation), "sync:"+strings.Repeat("a", 40)); !ok && w.Code == http.StatusOK {
 			t.Fatal("refused without an answer")
 		}
 		return w
+	}
+	restore := func(actor *requestActor, d backup.Documents) *httptest.ResponseRecorder {
+		t.Helper()
+		return restoreOver(head(), actor, d)
 	}
 	keys(nil, sshKeyA)
 	withKey := documents()
@@ -199,24 +207,38 @@ func TestRestoringAnSSHKeyTakesTheAdminUser(t *testing.T) {
 	administrator, admin := session(authz.Catalog()...), session(authz.Catalog()...)
 	admin.Admin = true
 	for name, actor := range map[string]*requestActor{"another administrator": administrator, "a token": token([]string{authz.AdministratorRoleID}, authz.Catalog())} {
-		if w := restore(actor, withKey); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(backupRestoreSSHKeysForbidden)) {
-			t.Fatalf("%s brings a key back: %d %s", name, w.Code, w.Body)
+		// A version not saved yet is no way around: a save made meanwhile could make it the one replaced.
+		for _, version := range []string{head(), "999"} {
+			before := head()
+			if w := restoreOver(version, actor, withKey); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), string(backupRestoreSSHKeysForbidden)) {
+				t.Fatalf("%s brings a key back over version %s: %d %s", name, version, w.Code, w.Body)
+			}
+			if after := head(); after != before {
+				t.Fatalf("%s was refused, but version %s was saved over %s", name, after, before)
+			}
 		}
 		if w := restore(actor, withoutKey); w.Code != http.StatusOK {
 			t.Fatalf("%s restores settings without a key: %d %s", name, w.Code, w.Body)
 		}
 	}
-	if denied := len(denials(t, audits)); denied != 2 {
-		t.Fatalf("audited %d refusals, want 2", denied)
+	if denied := len(denials(t, audits)); denied != 4 {
+		t.Fatalf("audited %d refusals, want 4", denied)
 	}
 	for name, actor := range map[string]*requestActor{"admin": admin, "root": nil} {
+		remover := administrator
+		if actor == nil {
+			remover = token([]string{authz.AdministratorRoleID}, authz.Catalog())
+		}
 		if w := restore(actor, withKey); w.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
 		}
 		if w := restore(administrator, withKey); w.Code != http.StatusOK {
 			t.Fatalf("another administrator restores a key that is saved: %d %s", w.Code, w.Body)
 		}
-		keys(nil)
+		// A restore without the key removes it, by a token that may restore too.
+		if w := restore(remover, withoutKey); w.Code != http.StatusOK || len(configurationSSHKeys(documents().Configuration)) != 0 {
+			t.Fatalf("a restore without the key: %d %s", w.Code, w.Body)
+		}
 	}
 }
 
