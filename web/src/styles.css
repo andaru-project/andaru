@@ -39,6 +39,8 @@
    scrollbar that came with one column count and went with the other made the layout flip back and forth. */
 html {
   scrollbar-gutter: stable;
+  /* What is scrolled to stays clear of the header, which is fixed. */
+  scroll-padding-top: 4.5rem;
 }
 
 body {
@@ -693,6 +695,30 @@ path.traffic-sent {
 /* An alert's tint and title carry its state; the title stays ink so it reads on every tint. */
 .mantine-Alert-title {
   color: var(--mantine-color-text);
+}
+
+/* The link past the menu shows only while it has the focus. */
+.skip-link {
+  left: var(--mantine-spacing-md);
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.skip-link:not(:focus) {
+  clip-path: inset(50%);
+}
+
+/* A page's heading takes the focus when one comes from another page: the same ring as on a control. */
+main h2:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* Where that link leads: the whole page needs no ring. */
+#main:focus {
+  outline: none;
 }
 
 /* Mantine's focus ring is the primary colour, 2:1 on the dark header. */

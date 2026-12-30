@@ -1820,6 +1820,7 @@ export interface CatalogArgs {
   "frame.scheme.light": Record<never, never>;
   "frame.scheme.system": Record<never, never>;
   "frame.signOut": Record<never, never>;
+  "frame.skip": Record<never, never>;
   "frame.timeZone.label": Record<never, never>;
   "frame.timeZone.open": Record<never, never>;
   "frame.timeZone.preview": { time: string | number };

@@ -1,7 +1,7 @@
 import { AccordionChevron, ActionIcon, AppShell, Badge, Burger, Button, Group, Image, Menu, Modal, NavLink, Select, Stack, Text, Title, useMantineColorScheme, type MantineColorScheme } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Link, useLocation, useNavigationType } from 'react-router';
 import mark from './andaru-icon.svg';
 import { t } from './i18n';
 import { formatTimestamp, setTimeZone, timeZoneOptions, useTimeZone } from './timezone';
@@ -43,6 +43,55 @@ const schemes: Array<{ value: MantineColorScheme; label: string }> = [
   { value: 'dark', label: t('frame.scheme.dark') },
 ];
 
+// Only while it has the focus can an element that is no control take it: Safari gives a click on a button to the nearest
+// element around it that can.
+function focusOn(target: HTMLElement) {
+  if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+    target.tabIndex = -1;
+    // In a window that loses the focus the element is still the active one, and has it again with the window.
+    target.onblur = () => { if (document.activeElement !== target) target.removeAttribute('tabindex'); };
+  }
+  target.focus({ preventScroll: true });
+}
+
+// usePageFocus takes whoever follows a link to the new page: to its top, with the focus on its heading, or to the place
+// the address names (#id), once the page shows it. Going back is left to the browser, and a page that takes the focus to
+// a place of its own, such as the field of a dialog it opens, keeps it there.
+function usePageFocus(main: RefObject<HTMLElement | null>) {
+  const location = useLocation();
+  const type = useNavigationType();
+  const [seen, setSeen] = useState<{ location: typeof location; arrival?: { newPage: boolean; id: string; left: Element | null } }>({ location });
+  if (seen.location !== location) {
+    const newPage = seen.location.pathname !== location.pathname;
+    const id = location.hash.slice(1);
+    // A redirect goes on with the arrival before it; another address of the same page, such as a filter, leaves it be.
+    const arrives = type === 'PUSH' ? newPage || id : newPage && seen.arrival;
+    const arrival = type === 'POP' ? undefined : arrives ? { newPage, id, left: document.activeElement } : seen.arrival;
+    setSeen({ location, arrival });
+  }
+  const { arrival } = seen;
+  useEffect(() => {
+    if (!arrival || !main.current) return;
+    const { newPage, id, left } = arrival;
+    // Whether the focus went elsewhere since: the page's own effects run before this one.
+    const taken = () => document.activeElement !== left && document.activeElement !== document.body;
+    if (taken()) return;
+    if (newPage) window.scrollTo(0, 0);
+    const land = () => {
+      if (taken()) return true;
+      const target = id ? document.getElementById(id) : main.current?.querySelector('h2');
+      if (!target) return false;
+      if (id) target.scrollIntoView();
+      focusOn(target);
+      return true;
+    };
+    if (land()) return;
+    const loading = new MutationObserver(() => { if (land()) loading.disconnect(); });
+    loading.observe(main.current, { childList: true, subtree: true });
+    return () => loading.disconnect();
+  }, [arrival, main]);
+}
+
 export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, connected, headerActions, accountLabel, accountTitle, accountItems, timeZoneNote, onSignOut, homeLabel, groups, navBadges = {}, children }: AppFrameProps) {
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const timeZone = useTimeZone();
@@ -50,6 +99,8 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
   const zoneChoices = useMemo(() => (timeZoneAt !== null ? timeZoneOptions(timeZone) : []), [timeZoneAt, timeZone]);
   const [opened, { toggle, close }] = useDisclosure();
   const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  usePageFocus(main);
 
   const normalizedPath = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
   const isNavItemActive = (to: string) =>
@@ -85,6 +136,8 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
   return (
     <AppShell className="app-shell" data-nav-open={opened || undefined} header={{ height: 56 }} navbar={{ width: 240, breakpoint: 900, collapsed: { mobile: !opened } }} padding="md">
       <AppShell.Header className="app-header">
+        {/* A click handler, not the address alone: Netplane's page has a <base>, which #main would be read against. */}
+        <Button className="skip-link" component="a" href="#main" variant="default" size="xs" onClick={(event) => { event.preventDefault(); close(); window.scrollTo(0, 0); if (main.current) focusOn(main.current); }}>{t('frame.skip')}</Button>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group className="app-brand" gap="sm" wrap="nowrap">
             <Burger className="nav-burger" color="white" opened={opened} onClick={toggle} size="sm" aria-label={opened ? t('frame.navigation.close') : t('frame.navigation.open')} />
@@ -132,7 +185,7 @@ export function AppFrame({ product, subtitle, baseTitle = product, pageTitles, c
           );
         })}
       </AppShell.Navbar>
-      <AppShell.Main>
+      <AppShell.Main ref={main} id="main">
         {children}
       </AppShell.Main>
       <Modal opened={timeZoneAt !== null} onClose={() => setTimeZoneAt(null)} title={t('frame.timeZone.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>

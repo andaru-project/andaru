@@ -3816,6 +3816,7 @@
   "frame.scheme.light": "Light",
   "frame.scheme.system": "System",
   "frame.signOut": "Sign out",
+  "frame.skip": "Skip to content",
   "frame.timeZone.label": "Time zone",
   "frame.timeZone.open": "Time zone…",
   "frame.timeZone.preview": "Preview: {time}",
