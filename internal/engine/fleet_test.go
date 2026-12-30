@@ -549,6 +549,43 @@ func startedFleet(t *testing.T, drv npdriver.Driver) (*fleetService, func(method
 	}
 }
 
+// endlessDriver answers no poll: each ends only when it is canceled.
+type endlessDriver struct{ started, ended chan struct{} }
+
+func (*endlessDriver) Kind() string                               { return "endless" }
+func (*endlessDriver) ValidateConfig(npdriver.TargetConfig) error { return nil }
+func (d *endlessDriver) Poll(ctx context.Context, _ npdriver.TargetConfig) (*npdriver.Snapshot, error) {
+	d.started <- struct{}{}
+	<-ctx.Done()
+	d.ended <- struct{}{}
+	return nil, ctx.Err()
+}
+
+// A poll that a read started ends when its device is changed or removed, and when the engine stops.
+func TestFleetEndsRunningPolls(t *testing.T) {
+	const save = `{"id":"sw","driver":"endless","endpoint":"192.0.2.9"}`
+	for _, tc := range []struct{ name, method, path, body string }{
+		{"changed", http.MethodPost, "/targets", save},
+		{"removed", http.MethodDelete, "/targets/sw", ""},
+		{"engine stops", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			drv := &endlessDriver{started: make(chan struct{}), ended: make(chan struct{}, 1)}
+			fleet, call := startedFleet(t, drv)
+			call(http.MethodPost, "/targets", save)
+			call(http.MethodGet, "/state", "")
+			<-drv.started
+			if tc.method != "" {
+				call(tc.method, tc.path, tc.body)
+				<-drv.ended
+			}
+			if err := fleet.Close(); err != nil { // waits for the polls
+				t.Error(err)
+			}
+		})
+	}
+}
+
 // countingDriver counts the polls.
 type countingDriver struct{ polls atomic.Int32 }
 

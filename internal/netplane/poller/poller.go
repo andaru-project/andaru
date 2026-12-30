@@ -143,7 +143,7 @@ func (s *Scheduler) pollIfDue(ctx context.Context, cfg driver.TargetConfig) {
 	if !st.LastAttempt.IsZero() && (time.Since(st.LastAttempt) < wait-dueTolerance || time.Since(polls.ended) < wait/2-dueTolerance) {
 		return
 	}
-	if polls.ended.IsZero() || time.Since(polls.ended) > max(pausedIntervals*wait, minPause) {
+	if time.Since(polls.ended) > max(pausedIntervals*wait, minPause) { // true before the first: nothing says how long ago
 		polls.paused = true
 	}
 	if err := s.poll(ctx, cfg, polls); err != nil && ctx.Err() == nil {
