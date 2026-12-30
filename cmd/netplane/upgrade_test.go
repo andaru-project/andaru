@@ -10,33 +10,42 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 )
 
 var oldDatabase = []string{"netplane.db", "netplane.db-wal", "netplane.db-shm"}
 
-// asAddon makes dir the add-on's folder, and is the path of its options there.
-func asAddon(t *testing.T, dir string) string {
-	was := addonOptions
-	t.Cleanup(func() { addonOptions = was })
-	addonOptions = filepath.Join(dir, "options.json")
-	return addonOptions
-}
-
 // The add-on deletes the old database even when its options are refused.
 func TestAddonDeletesOldDatabaseFirst(t *testing.T) {
 	dir := t.TempDir()
-	options := asAddon(t, dir)
-	writeText(t, options, `{"secrets":[{"name":"","value":"x"}]}`)
+	writeText(t, filepath.Join(dir, "options.json"), `{"secrets":[{"name":"","value":"x"}]}`)
 	for _, file := range oldDatabase {
 		writeText(t, filepath.Join(dir, file), "of an older version")
 	}
-	if err := runServe([]string{"--ha-options", options}); err == nil {
+	if err := runServe([]string{"--ha-addon", dir}); err == nil {
 		t.Error("the options were taken")
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
 		t.Errorf("files %v, %v", files, err)
+	}
+}
+
+// Outside the add-on, --ha-options gives credentials only: the configuration file that the options name is not read.
+func TestOptionsAloneNameNoConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	broken, options := filepath.Join(dir, "broken.yaml"), filepath.Join(dir, "options.json")
+	writeText(t, broken, "targets: none")
+	writeText(t, options, `{"config_file":"`+broken+`"}`)
+	for flag, value := range map[string]string{"--ha-options": options, "--ha-addon": dir} {
+		err := runServe([]string{flag, value, "--listen", "127.0.0.1:no-port"})
+		if err == nil {
+			t.Fatalf("%s: serves on no port", flag)
+		}
+		if read := strings.Contains(err.Error(), "parse YAML config"); read != (flag == "--ha-addon") {
+			t.Errorf("%s: %v", flag, err)
+		}
 	}
 }
 
@@ -64,17 +73,20 @@ func TestUpgradeKeepsDevicesAndCredentials(t *testing.T) {
 		}, nil},
 		{"add-on", func(t *testing.T, dir, cfg string) []string {
 			unset(t, name)
-			options := asAddon(t, dir)
-			writeText(t, options, `{"config_file":"`+cfg+`","api_token":"","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
+			writeText(t, filepath.Join(dir, "options.json"), `{"config_file":"`+cfg+`","api_token":"","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
 			// The add-on without a token serves only Home Assistant's proxy, which no test can be.
-			return []string{"--ha-options", options, "--allow-unauthenticated"}
+			return []string{"--ha-addon", dir, "--allow-unauthenticated"}
 		}, oldDatabase},
-		{"options that are not the add-on's, which --config overrides", func(t *testing.T, dir, cfg string) []string {
+		{"add-on with --config, which overrides its options", func(t *testing.T, dir, cfg string) []string {
 			unset(t, name)
-			asAddon(t, dir)
-			options, other := filepath.Join(dir, "other.json"), filepath.Join(dir, "other.yaml")
-			writeText(t, other, "targets: none")
-			writeText(t, options, `{"config_file":"`+other+`","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
+			writeText(t, filepath.Join(dir, "other.yaml"), "targets: none")
+			writeText(t, filepath.Join(dir, "options.json"), `{"config_file":"`+filepath.Join(dir, "other.yaml")+`","secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
+			return []string{"--ha-addon", dir, "--config", cfg, "--allow-unauthenticated"}
+		}, oldDatabase},
+		{"standalone with the credentials in an options file", func(t *testing.T, dir, cfg string) []string {
+			unset(t, name)
+			options := filepath.Join(dir, "options.json")
+			writeText(t, options, `{"secrets":[{"name":"`+name+`","value":"`+credential+`"}]}`)
 			return []string{"--ha-options", options, "--config", cfg, "--allow-unauthenticated"}
 		}, nil},
 	} {

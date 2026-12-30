@@ -45,7 +45,7 @@ LABEL io.hass.arch="${HASS_ARCH}" io.hass.type="addon" io.hass.version="${VERSIO
 COPY --from=go /out/netplane /usr/bin/netplane
 COPY --from=go /licenses/ /usr/share/licenses/netplane/
 EXPOSE 8099
-ENTRYPOINT ["/usr/bin/netplane", "serve", "--ha-options", "/data/options.json", "--listen", ":8099"]
+ENTRYPOINT ["/usr/bin/netplane", "serve", "--ha-addon", "/data", "--listen", ":8099"]
 
 # The standalone image, the default target.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
