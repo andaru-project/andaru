@@ -88,7 +88,7 @@ func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
 		},
 	}
 
-	snap, err := buildLocalSnapshot(context.Background(), src, time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC))
+	snap, _, err := buildLocalSnapshot(context.Background(), src, time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatalf("buildLocalSnapshot: %v", err)
 	}
@@ -488,6 +488,80 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 			t.Errorf("state = %s, want %s of an online device", got, want)
 		}
 		_ = fleet.refreshLocal(t.Context())
+	}
+}
+
+// When only the configuration cannot be read or decoded, the ports stay current and the state says what is not.
+func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
+	const good = `{"zones":[{"id":"z1","name":"LAN"}]}`
+	for name, broken := range map[string]localHostSource{
+		"read": {ReadConfig: func(context.Context) (config.SnapshotView, error) {
+			return config.SnapshotView{}, errors.New("database is locked")
+		}},
+		"decode": {ReadConfig: func(context.Context) (config.SnapshotView, error) {
+			return config.SnapshotView{Value: json.RawMessage(`{"zones":{}}`)}, nil
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var linksErr error
+			mtu := 1500
+			links := func(context.Context) ([]host.LinkStatus, error) {
+				return []host.LinkStatus{{Name: "eth0", LinkType: "ether", MTU: mtu}}, linksErr
+			}
+			working := localHostSource{ReadLinks: links, ReadConfig: func(context.Context) (config.SnapshotView, error) {
+				return config.SnapshotView{Value: json.RawMessage(good)}, nil
+			}}
+			broken.ReadLinks = links
+			fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, working, nil)
+			defer fleet.Close()
+			check := func(step string, old, partial bool) {
+				t.Helper()
+				got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String()
+				if strings.Contains(got, `"old_readings":[]`) == old || strings.Contains(got, `"partial":true`) != partial || !strings.Contains(got, `"name":"LAN"`) {
+					t.Errorf("%s: state = %s, want an old reading %v, partial %v, and the zone", step, got, old, partial)
+				}
+			}
+			if err := fleet.refreshLocal(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			fleet.local, mtu = broken, 9000
+			for _, old := range []bool{false, true} {
+				if err := fleet.refreshLocal(t.Context()); err == nil {
+					t.Error("refreshLocal says nothing of the configuration")
+				}
+				check("configuration unreadable", old, old)
+			}
+			if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, `"mtu":9000`) {
+				t.Errorf("the ports are not current: %s", got)
+			}
+			linksErr = errors.New("netlink refused")
+			_ = fleet.refreshLocal(t.Context())
+			check("nothing readable", true, false)
+			fleet.local, linksErr = working, nil
+			if err := fleet.refreshLocal(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			check("readable again", false, false)
+		})
+	}
+}
+
+// A read that is cancelled in the configuration says nothing about this host.
+func TestFleetLocalCancelledReadIsNoFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	fleet := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, localHostSource{
+		ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil },
+		ReadConfig: func(ctx context.Context) (config.SnapshotView, error) {
+			cancel()
+			return config.SnapshotView{}, ctx.Err()
+		},
+	}, nil)
+	defer fleet.Close()
+	if err := fleet.refreshLocal(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("refreshLocal = %v", err)
+	}
+	if got, ok := fleet.poller.Status()[fleetLocalTargetID]; ok {
+		t.Errorf("status = %+v, want none", got)
 	}
 }
 

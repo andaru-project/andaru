@@ -661,6 +661,16 @@ describe('App with a device that could not be read', () => {
     expect(screen.queryByText('Other could not be read')).not.toBeInTheDocument();
   });
 
+  it('says it when only the configuration could not be read, without a time', async () => {
+    const local = { ...device, target_id: 't2' };
+    serve({ ...emptyState, devices: [local], old_readings: [{ ...local, partial: true }] }, [failed]);
+    wrap(<App />, '/network/devices');
+    expect(await screen.findByText('The configuration of Switch could not be read')).toBeInTheDocument();
+    expect(screen.getByText('Its port names, networks, VLANs, zones and firewall rules may be missing or out of date.')).toBeInTheDocument();
+    expect(screen.getByText(/connection refused/)).toBeInTheDocument();
+    expect(screen.queryByText(/or earlier/)).not.toBeInTheDocument();
+  });
+
   it('says that devices are still being read, until they were', async () => {
     serve({ ...emptyState, awaiting_first_read: true }, []);
     wrap(<App />);

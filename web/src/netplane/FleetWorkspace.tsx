@@ -128,8 +128,12 @@ export function FleetWorkspace({
       {fleet.state?.old_readings?.map((device) => {
         const error = fleet.targets.find((target) => target.id === device.target_id)?.status?.last_error;
         return (
-          <Alert key={device.id} color="yellow" role="status" title={t('netplane.fleet.oldReading', { name: device.name })}>
-            <Text size="sm">{t('netplane.fleet.oldReadingFrom', { time: formatTimestamp(device.last_seen, timeZone) })}</Text>
+          <Alert key={device.id} color="yellow" role="status" title={t(device.partial ? 'netplane.fleet.oldReadingConfiguration' : 'netplane.fleet.oldReading', { name: device.name })}>
+            <Text size="sm">
+              {device.partial
+                ? t('netplane.fleet.oldReadingConfigurationEffect')
+                : t('netplane.fleet.oldReadingFrom', { time: formatTimestamp(device.last_seen, timeZone) })}
+            </Text>
             {error && <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{engineText(error)}</Text>}
           </Alert>
         );

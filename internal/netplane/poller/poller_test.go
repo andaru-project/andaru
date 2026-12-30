@@ -352,7 +352,7 @@ func TestTopologyIsSolvedOnceForEachChange(t *testing.T) {
 	st := store.New()
 	sched := New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
 	ingest := func(target string) {
-		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: target, Devices: []model.Device{{ID: target, Online: true}}}); err != nil {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: target, Devices: []model.Device{{ID: target, Online: true}}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -2942,6 +2942,8 @@ export interface CatalogArgs {
   "netplane.fleet.connecting": Record<never, never>;
   "netplane.fleet.live": Record<never, never>;
   "netplane.fleet.oldReading": { name: string | number };
+  "netplane.fleet.oldReadingConfiguration": { name: string | number };
+  "netplane.fleet.oldReadingConfigurationEffect": Record<never, never>;
   "netplane.fleet.oldReadingFrom": { time: string | number };
   "netplane.fleet.pollAll": Record<never, never>;
   "netplane.fleet.pollAllTitle": Record<never, never>;

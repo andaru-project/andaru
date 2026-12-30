@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -352,15 +353,16 @@ func (f *fleetService) allTargetConfigsLocked() []npdriver.TargetConfig {
 func (f *fleetService) refreshLocal(ctx context.Context) error {
 	f.localMu.Lock()
 	defer f.localMu.Unlock()
-	snap, err := buildLocalSnapshot(ctx, f.local, time.Now().UTC())
+	snap, configErr, err := buildLocalSnapshot(ctx, f.local, time.Now().UTC())
+	if ctx.Err() != nil {
+		return ctx.Err() // no failure of this host, and what was read may lack parts
+	}
 	if err != nil {
-		if ctx.Err() == nil {
-			f.poller.RecordFailure(npdriver.TargetConfig{ID: fleetLocalTargetID, Driver: "andaru"}, err)
-		}
+		f.poller.RecordFailure(npdriver.TargetConfig{ID: fleetLocalTargetID, Driver: "andaru"}, err)
 		return err
 	}
 	snap.PollInterval = fleetLocalInterval
-	return f.poller.IngestSnapshot(snap)
+	return errors.Join(f.poller.IngestSnapshot(snap, configErr), configErr)
 }
 
 func (f *fleetService) ServeHTTP(w http.ResponseWriter, r *http.Request) {

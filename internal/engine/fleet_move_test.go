@@ -226,7 +226,7 @@ func TestFleetMovesOldDevices(t *testing.T) {
 		t.Fatalf("left behind: %v %s", filesLeft(t, dir), log)
 	}
 	// What is read from now on is written to no file.
-	if err := fleet.poller.IngestSnapshot(&npdriver.Snapshot{TargetID: "slow", Devices: []npmodel.Device{{ID: "seen"}}}); err != nil {
+	if err := fleet.poller.IngestSnapshot(&npdriver.Snapshot{TargetID: "slow", Devices: []npmodel.Device{{ID: "seen"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 || fleet.store.LoadState().Device("seen") == nil {

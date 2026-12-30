@@ -773,7 +773,7 @@ func TestOldReadingsAreOfOnlineDevices(t *testing.T) {
 		{TargetID: "other", ID: "device-local", LastSeen: read.Add(time.Hour)},
 	} {
 		d.Online = true
-		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: d.TargetID, Devices: []model.Device{d}}); err != nil {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: d.TargetID, Devices: []model.Device{d}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

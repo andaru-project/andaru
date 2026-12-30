@@ -27,6 +27,8 @@ type TargetStatus struct {
 	LastSuccess         time.Time  `json:"last_success,omitempty"`
 	LastError           *msg.Error `json:"last_error,omitempty"`
 	ConsecutiveFailures int        `json:"consecutive_failures"`
+	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
+	Partial bool `json:"partial,omitempty"`
 }
 
 const (
@@ -207,7 +209,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 	}
 	if err != nil {
 		// On every failure past the threshold, as a mark could fail.
-		if s.recordError(cfg, now, err) >= offlineAfterFailures {
+		if s.recordError(cfg, now, err, false) >= offlineAfterFailures {
 			s.markOffline(cfg, now, polls)
 		}
 		return err
@@ -252,8 +254,9 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 }
 
 // IngestSnapshot keeps a pre-built snapshot (such as an in-process local host observation)
-// through the same per-target lock and event publication as PollOnce.
-func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
+// through the same per-target lock and event publication as PollOnce. missing is why a part of the target could not be
+// read, or nil: the rest is kept, and the attempt counts as a failure.
+func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 	if snap == nil || snap.TargetID == "" {
 		return fmt.Errorf("snapshot target_id is required")
 	}
@@ -265,10 +268,14 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
 	cfg := driver.TargetConfig{ID: snap.TargetID, Driver: "andaru"}
 	prev, err := s.store.SaveSnapshot(snap)
 	if err != nil {
-		s.recordError(cfg, now, err)
+		s.recordError(cfg, now, err, false)
 		return fmt.Errorf("save snapshot %s: %w", snap.TargetID, err)
 	}
-	s.recordSuccess(cfg, now)
+	if missing != nil {
+		s.recordError(cfg, now, withoutSecrets(missing, nil), true)
+	} else {
+		s.recordSuccess(cfg, now)
+	}
 
 	if s.bus != nil {
 		for _, ev := range events.DiffSnapshots(prev, snap) {
@@ -281,7 +288,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot) error {
 
 // RecordFailure notes that a target whose snapshots are ingested could not be read.
 func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
-	s.recordError(cfg, time.Now().UTC(), withoutSecrets(err, cfg.ResolvedSecrets))
+	s.recordError(cfg, time.Now().UTC(), withoutSecrets(err, cfg.ResolvedSecrets), false)
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
@@ -420,8 +427,9 @@ func (s *Scheduler) recordSuccess(cfg driver.TargetConfig, at time.Time) {
 	}
 }
 
-// recordError records a failed attempt and returns the consecutive failure count.
-func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error) int {
+// recordError records a failed attempt, partial when it read a part of the target, and returns the consecutive failure
+// count.
+func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error, partial bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.status[cfg.ID]
@@ -430,6 +438,7 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.LastAttempt = at
 	st.LastError = msg.Keep(pollerPollFailed, err)
 	st.ConsecutiveFailures++
+	st.Partial = partial
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures
 }

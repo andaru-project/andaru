@@ -4941,6 +4941,8 @@
   "netplane.fleet.connecting": "Connecting",
   "netplane.fleet.live": "Live fleet stream",
   "netplane.fleet.oldReading": "{name} could not be read",
+  "netplane.fleet.oldReadingConfiguration": "The configuration of {name} could not be read",
+  "netplane.fleet.oldReadingConfigurationEffect": "Its port names, networks, VLANs, zones and firewall rules may be missing or out of date.",
   "netplane.fleet.oldReadingFrom": "What the pages show of it is from {time} or earlier.",
   "netplane.fleet.pollAll": "Poll all",
   "netplane.fleet.pollAllTitle": "Poll all enabled fleet targets now",
