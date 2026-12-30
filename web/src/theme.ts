@@ -1,4 +1,5 @@
-import { DEFAULT_THEME, TabsList, createTheme, defaultCssVariablesResolver, mergeMantineTheme } from '@mantine/core';
+import { Alert, DEFAULT_THEME, TabsList, createTheme, defaultCssVariablesResolver, mergeMantineTheme } from '@mantine/core';
+import { t } from './i18n';
 import { tabRow } from './tabRow';
 
 // Andaru's ink blue: links, focus and primary buttons. White is 7.8:1 on shade 6 (light scheme) and 4.9:1 on shade 5
@@ -21,13 +22,17 @@ export const theme = createTheme({
   cursorType: 'default',
   // Mantine's own transitions; styles.css does the same for the rest.
   respectReducedMotion: true,
-  // Every row of tabs, on every page.
-  components: { TabsList: TabsList.extend({ defaultProps: { ref: tabRow } }) },
+  components: {
+    // The button that closes a notice has only a cross: this is its name, unless the notice gives a better one.
+    Alert: Alert.extend({ defaultProps: { closeButtonLabel: t('common.dismissNotice') } }),
+    // Every row of tabs, on every page.
+    TabsList: TabsList.extend({ defaultProps: { ref: tabRow } }),
+  },
 });
 
 // themeCss is the stylesheet MantineProvider would inject for this theme, as static text: andaru-web's
 // Content-Security-Policy (style-src 'self') refuses injected <style> elements. Only what differs from Mantine's own
-// stylesheet is emitted; theme.css holds the result, and theme.test.ts keeps the two equal.
+// stylesheet is emitted; theme.css holds the result, and theme.test.tsx keeps the two equal.
 export function themeCss(): string {
   const base = defaultCssVariablesResolver(DEFAULT_THEME);
   const mine = defaultCssVariablesResolver(mergeMantineTheme(DEFAULT_THEME, theme));

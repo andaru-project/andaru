@@ -134,6 +134,19 @@ describe('NatScreen', () => {
     });
   });
 
+  it('keeps the filter when the tab that is open is chosen again', async () => {
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/nat/port-forwards': { state: 'saved', savedVersion: '5', version: '2', items: [{ value: sampleForward, version: '3' }] },
+      '/api/v1/config/nat/one-to-one': { state: 'saved', savedVersion: '5', version: '1', items: [] },
+      '/api/v1/config/nat/outbound': unsetSingleton,
+    });
+    renderNat();
+    fireEvent.change(await screen.findByLabelText('Filter port forwards'), { target: { value: 'web' } });
+    fireEvent.click(screen.getByRole('tab', { name: /^Port forwards/ }));
+    expect(screen.getByLabelText('Filter port forwards')).toHaveValue('web');
+  });
+
   it('deletes a 1:1 NAT entry with confirmation modal and If-Match header', async () => {
     let deleteHeaders: HeadersInit | undefined;
     fetchRoutes({

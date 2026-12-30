@@ -3,6 +3,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import mark from './andaru-icon.svg';
+import { focusOn } from './focusOn';
 import { t } from './i18n';
 import { formatTimestamp, setTimeZone, timeZoneOptions, useTimeZone } from './timezone';
 import { UserMark } from './screens/Marks';
@@ -42,17 +43,6 @@ const schemes: Array<{ value: MantineColorScheme; label: string }> = [
   { value: 'light', label: t('frame.scheme.light') },
   { value: 'dark', label: t('frame.scheme.dark') },
 ];
-
-// Only while it has the focus can an element that is no control take it: Safari gives a click on a button to the nearest
-// element around it that can.
-function focusOn(target: HTMLElement) {
-  if (target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
-    target.tabIndex = -1;
-    // In a window that loses the focus the element is still the active one, and has it again with the window.
-    target.onblur = () => { if (document.activeElement !== target) target.removeAttribute('tabindex'); };
-  }
-  target.focus({ preventScroll: true });
-}
 
 // usePageFocus takes whoever follows a link to the new page: to its top, with the focus on its heading, or to the place
 // the address names (#id), once the page shows it. Going back is left to the browser, and a page that takes the focus to

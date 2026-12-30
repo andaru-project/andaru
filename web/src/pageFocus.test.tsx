@@ -7,7 +7,7 @@ import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
 import { Shell as NetplaneShell } from './netplane/Shell';
 import { Shell } from './Shell';
-import { fetchRoutes, jsonResponse } from './test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from './test/fetch';
 import { apply, pointers, session } from './test/fixtures';
 import { emptyFleet } from './test/fleet';
 import { act, fireEvent, render, screen, waitFor } from './test/render';
@@ -196,4 +196,24 @@ describe('a page that is still loading', () => {
       await heading('Clients');
     }
   });
+});
+
+it.each([
+  ['/system/metrics', '/api/v1/config/metrics'],
+  ['/services/upnp', '/api/v1/config/upnp'],
+])('gives the focus to Reload again while %s cannot be read, and to the heading once it can', async (path, failing) => {
+  let answer: () => Response = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Not now.' } });
+  const fetch = fetchRoutes({ ...routes, '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } }, [failing]: () => answer() });
+  render(<MemoryRouter initialEntries={[path]}>{andaru}</MemoryRouter>);
+  const reload = await screen.findByRole('button', { name: 'Reload' });
+  const reads = () => fetch.mock.calls.filter(([url]) => String(url) === failing).length;
+  // A browser takes the focus from a button that is disabled; jsdom does not.
+  const press = () => { const before = reads(); fireEvent.click(reload); act(() => reload.blur()); return waitFor(() => expect(reads()).toBe(before + 1)); };
+  await press();
+  await waitFor(() => expect(reload).toHaveFocus());
+
+  answer = unsetSingleton;
+  await press();
+  await waitFor(() => expect(reload).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
 });

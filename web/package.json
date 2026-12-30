@@ -15,7 +15,7 @@
     "dev:netplane": "vite --config vite.netplane.config.ts --open /netplane.html",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
-    "theme": "vitest run src/theme.test.ts -u",
+    "theme": "vitest run src/theme.test.tsx -u",
     "typecheck": "tsc --noEmit",
     "catalog:types": "node scripts/catalog-types.mjs"
   },
