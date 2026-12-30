@@ -92,6 +92,7 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
+    expect(within(cell(rowOf('Drop'), 'State')).getByRole('link', { name: 'Feed drop' })).toHaveAttribute('href', '/pfblockerng/feeds?family=ipv4#feed-id-drop');
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
@@ -1166,6 +1167,7 @@ describe('PfbIPScreen', () => {
     expect(rowOf('Fresh').textContent).toContain('1 country');
     expect(rowOf('Fresh').textContent).not.toContain('0 feeds');
     await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toContain('Brazil and Germany'));
+    expect(within(cell(rowOf('Drop'), 'State')).queryByRole('link')).toBeNull();
   });
 
   it('shows a viewer the countries of a list by name, without the table', async () => {

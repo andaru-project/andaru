@@ -51,6 +51,17 @@ describe.each([['Andaru', andaru], ['Netplane', netplane]])('%s', (_, shell) => 
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  it('goes to the place that the address names when it opens there', async () => {
+    fetchRoutes(routes);
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    render(<MemoryRouter initialEntries={['/network/clients#place']}>{shell}</MemoryRouter>);
+    const place = document.createElement('section');
+    place.id = 'place';
+    (await heading('Clients')).after(place);
+    await waitFor(() => expect(place).toHaveFocus());
+    expect(scrolled.mock.contexts).toEqual([place]);
+  });
+
   it('goes to the top and the heading of a page chosen in the menu', async () => {
     await mount(shell);
     await userEvent.click(screen.getByRole('link', { name: 'Devices' }));
