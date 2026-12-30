@@ -144,6 +144,9 @@ export function App() {
     const current = await api.login(loginName, password);
     openReturnPath();
     await applyAccountLanguage(api);
+    // A late answer to the sign-out before may have put another client in place meanwhile.
+    latest.current = api;
+    setApi(api);
     setSession(current);
     setNotice(null);
     return current;

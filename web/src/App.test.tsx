@@ -173,6 +173,34 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('keeps the token of a sign-in that overtakes the answer to the sign-out before', async () => {
+  let over = false;
+  let signOut: () => void = () => {};
+  let signIn: () => void = () => {};
+  const fetch = fetchRoutes({
+    '/api/v1/session': () => (over ? signedOut() : jsonResponse(200, session(['configuration.read']))),
+    'DELETE /api/v1/session': () => { over = true; return new Promise((resolve) => { signOut = () => resolve(new Response(null, { status: 204 })); }); },
+    'POST /api/v1/session': () => new Promise((resolve) => { signIn = () => { over = false; resolve(jsonResponse(200, { ...session(['configuration.read']), csrfToken: 'csrf-next' })); }; }),
+    '/api/v1/session/oidc': { configured: false },
+    '/api/v1/applies': () => (over ? signedOut() : jsonResponse(200, { pointers, unapplied: false, items: [] })),
+    '/api/v1/versions': { state: 'saved', items: [] },
+  });
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  act(() => { openStreams()[0].message(); });
+  await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await act(async () => { signOut(); await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  const before = fetch.mock.calls.length;
+  await act(async () => { signIn(); });
+  expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+  const applies = () => fetch.mock.calls.slice(before).filter(([url]) => String(url).startsWith('/api/v1/applies'));
+  await waitFor(() => expect(applies()).not.toHaveLength(0));
+  expect(applies().map(([, init]) => new Headers(init?.headers).get('X-Andaru-CSRF'))).toEqual(applies().map(() => 'csrf-next'));
+});
+
 it('says so also when a read is refused before the answer to the sign-out arrives', async () => {
   let over = false;
   let answer: () => void = () => {};

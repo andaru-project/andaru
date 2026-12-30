@@ -143,7 +143,7 @@ it('reads when the event stream opens again, on a hidden page too, but not when 
   expect(reads()).toBe(before + 1);
 });
 
-it('uses nothing that a stream which opened again says before the read is answered', async () => {
+it.each([['answered', 200], ['failed', 500]])('uses nothing that a stream which opened again says before the read is %s', async (_, status) => {
   const { mock } = engine([local, ap]);
   open();
   await screen.findByRole('row', { name: /Attic AP/ });
@@ -160,8 +160,11 @@ it('uses nothing that a stream which opened again says before the read is answer
   act(() => { stream.fail(false); stream.open(); });
   await polled();
   expect(reads()).toBe(first + 2);
-  await act(async () => { answer(new Response('{}', { status: 200 })); });
+  await act(async () => { answer(new Response('{}', { status })); });
   await waitFor(() => expect(reads()).toBe(first + 3));
+  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+  await polled();
+  await waitFor(() => expect(reads()).toBe(first + 4));
 });
 
 it('reads again when the event stream opens, as the poll of its first read may have ended before', async () => {

@@ -193,7 +193,8 @@ export function useFleetData({
         if (es.readyState !== EventSource.CLOSED && document.visibilityState === 'visible') backgroundRef.current();
       };
       // In Andaru, a stream that opens again may be of another sign-in, whose events are not for this page. Only a read
-      // can tell, on a hidden page too: if it is refused, this page goes away.
+      // can tell, on a hidden page too: if it is refused, this page goes away. One that fails otherwise tells nothing, and
+      // the events go on: standalone, they are always for this page.
       if (sseOpened.current) {
         trusted = false;
         void api.getState({ background: true }).then(accept, accept);
