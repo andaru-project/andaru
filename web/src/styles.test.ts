@@ -97,7 +97,19 @@ it('makes tabs, checkboxes, radio buttons and links that stand alone 44px high o
   const height = String.raw`padding-block: calc\(\(2\.75rem - 1lh\) / 2\);`;
   expect(phone).toMatch(/\.mantine-Tabs-tab,[^{}]*\{\s*min-height: 2\.75rem;/);
   expect(phone).toMatch(new RegExp(String.raw`\.mantine-Checkbox-label,\s*\.mantine-Radio-label \{\s*${height}`));
-  expect(phone).toMatch(new RegExp(String.raw`> \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
+  expect(phone).toMatch(/\.mantine-Checkbox-input::before,\s*\.mantine-Radio-input::before \{[^}]*inset: -0\.75rem;/);
+  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
+});
+
+// tabRow.ts scrolls the row and says at which side it goes on; without these rules that shows nowhere.
+it('keeps tabs on one line that scrolls, and fades it where it is cut off', () => {
+  const css = read('src/styles.css');
+  const row = /^\.mantine-Tabs-list \{[^}]*\}/m.exec(css)?.[0];
+  expect(row).toContain('flex-wrap: nowrap;');
+  expect(row).toContain('overflow-x: auto;');
+  expect(row).toContain('scroll-padding-inline: 32px;');
+  expect(row).toMatch(/mask-image: [^;]*--fade-before[^;]*--fade-after/);
+  for (const side of ['before', 'after']) expect(css).toContain(`.mantine-Tabs-list[data-more-${side}] {\n  --fade-${side}: 32px;`);
 });
 
 // Netplane's stylesheet needs no rule of its own: its page loads this one too.
