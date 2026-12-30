@@ -32,7 +32,7 @@ it('says saved changes are not applied when the engine reports unapplied changes
 it('shows the way to the changes to an account that may not apply', () => {
   render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({})] }, head: '4' }, session(['configuration.read'])));
   expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');
-  expect(screen.getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+  expect(screen.getByRole('link', { name: 'Review changes' })).toHaveAttribute('href', '/changes');
 });
 
 it('trusts applies.unapplied even when head is not newer than the newest apply (e.g. boot fallback)', () => {

@@ -5894,7 +5894,7 @@
   "pending.failed": "The last apply failed",
   "pending.remaining": "{remaining} left",
   "pending.review": "Review and apply",
-  "pending.reviewOnly": "Review and apply",
+  "pending.reviewOnly": "Review changes",
   "pending.rollBack": "Roll back",
   "pending.rolledBack": "The last apply was rolled back",
   "pending.unapplied": "Saved changes are not applied yet",
