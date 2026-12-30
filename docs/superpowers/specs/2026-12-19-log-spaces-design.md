@@ -85,6 +85,8 @@ The fields carry the same names as pfBlockerNG's after the prefix, so that one p
 - Left out: the IP version (the addresses say it), the protocol's number beside its name, TCP flags and ICMP details.
 - `SYSLOG_IDENTIFIER` is `andaru-firewall`. The reader's own messages go to the main journal as `andaru-firewall-log`, so
   the Andaru source shows them and never the packets.
+  What systemd says about the reader or pfBlockerNG's Core, such as that one failed, is in the main journal too, and
+  the Andaru source shows it.
 
 Who wrote an entry is judged by `_SYSTEMD_UNIT`, which journald sets. The namespace's socket is open to every program, as
 the main journal's is.

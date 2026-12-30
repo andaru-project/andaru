@@ -53,16 +53,21 @@ var (
 	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
 )
 
-// syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say.
+// syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say, and systemd's about those
+// services, which name the unit in a field any program can send: a service that fails may say nothing itself, and
+// systemd writes to the main journal whatever journal the service has.
 func syslogAndaru() string {
 	var ids []string
 	for _, id := range AndaruRootIdentifiers {
 		ids = append(ids, fmt.Sprintf("$!SYSLOG_IDENTIFIER == %q", id))
 	}
 	out := []string{`($!_UID == "0" and (` + strings.Join(ids, " or ") + "))"}
+	var units []string
 	for _, s := range AndaruServices {
 		out = append(out, fmt.Sprintf("($!_SYSTEMD_UNIT == %q and $!SYSLOG_IDENTIFIER == %q)", s+".service", s))
+		units = append(units, fmt.Sprintf("$!UNIT == %q", s+".service"))
 	}
+	out = append(out, `($!_PID == "1" and (`+strings.Join(units, " or ")+"))")
 	return "(" + strings.Join(out, " or ") + ")"
 }
 

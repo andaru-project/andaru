@@ -128,6 +128,10 @@ func TestSyslogAndaruByTrustedFields(t *testing.T) {
 		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
+		{"systemd about the firewall log", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "andaru-firewall-log.service"}, true},
+		{"systemd about Core", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, true},
+		{"systemd about another service", map[string]string{"_PID": "1", "_UID": "0", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "unbound.service"}, false},
+		{"a user as systemd", map[string]string{"_PID": "4242", "_UID": "1000", "SYSLOG_IDENTIFIER": "systemd", "UNIT": "pfblockerng-core.service"}, false},
 	} {
 		if got := rsyslogMatch(t, syslogSources[i].match, e.fields); got != e.want {
 			t.Errorf("%s: forwarded %v", e.name, got)

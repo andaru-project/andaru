@@ -84,8 +84,8 @@ func coredumpUIDs(passwd ...string) []string {
 	return []string{"0"}
 }
 
-// andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, and each of
-// its services' from that service's unit.
+// andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, each of
+// its services' from that service's unit, and what systemd says about those services, such as that one failed.
 func andaruMatches() []string {
 	matches := []string{"_UID=0"}
 	for _, id := range render.AndaruRootIdentifiers {
@@ -93,6 +93,10 @@ func andaruMatches() []string {
 	}
 	for _, s := range render.AndaruServices {
 		matches = append(matches, "+", "_SYSTEMD_UNIT="+s+".service", "SYSLOG_IDENTIFIER="+s)
+	}
+	matches = append(matches, "+", "_SYSTEMD_CGROUP=/init.scope")
+	for _, s := range render.AndaruServices {
+		matches = append(matches, "UNIT="+s+".service")
 	}
 	return matches
 }
