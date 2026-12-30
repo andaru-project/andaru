@@ -220,9 +220,9 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   // Saves go one at a time, and a save that a newer one has overtaken is not sent: every save is the whole layout.
-  // Each is laid over the document as it is now, which another tab may have changed since this page loaded; the engine
-  // keeps no version of it to refuse a save by. What this page changed is kept until it is saved, so one overtaken or
-  // failed save loses none of it.
+  // Each is laid over the document as it is now, which another tab may have changed since this page loaded. The engine
+  // keeps no version of it to refuse a save by, so of two layouts the last one wins. What this page changed is kept until
+  // it is saved, so one overtaken or failed save loses none of it.
   const sending = useRef(Promise.resolve());
   const newest = useRef(0);
   const changed = useRef<Preferences>({});
