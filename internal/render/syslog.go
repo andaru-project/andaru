@@ -51,7 +51,8 @@ var (
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service:
 	// pfBlockerNG's Core and Outpost are among them.
 	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-netplane", "andaru-outbound", "andaru-web", "pfblockerng-core", "pfblockerng-outpost"}
-	// AndaruReported are the services whose systemd messages are Andaru's too: one that is killed says nothing itself.
+	// AndaruReported are the services whose systemd messages are Andaru's too, as one that is killed says nothing itself:
+	// those that keep running. One that runs once or by a timer would add lines at every run.
 	AndaruReported = append([]string{"andaru-engine"}, AndaruServices...)
 )
 

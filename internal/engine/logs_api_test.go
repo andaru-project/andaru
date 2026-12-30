@@ -144,7 +144,7 @@ func TestParseJournalJSON(t *testing.T) {
 	}
 }
 
-// The Andaru source is its programs' entries and systemd's about its services, told by the fields journald sets: not another program's that names itself
+// The Andaru source is its programs' entries and systemd's about render.AndaruReported, told by the fields journald sets: not another program's that names itself
 // as one of Andaru's, nor the add-ons' scripts, which log as andaru-addon-script.
 func TestLogsAndaruByTrustedFields(t *testing.T) {
 	for _, e := range []struct {

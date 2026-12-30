@@ -271,4 +271,9 @@ func TestAndaruUnitsInSource(t *testing.T) {
 	if !slices.Equal(services, AndaruServices) {
 		t.Errorf("services with users of their own %q, the source names %q", services, AndaruServices)
 	}
+	for _, s := range AndaruReported {
+		if !slices.Contains(paths, "../../packaging/systemd/"+s+".service") {
+			t.Errorf("%s, whose messages of systemd's the source takes, is no unit", s)
+		}
+	}
 }
