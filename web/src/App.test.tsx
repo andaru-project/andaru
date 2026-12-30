@@ -252,25 +252,24 @@ it('opens the page wanted once back from the provider', async () => {
   expect(stored.size).toBe(0);
 });
 
-it('keeps a new session when a request of the one before it is refused late', async () => {
+it('keeps a new session when a request of the one before it is refused late, and ends it when its own is', async () => {
   let refuse: (response: Response) => void = () => {};
   const held = new Promise<Response>((resolve) => { refuse = resolve; });
   let reads = 0;
-  const fetchMock = fetchRoutes({
+  let expired = false;
+  fetchRoutes({
     '/api/v1/session': session(['users.read']),
     'DELETE /api/v1/session': () => new Response(null, { status: 204 }),
-    'POST /api/v1/session': { ...session(['users.read']), csrfToken: 'csrf of the new session' },
-    '/api/v1/roles': { items: [] },
+    'POST /api/v1/session': session(['users.read']),
+    : { items: [] },
+    '/api/v1/roles': () => (expired ? signedOut() : jsonResponse(200, { items: [] })),
     '/api/v1/users': () => (reads++ === 0 ? held : jsonResponse(200, { items: [] })),
   });
   window.history.pushState({}, '', '/system/users');
   render(<App />);
-  const signOut = async () => {
-    await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
-  };
   await waitFor(() => expect(reads).toBe(1));
-  await signOut();
+  await userEvent.click(screen.getByRole('button', { name: 'Account (admin)' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   await userEvent.type(await screen.findByLabelText(/^Login/), 'admin');
   await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'my-password');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -280,7 +279,7 @@ it('keeps a new session when a request of the one before it is refused late', as
 
   expect(screen.getByRole('heading', { name: 'Users' })).toBeInTheDocument();
   expect(screen.queryByText(/^Your session expired/)).not.toBeInTheDocument();
-  await signOut();
-  const signOuts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
-  expect(new Headers(signOuts[1]?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf of the new session');
+  expired = true;
+  await userEvent.click(screen.getByRole('link', { name: 'Roles' }));
+  expect(await screen.findByText(/^Your session expired/)).toBeInTheDocument();
 });
