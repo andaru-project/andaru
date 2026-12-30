@@ -351,7 +351,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	out.documents = backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}
+	out.documents = backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials, Netplane: joined.Netplane}
 	return out, nil
 }
 
@@ -427,7 +427,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 		return err
 	}
 	if !interrupted || st.BeforeRestore == nil {
-		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners, ExportedRecipient: st.ExportedRecipient}
+		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners, ExportedRecipient: st.ExportedRecipient, Netplane: st.Netplane}
 		if err = c.save(st); err != nil {
 			return err
 		}
@@ -448,6 +448,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 	// pulls need, as their heads lack its folder until its push lands.
 	st.AllowedSigners, st.ExportedRecipient = withoutLostKeys(src.signers, st.NodeName, c.publicKey("signing")), src.identity.Recipient().String()
 	st.Accepted = src.head
+	st.Netplane = nil // whether Netplane's devices are included is the restored repository's to say
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -694,7 +695,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	if !execute {
-		manifest := backup.Manifest{SavedVersion: src.version, Scopes: []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeConfigurationSecrets, backup.ScopeUserCredentials},
+		manifest := backup.Manifest{SavedVersion: src.version, Scopes: syncScopes(src.documents),
 			Payloads: map[backup.Member]backup.Payload{}, SavedButUnappliedAreas: []string{}}
 		manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 		if preview, ok := a.backups.previewRestore(w, r, src.documents, manifest); ok {

@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
+import { SyncNetplane } from './SyncNetplane';
 import { SyncSetup } from './SyncSetup';
 import { SyncStatusView } from './SyncStatusView';
 
@@ -36,6 +37,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
             </Group>
             <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
             <SyncStatusView api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
+            {/* A confirmation is for the repository it was opened on. */}
+            {status.enabled && <SyncNetplane key={status.repositoryUrl} api={api} session={session} status={status} reload={reload} onSessionLost={onSessionLost} />}
             <SyncSetup api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
           </Stack>
         )}

@@ -225,7 +225,7 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 			return out, nil
 		}
 	}
-	out.documents = backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials}
+	out.documents = backup.Documents{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets, Users: users.Users, UserCredentials: users.UserCredentials, Netplane: joined.Netplane}
 	return out, nil
 }
 
@@ -274,7 +274,7 @@ func (c *syncCoordinator) releaseImport(operation string) {
 // finishImport finishes the Accept operation, whose restore saved version: in the write order, Processed is the
 // restored version, so no version saved before it is committed onto the head; the branch moves to the head, which
 // takes the unpushed commits off it while their versions stay in the settings history; then Accepted is the head,
-// and the reservation and the held head go.
+// and the reservation and the held head go, with a choice about Netplane's devices not committed yet: the head decides.
 func (c *syncCoordinator) finishImport(ctx context.Context, operation string, version config.Version) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -309,7 +309,7 @@ func (c *syncCoordinator) finishImport(ctx context.Context, operation string, ve
 	if err != nil {
 		return err
 	}
-	st.Accepted, st.Held, st.Refused = head, nil, nil
+	st.Accepted, st.Held, st.Refused, st.Netplane = head, nil, nil, nil
 	if err = c.savePull(st); err != nil {
 		return err
 	}
@@ -380,6 +380,15 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
+	local, err := c.head(ctx)
+	if err != nil {
+		return err
+	}
+	// This node's settings are kept in this too: whether its own history includes Netplane's devices, not the held head.
+	netplane, err := c.includesNetplane(ctx, st, local)
+	if err != nil {
+		return err
+	}
 	exported, err := c.identities.ExportBackup(ctx, true)
 	if err != nil {
 		return err
@@ -389,28 +398,31 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	current[syncUsersPath], current[syncCredentialsPath] = users.Users, users.UserCredentials
+	current[syncNetplanePath] = saved.Netplane // also when left out: the commit then removes the head's
 	if err = config.KeepRefusal(tree, catalog, current); err != nil {
 		return err
+	}
+	if !netplane {
+		saved.Netplane = nil
 	}
 	n, err := strconv.ParseInt(string(saved.SavedVersion), 10, 64)
 	if err != nil {
 		return err
 	}
-	local, err := c.head(ctx)
-	if err != nil {
-		return err
-	}
 	processed := st.Processed
-	st.Processed = n
+	st.Processed, st.Netplane = n, &netplane // stored before the branch moves: the held head says another node's choice
 	if err = c.save(st); err != nil {
 		return err
 	}
 	if err = c.moveBranch(ctx, local, head); err == nil {
+		err = c.crashAt("keep-moved")
+	}
+	if err == nil {
 		_, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, nil)
 	}
 	if err != nil {
 		// Nothing was kept: the branch goes back from wherever the failure left it, and the versions after processed
-		// are still to commit.
+		// are still to commit. The choice stays stored: it is what the branch says, or would if it did not go back.
 		now, back := c.head(ctx)
 		if back == nil && now != local {
 			back = c.moveBranch(ctx, now, local)
@@ -424,7 +436,7 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		}
 		return err
 	}
-	st.Accepted, st.Held, st.Refused = head, nil, nil
+	st.Accepted, st.Held, st.Refused, st.Netplane = head, nil, nil, nil
 	if err = c.savePull(st); err != nil {
 		return err
 	}
@@ -450,6 +462,15 @@ func (c *syncCoordinator) tellHeld(h *syncHead) {
 		}
 		c.notify(n, raise)
 	}
+}
+
+// syncScopes are the parts a preview of documents of the settings repository lists.
+func syncScopes(documents backup.Documents) []backup.Scope {
+	scopes := []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeConfigurationSecrets, backup.ScopeUserCredentials}
+	if documents.Netplane != nil {
+		scopes = append(scopes, backup.ScopeNetplane)
+	}
+	return scopes
 }
 
 // syncImportPreview is GET /api/v1/sync/import/preview's answer: a restore's preview of the held head, what the
@@ -506,7 +527,7 @@ func (a *syncAPI) importPreview(w http.ResponseWriter, r *http.Request, actor re
 		out.OperationID = src.reservation.OperationID
 	}
 	if src.refusal == nil {
-		src.refusal = errors.Join(config.ValidateBackupDocuments(config.RestoreDocuments{Configuration: src.documents.Configuration, ConfigurationSecrets: src.documents.ConfigurationSecrets}),
+		src.refusal = errors.Join(config.ValidateBackupDocuments(configurationDocuments(src.documents)),
 			identity.ValidateBackupDocuments(identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials}))
 	}
 	if src.refusal != nil {
@@ -514,7 +535,7 @@ func (a *syncAPI) importPreview(w http.ResponseWriter, r *http.Request, actor re
 		writeJSON(w, r, http.StatusOK, out)
 		return
 	}
-	manifest := backup.Manifest{SavedVersion: src.version, Scopes: []backup.Scope{backup.ScopeConfiguration, backup.ScopeUsers, backup.ScopeConfigurationSecrets, backup.ScopeUserCredentials},
+	manifest := backup.Manifest{SavedVersion: src.version, Scopes: syncScopes(src.documents),
 		Payloads: map[backup.Member]backup.Payload{}, SavedButUnappliedAreas: []string{}}
 	manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 	preview, ok := a.backups.previewRestore(w, r, src.documents, manifest)

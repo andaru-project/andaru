@@ -43,6 +43,8 @@ Portable backups export logical JSON documents (`config.json`, `users.json`, and
 
 What Andaru has learned from the devices, such as their history, is not in the backup.
 
+A settings repository can hold the devices too; see [Settings sync](settings-sync.md#netplane-devices).
+
 Portable backups intentionally exclude:
 - Runtime state, logs, audit logs, connection tables, and local configuration history.
 - Downloaded pfBlockerNG list contents (re-downloaded after restore) and local `file://` feed files.

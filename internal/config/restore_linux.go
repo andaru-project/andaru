@@ -47,24 +47,38 @@ type RestorePreview struct {
 	// restore leaves them alone.
 	NetplaneChanges                    *RestoreCounts
 	UnresolvedSecrets, BlockingSecrets []string
-	// Changes are the objects the restore changes, the first RestoreChangesShown of ChangeCount, by collection and ID.
+	// Changes are the objects the restore changes, by collection and ID: the first RestoreChangesShown of ChangeCount,
+	// and the later ones with an Endpoint.
 	Changes       []RestoreChange
 	ChangeCount   int
 	Configuration json.RawMessage `json:"-"`
 }
 
-// RestoreChangesShown bounds the objects a restore's preview lists; ChangeCount says how many there are.
+// RestoreChangesShown bounds the objects a restore's preview lists, but for those with an Endpoint; ChangeCount says
+// how many there are.
 const RestoreChangesShown = 200
 
+// RestoreChangeKind is what a restore does to an object.
+type RestoreChangeKind string
+
+const (
+	RestoreCreated RestoreChangeKind = "created"
+	RestoreUpdated RestoreChangeKind = "updated"
+	RestoreDeleted RestoreChangeKind = "deleted"
+)
+
 // RestoreChange is one object a restore changes, for the administrator to review: which fields changed, and which
-// secrets it holds changed, by name. It never holds a value.
+// secrets it holds changed, by name. It never holds a value but Endpoint.
 type RestoreChange struct {
-	Collection Collection `json:"collection"`
-	ID         string     `json:"id"`
-	Name       string     `json:"name,omitempty"`
-	Change     string     `json:"change"` // created, updated or deleted
-	Fields     []string   `json:"fields"`
-	Secrets    []string   `json:"secrets"`
+	Collection Collection        `json:"collection"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name,omitempty"`
+	Change     RestoreChangeKind `json:"change"`
+	Fields     []string          `json:"fields"`
+	Secrets    []string          `json:"secrets"`
+	// Endpoint is the address a Netplane device gets, when it is new or changes: once enabled, its credentials are sent
+	// there.
+	Endpoint string `json:"endpoint,omitempty"`
 	// OnSave says the change takes effect once saved (cert-sync, DDNS, ACME on an active node, notifications, alias
 	// feeds, the history's retention, the sign-in provider), not at the next apply.
 	OnSave bool `json:"onSave"`
@@ -480,7 +494,7 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 			return empty, preview, err
 		}
 		preview.ChangeCount = len(review)
-		preview.Changes = review[:min(len(review), RestoreChangesShown)]
+		preview.Changes = shownChanges(review)
 	}
 	carryLegacy(&prepared.State, after, changes)
 	for key, change := range changes {
@@ -493,11 +507,23 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 	return prepared, preview, nil
 }
 
+// shownChanges are the changes of review a preview lists.
+func shownChanges(review []RestoreChange) []RestoreChange {
+	n := min(len(review), RestoreChangesShown)
+	shown := review[:n:n]
+	for _, c := range review[n:] {
+		if c.Endpoint != "" {
+			shown = append(shown, c)
+		}
+	}
+	return shown
+}
+
 // restoreReview lists the objects a restore changes, with their changed fields and the names of the changed secrets
 // they hold, sorted by collection and ID. withSecrets says the restore replaces the secrets.
 func restoreReview(current *savedState, candidate *declaration, secrets secretDocument, before, after map[objectKey]any, withSecrets bool) ([]RestoreChange, error) {
 	review := map[objectKey]*RestoreChange{}
-	add := func(key objectKey, value any, change string) *RestoreChange {
+	add := func(key objectKey, value any, change RestoreChangeKind) *RestoreChange {
 		r := review[key]
 		if r == nil {
 			name, _ := fieldsOf(value)["name"].(string)
@@ -508,13 +534,16 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 	}
 	for key, value := range before {
 		if _, kept := after[key]; !kept {
-			add(key, value, "deleted")
+			add(key, value, RestoreDeleted)
 		}
 	}
 	for key, value := range after {
 		old, exists := before[key]
 		if !exists {
-			add(key, value, "created")
+			r := add(key, value, RestoreCreated)
+			if n, ok := value.(*netplaneDevice); ok {
+				r.Endpoint = n.Endpoint
+			}
 			continue
 		}
 		was, now := fieldsOf(old), fieldsOf(value)
@@ -533,13 +562,17 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 			}
 		}
 		if len(fields) > 0 {
-			add(key, value, "updated").Fields = fields
+			r := add(key, value, RestoreUpdated)
+			r.Fields = fields
+			if n, ok := value.(*netplaneDevice); ok && slices.Contains(fields, "endpoint") {
+				r.Endpoint = n.Endpoint
+			}
 		}
 	}
 	// Reordering changes which rule or mapping matches first, though no object's fields change.
 	for _, collection := range orderedCollections {
 		if !slices.Equal(orderedIDs(&current.Config, collection), orderedIDs(candidate, collection)) {
-			add(listKey(collection), nil, "updated").Fields = []string{"order"}
+			add(listKey(collection), nil, RestoreUpdated).Fields = []string{"order"}
 		}
 	}
 	if withSecrets {
@@ -568,7 +601,7 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 			if h.scope != "core" {
 				label = h.scope + "/" + label
 			}
-			r := add(h.key, after[h.key], "updated")
+			r := add(h.key, after[h.key], RestoreUpdated)
 			if !slices.Contains(r.Secrets, label) {
 				r.Secrets = append(r.Secrets, label)
 				slices.Sort(r.Secrets)
@@ -609,7 +642,17 @@ func fieldsOf(value any) map[string]any {
 	raw, err := json.Marshal(value)
 	var fields map[string]any
 	if err == nil {
-		_ = json.Unmarshal(raw, &fields)
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber() // a float64 does not hold each integer
+		_ = decoder.Decode(&fields)
+	}
+	// Which of a driver's settings changes matters: one turns off the check of a device's certificate.
+	if _, ok := value.(*netplaneDevice); ok {
+		settings, _ := fields["settings"].(map[string]any)
+		delete(fields, "settings")
+		for name, v := range settings {
+			fields["settings."+name] = v
+		}
 	}
 	return fields
 }

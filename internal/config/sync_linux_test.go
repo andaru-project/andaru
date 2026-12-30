@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -887,5 +888,86 @@ func TestSyncKeepsUnboundSegmentUnbound(t *testing.T) {
 	}
 	if !bytes.Equal(joined.Configuration, backup.Configuration) {
 		t.Fatalf("round trip changed the documents:\n%s\n%s", joined.Configuration, backup.Configuration)
+	}
+}
+
+// Netplane's devices are a document of the shared folder that need not be there. Each credential is encrypted by
+// itself and opens only for the device and field it was written for.
+func TestSyncNetplaneDevices(t *testing.T) {
+	const document = "shared/netplane.json"
+	identity := syncIdentity(t, syncTestKey)
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined, err := JoinFromSync(tree, nil, "fw1"); err != nil || joined.Netplane != nil {
+		t.Fatalf("a repository without devices joined %s: %v", joined.Netplane, err)
+	}
+	devices := []byte(`{"schemaVersion":1,"devices":[
+		{"id":"ap","name":"","driver":"omada","endpoint":"192.0.2.2","enabled":true,"pollInterval":30,"secrets":{"client_id":"plain-id","client_secret":"plain-secret"}},
+		{"id":"sw","name":"Switch","driver":"snmp","endpoint":"192.0.2.1","enabled":true,"pollInterval":30,"settings":{"version":"2c"},"secrets":{"community":"plain-community"}},
+		{"id":"open","name":"","driver":"snmp","endpoint":"192.0.2.3","enabled":false,"pollInterval":60}]}`)
+	tree[document] = devices
+	sealed, err := EncryptSecrets(tree, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed[document], []byte("plain-")) || bytes.Count(sealed[document], []byte("ENC[age:")) != 3 {
+		t.Fatalf("not encrypted one by one:\n%s", sealed[document])
+	}
+	if again, err := EncryptSecrets(tree, identity, sealed); err != nil || !bytes.Equal(again[document], sealed[document]) {
+		t.Fatalf("unchanged credentials were written anew: %v", err)
+	}
+	opened, err := DecryptSecrets(sealed, identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := JoinFromSync(opened, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeNetplane(joined.Netplane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := decodeNetplane(devices)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("joined %+v, want %+v: %v", got, want, err)
+	}
+
+	device := func(d map[string]any, i int) map[string]any { return d["devices"].([]any)[i].(map[string]any) }
+	secrets := func(d map[string]any, i int) map[string]any { return device(d, i)["secrets"].(map[string]any) }
+	for name, edit := range map[string]func(d map[string]any){
+		"another device": func(d map[string]any) { secrets(d, 0)["client_id"] = secrets(d, 1)["community"] },
+		"another field":  func(d map[string]any) { secrets(d, 0)["client_id"] = secrets(d, 0)["client_secret"] },
+		"renamed device": func(d map[string]any) { device(d, 1)["id"] = "other" },
+		"in the clear":   func(d map[string]any) { secrets(d, 1)["community"] = "plain-community" },
+		"not a text":     func(d map[string]any) { secrets(d, 1)["community"] = 1 },
+		"not a list":     func(d map[string]any) { d["devices"] = "none" },
+		"not a device":   func(d map[string]any) { d["devices"] = []any{"sw"} },
+		"secrets a list": func(d map[string]any) { device(d, 1)["secrets"] = []any{"x"} },
+	} {
+		if _, err := DecryptSecrets(editDoc(t, sealed, document, edit), identity); err == nil {
+			t.Errorf("%s: decrypted", name)
+		}
+	}
+}
+
+// A name the devices' decoder reads as another one is refused: under it, a credential could be in the clear, or go to
+// another device than the one it was encrypted for.
+func TestSyncNetplaneNames(t *testing.T) {
+	identity := syncIdentity(t, syncTestKey)
+	const device = `{"id":"sw","name":"Switch","driver":"snmp","endpoint":"192.0.2.1","enabled":true,"pollInterval":60,"secrets":{"community":"c"}%s}`
+	for name, doc := range map[string]string{
+		"as written": `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, "") + `]}`,
+		"devices":    `{"schemaVersion":1,"devices":[],"Devices":[` + fmt.Sprintf(device, "") + `]}`,
+		"device":     `{"schemaVersion":1,"devices":[],"device\u017f":[` + fmt.Sprintf(device, "") + `]}`,
+		"secrets":    `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, `,"Secrets":{"community":"clear"}`) + `]}`,
+		"id":         `{"schemaVersion":1,"devices":[` + fmt.Sprintf(device, `,"ID":"other"`) + `]}`,
+	} {
+		_, err := EncryptSecrets(SyncTree{"shared/netplane.json": []byte(doc)}, identity, nil)
+		if (err == nil) != (name == "as written") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

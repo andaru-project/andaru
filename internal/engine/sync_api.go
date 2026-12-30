@@ -17,6 +17,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -49,7 +50,7 @@ const (
 // syncActions are the API's paths under syncAPIPath, by the method each takes; each needs syncCapability's.
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
 	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
-	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost,
+	"signers": http.MethodPut, "netplane": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost,
 	"pull": http.MethodPost, "history": http.MethodPost, "import/preview": http.MethodGet, "import": http.MethodPost, "keep": http.MethodPost, "reset": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
@@ -103,9 +104,11 @@ type syncStatus struct {
 	Accepted           string          `json:"accepted"`
 	AcceptedBy         string          `json:"acceptedBy,omitempty"`
 	Unpushed           int             `json:"unpushed"`
-	Held               *syncHead       `json:"held,omitempty"`
-	Refused            *syncHead       `json:"refused,omitempty"`
-	Pull               *syncPullState  `json:"pull,omitempty"`
+	// Netplane says the repository includes Netplane's devices and their credentials.
+	Netplane bool           `json:"netplane"`
+	Held     *syncHead      `json:"held,omitempty"`
+	Refused  *syncHead      `json:"refused,omitempty"`
+	Pull     *syncPullState `json:"pull,omitempty"`
 	// Unfinished says a restore or join saved this node's settings but did not enable sync, and how to finish it: kept
 	// here, and not only in the restore's answer, for a session signed in again or another administrator.
 	Unfinished *msg.Error `json:"unfinished,omitempty"`
@@ -152,6 +155,8 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
+	// Left false when git cannot tell: the commit error says why.
+	out.Netplane, _ = c.includesNetplane(ctx, st, head)
 	if v, ok, err := c.headVersion(ctx, head); err == nil && ok {
 		out.SavedVersion = strconv.FormatInt(v, 10)
 	}
@@ -216,6 +221,8 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "signers":
 		a.signers(w, r, actor)
+	case "netplane":
+		a.netplane(w, r, actor)
 	case "pull":
 		if !requireNoBody(w, r) {
 			return
@@ -277,6 +284,37 @@ func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor request
 	}
 	if a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
 		return a.sync.configure(r.Context(), in.RepositoryURL, in.HostKey, node)
+	}) {
+		a.writeStatus(w, r)
+	}
+}
+
+// netplane serves PUT /api/v1/sync/netplane: whether the repository includes Netplane's devices with their credentials.
+// It takes the account's password and backups.exportSecrets, as a backup with them does; root over the socket needs
+// neither.
+func (a *syncAPI) netplane(w http.ResponseWriter, r *http.Request, actor requestActor) {
+	_, in, ok := decodeIdentityBody[struct {
+		Password string `json:"password"`
+		Include  *bool  `json:"include"`
+	}](w, r, syncBodyMax, "password", "include")
+	if !ok {
+		return
+	}
+	password := []byte(in.Password)
+	defer clear(password)
+	if in.Include == nil {
+		writeIdentityError(w, r, identity.ErrInvalid)
+		return
+	}
+	if !a.backups.security.allowSecretExport(w, r, actor, password) {
+		return
+	}
+	target := audit.SyncNetplaneExcluded
+	if *in.Include {
+		target = audit.SyncNetplaneIncluded
+	}
+	if a.backups.security.confirmPassword(w, r, actor, password) && a.audited(w, r, actor, audit.ActionSyncSettingsChanged, string(target), func() error {
+		return a.locked(r.Context(), func() error { return a.sync.setNetplane(*in.Include) })
 	}) {
 		a.writeStatus(w, r)
 	}

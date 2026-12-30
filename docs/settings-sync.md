@@ -18,6 +18,7 @@ shared/config.json
 shared/secrets.json
 shared/users.json
 shared/user-credentials.json
+shared/netplane.json          (only when you include the devices)
 nodes/<node>/manifest.json
 nodes/<node>/config.json
 nodes/<node>/secrets.json
@@ -30,6 +31,9 @@ version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branc
 A restore or join (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
 the cause. Unchanged secrets keep their ciphertext, so a history reaches that size only after a very large number of
 saved versions.
+
+`shared/netplane.json` holds the devices under **Network › Devices** and the credentials Andaru reads them with. It is
+there only when you choose so (see "Netplane devices").
 
 ## Before you start
 
@@ -107,6 +111,32 @@ never committed, exported or restored.
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
   the capabilities `backups.create` and `backups.exportSecrets`, since a signer can change secrets, and is audited.
   A restore asks for its own list and keeps it, plus the restored node's new key.
+
+## Netplane devices
+
+**Upgrade every node that shares the repository before you include the devices.** A version of Andaru that does not know
+their file, `shared/netplane.json`, cannot accept a commit that holds it. If you choose **Keep this node's settings** on
+such a node instead, its commit removes the file, and the devices are left out for every node.
+
+The repository leaves out the devices under **Network › Devices** until you turn on **Include Netplane devices** in the
+panel, once settings sync is enabled. The next commit then adds the devices the node has at that time, each credential
+encrypted like every other secret. A device you removed before is in no commit. From then on, each change to a device is
+a commit.
+
+The choice belongs to the repository, so it is the same for every node that shares it:
+
+- **Turned on:** the other nodes hold the commit as a pending import. Accepting it replaces their devices with the
+  repository's, at once and without an apply. Each node then reads the same devices while someone looks at them there,
+  and keeps its own observations, so a standby has them when it takes over. A device that only one
+  node can reach shows as failing on the other.
+- **Turned off:** the next commit removes the file. Every node keeps the devices it has, and later changes to them stay
+  on that node. Earlier commits still hold the devices with their encrypted credentials.
+
+A node that restores from or joins a repository with the devices gets them; from one without them, it keeps its own.
+**Keep this node's settings** also keeps whether the devices are included, as they were on this node.
+
+Turning it on or off takes your account password and the capabilities `backups.create` and `backups.exportSecrets`, and
+is audited. Through the API it is `PUT /api/v1/sync/netplane` with `{"include": true, "password": "…"}`.
 
 ## Protect the repository
 
@@ -228,18 +258,20 @@ before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a p
 
 A head that changes the shared settings or this node's own folder waits in the panel under **Settings from the
 repository are waiting**. The panel shows the commit, who signed it and when, and the objects it would save: each
-created, updated or deleted object with its changed fields, the accounts whose password or roles change, and whether
-each change takes effect once saved or at the next apply. A change to users or their credentials ends every session
-when it is accepted, yours too: sign in again with an account the repository holds.
+created, updated or deleted object with its changed fields (at most 200 objects) and the address of each new or moved
+Netplane device, the accounts whose password or roles change, and whether each change takes effect once saved or at the
+next apply. A change to users or their credentials ends every session when it is accepted, yours too: sign in again with
+an account the repository holds.
 
 When this node also saved changes it has not pushed, the panel says **Both this node and the repository changed
 settings**: a conflict. Choose one of:
 
 - **Accept:** the repository's settings are saved on this node as a new saved version, in place of its unpushed changes,
-  which stay in its settings history. Unpushed changes to users and their passwords are lost: users have no saved
-  versions. Note any you need before accepting, and make them again afterwards. Like a restore, accepting does not apply
-  the network configuration; open **Review and apply** to apply it on the active node. A standby refuses the apply and
-  keeps running what it last applied (see "Two nodes").
+  which stay in its settings history. Whether the repository includes Netplane devices is taken from the head too: a
+  choice made here that no commit holds yet is dropped. Unpushed changes to users and their passwords are lost: users
+  have no saved versions. Note any you need before accepting, and make them again afterwards. Like a restore, accepting
+  does not apply the network configuration; open **Review and apply** to apply it on the active node. A standby refuses
+  the apply and keeps running what it last applied (see "Two nodes").
 - **Keep this node's settings:** this node commits its own settings on top of the head and pushes them. The head's
   changes stay in the repository's history, and the other node then sees this node's settings as its own pending
   import.
@@ -314,6 +346,8 @@ apply it. Some settings take effect when they are saved, without an apply, so th
 - **ACME:** orders and renewals follow the restored orders from the next check.
 - **Notification channels:** notifications go to the restored channels from then on.
 - **Certificates:** services already running with a certificate get the restored version of that certificate.
+- **Netplane devices:** the restored devices replace those of before, when the repository includes them. Andaru reads
+  them when someone next looks at them.
 - **Alias feeds:** the restored dynamic aliases' lists are fetched from their URLs.
 - **History retention:** older saved versions are removed down to the restored number to keep.
 - **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
@@ -448,12 +482,12 @@ repository, and its signing key from every remaining node's allowed signers and 
 
 ## Start a new history
 
-Changing the repository URL or its host key keeps the node's history and identity, so a corrected typo or a
-repository moved elsewhere loses nothing. To start over instead, such as to move to a new repository with a new
-identity, disable sync and start a new history (`POST /api/v1/sync/reset`, with your account password). It removes the
-identity and the local repository's commits; the signing and deploy keys, the allowed signers, the role and the
-node name stay. Afterwards, generate and download a new identity and enable sync on an empty repository, or join or
-restore from a repository with the identity file of its nodes.
+Changing the repository URL or its host key keeps the node's history and identity, so a corrected typo or a repository
+moved elsewhere loses nothing. To start over instead, such as to move to a new repository with a new identity, disable
+sync and start a new history (`POST /api/v1/sync/reset`, with your account password). It removes the identity and the
+local repository's commits; the signing and deploy keys, the allowed signers, the role, the node name and whether the
+repository includes Netplane devices stay. Afterwards, generate and download a new identity and enable sync on an empty
+repository, or join or restore from a repository with the identity file of its nodes.
 
 A new history needs an empty repository, and its first commit holds the current settings only. Make no settings
 change on any node from the first node's reset until every node has joined the new repository: a change saved on

@@ -1792,6 +1792,8 @@ export interface SyncStatus {
   acceptedBy?: string;
   // The local commits after accepted: all of them before the first push.
   unpushed: number;
+  // The repository includes Netplane's devices with their credentials.
+  netplane: boolean;
   // A verified head this node did not take: a pending import, or a conflict when this node has unpushed commits too.
   // reservation is an accept being saved, which a client that reloaded resumes with its operationId.
   held?: SyncHead & {
@@ -1909,8 +1911,9 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   join?: SyncJoin;
 }
 
-// RestoreChange is one object a restore changes, with its changed fields and secrets by name, never a value; onSave
-// says it takes effect once saved rather than at the next apply.
+// RestoreChange is one object a restore changes, with its changed fields and secrets by name. The one value is endpoint,
+// the address a new Netplane device has or a changed one gets. onSave says it takes effect once saved rather than at
+// the next apply.
 export interface RestoreChange {
   collection: string;
   id: string;
@@ -1918,6 +1921,7 @@ export interface RestoreChange {
   change: 'created' | 'updated' | 'deleted';
   fields: string[];
   secrets: string[];
+  endpoint?: string;
   onSave: boolean;
 }
 
@@ -1932,7 +1936,7 @@ export interface AccountChange {
 // SyncImportPreview is GET /api/v1/sync/import/preview: a restore's preview of the held head, the objects and
 // accounts it changes, what joining it with this node's folder resolved, and why it cannot be accepted.
 export interface SyncImportPreview extends RestorePreviewResponse {
-  changes: RestoreChange[]; // the first 200 of changeCount
+  changes: RestoreChange[]; // the first 200 of changeCount, and later devices with an address
   changeCount: number;
   accounts: AccountChange[];
   head: string;

@@ -166,6 +166,15 @@ const (
 	ReasonProviderLogout = "provider_logout"
 )
 
+// SyncTarget is what ActionSyncSettingsChanged names when it chose whether the settings repository includes Netplane's
+// devices.
+type SyncTarget string
+
+const (
+	SyncNetplaneIncluded SyncTarget = "netplane included"
+	SyncNetplaneExcluded SyncTarget = "netplane excluded"
+)
+
 type Event struct {
 	ID          uint64
 	At          time.Time
@@ -421,8 +430,8 @@ func validTarget(action Action, target string) bool {
 		return safeText(target, 128)
 	case ActionSecretExported:
 		return target == "sync-identity"
-	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"
-		return target == "active" || target == "standby" || target == "reset" || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
+	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"; Netplane's devices in the repository, "netplane included" or "netplane excluded"
+		return target == "active" || target == "standby" || target == "reset" || target == string(SyncNetplaneIncluded) || target == string(SyncNetplaneExcluded) || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
 	default:
 		return false
 	}

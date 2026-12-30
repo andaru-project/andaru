@@ -185,7 +185,7 @@ function ImportPreview({ preview }: { preview: SyncImportPreview }) {
                   <Table.Td data-label={t('backups.sync.import.changes.object')}><Text span ff="monospace" size="sm">{`${c.collection}/${c.name || c.id}`}</Text></Table.Td>
                   <Table.Td data-label={t('backups.sync.import.changes.change')}>{t(`backups.sync.import.change.${c.change}`)}</Table.Td>
                   <Table.Td data-label={t('backups.sync.import.changes.fields')}>
-                    <Text span ff="monospace" size="sm">{[...c.fields, ...c.secrets.map((name) => t('backups.sync.import.changes.secret', { name }))].join(', ')}</Text>
+                    <Text span ff="monospace" size="sm">{[...c.fields, ...c.secrets.map((name) => t('backups.sync.import.changes.secret', { name })), ...(c.endpoint ? [t('backups.sync.import.changes.endpoint', { address: c.endpoint })] : [])].join(', ')}</Text>
                   </Table.Td>
                   <Table.Td data-label={t('backups.sync.import.changes.when')}>{t(c.onSave ? 'backups.sync.import.changes.onSave' : 'backups.sync.import.changes.onApply')}</Table.Td>
                 </Table.Tr>
