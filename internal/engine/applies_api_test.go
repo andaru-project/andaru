@@ -53,6 +53,7 @@ type applyBench struct {
 	skip        bool          // Realize fails before the verb runs
 	block       chan struct{} // Realize waits here when set
 	beforeVerb  func()
+	afterVerb   func()
 	reading     func() // the apply reads the host, before it stores a generation
 	afterArm    func()
 	unbound     bool // networkd never binds the new files
@@ -238,6 +239,9 @@ func (b *applyBench) Realize(ctx context.Context, verb string, id int, extra ...
 		err = r.Confirm(ctx, id)
 	case "rollback":
 		err = r.Rollback(ctx, id, extra[0])
+	}
+	if b.afterVerb != nil {
+		b.afterVerb()
 	}
 	if errors.Is(err, generation.ErrWrongState) {
 		return nil // as the command exits
