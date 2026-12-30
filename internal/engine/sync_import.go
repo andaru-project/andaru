@@ -274,7 +274,7 @@ func (c *syncCoordinator) releaseImport(operation string) {
 // finishImport finishes the Accept operation, whose restore saved version: in the write order, Processed is the
 // restored version, so no version saved before it is committed onto the head; the branch moves to the head, which
 // takes the unpushed commits off it while their versions stay in the settings history; then Accepted is the head,
-// and the reservation and the held head go.
+// and the reservation and the held head go, with a choice about Netplane's devices not committed yet: the head decides.
 func (c *syncCoordinator) finishImport(ctx context.Context, operation string, version config.Version) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -309,7 +309,7 @@ func (c *syncCoordinator) finishImport(ctx context.Context, operation string, ve
 	if err != nil {
 		return err
 	}
-	st.Accepted, st.Held, st.Refused = head, nil, nil
+	st.Accepted, st.Held, st.Refused, st.Netplane = head, nil, nil, nil
 	if err = c.savePull(st); err != nil {
 		return err
 	}

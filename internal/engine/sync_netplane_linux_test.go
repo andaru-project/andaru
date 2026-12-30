@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -232,6 +233,40 @@ func TestSyncNetplaneImport(t *testing.T) {
 	f.sync.cycle(t.Context())
 	if got := f.devicesOf(t); len(got) != 1 || f.committed(t) != "" {
 		t.Fatalf("devices %v, committed %q", got, f.committed(t))
+	}
+}
+
+// Accepting a head takes its choice too: one made here just before and not committed yet does not undo it, and none is
+// taken while the accept saves.
+func TestSyncNetplaneImportDropsTheChoice(t *testing.T) {
+	for _, theirs := range []bool{true, false} {
+		f := newImportFixture(t)
+		f.saveDevice(t, "mine", "0", "my-community")
+		f.sync.cycle(t.Context())
+		head := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) {
+			if theirs {
+				tree[syncNetplanePath] = []byte(syncNetplaneOf)
+			}
+		})
+		f.pull(t, f.remote, false)
+		p := f.preview(t)
+		if err := f.sync.setNetplane(!theirs); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.sync.reserveImport(head, syncReservation{OperationID: "held"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.sync.setNetplane(!theirs); !errors.Is(err, errSyncAcceptInProgress) {
+			t.Errorf("included %v: chosen while an import is accepted: %v", theirs, err)
+		}
+		f.sync.releaseImport("held")
+		if code, body := f.accept(t, p, "accept-1", nil); code != http.StatusOK {
+			t.Fatalf("accept: %d %s", code, body)
+		}
+		f.sync.cycle(t.Context())
+		if f.head(t) != head || f.committed(t) != "" != theirs {
+			t.Errorf("included %v: the accept was undone: %s", theirs, f.git(t, "show", "--stat", "HEAD"))
+		}
 	}
 }
 

@@ -921,8 +921,11 @@ func (c *syncCoordinator) setNetplane(include bool) error {
 	if err != nil {
 		return err
 	}
-	if !st.Enabled {
+	switch {
+	case !st.Enabled:
 		return errSyncDisabled
+	case st.reserved(): // the accepted head decides
+		return errSyncAcceptInProgress
 	}
 	st.Netplane = &include
 	if err = c.save(st); err != nil {
