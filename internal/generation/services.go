@@ -157,6 +157,7 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 				return fmt.Errorf("the DNS service refuses its configuration: %w", err)
 			}
 		}
+		r.startRecursion(ctx, to)
 		// A restart, not a reload: Unbound binds new interfaces only when it starts.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", "unbound.service"); err != nil {
 			return fmt.Errorf("reload the DNS service: %w", err)

@@ -100,6 +100,8 @@ type fakeNetworkd struct {
 	unboundState string
 	// unboundMute makes unbound-control status exit 0 without an answer.
 	unboundMute bool
+	// noIPv6Route leaves the box without a route to the IPv6 internet.
+	noIPv6Route bool
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -120,6 +122,8 @@ type fakeNetworkd struct {
 type exited struct{}
 
 func (exited) Error() string { return "" }
+
+var exitTwo = sync.OnceValue(func() error { return exec.Command("/bin/sh", "-c", "exit 2").Run() })
 
 var exitOne = sync.OnceValue(func() error { return exec.Command("/bin/sh", "-c", "exit 1").Run() })
 
@@ -252,6 +256,8 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		delete(f.routes, args[4])
 	case strings.HasPrefix(command, "ip -6 route del ") && len(args) >= 4:
 		delete(f.routes, args[3])
+	case strings.HasPrefix(command, "ip -6 route get ") && f.noIPv6Route:
+		return nil, fmt.Errorf("RTNETLINK answers: Network is unreachable: %w", exitTwo())
 	case command == "ip -j -6 route show type unreachable proto dhcp":
 		routes := []map[string]any{}
 		for _, p := range f.pd {

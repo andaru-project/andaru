@@ -13,6 +13,7 @@ server:
 	interface-action: fd00:a5d:1::1 allow
 	access-control: fd00:a5d:2::/64 allow
 	local-zone: "home.arpa." static
+	prefer-ip4: yes
 
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]

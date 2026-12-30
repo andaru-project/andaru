@@ -100,6 +100,7 @@ server:
 	local-zone: "home.arpa." static
 	local-data: "nas.home.arpa. 3600 IN AAAA fd00:1::10"
 	local-data-ptr: "fd00:1::10 3600 nas.home.arpa."
+	prefer-ip4: yes
 
 ### /run/andaru-web/engine-web.conf 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management segment. andaru-engine.service reads it when it starts.
