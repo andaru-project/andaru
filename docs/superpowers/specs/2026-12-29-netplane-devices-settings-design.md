@@ -96,7 +96,8 @@ others, as it did before: it is polled at once, and then at its interval.
 `netplane.db` keeps what was observed. Its `targets` table is no longer written, and only the move (section 3) reads
 it.
 
-If the devices cannot be read, the service keeps polling those it has and logs the reason.
+If the devices cannot be read, the service keeps polling those it has, logs the reason, and reads them again 15 seconds
+later.
 
 ## 3. Moving existing devices
 
@@ -106,12 +107,14 @@ At start, after the engine has finished an interrupted restore and before pollin
 2. Leave out devices whose ID the saved configuration has, or had since the engine started: a move that was interrupted
    after its save. What is saved wins, a removal included. Only their old rows are left to delete.
 3. Save the rest, with their credentials, as one change made by the system. When it is refused, each device is
-   saved by itself. An interval outside 5 seconds to 10 minutes, which old versions accepted, becomes the nearest limit.
-4. Delete the moved rows, then `fleet-secrets.enc`, then `fleet.key`.
+   saved by itself. An interval outside 5 seconds to 10 minutes, or with a fraction of a second, which old
+   versions accepted, becomes the nearest one allowed.
+4. Delete the moved rows, but nothing observed of the devices, then `fleet-secrets.enc`, then `fleet.key`.
 
 Every step can be repeated, so an interruption at any point is finished by the next attempt. If any step fails, the
 engine starts all the same, polls what is saved, logs the failure without any credential, and tries again after the
-next save and at the next start. Old files are deleted only after the save that holds their contents.
+next save and at the next start. Only a save that the storage fails halfway stops the engine, as every such save does,
+and systemd starts it again. Old files are deleted only after the save that holds their contents.
 
 Some things cannot be moved, and are never thrown away silently:
 

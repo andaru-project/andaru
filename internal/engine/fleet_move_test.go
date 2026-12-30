@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
+	npmodel "github.com/andaru-project/andaru/internal/netplane/model"
 	npstore "github.com/andaru-project/andaru/internal/netplane/store"
 )
 
@@ -78,6 +79,9 @@ func (m *memoryDevices) SaveNetplaneDevices(_ context.Context, _ authz.Actor, de
 func (m *memoryDevices) DeleteNetplaneDevice(_ context.Context, _ authz.Actor, id string, expected *config.Version) error {
 	if expected == nil {
 		return &config.Fault{Code: "PRECONDITION_REQUIRED"}
+	}
+	if _, ok := m.saved[id]; !ok {
+		return &config.Fault{Code: "NOT_FOUND"}
 	}
 	if err := m.check(id, *expected); err != nil {
 		return err
@@ -149,13 +153,29 @@ func openMoved(t *testing.T, dir string, devices fleetDevices, log *strings.Buil
 func TestFleetMovesOldDevices(t *testing.T) {
 	dir, devices, log := t.TempDir(), &memoryDevices{}, &strings.Builder{}
 	slow, fast := oldTarget("slow"), oldTarget("fast")
-	slow.PollInterval, fast.PollInterval = time.Hour, time.Second
+	slow.PollInterval, fast.PollInterval, slow.Enabled = time.Hour, time.Second, true
 	oldInstallation(t, dir, []npdriver.TargetConfig{slow, fast, {ID: fleetLocalTargetID}}, map[string]map[string]string{"slow": {"community": "one", "empty": ""}, "gone": {"community": "x"}})
+	st, err := npstore.Open(t.Context(), filepath.Join(dir, "netplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSnapshot(t.Context(), &npdriver.Snapshot{TargetID: "slow", CollectedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Inventory: npdriver.Inventory{Devices: []npmodel.Device{{ID: "seen"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
 	fleet := openMoved(t, dir, devices, log)
 	got := devices.saved
 	if len(got) != 2 || devices.version != 1 || got["slow"].PollInterval != config.NetplaneMaxPollInterval || got["fast"].PollInterval != config.NetplaneMinPollInterval ||
 		got["slow"].Settings["version"] != "2c" || len(got["slow"].Secrets) != 1 || got["slow"].Secrets["community"] != "one" || got["slow"].Name != "Old slow" {
 		t.Fatalf("moved %+v in %d versions", got, devices.version)
+	}
+	if !got["slow"].Enabled || got["fast"].Enabled {
+		t.Fatalf("turned on or off by the move: %+v", got)
+	}
+	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 {
+		t.Fatalf("the readings of a moved device went with its old row: %+v, %v", state, err)
 	}
 	if fleet.targets["slow"].ResolvedSecrets["community"] != "one" {
 		t.Fatal("the moved device is not polled with its credential")

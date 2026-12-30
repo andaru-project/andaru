@@ -169,12 +169,16 @@ func (f *fleetService) Start(ctx context.Context) {
 	f.pollMu.Unlock()
 
 	f.following.Go(func() {
+		var again <-chan time.Time
 		for {
 			select {
 			case <-localCtx.Done():
 				return
 			case <-f.saved:
-				f.catchUp(localCtx)
+			case <-again:
+			}
+			if again = nil; !f.catchUp(localCtx) {
+				again = time.After(fleetLocalInterval)
 			}
 		}
 	})
@@ -206,8 +210,8 @@ func (f *fleetService) nudge() {
 	}
 }
 
-// catchUp moves what older versions left, if anything, and polls the saved devices. What fails is tried again after the
-// next save. It says whether the saved devices were read.
+// catchUp moves what older versions left, if anything, and polls the saved devices. It says whether those were read, which
+// Start tries again soon; what else fails is tried again after the next save.
 func (f *fleetService) catchUp(ctx context.Context) bool {
 	f.mutateMu.Lock()
 	defer f.mutateMu.Unlock()
@@ -566,7 +570,7 @@ func (f *fleetService) handleDeleteTarget(w http.ResponseWriter, r *http.Request
 		writeConfigurationError(w, r, err)
 		return
 	}
-	if found {
+	if found || expected != nil { // a version is a saved device's: the store says whether it was changed or removed since
 		if err := f.devices.DeleteNetplaneDevice(r.Context(), actor.Actor, id, expected); err != nil {
 			writeConfigurationError(w, r, err)
 			return

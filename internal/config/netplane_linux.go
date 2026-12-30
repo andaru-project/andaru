@@ -61,7 +61,7 @@ func (s *Store) SaveNetplaneDevices(ctx context.Context, actor authz.Actor, devi
 // guards; any other gets a new one, so a secret's name never comes to mean another value.
 func (n NetplaneDevice) write(held map[string]secret.SecretValue) (json.RawMessage, error) {
 	value := map[string]any{"id": n.ID, "name": n.Name, "driver": n.Driver, "endpoint": n.Endpoint, "enabled": n.Enabled,
-		"pollInterval": int64(n.PollInterval.Round(time.Second) / time.Second)}
+		"pollInterval": int64(n.PollInterval / time.Second)}
 	if len(n.Settings) > 0 {
 		value["settings"] = n.Settings
 	}

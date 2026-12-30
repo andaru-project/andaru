@@ -101,7 +101,7 @@ func (n NetplaneDevice) Check() (string, *msg.Error) {
 		return "/endpoint", msg.New(netplaneLocalEndpointReserved)
 	case netplaneUserinfo.MatchString(endpoint):
 		return "/endpoint", msg.New(netplaneEndpointCredentials)
-	case n.PollInterval < NetplaneMinPollInterval || n.PollInterval > NetplaneMaxPollInterval:
+	case n.PollInterval < NetplaneMinPollInterval || n.PollInterval > NetplaneMaxPollInterval || n.PollInterval%time.Second != 0:
 		return "/pollInterval", msg.New(netplanePollIntervalRange).With(map[string]any{"minimum": NetplaneMinPollInterval.String(), "maximum": NetplaneMaxPollInterval.String()})
 	}
 	if key, unfit := jsonprofile.Unfit(n.Settings); unfit {

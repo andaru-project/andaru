@@ -29,7 +29,7 @@ func TestFleetSavesInTheConfiguration(t *testing.T) {
 	oldInstallation(t, stateDir, []npdriver.TargetConfig{oldTarget("a"), bad}, map[string]map[string]string{"a": {"community": "one"}, "bad": {"community": "x"}})
 	log := &strings.Builder{}
 	fleet := openMoved(t, stateDir, configuration, log)
-	if !strings.Contains(log.String(), "Unix socket") || strings.Contains(log.String(), `"a"`) {
+	if !strings.Contains(log.String(), "Unix socket") || strings.Contains(log.String(), `\"a\"`) {
 		t.Fatalf("log %s", log)
 	}
 	if rec := callFleet(fleet, "DELETE", "/targets/bad", "", ""); rec.Code != 200 {
@@ -44,6 +44,7 @@ func TestFleetSavesInTheConfiguration(t *testing.T) {
 		{"POST", "/targets", `{"id":"b","driver":"snmp","endpoint":"192.0.2.9","enabled":false,"expected_version":"2"}`, "", 200},
 		{"DELETE", "/targets/a", "", `"a.2"`, 412},
 		{"DELETE", "/targets/a", "", `"a.1"`, 200},
+		{"DELETE", "/targets/a", "", `"a.1"`, 412}, // from another session, which still showed it
 	} {
 		if rec := callFleet(fleet, step.method, step.path, step.body, step.version); rec.Code != step.want {
 			t.Fatalf("step %d = %d, want %d: %s", i, rec.Code, step.want, rec.Body)

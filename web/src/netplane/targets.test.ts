@@ -83,6 +83,7 @@ describe('targetErrors', () => {
     expect(errors('snmp', '')).toHaveProperty('pollSeconds');
     expect(errors('snmp', '600')).toEqual({});
     expect(errors('snmp', '601')).toHaveProperty('pollSeconds');
+    expect(errors('snmp', '30.5')).toHaveProperty('pollSeconds');
     const fleet = readFileSync(resolve(process.cwd(), '../internal/config/netplane.go'), 'utf8');
     expect(fleet).toContain('NetplaneMinPollInterval = 5 * time.Second');
     expect(fleet).toContain('NetplaneMaxPollInterval = 10 * time.Minute');

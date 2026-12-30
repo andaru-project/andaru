@@ -160,6 +160,7 @@ func TestBackupLeavesNetplaneDevicesOut(t *testing.T) {
 		}
 		journal, version := prepared.TargetDocuments(), prepared.TargetVersion()
 		if _, err = prepared.Publish(ctx); err != nil {
+			prepared.Close() // else closing the store waits for it
 			t.Fatal(name, err)
 		}
 		prepared.Close()

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/config"
 	npdriver "github.com/andaru-project/andaru/internal/netplane/driver"
@@ -89,7 +90,7 @@ func (o *oldTargets) move(ctx context.Context, devices fleetDevices) (done bool,
 	}
 	for _, t := range targets {
 		if o.settled[t.ID] {
-			if err := o.store.DeleteTarget(ctx, t.ID); err != nil {
+			if err := o.store.DeleteTargetConfig(ctx, t.ID); err != nil {
 				return false, err
 			}
 		}
@@ -106,10 +107,10 @@ func (o *oldTargets) move(ctx context.Context, devices fleetDevices) (done bool,
 	return true, nil
 }
 
-// oldDevice is a target of an older version as a new device, its interval within the limits set since.
+// oldDevice is a target of an older version as a new device, its interval in the whole seconds and limits set since.
 func oldDevice(t npdriver.TargetConfig) config.NetplaneDevice {
 	return config.NetplaneDevice{ID: t.ID, Name: t.Name, Driver: t.Driver, Endpoint: t.Endpoint, Enabled: t.Enabled, Settings: t.Settings, Version: "0",
-		PollInterval: min(max(t.PollInterval, config.NetplaneMinPollInterval), config.NetplaneMaxPollInterval)}
+		PollInterval: min(max(t.PollInterval.Round(time.Second), config.NetplaneMinPollInterval), config.NetplaneMaxPollInterval)}
 }
 
 // saveOld saves devices, in one version if it can. If not, it saves each by itself, so that one that is refused holds back

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -288,6 +289,7 @@ func TestFleetAPIAuthzAndTargetLifecycle(t *testing.T) {
 	for _, bad := range []string{
 		`{"id":"local-sock","driver":"andaru","endpoint":"unix:///run/andaru/engine.sock"}`,
 		`{"id":"fast-poll","driver":"snmp","endpoint":"192.0.2.30","poll_interval":"100ms"}`,
+		`{"id":"fraction","driver":"snmp","endpoint":"192.0.2.30","poll_interval":"30.5s","secrets":{"community":"c"}}`,
 		`{"id":"slow-poll","driver":"snmp","endpoint":"192.0.2.30","poll_interval":"11m","secrets":{"community":"c"}}`,
 		`{"id":"bad id?","driver":"snmp","endpoint":"192.0.2.30"}`,
 		`{"id":"..","driver":"snmp","endpoint":"192.0.2.30","secrets":{"community":"c"}}`,
@@ -758,6 +760,32 @@ func TestFleetFollowsTheSavedDevices(t *testing.T) {
 	if state, err := fleet.store.LoadState(t.Context()); err != nil || len(state.Devices) != 1 || state.Devices[0].ID != "seen-by-same" {
 		t.Fatalf("still shown: %+v, %v", state, err)
 	}
+}
+
+// A save whose devices could not be read is followed later, without another save.
+func TestFleetReadsTheDevicesAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		devices := &memoryDevices{readErr: errors.New("the store is busy")}
+		fleet, err := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("no links") }}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = fleet.Close() }()
+		fleet.Start(t.Context())
+		fleet.nudge()
+		synctest.Wait()
+		fleet.mutateMu.Lock() // held while the service reads them
+		devices.readErr = nil
+		devices.saved = map[string]config.NetplaneDevice{"sw": {ID: "sw", Driver: "snmp", Endpoint: "192.0.2.7", Version: "1"}}
+		fleet.mutateMu.Unlock()
+		time.Sleep(fleetLocalInterval)
+		synctest.Wait()
+		fleet.mu.Lock()
+		defer fleet.mu.Unlock()
+		if len(fleet.targets) != 1 {
+			t.Fatal("the saved device is not followed")
+		}
+	})
 }
 
 // The last readings of a device are deleted only once it is known to be gone or off, and until that worked.
