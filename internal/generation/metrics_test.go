@@ -137,7 +137,7 @@ func TestMetricsCertificateSync(t *testing.T) {
 // Each rsyslog starts with forwarding, restarts when its configuration or CA changed, stops when forwarding goes, and is
 // queued at boot behind the generation that forwards.
 func TestSyslogLifecycle(t *testing.T) {
-	for path, mode := range map[string]string{syslogConf: "0644", syslogFirewallConf: "0644", syslogCA: "0644"} {
+	for path, mode := range map[string]string{syslogConf: "0644", syslogFirewallConf: "0644", syslogDNSConf: "0644", syslogCA: "0644"} {
 		if !allowed(path) || modeFor(path) != mode {
 			t.Errorf("%s: allowed %v, mode %s", path, allowed(path), modeFor(path))
 		}
@@ -280,7 +280,7 @@ func TestSyslogQueueKeptUntilConfirmed(t *testing.T) {
 // cert-sync rewrites a forwarding's renewed CA and restarts rsyslog; one forwarding without a CA file is left alone.
 func TestSyslogCASync(t *testing.T) {
 	b := newBench(t)
-	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.exists(syslogCA[1:]) || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 0 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.exists(syslogCA[1:]) || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit+" "+syslogDNSUnit) != 0 {
 		t.Fatalf("a forwarding without a CA: %v %q", err, b.net.argv)
 	}
 	if err := os.MkdirAll(b.r.Root+"/run/andaru-syslog", 0o755); err != nil {
@@ -289,7 +289,7 @@ func TestSyslogCASync(t *testing.T) {
 	if err := os.WriteFile(b.r.Root+syslogCA, []byte("OLD CA\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 1 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit+" "+syslogDNSUnit) != 1 {
 		t.Fatalf("not restarted: %v %q", err, b.net.argv)
 	}
 	if got, _ := os.ReadFile(b.r.Root + syslogCA); string(got) != "NEW CA\n" || b.exists(syslogRestartPending[1:]) {
@@ -301,16 +301,16 @@ func TestSyslogCASync(t *testing.T) {
 		t.Fatalf("a failed restart: %v", err)
 	}
 	b.net.fail, b.net.argv = "", nil
-	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 1 || b.exists(syslogRestartPending[1:]) {
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit+" "+syslogDNSUnit) != 1 || b.exists(syslogRestartPending[1:]) {
 		t.Fatalf("pending restart not retried: %v %q", err, b.net.argv)
 	}
 	b.net.argv = nil
-	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 0 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit+" "+syslogDNSUnit) != 0 {
 		t.Fatalf("an unchanged CA restarted it: %v %q", err, b.net.argv)
 	}
 }
 
-// The two rsyslogs have their own queues: one that stops, or moves to another destination, leaves the other's alone.
+// Each rsyslog has its own queues: one that stops, or moves to another destination, leaves the others' alone.
 func TestSyslogsKeepTheirOwnState(t *testing.T) {
 	b := newBench(t)
 	const aa, bb = `action(queue.filename="forward-aa")`, `action(queue.filename="forward-bb")`
@@ -333,7 +333,7 @@ func TestSyslogsKeepTheirOwnState(t *testing.T) {
 		}
 	}
 	b.live(one)
-	step(map[string]string{syslogConf: aa, syslogFirewallConf: aa})
+	step(map[string]string{syslogConf: aa, syslogFirewallConf: aa, syslogDNSConf: aa})
 	for _, s := range syslogs {
 		if err := os.MkdirAll(b.r.Root+s.state, 0o700); err != nil {
 			t.Fatal(err)
@@ -344,9 +344,11 @@ func TestSyslogsKeepTheirOwnState(t *testing.T) {
 			}
 		}
 	}
-	held(syslogUnit, syslogFirewallUnit)
-	step(map[string]string{syslogFirewallConf: aa})
-	held(syslogFirewallUnit)
+	held(syslogUnit, syslogFirewallUnit, syslogDNSUnit)
+	step(map[string]string{syslogFirewallConf: aa, syslogDNSConf: aa})
+	held(syslogFirewallUnit, syslogDNSUnit)
+	step(map[string]string{syslogDNSConf: aa})
+	held(syslogDNSUnit)
 	step(map[string]string{syslogConf: bb})
 	held()
 }
