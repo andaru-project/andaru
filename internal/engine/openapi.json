@@ -12609,7 +12609,7 @@
         "summary": "Trigger an immediate poll of a fleet target",
         "responses": {
           "200": {
-            "description": "The poll succeeded: the device's poll status, or for this firewall only target_id and ok"
+            "description": "The poll succeeded: the device's latest poll status, or for this firewall only target_id and ok"
           },
           "409": {
             "description": "The device is disabled (TARGET_DISABLED), or was changed or removed during the poll or just after it (TARGET_CHANGED)"

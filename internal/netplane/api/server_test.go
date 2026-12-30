@@ -731,22 +731,31 @@ func TestStateOfBeforeAPollIsNotComplete(t *testing.T) {
 }
 
 // A save that lands while the state is loaded takes a device away that is read again only later.
-func TestStateDuringAChangeIsNotComplete(t *testing.T) {
+func TestChangeWhileTheStateIsLoaded(t *testing.T) {
 	reg := driver.NewRegistry()
 	_ = reg.Register(apiMockDriver{})
-	st := store.New()
-	sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
 	target := driver.TargetConfig{ID: "sw", Driver: "mock", Enabled: true}
-	srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
-	if err := sched.PollOnce(t.Context(), target); err != nil {
-		t.Fatal(err)
-	}
-	srv.pollStatus = func() map[string]poller.TargetStatus {
-		defer func() { sched.Supersede("sw"); st.DeleteTargets("sw") }() // just after the status is read
-		return sched.Status()
-	}
-	if devices, awaiting := readState(t, srv); devices != 0 || !awaiting {
-		t.Errorf("%d devices, awaiting %v; want none, still awaited", devices, awaiting)
+	for _, tt := range []struct{ method, path, body, want string }{
+		{http.MethodGet, "/state", "", `"awaiting_first_read":true`},
+		{http.MethodGet, "/devices/d1", "", "NOT_READ_YET"},
+		{http.MethodPost, "/diagnostics", `{"kind":"ping","device_id":"d1","target":"192.0.2.1"}`, "NOT_READ_YET"},
+		{http.MethodPost, "/diagnostics", `{"kind":"fdb_lookup","target":"02:00:5e:00:53:01"}`, "netplane.api.notReadYet"},
+	} {
+		st := store.New()
+		sched := poller.New(reg, st, nil, slog.New(slog.DiscardHandler))
+		srv := New(Options{Store: st, Registry: reg, Poller: sched, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
+		if err := sched.PollOnce(t.Context(), target); err != nil {
+			t.Fatal(err)
+		}
+		srv.pollStatus = func() map[string]poller.TargetStatus {
+			defer func() { sched.Supersede("sw"); st.DeleteTargets("sw") }() // just after the status is read
+			return sched.Status()
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(tt.method, "/api/v1"+tt.path, strings.NewReader(tt.body)))
+		if !strings.Contains(rec.Body.String(), tt.want) {
+			t.Errorf("%s %s = %d: %s, want %s", tt.path, tt.body, rec.Code, rec.Body, tt.want)
+		}
 	}
 }
 

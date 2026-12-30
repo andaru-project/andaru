@@ -264,17 +264,21 @@ type stateView struct {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
-	// Before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete until
-	// the next read, and never the other way round.
-	awaiting := s.awaitingFirstRead()
-	state := s.opts.Store.LoadState()
-	// And after it: a save in between drops what was read of a device.
-	awaiting = awaiting || s.awaitingFirstRead()
+	state, awaiting := s.loadState()
 	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings()})
 }
 
+// loadState also says whether what the state lacks may only not have been read yet.
+func (s *Server) loadState() (*store.NetworkState, bool) {
+	// Asked before the state is loaded: a poll that ends in between then leaves a complete state marked as incomplete
+	// until the next read, and never the other way round. And after it: a save in between drops what was read of a device.
+	awaiting := s.awaitingFirstRead()
+	state := s.opts.Store.LoadState()
+	return state, awaiting || s.awaitingFirstRead()
+}
+
 // oldReadings asks each target for its own devices: in the merged state, another one's may stand under the same ID. A
-// poll that ends meanwhile can make it wrong until the next read.
+// poll that ends meanwhile can make it wrong, in both directions, until the next read.
 func (s *Server) oldReadings() []model.Device {
 	statuses := s.pollStatus()
 	old := []model.Device{}
@@ -299,7 +303,7 @@ func (s *Server) awaitingFirstRead() bool {
 	return false
 }
 
-// writeNoDevice answers for a device that the state lacks. awaiting is from before the state was loaded: then the device
+// writeNoDevice answers for a device that the state lacks. awaiting is as of loadState: then the device
 // may only not have been read yet.
 func writeNoDevice(w http.ResponseWriter, id string, awaiting bool) {
 	if awaiting {
@@ -316,8 +320,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	awaiting := s.awaitingFirstRead()
-	state := s.opts.Store.LoadState()
+	state, awaiting := s.loadState()
 	found := state.Device(id)
 	if found == nil {
 		writeNoDevice(w, id, awaiting)
@@ -487,7 +490,8 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	targets := s.targets // replaced as a whole, never edited
 	s.targetsMu.RUnlock()
 	if dev == nil {
-		s.noteRead() // which reads the devices, so that asking again finds it
+		awaiting = awaiting || s.awaitingFirstRead() // as in loadState
+		s.noteRead()                                 // which reads the devices, so that asking again finds it
 		writeNoDevice(w, req.DeviceID, awaiting)
 		return
 	}
@@ -555,8 +559,7 @@ func sameIP(a, b string) bool {
 }
 
 func (s *Server) runFdbLookup(req model.DiagnosticRequest, started time.Time) *model.DiagnosticResult {
-	awaiting := s.awaitingFirstRead()
-	state := s.opts.Store.LoadState()
+	state, awaiting := s.loadState()
 
 	query := strings.TrimSpace(req.Target)
 	targetMAC, macErr := model.NormalizeMAC(query)

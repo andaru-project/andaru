@@ -175,6 +175,16 @@ func TestPollErrorHidesTheTargetsSecrets(t *testing.T) {
 	}
 }
 
+// The firewall's own reading fails with the output of a command, which can be long.
+func TestRecordedFailureIsCleaned(t *testing.T) {
+	sched := New(driver.NewRegistry(), store.New(), nil, slog.New(slog.DiscardHandler))
+	text := "ip:\nrefused" + strings.Repeat(" x", 1<<10)
+	sched.RecordFailure(driver.TargetConfig{ID: "local"}, errors.New(text))
+	if got, want := sched.Status()["local"].LastError.Params["detail"], driver.CleanMessage(text); got != want {
+		t.Errorf("detail = %q, want %q", got, want)
+	}
+}
+
 // A poll of a configuration that is replaced while it runs, or that starts late with the old one, leaves nothing.
 func TestSupersededPollIsDropped(t *testing.T) {
 	for name, pollErr := range map[string]error{"success": nil, "failure": errors.New("old address")} {

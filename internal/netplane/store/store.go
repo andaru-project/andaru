@@ -191,12 +191,12 @@ func (s *Store) MarkTargetOffline(targetID string, at time.Time) (prev, curr *dr
 // TargetDevices returns the devices of a target's last snapshot.
 func (s *Store) TargetDevices(targetID string) []model.Device {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := s.targets[targetID]
-	if t == nil {
-		return nil
+	var raw []byte
+	if t := s.targets[targetID]; t != nil {
+		raw = t.snapshot
 	}
-	return decode(t.snapshot).Devices
+	s.mu.Unlock()
+	return decode(raw).Devices
 }
 
 // LoadState merges the last snapshots of all targets into one sorted NetworkState.
