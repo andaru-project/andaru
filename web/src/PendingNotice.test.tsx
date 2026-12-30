@@ -93,6 +93,9 @@ it.each([
   expect(screen.getByText('1:28 left')).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(90_000); });
   expect(screen.getByText('0:00 left')).toBeInTheDocument();
+  // The engine confirms nothing after the window.
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
 });
 
 it('counts down again from each fresh answer, also one that says the same time left', async () => {

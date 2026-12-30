@@ -1,5 +1,5 @@
 import { Button, PasswordInput, TextInput } from '@mantine/core';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiErrorMessage, type ApiClient } from '../api';
 import { chooseLocale, t } from '../i18n';
 import { keepReturnPath } from '../pages';
@@ -7,6 +7,7 @@ import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 import { useErrorField } from '../useErrorField';
+import { useVisiblePoll } from '../useResource';
 
 interface LoginScreenProps {
   api: ApiClient;
@@ -27,9 +28,11 @@ export function LoginScreen({ api, notice, noticeTone, noticeStays, onLogin }: L
   // The password is marked refused until it is typed again.
   const [invalid, setInvalid] = useState(false);
   // The button for the OpenID Connect provider shows once the engine says there is one: the form never waits for it.
-  const [singleSignOn, setSingleSignOn] = useState(false);
+  const [singleSignOn, setSingleSignOn] = useState<boolean | null>(null);
   const [starting, setStarting] = useState(false);
-  useEffect(() => { void api.singleSignOn().then(setSingleSignOn, () => {}); }, [api]);
+  const lookUpSingleSignOn = useCallback(() => { void api.singleSignOn().then(setSingleSignOn, () => {}); }, [api]);
+  useEffect(lookUpSingleSignOn, [lookUpSingleSignOn]);
+  useVisiblePoll(lookUpSingleSignOn, 15_000, singleSignOn === null);
   // The latest try to sign in: a single sign-on whose start answers after another try, or after the page, does nothing.
   const attempt = useRef(0);
   // What brought the person here is said until they try again.

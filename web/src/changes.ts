@@ -143,6 +143,11 @@ export function useCountdown(end: number | undefined) {
   return minutes < 60 ? `${minutes}:${two(seconds % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
 }
 
+// windowOver says that a countdown has ended: the engine confirms nothing after it.
+export function windowOver(remaining: string) {
+  return remaining === '0:00';
+}
+
 // fieldChanges lists the top-level fields that differ between two versions of one object, for display only.
 // A value that is not an object (a list order, a missing side) is one field with an empty name.
 export function fieldChanges(before: unknown, after: unknown): Array<{ field: string; before: unknown; after: unknown }> {

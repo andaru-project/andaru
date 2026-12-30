@@ -254,6 +254,15 @@ it('shows the time left to confirm beside the time of day', () => {
   expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(`${clock('2026-11-21T12:05:00Z')} (1:30 left)`);
 });
 
+it('offers no Confirm once the time to confirm is over', () => {
+  routes({ '/api/v1/applies': awaitingApplies });
+  vi.spyOn(performance, 'now').mockReturnValue(1000);
+  show({ ...awaiting, windowEnd: 1000 });
+
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
+});
+
 it('rolls back an apply awaiting confirmation', async () => {
   const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
   show(awaiting);

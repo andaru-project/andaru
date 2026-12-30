@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from './api';
 import { t } from './i18n';
-import { clock, pendingNotice, useCountdown, type ChangeState } from './changes';
+import { clock, pendingNotice, useCountdown, windowOver, type ChangeState } from './changes';
 import { useTimeZone } from './timezone';
 import type { Session } from './types';
 
@@ -57,7 +57,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
     <Alert color="orange" role="status" title={t('pending.awaiting', { time: apply.deadline ? clock(apply.deadline, timeZone) : t('pending.unknownTime') })}>
       <Group>
         {remaining && <Text size="sm" className="tabular">{t('pending.remaining', { remaining })}</Text>}
-        {session.capabilities.includes('configuration.confirm') && <Button size="xs" disabled={busy} onClick={() => void finish(apply.id, 'confirmation')}>{t('pending.confirm')}</Button>}
+        {session.capabilities.includes('configuration.confirm') && <Button size="xs" disabled={busy || windowOver(remaining)} onClick={() => void finish(apply.id, 'confirmation')}>{t('pending.confirm')}</Button>}
         {session.capabilities.includes('configuration.apply') && <Button size="xs" color="red" variant="default" disabled={busy} onClick={() => void finish(apply.id, 'rollback')}>{t('pending.rollBack')}</Button>}
         <Anchor component={Link} to="/changes">{review}</Anchor>
       </Group>

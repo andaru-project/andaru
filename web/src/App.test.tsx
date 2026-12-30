@@ -171,6 +171,39 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('keeps the session and says so when the sign-out is refused, and signs out on the next try', async () => {
+  let ready = false;
+  const fetchMock = fetchRoutes({
+    '/api/v1/session': session([]),
+    'DELETE /api/v1/session': () => (ready ? new Response(null, { status: 204 }) : jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } })),
+  });
+  render(<App />);
+  const signOut = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Account (admin)' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  };
+
+  await signOut();
+  expect(await screen.findByRole('alert', { name: 'You are still signed in' })).toHaveTextContent('Try again later.');
+  ready = true;
+  await signOut();
+  expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
+  const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
+  expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
+});
+
+it('offers a retry instead of the sign-in form when the service cannot answer yet, and keeps the session', async () => {
+  let ready = false;
+  fetchRoutes({ '/api/v1/session': () => (ready ? jsonResponse(200, session([])) : jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } })) });
+  render(<App />);
+
+  expect(await screen.findByRole('alert', { name: 'The Andaru service is not ready' })).toHaveTextContent('Try again later.');
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+  ready = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
+  expect(await screen.findByRole('button', { name: 'Account (admin)' })).toBeInTheDocument();
+});
+
 async function resetBox(answer: () => Response, offer: object) {
   fetchRoutes({
     '/api/v1/session': session(['backups.restore', 'backups.exportSecrets']),

@@ -58,7 +58,7 @@ interface ShellProps {
   api: ApiClient;
   session: Session;
   connected: boolean;
-  onLogout(): void;
+  onLogout(): Promise<void>;
   onSessionLost(): void;
   // onFactoryReset ends the session of a box that started resetting.
   onFactoryReset(reset: FactoryResetStarted): void;
@@ -124,6 +124,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
   const navigate = useNavigate();
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
   const [accountError, setAccountError] = useState('');
+  const [signOutError, setSignOutError] = useState('');
   // WireGuard client private keys generated in this authenticated session stay strictly in memory (never persisted or sent to the appliance) and are cleared on logout/session loss.
   const [wgClientPrivateKeys, setWgClientPrivateKeys] = useState<Record<string, string>>({});
 
@@ -291,6 +292,15 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/system/updates': updateBadge,
   };
 
+  async function signOut() {
+    setSignOutError('');
+    try {
+      await onLogout();
+    } catch (error) {
+      reportError(error, onSessionLost, setSignOutError);
+    }
+  }
+
   async function changePassword() {
     setAccountError('');
     try {
@@ -366,12 +376,13 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         </>
       }
       timeZoneNote={t('shell.timeZoneNote')}
-      onSignOut={onLogout}
+      onSignOut={() => void signOut()}
       homeLabel={t('nav.root')}
       groups={groups}
       navBadges={navBadges}
     >
       <Stack>
+        {signOutError && <Alert color="red" role="alert" title={t('shell.signOutFailed')}>{signOutError}</Alert>}
         {accountError && <Alert color="red" role="alert" title={t('shell.accountFailed')}>{accountError}</Alert>}
         {/* Review and apply owns these controls on its own page. */}
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}

@@ -354,11 +354,8 @@ export class ApiClient {
   }
 
   async logout() {
-    try {
-      await this.request<void>('/api/v1/session', { method: 'DELETE' }, true);
-    } finally {
-      this.clearSession();
-    }
+    await this.request<void>('/api/v1/session', { method: 'DELETE' }, true);
+    this.clearSession();
   }
 
   // singleSignOn says whether people can also sign in through an OpenID Connect provider.

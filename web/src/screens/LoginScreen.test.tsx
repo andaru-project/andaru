@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient, ApiError } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { act, render, screen, waitFor } from '../test/render';
+import { fakePolls } from '../test/timers';
 import { LoginScreen } from './LoginScreen';
 
 // api answers whether single sign-on is configured: not, unless a test says so.
@@ -210,4 +211,15 @@ it('replaces what stopped the last sign-in with what stops the next one', async 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await act(async () => refuse(new ApiError(503, 'PROVIDER_UNAVAILABLE', unavailable)));
   expect(screen.getAllByText(unavailable)).toHaveLength(1);
+});
+
+it('asks again for the single sign-on provider when the first look-up fails', async () => {
+  const polls = fakePolls();
+  const client = api(Promise.reject(new ApiError(503, 'UNAVAILABLE', 'Try again later.')));
+  render(<LoginScreen api={client} onLogin={vi.fn()} />);
+  expect(screen.queryByRole('button', button)).not.toBeInTheDocument();
+
+  vi.mocked(client.singleSignOn).mockResolvedValue(true);
+  await polls.polled(15_000, () => expect(screen.getByRole('button', button)).toBeEnabled());
+  await polls.stopped(15_000);
 });
