@@ -38,12 +38,15 @@ type TargetStatus struct {
 // neverRead marks a part that no reading had: nothing tells it from one that the device does not offer.
 const neverRead = -1
 
+// missingAfter is how many readings in a row lack a part before it counts as missing. The texts for it say two.
+const missingAfter = 2
+
 // MissingParts are the parts that the last two readings, or more, could not read, though one before them could. A part
 // that failed ever since the status began is not among them.
 func (t TargetStatus) MissingParts() []driver.Section {
 	var missing []driver.Section
 	for part, n := range t.missed {
-		if n >= offlineAfterFailures {
+		if n >= missingAfter {
 			missing = append(missing, part)
 		}
 	}

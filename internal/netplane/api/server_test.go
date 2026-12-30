@@ -904,7 +904,7 @@ func TestStateNamesMissingParts(t *testing.T) {
 	target := driver.TargetConfig{ID: "sw", Name: "office-switch", Driver: "parts", Enabled: true}
 	srv := New(Options{Store: st, Poller: sched, Registry: reg, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
 	const none = `"missing_parts":[]`
-	for n, want := range []string{none, none, `"missing_parts":[{"target_id":"sw","name":"office-switch","parts":["fdb"]}]`, `"parts":["fdb"]`, none} {
+	for n, want := range []string{none, none, `"missing_parts":[{"target_id":"sw","parts":["fdb"]}]`, `"parts":["fdb"]`, none} {
 		if n == 3 {
 			drv.err = errors.New("timeout")
 		}

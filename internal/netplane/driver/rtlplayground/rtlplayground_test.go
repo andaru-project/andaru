@@ -874,6 +874,9 @@ func TestFdbStreamKeepsFailing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		drv := New()
 		pollAs(t, drv, srv, "")
+		f.failStream(http.StatusNotFound) // one refusal does not take back that there was a table
+		time.Sleep(fdbEvery)
+		pollAs(t, drv, srv, "")
 		f.failStream(http.StatusServiceUnavailable)
 		for range 5 {
 			time.Sleep(fdbEvery)
@@ -903,6 +906,10 @@ func TestLldpFailingIsUnavailable(t *testing.T) {
 		time.Sleep(2 * lldpEvery)
 		if snap := pollAs(t, drv, srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) {
 			t.Fatalf("unavailable = %v", snap.Unavailable)
+		}
+		// A driver that starts anew meanwhile, as after an idle time, cannot read them either.
+		if snap := pollAs(t, New(), srv, "s3cret"); !slices.Contains(snap.Unavailable, driver.SectionLLDP) {
+			t.Fatalf("new driver: unavailable = %v", snap.Unavailable)
 		}
 	})
 }

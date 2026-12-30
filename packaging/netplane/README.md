@@ -139,7 +139,7 @@ secret:
 - **Required endpoints:** `/api/v2/status/system` and `/api/v2/status/interfaces`.
 - **Optional (best-effort; a failure keeps the section's last data):** `/api/v2/status/gateways`,
   `/api/v2/diagnostics/arp_table`, `/api/v2/status/dhcp_server/leases`, `/api/v2/status/services`, and
-  `/api/v2/status/wireguard/peers`.
+  `/api/v2/status/wireguard/peers` (404 means that the WireGuard package is not installed, so there are no VPNs).
 - **Diagnostics:** `ping` uses `POST /api/v2/diagnostics/ping`, which requires REST API package v2.7.0 or later and the
   `api-v2-diagnostics-ping-post` privilege. Traceroute is not supported (the driver never calls the command-prompt
   endpoint).
@@ -152,7 +152,8 @@ one `rpcd` session across polls and re-authenticates only when the session expir
 
 - **Required ubus call:** `network.device.status`.
 - **Optional (best-effort):** `system.board`, `system.info`, `network.interface.dump` (segments),
-  `network.wireless.status` (radios and APs), and `luci-rpc.getHostHints` (neighbors and clients).
+  `network.wireless.status` (radios and APs), and `luci-rpc.getHostHints` (neighbors and clients; there
+  are none when the package behind it is not installed).
 - **Diagnostics:** `ping` and `traceroute` run via `file.exec` (`/bin/ping` or `/usr/bin/ping`, `/usr/bin/traceroute`
   or `/bin/traceroute`) on a separate session. Grant the account `luci-mod-network-diagnostics` (and optionally
   `session.destroy`; otherwise `rpcd` expires the diagnostic session after 300 seconds).

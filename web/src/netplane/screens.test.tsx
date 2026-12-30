@@ -708,18 +708,21 @@ describe('App with a device that could not be read', () => {
   });
 
   it('names the parts of each device that could not be read twice', async () => {
-    serve({ ...emptyState, missing_parts: [{ target_id: 't2', name: 'Switch', parts: ['fdb', 'lldp', 'clients'] }, { target_id: 't3', name: 'Attic', parts: ['radios'] }] }, []);
+    serve({ ...emptyState, missing_parts: [{ target_id: 't2', parts: ['fdb', 'lldp', 'clients'] }, { target_id: 't3', parts: ['radios'] }, { target_id: 't4', parts: ['zones'] }], devices: [{ ...device, id: 'attic', target_id: 't3', name: 'Cellar' }] }, [failed]);
     wrap(<App />, '/network/devices');
     expect(await screen.findAllByText('Some readings could not be updated')).toHaveLength(1);
-    expect(screen.getByText('Switch: MAC address table, LLDP neighbours, connected clients')).toBeInTheDocument();
-    expect(screen.getByText('Attic: Wi-Fi radios')).toBeInTheDocument();
+    expect(screen.getByText('Attic: MAC address table, LLDP neighbours, connected clients')).toBeInTheDocument();
+    // Whoever may not list the targets sees the name of the device, or the target's ID when it has none or several.
+    expect(screen.getByText('Cellar: Wi-Fi radios')).toBeInTheDocument();
+    expect(screen.getByText('t4: zones')).toBeInTheDocument();
     expect(screen.getByText('Netplane could not read these items the last two times, so the values shown may be old or missing.')).toBeInTheDocument();
   });
 
   it('says that devices are still being read, until they were', async () => {
-    serve({ ...emptyState, awaiting_first_read: true }, []);
+    serve({ ...emptyState, awaiting_first_read: true, missing_parts: [] }, []);
     wrap(<App />);
     expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
+    expect(screen.queryByText('Some readings could not be updated')).not.toBeInTheDocument();
   });
 });
 

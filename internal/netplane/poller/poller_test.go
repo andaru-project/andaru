@@ -467,6 +467,7 @@ func TestMissingParts(t *testing.T) {
 		err         error
 		want        []driver.Section
 	}{
+		{"no answer at first", nil, errors.New("timeout"), none},
 		{"first reading, never had VPNs", []driver.Section{vpns}, nil, none},
 		{"one without the table", []driver.Section{vpns, fdb}, nil, none},
 		{"no answer in between", nil, errors.New("timeout"), none},
@@ -498,7 +499,9 @@ func TestMissingParts(t *testing.T) {
 	// A changed target starts anew: what it lacks may be what it does not offer now.
 	cfg.Generation = sched.Supersede("t1")
 	for range 3 {
-		_ = sched.PollOnce(t.Context(), cfg)
+		if err := sched.PollOnce(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
 		if got := sched.Status()["t1"].MissingParts(); len(got) != 0 {
 			t.Errorf("after a change: missing %v", got)
 		}

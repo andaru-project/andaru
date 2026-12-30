@@ -2,7 +2,6 @@
 package api
 
 import (
-	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -269,7 +268,6 @@ type stateView struct {
 
 type missingParts struct {
 	TargetID string           `json:"target_id"`
-	Name     string           `json:"name"`
 	Parts    []driver.Section `json:"parts"`
 }
 
@@ -310,7 +308,8 @@ func (s *Server) oldReadings() []oldReading {
 	return old
 }
 
-// missingParts leaves out a target that does not answer at all: its devices are offline, or among oldReadings.
+// missingParts leaves out a target that does not answer at all: its devices are offline, or among oldReadings. It gives no
+// name: a target's configuration is not for everyone who may read the state.
 func (s *Server) missingParts() []missingParts {
 	s.targetsMu.RLock()
 	defer s.targetsMu.RUnlock()
@@ -318,7 +317,7 @@ func (s *Server) missingParts() []missingParts {
 	out := []missingParts{}
 	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
 		if parts := statuses[id].MissingParts(); len(parts) > 0 && !statuses[id].KeepsFailing() {
-			out = append(out, missingParts{id, cmp.Or(s.targets[id].Name, id), parts})
+			out = append(out, missingParts{id, parts})
 		}
 	}
 	return out

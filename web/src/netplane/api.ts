@@ -278,7 +278,7 @@ export interface NetworkState {
    */
   old_readings?: (Device & { partial?: boolean })[];
   /** Targets that answer, but whose last two readings lack parts that one before had. */
-  missing_parts?: { target_id: string; name: string; parts: Section[] }[];
+  missing_parts?: { target_id: string; parts: Section[] }[];
   devices: Device[];
   links: Link[];
   lag_groups: LagGroup[];
