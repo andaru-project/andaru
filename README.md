@@ -164,7 +164,9 @@ Browse the full [documentation index](docs/README.md) or jump straight to a guid
 
 [AGPL-3.0-or-later](LICENSE), except for one file: Netplane's API description,
 [`internal/netplane/api/openapi.json`](internal/netplane/api/openapi.json), is licensed under the
-[Apache License 2.0](internal/netplane/api/LICENSE-Apache-2.0).
+[Apache License 2.0](internal/netplane/api/LICENSE-Apache-2.0). The QR code encoder,
+[`web/src/qr.ts`](web/src/qr.ts), is adapted from a library whose
+[MIT License](web/licenses/qr-code-generator/LICENSE) notice stays with it.
 
 The appliance image's license label covers Andaru's own software only. Third-party components in
 the image, Fedora CoreOS's packages among them, retain their own licenses; pfBlockerNG

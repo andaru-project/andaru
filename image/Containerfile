@@ -116,7 +116,7 @@ COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /usr/lib/pfblocker
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 # The licenses of what others wrote in these programs and in the web interface, collected by the stages that built them.
 COPY --from=pfblockerng /licenses/ /usr/share/licenses/pfblockerng/
-COPY LICENSE /usr/share/licenses/andaru/LICENSE
+COPY LICENSE internal/netplane/api/LICENSE-Apache-2.0 /usr/share/licenses/andaru/
 COPY --from=go /licenses/ /usr/share/licenses/andaru/
 COPY --from=web /src/web/dist-licenses/ /usr/share/licenses/andaru/npm/
 COPY packaging/man/ /usr/share/man/man8/
