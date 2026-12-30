@@ -556,12 +556,7 @@ path.traffic-sent {
 }
 
 @media (max-width: 22.4375em) {
-  /* Clear of the menu button. */
-  .app-session > [role="status"]:not(.quiet-badge) {
-    padding-inline: 0.3rem;
-  }
-
-  .app-header:has(.app-session > [role="status"]:not(.quiet-badge)) .app-brand img {
+  .app-header:not(:has(.quiet-badge)) .app-brand img {
     display: none;
   }
 }
@@ -584,6 +579,7 @@ path.traffic-sent {
   /* The dot stands by the name, not by the notifications. */
   .app-session {
     flex-grow: 1;
+    gap: 0.5rem;
     justify-content: flex-end;
   }
 
@@ -592,8 +588,13 @@ path.traffic-sent {
     padding-inline-start: 0;
   }
 
-  /* A lost connection needs the room of the name, and on the narrowest screens that of the mark. */
-  .app-header:has(.app-session > [role="status"]:not(.quiet-badge)) .app-box {
+  /* A lost connection needs the room of the name, and below 360px that of the mark. It stays clear of the mark and
+     the menu button also beside a three-digit count of notifications. */
+  .app-session > [role="status"]:not(.quiet-badge) {
+    padding-inline: 0.3rem;
+  }
+
+  .app-header:not(:has(.quiet-badge)) .app-box {
     display: none;
   }
 

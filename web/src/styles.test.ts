@@ -145,6 +145,6 @@ it('draws the focus ring inside an alert in the colour of the text', () => {
 
 // On a phone the box's name needs the room of the word Connected. A lost connection keeps its words.
 it('keeps the word Connected for assistive technology on a phone', () => {
-  expect(read('src/styles.css')).toMatch(/@media \(max-width: 37\.4375em\) \{[^}]*\.quiet-badge \.mantine-Badge-label \{\s*clip-path: inset\(50%\);/);
+  expect(read('src/styles.css')).toMatch(/@media \(max-width: 37\.4375em\) \{[^}]*\.quiet-badge \.mantine-Badge-label \{\s*clip-path: inset\(50%\);(?![^}]*display)/);
   expect(read('src/AppFrame.tsx')).toContain("className={connected ? 'quiet-badge' : undefined}");
 });
