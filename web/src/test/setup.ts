@@ -13,6 +13,8 @@ vi.waitFor = ((callback, options) => viWaitFor(callback, typeof options === 'num
 afterEach(() => {
   cleanup();
   FakeEventSource.opened = [];
+  // A spy on a fake timer (fakePolls) goes before the fake: restored after it, the spy would put the dead fake back.
+  vi.restoreAllMocks();
   vi.useRealTimers();
   // A test's stand-ins (fetch's route table, user-event's clipboard) go with it, so no later test answers from them.
   vi.unstubAllGlobals();

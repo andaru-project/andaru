@@ -29,9 +29,9 @@ export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { 
   useVisiblePoll(refresh, 10_000, shown);
   const wasShown = useRef(shown);
   useEffect(() => {
-    if (shown && !wasShown.current) refresh();
+    if (shown && !wasShown.current) void reload(); // not refresh: a read still out may be from before
     wasShown.current = shown;
-  }, [refresh, shown]);
+  }, [reload, shown]);
   useImperativeHandle(ref, () => ({ reload: () => void reload() }), [reload]);
   const [address, setAddress] = useState('');
   const [duration, setDuration] = useState<PfbUnlockDuration>(pfbUnlockDefault);

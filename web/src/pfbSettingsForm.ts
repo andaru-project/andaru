@@ -63,8 +63,10 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
     if (!savedOverride || loaded.seq > savedOverride.afterSeq) {
       if (savedOverride) setSavedOverride(undefined);
       const shown = (s: SavedObject<PfbIPSettings> | null) => JSON.stringify(draftOf(s?.value ?? null));
+      const same = shown(loaded.saved) === shown(base);
       if (!dirty) setDraft(draftOf(loaded.saved?.value ?? null));
-      if (!dirty || shown(loaded.saved) === shown(base)) setBase(loaded.saved);
+      if (!dirty || same) setBase(loaded.saved);
+      if (!same) setDone(false); // "Saved" is about other values than the form now shows
     }
   }
   const current = savedOverride ? savedOverride.value : loaded.saved;
@@ -103,7 +105,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
       // From base, not saved: its version belongs to these values, so a change made elsewhere is refused, not undone.
       const result = await api.savePfbSettings(settingsPayload(base?.value ?? null, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
-      // The parent reads again also when the form is gone, such as after a change of tab.
+      // The parent reads again also when the form is gone, such as after a change of page.
       onSaved({ saved: result, seq: afterSeq });
       if (!mounted.current) return;
       setSavedOverride({ value: result, afterSeq });

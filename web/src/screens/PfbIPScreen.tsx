@@ -7,6 +7,7 @@ import {
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
+import { newer } from '../changes';
 import { engineText, t } from '../i18n';
 import {
   countryDataFailure, hasCountryAccess, listFailures,
@@ -180,8 +181,10 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   // What a settings save answered stands on every tab until a read made after it lands: a form shown in between
   // starts from it, not from the read before the save.
   const [answer, setAnswer] = useState<LoadedSettings>();
-  const settingsOf = (read: LoadedSettings) => (answer && read.seq <= answer.seq ? answer : read);
-  const settingsSaved = (settings: LoadedSettings) => { setAnswer(settings); void saved(); };
+  // The answer of an earlier save may come last: the newer version stands.
+  const newerSettings = (a: LoadedSettings, b: LoadedSettings) => newer(a.saved?.version ?? '0', b.saved?.version ?? '0');
+  const settingsOf = (read: LoadedSettings) => (answer && read.seq <= answer.seq && !newerSettings(read, answer) ? answer : read);
+  const settingsSaved = (settings: LoadedSettings) => { setAnswer((last) => (last && newerSettings(last, settings) ? last : settings)); void saved(); };
 
   const statusFailed = statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>;
 

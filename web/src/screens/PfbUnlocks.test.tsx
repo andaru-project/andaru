@@ -243,4 +243,15 @@ describe('UnlocksSection', () => {
     expect(await screen.findByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
+
+  it('reads again when it is shown again, also while a read from before is still out', async () => {
+    const fetch = fetchRoutes({ [path]: () => new Promise<Response>(() => {}) });
+    const [api, onSessionLost] = [new ApiClient(''), vi.fn()];
+    const section = (shown: boolean) => <UnlocksSection shown={shown} api={api} canChange onSessionLost={onSessionLost} />;
+    const { rerender } = render(section(true));
+    rerender(section(false));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    rerender(section(true));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });

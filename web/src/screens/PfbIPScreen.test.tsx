@@ -755,6 +755,61 @@ describe('PfbIPScreen', () => {
     ]));
   });
 
+  it('keeps the newer settings when the answer of an earlier save comes last', async () => {
+    const saved = { ...base, reputation: { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 } };
+    let answer: (r: Response) => void = () => {};
+    let reads = 0;
+    const matches: (string | null)[] = [];
+    routes({
+      // The first save took effect before the second read; the reads after that are held open.
+      '/api/v1/config/pfblockerng/ipSettings': () => (++reads === 1 ? jsonResponse(200, { value: saved, version: '4' }) : reads === 2 ? jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }) : new Promise<Response>(() => {})),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        matches.push(new Headers(init.headers).get('If-Match'));
+        if (matches.length === 1) return new Promise<Response>((resolve) => { answer = resolve; });
+        return jsonResponse(200, { value: JSON.parse(String(init.body)), version: String(4 + matches.length) });
+      },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(matches).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Reputation' }));
+    const block = await screen.findByRole('switch', { name: 'Block whole /24s within one feed' });
+    fireEvent.click(block);
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(block).toBeChecked();
+    fireEvent.click(block);
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(matches).toEqual(['"pfblockerng.ipSettings.4"', '"pfblockerng.ipSettings.5"', '"pfblockerng.ipSettings.6"']));
+  });
+
+  it('takes "Saved" away once somebody else changed what was saved', async () => {
+    let now = { value: base as object, version: '4' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, now),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { now = { value: JSON.parse(String(init.body)), version: '5' }; return jsonResponse(200, now); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await screen.findByText('Saved');
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh).not.toHaveAttribute('data-loading'));
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    now = { value: { ...now.value, place: 'listsFirst' }, version: '6' };
+    fireEvent.click(refresh);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Your own rules first' })).not.toBeChecked());
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['General', 'Remove'],
     ['GeoIP', 'License key'],
