@@ -139,7 +139,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		view, err := store.UpgradePreview(ctx, nil)
 		return len(view.Questions) > 0, err
 	}
-	sources := newNotices(events, stateDir, upgradePending)
+	sources := newNotices(events, stateDir, upgradePending, audits.Append)
 	sources.adapters = liveAdapters(stateDir, store, host.ReadLinks)
 	head := publishHead(events)
 	// The engine serves for as long as lifetime: a store failure ends it.

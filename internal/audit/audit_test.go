@@ -738,6 +738,10 @@ func TestCategoryBudgetsReserveProtectedRevocation(t *testing.T) {
 	if _, err = s.Append(ctx, testEvent(ActionTokenRevoked, CategoryProtected, ResultSuccess)); err != nil {
 		t.Fatalf("protected revocation blocked by full general pool: %v", err)
 	}
+	if _, err = s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionUpdateReverted,
+		Target: "0.6.0", Result: ResultSuccess, Category: CategoryProtected}); err != nil {
+		t.Fatalf("the return from an update blocked by full general pool: %v", err)
+	}
 	intent := testIntent("revoke-1", ActionTokenRevoked, CategoryProtected)
 	if _, err = s.Begin(ctx, intent); err != nil {
 		t.Fatalf("protected operation blocked by full general pool: %v", err)
@@ -1272,6 +1276,9 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionSyncSettingsChanged, "node:b SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", false},
 		{ActionSyncSettingsChanged, "+node:B SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", false},
 		{ActionSyncSettingsChanged, "+node:b SHA256:47DEQ", false},
+		{ActionUpdateReverted, "0.6.0-a.2", true},
+		{ActionUpdateReverted, "", true},
+		{ActionUpdateReverted, "a b", false},
 		{ActionBackupRestored, "0123456789abcdef0123456789abcdef", true},
 		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef01234567", true},
 		{ActionBackupRestored, "sync:0123456789ABCDEF0123456789abcdef01234567", false},

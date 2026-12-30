@@ -116,7 +116,12 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	expect(call(http.MethodPut, `{}`, without("Cookie")), http.StatusUnauthorized, "")
 	onTrial = true
 	expect(call(http.MethodPut, `{}`), http.StatusConflict, "UPDATE_TRIAL")
+	trial := func(r *http.Request) { r.URL.Path = updateTrialPath }
+	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true}`)
 	onTrial = false
+	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":false}`)
+	expect(call(http.MethodGet, "", trial, without("Cookie")), http.StatusUnauthorized, "")
+	expect(call(http.MethodPost, `{}`, trial), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")
 	expect(call(http.MethodGet, ""), http.StatusOK, layout)
 
 	// Another account signs in: it sees its own document, not the first one's, and writes only its own.

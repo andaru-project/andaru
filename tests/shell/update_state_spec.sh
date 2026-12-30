@@ -292,6 +292,18 @@ systemctl --no-block reboot'
       The value "$(get '.failed | [.image, .why, .detail, .reverted]')" should equal "[\"$new\",\"snapshot\",\"cp: made to fail\",true]"
       The value "$(left)" should equal ''
     End
+    It 'names the time before what failed'
+      passed "$old"
+      on_disk "$new" "$old"
+      # Each look at the clock is a minute later than the one before it.
+      printf '#!/bin/sh\necho x >>"$(dirname "$0")/../looks"\nprintf "2026-12-29T10:%%02d:00Z\\n" "$(wc -l <"$(dirname "$0")/../looks")"\n' >"$work/bin/date"
+      printf '#!/bin/sh\ndate >"$(dirname "$0")/../failed-at"\nexit 1\n' >"$work/bin/cp"
+      chmod +x "$work/bin/date" "$work/bin/cp"
+      When call boots "$new"
+      The stderr should include 'restarting into'
+      The contents of file "$work/failed-at" should equal 2026-12-29T10:02:00Z
+      The value "$(get .failed.booted)" should equal '"2026-12-29T10:01:00Z"'
+    End
     It 'copies a state with a subvolume inside into a subvolume'
       echo btrfs >"$work/fs"
       echo 'ID 300 gen 9 top level 256 path x' >"$work/nested"

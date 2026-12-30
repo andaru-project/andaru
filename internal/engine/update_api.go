@@ -80,6 +80,7 @@ type updateAPI struct {
 	runner    updateRunner
 	checkIdle func(stateDir string) error
 	now       func() time.Time
+	boot      string
 
 	mu             sync.Mutex
 	busyOp         string
@@ -100,6 +101,7 @@ func newUpdateAPI(stateDir, updateDir string, runner updateRunner) http.Handler 
 		runner:    runner,
 		checkIdle: reset.CheckPendingApply,
 		now:       time.Now,
+		boot:      update.BootID(),
 	}
 }
 
@@ -166,7 +168,27 @@ func reconcileBootedStatus(st update.Status) update.Status {
 		st.RebootNeeded = false
 		st.State = update.StateUpToDate
 		st.Error = nil
+		if a := st.Available; a != nil && a.Digest != "" && a.Digest == st.Booted.Digest { // offered while the older one ran
+			st.Available = nil
+		}
+		if st.Available != nil {
+			st.State = update.StateAvailable
+		}
 	}
+	return st
+}
+
+// shown is st as it is after what happened since bootc said it: a restart into another image, or a return from it.
+func (u *updateAPI) shown(ctx context.Context, st update.Status) update.Status {
+	st = reconcileBootedStatus(st)
+	r, err := update.ReadRecord(u.updateDir)
+	if err == nil {
+		st, err = st.WithFailed(r, u.boot)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "the last update that did not pass is not known", "error", err)
+	}
+	st.Boot = ""
 	return st
 }
 
@@ -184,7 +206,7 @@ func (u *updateAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable))
 		return
 	}
-	st = reconcileBootedStatus(st)
+	st = u.shown(r.Context(), st)
 	now := u.clock()
 	u.mu.Lock()
 	u.expireRebootLocked(now)
@@ -314,7 +336,9 @@ func (u *updateAPI) handleSyncAction(w http.ResponseWriter, r *http.Request, opS
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnreadable))
 		return
 	}
-	writeJSON(w, r, http.StatusOK, reconcileBootedStatus(st))
+	st = u.shown(r.Context(), st)
+	st.Failed = nil // what the check found is for who may read the status, which this one may not be
+	writeJSON(w, r, http.StatusOK, st)
 }
 
 // handleStage runs `bootc upgrade` asynchronously so slow image downloads never hit the 180s web
@@ -331,7 +355,8 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		st = update.Status{Supported: true}
 	}
-	st = reconcileBootedStatus(st)
+	st = u.shown(r.Context(), st)
+	st.Failed = nil // as in handleSyncAction
 	st.State = update.StateStaging
 	st.Error = nil
 	starting := update.StartingProgress(startedAt)

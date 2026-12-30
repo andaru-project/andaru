@@ -31,6 +31,25 @@ func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() bool)
 	return true
 }
 
+// updateTrialPath is where the web UI asks whether an update is on trial.
+const updateTrialPath = "/api/v1/session/update-trial"
+
+// updateTrial says whether changes are refused, to any signed-in human: no capability governs it. It is not in the session,
+// as a read of that replaces the CSRF token.
+func (h *webAPI) updateTrial(w http.ResponseWriter, r *http.Request, source string) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, r, http.MethodGet)
+		return
+	}
+	if !noQuery(w, r) || !requireNoBody(w, r) {
+		return
+	}
+	if _, _, _, _, _, ok := h.cookiePrincipal(w, r, source); !ok {
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]bool{"onTrial": h.coordinator.onTrial != nil && h.coordinator.onTrial()})
+}
+
 // noteFaults has PID 1 write down each minute what fails on the box, which a later update's trial leaves out: the engine's
 // sandbox reaches neither the web interface nor Kea's and Unbound's sockets.
 func noteFaults(ctx context.Context, runner realizeRunner) {

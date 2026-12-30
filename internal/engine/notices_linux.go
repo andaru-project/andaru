@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
@@ -22,6 +23,7 @@ import (
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 // noticeSource names the engine's own notifications: they travel on notification/engine.
@@ -73,7 +75,8 @@ const pfbPatience = 30 * time.Second
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk or system partition, and a stopped
 // miniupnpd kept from starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
 // configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
-// not running, its last Update failed, and the lists and feeds it could not update. Each run works all of them out
+// not running, its last Update failed, and the lists and feeds it could not update, and an update of Andaru that did not
+// pass its check, which is raised once. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -97,6 +100,7 @@ type notices struct {
 	// listsEmpty says the loaded filter's lists are empty: a boot or a rollback could not load them.
 	listsEmpty func() bool
 	now        func() time.Time
+	undone     undoneUpdate
 	// lagging is the durable consumers the last read found behind, each logged once as it falls behind.
 	lagging map[string]bool
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
@@ -118,7 +122,7 @@ type notices struct {
 	poke    chan struct{}
 }
 
-func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) (bool, error)) *notices {
+func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) (bool, error), record func(context.Context, audit.Event) (audit.Event, error)) *notices {
 	return &notices{
 		publish:  func(r notify.Raise) error { return notify.Publish(events, noticeSource, r) },
 		stateDir: stateDir,
@@ -139,6 +143,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
 		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
 		listsEmpty: func() bool { return generation.ListsEmpty(systemRoot) },
+		undone:     undoneUpdate{dir: update.Root, stateDir: stateDir, record: record},
 		now:        time.Now,
 		sent:       map[string]notify.Raise{},
 		failing:    map[string]string{},
@@ -331,6 +336,10 @@ func (n *notices) state(ctx context.Context) {
 				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
 	}
+	failed, told, err := n.undone.last()
+	if read("the update that did not pass", err, func(k string) bool { return k == undoneKey }) && failed != nil && (!told || n.sent[undoneKey].Severity != "") {
+		want[undoneKey] = undoneNotice(failed)
+	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
 		lagging := map[string]bool{}
 		for _, name := range names {
@@ -352,6 +361,9 @@ func (n *notices) state(ctx context.Context) {
 		if _, ok := want[k]; !ok && n.say(notify.Raise{Key: k}) {
 			delete(n.sent, k)
 		}
+	}
+	if failed != nil && !told && reflect.DeepEqual(n.sent[undoneKey], want[undoneKey]) {
+		read("note of the update that did not pass", n.undone.tell(ctx, failed), func(string) bool { return false })
 	}
 }
 

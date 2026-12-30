@@ -52,6 +52,7 @@ const actionKeys = {
   'sync.enabled': 'audit.action.sync.enabled',
   'sync.disabled': 'audit.action.sync.disabled',
   'factory_reset.started': 'audit.action.factory_reset.started',
+  'update.reverted': 'audit.action.update.reverted',
 } as const;
 
 // The engine records a wrong password as a failed sign-in: the system's when somebody signs in, and an account's when

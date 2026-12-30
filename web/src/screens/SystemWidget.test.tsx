@@ -294,3 +294,13 @@ it('says that Andaru is not the Fedora Project\'s, even while the box describes 
   render(<SystemDetailsScreen system={system} />);
   expect(screen.getByText('Andaru is based on Fedora CoreOS. It is not provided or supported by the Fedora Project.')).toBeInTheDocument();
 });
+
+it('does not call the box up to date when the version it could get did not pass its check', () => {
+  const failed = { version: '0.5.0-a.5', reverted: true, reason: { message: 'x' }, found: [], place: 'rollback' as const };
+  const status = { supported: true, state: 'up_to_date' as const, rebootNeeded: false };
+  const { rerender } = render(<MemoryRouter><SystemWidget info={hardware} loadedAt={Date.now()} update={{ ...status, failed }} /></MemoryRouter>);
+  expect(screen.getByRole('link', { name: '0.5.0-a.5 did not pass its check' })).toHaveAttribute('href', '/system/updates');
+  // Once its image is gone, the failure is history.
+  rerender(<MemoryRouter><SystemWidget info={hardware} loadedAt={Date.now()} update={{ ...status, failed: { ...failed, place: undefined } }} /></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'Up to date' })).toBeInTheDocument();
+});

@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -37,6 +38,9 @@ func newHealthyBench(t *testing.T) *healthyBench {
 		unit := args[len(args)-1]
 		switch {
 		case len(args) > 2 && args[0] == "show" && args[2] == "InvocationID":
+			if b.runs[unit] == "unread" {
+				return nil, errors.New("no answer")
+			}
 			return []byte(b.runs[unit] + "\n"), nil
 		case args[0] == "show" && (unit == unboundUnit || unit == webUnit || strings.HasPrefix(unit, "kea-")):
 			if b.stopped[unit] {
@@ -231,6 +235,12 @@ func TestHealthTellsAnotherRunOfAUnit(t *testing.T) {
 		if _, after := b.r.Health(t.Context()); after[unit] == before[unit] {
 			t.Errorf("a restart of %s is not seen", unit)
 		}
+	}
+	b.runs[webUnit] = "unread"
+	_, one := b.r.Health(t.Context())
+	_, two := b.r.Health(t.Context())
+	if !strings.HasPrefix(one[webUnit], update.UnknownRun) || one[webUnit] == two[webUnit] {
+		t.Errorf("runs that cannot be read are %q and %q", one[webUnit], two[webUnit])
 	}
 }
 

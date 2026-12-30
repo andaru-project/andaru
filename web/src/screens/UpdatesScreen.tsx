@@ -1,10 +1,10 @@
-import { AccordionChevron, Alert, Badge, Box, Button, Collapse, Group, Modal, Paper, Progress, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Badge, Box, Button, Collapse, Group, List, Modal, Paper, Progress, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { reportError, type ApiClient } from '../api';
 import { bytes } from '../format';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session, UpdateDeployment, UpdateDownloadEstimate, UpdateProgress, UpdateStatus } from '../types';
+import type { FailedUpdate, Session, UpdateDeployment, UpdateDownloadEstimate, UpdateProgress, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
 import { Loaded } from './Loaded';
 
@@ -61,6 +61,7 @@ function runningBadge(status: UpdateStatus): { color: string; label: string } {
     || status.state === 'staging'
     || (status.state === 'available' && hasAvailableCard)
     || (status.state === 'rolling_back' && hasRollbackCard)
+    || (status.state === 'up_to_date' && status.failed?.place)
   ) {
     return { color: 'blue', label: t('updates.state.active') };
   }
@@ -236,9 +237,60 @@ function DeploymentContent({ deployment, extraRows, extra, note, action }: { dep
   );
 }
 
+// FailedSection is the last update that did not pass its check. It starts closed once its image is no longer on offer.
+function FailedSection({ failed, canReadLogs, action }: { failed: FailedUpdate; canReadLogs: boolean; action?: ReactNode }) {
+  const timeZone = useTimeZone();
+  const reason = engineText(failed.reason);
+  // Nothing failed as far as the box knows, and somebody may have wanted it: a warning, as its notification is.
+  const left = failed.reason?.key === 'update.why.left';
+  const found = (Array.isArray(failed.found) ? failed.found : []).map(engineText).filter(Boolean);
+  return (
+    <DeploymentSection
+      key={failed.place ? 'offered' : 'past'}
+      id="updates-failed"
+      collapsible={!failed.place}
+      title={failed.reverted ? t('updates.failed.undoneTitle') : t('updates.failed.title')}
+      badgeColor={left ? 'orange' : 'red'}
+      badgeVariant={left ? 'filled' : 'light'}
+      badgeLabel={left ? t('updates.failed.leftBadge') : t('updates.failed.badge')}
+      deployment={{ version: failed.version, digest: failed.digest }}
+      extraRows={
+        <>
+          {failed.booted && <Row label={t('updates.failed.booted')}>{formatWhen(failed.booted, timeZone)}</Row>}
+          {failed.reverted && failed.at && <Row label={t('updates.failed.at')}>{formatWhen(failed.at, timeZone)}</Row>}
+        </>
+      }
+      extra={(reason || found.length > 0) && (
+        <Stack gap="xs">
+          {reason && <Text size="sm" className="notification-detail">{reason}</Text>}
+          {found.length > 0 && (
+            <div>
+              <Text size="sm">{t('updates.failed.found')}</Text>
+              <List size="sm">{found.map((text, index) => <List.Item key={index}>{text}</List.Item>)}</List>
+            </div>
+          )}
+        </Stack>
+      )}
+      note={[
+        failed.reverted ? t('updates.failed.undoneNote') : failed.place === 'booted' ? t('updates.failed.staysNote') : '',
+        failed.booted && canReadLogs ? t('updates.failed.logs') : '',
+        action ? t('updates.failed.againNote') : '',
+      ].filter(Boolean).join(' ')}
+      action={action}
+    />
+  );
+}
+
 function bootedIdentity(status?: UpdateStatus): string {
   const b = status?.booted;
   return b ? `${b.digest ?? ''}|${b.version ?? ''}` : '';
+}
+
+// retryOf is the way to the failed image once more: it is on the disk still, or is what an update gets. There is none while
+// another is staged, which a rollback would discard.
+function retryOf(status: UpdateStatus): 'rollback' | 'stage' | undefined {
+  if (status.staged) return undefined;
+  return status.failed?.place === 'rollback' ? 'rollback' : status.failed?.place === 'available' ? 'stage' : undefined;
 }
 
 export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesScreenProps) {
@@ -265,10 +317,17 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
   const pollMs = update.data?.state === 'staging' ? 1_500 : 3_000;
   useVisiblePoll(update.refresh, pollMs, activeOp && !rebooting);
 
-  async function runAction(kind: UpdateAction) {
+  async function runAction(kind: UpdateAction, retry = false) {
     setBusy(kind);
     setActionError('');
     try {
+      // Somebody else may have tried it again or staged another since this page read the status: a second rollback takes
+      // the first back, and discards what is staged.
+      if (retry && retryOf(await api.updateStatus()) !== kind) {
+        setActionError(t('updates.failed.changed'));
+        await update.reload();
+        return;
+      }
       if (kind === 'check') await api.checkUpdate();
       else if (kind === 'stage') await api.stageUpdate();
       else if (kind === 'rollback') await api.rollbackUpdate();
@@ -342,6 +401,10 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
 
           const pendingDeployment = status.staged ?? (status.rollbackQueued ? status.rollback : undefined);
           const showAvailableCard = Boolean(status.available && !status.staged && !status.rollbackQueued);
+          const failed = status.failed;
+          const again = retryOf(status);
+          const stagedAgain = failed?.place === 'staged' && !status.staged;
+          const queuedBack = Boolean(status.rollbackQueued && !status.staged && !stagedAgain);
           const stageBadge = phaseMeta(status.progress).badge;
           const errorText = status.state === 'error' && status.error ? engineText(status.error) : '';
 
@@ -369,15 +432,15 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               {(status.staged || status.rebootNeeded) && (
                 <DeploymentSection
                   id="updates-staged"
-                  title={status.rollbackQueued && !status.staged ? t('updates.staged.rollbackTitle') : t('updates.staged.title')}
+                  title={queuedBack ? t('updates.staged.rollbackTitle') : t('updates.staged.title')}
                   badgeColor="teal"
                   badgeVariant="filled"
                   badgeLabel={t('updates.staged.badge')}
                   deployment={pendingDeployment}
                   note={
-                    status.rollbackQueued && !status.staged
+                    queuedBack
                       ? t('updates.staged.rollbackNote')
-                      : t('updates.staged.note')
+                      : failed?.place === 'staged' ? t('updates.staged.againNote') : t('updates.staged.note')
                   }
                   action={
                     canManage ? (
@@ -423,6 +486,25 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                 />
               )}
 
+              {failed && (
+                <FailedSection
+                  failed={failed}
+                  canReadLogs={session.capabilities.includes('logs.read')}
+                  action={
+                    canManage && again ? (
+                      <Button
+                        variant="default"
+                        loading={busy === again || (again === 'stage' && status.state === 'staging') || (again === 'rollback' && status.state === 'rolling_back')}
+                        disabled={inProgress || rebooting}
+                        onClick={() => void runAction(again, true)}
+                      >
+                        {t('updates.failed.again')}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              )}
+
               {status.state === 'staging' && !showAvailableCard && (
                 <DeploymentSection
                   id="updates-progress"
@@ -434,7 +516,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                 />
               )}
 
-              {status.rollback && (
+              {status.rollback && failed?.place !== 'rollback' && !stagedAgain && (
                 <DeploymentSection
                   // A new previous image, after a reboot, starts collapsed again.
                   key={status.rollback.digest ?? status.rollback.version}
