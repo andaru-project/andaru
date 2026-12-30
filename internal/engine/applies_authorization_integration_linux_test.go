@@ -3,14 +3,19 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
@@ -90,5 +95,116 @@ func TestAuthorizationChangingConfirmationRequiresNewHumanAdministrator(t *testi
 	response := b.callPrincipal(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", fresh)
 	if response.Code != http.StatusOK {
 		t.Fatalf("fresh administrator confirmation status=%d body=%s", response.Code, response.Body)
+	}
+}
+
+func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("root-owned stores require root")
+	}
+	for _, rolesChange := range []bool{false, true} {
+		name := "same roles"
+		if rolesChange {
+			name = "changed roles"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			b := newApplyBench(t)
+			configuration, err := config.Open(ctx, b.state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { configuration.Close() })
+			store, err := identity.Open(ctx, b.state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { store.Close() })
+			const password = "unique-test-admin-password-73"
+			if _, _, err = store.BootstrapAdmin(ctx, "rootadmin", "Administrator", []byte(password)); err != nil {
+				t.Fatal(err)
+			}
+
+			const baselineApply = `{"savedVersion":"0"}`
+			b.head = "0"
+			first := b.apply(baselineApply)
+			b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+			next := baselineApply
+			if rolesChange {
+				change, err := config.ObjectChange("create", "roles", "", nil, []byte(`{"name":"Operator","capabilities":["configuration.confirm"]}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved, err := configuration.Save(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, change)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.head = saved.SavedVersion
+				roles, err := configuration.Roles(ctx, b.head)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot, err := customRoleSnapshot(roles)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.roles = snapshot.Roles
+				next = `{"savedVersion":"` + string(b.head) + `"}`
+			}
+
+			const origin = "https://router.example"
+			browser := &webAPI{identities: store, configuration: configuration, stateDir: b.state, rootAPI: b.h,
+				hosts: map[string]struct{}{"router.example": {}}}
+			signIn := func() identity.LoginResult {
+				t.Helper()
+				session, err := store.AuthenticatePassword(ctx, "rootadmin", password, "192.0.2.20", b.authorizationState().AuthorizationEpoch)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return session
+			}
+			list := func(session identity.LoginResult) *httptest.ResponseRecorder {
+				t.Helper()
+				r := httptest.NewRequest(http.MethodGet, origin+appliesPath, nil)
+				r.Header.Set(WebSourceHeader, "192.0.2.20")
+				r.AddCookie(&http.Cookie{Name: webSessionCookie, Value: session.SessionCookie})
+				w := httptest.NewRecorder()
+				browser.ServeHTTP(w, r.WithContext(context.WithValue(ctx, peerKey{}, peerIdentity{uid: 123, verified: true, web: true})))
+				return w
+			}
+			requireList := func(stage string, w *httptest.ResponseRecorder) {
+				t.Helper()
+				if w.Code != http.StatusOK {
+					t.Errorf("%s: status=%d body=%s", stage, w.Code, w.Body)
+				}
+			}
+			session := signIn()
+			requireList("before apply", list(session))
+			b.beforeVerb = func() {
+				if rolesChange {
+					var logged strings.Builder
+					previous := slog.Default()
+					slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+					defer slog.SetDefault(previous)
+					assertAPIError(t, list(session), http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE")
+					if !strings.Contains(logged.String(), authz.ErrTransitionInProgress.Error()) {
+						t.Errorf("authentication unavailability reason missing from log: %s", logged.String())
+					}
+				} else {
+					requireList("during activation of unchanged roles", list(session))
+				}
+			}
+			applied := b.apply(next)
+			if rolesChange {
+				assertAPIError(t, list(session), http.StatusUnauthorized, "AUTHENTICATION_FAILED")
+				session = signIn()
+			}
+			requireList("before confirmation", list(session))
+			b.beforeVerb = func() {
+				requireList("during confirmation", list(session))
+			}
+			b.decode(b.call(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", ""), http.StatusOK)
+			requireList("after confirmation", list(session))
+		})
 	}
 }

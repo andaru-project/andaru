@@ -86,7 +86,7 @@ func (h *webAPI) oidc(w http.ResponseWriter, r *http.Request, source string) {
 		}
 		provider, err := h.configuration.Provider(r.Context())
 		if err != nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
+			writeAuthenticationUnavailable(w, r, msg.New(webLoginUnavailable), err)
 			return
 		}
 		writeJSON(w, r, http.StatusOK, oidcStatusResponse{Configured: provider != nil})
