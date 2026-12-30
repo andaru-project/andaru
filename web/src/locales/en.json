@@ -2238,6 +2238,7 @@
   "engine.api.apply.awaitingConfirmation": "Apply {id} is awaiting confirmation; confirm it or roll it back first.",
   "engine.api.apply.bootUnitDisabled": "Enable andaru-network-boot.service first: it restores the confirmed network configuration at every boot.",
   "engine.api.apply.delegatedPrefixNeedsFilter": "A delegated prefix is routed, which needs the packet filter and so a management segment. Set management.segment.",
+  "engine.api.apply.dnsLinkLocalAddress": "In recursive mode the DNS service cannot answer on {address}, a link-local address. Give the segment another address, or take it out of the DNS service.",
   "engine.api.apply.dnsVirtualAddressesNeedFilter": "The DNS service on virtual addresses needs the packet filter, which needs a management segment. Set management.segment.",
   "engine.api.apply.identityChanged": "Identity changed after this apply candidate was created; retry the apply.",
   "engine.api.apply.netdevChangeUnsupported": "This device already exists and systemd-networkd does not change an existing device; changing it cannot be applied yet. Remove it in one apply and add it again in the next.",

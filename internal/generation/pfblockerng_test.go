@@ -73,9 +73,10 @@ func newFakePfBlockerNG(b *bench) *fakePfBlockerNG {
 		case "stop", "restart":
 			_, err := os.Stat(root + pfblockerng.SettingsFile)
 			f.calls = append(f.calls, args[0]+" "+units+map[bool]string{true: " with the file", false: " without it"}[err == nil])
-			f.end()
+			named := args[1:]
+			f.end(named...)
 			if args[0] == "restart" {
-				f.start()
+				f.start(named...)
 			}
 			return nil, nil
 		}
@@ -84,24 +85,32 @@ func newFakePfBlockerNG(b *bench) *fakePfBlockerNG {
 	b.t.Cleanup(func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.end()
+		f.end(coreUnit, OutpostUnit)
 	})
 	return f
 }
 
-func (f *fakePfBlockerNG) end() {
-	if f.server != nil {
+func (f *fakePfBlockerNG) end(units ...string) {
+	if slices.Contains(units, coreUnit) && f.server != nil {
 		f.server.Close()
+		f.server = nil
 	}
-	f.server, f.outpost = nil, false
-	writeFile(f.b.t, f.b.net.root+"/proc/net/unix", connected)
+	if slices.Contains(units, OutpostUnit) {
+		f.outpost = false
+		writeFile(f.b.t, f.b.net.root+"/proc/net/unix", connected)
+	}
 }
 
-func (f *fakePfBlockerNG) start() {
+func (f *fakePfBlockerNG) start(units ...string) {
 	root := f.b.net.root
-	f.outpost = true
-	if f.dead != OutpostUnit {
-		writeFile(f.b.t, root+"/proc/net/unix", connected+listens)
+	if slices.Contains(units, OutpostUnit) {
+		f.outpost = true
+		if f.dead != OutpostUnit {
+			writeFile(f.b.t, root+"/proc/net/unix", connected+listens)
+		}
+	}
+	if !slices.Contains(units, coreUnit) {
+		return
 	}
 	f.server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, _ := os.ReadFile(root + pfblockerng.SettingsFile)
@@ -310,13 +319,16 @@ func TestPfBlockerNGFails(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			b.r.VerifyWait = b.r.Poll
+			b.r.VerifyWait = 10 * b.r.Poll
 			f := newFakePfBlockerNG(b)
 			b.live(one)
 			c.breaks(f)
 			err := b.r.Activate(t.Context(), b.gen(withSettings("A")))
 			if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "s3cret") {
 				t.Fatalf("%v", err)
+			}
+			if asked := strings.Count(f.took(), "SettingsChanged"); asked > 1 {
+				t.Errorf("asked %d times to take what it refuses", asked)
 			}
 			if f.outpost || f.server != nil || b.exists(pfblockerng.SettingsFile[1:]) {
 				t.Fatal("what failed still runs")
@@ -329,7 +341,7 @@ func TestPfBlockerNGFails(t *testing.T) {
 func TestPfBlockerNGFailsInARestore(t *testing.T) {
 	const settings = `{"revision":7,"projections":{}}`
 	for name, breaks := range map[string]func(*fakePfBlockerNG){
-		"no answer": func(f *fakePfBlockerNG) { f.dead = coreUnit; f.end() },
+		"no answer": func(f *fakePfBlockerNG) { f.dead = coreUnit; f.end(coreUnit, OutpostUnit) },
 		"not taken": func(f *fakePfBlockerNG) { f.refuses = "SettingsChanged" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -475,7 +487,7 @@ func TestPfBlockerNGServesDNS(t *testing.T) {
 			before[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsElsewhere}, Domain: "lan"}.Document())
 			b.live(before)
 			f.mu.Lock()
-			f.start()
+			f.start(coreUnit, OutpostUnit)
 			f.dns = c.states
 			f.mu.Unlock()
 			b.applied(withDNS())
@@ -494,7 +506,7 @@ func TestSyncTellsPfBDNSItsSettings(t *testing.T) {
 	f := newFakePfBlockerNG(b)
 	b.live(withDNS())
 	f.mu.Lock()
-	f.start()
+	f.start(coreUnit, OutpostUnit)
 	f.mu.Unlock()
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
@@ -502,6 +514,53 @@ func TestSyncTellsPfBDNSItsSettings(t *testing.T) {
 	if got := f.took(); got != "SettingsChanged with DNS" {
 		t.Fatalf("%q", got)
 	}
+}
+
+// A Core that refuses its settings still hears of the platform.
+func TestSyncTellsARefusingCoreOfThePlatform(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	b.live(withDNS())
+	f.runs(true)
+	f.refuse("SettingsChanged")
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.took(); got != "SettingsChanged with DNS; PlatformChanged with DNS" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// An apply has Core serve before it goes on to the later services, and a restore has those first, which a Core that hangs would
+// hold up.
+func TestPfBlockerNGOrder(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	b.live(withDNS())
+	f.runs(true)
+	run := b.r.Run
+	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if slices.Contains(args, syslogs[0].unit) && args[0] != "is-active" {
+			f.mu.Lock()
+			f.calls = append(f.calls, "a later service")
+			f.mu.Unlock()
+		}
+		return run(ctx, name, args...)
+	}
+	first := func(what, want string) {
+		t.Helper()
+		if got := f.took(); !strings.HasPrefix(got, want) || !strings.Contains(got, "a later service") {
+			t.Fatalf("%s: %q", what, got)
+		}
+	}
+	other := withDNS()
+	other[syslogs[0].conf] = "x"
+	id := b.applied(other)
+	first("an apply", "SettingsChanged")
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	first("a restore", "a later service")
 }
 
 // Core leaves port 53 before Unbound takes it, in an apply and in a rollback, and takes it after Unbound left it.

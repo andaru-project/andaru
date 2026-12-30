@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -117,12 +118,18 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	}); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core is not answering: %w", err)
 	}
-	// One just started has read the file; being told again changes nothing.
+	// One just started has read the file; being told again changes nothing. What it refuses it would refuse again.
 	var told pfblockerng.DNSChange
-	if err := r.waitFor(ctx, func() (err error) {
+	var refused error
+	err := r.waitFor(ctx, func() (err error) {
 		told, err = core.SettingsChanged(ctx)
+		if _, ok := errors.AsType[pfblockerng.Refusal](err); ok {
+			refused = err
+			return nil
+		}
 		return err
-	}); err != nil {
+	})
+	if err = cmp.Or(err, refused); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core does not take its settings: %w", err)
 	}
 	if !dns {

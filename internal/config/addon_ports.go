@@ -170,6 +170,19 @@ const (
 	sshListener  = "SSH"
 )
 
+// UnboundPortTaken are the services of a saved configuration on the port that Unbound has on loopback behind pfB-DNS. An apply
+// is refused for them, not a save: a configuration saved before Unbound had that port still opens.
+func UnboundPortTaken(raw []byte) []FieldError {
+	d, err := decodeDeclaration(raw)
+	if err != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
+		return nil
+	}
+	d.reserveUnbound = true
+	var out []FieldError
+	validateAddonPortConflicts(&d, func(path string, m *msg.Error) { out = append(out, fieldError(path, m)) })
+	return slices.Concat(out, validateWireGuard(&d), validateMetrics(&d), validateSSH(&d), validateOpenVPN(&d))
+}
+
 // hostListeners are the ports the firewall's own services take. The services that listen on every address count
 // as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
@@ -181,8 +194,7 @@ func hostListeners(d *declaration) []hostListener {
 		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
 		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
 		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
-	if d.DNS != nil && d.DNS.Mode != render.DNSForward {
-		// Unbound behind pfB-DNS, on loopback.
+	if d.reserveUnbound {
 		unbound := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
 		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, "DNS", unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, "DNS", unbound})
 	}

@@ -442,6 +442,8 @@ type declaration struct {
 	OIDC             *oidcSettings    `json:"oidc,omitempty"`
 	PfBlockerNG      pfbSettings      `json:"pfblockerng,omitzero"`
 	Netplane         netplaneSettings `json:"netplane,omitzero"`
+	// reserveUnbound has hostListeners count the port of Unbound behind pfB-DNS; see UnboundPortTaken.
+	reserveUnbound bool
 }
 
 type addonInterface struct {

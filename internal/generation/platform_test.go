@@ -65,8 +65,8 @@ func (f *fakePfBlockerNG) hang(method string) {
 func (f *fakePfBlockerNG) runs(run bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.end(); run {
-		f.start()
+	if f.end(coreUnit, OutpostUnit); run {
+		f.start(coreUnit, OutpostUnit)
 	}
 }
 

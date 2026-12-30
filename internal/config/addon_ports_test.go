@@ -1,8 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -266,20 +268,28 @@ func TestOnlyDisablesKeepsPorts(t *testing.T) {
 	}
 }
 
-// Behind pfB-DNS, Unbound has a port of loopback, and in forward mode it has not.
-func TestUnboundsPortIsAHostListener(t *testing.T) {
-	for mode, want := range map[render.DNSMode]int{render.DNSRecursive: 2, render.DNSForward: 0} { // UDP and TCP
-		found := 0
-		for _, l := range hostListeners(&declaration{DNS: &dnsService{Mode: mode}}) {
-			if l.port == pfblockerng.UnboundProxyPort {
-				found++
+// Behind pfB-DNS, Unbound has a port of loopback, which an apply keeps the other services off.
+func TestUnboundPortTaken(t *testing.T) {
+	for mode, want := range map[render.DNSMode][]string{render.DNSRecursive: {"/metrics/port"}, render.DNSForward: nil} {
+		for port, want := range map[int][]string{pfblockerng.UnboundProxyPort: want, pfblockerng.UnboundProxyPort + 1: nil} {
+			d := metricsFixture(t, map[string]any{"port": port})
+			dns := map[string]any{"mode": mode, "segments": []any{}}
+			if mode == render.DNSForward {
+				dns["upstreams"] = []any{map[string]any{"protocol": "do53", "address": "192.0.2.53"}}
+			}
+			d["dns"] = dns
+			accepted(t, d) // a configuration saved before still opens
+			raw, err := json.Marshal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range UnboundPortTaken(raw) {
+				got = append(got, e.Path)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s, port %d: %q, not %q", mode, port, got, want)
 			}
 		}
-		if found != want {
-			t.Errorf("%s: %d listeners, not %d", mode, found, want)
-		}
 	}
-	d := metricsFixture(t, map[string]any{"port": pfblockerng.UnboundProxyPort})
-	d["dns"] = map[string]any{"mode": "recursive", "segments": []any{}}
-	refusedAt(t, d, "/metrics/port")
 }
