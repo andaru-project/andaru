@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Menu, Stack, Text } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router';
-import { ApiClient, ApiError, reportError } from './api';
+import { ApiClient, reportError, withoutAnswer } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
@@ -297,9 +297,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     try {
       await onLogout();
     } catch (error) {
-      // Without the engine's own answer (none at all, or the web server's 502) the sign-out may have worked.
-      const refused = error instanceof ApiError && error.status !== 0 && error.status !== 502;
-      reportError(error, onSessionLost, (text) => setSignOutError({ title: refused ? t('shell.signOutFailed') : t('shell.signOutUnknown'), text }));
+      reportError(error, onSessionLost, (text) => setSignOutError({ title: withoutAnswer(error) ? t('shell.signOutUnknown') : t('shell.signOutFailed'), text }));
       window.scrollTo(0, 0); // the message is at the top of the page, the menu at hand everywhere
     }
   }

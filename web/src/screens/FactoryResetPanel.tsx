@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Button, Code, Collapse, Group, Input, Loader, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { safeExternalHttpUrl } from '../addons';
-import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
+import { ApiError, reportError, type ApiClient, type ManagementDhcp, withoutAnswer } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
 import { useProviderAccount } from '../providerAccount';
@@ -15,10 +15,6 @@ export interface FactoryResetStarted {
   url: string;
   certain: boolean;
 }
-
-// The web proxy answers 502 when the engine has not answered for three minutes, while the reset goes on; the engine
-// itself never answers one here. A proxy in front of the box may give up with 504.
-const connectionLost = [0, 502, 504];
 
 interface FactoryResetPanelProps {
   api: ApiClient;
@@ -134,7 +130,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       const started = await api.factoryReset(password, newPassword, range);
       onStarted({ url: started ? started.url ?? '' : url, certain: true });
     } catch (requestError) {
-      if (requestError instanceof ApiError && connectionLost.includes(requestError.status)) {
+      if (withoutAnswer(requestError)) {
         onStarted({ url, certain: false });
         return;
       }

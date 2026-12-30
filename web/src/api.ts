@@ -182,6 +182,13 @@ export function saveFailure(error: unknown, fields: Map<string, string>, what: s
   return t('api.fieldsRefused');
 }
 
+// withoutAnswer says that the engine itself did not answer, so a request that changes something may have worked. The web
+// proxy answers 502 when the engine has not answered for three minutes, while the request goes on; the engine itself never
+// answers one. A proxy in front of the box may give up with 504.
+export function withoutAnswer(error: unknown) {
+  return error instanceof ApiError && [0, 502, 504].includes(error.status);
+}
+
 // reportError signs the session out on a 401 and shows any other error's message.
 export function reportError(error: unknown, onSessionLost: () => void, setMessage: (message: string) => void) {
   if (error instanceof ApiError && error.status === 401) onSessionLost();
