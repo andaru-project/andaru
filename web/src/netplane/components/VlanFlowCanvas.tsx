@@ -28,7 +28,7 @@ import {
   type VlanHealth,
   vlanHealth,
 } from '../vlanUtils';
-import { emptyText, unreadForVlans, useUnread } from '../reading';
+import { emptyText, readingOf, readingText, unreadForVlans, unreadOf, unreadOfVlan, useUnread } from '../reading';
 import { t } from '../../i18n';
 
 const MONO = 'ui-monospace, monospace';
@@ -504,7 +504,7 @@ export function VlanFlowCanvas({
         {allLayout.vlanCards.map((vc) => {
           const col = getVlanColor(vc.vlan.id, vlanColors, isDark);
           const gw = vc.vlan.gateways[0];
-          const addr = !gw ? t('netplane.vlanFlow.l2Only') : gw.addresses[0] ? `${gw.addresses[0].address}/${gw.addresses[0].prefix_length}` : gw.segment_name || gw.segment_id;
+          const addr = !gw ? unreadOfVlan(unread, vc.vlan).length > 0 ? '—' : t('netplane.vlanFlow.l2Only') : gw.addresses[0] ? `${gw.addresses[0].address}/${gw.addresses[0].prefix_length}` : gw.segment_name || gw.segment_id;
           const zone = gw?.zone_name || gw?.zone_id;
           const status = vlanStatusMeta(vlanHealth(vc.vlan, vc.findings, unread), C);
 
@@ -529,6 +529,7 @@ export function VlanFlowCanvas({
           const dName = dev?.name || dc.deviceId;
           const hasLeak = dc.findings.some((f) => f.kind === 'leak');
           const hasWarn = dc.findings.some((f) => f.kind !== 'leak');
+          const reading = readingOf(unreadOf(unreadForVlans(unread), [dc.deviceId]));
           const stroke = hasLeak ? C.red : hasWarn ? C.amber : C.border;
           return (
             <SvgButton key={dc.id} transform={`translate(${dc.x}, ${dc.y})`} label={t('netplane.vlanFlow.device.open', { device: dName })} onClick={() => onOpenDevice(dc.deviceId)}>
@@ -537,12 +538,12 @@ export function VlanFlowCanvas({
               <text x={12} y={54} fill={C.dim} fontSize={10} fontFamily={MONO}>
                 {truncate(t('netplane.vlanFlow.device.vlans', { vlans: dc.vlanIds.join(', ') }), 28)}
               </text>
-              <text x={12} y={dc.height - 14} fill={hasLeak ? C.red : hasWarn ? C.amber : C.green} fontSize={10} fontWeight={700} fontFamily={MONO}>
+              <text x={12} y={dc.height - 14} fill={hasLeak ? C.red : hasWarn || reading === 'failed' ? C.amber : reading === 'reading' ? C.dim : C.green} fontSize={10} fontWeight={700} fontFamily={MONO}>
                 {hasLeak
                   ? t('netplane.vlanFlow.device.leakFindings', { count: dc.findings.filter((f) => f.kind === 'leak').length })
                   : hasWarn
                     ? t('netplane.vlanFlow.device.warnings', { count: dc.findings.length })
-                    : t('netplane.vlanFlow.device.vlanCount', { count: dc.vlanIds.length })}
+                    : reading !== 'read' ? readingText(reading) : t('netplane.vlanFlow.device.vlanCount', { count: dc.vlanIds.length })}
               </text>
             </SvgButton>
           );

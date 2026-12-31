@@ -25,7 +25,7 @@ import { t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { type TopologySelection, TopologyView } from '../components/TopologyView';
 import { FindingCallout, PortButton } from '../components/ui';
-import { numberNote, unreadForLinks, useUnread } from '../reading';
+import { anyRead, numberNote, unreadForLinks, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
   type ColorPair,
@@ -59,7 +59,7 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
   const unread = unreadForLinks(useUnread());
   const devices = state?.devices ?? [];
   const note = numberNote(unread, devices);
-  const known = unread.length === 0 || devices.length > 0;
+  const known = unread.length === 0 || anyRead(unread, devices);
 
   // A refresh can drop the overlaid VLAN: only trace VLANs the current report still has.
   const overlayVid = vlanOverlay && vlansById.has(Number(vlanOverlay)) ? Number(vlanOverlay) : null;

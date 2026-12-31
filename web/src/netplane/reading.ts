@@ -23,9 +23,8 @@ export interface Unread {
 const day = 24 * 60 * 60 * 1000;
 
 export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null, targets: TargetConfig[]): Unread[] {
-  const describe = (id: string) => {
+  const describe = (id: string, target = targets.find((item) => item.id === id)) => {
     const own = (state?.devices ?? []).filter((device) => device.target_id === id);
-    const target = targets.find((item) => item.id === id);
     return { id, name: target?.name || (own.length === 1 ? own[0].name : undefined), driver: target?.driver, error: target?.status?.last_error };
   };
   // The engine's clock on both sides: this computer's may be wrong.
@@ -34,7 +33,7 @@ export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null,
     ...(state?.unread ?? []).map((unread): Unread => {
       const target = targets.find((item) => item.id === unread.target_id);
       return {
-        ...describe(unread.target_id),
+        ...describe(unread.target_id, target),
         deviceIds: unread.device_ids,
         failed: unread.failed,
         lacks: unread.partial ? 'configuration' : undefined,
@@ -72,7 +71,12 @@ export const unreadWhole = (unread: Unread[]) => unread.filter((u) => !u.lacks);
 /** Those that a verdict on these devices depends on: one that was never read can belong to any of them. */
 export const unreadOf = (unread: Unread[], deviceIds: string[]) =>
   unread.filter((u) => u.deviceIds.length === 0 || u.deviceIds.some((id) => deviceIds.includes(id)));
-export const unreadOfVlan = (unread: Unread[], vlan: VLANFlowVLAN) => unreadOf(unreadForVlans(unread), vlan.devices);
+/** The same for a VLAN. A device whose reading lacks a part may be missing from the VLAN just for that, so it counts for all. */
+export const unreadOfVlan = (unread: Unread[], vlan: VLANFlowVLAN) => {
+  const those = unreadForVlans(unread);
+  const its = unreadOf(those, vlan.devices);
+  return those.filter((u) => u.lacks || its.includes(u));
+};
 
 export type Reading = 'read' | 'reading' | 'failed';
 /** How far the devices were read that something depends on. Failed outweighs reading. */
@@ -92,17 +96,23 @@ export function flowAsRead(flow: VLANFlow | null, unread: Unread[]): VLANFlow | 
   };
 }
 
+/** Whether anything shown is from a device that can be read now. */
+export const anyRead = (unread: Unread[], devices: Device[]) => {
+  const lost = new Set(unreadWhole(unread).flatMap((u) => u.deviceIds));
+  return devices.some((device) => !lost.has(device.id));
+};
+
 /** Text for a list without entries: usual says that there are none, which only holds when all were read. */
 export function emptyText(unread: Unread[], devices: Device[], usual: string): string {
   if (unread.length === 0) return usual;
-  if (devices.length > 0) return t('netplane.reading.noneOnRead');
+  if (anyRead(unread, devices)) return t('netplane.reading.noneOnRead');
   return t(unread.some((u) => !u.failed) ? 'netplane.reading.stillReading' : 'netplane.reading.noneRead');
 }
 
 /** What stands below a number that not every device was read for; nothing below one that is whole. */
 export function numberNote(unread: Unread[], devices: Device[]): string {
   if (unread.length === 0) return '';
-  if (devices.length > 0) return t('netplane.reading.onRead');
+  if (anyRead(unread, devices)) return t('netplane.reading.onRead');
   return t(unread.some((u) => !u.failed) ? 'netplane.reading.notKnownYet' : 'netplane.reading.notRead');
 }
 
@@ -124,5 +134,8 @@ export function deviceNames(unread: Unread[], most = namedAtMost): string {
 export function vlanReadingText(vlan: number, unread: Unread[]): string {
   const failed = unread.filter((u) => u.failed);
   if (failed.length === 0) return t('netplane.reading.vlanReading', { vlan, names: deviceNames(unread) });
-  return t(failed.every((u) => u.lacks) ? 'netplane.reading.vlanPartlyFailed' : 'netplane.reading.vlanFailed', { vlan, names: deviceNames(failed.every((u) => u.lacks) ? failed : unreadWhole(failed)) });
+  const whole = unreadWhole(failed);
+  return whole.length > 0
+    ? t('netplane.reading.vlanFailed', { vlan, names: deviceNames(whole) })
+    : t('netplane.reading.vlanPartlyFailed', { vlan, names: deviceNames(failed) });
 }

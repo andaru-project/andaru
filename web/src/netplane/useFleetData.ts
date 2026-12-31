@@ -113,8 +113,9 @@ export function useFleetData({
       const opts = background ? { background: true } : undefined;
       inFlight.current++;
       try {
-        const [st, topo, fl, tgts] = await Promise.all([
-          api.getState(opts),
+        // First: what it calls read is then in what is solved from the devices after it.
+        const st = await api.getState(opts);
+        const [topo, fl, tgts] = await Promise.all([
           api.getTopology(opts),
           api.getVLANFlow(opts),
           canReadTargets ? api.listTargets(opts) : Promise.resolve<TargetConfig[]>([]),

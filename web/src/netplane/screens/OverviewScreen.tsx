@@ -23,7 +23,7 @@ import { engineText, locale, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
 import { ReadingBadge, ReadingMark } from '../components/Reading';
-import { deviceNames, emptyText, numberNote, readingOf, readingText, unreadForClients, unreadForLinks, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
+import { anyRead, deviceNames, emptyText, numberNote, readingOf, readingText, unreadForClients, unreadForLinks, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
 import { formatTime, formatTimestamp, useTimeZone } from '../../timezone';
 import {
@@ -73,7 +73,7 @@ export function OverviewScreen({
   const devicesNote = numberNote(unreadWhole(unread), devices);
   const clientsNote = numberNote(unreadForClients(unread), devices);
   const linksNote = numberNote(unreadForLinks(unread), devices);
-  const some = devices.length > 0;
+  const some = anyRead(unread, devices);
 
   const onlineDevices = devices.filter((d) => d.online).length;
   const offlineDevices = devices.filter((d) => !d.online);
@@ -112,7 +112,7 @@ export function OverviewScreen({
         <div>
           <Title order={2} size="h3">{t('netplane.overview.title')}</Title>
           <Text size="sm" c="dimmed">
-            {some ? t('netplane.overview.subtitle.devices', { count: devices.length }) : emptyText(unreadWhole(unread), devices, t('netplane.overview.subtitle.devices', { count: 0 }))}
+            {devices.length > 0 ? t('netplane.overview.subtitle.devices', { count: devices.length }) : emptyText(unreadWhole(unread), devices, t('netplane.overview.subtitle.devices', { count: 0 }))}
             {drivers.length > 0 ? ` ${t('netplane.overview.subtitle.drivers', { count: drivers.length })}` : ''}
             {updatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTimestamp(updatedAt, timeZone) })}` : ''}
           </Text>
@@ -138,7 +138,7 @@ export function OverviewScreen({
                 {offlineCount === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineCount })}
               </Badge>
             )}
-            {devicesNote && (some || deviceCount === 0) && <Text size="xs" c="dimmed">{devicesNote}</Text>}
+            {devicesNote && (some || offlineCount === 0) && <Text size="xs" c="dimmed">{devicesNote}</Text>}
             {drivers.length > 0 && (
               <Text size="xs" c="dimmed">{t('netplane.overview.kpi.drivers', { count: drivers.length })}</Text>
             )}
@@ -150,12 +150,12 @@ export function OverviewScreen({
           <Text
             size="xl"
             fw={700}
-            c={leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : vlanReading === 'failed' ? 'yellow' : vlanReading === 'reading' || !flowLoaded ? 'dimmed' : 'green'}
+            c={leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : vlanReading === 'failed' ? undefined : vlanReading === 'reading' || !flowLoaded ? 'dimmed' : 'green'}
           >
             {findings.length > 0
               ? t('netplane.overview.kpi.issues', { count: findings.length })
               : vlanReading !== 'read'
-                ? <><ReadingMark reading={vlanReading} /> {readingText(vlanReading)}</>
+                ? <><Text span inherit c={vlanReading === 'failed' ? 'orange' : undefined}><ReadingMark reading={vlanReading} /></Text> {readingText(vlanReading)}</>
                 : t(flowLoaded ? 'netplane.overview.kpi.clean' : 'netplane.overview.kpi.unavailable')}
           </Text>
           <FindingCounts
@@ -385,7 +385,7 @@ export function OverviewScreen({
                   const devLinks = links.filter((l) => l.device_id === dev.id);
                   const up = devLinks.filter((l) => l.link_up).length;
                   const devFindings = findingsForDevice(findings, dev.id);
-                  const devReading = readingOf(unreadOf(unread, [dev.id]));
+                  const devReading = readingOf(unreadOf(unreadForVlans(unread), [dev.id]));
                   const hasLeak = devFindings.some((f) => f.kind === 'leak');
                   const hasWarn = devFindings.some((f) => f.kind !== 'leak') || getSfpAlerts(devLinks).length > 0;
 

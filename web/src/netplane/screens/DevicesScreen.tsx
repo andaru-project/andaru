@@ -20,7 +20,7 @@ import {
 import { t } from '../../i18n';
 import { DriverBadge } from '../components/Badges';
 import { ReadingBadge } from '../components/Reading';
-import { emptyText, readingOf, unreadOf, unreadWhole, useUnread } from '../reading';
+import { emptyText, readingOf, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
 import { devicePath } from '../routing';
 import { findingsForDevice, getSfpAlerts } from '../vlanUtils';
 
@@ -91,7 +91,7 @@ export function DevicesScreen({ state, flow }: Props) {
                 const up = devLinks.filter((l) => l.link_up).length;
                 const devFindings = findingsForDevice(findings, d.id);
                 const sfpAlerts = getSfpAlerts(devLinks);
-                const reading = readingOf(unreadOf(unread, [d.id]));
+                const reading = readingOf(unreadOf(unreadForVlans(unread), [d.id]));
                 const hasUpdate = Boolean(d.firmware.available && d.firmware.available !== d.firmware.current);
 
                 return (

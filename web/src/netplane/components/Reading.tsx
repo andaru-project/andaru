@@ -15,16 +15,16 @@ export function ReadingMark({ reading }: { reading: Reading }) {
   );
 }
 
-export function ReadingBadge({ reading, compact = false, ...props }: { reading: Reading; compact?: boolean } & BadgeProps) {
+export function ReadingBadge({ reading, text = readingText(reading), compact = false, ...props }: { reading: Reading; text?: string; compact?: boolean } & BadgeProps) {
   return (
-    <Badge size="xs" variant="light" color={reading === 'failed' ? 'yellow' : 'gray'} {...props} {...(compact ? { role: 'img', 'aria-label': readingText(reading), title: readingText(reading) } : { leftSection: <ReadingMark reading={reading} /> })}>
-      {compact ? <ReadingMark reading={reading} /> : readingText(reading)}
+    <Badge size="xs" variant="light" color={reading === 'failed' ? 'yellow' : 'gray'} {...props} {...(compact ? { role: 'img', title: text } : { leftSection: <ReadingMark reading={reading} /> })}>
+      {compact ? <ReadingMark reading={reading} /> : text}
     </Badge>
   );
 }
 
 /** The one notice, on all pages, of the devices that were not read. Parts of a reading have their own. */
-export function UnreadNotice() {
+export function UnreadNotice({ canTurnOff }: { canTurnOff: boolean }) {
   const unread = useUnread();
   const whole = unreadWhole(unread);
   const failed = whole.filter((u) => u.failed);
@@ -38,7 +38,7 @@ export function UnreadNotice() {
     <Alert color={problem ? 'yellow' : 'gray'} role="status" icon={<ReadingMark reading={problem ? 'failed' : 'reading'} />}>
       {failed.length > 0 && line('failed', <>
         {t('netplane.reading.failed', { names: deviceNames(failed) })}
-        {failed.some((u) => u.gone) && ` ${t(failed.length === 1 ? 'netplane.reading.gone' : 'netplane.reading.goneOne')}`}
+        {canTurnOff && failed.some((u) => u.gone) && ` ${t(failed.length === 1 ? 'netplane.reading.gone' : 'netplane.reading.goneOne')}`}
       </>)}
       {configuration.length > 0 && line('configuration', `${t('netplane.reading.configuration', { names: deviceNames(configuration) })} ${t('netplane.reading.configurationEffect')}`)}
       {reading.length > 0 && line('reading', t('netplane.reading.reading', { names: deviceNames(reading) }))}

@@ -284,8 +284,17 @@ type unreadTarget struct {
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
-	state, awaiting := s.loadState()
-	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.unread(), s.missingParts()})
+	// Asked before and after, as in loadState: whatever was unread at either moment may lack in the state.
+	before := s.unread()
+	state := s.opts.Store.LoadState()
+	unread := s.unread()
+	for _, u := range before {
+		if !slices.ContainsFunc(unread, func(o unreadTarget) bool { return o.TargetID == u.TargetID }) {
+			unread = append(unread, u)
+		}
+	}
+	awaiting := slices.ContainsFunc(unread, func(u unreadTarget) bool { return !u.Failed })
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, unread, s.missingParts()})
 }
 
 // loadState also says whether what the state lacks may only not have been read yet.

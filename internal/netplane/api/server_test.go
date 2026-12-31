@@ -824,6 +824,30 @@ func TestStateNamesUnreadTargets(t *testing.T) {
 	}
 }
 
+// A poll that ends while the state is made leaves an answer that says its device was read and does not hold it, unless
+// what was unread before counts too.
+func TestStateNamesATargetReadMeanwhile(t *testing.T) {
+	st := store.New()
+	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
+	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true, Targets: []driver.TargetConfig{{ID: "sw", Driver: "missing", Enabled: true}}})
+	asked := 0
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		if asked++; asked == 2 {
+			if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: "sw"}, nil); err != nil {
+				t.Error(err)
+			}
+		}
+		return sched.Status()
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+	for _, want := range []string{`"awaiting_first_read":true`, `"unread":[{"target_id":"sw","device_ids":[],"failed":false}]`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("state = %s, want %s", rec.Body, want)
+		}
+	}
+}
+
 // A save can drop the status of a poll that has just stored its reading, and a poll of the new configuration can leave
 // its own. The answer is then not an empty status, nor the other's.
 func TestManualPollOfATargetChangedJustAfter(t *testing.T) {

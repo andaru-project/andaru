@@ -107,6 +107,55 @@ describe('the pages while not every device was read', () => {
     expect(row('Attic').getByText('Not fully checked')).toBeInTheDocument();
   });
 
+  // Its VLANs and zones come from what could not be read, so it is missing from the VLAN itself.
+  it.each([
+    ['its configuration', { unread: [{ ...failed, device_ids: ['attic'], partial: true }] }],
+    ['its radios', { missing_parts: [{ target_id: 't-attic', parts: ['radios' as const] }] }],
+    ['its networks', { missing_parts: [{ target_id: 't-attic', parts: ['segments' as const] }] }],
+  ])('calls no VLAN clean, nor without a gateway, when a device lacks %s', async (_, lacking) => {
+    const state = { devices: [router, attic], ...lacking };
+    await open('/network/vlans', state);
+    expect(screen.getAllByText('Not fully checked')).toHaveLength(2);
+    expect(screen.queryByText('L2 only')).not.toBeInTheDocument();
+    await open('/network/vlans/flow?vlan=10', state);
+    expect(screen.queryByText(/clean|L2 only/i)).not.toBeInTheDocument();
+    await open('/network/vlans', { devices: [router, attic] });
+    expect(screen.getAllByText('L2 only')).toHaveLength(2);
+  });
+
+  it.each([[reading, 'gray', 'NOT CHECKED YET', 'Not checked yet'], [failed, 'yellow', 'NOT FULLY CHECKED', 'Not fully checked']])('shows it in the drawing, the pills and the badges: %o', async (unread, color, drawn, words) => {
+    await open('/network/vlans/flow?mode=all', { devices: [router], unread: [unread] });
+    expect(badgeColor(screen.getByText('No problems found so far', { selector: '.mantine-Badge-label' }))).toBe(color);
+    expect(screen.getAllByText(new RegExp(drawn))).toHaveLength(2);
+    expect(screen.getAllByText(words, { selector: 'text' })).toHaveLength(2); // the cards of the devices
+    expect(screen.queryByText(/✓/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: words })).toHaveLength(2);
+    // A clock for what is being read, a warning sign for what failed.
+    const notice = screen.getAllByRole('status').find((e) => /Attic/.test(e.textContent))!;
+    expect(notice.querySelectorAll('circle')).toHaveLength(unread.failed ? 0 : 1);
+    expect(notice.getAttribute('style')).toContain(`--mantine-color-${color}-light`);
+    await open('/', { devices: [router], unread: [unread] });
+    const health = screen.getByText('VLAN health').closest('button')!;
+    expect(health).toHaveTextContent(words);
+    expect(health.innerHTML).not.toContain('green');
+  });
+
+  // It was read before, so the state has it, and nothing that can be read now.
+  it('has no number, and nothing read, when the only device fails', async () => {
+    const old = { devices: [{ ...attic, online: false }], unread: [{ ...failed, device_ids: ['attic'] }] };
+    await open('/', old, { flow: emptyFlow });
+    for (const title of ['Active clients', 'Topology links']) expect(screen.getByText(title).closest('button')).toHaveTextContent('—Could not be read');
+    await open('/network/clients', old, { flow: emptyFlow });
+    expect(screen.getByText('No device could be read.')).toBeInTheDocument();
+    await open('/network/vlans', old, { flow: emptyFlow });
+    expect(screen.getByText('Configured VLANs (—)')).toBeInTheDocument();
+    await open('/network/vlans/flow', old, { flow: emptyFlow });
+    expect(screen.getByText('All detected findings (—)')).toBeInTheDocument();
+    await open('/network/topology', old, { flow: emptyFlow });
+    expect(screen.getByText('— devices')).toBeInTheDocument();
+    expect(screen.getByText('— links')).toBeInTheDocument();
+  });
+
   it('counts a missing part only where it tells something', async () => {
     const lacks = (part: 'zones' | 'vpns' | 'clients') => ({ devices: [router, attic], missing_parts: [{ target_id: 't-attic', parts: [part] }] });
     await open('/network/vlans/flow?vlan=20', lacks('zones'));
@@ -118,6 +167,21 @@ describe('the pages while not every device was read', () => {
     expect(screen.getByText('None found on the devices that were read.')).toBeInTheDocument();
     await open('/', lacks('vpns'));
     expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+    await open('/network/devices', lacks('vpns'));
+    expect(screen.getAllByText('None')).toHaveLength(2);
+  });
+
+  // Solved from the devices as they were, they may lack one that the state already calls read.
+  it('reads the state before what is solved from it', async () => {
+    const order: string[] = [];
+    await open('/network/vlans', { devices: [router] });
+    cleanup();
+    vi.mocked(api.getState).mockImplementation(async () => { await Promise.resolve(); order.push('state'); return { ...emptyState, devices: [router] }; });
+    vi.mocked(api.getVLANFlow).mockImplementation(async () => { order.push('flow'); return flow; });
+    vi.mocked(api.getTopology).mockImplementation(async () => { order.push('topology'); return emptyTopology; });
+    render(<MantineProvider><MemoryRouter initialEntries={['/network/vlans']}><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview /></MemoryRouter></MantineProvider>);
+    await screen.findByRole('heading', { level: 2 });
+    expect(order[0]).toBe('state');
   });
 
   it('always shows a problem that was found', async () => {
@@ -172,9 +236,10 @@ describe('the notice of the devices that were not read', () => {
     ['for a day', '2025-12-31T00:00:00Z', {}, true],
     ['for less than a day', '2025-12-31T00:00:01Z', {}, false],
     ['for a day, but is this firewall itself', '2025-12-31T00:00:00Z', { version: undefined }, false],
-  ])('says how to be rid of a device that fails %s', async (_, failing_since, own, says) => {
+    ['for a day, but not to who may not change it', '2025-12-31T00:00:00Z', {}, false, false],
+  ])('says how to be rid of a device that fails %s', async (_, failing_since, own, says, canWrite = true) => {
     const report = { ...flow, generated_at: '2026-01-01T00:00:00Z' };
-    await open('/network/clients', { devices: [router], unread: [{ ...failed, failing_since }] }, { targets: [{ ...target('t-attic', 'Attic'), ...own }], flow: report });
+    await open('/network/clients', { devices: [router], unread: [{ ...failed, failing_since }] }, { targets: [{ ...target('t-attic', 'Attic'), ...own }], flow: report, canWrite });
     expect(screen.getByText(/^Could not read Attic\./).textContent).toBe(`Could not read Attic.${says ? ' Turn it off on Devices if it is gone.' : ''}`);
   });
 });

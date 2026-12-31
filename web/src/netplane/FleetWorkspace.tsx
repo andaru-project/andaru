@@ -143,7 +143,7 @@ export function FleetWorkspace({
           </Alert>
         )}
 
-        <UnreadNotice />
+        <UnreadNotice canTurnOff={canWrite} />
 
         {Boolean(fleet.state?.missing_parts?.length) && (
           <Alert color="yellow" role="status" title={t('netplane.fleet.missingParts')}>
@@ -213,7 +213,7 @@ export function FleetWorkspace({
           <Route path={`${base}devices`} element={page(t('page.network.devices'), (read) => (
             <Stack gap="md">
               <DevicesScreen state={read.state} flow={read.flow} />
-                            {failures.length > 0 && (
+              {failures.length > 0 && (
                 <Alert color="red" title={t('netplane.targets.state.failed')}>
                   {failures.map(({ id, name, error }) => (
                     <Text key={id} size="sm" style={{ overflowWrap: 'anywhere' }}>{name || id}: {error && engineText(error)}</Text>

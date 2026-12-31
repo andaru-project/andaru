@@ -20,7 +20,7 @@ import {
   type NetworkState,
   type VLANFlow,
 } from '../api';
-import { emptyText, unreadForVlans, unreadOf, useUnread } from '../reading';
+import { anyRead, emptyText, unreadForVlans, unreadOf, unreadOfVlan, useUnread } from '../reading';
 import { VlanHealthBadge } from '../components/Badges';
 import { CardHeader } from '../components/ui';
 import { devicePath, vlanFlowPath } from '../routing';
@@ -111,7 +111,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
       {/* Configured VLANs Table */}
       <Card withBorder radius="md" p={0}>
         <CardHeader>
-          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 ? '—' : 0) })}</Title>
+          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 && !anyRead(unread, devices) ? '—' : 0) })}</Title>
           <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
         <Table.ScrollContainer minWidth={0} type="native">
@@ -176,7 +176,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                           ))}
                         </Group>
                       ) : (
-                        <Text size="xs" c="dimmed">{v.gateways.length === 0 ? t('netplane.vlanFlow.l2Only') : '—'}</Text>
+                        <Text size="xs" c="dimmed">{v.gateways.length === 0 && unreadOfVlan(unread, v).length === 0 ? t('netplane.vlanFlow.l2Only') : '—'}</Text>
                       )}
                     </Table.Td>
                     <Table.Td ff="monospace" fz="xs">
@@ -380,7 +380,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={Math.max(2, vlans.length + 2)}>
                     <Text size="sm" c="dimmed">
-                      {anomaliesOnly && (devices.length > 0 || unread.length === 0)
+                      {anomaliesOnly && (unread.length === 0 || anyRead(unread, devices))
                         ? t(unreadInMatrix.length > 0 ? 'netplane.reading.noProblems' : 'netplane.vlans.matrix.noAnomalies')
                         : emptyText(unreadInMatrix, devices, t('netplane.vlans.matrix.noPorts'))}
                     </Text>

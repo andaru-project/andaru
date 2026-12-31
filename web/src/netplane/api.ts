@@ -270,8 +270,6 @@ export interface DeviceDetail {
 export type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lag_groups' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
 
 export interface NetworkState {
-  /** Whether what is missing may only not have been read yet. */
-  awaiting_first_read?: boolean;
   /**
    * Targets that were not read: still being read for the first time, or, with failed, not any more. device_ids are the
    * devices of the last reading. One with partial was read, except for its configuration.
