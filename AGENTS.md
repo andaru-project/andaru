@@ -70,6 +70,13 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   map missing a placeholder of its text, and a message (any struct with `Key`, `Message` and `Params`) built without
   its key.
 
+## Security findings
+
+A finding that an outsider could use to get in or to read data goes to the coordinator first (owner, 2026-12-31),
+whether you found it, a review did or a user told you. Write nothing about it in public until the coordinator says how:
+no issue, pull request, commit or comment. Not sure whether a finding is one, such as a crash that an outsider can cause:
+ask the coordinator first. For everybody else, `SECURITY.md` says how to report one.
+
 ## Secrets
 
 - **Notifications never carry a secret.** No notification (its title, its message, its params, or a `{detail}` taken
