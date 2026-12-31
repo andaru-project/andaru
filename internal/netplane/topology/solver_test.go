@@ -2,7 +2,9 @@
 package topology
 
 import (
+	"cmp"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -368,6 +370,46 @@ func TestSolveOneSidedLLDP(t *testing.T) {
 			}
 			if client != tc.client || len(g.Edges) != tc.edges {
 				t.Errorf("the client is on %q, want %q; edges %+v", client, tc.client, g.Edges)
+			}
+		})
+	}
+}
+
+func TestSolveOneSidedAmongOthers(t *testing.T) {
+	macs := map[string]string{"a": "00:00:00:00:00:0a", "b": "00:00:00:00:00:0b", "c": "00:00:00:00:00:0c"}
+	says := func(dev, port, peer, peerPort string) model.LldpNeighbor {
+		return model.LldpNeighbor{DeviceID: dev, LocalLink: port, ChassisID: cmp.Or(macs[peer], "00:00:00:00:00:99"), RemotePort: peerPort}
+	}
+	sees := func(dev, port, mac string) model.FdbEntry {
+		return model.FdbEntry{DeviceID: dev, LinkName: port, MAC: cmp.Or(macs[mac], mac)}
+	}
+	both := []model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "a", "p1")}
+	for name, tc := range map[string]struct {
+		lldp []model.LldpNeighbor
+		fdb  []model.FdbEntry
+		lags []model.LagGroup
+		want []string // each link, and who alone reports it
+	}{
+		"one more beside a real link":            {append([]model.LldpNeighbor{says("a", "p9", "b", "q7")}, both...), nil, nil, []string{"a:p1->b:q1 ", "a:p9->b:q7 a"}},
+		"one more after a real link":             {append(slices.Clone(both), says("a", "p9", "b", "q7")), nil, nil, []string{"a:p1->b:q1 ", "a:p9->b:q7 a"}},
+		"two links under other names":            {[]model.LldpNeighbor{says("a", "p1", "b", "x1"), says("a", "p2", "b", "x2"), says("b", "q1", "a", "y1"), says("b", "q2", "a", "y2")}, nil, nil, []string{"a:p1->b:x1 ", "a:p2->b:x2 ", "a:y1->b:q1 ", "a:y2->b:q2 "}},
+		"a group that only one side knows":       {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("a", "p2", "b", "q2"), says("b", "q1", "a", "p1"), says("b", "q2", "a", "p2")}, nil, []model.LagGroup{{DeviceID: "a", Name: "bond0", MemberLinks: []string{"p1", "p2"}}}, []string{"a:bond0->b:q1 ", "a:bond0->b:q2 "}},
+		"the other hears one it does not know":   {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "?", "p1")}, nil, nil, []string{"a:p1->b:q1 "}},
+		"the other hears another one there":      {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "c", "r1")}, nil, nil, []string{"a:p1->b:q1 a", "b:q1->c:r1 "}},
+		"a device behind the one that reports":   {[]model.LldpNeighbor{says("b", "q1", "a", "p1")}, []model.FdbEntry{sees("a", "p1", "c"), sees("b", "q5", "c")}, nil, []string{"a:p1->b:q1 ", "b:q5->c: "}},
+		"a silent device on the port of another": {[]model.LldpNeighbor{says("b", "q1", "a", "p1")}, []model.FdbEntry{sees("a", "p1", "c")}, nil, []string{"a:p1->b:q1 ", "a:p1->c: "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := &store.NetworkState{LLDP: tc.lldp, FDB: tc.fdb, LagGroups: tc.lags}
+			for _, id := range []string{"a", "b", "c"} {
+				state.Devices = append(state.Devices, model.Device{ID: id, Name: id, PrimaryMAC: macs[id], Online: true})
+			}
+			var got []string
+			for _, e := range Solve(state, time.Unix(0, 0)).Edges {
+				got = append(got, e.ID+" "+e.ReportedBy)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("links = %q, want %q", got, tc.want)
 			}
 		})
 	}

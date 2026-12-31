@@ -273,6 +273,11 @@ func (s *solver) resolvePeer(chassisID, mgmtIP, sysName string) string {
 	return ""
 }
 
+// isAnnounced says whether a device says that it is connected to the port.
+func (s *solver) isAnnounced(devID, port string) bool {
+	return len(s.announced[devPortKey{devID, port}]) > 0
+}
+
 // adjacency returns the device adjacency of the infrastructure edges found so far.
 func (s *solver) adjacency() map[string][]string {
 	adj := make(map[string][]string)
@@ -308,7 +313,9 @@ func (s *solver) lldpEdges() {
 		members   []string
 	}
 	var pending []pendingLLDP
+	// What a device reports: whether anything, and by port from whom, or "" for a device that nothing here is known by.
 	reports := map[string]bool{}
+	hears := map[devPortKey][]string{}
 
 	mergeEdge := func(existing *Edge, devID, peerID, localName, remoteName string, kind EdgeKind, spd int, members []string) {
 		if !s.confirmed[existing][devID] {
@@ -360,10 +367,12 @@ func (s *solver) lldpEdges() {
 		}
 		reports[n.DeviceID] = true
 		peerID := s.resolvePeer(n.ChassisID, n.RemoteMgmtIP, n.RemoteSysName)
+		localName, localLag, members, spd := s.normalizePort(n.DeviceID, n.LocalLink)
+		local := devPortKey{n.DeviceID, localName}
+		hears[local] = append(hears[local], peerID)
 		if peerID == "" || peerID == n.DeviceID {
 			continue
 		}
-		localName, localLag, members, spd := s.normalizePort(n.DeviceID, n.LocalLink)
 		remoteName, remoteLag, rMembers, rSpd := s.normalizePort(peerID, s.announcedPort(peerID, n.RemotePort))
 
 		pk := makePair(n.DeviceID, peerID)
@@ -378,7 +387,7 @@ func (s *solver) lldpEdges() {
 			members = rMembers
 		}
 
-		s.infraPorts[devPortKey{n.DeviceID, localName}] = true
+		s.infraPorts[local] = true
 		if remoteName != "" {
 			far := devPortKey{peerID, remoteName}
 			s.announced[far] = append(s.announced[far], n.DeviceID)
@@ -442,11 +451,15 @@ func (s *solver) lldpEdges() {
 	for pk, edges := range s.infraEdges {
 		for _, end := range [][2]string{{pk.a, pk.b}, {pk.b, pk.a}} {
 			reporter, silent := end[0], end[1]
-			if !reports[silent] || slices.ContainsFunc(edges, func(e *Edge) bool { return s.confirmed[e][silent] }) {
+			// A link that the silent one reports and the other does not may be the same one, under other names.
+			if !reports[silent] || slices.ContainsFunc(edges, func(e *Edge) bool { return s.confirmed[e][silent] && !s.confirmed[e][reporter] }) {
 				continue
 			}
 			for _, e := range edges {
-				e.ReportedBy, e.Confidence = reporter, confidenceOneSided
+				heard := hears[devPortKey{silent, *side(e, silent)}]
+				if !slices.Contains(heard, reporter) && !slices.Contains(heard, "") {
+					e.ReportedBy, e.Confidence = reporter, confidenceOneSided
+				}
 			}
 		}
 	}
@@ -554,8 +567,12 @@ func (s *solver) fdbEdges() {
 			})
 		}
 	}
+	// What shows on a port to a device is most often behind that device: these ports come last.
 	// Smallest port MAC cardinality first (closest hop first), deterministic tie-break.
 	sort.Slice(cands, func(i, j int) bool {
+		if ai, aj := s.isAnnounced(cands[i].srcID, cands[i].srcPort), s.isAnnounced(cands[j].srcID, cands[j].srcPort); ai != aj {
+			return aj
+		}
 		if cands[i].card != cands[j].card {
 			return cands[i].card < cands[j].card
 		}
@@ -792,9 +809,8 @@ func (s *solver) clients() {
 
 		if leaves := clientLeaf[mac]; len(leaves) > 0 {
 			sort.Slice(leaves, func(i, j int) bool {
-				// A client behind a device shows on the port to that device, too.
-				ai, aj := len(s.announced[devPortKey{leaves[i].devID, leaves[i].port}]) > 0, len(s.announced[devPortKey{leaves[j].devID, leaves[j].port}]) > 0
-				if ai != aj {
+				// As in fdbEdges.
+				if ai, aj := s.isAnnounced(leaves[i].devID, leaves[i].port), s.isAnnounced(leaves[j].devID, leaves[j].port); ai != aj {
 					return aj
 				}
 				if leaves[i].card != leaves[j].card {
