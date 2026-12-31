@@ -43,7 +43,7 @@ export function RoleDialog({ role, capabilities, onClose, onSessionLost, onSave 
   }
 
   return (
-    <Modal opened onClose={onClose} title={role ? t('roles.editLabel', { name: role.name }) : t('roles.create')} centered size="lg" closeButtonProps={{ 'aria-label': t('common.close') }}>
+    <Modal opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy} title={role ? t('roles.editLabel', { name: role.name }) : t('roles.create')} centered size="lg" closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form onSubmit={submit}>
         <Stack>
           {error && <SaveAlert title={t('roles.dialog.failed')}>{error}</SaveAlert>}
@@ -54,7 +54,7 @@ export function RoleDialog({ role, capabilities, onClose, onSessionLost, onSave 
               <Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} label={capability} value={capability} />)}</Stack>
             </ScrollArea.Autosize>
           </Checkbox.Group>
-          <Group justify="flex-end"><Button variant="default" onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('roles.dialog.save')}</Button></Group>
+          <Group justify="flex-end"><Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('roles.dialog.save')}</Button></Group>
         </Stack>
       </form>
     </Modal>

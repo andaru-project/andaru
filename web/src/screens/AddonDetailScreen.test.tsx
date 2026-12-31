@@ -894,6 +894,65 @@ it('does not call a save refused whose answer was lost, nor blames only someone 
   expect(await screen.findByText(/changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
 });
 
+it('keeps what was typed, and the notice, when a lost save turns out to have been made', async () => {
+  const saved = makeDetail().saved!;
+  let version = '9';
+  let answer = () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
+  const puts: string[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': () => jsonResponse(200, { ...makeDetail(), savedVersion: version }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: saved, version }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'POST /api/v1/addons/sample/restart': makeDetail().runtime,
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => { puts.push(new Headers(init?.headers).get('If-Match')!); return answer(); },
+  });
+  renderDetail(() => {}, ['addons.read', 'addons.manage', 'configuration.read', 'configuration.write']);
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  await screen.findByRole('alert', { name: 'Your changes may have been saved' });
+  const host = screen.getByRole('textbox', { name: /WebUI Hostname/ });
+  await userEvent.clear(host);
+  await userEvent.type(host, 'other.lan');
+
+  // Another action on the page reads the add-on again, now with the version the lost save made.
+  version = '10';
+  const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url) === '/api/v1/config/addons/org.andaru.sample' && !init?.method).length;
+  const before = reads();
+  await userEvent.click(screen.getByRole('button', { name: 'Restart' }));
+  await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+  expect(await screen.findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
+  expect(host).toHaveValue('other.lan');
+
+  // The version of the form is still the old one, so a second save cannot overwrite unseen.
+  answer = () => jsonResponse(412, { error: { code: 'CONFLICT', message: 'Precondition failed.' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText(/changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
+  expect(puts).toEqual(['"org.andaru.sample.9"', '"org.andaru.sample.9"']);
+
+  // Reset takes what is saved.
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(host).toHaveValue('sample.lan');
+  expect(screen.queryByText(/changed by someone else/)).not.toBeInTheDocument();
+});
+
+it('does not call an install failed whose answer was lost', async () => {
+  let installed = false;
+  const base = makeDetail({ installed: false, saved: undefined });
+  fetchRoutes({
+    '/api/v1/addons/sample': () => jsonResponse(200, installed ? makeDetail() : base),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: makeDetail().saved, version: '1' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'POST /api/v1/config/addons': () => { installed = true; return jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }); },
+  });
+  renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install' }));
+  // The page reads again and shows the settings of the add-on, which was installed; the notice stays.
+  expect(await screen.findByRole('button', { name: 'Save settings' })).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
+});
+
 it('leaves out kept settings that no longer fit, such as a deleted zone, and says so', async () => {
   const kept = { ...makeDetail().saved!, enabled: false, installed: false };
   let installed = false;

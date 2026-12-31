@@ -39,6 +39,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import { FactoryResetPanel, type FactoryResetStarted } from './FactoryResetPanel';
 import { LocalAccountNeeded } from './LocalAccountNeeded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
+import { SaveAlert } from './SaveAlert';
 import { SyncPanel } from './SyncPanel';
 import type {
   BackupManifest,
@@ -567,7 +568,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
                   </Checkbox.Group>
 
                   {previewError && <Alert color="red" role="alert" title={t('backups.restore.previewFailed')}>{previewError}</Alert>}
-                  {restoreError && !preview && <Alert color="red" role="alert" title={t('backups.restore.failed')}>{restoreError}</Alert>}
+                  {restoreError && !preview && <SaveAlert title={t('backups.restore.failed')}>{restoreError}</SaveAlert>}
                   <Group>
                     <Button
                       loading={restoreBusy === 'preview'}
@@ -588,7 +589,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
                   <Title order={4} size="h5">{t('backups.preview.title')}</Title>
                   <RestorePreviewSummary preview={preview} stores={selectedStores} />
 
-                  {restoreError && <Alert color="red" role="alert" title={t('backups.restore.failed')}>{restoreError}</Alert>}
+                  {restoreError && <SaveAlert title={t('backups.restore.failed')}>{restoreError}</SaveAlert>}
 
                   {blockers.length === 0 && (
                     <>

@@ -35,7 +35,7 @@ import {
   settingsErrorPointer,
   type AddonPropertyDraft,
 } from '../addons';
-import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, changeLost, fieldErrors, reportError, saveFailure } from '../api';
 import { engineText, t } from '../i18n';
 import { SaveAlert } from './SaveAlert';
 import { formatSafeModeReasons } from './SystemWidget';
@@ -268,13 +268,19 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // finished download, has not refilled yet is refused as a conflict rather than overwriting it.
   const [draftVersion, setDraftVersion] = useState<string>();
   const initializedKey = useRef('');
+  const lostSave = useRef(false);
   // Reset fills the form again from what is saved.
   const [resets, setResets] = useState(0);
   useEffect(() => {
     if (!loaded || !manifest) return;
     const saved = loaded.savedObject?.value ?? loaded.detail.saved;
-    const key = `${manifest.id}:${loaded.savedObject?.version ?? 'new'}:${loaded.detail.installed ? '1' : '0'}:${reviewing ? `update:${loaded.detail.update?.manifestDigest}` : 'pinned'}`;
+    const form = `${manifest.id}:${loaded.detail.installed ? '1' : '0'}:${reviewing ? `update:${loaded.detail.update?.manifestDigest}` : 'pinned'}`;
+    const key = `${form}:${loaded.savedObject?.version ?? 'new'}`;
     if (initializedKey.current === key) return;
+    // After a save whose answer was lost, a newer version may be that save: the notice stays, and what was typed.
+    // Saving again is refused as a conflict, as draftVersion is still the old one.
+    if (lostSave.current && initializedKey.current.startsWith(`${form}:`)) return;
+    lostSave.current = false;
     initializedKey.current = key;
 
     setEnabled(Boolean(saved?.enabled));
@@ -301,7 +307,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     setSubGrants(nextSub);
     setPortDrafts(initialPortDrafts(manifest.ports, saved?.ports));
     setPropErrors(new Map());
-    setSaveError('');
+    // An install whose answer was lost shows the settings when it worked, under its notice.
+    setSaveError((current) => (current === t('api.actionLost.text') || current === t('api.saveLost.text') ? current : ''));
   }, [loaded, manifest, reviewing, resets]);
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -509,6 +516,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         onSessionLost();
         return;
       }
+      if (changeLost(err)) lostSave.current = true;
       // A setting's errors go by its pointer, a port's as ports/<row>/<field>.
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
@@ -1011,7 +1019,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {saveError && <SaveAlert ref={saveErrorRef} title={t('addons.detail.saveFailed')}>{saveError}</SaveAlert>}
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button variant="default" disabled={saving || Boolean(installAfterDownload)} onClick={() => { initializedKey.current = ''; setSaveNotice(null); setResets((n) => n + 1); }}>{t('common.reset')}</Button>
+                        <Button variant="default" disabled={saving || Boolean(installAfterDownload)} onClick={() => { initializedKey.current = ''; setSaveNotice(null); setSaveError(''); setResets((n) => n + 1); }}>{t('common.reset')}</Button>
                         {reviewing ? installUpdateButton() : <Button type="submit" loading={saving}>{t('addons.detail.saveSettings')}</Button>}
                       </Group>
                     )}
