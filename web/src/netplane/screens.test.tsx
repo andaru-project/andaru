@@ -343,25 +343,52 @@ describe('PortFaceplate', () => {
     edges: [laptop],
   };
 
+  const onPort = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+  const clients = (names: string[]) => ({
+    ...topology,
+    nodes: names.map((label) => ({ id: `client:${label}`, kind: 'client' as const, label, online: true })),
+    edges: names.map((label) => ({ ...laptop, id: `e-${label}`, to_id: `client:${label}` })),
+  });
+
+  it('names three on a port, and the first two of more until the rest is asked for', () => {
+    const { rerender } = wrap(faceplate(four, { topology: clients(['tv', 'cam 10', 'cam 9']) }));
+    expect(onPort()).toEqual(['cam 9', 'cam 10', 'tv']);
+    expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
+    const show = (extra: Partial<ComponentProps<typeof PortFaceplate>> = {}) => rerender(
+      <MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: clients(['tv', 'cam 10', 'cam 9', 'zither']), ...extra })}</MemoryRouter></MantineProvider>,
+    );
+    show();
+    expect(onPort()).toEqual(['cam 9', 'cam 10']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more', expanded: false }));
+    expect(onPort()).toEqual(['cam 9', 'cam 10', 'tv', 'zither']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer', expanded: true }));
+    expect(onPort()).toEqual(['cam 9', 'cam 10']);
+    // Another port starts folded.
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    show({ selectedPort: 'lan2' });
+    show();
+    expect(onPort()).toEqual(['cam 9', 'cam 10']);
+  });
+
   it('names a connected client, which has no page to open', () => {
     wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
     expect(screen.getByText('laptop')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
   });
 
-  it('opens the device on a port, also when a client behind it is seen there', () => {
+  it('opens the device on a port, and names the client behind it, too', () => {
     const uplink = { ...laptop, id: 'e2', from_id: 'sw2', from_link: 'lag7', to_id: 'sw1', to_link: 'lan1', evidence: 'lldp' };
     const onOpenDevice = vi.fn();
     wrap(faceplate(four, { onOpenDevice, topology: { ...topology, edges: [laptop, uplink] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
     fireEvent.click(screen.getByRole('button', { name: /^Attic:lag7/ }));
     expect(onOpenDevice).toHaveBeenCalledWith('sw2', 'lag7');
-    expect(screen.queryByText('laptop')).not.toBeInTheDocument();
+    expect(onPort()).toEqual([expect.stringMatching(/^Attic:lag7/), 'laptop']);
   });
 
   it('says that a port leads to an endpoint only once the topology is known', () => {
-    const { rerender } = wrap(faceplate(four));
+    const { rerender } = wrap(faceplate([port(10, { label: 'office' })]));
     expect(screen.queryByText('Access / endpoint')).not.toBeInTheDocument();
-    rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
+    rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate([port(10, { label: 'office' })], { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
     expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
   });
 

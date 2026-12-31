@@ -14,7 +14,7 @@ import type {
   VLANFlowVLAN,
   VLANMode,
 } from './api';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 
 export interface SvgPalette {
   isDark: boolean;
@@ -193,21 +193,33 @@ export function isEdgeStpBlocked(
   return isStpBlocked(fromLink?.stp_state) || isStpBlocked(toLink?.stp_state);
 }
 
-// What is connected to a port: a device rather than the clients behind it, which are seen on the same port.
-export function findPeerForLink(
+export interface PortPeer {
+  edge: TopologyEdge;
+  peerDevice: Device | undefined;
+  peerId: string;
+  peerLink: string;
+  name: string;
+}
+
+// What is seen on a port: devices first, then the clients behind it, each in the order of their names.
+export function findPeersForLink(
   topology: TopologyGraph | null,
   devicesById: Map<string, Device>,
   deviceId: string,
   ifName: string,
   lagGroupId?: string,
-): { edge: TopologyEdge; peerDevice: Device | undefined; peerId: string; peerLink: string } | null {
+): PortPeer[] {
   const here = (id: string, link?: string) => id === deviceId && (link === ifName || (!!lagGroupId && link === lagGroupId));
-  const peers = (topology?.edges ?? []).flatMap((e) => {
-    if (here(e.from_id, e.from_link)) return [{ edge: e, peerDevice: devicesById.get(e.to_id), peerId: e.to_id, peerLink: e.to_link ?? '' }];
-    if (here(e.to_id, e.to_link)) return [{ edge: e, peerDevice: devicesById.get(e.from_id), peerId: e.from_id, peerLink: e.from_link ?? '' }];
-    return [];
-  });
-  return peers.find((peer) => peer.peerDevice) ?? peers[0] ?? null;
+  const labels = new Map((topology?.nodes ?? []).map((n) => [n.id, n.label]));
+  const peer = (edge: TopologyEdge, id: string, link?: string): PortPeer =>
+    ({ edge, peerDevice: devicesById.get(id), peerId: id, peerLink: link ?? '', name: labels.get(id) || id });
+  return (topology?.edges ?? [])
+    .flatMap((e) => {
+      if (here(e.from_id, e.from_link)) return [peer(e, e.to_id, e.to_link)];
+      if (here(e.to_id, e.to_link)) return [peer(e, e.from_id, e.from_link)];
+      return [];
+    })
+    .sort((x, y) => Number(!x.peerDevice) - Number(!y.peerDevice) || x.name.localeCompare(y.name, locale, { numeric: true }));
 }
 
 export function findWirelessSignal(
