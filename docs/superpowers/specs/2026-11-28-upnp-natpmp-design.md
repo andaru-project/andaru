@@ -30,7 +30,7 @@ disabled. Andaru ships its own unit, `andaru-upnp.service`:
 
 - `ConditionPathExists=/run/andaru-upnp/miniupnpd.conf`, so it never starts on a box without the service.
 - `ExecStartPre=/usr/bin/andaru realize upnp-ready` refuses the start until each listen interface has exactly the IPv4
-  addresses the file's `# <ifname> serves <addresses>` lines name, and says which differ.
+  addresses the file's `# <ifname> serves <addresses>` lines name and the uplink has an IPv4 address, and says what is missing.
 - `ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft` creates miniupnpd's table (below).
 - `ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid`, `Type=forking`.
 - `ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd`, so a stopped daemon leaves no mapping behind.
@@ -50,6 +50,12 @@ interface by index. `/etc/ppp/ip-up.local` (`packaging/ppp/ip-up.local`), which 
 the link has its IPv4 address, restarts the unit when that link is `ext_ifname`: the restart drops the dead rules and
 reads the new address. It also covers a miniupnpd started before the link first came up, which takes no mapping.
 Clients that renew their mappings get them back, as after any restart.
+
+On every uplink, miniupnpd 2.3.10 maps nothing once the interface has been without an IPv4 address, also after the
+address is back, until it is restarted ([#1060](https://github.com/andaru-project/andaru/issues/1060)). So
+`upnp-ready` also holds the start until the uplink has an IPv4 address, and the engine, which follows the kernel's
+address messages, restarts the unit when the uplink loses one.
+Neither applies when the file names the address (`ext_ip`): miniupnpd then does not look at the interface's.
 
 Fedora's build has no lease file (`ENABLE_LEASEFILE` is off), so mappings live only in miniupnpd's memory and table.
 
@@ -152,9 +158,9 @@ unrelated saves.
 - `externalStun` renders `ext_perform_stun=allow-filtered` and one server, all that miniupnpd takes; it must support
   RFC 5780. miniupnpd's test also asks for replies from another address and port, which Andaru's input filter drops:
   with `yes` it would then turn port mapping off. miniupnpd asks as it starts, and exits without an answer, so the unit
-  tries again 5 seconds later. With `upnp` on, it asks again when the uplink's address changes. Two limits of miniupnpd
-  2.3.10: once a later request fails, or the uplink loses its address for a moment, it maps nothing until it is
-  restarted (**Clear all mappings** does), and it does not notice a new public address on the router in front.
+  tries again 5 seconds later. It asks again when the uplink's address changes. Two limits of miniupnpd 2.3.10: once a
+  later request fails, it maps nothing until it is restarted (**Clear all mappings** does), and it does not notice a
+  new public address on the router in front.
 - An external segment whose static IPv4 addresses are all private, without `externalAddress` or `externalStun`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
   private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address. An

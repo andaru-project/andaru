@@ -367,6 +367,14 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
+	followed := make(chan struct{})
+	go func() {
+		defer close(followed)
+		if err := generation.FollowUPnPUplink(lifetime, runCommand); err != nil {
+			slog.Warn("miniupnpd is not restarted when its uplink loses its address", "component", "upnp", "error", err)
+		}
+	}()
+	defer func() { cancel(context.Canceled); <-followed }()
 	stopRepository, err := events.SubscribeAll([]string{gitsync.ResultTopic, gitsync.ProbeResultTopic, gitsync.FetchResultTopic}, settingsRepository.receive)
 	if err != nil {
 		return fmt.Errorf("follow settings repository results: %w", err)

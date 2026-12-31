@@ -26,7 +26,7 @@ const (
 // upnp starts miniupnpd on the generation's file, restarts it only when the file changed, so an unrelated apply keeps
 // its mappings, and stops it when the file goes; its unit removes miniupnpd's table as it stops. A start or restart is
 // queued, not waited for: networkd may not have put a listen segment's new address up yet, so the unit refuses to start
-// miniupnpd until every listen interface has its addresses (UPnPListenWait) and tries again, instead of failing the apply.
+// miniupnpd until the interfaces have their addresses (UPnPListenWait) and tries again, instead of failing the apply.
 func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 	next, want := find(to, upnpConf)
 	prev, had := find(from, upnpConf)
@@ -249,7 +249,7 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 }
 
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. The restart is queued, not
-// waited for: a start that fails, or that its unit holds back for listen addresses (UPnPListenWait), shows in the
+// waited for: a start that fails, or that its unit holds back for addresses (UPnPListenWait), shows in the
 // status.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
@@ -257,7 +257,7 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 	} else if !active {
 		return errors.New("miniupnpd is not running")
 	}
-	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for listen
+	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for
 	// addresses is tried again by the unit itself.
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", "--no-block", upnpUnit); err != nil {
 		return fmt.Errorf("restart miniupnpd: %w", err)
@@ -269,8 +269,10 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 var upnpConfFile = upnpConf
 
 // UPnPListenWait says what miniupnpd waits for before it may start, or nothing, also when no file is placed:
-// each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names. miniupnpd
-// reads an interface's address once, as it starts, so one started too early keeps serving an address that is gone.
+//   - the uplink must have an IPv4 address, unless the file names the one to offer: a miniupnpd that starts without one
+//     maps nothing, also once it is there;
+//   - each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names:
+//     miniupnpd reads them once, as it starts, so one started too early keeps serving an address that is gone.
 func UPnPListenWait() ([]*msg.Error, error) {
 	conf, err := os.ReadFile(upnpConfFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -303,10 +305,33 @@ const (
 	upnpUnreadable     msg.Key = "generation.upnp.unreadable"
 	upnpNoAddress      msg.Key = "generation.upnp.noAddress"
 	upnpOtherAddresses msg.Key = "generation.upnp.otherAddresses"
+	upnpUplinkAddress  msg.Key = "generation.upnp.uplinkNoAddress"
 )
+
+// upnpUplink is the interface whose address miniupnpd offers, or empty when its file names the address.
+func upnpUplink(conf []byte) (name string) {
+	for line := range strings.SplitSeq(string(conf), "\n") {
+		if strings.HasPrefix(line, "ext_ip=") {
+			return ""
+		}
+		if v, ok := strings.CutPrefix(line, "ext_ifname="); ok {
+			name = v
+		}
+	}
+	return name
+}
 
 func upnpListenWait(conf []byte, have func(name string) ([]netip.Prefix, error)) []*msg.Error {
 	var waits []*msg.Error
+	if name := upnpUplink(conf); name != "" {
+		got, err := have(name)
+		switch {
+		case err != nil && !errors.Is(err, errNoInterface):
+			waits = append(waits, msg.New(upnpUnreadable).With(map[string]any{"interface": name, "detail": err.Error()}))
+		case len(got) == 0:
+			waits = append(waits, msg.New(upnpUplinkAddress).With(map[string]any{"interface": name}))
+		}
+	}
 	for line := range strings.SplitSeq(string(conf), "\n") {
 		// The serves lines follow the listening_ip ones; the comments of the ACL, which a user writes, come later.
 		if strings.HasPrefix(line, "enable_upnp=") {

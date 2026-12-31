@@ -128,8 +128,8 @@ describe('notifications helpers', () => {
       ],
     });
     expect(notificationTexts(keyed)).toEqual({
-      subject: 'UPnP and NAT-PMP wait for their listen addresses',
-      detail: 'miniupnpd starts once each listen segment has its configured addresses.\na.example: SERVFAIL',
+      subject: 'UPnP and NAT-PMP wait for addresses',
+      detail: 'miniupnpd starts once each listen segment has its configured addresses and the uplink has an IPv4 address.\na.example: SERVFAIL',
     });
     const empty = notificationToast(item({ subject: plain(''), detail: plain('') }));
     expect(empty.subject).toBe('');

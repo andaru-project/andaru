@@ -275,8 +275,8 @@ describe('UpnpScreen', () => {
       '/api/v1/status/leases': { v4: [], v6: [] },
     });
     renderUpnp();
-    expect(await screen.findByText('Waiting for listen addresses')).toBeInTheDocument();
-    expect(screen.getByText('Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24). Interface ens20 is missing (expected 198.51.100.1/24). miniupnpd starts once each listen segment has its configured addresses.')).toBeInTheDocument();
+    expect(await screen.findByText('Waiting for addresses')).toBeInTheDocument();
+    expect(screen.getByText('Interface ens19 has 192.0.2.5/24 (expected 192.0.2.1/24). Interface ens20 is missing (expected 198.51.100.1/24). miniupnpd starts once each listen segment has its configured addresses and the uplink has an IPv4 address.')).toBeInTheDocument();
     expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
   });
@@ -292,7 +292,7 @@ describe('UpnpScreen', () => {
       '/api/v1/status/leases': { v4: [], v6: [] },
     });
     renderUpnp();
-    expect(await screen.findByText('Interface ens20 is missing (expected 198.51.100.1/24). miniupnpd starts once each listen segment has its configured addresses.')).toBeInTheDocument();
+    expect(await screen.findByText('Interface ens20 is missing (expected 198.51.100.1/24). miniupnpd starts once each listen segment has its configured addresses and the uplink has an IPv4 address.')).toBeInTheDocument();
   });
 
   it('shows a stopped miniupnpd whose only wait is empty as stopped, not waiting', async () => {
@@ -304,7 +304,7 @@ describe('UpnpScreen', () => {
     });
     renderUpnp();
     expect(await screen.findByText('Stopped')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for listen addresses')).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for addresses')).not.toBeInTheDocument();
   });
 
   it('shows a stopped miniupnpd with an empty wait list as stopped, not waiting', async () => {
@@ -317,7 +317,7 @@ describe('UpnpScreen', () => {
     renderUpnp();
     expect(await screen.findByText('Stopped')).toBeInTheDocument();
     expect(screen.queryByText('Waiting')).not.toBeInTheDocument();
-    expect(screen.queryByText('Waiting for listen addresses')).not.toBeInTheDocument();
+    expect(screen.queryByText('Waiting for addresses')).not.toBeInTheDocument();
   });
 
   it('keeps unsaved edits on screen when another session deletes the service', async () => {

@@ -7,6 +7,7 @@ After=andaru-network-boot.service systemd-networkd.service
 ConditionPathExists=/run/andaru-upnp/miniupnpd.conf
 # miniupnpd reads a listen interface's address once, as it starts. upnp-ready refuses the start until each interface has
 # exactly the addresses the file names, so a start races neither networkd nor an old address; it is tried again.
+# It also waits for an IPv4 address on the uplink: a miniupnpd started without one maps nothing, also once it is there.
 StartLimitIntervalSec=0
 
 [Service]
@@ -18,5 +19,7 @@ ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft
 ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid
 # A stopped miniupnpd leaves no mapping behind.
 ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd
+# miniupnpd can miss a SIGTERM while it handles an address change, which is when the engine restarts it.
+TimeoutStopSec=5s
 Restart=always
 RestartSec=5s

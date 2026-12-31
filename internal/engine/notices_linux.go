@@ -60,7 +60,7 @@ const (
 // not running, or failing, for that long is broken.
 const busPatience = time.Hour
 
-// upnpPatience is how long a stopped miniupnpd may wait for its listen addresses before it is raised: an apply that
+// upnpPatience is how long a stopped miniupnpd may wait for addresses before it is raised: an apply that
 // changes one leaves networkd a moment to put it up.
 const upnpPatience = 30 * time.Second
 
@@ -73,7 +73,7 @@ const pfbPatience = 30 * time.Second
 
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk or system partition, and a stopped
-// miniupnpd kept from starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
+// miniupnpd kept from starting by an interface without its addresses, OpenVPN servers that do not run, adapters the running
 // configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
 // not running, its last Update failed, and the lists and feeds it could not update, and an update of Andaru that did not
 // pass its check, which is raised once. Each run works all of them out
@@ -258,7 +258,7 @@ func (n *notices) state(ctx context.Context) {
 			want[systemDiskKey] = notify.Raise{Key: systemDiskKey, Severity: severity, Subject: msg.New(noticeSystemDiskSubject), Detail: msg.New(noticeSystemDiskDetail)}
 		}
 	}
-	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
+	if wait, err := n.upnpWait(ctx); read("UPnP addresses", err, func(k string) bool { return k == upnpKey }) {
 		if n.lasting(&n.upnpSince, len(wait) > 0, upnpPatience) {
 			lines := make([]*msg.Error, len(wait))
 			for i, w := range wait {

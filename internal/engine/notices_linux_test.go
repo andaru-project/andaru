@@ -290,7 +290,7 @@ func TestNoticesUPnPWait(t *testing.T) {
 	b.clock = b.clock.Add(upnpPatience)
 	said := b.run(false)
 	if r := said[upnpKey]; r.Severity != notify.Warning || r.Link != "/services/upnp" || r.Requires != "configuration.read" ||
-		r.Body("en") != "miniupnpd starts once each listen segment has its configured addresses.\nens19 has 192.0.2.5/24, expected 192.0.2.1/24.\nens20 has none." {
+		r.Body("en") != "miniupnpd starts once each listen segment has its configured addresses and the uplink has an IPv4 address.\nens19 has 192.0.2.5/24, expected 192.0.2.1/24.\nens20 has none." {
 		t.Fatalf("not raised: %v", said)
 	}
 	// An unreadable state keeps it.
