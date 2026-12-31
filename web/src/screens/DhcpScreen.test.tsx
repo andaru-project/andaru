@@ -321,12 +321,12 @@ describe('DhcpScreen', () => {
       const { unmount } = renderDhcp(fullCaps);
       fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv4 on guest' }));
       const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: guest' }));
-      const seen = { warns: drawer.queryByText('No DNS server configured') !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
+      const seen = { warns: drawer.queryByText('No DNS server configured') !== null, offers: drawer.queryByText(/hand out Andaru DNS/) !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
       unmount();
       return seen;
     };
-    expect(await open(['seg_lan'])).toEqual({ warns: true, handsOut: '192.168.1.1, 1.1.1.1' });
-    expect(await open(['seg_guest'])).toEqual({ warns: false, handsOut: '192.168.20.1' });
+    expect(await open(['seg_lan'])).toEqual({ warns: true, offers: false, handsOut: '192.168.1.1, 1.1.1.1' });
+    expect(await open(['seg_guest'])).toEqual({ warns: false, offers: true, handsOut: '192.168.20.1' });
   });
 
   it('shows the address that DNS answers on, not a link-local one before it', async () => {
@@ -361,12 +361,13 @@ describe('DhcpScreen', () => {
       fetchRoutes({ '/api/v1/config': at(addresses), '/api/v1/status/leases': sampleLeases });
       const { unmount } = renderDhcp(fullCaps);
       fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv6 on guest' }));
-      const offers = within(await screen.findByRole('dialog', { name: 'DHCPv6: guest' })).queryByText(/hand out Andaru DNS/) !== null;
+      const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv6: guest' }));
+      const seen = { offers: drawer.queryByText(/hand out Andaru DNS/) !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
       unmount();
-      return offers;
+      return seen;
     };
-    expect(await hint([])).toBe(false);
-    expect(await hint(['fd00:20::1/64'])).toBe(true);
+    expect(await hint([])).toEqual({ offers: false, handsOut: 'fd00:1::1' });
+    expect(await hint(['fd00:20::1/64'])).toEqual({ offers: true, handsOut: 'fd00:20::1' });
   });
 
   it('enables DHCPv6 on a delegated segment with prefix delegation, SNTP, and custom option', async () => {
