@@ -393,18 +393,18 @@ export class ApiClient {
   }
 
   // factoryResetOffer is the DHCP server the management LAN comes back with unless chosen otherwise, null when only the
-  // console can reset the box; the kernel arguments that go, null when unknown; where the web interface answers
-  // afterward; and lan, which tells that LAN from another.
+  // console can reset the box; the kernel arguments that go, null when unknown; and where the web interface answers
+  // afterward.
   factoryResetOffer() {
-    return this.request<{ dhcp: ManagementDhcp | null; droppedKernelArguments?: string[] | null; url?: string; lan?: string }>('/api/v1/system/factory-reset');
+    return this.request<{ dhcp: ManagementDhcp | null; droppedKernelArguments?: string[] | null; url?: string }>('/api/v1/system/factory-reset');
   }
 
   // factoryReset installs the box afresh and answers once it is about to restart, with where the web interface answers afterward; admin then signs in with
-  // newPassword, on the management LAN with the DHCP server dhcp. password is the caller's own; with lan, the reset is refused once the LAN is not the offer's. The answer is undefined when its body did not arrive.
-  factoryReset(password: string, newPassword: string, dhcp: ManagementDhcp, lan?: string) {
+  // newPassword, on the management LAN with the DHCP server dhcp. password is the caller's own. The answer is undefined when its body did not arrive.
+  factoryReset(password: string, newPassword: string, dhcp: ManagementDhcp) {
     return this.request<{ state: 'resetting'; url?: string } | undefined>('/api/v1/system/factory-reset', {
       method: 'POST',
-      body: JSON.stringify({ password, newPassword, dhcp, lan }),
+      body: JSON.stringify({ password, newPassword, dhcp }),
     }, true);
   }
 

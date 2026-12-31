@@ -39,7 +39,6 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   // undefined until the engine's offer arrives; null when no management LAN is kept, and only the console can reset.
   const [dhcp, setDhcp] = useState<ManagementDhcp | null | undefined>(undefined);
   const [url, setUrl] = useState('');
-  const [lan, setLan] = useState<string>();
   const [droppedArguments, setDroppedArguments] = useState<string[]>([]);
   const [argumentsOpen, setArgumentsOpen] = useState(false);
   const argumentsId = useId();
@@ -63,30 +62,25 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const offerRequest = useRef(0);
   const [offerFailed, setOfferFailed] = useState(false);
   const loading = dhcp === undefined && !offerFailed;
-  // The form that replaces the loader takes the focus, on what it says or else on its first field, without scrolling, so
-  // a small screen still shows the warning above it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
+  // The form that replaces the loader takes the focus without scrolling, so a small screen still shows the warning above
+  // it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
   useEffect(() => {
-    if (!loading) (errorRef.current ?? currentRef.current)?.focus({ preventScroll: true });
+    if (!loading) currentRef.current?.focus({ preventScroll: true });
   }, [loading]);
 
-  // refusal is what the engine says of an offer that is out of date: the next one replaces it, and the passwords stay. It
-  // is said again when that one arrives only at another try.
-  const outdated = useRef('');
-  async function loadOffer(refusal = '') {
-    outdated.current = refusal;
+  async function loadOffer() {
     const request = ++offerRequest.current;
     setDhcp(undefined);
     setUrl('');
     setDroppedArguments([]);
     setArgumentsOpen(false);
     setOfferFailed(false);
-    setError(refusal);
+    setError('');
     try {
       const offer = await api.factoryResetOffer();
       if (request !== offerRequest.current) return;
       setDhcp(offer.dhcp ?? null);
       setUrl(offer.url ?? '');
-      setLan(offer.lan);
       setDroppedArguments(Array.isArray(offer.droppedKernelArguments) ? offer.droppedKernelArguments : []);
     } catch (requestError) {
       if (request !== offerRequest.current) return;
@@ -131,8 +125,9 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     }
     setBusy(true);
     try {
-      // The offer's address is all there is to go by when the answer's body did not arrive.
-      const started = await api.factoryReset(password, newPassword, range, lan);
+      // The reset says where the box comes back: the kept LAN may have changed since the offer, which is all there is
+      // to go by when the answer's body did not arrive.
+      const started = await api.factoryReset(password, newPassword, range);
       onStarted({ url: started ? started.url ?? '' : url, certain: true });
     } catch (requestError) {
       if (withoutAnswer(requestError)) {
@@ -142,11 +137,6 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       // A wrong password is asked again; a refused new password is changed; anything else leaves the form as it is.
       const code = requestError instanceof ApiError ? requestError.code : '';
       if (code === 'PASSWORD_INCORRECT') setPassword('');
-      if (code === 'FACTORY_RESET_OUTDATED') {
-        setBusy(false);
-        void loadOffer((requestError as ApiError).message);
-        return;
-      }
       // A range the kept LAN does not take is said beside it.
       const said = requestError instanceof ApiError ? requestError.details.filter((detail) => detail.path?.startsWith('/dhcp/')).map((detail) => detail.message) : [];
       if (said.length) setFieldError({ field: 'dhcp', message: [...new Set(said)].join(' ') });
@@ -212,7 +202,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
               <Alert ref={errorRef} tabIndex={-1} color="red" role="alert">
                 <Stack gap="xs" align="flex-start">
                   {error}
-                  {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer(outdated.current)}>{t('backups.factoryReset.dhcp.retry')}</Button>}
+                  {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer()}>{t('backups.factoryReset.dhcp.retry')}</Button>}
                 </Stack>
               </Alert>
             )}

@@ -305,9 +305,9 @@ async function resetBox(answer: (init?: RequestInit) => Response | Promise<Respo
 
 it('says after a factory reset how to come back, at the address, also after a try to sign in', async () => {
   let sent: unknown;
-  await resetBox((init) => { sent = JSON.parse(String(init?.body)); return jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' }); }, { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443', lan: 'lan-1' });
+  await resetBox((init) => { sent = JSON.parse(String(init?.body)); return jsonResponse(202, { state: 'resetting', url: 'https://192.168.1.1:8443' }); }, { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.0.1:8443' });
   const notice = await screen.findByRole('status');
-  expect(sent).toEqual({ password: 'my-password', newPassword: 'violet-lemur-session-key-2026', dhcp: { enabled: false }, lan: 'lan-1' });
+  expect(sent).toEqual({ password: 'my-password', newPassword: 'violet-lemur-session-key-2026', dhcp: { enabled: false } });
   expect(notice).toHaveTextContent('The box is restarting.');
   expect(notice).toHaveFocus();
   const link = within(notice).getByRole('link', { name: 'Open the box at https://192.168.1.1:8443' });

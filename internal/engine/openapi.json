@@ -12755,9 +12755,9 @@
         "operationId": "getFactoryResetOffer",
         "x-required-capability": "backups.restore",
         "summary": "What a factory reset offers: the DHCP server the management LAN comes back with, and the kernel arguments it drops",
-        "description": "Authorized as a factory reset is, without the password. dhcp is the range the kept management LAN served when it was kept, or else the one derived from its address (enabled false when its subnet has no room for one, or the segment holds another of its addresses inside it); null when no kept LAN can be read: only the console can reset the box then, as it asks for the management port. droppedKernelArguments are the kernel arguments that the reset does not carry over; null when they cannot be read. url is the address at which the web interface answers after the reset, and lan tells that LAN from another, for the reset to refuse a different one; both absent when no kept LAN can be read.",
+        "description": "Authorized as a factory reset is, without the password. dhcp is the range the kept management LAN served when it was kept, or else the one derived from its address (enabled false when its subnet has no room for one, or the segment holds another of its addresses inside it); null when no kept LAN can be read: only the console can reset the box then, as it asks for the management port. droppedKernelArguments are the kernel arguments that the reset does not carry over; null when they cannot be read. url is the address at which the web interface answers after the reset; absent when no kept LAN can be read.",
         "responses": {
-          "200": { "description": "The offer", "content": { "application/json": { "schema": { "type": "object", "required": ["dhcp", "droppedKernelArguments"], "properties": { "droppedKernelArguments": { "type": ["array", "null"], "items": { "type": "string" } }, "url": { "type": "string", "format": "uri" }, "lan": { "type": "string" }, "dhcp": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }, { "type": "null" }] } } } } } },
+          "200": { "description": "The offer", "content": { "application/json": { "schema": { "type": "object", "required": ["dhcp", "droppedKernelArguments"], "properties": { "droppedKernelArguments": { "type": ["array", "null"], "items": { "type": "string" } }, "url": { "type": "string", "format": "uri" }, "dhcp": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }, { "type": "null" }] } } } } } },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       },
@@ -12777,7 +12777,6 @@
                 "properties": {
                   "password": { "type": "string", "description": "The caller's password; an account session needs it" },
                   "newPassword": { "type": "string", "description": "admin's password on the new installation" },
-                  "lan": { "type": "string", "description": "lan of the offer: with it, the reset is refused (409 FACTORY_RESET_OUTDATED) once the kept LAN is another" },
                   "dhcp": { "description": "The DHCP server the management LAN comes back with: off when absent. Off, it carries no addresses (400 otherwise). On, its range must be two IPv4 addresses that fit the kept LAN as the validator holds a DHCP range to its segment.", "allOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }] }
                 }
               }
@@ -12790,7 +12789,7 @@
           "400": { "description": "Invalid request (a dhcp off with addresses included), or a new password the policy refuses (PASSWORD_POLICY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
-          "409": { "description": "A backup, a restore, an update or another reset is running (FACTORY_RESET_BUSY), the kept management LAN is no longer that of the offer (FACTORY_RESET_OUTDATED), or the box cannot be reset as it is (FACTORY_RESET_REFUSED): no kept management LAN, no room in /boot, or packages layered on its image", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A backup, a restore, an update or another reset is running (FACTORY_RESET_BUSY), or the box cannot be reset as it is (FACTORY_RESET_REFUSED): no kept management LAN, no room in /boot, or packages layered on its image", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Body limit exceeded" },
           "415": { "description": "Unsupported request media type" },
           "422": { "description": "A DHCP range the kept management LAN does not take (VALIDATION_FAILED, with the field's details)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
