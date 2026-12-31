@@ -442,12 +442,13 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
       <Table.Td className={there.length === 0 ? 'beside labelled' : 'labelled'} data-label={t('pfb.feeds.column.lists')}>
         {there.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text> : (
           <Stack gap={2}>
-            {there.map((x) => (
-              <Stack key={x.value.id} gap={2}>
-                {(there.length > 1 || x.value.name !== variant.name) && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
-                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text>}
-              </Stack>
-            ))}
+            {there.map((x) => {
+              const named = there.length > 1 || x.value.name !== variant.name;
+              return <Stack key={x.value.id} gap={2}>
+                {named && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
+                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t(named ? 'pfb.feeds.unused' : 'pfb.feeds.inNone')}</Text>}
+              </Stack>;
+            })}
           </Stack>
         )}
       </Table.Td>
