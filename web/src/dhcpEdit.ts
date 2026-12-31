@@ -121,13 +121,13 @@ function intToIpv4(n: number): string {
 
 // First canonical static IPv4 CIDR on a segment, matching the engine's servedPrefix().
 export function servedIpv4(segment: Segment): { own: string; subnet: string; bits: number; ip: number; net: number } | null {
-  if (segment.addressing.ipv4.mode !== 'static') return null;
-  const sorted = [...(segment.addressing.ipv4.addresses ?? [])].sort();
-  for (const raw of sorted) {
-    const parsed = parseIpv4Cidr(raw);
-    if (parsed) return parsed;
-  }
-  return null;
+  return staticIpv4(segment)[0] ?? null;
+}
+
+// The static IPv4 CIDRs of a segment, in the engine's order.
+export function staticIpv4(segment: Segment): NonNullable<ReturnType<typeof parseIpv4Cidr>>[] {
+  if (segment.addressing.ipv4.mode !== 'static') return [];
+  return [...(segment.addressing.ipv4.addresses ?? [])].sort().flatMap((raw) => parseIpv4Cidr(raw) ?? []);
 }
 
 function freeIntervals(lo: number, hi: number, blocked: number[]): Array<{ first: number; last: number }> {

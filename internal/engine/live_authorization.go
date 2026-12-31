@@ -14,8 +14,8 @@ import (
 )
 
 // startLockWait is how long the engine waits at start for an activation, which restarts it when the web interface's
-// addresses change, to release the generation lock: realizeRuntime's RuntimeMaxSec (180 s), which that activation,
-// started before the engine, cannot outlast, and systemd's default 90 s for it to stop.
+// addresses change, to release the generation lock: rollbackRuntime (200 s), the longest a verb started before the engine
+// may run, and systemd's default 90 s for it to stop.
 const startLockWait = 5 * time.Minute
 
 var errLiveAuthorizationUnavailable = errors.New("live authorization is unavailable")

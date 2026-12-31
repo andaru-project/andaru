@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -345,5 +346,23 @@ func TestBrowserSessionDuringApplyAuthorizationTransitions(t *testing.T) {
 			b.decode(b.call(http.MethodPost, appliesPath+"/"+applied.ID+"/confirmation", ""), http.StatusOK)
 			requireOK("after confirmation", list(session))
 		})
+	}
+}
+
+// The deadline's rollback may end an apply between the engine's look at it and the staging of its confirmation, which
+// would then stay with no helper and no timer to remove it.
+func TestNoConfirmationIsStagedOnceTheApplyIsRolledBack(t *testing.T) {
+	b := newApplyBench(t)
+	applied := b.apply(applyBody)
+	id, err := strconv.Atoi(applied.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/"+applied.ID+"/rollback", ""), http.StatusOK)
+	if err := (&appliesHandler{dir: generation.Dir(b.state), stateDir: b.state}).stageAuthorizationTransition(t.Context(), id, authz.TransitionConfirm, nil); !errors.Is(err, generation.ErrWrongState) {
+		t.Errorf("staged a confirmation of an apply that is over: %v", err)
+	}
+	if err := b.coordinator.withAuthorizationLock(t.Context(), func() error { return nil }); err != nil {
+		t.Errorf("writes are refused: %v", err)
 	}
 }

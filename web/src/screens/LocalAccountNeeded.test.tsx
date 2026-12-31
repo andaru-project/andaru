@@ -72,7 +72,7 @@ describe('an account with no password, where one is asked for again', () => {
     fetchRoutes({
       '/api/v1/sync': syncStatus(),
       'POST /api/v1/restores/preview': (init) => {
-        const { stores } = JSON.parse(String((init?.body as FormData).get('options'))) as { stores?: string[] };
+        const { stores } = JSON.parse(String((init!.body as FormData).get('options'))) as { stores?: string[] };
         return new Response(JSON.stringify(stores?.length ? {
           state: 'restore-preview', manifest, expectedSavedVersion: '0', expectedIdentityRevision: 0, configurationChanges: counts, secretChanges: counts, userChanges: counts,
           credentialChanges: counts, unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],

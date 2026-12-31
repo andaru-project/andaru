@@ -153,16 +153,14 @@ func (s *store) sourceBucketsOf(side limiterSide, source string) ([2]sourceBucke
 	return buckets, 2, nil
 }
 
-func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]sourceBucket, sourceCount int, now int64) error {
+func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]sourceBucket, sourceCount int, clock func() time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM login_limits WHERE expires_at<=?", now); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=?", now); err != nil {
+	now := clock().Unix()
+	if err = dropOldLimits(ctx, tx, now); err != nil {
 		return err
 	}
 	limited, err := loginLimited(ctx, tx, loginHash, now)
@@ -181,6 +179,17 @@ func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]s
 		return ErrRateLimited
 	}
 	return nil
+}
+
+// dropOldLimits deletes the limits that have expired, and those of a clock that was set back since, which would last as long
+// as the step and count no failure until then. now is read once tx has the database: to an earlier one, the limits that came
+// during the wait would look like those.
+func dropOldLimits(ctx context.Context, tx *sql.Tx, now int64) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM login_limits WHERE expires_at<=? OR expires_at>?", now, now+loginWindowSeconds+sessionAheadSeconds)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=? OR expires_at>?", now, now+sourceExpirySeconds+sessionAheadSeconds)
+	}
+	return err
 }
 
 // loginLimited reports whether the login in hash is backing off, or is a new one while the logins are full.
@@ -492,7 +501,7 @@ func (s *store) limitProvider(ctx context.Context, source string, fn func(tx *sq
 	}
 	defer tx.Rollback()
 	now := time.Now().Unix()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=?", now); err != nil {
+	if err = dropOldLimits(ctx, tx, now); err != nil {
 		return err
 	}
 	limited, err := fn(tx, sources[:count], now)
@@ -509,10 +518,22 @@ func (s *store) limitProvider(ctx context.Context, source string, fn func(tx *sq
 }
 
 // beginPrompt refuses a password prompt of the account in bucket while its wrong answers limit it.
-func (s *store) beginPrompt(ctx context.Context, bucket [32]byte, now int64) error {
+func (s *store) beginPrompt(ctx context.Context, bucket [32]byte, clock func() time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := clock().Unix()
+	if err = dropOldLimits(ctx, tx, now); err != nil {
+		return err
+	}
 	var backoffUntil int64
-	err := s.db.QueryRowContext(ctx, "SELECT backoff_until FROM login_limits WHERE bucket_hash=?", bucket[:]).Scan(&backoffUntil)
+	err = tx.QueryRowContext(ctx, "SELECT backoff_until FROM login_limits WHERE bucket_hash=?", bucket[:]).Scan(&backoffUntil)
 	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
 		return err
 	}
 	if backoffUntil > now {

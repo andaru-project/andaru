@@ -25,6 +25,8 @@ const (
 	servicesDhcpWithoutDns               msg.Key = "render.services.dhcpWithoutDns"
 	servicesDnsNotApplied                msg.Key = "render.services.dnsNotApplied"
 	servicesKea6Missing                  msg.Key = "render.services.kea6Missing"
+	servicesDnsLinkLocal                 msg.Key = "render.services.dnsLinkLocal"
+	servicesDnsUpstreamSelf              msg.Key = "render.services.dnsUpstreamSelf"
 	servicesKeaMissing                   msg.Key = "render.services.keaMissing"
 	servicesUnboundMissing               msg.Key = "render.services.unboundMissing"
 )
@@ -56,7 +58,7 @@ type dhcpEntry struct {
 	} `json:"staticLeases"`
 }
 type dnsService struct {
-	Mode      string `json:"mode"`
+	Mode      DNSMode `json:"mode"`
 	Upstreams []struct {
 		Address, Protocol string
 		TLSName           string `json:"tlsName"`
@@ -84,6 +86,22 @@ func (r *renderer) served(id string) (string, netip.Prefix, bool) {
 	return "", netip.Prefix{}, false
 }
 
+// dnsV4 is the static IPv4 address that the DNS service has on a segment: the first that is not link-local, on which pfB-DNS
+// does not serve, and a link-local one when there is no other.
+func (r *renderer) dnsV4(id string) (netip.Prefix, bool) {
+	_, first, ok := r.served(id)
+	if !ok || !first.Addr().IsLinkLocalUnicast() {
+		return first, ok
+	}
+	i := slices.IndexFunc(r.d.Segments, func(s segment) bool { return s.ID == id })
+	for _, raw := range r.d.Segments[i].Addressing.IPv4.Addresses {
+		if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is4() && !p.Addr().IsLinkLocalUnicast() {
+			return p, true
+		}
+	}
+	return first, true
+}
+
 // servedV6 is a usable static or delegated segment's interface name, first static IPv6 address that is not
 // link-local (the stable address the DNS service answers on, whatever prefix the upstream delegates) and mode.
 func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
@@ -99,6 +117,9 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 	}
 	return "", netip.Prefix{}, "", false
 }
+
+// pfbDNS says whether pfB-DNS, in pfBlockerNG's Core, answers DNS, with Unbound behind it. In forward mode Unbound still does.
+func (r *renderer) pfbDNS() bool { return r.d.DNS != nil && r.d.DNS.Mode != DNSForward }
 
 // services renders the DHCP server, the DNS service and the host's resolver.
 func (r *renderer) services() {
@@ -127,7 +148,8 @@ func (r *renderer) services() {
 		interfaces = append(interfaces, name)
 		servers := e.DNSServers
 		if len(servers) == 0 && dnsServes(e.Segment) {
-			servers = []string{own.Addr().String()}
+			dns, _ := r.dnsV4(e.Segment)
+			servers = []string{dns.Addr().String()}
 		}
 		if len(servers) == 0 {
 			r.find("warning", "DHCP_WITHOUT_DNS", fmt.Sprintf("/dhcp/%d/dnsServers", i), msg.New(servicesDhcpWithoutDns))
@@ -202,11 +224,12 @@ func (r *renderer) services() {
 	if d.DNS == nil {
 		return
 	}
-	lines := []string{"server:", "\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
+	// Unbound's own lines for its listeners and for who may ask: in forward mode it answers the clients itself.
+	listeners := []string{"\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
 	var acl []string
 	platform := pfblockerng.Platform{Domain: d.DNS.LocalDomain, Static: names}
 	listen := func(address string) {
-		lines = append(lines, "\tinterface: "+address)
+		listeners = append(listeners, "\tinterface: "+address)
 		platform.Listen = append(platform.Listen, address)
 	}
 	allow := func(network string) {
@@ -214,17 +237,24 @@ func (r *renderer) services() {
 		platform.Clients = append(platform.Clients, network)
 	}
 	// open is a listener where every source the filter lets through may ask.
-	filtered := false
 	open := func(address string) {
 		acl = append(acl, "\tinterface-action: "+address+" allow")
-		filtered = true
+		platform.Open = append(platform.Open, address)
 	}
 	allow("127.0.0.0/8")
 	allow("::1/128")
-	for _, id := range d.DNS.Segments {
-		if _, own, ok := r.served(id); ok {
+	for i, id := range d.DNS.Segments {
+		if own, ok := r.dnsV4(id); ok {
+			if r.pfbDNS() && own.Addr().IsLinkLocalUnicast() {
+				at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
+				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
+			}
 			listen(own.Addr().String())
 			allow(own.Masked().String())
+			// The DHCP server's clients are in the first address's network.
+			if _, first, _ := r.served(id); first != own {
+				allow(first.Masked().String())
+			}
 		}
 		if _, own, mode, ok := r.servedV6(id); ok {
 			listen(own.Addr().String())
@@ -262,11 +292,14 @@ func (r *renderer) services() {
 			allow(e.PrefixDelegation.Prefix)
 		}
 	}
-	if filtered {
-		// Core judges the client's address only, not the one it asked: the filter decides for every listener.
-		platform.Clients = []string{"0.0.0.0/0", "::/0"}
+	if r.pfbDNS() {
+		// pfB-DNS answers the clients and asks Unbound, with a header that names the client, whom Unbound judges too: pfB-DNS has
+		// done that already, and nothing else reaches this address.
+		backend := fmt.Sprintf("%s@%d", pfblockerng.UnboundAddress, pfblockerng.UnboundProxyPort)
+		listeners = []string{"\tinterface: " + backend, fmt.Sprintf("\tproxy-protocol-port: %d", pfblockerng.UnboundProxyPort)}
+		acl = []string{"\tinterface-action: " + backend + " allow"}
 	}
-	lines = append(lines, acl...)
+	lines := slices.Concat([]string{"server:"}, listeners, acl)
 	lines = append(lines, fmt.Sprintf("\tlocal-zone: %q static", d.DNS.LocalDomain+"."))
 	for _, n := range names {
 		record, fqdn := "A", n.Hostname+"."+n.Domain+"."
@@ -275,7 +308,7 @@ func (r *renderer) services() {
 		}
 		lines = append(lines, fmt.Sprintf("\tlocal-data: %q", fqdn+" 3600 IN "+record+" "+n.Address), fmt.Sprintf("\tlocal-data-ptr: %q", n.Address+" 3600 "+fqdn))
 	}
-	if d.DNS.Mode == "forward" {
+	if d.DNS.Mode == DNSForward {
 		tls := d.DNS.Upstreams[0].Protocol == "dot"
 		if tls {
 			lines = append(lines, "\ttls-cert-bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem")
@@ -292,9 +325,13 @@ func (r *renderer) services() {
 			}
 		}
 		lines = append(lines, "forward-zone:", `	name: "."`)
-		for _, u := range d.DNS.Upstreams {
+		for i, u := range d.DNS.Upstreams {
 			upstream := pfblockerng.Upstream{Address: u.Address}
 			addr := u.Address
+			// A save refuses the segment's first address. The one served instead is refused here, as a saved configuration has to load.
+			if own := strings.TrimSuffix(addr, ":53"); !tls && slices.Contains(listeners, "\tinterface: "+own) {
+				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": own}))
+			}
 			if ap, err := netip.ParseAddrPort(u.Address); err == nil {
 				addr = fmt.Sprintf("%s@%d", ap.Addr(), ap.Port())
 			}

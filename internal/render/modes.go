@@ -43,3 +43,11 @@ const (
 	RAAssisted  RAMode = "assisted"  // addresses by SLAAC and DHCPv6
 	RAStateless RAMode = "stateless" // addresses by SLAAC, the other settings by DHCPv6
 )
+
+// DNSMode is how the DNS service finds an answer.
+type DNSMode string
+
+const (
+	DNSRecursive DNSMode = "recursive"
+	DNSForward   DNSMode = "forward"
+)

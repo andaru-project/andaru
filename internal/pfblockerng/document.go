@@ -171,13 +171,20 @@ type IPSettings struct {
 	KillStates bool `json:"killStates"`
 }
 
-// Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
+// Read is the section of a declaration, or nil when no list in it is on. Core may still run then, to answer DNS (ForDNS).
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
 	if err != nil || !s.on() {
 		return nil, err
 	}
 	return s, nil
+}
+
+// ForDNS are the settings of a box where Core only answers DNS: no list, and nothing for it to update.
+func ForDNS() *Settings {
+	s, _ := section(json.RawMessage("{}"))
+	s.IPSettings.ScheduledUpdates = false
+	return s
 }
 
 func (s *Settings) on() bool {
@@ -269,7 +276,7 @@ func (s *Settings) uses(credential string) bool {
 }
 
 // File is the content of the file that Core reads its settings from, and the content as it may be shown.
-func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown string) {
+func (s *Settings) File(secrets map[string]secret.SecretValue, dns bool) (content, shown string) {
 	type projection struct {
 		Values map[string]any `json:"values"`
 	}
@@ -278,13 +285,13 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It is the pending
 	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
-	// a feed that no list has and the hooks, Core reads at each Update.
+	// a feed that no list has and the hooks, Core reads at each Update. What pfB-DNS does, it follows at once.
 	used := s.inUse()
 	scripts := map[string]string{}
 	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	sum := sha256.Sum256([]byte(encode([]any{used.document(hide), used.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, false), used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -293,7 +300,7 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 		}
 		return encode(map[string]any{"format": 1, "revision": revision, "projections": wrapped})
 	}
-	return file(s.document(values(secrets))), file(s.document(hide))
+	return file(s.document(values(secrets), dns)), file(s.document(hide, dns))
 }
 
 // FileState is what a settings file says of itself.
@@ -302,15 +309,33 @@ type FileState struct {
 	// Token is the pending token, "" without one. Core puts the file's settings into effect in an Update of its own when it
 	// has the token of none that it put into effect.
 	Token string `json:"pendingToken"`
+	// ServesDNS says that Core answers DNS by the file.
+	ServesDNS bool `json:"-"`
+	// Lists says that a list is on.
+	Lists bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
 func ReadFile(content []byte) (FileState, error) {
-	var f FileState
+	type lists struct {
+		Values struct{ Groups []struct{} }
+	}
+	var f struct {
+		FileState
+		Projections struct {
+			DNS struct {
+				Values struct{ PfbDNSEnabled bool }
+			}
+			IPv4 lists `json:"feeds/ipv4"`
+			IPv6 lists `json:"feeds/ipv6"`
+		}
+	}
 	if json.Unmarshal(content, &f) != nil || f.Revision == 0 {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
-	return f, nil
+	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
+	f.Lists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
+	return f.FileState, nil
 }
 
 // WithToken is a settings file with its pending token: its revision, which follows all that an Update makes the lists from.
@@ -396,8 +421,9 @@ func (s Slot) fields() map[string]any {
 }
 
 // document is Core's settings document: the fields of each of its projections. It states every field that Core reads for
-// IP lists, also one at Core's default, which could change, and that the other parts of Core are off. value gives a secret.
-func (s *Settings) document(value func(name string) string) map[string]map[string]any {
+// IP lists, also one at Core's default, which could change, and that the other parts of Core are off, but for pfB-DNS with dns.
+// value gives a secret.
+func (s *Settings) document(value func(name string) string, dns bool) map[string]map[string]any {
 	ip := s.IPSettings
 	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}}, map[string][]any{"ipv4": {}, "ipv6": {}}
 	for _, f := range s.IPFeeds {
@@ -468,9 +494,14 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		// The locale names countries in Core's own texts, which Andaru does not show.
 		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en"},
 		"hooks":  {"rows": hooks},
+		// Core's default is to log each answer, which writes far too much to the disk (#841).
+		"dns": {"pfbDnsEnabled": dns, "replyLogging": false, "noAaaa": false, "control": false},
+		// It answers plain DNS, on the addresses in the platform document, and asks Unbound alone: Core's default is to ask public
+		// servers while Unbound does not answer, which recursive mode promises not to do.
+		"pfbdns": {"mode": "unbound", "unboundFallback": false, "interfaces": "all", "vipOnly": false, "dot": false, "doh": false, "doq": false,
+			"ddr": false, "ztaMode": "off"},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},
-		"dns":          {"pfbDnsEnabled": false},
 		"crowdsec":     {"enabled": false},
 		"spoa":         {"enabled": false},
 	}

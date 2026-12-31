@@ -47,7 +47,7 @@ it('drops a value that its condition hides, and keeps it in the draft', () => {
   const web = rowsOf(draft.values, 'frontends')[0];
   web.values.shared = true;
   const { settings } = buildSettingsPayload(listProperties, draft, true);
-  const sent = (settings?.frontends as Array<Record<string, unknown>>)[0];
+  const sent = (settings!.frontends as Array<Record<string, unknown>>)[0];
   expect(sent).not.toHaveProperty('hsts');
   expect(sent).not.toHaveProperty('defaultBackend');
   expect(web.values.hsts).toBe(true);

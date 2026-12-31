@@ -44,6 +44,7 @@ export function SignInScreen({ notice, noticeTone, onSignIn }: SignInScreenProps
       <PasswordInput
         ref={tokenRef}
         autoComplete="current-password"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- signing in is all this page is for
         autoFocus
         error={invalid}
         aria-invalid={invalid}

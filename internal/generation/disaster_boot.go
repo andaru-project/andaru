@@ -12,10 +12,18 @@ import (
 // Boot must not try the next copy over that residue.
 var ErrRenderCleanup = errors.New("disaster render cleanup failed")
 
+// factoryBoot leaves the ports of a box never set up to the factory network, behind the factory filter.
+func (r Realizer) factoryBoot(ctx context.Context) error {
+	if err := r.factoryFilter(ctx); err != nil {
+		return err
+	}
+	return r.place([]placed{catchAll}, nil)
+}
+
 func (r Realizer) disasterBoot(ctx context.Context) (result error) {
 	if !r.setUp() {
 		// A box never set up has nothing kept to bring back: the factory network runs behind the factory filter.
-		return r.factoryFilter(ctx)
+		return r.factoryBoot(ctx)
 	}
 	// Nothing came up: deny-all, and only the console gets in.
 	defer func() {
@@ -23,7 +31,8 @@ func (r Realizer) disasterBoot(ctx context.Context) (result error) {
 			result = errors.Join(result, r.DenyAll(ctx))
 		}
 	}()
-	// The kept LAN names no WAN: the catch-all keeps it from the factory network's DHCP, which no filter stops.
+	// The kept LAN names no WAN: the catch-all keeps it from the factory network's DHCP, which no filter stops. Boot placed
+	// it already: this fails if it cannot be.
 	if err := r.place(nil, []placed{catchAll}); err != nil {
 		return err
 	}
