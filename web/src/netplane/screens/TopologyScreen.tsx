@@ -25,6 +25,7 @@ import { t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { type TopologySelection, TopologyView } from '../components/TopologyView';
 import { FindingCallout, PortButton } from '../components/ui';
+import { anyRead, numberNote, unreadForLinks, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
   type ColorPair,
@@ -54,6 +55,11 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
   const [showClients, setShowClients] = useState(false);
   const [showEvidence, setShowEvidence] = useState(true);
   const [selection, setSelection] = useState<TopologySelection | null>(null);
+
+  const unread = unreadForLinks(useUnread());
+  const devices = state?.devices ?? [];
+  const note = numberNote(unread, devices);
+  const known = unread.length === 0 || anyRead(unread, devices);
 
   // A refresh can drop the overlaid VLAN: only trace VLANs the current report still has.
   const overlayVid = vlanOverlay && vlansById.has(Number(vlanOverlay)) ? Number(vlanOverlay) : null;
@@ -179,12 +185,13 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
               </Text>
               <Group gap="xs" mt="xs">
                 <Badge variant="light" color="teal">
-                  {t('netplane.topology.inspector.devices', { count: graph?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
+                  {t('netplane.topology.inspector.devices', { count: known ? graph?.nodes.filter((n) => n.kind === 'device').length ?? 0 : '—' })}
                 </Badge>
                 <Badge variant="light" color="gray">
-                  {t('netplane.topology.inspector.links', { count: graph?.edges.length ?? 0 })}
+                  {t('netplane.topology.inspector.links', { count: known ? graph?.edges.length ?? 0 : '—' })}
                 </Badge>
               </Group>
+              {note && <Text size="xs" c="dimmed">{note}</Text>}
             </Stack>
           )}
 

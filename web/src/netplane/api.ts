@@ -267,16 +267,15 @@ export interface DeviceDetail {
 }
 
 /** A part of a device's reading, by the engine's name for it. */
-type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lag_groups' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
+export type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'lag_groups' | 'lldp' | 'neighbors' | 'radios' | 'segments' | 'vpns' | 'zones';
 
 export interface NetworkState {
-  /** Whether what is missing may only not have been read yet. */
-  awaiting_first_read?: boolean;
   /**
-   * Devices, as last read, that are online although reading them keeps failing, as the firewall that serves the page
-   * is. One with partial was read, except for its configuration.
+   * Targets that were not read: still being read for the first time, or, with failed, not any more. device_ids are the
+   * devices of the last reading. One with partial was read, except for its configuration. The last
+   * reading of one with incomplete already lacked something.
    */
-  old_readings?: (Device & { partial?: boolean })[];
+  unread?: { target_id: string; device_ids: string[]; failed: boolean; partial?: boolean; incomplete?: boolean; failing_since?: string }[];
   /** Targets that answer, but whose last two readings lack parts that one before had. */
   missing_parts?: { target_id: string; parts: Section[] }[];
   devices: Device[];

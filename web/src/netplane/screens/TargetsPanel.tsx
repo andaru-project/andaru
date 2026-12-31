@@ -33,12 +33,11 @@ import {
   targetErrors,
   targetWrite,
   visibleFields,
+  localTarget,
   type TargetDraft,
   type TargetField,
 } from '../targets';
 
-// The engine's own target, this firewall: built in, so it is neither edited nor removed.
-const localTarget = 'local';
 const nameOf = (target: TargetConfig) => target.name || target.id;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

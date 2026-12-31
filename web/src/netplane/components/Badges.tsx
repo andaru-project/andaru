@@ -2,6 +2,8 @@
 import { Badge, useComputedColorScheme } from '@mantine/core';
 import { t } from '../../i18n';
 import type { VLANFlowFinding, VLANFlowVLAN } from '../api';
+import { ReadingBadge } from './Reading';
+import { useUnread } from '../reading';
 import { type ColorPair, getVlanColor, vlanHealth, vlanLabel } from '../vlanUtils';
 
 export function DriverBadge({ driver }: { driver: string }) {
@@ -75,13 +77,17 @@ export function VlanHealthBadge({
   findings: VLANFlowFinding[];
   compact?: boolean;
 }) {
-  switch (vlanHealth(vlan, findings)) {
+  const health = vlanHealth(vlan, findings, useUnread());
+  switch (health) {
     case 'leak':
       return <Badge size="xs" variant="light" color="red">{t('netplane.health.leak')}</Badge>;
     case 'dead_end':
       return <Badge size="xs" variant="light" color="yellow">{t(compact ? 'netplane.health.deadEndShort' : 'netplane.health.deadEnd')}</Badge>;
     case 'mismatch':
       return <Badge size="xs" variant="light" color="orange">{t('netplane.health.mismatch')}</Badge>;
+    case 'failed':
+    case 'reading':
+      return <ReadingBadge reading={health} compact={compact} />;
     case 'unverified':
       return <Badge size="xs" variant="outline" color="gray">{compact ? '?' : t('netplane.health.unverified')}</Badge>;
     case 'ok':
