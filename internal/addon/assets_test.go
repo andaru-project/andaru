@@ -90,6 +90,16 @@ func TestLoadCatalogI18n(t *testing.T) {
 		}
 	})
 
+	t.Run("translated pfblockerngAccess reason checked in every locale", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), withPfbAccess(rootlessManifest(), `{"i18n": "asks"}`))
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "asks": "Refuse listed clients"}`)
+		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"asks": "a\tb"}`)
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), `pt-BR.json: "asks": a pfblockerngAccess reason must be`) {
+			t.Fatalf("err = %v, want the pt-BR pfblockerngAccess reason refused", err)
+		}
+	})
+
 	t.Run("translated journalAccess reason checked in every locale", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), withJournalAccess(rootlessManifest(), `{"i18n": "journal"}`))

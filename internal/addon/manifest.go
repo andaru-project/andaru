@@ -147,6 +147,7 @@ const (
 	manifestPortsEmpty                          msg.Key = "addon.manifest.portsEmpty"
 	manifestPortsNeedRootless                   msg.Key = "addon.manifest.portsNeedRootless"
 	manifestJournalAccessNeedsRootless          msg.Key = "addon.manifest.journalAccessNeedsRootless"
+	manifestPfBlockerNGAccessNeedsRootless      msg.Key = "addon.manifest.pfblockerngAccessNeedsRootless"
 	manifestReasonCount                         msg.Key = "addon.manifest.reasonCount"
 	manifestReasonDuplicate                     msg.Key = "addon.manifest.reasonDuplicate"
 	manifestReasonInvalid                       msg.Key = "addon.manifest.reasonInvalid"
@@ -444,10 +445,13 @@ type Manifest struct {
 	// add-on without it runs rootless, as a host user of its own.
 	SystemAccess *SystemAccess `json:"systemAccess,omitempty"`
 	// JournalAccess lets a rootless add-on read the host's journal, every log on the box, and nothing else of it.
-	JournalAccess *JournalAccess  `json:"journalAccess,omitempty"`
-	Interfaces    []InterfaceSpec `json:"interfaces,omitempty"`
-	Storage       []StorageSpec   `json:"storage,omitempty"`
-	Endpoints     []EndpointSpec  `json:"endpoints,omitempty"`
+	JournalAccess *JournalAccess `json:"journalAccess,omitempty"`
+	// PfBlockerNGAccess lets a rootless add-on ask pfBlockerNG's Core about a client over its SPOA socket, and nothing
+	// else of pfBlockerNG.
+	PfBlockerNGAccess *PfBlockerNGAccess `json:"pfblockerngAccess,omitempty"`
+	Interfaces        []InterfaceSpec    `json:"interfaces,omitempty"`
+	Storage           []StorageSpec      `json:"storage,omitempty"`
+	Endpoints         []EndpointSpec     `json:"endpoints,omitempty"`
 	// Ports are bound by root's socket units and handed to a rootless add-on already open.
 	Ports *PortsSpec `json:"ports,omitempty"`
 	Bus   *BusSpec   `json:"bus,omitempty"`
@@ -494,7 +498,12 @@ type JournalAccess struct {
 	Reasons []Text `json:"reasons"`
 }
 
-// validReason is what a systemAccess or journalAccess reason, literal or translated, must be: 1 to 200 characters
+// PfBlockerNGAccess is why a rootless add-on asks pfBlockerNG about clients.
+type PfBlockerNGAccess struct {
+	Reasons []Text `json:"reasons"`
+}
+
+// validReason is what a systemAccess, journalAccess or pfblockerngAccess reason, literal or translated, must be: 1 to 200 characters
 // with no control characters. It is checked as written, since it is kept as written.
 func validReason(s string) bool {
 	return !hasControlChar(s) && utf8.RuneCountInString(s) <= 200 && strings.TrimSpace(s) != ""
@@ -1005,7 +1014,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
-		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "journalAccess", "interfaces", "storage",
+		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "journalAccess", "pfblockerngAccess", "interfaces", "storage",
 		"endpoints", "ports", "bus", "scripts", "sockets", "logs", "metrics", "health", "webui",
 	)
 	checkObj(m["scripts"], "/scripts", "render", "events", "reload")
@@ -1025,6 +1034,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 	})
 	checkObj(m["systemAccess"], "/systemAccess", "reasons")
 	checkObj(m["journalAccess"], "/journalAccess", "reasons")
+	checkObj(m["pfblockerngAccess"], "/pfblockerngAccess", "reasons")
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
 		checkObj(item, p, "name", "title", "zoneRequired")
 	})
@@ -1486,6 +1496,9 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	if m.JournalAccess != nil {
 		checkReasons(bad, "journalAccess", m.JournalAccess.Reasons)
 	}
+	if m.PfBlockerNGAccess != nil {
+		checkReasons(bad, "pfblockerngAccess", m.PfBlockerNGAccess.Reasons)
+	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
 		if rt.Profile != ProfileUnprivileged {
@@ -1506,6 +1519,10 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 		if m.JournalAccess != nil {
 			// The grant is for a rootless add-on's user; one with system access never needed it yet.
 			bad("/journalAccess", msg.New(manifestJournalAccessNeedsRootless))
+		}
+		if m.PfBlockerNGAccess != nil {
+			// The grant is a group of a rootless add-on's service, as the journal's is.
+			bad("/pfblockerngAccess", msg.New(manifestPfBlockerNGAccessNeedsRootless))
 		}
 		// The unprivileged profile may bind ports below 1024 and nothing more.
 		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}

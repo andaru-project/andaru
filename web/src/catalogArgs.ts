@@ -315,6 +315,9 @@ export interface CatalogArgs {
   "addons.notice.turnedOff": { name: string | number };
   "addons.notice.uninstalled.deleted": { name: string | number };
   "addons.notice.uninstalled.kept": { name: string | number };
+  "addons.pfblockerngAccess": Record<never, never>;
+  "addons.pfblockerngAccess.updateText": { name: string | number };
+  "addons.pfblockerngAccess.what": Record<never, never>;
   "addons.ports.add": Record<never, never>;
   "addons.ports.disabled": { name: string | number };
   "addons.ports.error.name": Record<never, never>;

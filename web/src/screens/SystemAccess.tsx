@@ -23,6 +23,15 @@ export function JournalAccessNote({ reasons }: { reasons?: string[] }) {
   );
 }
 
+// PfbAccessNote says an add-on asks pfBlockerNG about clients, and why, as its manifest says.
+export function PfbAccessNote({ reasons }: { reasons?: string[] }) {
+  return (
+    <ReasonsNote title={t('addons.pfblockerngAccess')} reasons={reasons}>
+      <Text size="sm">{t('addons.pfblockerngAccess.what')}</Text>
+    </ReasonsNote>
+  );
+}
+
 // shownReasons is a manifest's reasons that have text to show: the UI guards what the engine would never send.
 function shownReasons(reasons: unknown): string[] {
   return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : [];
@@ -52,12 +61,14 @@ interface ConfirmGrantsModalProps {
   systemAccess?: string[];
   // journalAccess is the update's reasons when it newly reads the journal.
   journalAccess?: string[];
+  // pfblockerngAccess is the update's reasons when it newly asks pfBlockerNG about clients.
+  pfblockerngAccess?: string[];
   onClose(): void;
   onConfirm(): void;
 }
 
-// ConfirmGrantsModal confirms a reviewed update that newly runs with system access or newly reads the journal.
-export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, onClose, onConfirm }: ConfirmGrantsModalProps) {
+// ConfirmGrantsModal confirms a reviewed update that newly runs with system access, reads the journal or asks pfBlockerNG.
+export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, pfblockerngAccess, onClose, onConfirm }: ConfirmGrantsModalProps) {
   // With no reasons, the sentence alone says it: a note would only repeat it.
   const journalReasons = shownReasons(journalAccess);
   const systemReasons = shownReasons(systemAccess);
@@ -82,6 +93,12 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
             <Text size="sm">{t('addons.journalAccess.updateText', { name })}</Text>
             <Text size="sm">{t('addons.journalAccess.unscrubbed')}</Text>
             {journalReasons.length > 0 && <ReasonsNote title={t('addons.journalAccess')} reasons={journalReasons} />}
+          </>
+        )}
+        {pfblockerngAccess && (
+          <>
+            <Text size="sm">{t('addons.pfblockerngAccess.updateText', { name })}</Text>
+            <PfbAccessNote reasons={pfblockerngAccess} />
           </>
         )}
         <Group justify="flex-end" gap="xs">

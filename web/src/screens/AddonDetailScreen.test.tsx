@@ -989,6 +989,81 @@ it('says an add-on reads every log on the box, and why, before installing it', a
   expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
 });
 
+it('says an add-on asks pfBlockerNG about clients, and why, before installing it', async () => {
+  const base = makeDetail({ installed: false, saved: undefined });
+  const detail = { ...base, manifest: { ...base.manifest, pfblockerngAccess: { reasons: ['Refuse clients that pfBlockerNG blocks.'] } } };
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': { items: [] },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+
+  const note = await screen.findByRole('note');
+  expect(within(note).getByText('Asks pfBlockerNG about clients')).toBeInTheDocument();
+  expect(within(note).getByText('pfBlockerNG answers whether an address is in a Deny group or banned by CrowdSec. The add-on cannot read or change anything else of pfBlockerNG.')).toBeInTheDocument();
+  expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Refuse clients that pfBlockerNG blocks.']);
+  expect(screen.queryByText('Reads every log on this firewall')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
+  expect(within(dialog).getByText('Asks pfBlockerNG about clients')).toBeInTheDocument();
+  expect(within(dialog).getByText('Refuse clients that pfBlockerNG blocks.')).toBeInTheDocument();
+});
+
+it('asks to confirm an update to a version that newly asks pfBlockerNG about clients', async () => {
+  const user = userEvent.setup();
+  const detail = makeDetail();
+  detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
+  detail.runtime.updateAvailable = true;
+  detail.update = {
+    manifestDigest: 'c'.repeat(64),
+    version: '2.0.0',
+    application: { name: 'SampleApp', version: '3.0.0' },
+    image: sampleDigest,
+    imageTag: 'v3.0.0',
+    staged: { present: true, staging: false, digest: sampleDigest },
+    manifest: { ...detail.manifest, version: '2.0.0', pfblockerngAccess: { reasons: ['Refuse clients that pfBlockerNG blocks.'] } },
+  };
+  const calls: string[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
+    '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
+    'PUT /api/v1/config/addons/org.andaru.sample?manifest=': () => {
+      calls.push('save update');
+      return jsonResponse(200, { state: 'saved', savedVersion: '2', version: '4', value: detail.saved });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Review update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
+  expect(within(dialog).getByText('This version of Sample Add-on asks pfBlockerNG about clients.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Refuse clients that pfBlockerNG blocks.')).toBeInTheDocument();
+  expect(within(dialog).queryByText('This version of Sample Add-on reads every log on this firewall.')).not.toBeInTheDocument();
+  expect(calls).toEqual([]);
+  await user.click(within(dialog).getByRole('button', { name: 'Install update' }));
+  await vi.waitFor(() => expect(calls).toEqual(['save update']));
+});
+
 it('refuses enabling an add-on still downloading', async () => {
   const base = makeDetail();
   const saved = { ...base.saved!, enabled: false };

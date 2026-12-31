@@ -219,3 +219,42 @@ func TestRenderRootlessAddonJournalAccess(t *testing.T) {
 	}
 	matchGolden(t, "addon-rootless-journal.service.golden", svc)
 }
+
+// A pfblockerngAccess grant mounts the folder of Core's SPOA socket read-only and keeps the service's pfb-spoa group for
+// the container: nothing of the journal's grant, and with it the group option once.
+func TestRenderRootlessAddonPfBlockerNGAccess(t *testing.T) {
+	service := func(grants string) string {
+		t.Helper()
+		manifest := strings.Replace(renderTestRootlessManifest, `"storage": [`, grants+` "storage": [`, 1)
+		res := rootlessFixtureOf(t, manifest, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, true)
+		if !res.Realizable {
+			t.Fatalf("findings: %+v", res.Findings)
+		}
+		for _, f := range res.Files {
+			if f.Path == "/run/systemd/system/andaru-addon-proxy.service" {
+				return f.Content
+			}
+		}
+		t.Fatal("no service")
+		return ""
+	}
+	const pfb, journal = `"pfblockerngAccess": { "reasons": ["Refuses listed clients."] },`, `"journalAccess": { "reasons": ["Ships the box's logs."] },`
+	const mount = " -v /run/pfblockerng-spoa:/run/andaru/pfblockerng-spoa:ro "
+	alone := service(pfb)
+	for _, want := range []string{" --group-add=keep-groups ", mount, "\nSupplementaryGroups=pfb-spoa\n"} {
+		if !strings.Contains(alone, want) {
+			t.Errorf("no %q in:\n%s", want, alone)
+		}
+	}
+	if strings.Contains(alone, "logreader") || strings.Contains(alone, "journal") {
+		t.Errorf("the journal's grant in:\n%s", alone)
+	}
+	both := service(pfb + journal)
+	if strings.Count(both, "--group-add=keep-groups") != 1 || !strings.Contains(both, mount) ||
+		!strings.Contains(both, "\nSupplementaryGroups=systemd-journal pfb-spoa\n") || !strings.Contains(both, "label=type:container_logreader_t") {
+		t.Errorf("both grants:\n%s", both)
+	}
+	if none := service(""); strings.Contains(none, "pfblockerng") || strings.Contains(none, "keep-groups") {
+		t.Errorf("without the grant:\n%s", none)
+	}
+}
