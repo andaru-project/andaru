@@ -97,11 +97,11 @@ function MessageAlert({ message }: { message: string }) {
   return <Alert ref={ref} tabIndex={-1} color="blue" role="status">{message}</Alert>;
 }
 
-// ConfirmButton ignores presses in its first second: it can appear right under the second tap of a double tap on Apply.
-function ConfirmButton({ onConfirm, ...props }: ButtonProps & { onConfirm(): void }) {
+// LateButton ignores presses in its first second: it can appear right under the second tap of a double tap on Apply.
+function LateButton({ onPress, ...props }: ButtonProps & { onPress(): void }) {
   const shown = useRef(Infinity);
   useEffect(() => { shown.current = performance.now(); }, []);
-  return <Button size="xs" {...props} onClick={() => { if (performance.now() - shown.current >= 1000) onConfirm(); }}>{t('pending.confirm')}</Button>;
+  return <Button size="xs" {...props} onClick={() => { if (performance.now() - shown.current >= 1000) onPress(); }} />;
 }
 
 // AwaitingCard stands where the Apply button was while an apply waits to be confirmed. pressed says that it was applied
@@ -109,7 +109,7 @@ function ConfirmButton({ onConfirm, ...props }: ButtonProps & { onConfirm(): voi
 function AwaitingCard({ pressed, connected, id, children }: { pressed: boolean; connected: boolean; id: string; children: ReactNode }) {
   const { ref, takes } = useAnswerFocus<HTMLHeadingElement>(pressed);
   return (
-    <Alert color={connected ? 'orange' : 'red'} role="group" aria-labelledby={id}>
+    <Alert color={connected ? 'orange' : 'red'} role="group" aria-label={t('changes.state.awaiting_confirmation')}>
       <Stack gap="xs">
         {/* A screen reader hears it once: with the focus, or as a status when the person is elsewhere. */}
         <div role={takes ? undefined : 'status'}><Title ref={ref} id={id} tabIndex={-1} order={3} size="h4" style={{ scrollMarginTop: '1rem' }}>{t('changes.state.awaiting_confirmation')}</Title></div>
@@ -226,7 +226,9 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
       // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
       const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits: code === 'APPLY_IN_PROGRESS' });
+      // But it can be the one that was in the way, which the shell has yet to see end.
+      const waits = code === 'APPLY_IN_PROGRESS';
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: !waits && newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -278,8 +280,12 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const applyShown = detail && changes;
   // An apply that came after says what became of a lost one, and one of the same version that went live disproves the refusal,
   // for good: it must not come back over the notice that this apply was rolled back.
-  const answered = refusal && [latest, ...state.applies.items].some((item) => item && newer(item.id, refusal.lastApply) && (refusal.lost || (refusal.waits && progress(item) === 2) || (item.savedVersion === refusal.version && ['awaiting_confirmation', 'confirmed', 'rolled_back'].includes(item.state))));
-  if (answered) setRefusal(null);
+  const answered = refusal && [latest, ...state.applies.items].find((item) => item && newer(item.id, refusal.lastApply) && (refusal.lost || (refusal.waits && item === latest && progress(item) === 2) || (item.savedVersion === refusal.version && !item.standby && ['awaiting_confirmation', 'confirmed', 'rolled_back'].includes(item.state))));
+  if (answered) {
+    setRefusal(null);
+    // The apply whose answer was lost is this page's own: its wait takes the focus like one that was answered.
+    if (refusal.lost && answered.savedVersion === refusal.version) setAnswer({ apply: answered });
+  }
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
   const awaiting = latest?.state === 'awaiting_confirmation';
@@ -304,7 +310,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Stack>
         </Alert>
       )}
-      {awaiting && <Alert color="orange" role="note"><Group justify="space-between"><Text size="sm">{t('changes.awaiting.top')}</Text><Button size="xs" variant="default" onClick={() => { const card = document.getElementById(awaitingId); card?.scrollIntoView({ block: 'center' }); card?.focus({ preventScroll: true }); }}>{t('changes.awaiting.show')}</Button></Group></Alert>}
+      {awaiting && canConfirm && <Alert color="orange" role="note"><Group justify="space-between"><Text size="sm">{t('changes.awaiting.top')}</Text><Button size="xs" variant="default" onClick={() => { const card = document.getElementById(awaitingId); card?.scrollIntoView({ block: 'center' }); card?.focus({ preventScroll: true }); }}>{t('changes.awaiting.show')}</Button></Group></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {/* Unless the refusal of the same version says it, below. */}
@@ -355,8 +361,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
             ? <Text size="sm">{t('changes.awaiting.live', { version: latest.savedVersion, deadline: remaining ? t('changes.awaiting.deadlineLeft', { deadline, remaining }) : deadline })}</Text>
             : <Alert color="red" p={0} title={t('changes.connectionLost')}>{t('changes.awaiting.lost', { deadline })}</Alert>}
           <Group>
-            {canConfirm && <ConfirmButton loading={busy === 'confirmation'} disabled={finishing || over} onConfirm={() => void finish(latest.id, 'confirmation')} />}
-            {canApply && <Button size="xs" color="red" variant="default" loading={busy === 'rollback'} disabled={finishing} onClick={() => void finish(latest.id, 'rollback')}>{t('pending.rollBack')}</Button>}
+            {canConfirm && <LateButton loading={busy === 'confirmation'} disabled={finishing || over} onPress={() => void finish(latest.id, 'confirmation')}>{t('pending.confirm')}</LateButton>}
+            {canApply && <LateButton color="red" variant="default" loading={busy === 'rollback'} disabled={finishing} onPress={() => void finish(latest.id, 'rollback')}>{t('pending.rollBack')}</LateButton>}
           </Group>
         </AwaitingCard>
       )}
