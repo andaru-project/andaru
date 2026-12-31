@@ -621,7 +621,7 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Wrap(apiDiagnosticFailed, err))
 		return
 	}
-	writeRawJSON(w, raw)
+	writeRawJSON(w, poller.JSONWithoutSecrets(raw, cfg.ResolvedSecrets))
 }
 
 // bodyReadTimeout bounds how long a client may take to send a request body.

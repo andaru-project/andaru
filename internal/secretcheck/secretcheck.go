@@ -122,7 +122,7 @@ var allowed = map[string][]string{
 		"internal/netplane/devices.Decode",            // devices' credentials, out of the document of a backup or settings repository
 		"cmd/netplane.runBackup",                      // a target's credentials, for the backup
 		"internal/netplane/proxy.typed",               // a target's credentials, for a job of andaru-netplane's and out of it
-		"internal/netplane/poller.WithoutSecrets",     // a target's credentials, for the error of its poll or diagnostic to scrub
+		"internal/netplane/poller.credentials",        // a target's credentials, to scrub from what it answers a poll or diagnostic
 	}, pkiMakers),
 	opKeep:    {},
 	opReflect: {},
