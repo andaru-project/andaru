@@ -281,6 +281,10 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Else net/http holds back an answer until the rest of the body has come, and with it one of the few connections
 	// of andaru-web.
 	_ = http.NewResponseController(w).EnableFullDuplex()
+	if r.ContentLength < 0 || r.ContentLength > MaxLogoutBody {
+		// net/http closes the connection when much of the body stays unread, but in full duplex it does not say so.
+		w.Header().Set("Connection", "close")
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -715,7 +715,7 @@ func TestRequestsLeaveTheirEngineConnectionClean(t *testing.T) {
 		for size, want := range map[int]string{
 			10:            "10 <nil>, trailer 0, last false",
 			bodyStart - 1: fmt.Sprintf("%d <nil>, trailer 0, last false", bodyStart-1),
-			100_000:       "100000 <nil>, trailer 0, last true",
+			100_000:       "100000 <nil>, trailer 0, last false",
 		} {
 			if w := ask(strings.NewReader(strings.Repeat("x", size))); w.Body.String() != want {
 				t.Errorf("%q, want %q", w.Body, want)

@@ -30,6 +30,9 @@ func TestARefusalDoesNotWaitForTheBody(t *testing.T) {
 		if err != nil || response.StatusCode != http.StatusForbidden { // no verified peer
 			t.Fatalf("%v, %v", response, err)
 		}
+		if !response.Close { // else andaru-web keeps it, and a later request goes out on it as it closes
+			t.Error("the answer does not say that the connection ends")
+		}
 	})
 }
 

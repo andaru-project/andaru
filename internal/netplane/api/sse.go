@@ -16,6 +16,9 @@ const (
 	eventsStreamUnsupported msg.Key = "netplane.events.streamUnsupported"
 )
 
+// AnswerTimeout is how long an answer may take to be written, for the server's WriteTimeout.
+const AnswerTimeout = 3 * time.Minute
+
 // streamWriteTimeout is how long each write of an event stream may take.
 const streamWriteTimeout = time.Minute
 
@@ -29,8 +32,8 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		writeKeyed(w, http.StatusInternalServerError, "STREAM_UNSUPPORTED", msg.New(eventsStreamUnsupported))
 		return
 	}
-	// Each write has this long, in place of the server's limit on a whole answer: a client that stops reading loses its
-	// stream.
+	// Each write has this long, in place of the server's limit on a whole answer. A client that stops reading loses its
+	// stream once the buffers on the way to it are full.
 	extend := func() { _ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(streamWriteTimeout)) }
 
 	w.Header().Set("Content-Type", "text/event-stream")

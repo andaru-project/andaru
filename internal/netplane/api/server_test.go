@@ -96,6 +96,29 @@ func (p pipes) Accept() (net.Conn, error) {
 func (p pipes) Close() error { close(p); return nil }
 func (pipes) Addr() net.Addr { return &net.TCPAddr{} }
 
+// An answer has its time from when it is ready: a slow device does not use it up.
+func TestASlowPollIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, conn := net.Pipe()
+		defer client.Close()
+		l := make(pipes)
+		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(2 * AnswerTimeout)
+			writeJSON(w, http.StatusOK, "read")
+		}), WriteTimeout: AnswerTimeout}
+		done := make(chan struct{})
+		go func() { defer close(done); _ = server.Serve(l) }()
+		defer func() { _ = server.Close(); <-done }()
+		l <- conn
+		if _, err := io.WriteString(client, "POST / HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		if response, err := http.ReadResponse(bufio.NewReader(client), nil); err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("%v, %v", response, err)
+		}
+	})
+}
+
 // An event stream outlives the server's write timeout for as long as it is read, and ends once it is not.
 func TestEventStreamAndTheWriteTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -112,6 +135,9 @@ func TestEventStreamAndTheWriteTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines := bufio.NewReader(client)
+		if status, err := lines.ReadString('\n'); err != nil || !strings.Contains(status, "200") {
+			t.Fatalf("%q, %v", status, err)
+		}
 		for alive := 0; alive < 20; { // 25 s apart
 			line, err := lines.ReadString('\n')
 			if err != nil {

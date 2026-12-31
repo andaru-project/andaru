@@ -37,6 +37,7 @@ func startResponder(addr string) (*responder, error) {
 func serveResponder(l net.Listener) *responder {
 	r := &responder{answers: map[string]string{}}
 	r.srv = &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
+	r.srv.SetKeepAlivesEnabled(false) // else a client keeps its connection for as long as it asks for anything
 	go func() {
 		if err := r.srv.Serve(connlimit.Connections().Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			_ = l.Close()

@@ -24,9 +24,6 @@ const bodyStart = engine.MaxLogoutBody + 1
 
 type sourceKey struct{}
 
-// longKey is whether more of a request's body follows than was read ahead.
-type longKey struct{}
-
 // dialBackend connects to the engine's socket; a variable only so that tests can connect in memory.
 var dialBackend = func(ctx context.Context, socket string) (net.Conn, error) {
 	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
@@ -54,8 +51,6 @@ func newProxy(backendSocket string) http.Handler {
 			stripUntrustedMetadata(request.Out.Header)
 			request.Out.Header.Del("Expect") // its body has begun to arrive
 			request.Out.Trailer = nil        // the engine reads none, and would take the rest of a long one for a request
-			// The engine closes the connection of a request that it refuses with much of the body unread, without saying so.
-			request.Out.Close = request.In.Context().Value(longKey{}).(bool)
 			request.Out.Header.Set(engine.WebSourceHeader, request.In.Context().Value(sourceKey{}).(string))
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -78,8 +73,7 @@ func newProxy(backendSocket string) http.Handler {
 			io.Reader
 			io.Closer
 		}{io.MultiReader(bytes.NewReader(start), body), body}
-		ctx := context.WithValue(r.Context(), sourceKey{}, source)
-		proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, longKey{}, len(start) == bodyStart)))
+		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sourceKey{}, source)))
 	})
 }
 

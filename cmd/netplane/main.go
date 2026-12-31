@@ -167,7 +167,7 @@ func runServe(args []string) error {
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 		// Else a client that reads no answer keeps its connection, of which there are only so many.
-		WriteTimeout: 3 * time.Minute,
+		WriteTimeout: api.AnswerTimeout,
 		IdleTimeout:  60 * time.Second,
 		// Request contexts end on SIGTERM so open SSE streams don't stall Shutdown for its full timeout.
 		BaseContext: func(net.Listener) context.Context { return ctx },

@@ -1,6 +1,7 @@
 package acme
 
 import (
+	"bufio"
 	"context"
 	"crypto"
 	"crypto/x509"
@@ -507,6 +508,26 @@ func (p pipes) Accept() (net.Conn, error) {
 }
 func (p pipes) Close() error { close(p); return nil }
 func (pipes) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A connection ends with its answer: a client that keeps asking for what is not there holds none of the few there are.
+func TestResponderEndsTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := make(pipes)
+		r := serveResponder(l)
+		defer r.close()
+		for _, request := range []string{"GET /.well-known/acme-challenge/unknown", "OPTIONS *"} {
+			client, server := net.Pipe()
+			defer client.Close()
+			l <- server
+			if _, err := io.WriteString(client, request+" HTTP/1.1\r\nHost: box\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			if response, err := http.ReadResponse(bufio.NewReader(client), nil); err != nil || !response.Close {
+				t.Errorf("%s: %v, %v", request, response, err)
+			}
+		}
+	})
+}
 
 // One client cannot keep the certificate authority from the responder: past its share, a connection is closed at once.
 func TestResponderLimitsOneClientsConnections(t *testing.T) {
