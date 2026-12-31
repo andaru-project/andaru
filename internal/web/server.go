@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/connlimit"
 )
 
 type Config struct {
@@ -152,10 +153,7 @@ func Serve(ctx context.Context, config Config) error {
 	}()
 	server := newServer(handler, served.get)
 	server.RegisterOnShutdown(endStreams)
-	done := make(chan error, len(listeners))
-	for _, listener := range listeners {
-		go func() { done <- server.Serve(tls.NewListener(listener, server.TLSConfig)) }()
-	}
+	done := serveAll(server, listeners)
 	select {
 	case err = <-done:
 		// One listener failed: the others stop with it, and systemd restarts the service.
@@ -177,6 +175,17 @@ func Serve(ctx context.Context, config Config) error {
 	return err
 }
 
+// serveAll serves each listener over TLS, all within the same connection limits. How each ends arrives on the
+// channel it returns.
+func serveAll(server *http.Server, listeners []net.Listener) <-chan error {
+	limiter := connlimit.Connections()
+	done := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		go func() { done <- server.Serve(tls.NewListener(limiter.Listener(listener), server.TLSConfig)) }()
+	}
+	return done
+}
+
 // newServer serves handler over TLS 1.3, with HTTP/2 offered first: a page's requests and its event stream share
 // one connection, which HTTP/1.1 would not let them do.
 func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)) *http.Server {
@@ -187,7 +196,13 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 		WriteTimeout:      180 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		ErrorLog:          log.New(io.Discard, "", 0),
+		// What one connection may ask at once, and send before anything reads it; the defaults are 250 and 1 MiB. The
+		// first alone bounds, for each connection, the requests that HTTP/2 itself refuses: the limit on open requests does
+		// not see them. A browser waits with what is over it.
+		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: 50, MaxReceiveBufferPerConnection: 64 << 10},
+		// net/http else answers "OPTIONS *" itself, past the limit on open requests.
+		DisableGeneralOptionsHandler: true,
+		ErrorLog:                     log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{
 			MinVersion:     tls.VersionTLS13,
 			GetCertificate: getCertificate,
@@ -322,7 +337,7 @@ func newHandler(backendSocket, assetsDirectory string, origins, hosts map[string
 		}
 		serveIndex(w, r, assetsDirectory)
 	})
-	return securityHeaders(validatePublicRequest(router, origins, hosts)), nil
+	return connlimit.Requests().Handler(securityHeaders(validatePublicRequest(router, origins, hosts))), nil
 }
 
 // cspNoncePlaceholder is the nonce the build writes into index.html (vite.config.ts, html.cspNonce): each page

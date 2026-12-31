@@ -77,33 +77,33 @@ export function DeviceDetailScreen({
     error: null,
   });
 
-  // A refresh reads the device again and leaves the read before it running: with answers slower than the refreshes, the page
-  // would never show. An answer about the open device counts unless a later one is there.
-  const reads = useRef({ deviceId, sent: 0, answered: 0 });
+  // A refresh that comes while the device is being read waits for that answer and then reads once more. With answers
+  // slower than the refreshes, reads would otherwise pile up. Leaving the device drops its read.
+  const reading = useRef<{ id: string; again: boolean } | null>(null);
+  useEffect(() => () => { reading.current = null; }, []);
   useEffect(() => {
-    reads.current.deviceId = deviceId;
-    if (!deviceId) return;
-    const read = ++reads.current.sent;
-    const counts = () => {
-      if (reads.current.deviceId !== deviceId || read < reads.current.answered) return false;
-      reads.current.answered = read;
-      return true;
+    if (deviceId && reading.current?.id === deviceId) {
+      reading.current.again = true;
+      return;
+    }
+    const read = { id: deviceId, again: false };
+    reading.current = deviceId ? read : null;
+    const run = async () => {
+      while (reading.current === read) {
+        read.again = false;
+        let detail: DeviceDetail | null = null;
+        let error: string | null = null;
+        try {
+          detail = await api.getDevice(deviceId);
+        } catch (e) {
+          error = e instanceof Error ? e.message : String(e);
+        }
+        if (reading.current !== read) return;
+        setFetched((prev) => ({ id: deviceId, detail: detail ?? (prev.id === deviceId ? prev.detail : null), error }));
+        if (!read.again) reading.current = null;
+      }
     };
-    api
-      .getDevice(deviceId)
-      .then((res) => {
-        if (!counts()) return;
-        setFetched({ id: deviceId, detail: res, error: null });
-      })
-      .catch((e) => {
-        if (!counts()) return;
-        const msg = e instanceof Error ? e.message : String(e);
-        setFetched((prev) => ({
-          id: deviceId,
-          detail: prev.id === deviceId ? prev.detail : null,
-          error: msg,
-        }));
-      });
+    void run();
   }, [deviceId, refreshNonce]);
 
   const detail = fetched.id === deviceId ? fetched.detail : null;

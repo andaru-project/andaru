@@ -16,7 +16,7 @@ const sampleManifest = {
   savedVersion: '12',
   scopes: ['configuration', 'users', 'configurationSecrets'],
   payloads: {
-    'config.json': { schemaVersion: 4, size: 1024, sha256: 'aa' },
+    'config.json': { schemaVersion: 5, size: 1024, sha256: 'aa' },
     'users.json': { schemaVersion: 1, size: 512, sha256: 'bb' },
     'configuration-secrets.json': { schemaVersion: 1, size: 256, sha256: 'cc' },
   },

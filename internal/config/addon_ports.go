@@ -157,12 +157,17 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)
 	}
 }
 
-// hostListener is a port the firewall's own services listen on: on addrs, or on every address when addrs is nil.
+// hostListener is a port the firewall's own services listen on: on addrs, or, when addrs is nil, on every address unless
+// offLoopback is set.
 type hostListener struct {
 	protocol string
 	port     int
 	what     string
 	addrs    []netip.Addr
+	// idle: the configuration does not run the service, whose port is reserved all the same.
+	idle bool
+	// offLoopback: the service listens on addresses that are not known here, none of them 127.0.0.1.
+	offLoopback bool
 }
 
 // The listeners named in English words; the others are named by their protocol's name.
@@ -179,7 +184,7 @@ const (
 // opens. The metrics are not among them: they listen on the addresses of their segments only.
 func UnboundPortTaken(value []byte) []FieldError {
 	var d declaration
-	if json.Unmarshal(value, &d) != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
+	if json.Unmarshal(value, &d) != nil || !d.unboundBehindPfB() {
 		return nil
 	}
 	d.reserveUnbound = true
@@ -188,27 +193,82 @@ func UnboundPortTaken(value []byte) []FieldError {
 	return slices.Concat(out, validateWireGuard(&d), validateSSH(&d), validateOpenVPN(&d))
 }
 
+// unboundBehindPfB is whether Unbound has its port on loopback.
+func (d *declaration) unboundBehindPfB() bool { return d.DNS != nil && d.DNS.Mode != render.DNSForward }
+
+// AddonEndpointPortsTaken are the endpoints of enabled add-ons in value, a saved configuration as RealizationInput has it,
+// on a port that one of the firewall's own services has where the endpoint listens. As with UnboundPortTaken, an apply is
+// refused for them, not a save. An add-on without its manifest in catalog is the renderer's to refuse.
+func AddonEndpointPortsTaken(value []byte, catalog *addon.Catalog) (out []FieldError) {
+	var d declaration
+	if json.Unmarshal(value, &d) != nil {
+		return nil
+	}
+	d.reserveUnbound = d.unboundBehindPfB()
+	listeners := hostListeners(&d)
+	for i, a := range d.Addons {
+		m, ok := catalog.ByID(a.ID)
+		if !ok || catalog.PinUnavailable(a.ID) || !a.Enabled || !a.installed() {
+			continue
+		}
+		for _, ep := range m.Endpoints {
+			port, _ := m.EndpointPort(ep.Name, a.Settings)
+			protocol := "tcp"
+			if ep.Protocol == "udp" {
+				protocol = "udp"
+			}
+			j := slices.IndexFunc(listeners, func(l hostListener) bool {
+				return l.protocol == protocol && l.port == port && !l.idle && (ep.Exposure != addon.ExposureInternal || l.onLoopback())
+			})
+			if j < 0 {
+				continue
+			}
+			path := fmt.Sprintf("/addons/%d", i)
+			if ep.PortSetting != "" {
+				path += "/settings" + ep.PortSetting
+			}
+			out = append(out, fieldError(path, portTaken(listeners[j], protocol)))
+		}
+	}
+	return out
+}
+
+// onLoopback is whether l takes its port there.
+func (l hostListener) onLoopback() bool {
+	return l.addrs == nil && !l.offLoopback || slices.ContainsFunc(l.addrs, netip.Addr.IsLoopback)
+}
+
 // hostListeners are the ports the firewall's own services take. The services that listen on every address count
 // as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener {
-		return hostListener{protocol, port, what, nil}
+		return hostListener{protocol: protocol, port: port, what: what}
 	}
-	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
+	at := func(protocol string, port int, what string, addrs ...netip.Addr) hostListener {
+		return hostListener{protocol: protocol, port: port, what: what, addrs: addrs}
+	}
+	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	out := []hostListener{
+		// Without the DNS service, systemd-resolved has it on addresses of its own (resolvedListens), which a socket on
+		// 127.0.0.1 binds beside.
+		{protocol: "tcp", port: 53, what: "DNS", offLoopback: d.DNS == nil}, {protocol: "udp", port: 53, what: "DNS", offLoopback: d.DNS == nil},
+		{protocol: "udp", port: 67, what: "DHCP", idle: len(d.DHCP) == 0, offLoopback: true},
+		{protocol: "udp", port: 547, what: "DHCPv6", idle: len(d.DHCP6) == 0, offLoopback: true},
 		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
-		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
+		{protocol: "udp", port: 68, what: "DHCP", offLoopback: true}, {protocol: "udp", port: 546, what: "DHCPv6", offLoopback: true},
 		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
-		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
+		at("udp", 323, "chrony", loopback, netip.IPv6Loopback()),
+	}
 	if d.reserveUnbound {
-		unbound := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
-		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, unboundListener, unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, unboundListener, unbound})
+		unbound := netip.MustParseAddr(pfblockerng.UnboundAddress)
+		out = append(out, at("tcp", pfblockerng.UnboundProxyPort, unboundListener, unbound), at("udp", pfblockerng.UnboundProxyPort, unboundListener, unbound))
 	}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
-	// The web interface listens on the management segment's addresses only, or everywhere when it has none; in
-	// management recovery, on a recovery segment's.
-	web := hostListener{"tcp", 8443, webListener, nil}
+	// The web interface listens on the management segment's addresses only; in management recovery, on a recovery
+	// segment's.
+	web := every("tcp", 8443, webListener)
 	if d.Management != nil {
 		for _, s := range d.Segments {
 			if s.ID == d.Management.Segment {
@@ -225,6 +285,7 @@ func hostListeners(d *declaration) []hostListener {
 			}
 		}
 	}
+	web.idle = web.addrs == nil // it runs on addresses that it is given only
 	out = append(out, web)
 	for _, w := range d.VPN.WireGuard {
 		if w.Enabled {
@@ -244,14 +305,14 @@ func hostListeners(d *declaration) []hostListener {
 			out = append(out, every("tcp", 2869, "UPnP"), every("udp", 1900, "UPnP"))
 		}
 		if d.UPnP.NATPMP {
-			out = append(out, every("udp", 5351, "NAT-PMP"))
+			out = append(out, hostListener{protocol: "udp", port: 5351, what: "NAT-PMP", offLoopback: true})
 		}
 	}
 	if d.Metrics != nil && d.Metrics.Enabled {
-		out = append(out, every("tcp", d.Metrics.Port, metricsListener))
+		out = append(out, hostListener{protocol: "tcp", port: d.Metrics.Port, what: metricsListener, offLoopback: true})
 		if d.Metrics.NodeExporter {
 			// On loopback, which a socket bound to an interface's wildcard address still collides with.
-			out = append(out, hostListener{"tcp", MetricsNodeExporterPort, nodeExporterListener, []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}})
+			out = append(out, at("tcp", MetricsNodeExporterPort, nodeExporterListener, loopback))
 		}
 	}
 	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Enabled && o.Challenge.HTTP01 != nil }) {

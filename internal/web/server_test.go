@@ -20,6 +20,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"golang.org/x/net/http2"
+
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -461,6 +463,34 @@ func TestServerOffersHTTP2(t *testing.T) {
 			t.Errorf("served %s, want %s", body, want)
 		}
 	}
+
+	// net/http answers this one itself, past the limit on open requests, unless told not to.
+	peer, err := tls.Dial("tcp", listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	_, _ = io.WriteString(peer, "OPTIONS * HTTP/1.1\r\nHost: box\r\nConnection: close\r\n\r\n")
+	if answer, _ := io.ReadAll(peer); !strings.HasSuffix(string(answer), "HTTP/1.1") {
+		t.Errorf("OPTIONS * did not reach the handler: %q", answer)
+	}
+
+	// Requests that HTTP/2 itself refuses never reach that limit: only this one, for each connection, bounds them.
+	peer, err = tls.Dial("tcp", listener.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	_, _ = io.WriteString(peer, http2.ClientPreface)
+	frames := http2.NewFramer(peer, peer)
+	_ = frames.WriteSettings()
+	frame, err := frames.ReadFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := frame.(*http2.SettingsFrame).Value(http2.SettingMaxConcurrentStreams); n != 50 {
+		t.Errorf("%d requests at once on a connection, want 50", n)
+	}
 }
 
 func writePair(t *testing.T, dir, name, cn string) (certPath, keyPath string) {
@@ -538,3 +568,168 @@ func TestCertificateReloadKeepsConnections(t *testing.T) {
 		t.Fatalf("removed override: %v %q", err, subject())
 	}
 }
+
+// remoteConn is a connection in memory from another machine.
+type remoteConn struct{ net.Conn }
+
+func (remoteConn) LocalAddr() net.Addr  { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 254), Port: 443} }
+func (remoteConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 50000} }
+
+// Before anyone signs in, one client gets its share of the connections, over all listeners: the next is closed at once.
+func TestOneClientsConnectionsAreLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first, second := newMemListener(), newMemListener()
+		server := newServer(http.NotFoundHandler(), nil)
+		done := serveAll(server, []net.Listener{first, second})
+		defer func() { _ = server.Close(); <-done; <-done }()
+		deadline := time.Now().Add(time.Second) // an accepted one waits 5 s for its handshake
+		open := func(l *memListener) net.Conn {
+			client, server := net.Pipe()
+			_ = client.SetReadDeadline(deadline)
+			l.conns <- remoteConn{server}
+			return client
+		}
+		var clients []net.Conn
+		for range 128 {
+			clients = append(clients, open(first))
+		}
+		synctest.Wait() // the first listener has counted them all
+		for i, client := range append(clients, open(second)) {
+			defer client.Close()
+			if _, err := client.Read(make([]byte, 1)); (err == io.EOF) != (i == 128) {
+				t.Fatalf("connection %d: %v, want only the last closed", i, err)
+			}
+		}
+	})
+}
+
+// A connection carries many requests at once over HTTP/2, so those of one client are limited too, before it signs in.
+func TestOneClientsRequestsAreLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		previous, end := dialBackend, make(chan struct{})
+		defer func() { close(end); synctest.Wait(); dialBackend = previous }()
+		dialBackend = func(context.Context, string) (net.Conn, error) { <-end; return nil, net.ErrClosed }
+		assets := t.TempDir()
+		if err := os.WriteFile(filepath.Join(assets, "index.html"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := newHandler("/unused", assets, nil, map[string]struct{}{"box": {}}, context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut := 0
+		ask := func() {
+			defer func() {
+				if recover() == http.ErrAbortHandler {
+					cut++
+				}
+			}()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://box/api/v1/session", nil))
+		}
+		for range 256 {
+			go ask()
+		}
+		synctest.Wait()
+		if cut != 0 {
+			t.Fatalf("%d of 256 requests cut off", cut)
+		}
+		if ask(); cut != 1 {
+			t.Fatal("one request too many was not cut off")
+		}
+	})
+}
+
+// An unfinished request holds no connection to the engine: with many of them open, another client's is answered.
+func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engineListener := newMemListener()
+		previous := dialBackend
+		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/refused" {
+				_ = http.NewResponseController(w).EnableFullDuplex() // as the engine does
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			body, err := io.ReadAll(r.Body)
+			_, _ = fmt.Fprintf(w, "%d bytes, %v%s", len(body), err, r.Header.Get("Expect"))
+		})}
+		go func() { _ = backend.Serve(engineListener) }()
+		end := make(chan struct{})
+		defer func() {
+			close(end)
+			synctest.Wait()
+			_ = backend.Close()
+			time.Sleep(time.Second) // on the bubble's clock: net/http waits half of it before it closes a connection
+			dialBackend = previous
+		}()
+		h := newProxy("/unused")
+		ask := func(path string, body io.Reader, length int64) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/"+path, body)
+			r.ContentLength = length
+			r.Header.Set("Expect", "100-continue") // answered here, and not once more by the engine
+			w := httptest.NewRecorder()
+			go h.ServeHTTP(w, r)
+			return w
+		}
+		for range 100 { // more than the connections to the engine
+			ask("session", io.MultiReader(strings.NewReader(strings.Repeat("x", engine.MaxLogoutBody)), waitReader(end)), engine.MaxLogoutBody+1)
+			ask("refused", io.MultiReader(strings.NewReader(strings.Repeat("x", 2*bodyStart)), waitReader(end)), 100_000)
+		}
+		time.Sleep(time.Second) // on the bubble's clock: net/http closes a connection with an unfinished request after half of it
+		for _, size := range []int{0, 10, 100_000} {
+			w := ask("session", strings.NewReader(strings.Repeat("x", size)), int64(size))
+			synctest.Wait()
+			if want := fmt.Sprintf("%d bytes, <nil>", size); w.Body.String() != want {
+				t.Errorf("%q, want %q", w.Body, want)
+			}
+		}
+	})
+}
+
+// A request leaves nothing on its connection to the engine that the next one would meet: no trailer, and no connection
+// that the engine closes because it refused the request with much of the body unread.
+func TestRequestsLeaveTheirEngineConnectionClean(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engineListener := newMemListener()
+		previous := dialBackend
+		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n, err := io.Copy(io.Discard, r.Body)
+			_, _ = fmt.Fprintf(w, "%d %v, trailer %d, last %v", n, err, len(r.Trailer), r.Close)
+		})}
+		go func() { _ = backend.Serve(engineListener) }()
+		defer func() {
+			_ = backend.Close()
+			synctest.Wait()
+			dialBackend = previous
+		}()
+		h := newProxy("/unused")
+		ask := func(body io.Reader) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/session", body)
+			r.ContentLength, r.Trailer = -1, http.Header{"X-Long": {strings.Repeat("x", 8000)}}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		for size, want := range map[int]string{
+			10:            "10 <nil>, trailer 0, last false",
+			bodyStart - 1: fmt.Sprintf("%d <nil>, trailer 0, last false", bodyStart-1),
+			100_000:       "100000 <nil>, trailer 0, last false",
+		} {
+			if w := ask(strings.NewReader(strings.Repeat("x", size))); w.Body.String() != want {
+				t.Errorf("%q, want %q", w.Body, want)
+			}
+		}
+		cut := make(waitReader)
+		close(cut)
+		if w := ask(io.MultiReader(strings.NewReader("x"), cut)); w.Code != http.StatusBadRequest {
+			t.Errorf("a body cut short: %d %s", w.Code, w.Body)
+		}
+	})
+}
+
+// waitReader has nothing to read until it is closed, and then fails.
+type waitReader chan struct{}
+
+func (r waitReader) Read([]byte) (int, error) { <-r; return 0, io.ErrUnexpectedEOF }

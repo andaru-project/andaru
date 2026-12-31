@@ -69,7 +69,8 @@ func TestMetricsValidation(t *testing.T) {
 	})
 }
 
-// The listener takes its port on every address, and node_exporter 9199 on loopback, so an add-on may take neither.
+// The listener takes its port on whichever addresses it has, and node_exporter 9199 on loopback, so an add-on's
+// ports may take neither.
 func TestMetricsPortIsAHostListener(t *testing.T) {
 	d := metricsFixture(t, nil)
 	listeners := hostListeners(func() *declaration { got := accepted(t, d); return &got }())

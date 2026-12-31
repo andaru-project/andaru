@@ -214,6 +214,31 @@ func (s *solver) normalizePort(devID, portName string) (normName string, isLag b
 	return portName, false, []string{}, s.linkSpeed[k]
 }
 
+// announcedPort returns the name that devID's own driver gives the port or LAG that its LLDP announces as name, which may
+// be spelled another way. What fits none, or more than one, stays as it is. Labels and MAC addresses do not count: a label
+// is free text and often names the far end, interfaces share addresses, and a wrong port is worse than an unknown one.
+func (s *solver) announcedPort(devID, name string) string {
+	fold := func(n string) string { return strings.ToLower(strings.Join(strings.Fields(n), "")) }
+	found := map[string]bool{}
+	for _, l := range s.state.Links {
+		if l.DeviceID == devID && fold(l.IfName) == fold(name) {
+			found[l.IfName] = true
+		}
+	}
+	for _, g := range s.state.LagGroups {
+		if g.DeviceID == devID && fold(g.Name) == fold(name) {
+			found[g.Name] = true
+		}
+	}
+	if len(found) != 1 {
+		return name
+	}
+	for port := range found {
+		name = port
+	}
+	return name
+}
+
 // resolvePeer finds the device an LLDP neighbor names, by chassis MAC, management IP or name.
 func (s *solver) resolvePeer(chassisID, mgmtIP, sysName string) string {
 	if chassisID != "" {
@@ -328,7 +353,7 @@ func (s *solver) lldpEdges() {
 			continue
 		}
 		localName, localLag, members, spd := s.normalizePort(n.DeviceID, n.LocalLink)
-		remoteName, remoteLag, rMembers, rSpd := s.normalizePort(peerID, n.RemotePort)
+		remoteName, remoteLag, rMembers, rSpd := s.normalizePort(peerID, s.announcedPort(peerID, n.RemotePort))
 
 		pk := makePair(n.DeviceID, peerID)
 		kind := EdgeWired

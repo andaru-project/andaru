@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/netplane/api"
 	"github.com/andaru-project/andaru/internal/netplane/config"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -163,18 +164,23 @@ func runServe(args []string) error {
 	})
 
 	httpSrv := &http.Server{
-		Addr:              cfg.Server.Listen,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// Else a client that reads no answer keeps its connection, of which there are only so many.
+		WriteTimeout: api.AnswerTimeout,
+		IdleTimeout:  60 * time.Second,
 		// Request contexts end on SIGTERM so open SSE streams don't stall Shutdown for its full timeout.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
+	listener, err := net.Listen("tcp", cfg.Server.Listen)
+	if err != nil {
+		return err
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("netplane server listening", "addr", cfg.Server.Listen, "version", Version, "targets", len(cfg.Targets), "drivers", reg.Kinds())
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(connlimit.Connections().Listener(listener)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)

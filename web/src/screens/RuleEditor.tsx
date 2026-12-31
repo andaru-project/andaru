@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Anchor, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { ruleLists, useDynamicAliasTracker } from '../dynamicAlias';
@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
+import { SaveAlert } from './SaveAlert';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 interface RuleEditorProps {
@@ -106,7 +107,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
     <Drawer opened onClose={onClose} position="right" size="md" title={rule ? t('rules.editor.editTitle', { name: rule.name }) : t('rules.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('rules.editor.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('rules.editor.notSaved')}>{failure}</SaveAlert>}
           {!rule && <Text size="sm" c="dimmed">{t('rules.editor.newHint')}</Text>}
           {/* What is sent is what the form held when Save was pressed: nothing is typed over it meanwhile. */}
           <Fieldset variant="unstyled" disabled={busy}>

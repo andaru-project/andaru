@@ -78,7 +78,7 @@ func newResetBench(t *testing.T) *[]config.InstallSeed {
 func keptTestLAN(t *testing.T) []byte {
 	t.Helper()
 	const lnk, seg, zon = "lnk_00000001-0000-4000-8000-000000000001", "seg_00000001-0000-4000-8000-000000000001", "zon_00000001-0000-4000-8000-000000000001"
-	closure, err := config.LANClosure([]byte(`{"schemaVersion":4,"management":{"segment":"` + seg + `"},
+	closure, err := config.LANClosure([]byte(`{"schemaVersion":5,"management":{"segment":"` + seg + `"},
 		"links":[{"id":"` + lnk + `","name":"lan0","kind":"ethernet","permanentMac":"52:54:00:aa:bb:01","mtu":1500,"enabled":true}],
 		"segments":[{"id":"` + seg + `","name":"Management LAN","link":"` + lnk + `","zone":"` + zon + `","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}],
 		"zones":[{"id":"` + zon + `","name":"LAN"}]}`))

@@ -107,7 +107,10 @@ func (s *Store) Put(ctx context.Context, name Name, body []byte, replace bool) e
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, final)
+	if err = os.Rename(tmp, final); err != nil {
+		return err
+	}
+	return syncDir(dir) // or the old copy is back when the power fails
 }
 
 func (s *Store) Read(name Name) ([]byte, error) {
@@ -138,7 +141,10 @@ func (s *Store) privateDir(path string, create bool) error {
 		if !create {
 			return err
 		}
-		return os.Mkdir(path, 0o700)
+		if err = os.Mkdir(path, 0o700); err != nil {
+			return err
+		}
+		return syncDir(filepath.Dir(path))
 	}
 	if err != nil {
 		return err
@@ -152,6 +158,14 @@ func (s *Store) privateDir(path string, create bool) error {
 		return errors.New("kept copy directory is not private")
 	}
 	return nil
+}
+
+func syncDir(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func validName(name Name) bool {

@@ -333,7 +333,8 @@ func TestOutputOrderIsCanonical(t *testing.T) {
 	bridge := fileEnding(t, result, "br000000050000.network").Content
 	for content, ordered := range map[string][]string{
 		parent: {"VLAN=vlc31dd781eea4", "VLAN=vlc4829344dc28"},
-		bridge: {"Address=192.0.2.1/24", "Address=192.0.2.9/24", "Address=2001:db8:0:1::1/64", "Address=2001:db8:0:9::1/64", "Prefix=2001:db8:0:1::/64", "Prefix=2001:db8:0:9::/64"},
+		// A segment's addresses keep the order given, the first being the primary one.
+		bridge: {"Address=192.0.2.9/24", "Address=192.0.2.1/24", "Address=2001:db8:0:9::1/64", "Address=2001:db8:0:1::1/64", "Prefix=2001:db8:0:1::/64", "Prefix=2001:db8:0:9::/64"},
 	} {
 		last := -1
 		for _, line := range ordered {

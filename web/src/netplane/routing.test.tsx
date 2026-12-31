@@ -163,32 +163,7 @@ describe('Ingress base href routing', () => {
     expect(spy).toHaveBeenCalledWith(rawId);
   });
 
-  it('shows a device whose answers take longer than the refreshes, and never an older answer over a newer one', async () => {
-    const answers: Array<(name: string) => void> = [];
-    vi.spyOn(api, 'getDevice').mockImplementation((id) => new Promise((resolve) => {
-      answers.push((name) => resolve(detailOf(id, name)));
-    }));
-    const page = (path: string, refreshNonce: number) => (
-      <MantineProvider theme={testTheme}>
-        <MemoryRouter key={path} initialEntries={[path]}>
-          <DeviceDetailScreen devices={[]} state={null} topology={null} flow={null} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} refreshNonce={refreshNonce} />
-        </MemoryRouter>
-      </MantineProvider>
-    );
-    setRoutePrefix('/network');
-    const { rerender } = render(page(devicePath('a'), 0));
-    rerender(page(devicePath('a'), 1));
-    rerender(page(devicePath('a'), 2));
-    expect(answers).toHaveLength(3);
-    await act(async () => { answers[1]('Second'); });
-    expect(screen.getByRole('heading', { name: 'Second' })).toBeInTheDocument();
-    await act(async () => { answers[0]('First'); });
-    expect(screen.getByRole('heading', { name: 'Second' })).toBeInTheDocument();
-    await act(async () => { answers[2]('Third'); });
-    expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument();
-  });
-
-  it('keeps the word that the last refresh failed when an older answer comes', async () => {
+  it('reads a device once more after a slow answer, however many refreshes came meanwhile', async () => {
     const reads: Array<{ resolve(detail: DeviceDetail): void; reject(error: Error): void }> = [];
     vi.spyOn(api, 'getDevice').mockImplementation(() => new Promise((resolve, reject) => { reads.push({ resolve, reject }); }));
     const page = (refreshNonce: number) => (
@@ -199,14 +174,30 @@ describe('Ingress base href routing', () => {
       </MantineProvider>
     );
     setRoutePrefix('/network');
-    const { rerender } = render(page(0));
-    await act(async () => { reads[0].resolve(detailOf('a', 'Device a')); });
+    const { rerender, unmount } = render(page(0));
     rerender(page(1));
     rerender(page(2));
-    await act(async () => { reads[2].reject(new Error('Too slow')); });
-    expect(screen.getByText(/Too slow/)).toBeInTheDocument();
-    await act(async () => { reads[1].resolve(detailOf('a', 'Device a')); });
-    expect(screen.getByText(/Too slow/)).toBeInTheDocument();
+    expect(reads).toHaveLength(1);
+    await act(async () => { reads[0].resolve(detailOf('a', 'First')); });
+    expect(screen.getByRole('heading', { name: 'First' })).toBeInTheDocument();
+    expect(reads).toHaveLength(2);
+    // A read that fails is followed by the one that was asked for meanwhile, too.
+    rerender(page(3));
+    await act(async () => { reads[1].reject(new Error('Too slow')); });
+    expect(screen.getByText('Too slow')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'First' })).toBeInTheDocument();
+    expect(reads).toHaveLength(3);
+    await act(async () => { reads[2].resolve(detailOf('a', 'Third')); });
+    expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument();
+    expect(screen.queryByText('Too slow')).not.toBeInTheDocument();
+    // Nothing was asked for since, so nothing is read until the next refresh.
+    expect(reads).toHaveLength(3);
+    rerender(page(4));
+    expect(reads).toHaveLength(4);
+    rerender(page(5));
+    unmount();
+    await act(async () => { reads[3].resolve(detailOf('a', 'Fourth')); });
+    expect(reads).toHaveLength(4);
   });
 
   it('shows no answer about the device that was open before', async () => {

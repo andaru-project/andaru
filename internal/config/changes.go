@@ -273,11 +273,11 @@ type savedState struct {
 	Secrets                secretDocument
 	Versions               map[objectKey]objectVersion
 	configBody, secretBody []byte
-	// legacy says the version was saved in a form before schema 4, and origin which of its rules were split
-	// from which: see decodeSaved.
-	legacy bool
+	// stored is the schema the version was saved in, and origin which of its rules were split from which: see
+	// decodeSaved.
+	stored int
 	origin map[string]string
-	// storedBody is the version's document as the store holds it, which for a legacy version is not configBody.
+	// storedBody is the version's document as the store holds it, which for an earlier schema is not configBody.
 	storedBody []byte
 	// questions are the decisions the version's upgrade met, read with their provisional choices.
 	questions []Question
@@ -296,7 +296,7 @@ type preparedChange struct {
 }
 
 func initialState() savedState {
-	return savedState{Version: "0", Config: emptyDeclaration(), Secrets: emptySecrets(), Versions: map[objectKey]objectVersion{}}
+	return savedState{Version: "0", stored: schemaVersion, Config: emptyDeclaration(), Secrets: emptySecrets(), Versions: map[objectKey]objectVersion{}}
 }
 
 // Ordered collections keep their order; their list is versioned under {collection, collection}.

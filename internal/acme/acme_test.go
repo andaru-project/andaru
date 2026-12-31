@@ -1,6 +1,7 @@
 package acme
 
 import (
+	"bufio"
 	"context"
 	"crypto"
 	"crypto/x509"
@@ -494,4 +495,59 @@ func TestCAErrorsHoldNoURL(t *testing.T) {
 			}
 		}
 	}
+}
+
+// pipes is a listener whose connections the test makes, in memory.
+type pipes chan net.Conn
+
+func (p pipes) Accept() (net.Conn, error) {
+	if c, ok := <-p; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+func (p pipes) Close() error { close(p); return nil }
+func (pipes) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A connection ends with its answer: a client that keeps asking for what is not there holds none of the few there are.
+func TestResponderEndsTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := make(pipes)
+		r := serveResponder(l)
+		defer r.close()
+		for _, request := range []string{"GET /.well-known/acme-challenge/unknown", "OPTIONS *"} {
+			client, server := net.Pipe()
+			defer client.Close()
+			l <- server
+			if _, err := io.WriteString(client, request+" HTTP/1.1\r\nHost: box\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			if response, err := http.ReadResponse(bufio.NewReader(client), nil); err != nil || !response.Close {
+				t.Errorf("%s: %v, %v", request, response, err)
+			}
+		}
+	})
+}
+
+// One client cannot keep the certificate authority from the responder: past its share, a connection is closed at once.
+func TestResponderLimitsOneClientsConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := make(pipes)
+		r := serveResponder(l)
+		defer r.close()
+		deadline := time.Now().Add(time.Second) // an accepted one waits 5 s for its request
+		var clients []net.Conn
+		for range 128 + 1 {
+			client, server := net.Pipe()
+			defer client.Close()
+			_ = client.SetReadDeadline(deadline)
+			l <- server
+			clients = append(clients, client)
+		}
+		for i, client := range clients {
+			if _, err := client.Read(make([]byte, 1)); (err == io.EOF) != (i == 128) {
+				t.Fatalf("connection %d: %v, want only the last closed", i, err)
+			}
+		}
+	})
 }

@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import { CertificateSelect } from './CertificateSelect';
+import { SaveAlert } from './SaveAlert';
 import { SegmentCheckboxes } from './SegmentCheckboxes';
 import { ZoneBadge, ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
@@ -213,7 +214,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('management.saveFailed')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('management.saveFailed')}>{failure}</SaveAlert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <Select
@@ -456,7 +457,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
               )}
             </Group>
 
-            {openError && <Alert color="red" role="alert" title={t('management.openFailed')} withCloseButton onClose={() => setOpenError('')}>{openError}</Alert>}
+            {openError && <SaveAlert title={t('management.openFailed')} withCloseButton onClose={() => setOpenError('')}>{openError}</SaveAlert>}
 
             {!mgmt ? (
               <Alert color="orange" role="status" title={t('management.unset.title')}>
