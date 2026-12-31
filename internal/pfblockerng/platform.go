@@ -160,7 +160,7 @@ func (p Platform) Document() []byte {
 	dns.ACLs.OpenListeners = append([]string{}, p.Open...)
 	dns.DHCP.Static.docSection = loaded
 	dns.DHCP.Static.Maps = append([]Name{}, p.Static...)
-	d.setLeases(nil)
+	d.setClients(nil)
 	// What a policy for a client refers to: Andaru has Core judge none.
 	d.Aliases, d.Schedules = absent, absent
 	return d.encode()
@@ -190,10 +190,11 @@ func (d *document) encode() []byte {
 	return append(raw, '\n')
 }
 
-// setLeases gives d the names of DHCP clients, and the firewall log those and the static ones. They state no end: the lease sync takes an ended one out, as it does for
-// Unbound. A renewal changes them only where it decides which of two clients with one name has it. Core gives a lease no
-// name that a static one has, so a client that had the name before does not keep it.
-func (d *document) setLeases(names []Name) {
+// setClients gives d the names of DHCP clients, and the firewall log those and the static ones. They state no end: the
+// lease sync takes an ended one out, as it does for Unbound. A renewal changes them only where it decides which of two
+// clients with one name has it. Core gives a lease no name that a static one has, so a client that had the name before
+// does not keep it.
+func (d *document) setClients(names []Name) {
 	dhcp := &d.DNS.DHCP
 	v4, v6 := &dhcp.Leases.V4, &dhcp.Leases.V6
 	*v4, *v6 = leases{docSection{sectionLoaded}, []lease{}}, leases{docSection{sectionLoaded}, []lease{}}
@@ -210,7 +211,9 @@ func (d *document) setLeases(names []Name) {
 	}
 	d.Firewall.docSection, d.Firewall.Clients = docSection{sectionLoaded}, map[string]string{}
 	for _, n := range slices.Concat(names, dhcp.Static.Maps) { // a static name comes before a client's own
-		d.Firewall.Clients[n.Address] = n.Hostname
+		if a, err := netip.ParseAddr(n.Address); err == nil { // Core looks up the canonical form
+			d.Firewall.Clients[a.String()] = n.Hostname
+		}
 	}
 }
 
@@ -222,6 +225,6 @@ func WithLeases(raw []byte, static, clients []Name) ([]byte, error) {
 		return nil, fmt.Errorf("read the platform document: %w", err)
 	}
 	d.DNS.DHCP.Static.Maps = append(d.DNS.DHCP.Static.Maps, static...)
-	d.setLeases(clients)
+	d.setClients(clients)
 	return d.encode(), nil
 }

@@ -163,7 +163,7 @@ func TestLogsFirewallFields(t *testing.T) {
 			`{"action":"drop","rule":"ipl_1","list":"pfB_Abuse_v4","feed":"ET_Block_v4","entry":"198.51.100.0/24","client":"nas","interface":"ens18","source":"198.51.100.7","destination":"203.0.113.9","protocol":"TCP","sourcePort":40000,"destinationPort":22}`},
 		"one that a list's rule for leaving traffic blocked": {`,"PFB_ACTION":"block","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Abuse_v4","PFB_DIRECTION":"out"`, `{"action":"reject","rule":"ipl_1","list":"pfB_Abuse_v4"}`},
 		"one that a list allowed":                            {`,"PFB_ACTION":"permit","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Office_v4","PFB_DIRECTION":"in"`, `{"action":"accept","rule":"ipl_1","list":"pfB_Office_v4"}`},
-		"one that a list matched":                            {`,"PFB_ACTION":"match","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Seen_v4","PFB_DIRECTION":"out"`, `{"action":"match","rule":"ipl_1","list":"pfB_Seen_v4"}`},
+		"one that a list matched":                            {`,"PFB_ACTION":"match","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Seen_v6","PFB_DIRECTION":"out","PFB_PROTOCOL":"ICMPV6"`, `{"action":"match","rule":"ipl_1","list":"pfB_Seen_v6","protocol":"ICMPv6"}`},
 		"lost packets":                                       {`,"ANDARU_LOST":"12"`, `{"lost":12}`},
 		"no fields":                                          {``, ``},
 	} {
@@ -223,8 +223,8 @@ func TestLogsFirewallFilters(t *testing.T) {
 		"list rejects":   packet(core, "PFB_", "block", "ipl_1", "2001:db8::8", "443", "PFB_DIRECTION", "out"),
 		"list allows":    packet(core, "PFB_", "permit", "ipl_2", "2001:db8::8", "443", "PFB_DIRECTION", "in"),
 		"list matches":   packet(core, "PFB_", "match", "ipl_3", "2001:db8::8", "443", "PFB_DIRECTION", "in"),
-		"reader dropped": {"_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": reader},
-		"Core dropped":   {"_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": core},
+		"reader dropped": {"_UID": "0", "_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": reader},
+		"Core dropped":   {"_UID": "0", "_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": core},
 		"another's":      packet("forger.service", "ANDARU_", "drop", "rul_1a-2b", "2001:db8::7", "22"),
 		"another's list": packet("forger.service", "PFB_", "block", "ipl_1", "2001:db8::7", "22", "PFB_DIRECTION", "in"),
 	}
@@ -433,11 +433,16 @@ func TestLogsDNSCrashReporters(t *testing.T) {
 }
 
 // journalMatch is journalctl(1)'s reading of matches: a field's values are alternatives, an entry matches every field
-// named, and "+" separates alternatives.
+// named, and "+" separates alternatives. Of units, which hold for all of them, it knows a unit's own entries and root's about it.
 func journalMatch(t *testing.T, matches []string, fields map[string]string) bool {
 	t.Helper()
 	groups := []map[string][]string{{}}
+	var units []string
 	for _, m := range matches {
+		if unit, ok := strings.CutPrefix(m, "--unit="); ok {
+			units = append(units, unit)
+			continue
+		}
 		if m == "+" {
 			groups = append(groups, map[string][]string{})
 			continue
@@ -448,6 +453,9 @@ func journalMatch(t *testing.T, matches []string, fields map[string]string) bool
 		}
 		g := groups[len(groups)-1]
 		g[field] = append(g[field], value)
+	}
+	if units != nil && !slices.Contains(units, fields["_SYSTEMD_UNIT"]) && (fields["_UID"] != "0" || !slices.Contains(units, fields["OBJECT_SYSTEMD_UNIT"])) {
+		return false
 	}
 	return slices.ContainsFunc(groups, func(g map[string][]string) bool {
 		for field, values := range g {

@@ -3,7 +3,7 @@
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:413c94a7f9e428a9ef060b41e3a53ba825f8bb93e3a200d699acb2159b5e644c"
+	comment "sha256:61fedf840d8838e601f7a22b76d32faf1a7138ee27cb8ed3b4b788974a139d69"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -62,7 +62,7 @@ table inet andaru {
 		ct state established,related accept
 		ct state invalid drop
 		ip saddr @pfB_Mine_v4 ip daddr @pfB_Deny_Aggregated_v4 counter meta mark set meta mark & 0xf800ffff | 0x05ee0000 goto block_drop comment "rul_1"
-		oifname @uplinks ip6 daddr @pfB_Permit_v6 meta nfproto ipv6 meta l4proto ipv6-icmp counter name "pfB_Permit_v6" counter accept comment "list:ipl_2"
+		oifname @uplinks ip6 daddr @pfB_Permit_v6 meta nfproto ipv6 meta l4proto ipv6-icmp log prefix "pfB permit pfB_Permit_v6 destination ipl_2" group 2 counter name "pfB_Permit_v6" counter accept comment "list:ipl_2"
 		iifname @zon_00000001_0000_4000_8000_000000000001 ip saddr @pfB_Deny_v4 ip daddr 192.0.2.7 tcp dport { 443 } counter name "pfB_Deny_v4" counter goto block_drop comment "list:ipl_1"
 		iifname @zon_00000001_0000_4000_8000_000000000001 ip saddr @pfB_Deny_v4 ip daddr 192.0.2.7 meta l4proto icmp counter name "pfB_Deny_v4" counter goto block_drop comment "list:ipl_1"
 		iifname @zon_00000001_0000_4000_8000_000000000001 ip saddr @pfB_Deny_v4 ip daddr 192.0.2.0/28 tcp dport { 443 } counter name "pfB_Deny_v4" counter goto block_drop comment "list:ipl_1"
@@ -77,7 +77,7 @@ table inet andaru {
 		udp sport 68 udp dport 67 accept
 		udp sport 546 udp dport 547 accept
 		ip protocol igmp accept
-		ct state new oifname @uplinks ip6 daddr @pfB_Permit_v6 meta nfproto ipv6 meta l4proto ipv6-icmp counter name "pfB_Permit_v6" counter accept comment "list:ipl_2"
+		ct state new oifname @uplinks ip6 daddr @pfB_Permit_v6 meta nfproto ipv6 meta l4proto ipv6-icmp log prefix "pfB permit pfB_Permit_v6 destination ipl_2" group 2 counter name "pfB_Permit_v6" counter accept comment "list:ipl_2"
 		ct state new oifname @uplinks ip daddr @pfB_Deny_v4 ip saddr != { 10.0.0.0/8, 10.9.0.1 } tcp dport { 80 } counter name "pfB_Deny_v4" counter goto block_reset comment "list:ipl_1"
 		ct state new oifname @uplinks ip daddr @pfB_Deny_v4 ip saddr != { 10.0.0.0/8, 10.9.0.1 } udp dport { 53 } counter name "pfB_Deny_v4" counter goto block_reject comment "list:ipl_1"
 	}

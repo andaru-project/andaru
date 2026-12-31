@@ -214,7 +214,7 @@ func TestListOptions(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[
 		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
 		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]}},
-		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
+		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","log":true,"outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
 		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias"},
 		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{}},
 		{"id":"ipl_5","name":"Open","enabled":true,"family":"ipv4","action":"exempt"}],

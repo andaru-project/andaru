@@ -206,9 +206,9 @@ func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) 
 			if !side.on || side.rule == nil {
 				continue
 			}
-			count, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.ID)
+			record, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.ID)
 			if s.Log {
-				count = fmt.Sprintf("log prefix %q group 2 ", listPrefix(s, side.dir)) + count
+				record = fmt.Sprintf("log prefix %q group 2 ", listPrefix(s, side.dir)) + record
 			}
 			for _, m := range f.listMatches(s, side.rule, side.iface, side.dir, side.other) {
 				line := only + m.expr
@@ -216,21 +216,21 @@ func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) 
 				case ListMatch:
 					// shortcut: a packet that two lines of one rule match, as its addresses or ports overlap, counts and logs twice; make
 					// them one line should the count of such a rule matter.
-					out.match = append(out.match, line+" "+count)
+					out.match = append(out.match, line+" "+record)
 				case ListPermit:
-					out.permit = append(out.permit, line+" "+count+" counter accept "+id)
+					out.permit = append(out.permit, line+" "+record+" counter accept "+id)
 				case ListDeny:
 					if side.reset == "" || m.protocol != "tcp" && m.protocol != "" {
-						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+						out.deny = append(out.deny, line+" "+record+" counter goto "+side.others+" "+id)
 						continue
 					}
 					tcp := ""
 					if m.protocol == "" {
 						tcp = " meta l4proto tcp"
 					}
-					out.deny = append(out.deny, line+tcp+" "+count+" counter goto "+side.reset+" "+id)
+					out.deny = append(out.deny, line+tcp+" "+record+" counter goto "+side.reset+" "+id)
 					if m.protocol == "" {
-						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+						out.deny = append(out.deny, line+" "+record+" counter goto "+side.others+" "+id)
 					}
 				}
 			}
