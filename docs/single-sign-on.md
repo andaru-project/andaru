@@ -144,8 +144,8 @@ Accounts of the provider cannot have API tokens either. Use a service account fo
 
 Andaru learns the state of a person's groups only when they sign in. After you remove someone at the provider, they
 cannot sign in again, but a session they already have goes on until it ends by itself: after 30 minutes without
-activity, and 12 hours after the sign-in at the latest. To end it at once, disable the account in Andaru, or let the
-provider tell Andaru, as follows.
+activity, 12 hours after the sign-in at the latest, or when the firewall's clock is set back. To end it at once,
+disable the account in Andaru, or let the provider tell Andaru, as follows.
 
 ### Sign-out at the provider
 

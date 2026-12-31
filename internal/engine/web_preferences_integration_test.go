@@ -176,8 +176,8 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	}
 }
 
-// duringSave calls checked once a save's token has been checked, the last check before it writes, and then fails the look
-// for its account with account, if that is an error.
+// duringSave calls checked once the token of a save or a sign-out has been checked, and then fails the look for its account
+// with account, if that is an error.
 type duringSave struct {
 	identity.Store
 	checked func()

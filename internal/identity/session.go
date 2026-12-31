@@ -213,15 +213,15 @@ func (s *store) createSession(ctx context.Context, accountID, providerSID string
 	defer clear(credentials.csrfSecret[:])
 	sessionHash := sha256.Sum256(credentials.sessionSecret[:])
 	csrfHash := sha256.Sum256(credentials.csrfSecret[:])
-	nowTime := time.Now()
-	now := nowTime.Unix()
-	createdAt := nowTime.UnixNano()
-	expires := nowTime.Add(sessionAbsolute).UTC()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	defer tx.Rollback()
+	nowTime := time.Now() // after the wait for the database, in which a session may have been used
+	now := nowTime.Unix()
+	createdAt := nowTime.UnixNano()
+	expires := nowTime.Add(sessionAbsolute).UTC()
 	account, err := accountByID(ctx, tx, accountID)
 	if errors.Is(err, ErrNotFound) {
 		return LoginResult{}, ErrAuthentication

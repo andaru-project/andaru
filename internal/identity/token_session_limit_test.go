@@ -848,7 +848,7 @@ func TestLimiterRowsExpireSaturateAndSurviveRestart(t *testing.T) {
 	for i := range MaxLoginLimitRows {
 		bucket := make([]byte, 32)
 		binary.BigEndian.PutUint64(bucket[24:], uint64(i+1))
-		if _, err = loginInsert.ExecContext(ctx, bucket, loginFixtureTimes, loginFixtureNow, loginFixtureNow+3600); err != nil {
+		if _, err = loginInsert.ExecContext(ctx, bucket, loginFixtureTimes, loginFixtureNow, loginFixtureNow+loginWindowSeconds); err != nil {
 			t.Fatal(err)
 		}
 	}

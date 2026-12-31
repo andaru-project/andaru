@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestSessionOver(t *testing.T) {
@@ -30,7 +31,9 @@ func TestSessionOver(t *testing.T) {
 }
 
 // A clock that is set back ends the sessions used just before, wherever a session is looked at.
-func TestASessionLastUsedInTheFutureIsOver(t *testing.T) { synctest.Test(t, testASessionLastUsedInTheFutureIsOver) }
+func TestASessionLastUsedInTheFutureIsOver(t *testing.T) {
+	synctest.Test(t, testASessionLastUsedInTheFutureIsOver)
+}
 
 func testASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	ctx := t.Context()
@@ -77,6 +80,95 @@ func testASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	setBack(signIn())
 	if sessions, err := store.ListSessions(ctx, admin.ID, 7); err != nil || len(sessions) != 1 {
 		t.Errorf("sessions listed: %+v, %v; want the live one alone", sessions, err)
+	}
+}
+
+// Limits of before the clock was set back end, or they would last as long as the step, and no wrong password would count
+// until then.
+func TestAClockSetBackEndsTheLimits(t *testing.T) {
+	ctx := t.Context()
+	const before = int64(1_800_000_000)
+	s, _ := openTestStore(t)
+	login, account := s.loginBucketHash("rootadmin"), s.bucketHash("prompt", []byte("account"))
+	sources, count, err := s.sourceBuckets("192.0.2.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		fail  func(now int64) error
+		begin func(now int64) error
+	}{
+		{"sign-in", func(now int64) error { return s.recordLoginFailure(ctx, login, sources, count, now) },
+			func(now int64) error { return s.beginLogin(ctx, login, sources, count, now) }},
+		{"source", func(now int64) error { return s.recordLoginFailure(ctx, login, sources, count, now) },
+			func(now int64) error { return s.beginLogin(ctx, s.loginBucketHash("another"), sources, count, now) }},
+		{"prompt", func(now int64) error { return s.recordPrompt(ctx, account, false, now) },
+			func(now int64) error { return s.beginPrompt(ctx, account, now) }},
+	} {
+		now := before
+		for _, back := range []int64{0, 3 * 24 * 60 * 60} {
+			now -= back
+			if err := c.begin(now); err != nil {
+				t.Errorf("%s, %d s back: %v", c.name, back, err)
+			}
+			for range failureWindowSlots {
+				if err := c.fail(now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, at := range []int64{now, now - sessionAheadSeconds} { // a clock that is kept right goes back a little
+				if err := c.begin(at); !errors.Is(err, ErrRateLimited) {
+					t.Errorf("%s, %d s back, after the failures: %v", c.name, back, err)
+				}
+			}
+		}
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM login_limits; DELETE FROM source_limits"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A sign-in that waited for the database looks at the clock after the wait: another session's use meanwhile is not ahead.
+func TestASignInThatWaitsEndsNoSessionInUse(t *testing.T) {
+	synctest.Test(t, testASignInThatWaitsEndsNoSessionInUse)
+}
+
+func testASignInThatWaitsEndsNoSessionInUse(t *testing.T) {
+	ctx := t.Context()
+	s, _, admin := promptStore(t)
+	used, err := s.AuthenticatePassword(ctx, admin.Login, promptPassword, "192.0.2.10", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountEpoch, passwordEpoch := int64(0), int64(0)
+	if err = s.db.QueryRowContext(ctx, "SELECT account_epoch,password_epoch FROM sessions").Scan(&accountEpoch, &passwordEpoch); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	signedIn := make(chan error, 1)
+	go func() {
+		_, err := s.createSession(ctx, admin.ID, "", uint64(accountEpoch), uint64(passwordEpoch), 7)
+		signedIn <- err
+	}()
+	synctest.Wait()
+	time.Sleep(90 * time.Second)
+	if _, err = tx.ExecContext(ctx, "UPDATE sessions SET last_seen_at=?", time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-signedIn; err != nil {
+		t.Fatal(err)
+	}
+	selector, secret := splitCredential(t, used.SessionCookie)
+	if _, err = s.AuthenticateSession(ctx, selector, secret, 7, false); err != nil {
+		t.Errorf("the session in use ended: %v", err)
 	}
 }
 
