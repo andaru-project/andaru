@@ -1,4 +1,4 @@
-import { Box, Button, Group, Select, TextInput } from '@mantine/core';
+import { Box, Button, Group, Select, Text, TextInput } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { logFilterNames, type LogFilters, packetActions } from '../firewallLog';
@@ -74,7 +74,7 @@ export function FirewallLogFilters({ filters, names, seen, onChange }: { filters
       {phone && (
         <Group gap="xs">
           <Button ref={toggle} variant="default" aria-expanded={open} onClick={() => setOpen(!open)}>{on.length > 0 ? t('logs.filter.toggleOn', { count: on.length }) : t('logs.filter.toggle')}</Button>
-          {on.map((name) => <Button key={name} size="compact-sm" variant="light" maw="100%" styles={{ label: { display: 'block', textOverflow: 'ellipsis' } }} rightSection={<span aria-hidden>×</span>} aria-label={t('logs.filter.remove', { filter: shown(name, filters[name]!) })} onClick={() => { focus(); set(name, null); }}>{shown(name, filters[name]!)}</Button>)}
+          {on.map((name) => <Button key={name} size="compact-sm" variant="light" maw="100%" rightSection={<span aria-hidden>×</span>} aria-label={t('logs.filter.remove', { filter: shown(name, filters[name]!) })} onClick={() => { focus(); set(name, null); }}><Text span inherit truncate>{shown(name, filters[name]!)}</Text></Button>)}
           {clear}
         </Group>
       )}
