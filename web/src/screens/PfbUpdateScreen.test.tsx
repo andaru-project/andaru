@@ -23,6 +23,9 @@ const status: PfbStatus = {
   ],
 };
 
+// off is what the engine says without a list that is on, whether pfBlockerNG runs or not.
+const off: PfbStatus = { ...status, enabled: false, core: false, update: null, waiting: false, nextUpdate: null, nextScheduled: null, failures: [] };
+
 const changeState = (head: string, unapplied = false, pointers = {}) => ({ head, applies: { pointers, items: [], unapplied } }) as unknown as ChangeState;
 
 function renderUpdate(caps = allCaps, changes = changeState('8')) {
@@ -371,7 +374,7 @@ describe('PfbUpdateScreen', () => {
   it.each([
     ['UPDATE_RUNS', 'api.pfblockerng.runs', 'An Update is running already.'],
     ['APPLY_PENDING', 'api.pfblockerng.pending', /^An apply is in progress or waiting for confirmation\./],
-    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', /^pfBlockerNG is not running: the running configuration has no enabled IP list\./],
+    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No list is in effect. Add or enable a list and apply it first.'],
   ])('explains a refused Update: %s', async (code, key, text) => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,
@@ -395,12 +398,21 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
   });
 
-  it('says pfBlockerNG is off, and shows a reader of the status no button', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, enabled: false, update: null, failures: [] } });
+  it('says no list is in effect, and shows a reader of the status no button', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate(['status.read']);
-    expect(await screen.findByText('pfBlockerNG is not running')).toBeInTheDocument();
+    expect(await screen.findByText('No list is in effect')).toBeInTheDocument();
+    expect(screen.getByText('Updates run only while a list is on in the running configuration.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
     expect(screen.queryByText(/scheduled Updates/i)).toBeNull();
+  });
+
+  it('links to the lists while none is in effect, and offers no Update', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': off });
+    renderUpdate();
+    expect(await screen.findByRole('link', { name: 'Open the IP lists.' })).toHaveAttribute('href', '/pfblockerng/ip');
+    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
   });
 });
 

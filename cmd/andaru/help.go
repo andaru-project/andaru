@@ -289,10 +289,12 @@ Commands:
        andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
        andaru ctl pfblockerng lock ADDRESS
 `, `
-Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
-last Update, whether a confirmed change still waits for one, each feed's
-last successful check and that of the country data, and the lists, feeds,
-countries and AS numbers that failed, with why and since when.
+Without a command, prints as JSON on stdout whether a list is on and, while
+one is, whether pfBlockerNG runs, its last Update, whether a confirmed change
+still waits for one, each feed's last successful check and that of the
+country data, and the lists, feeds, countries and AS numbers that failed,
+with why and since when. Without a list that is on, core and outpost are
+false whether they run or not.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
 due. A feed whose source or script changed keeps its entries until its next
@@ -336,13 +338,13 @@ Commands:
           never opens anything
   unlock  Let one blocked address through for a while, 5m if no duration is
           given, in every list that blocks it. It acts at once and changes
-          no list. Refused when no list that blocks holds the address
-          (NOT_BLOCKED), when a Custom Source holds it, also as part
-          of a network (CUSTOM_SOURCE), and when the lists have just changed
-          (LISTS_CHANGE: see whether it is unlocked, and try again in a
-          few minutes)
+          no list. Refused while no list is on (PFBLOCKERNG_OFF), when no
+          list that blocks holds the address (NOT_BLOCKED), when a Custom
+          Source holds it, also as part of a network (CUSTOM_SOURCE), and
+          when the lists have just changed (LISTS_CHANGE: see whether it is
+          unlocked, and try again in a few minutes)
   lock    End an unlock before its time: the address is blocked again.
-          Also refused as LISTS_CHANGE
+          Also refused as PFBLOCKERNG_OFF and LISTS_CHANGE
 `},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},
