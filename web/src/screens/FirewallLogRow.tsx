@@ -1,15 +1,9 @@
 import { Badge, Button, Table, Text } from '@mantine/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
+import { packetActions } from '../firewallLog';
 import { t } from '../i18n';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
-
-const actions: Record<string, { label(): string; color: string }> = {
-  drop: { label: () => t('logs.packet.blocked'), color: 'gray' },
-  reject: { label: () => t('logs.packet.rejected'), color: 'gray' },
-  accept: { label: () => t('logs.packet.allowed'), color: 'green' },
-  translate: { label: () => t('logs.packet.redirected'), color: 'blue' },
-};
 
 function place({ direction, interfaceIn, interfaceOut }: FirewallLogEntry, interfaces: Map<string, string>) {
   const from = interfaceIn && (interfaces.get(interfaceIn) ?? interfaceIn);
@@ -31,7 +25,7 @@ function decided({ rule, ruleName }: FirewallLogEntry, canReadConfig: boolean): 
 
 function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; canReadConfig: boolean }) {
   const { action = '', source, destination, protocol, destinationPort } = packet;
-  const known = actions[action];
+  const known = packetActions[action];
   const parts = [
     source && destination && t('logs.packet.addresses', { source, destination }),
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
