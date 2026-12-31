@@ -10,6 +10,7 @@ import type { Session, SyncImportPreview, SyncStatus } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { LocalAccountNeeded } from './LocalAccountNeeded';
+import { ReloadButton } from './ReloadButton';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { ActionError, EngineMessages } from './SyncSetup';
 
@@ -115,7 +116,7 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
       </Loaded>
       {resource.error && (
         <Group>
-          <Button size="xs" variant="default" disabled={resource.loading} onClick={() => void resource.reload()}>{t('backups.sync.import.reviewAgain')}</Button>
+          <ReloadButton resource={resource}>{t('backups.sync.import.reviewAgain')}</ReloadButton>
         </Group>
       )}
       {reservation && <Alert color="blue" role="status">{t('backups.sync.import.reserved')}</Alert>}
