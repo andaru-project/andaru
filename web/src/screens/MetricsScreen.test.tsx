@@ -284,7 +284,7 @@ describe('MetricsScreen', () => {
     fireEvent.click(await screen.findByRole('switch', { name: /Node metrics/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const notice = await screen.findByRole('alert', { name: 'The listener was not saved' });
-    expect(notice).toHaveTextContent('This metrics listener was changed by someone else, or by an earlier save of yours, while it was open here. Reload this page in the browser');
+    expect(notice).toHaveTextContent('This listener was changed by someone else, or by an earlier save of yours, while it was open here. Reload this page in the browser');
   });
 
   it('drops the saved notice when a new listener is set up after another session deleted the saved one', async () => {

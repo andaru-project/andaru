@@ -273,6 +273,7 @@ describe('NatScreen', () => {
     fireEvent.click(screen.getByLabelText('Disabled (none)'));
     fireEvent.click(screen.getByRole('button', { name: 'Save outbound NAT' }));
     expect(await screen.findByText('Outbound NAT changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByText(/This outbound NAT setting was changed by someone else.*Click Reset to see what is saved, then make the change again\.$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save outbound NAT' })).toBeDisabled();
 
     // Returning to the saved mode cleans the draft and syncs its baseline to the reloaded version.
