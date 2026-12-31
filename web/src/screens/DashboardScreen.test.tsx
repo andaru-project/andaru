@@ -393,16 +393,17 @@ it('shows the system description it is handed, or why it has none', async () => 
 });
 
 type Notice = NotificationList['items'][number];
-const notice = (id: number, severity: Notice['severity'], more: Partial<Notice> = {}): Notice => ({ id, source: 'disk', key: `disk/${id}`, severity, subject: plain(`Notice ${id}`), raised: '2026-11-23T10:00:00Z', updated: '2026-11-23T10:00:00Z', ...more });
+const notice = (id: number, severity: Notice['severity'], more: Partial<Notice> = {}): Notice => ({ id, source: 'disk', key: `disk/${id}`, severity, subject: plain(`Notice ${id}`), raised: '2026-11-23T10:00:00Z', updated: `2026-11-23T10:0${id}:00Z`, ...more });
 const active = (...items: Notice[]) => ({ data: { items }, error: '', loading: false, reload: vi.fn(), refresh: vi.fn() });
 const rows = () => within(screen.getByRole('region', { name: 'Needs attention' })).getAllByRole('listitem').map((row) => /Notice \d/.exec(row.textContent)?.[0]);
 
 it('opens with what needs attention: subject, detail and link, above the widgets', async () => {
   layoutRoutes({});
-  await mount([...everything, 'notifications.read'], active(notice(1, 'warning', { detail: plain('The disk is almost full.'), link: '/system/details' })));
+  await mount([...everything, 'notifications.read'], active(notice(1, 'warning', { detail: plain('The disk is almost full.'), lines: [plain('/var: 95%')], link: '/system/details' })));
   expect(titles()[0]).toBe('Needs attention');
   const block = within(screen.getByRole('region', { name: 'Needs attention' }));
-  expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1 →The disk is almost full.');
+  expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1 →The disk is almost full. /var: 95%');
+  expect(block.getByText(/almost full/)).toHaveClass('notification-detail'); // which keeps the lines apart
   expect(block.getByRole('link', { name: 'Notice 1' })).toHaveAttribute('href', '/system/details');
   expect(block.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
 });
@@ -416,18 +417,18 @@ it.each([['none', undefined], ['one out of the application', '//evil.example/pat
 
 it('shows five of them, the most severe first and the newest first among equals, and leads to the rest', async () => {
   layoutRoutes({});
-  const five = [notice(1, 'info'), notice(2, 'warning'), notice(3, 'critical'), notice(4, 'warning'), notice(5, 'info')];
+  const five = [notice(5, 'info'), notice(4, 'warning'), notice(3, 'critical'), notice(2, 'warning'), notice(1, 'info')];
   await mount(['notifications.read'], active(...five));
-  expect(rows()).toEqual(['Notice 3', 'Notice 2', 'Notice 4', 'Notice 1', 'Notice 5']);
+  expect(rows()).toEqual(['Notice 3', 'Notice 4', 'Notice 2', 'Notice 5', 'Notice 1']);
   expect(screen.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
   cleanup();
 
-  await mount(['notifications.read'], active(...five, notice(6, 'critical')));
-  expect(rows()).toEqual(['Notice 3', 'Notice 6', 'Notice 2', 'Notice 4', 'Notice 1']);
+  await mount(['notifications.read'], active(notice(6, 'critical'), ...five));
+  expect(rows()).toEqual(['Notice 6', 'Notice 3', 'Notice 4', 'Notice 2', 'Notice 5']);
   expect(screen.getByRole('link', { name: 'Show all (1 more)' })).toHaveAttribute('href', '/system/notifications');
   cleanup();
 
-  await mount(['notifications.read'], active(...five, notice(6, 'critical'), notice(7, 'info')));
+  await mount(['notifications.read'], active(notice(7, 'info'), notice(6, 'critical'), ...five));
   expect(screen.getByRole('link', { name: 'Show all (2 more)' })).toBeInTheDocument();
 });
 

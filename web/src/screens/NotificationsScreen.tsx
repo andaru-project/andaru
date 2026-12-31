@@ -194,7 +194,7 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                 const { subject, detail } = notificationTexts(item);
                 const name = subject || severityLabel(item.severity);
                 return (
-                <Paper key={item.id} component="article" withBorder p="md">
+                <Paper key={item.id} component="article" withBorder p="md" style={{ overflowWrap: 'anywhere' }}>
                   <Stack gap="xs">
                     <Group justify="space-between" align="flex-start" wrap="nowrap">
                       <Group gap="xs" wrap="wrap">
@@ -301,7 +301,7 @@ export function NeedsAttention({ notifications }: { notifications: Resource<Noti
               );
             })}
           </ul>
-          {rest > 0 && <Anchor component={Link} to="/system/notifications" size="sm" display="inline-block" mt="sm">{t('dashboard.attention.all', { count: rest })} <span aria-hidden="true">→</span></Anchor>}
+          {rest > 0 && <Group mt="sm"><Anchor component={Link} to="/system/notifications" size="sm">{t('dashboard.attention.all', { count: rest })} <span aria-hidden="true">→</span></Anchor></Group>}
         </Paper>
       )}
     </>

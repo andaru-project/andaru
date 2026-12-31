@@ -150,6 +150,7 @@ it('shows the 503 unavailable alert and the empty state', async () => {
   expect(alert).toHaveTextContent('The notifications could not be read');
   expect(alert).toHaveTextContent('Notifications are temporarily unavailable.');
   expect(screen.queryByText('No active notifications.')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Loading notifications')).not.toBeInTheDocument();
   unavailableView.unmount();
 
   render(
