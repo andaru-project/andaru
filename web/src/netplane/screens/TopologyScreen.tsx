@@ -25,6 +25,7 @@ import { t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { type TopologySelection, TopologyView } from '../components/TopologyView';
 import { FindingCallout, PortButton } from '../components/ui';
+import { PartNotice } from '../components/Reading';
 import { anyRead, numberNote, unreadForLinks, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
@@ -131,6 +132,7 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
 
       <div className="np-grid-canvas-side">
         <Card withBorder radius="md" p={0}>
+          <PartNotice parts={['topology', 'state', 'flow']} />
           <div className="np-svg-stage">
             <TopologyView
               graph={graph}
