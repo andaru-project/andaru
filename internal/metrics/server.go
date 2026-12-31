@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -208,7 +209,7 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(index))
 	})
-	return authenticate(config.Auth, mux)
+	return authenticate(config.Auth, mux, log)
 }
 
 // nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters).
@@ -248,7 +249,7 @@ func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.L
 	}
 }
 
-func authenticate(auth Auth, next http.Handler) http.Handler {
+func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 	if auth.Method == "none" {
 		return next
 	}
@@ -259,6 +260,7 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 	if auth.Method == "bearer" {
 		challenge = "Bearer " + realm
 	}
+	refusals := refusalLog{log: log}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		if auth.Method == "basic" {
@@ -274,6 +276,9 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 			ok = given && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 		}
 		if !ok {
+			if r.Header.Get("Authorization") != "" { // without one, a browser is about to ask for it
+				refusals.add(r.RemoteAddr)
+			}
 			w.Header().Set("WWW-Authenticate", challenge)
 			// Else a client without the credential could keep one of maxConnections, also by a body it never sends.
 			w.Header().Set("Connection", "close")
@@ -283,4 +288,25 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// refusalLog logs wrong credentials, once a minute at most: whoever sends them must not fill the journal. It never logs
+// what was sent, as people type a password in the field for the username.
+type refusalLog struct {
+	log *slog.Logger
+
+	mu    sync.Mutex
+	count int       // since the last line
+	told  time.Time // when that was
+}
+
+func (l *refusalLog) add(remote string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.count++
+	if now := time.Now(); now.Sub(l.told) >= time.Minute {
+		client, _, _ := net.SplitHostPort(remote)
+		l.log.Warn("andaru-metrics: refused a wrong credential; the next minute of refusals is only counted", "client", client, "refused", l.count)
+		l.count, l.told = 0, now
+	}
 }

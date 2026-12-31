@@ -27,6 +27,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -138,6 +139,32 @@ func TestBearerAuth(t *testing.T) {
 			t.Fatalf("%v: %d %q", header, w.Code, w.Header())
 		}
 	}
+}
+
+// Wrong credentials are logged with the client's address, once a minute at most, and never with what was sent.
+func TestWrongCredentialsAreLogged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lines strings.Builder
+		log := slog.New(slog.NewTextHandler(&lines, nil))
+		h := Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, "", addonStub{}, log)
+		get(t, h, "GET", "/", nil) // a browser's first request
+		get(t, h, "GET", "/", basic("prom", "pw"))
+		if lines.Len() != 0 {
+			t.Fatalf("logged without a wrong credential: %s", &lines)
+		}
+		for range 3 {
+			get(t, h, "GET", "/", basic("typed-here", "guess"))
+		}
+		time.Sleep(time.Minute)
+		get(t, h, "GET", "/", http.Header{"Authorization": {"Bearer guess"}})
+		got := strings.Split(strings.TrimSpace(lines.String()), "\n")
+		if len(got) != 2 || !strings.Contains(got[0], "level=WARN") || !strings.HasSuffix(got[0], "client=192.0.2.1 refused=1") || !strings.HasSuffix(got[1], "client=192.0.2.1 refused=3") {
+			t.Errorf("logged %q, want a line for the first and one, a minute later, for the 3 since", got)
+		}
+		if strings.Contains(lines.String(), "typed-here") || strings.Contains(lines.String(), "guess") {
+			t.Errorf("logged what was sent: %s", &lines)
+		}
+	})
 }
 
 const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n" +
