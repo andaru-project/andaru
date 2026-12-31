@@ -97,8 +97,8 @@ export function PortFaceplate({
   // An address may name a group of ports, as the topology does for its members, or a port the device does not have. No
   // other port stands in for that one unsaid: its state would pass for the state of the one that was asked for.
   const exact = sortedLinks.find((l) => l.if_name === selectedPort);
-  const group = selectedPort && !exact ? lagGroups.find((g) => g.name === selectedPort) : undefined;
-  const members = group ? sortedLinks.filter((l) => group.member_links.includes(l.if_name)) : [];
+  const group = lagGroups.find((g) => g.name === selectedPort);
+  const members = sortedLinks.filter((l) => group?.member_links.includes(l.if_name));
   const selected = exact ?? members[0] ?? (selectedPort ? null : sortedLinks[0] ?? null);
 
   const deviceVlans = useMemo(() => {
@@ -277,8 +277,8 @@ export function PortFaceplate({
           </div>
         </div>
 
-        {selectedPort && !exact && sortedLinks.length > 0 && (
-          <Alert color={selected ? 'blue' : 'yellow'} role="status" py="xs">
+        {selectedPort && !exact && (
+          <Alert color={selected ? 'blue' : 'yellow'} role="status" py="xs" style={{ overflowWrap: 'anywhere' }}>
             {selected
               ? t('netplane.port.groupShown', { group: selectedPort, members: new Intl.ListFormat(locale).format(members.map((l) => l.if_name)), port: selected.if_name })
               : t('netplane.port.missing', { device: device.name, port: selectedPort })}

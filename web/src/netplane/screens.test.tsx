@@ -310,7 +310,7 @@ describe('PortFaceplate', () => {
   );
 
   const four = [1, 2, 3, 4].map((index) => port(10, { index, if_name: `lan${index}` }));
-  const lag2 = { device_id: 'sw1', id: 'lag2', name: 'lag2', mode: 'lacp', member_links: ['lan3', 'lan4'], link_up: true, speed_mbps: 2000 };
+  const lag2 = { device_id: 'sw1', id: 'bond0', name: 'lag2', mode: 'lacp', member_links: ['lan3', 'lan4', 'lan8'], link_up: true, speed_mbps: 2000 };
   const pressed = () => screen.queryAllByRole('button', { pressed: true, name: /^lan/ }).map((tile) => tile.querySelector('.np-port-name')?.textContent);
 
   it('shows a port of the group that was asked for, and says so', () => {
@@ -332,16 +332,27 @@ describe('PortFaceplate', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  const laptop = { id: 'e1', from_id: 'sw1', from_link: 'lan1', to_id: 'client:02:00:00:00:00:01', kind: 'wired', evidence: 'fdb_unique', confidence: 0.9, member_links: [] };
+  const topology = {
+    generated_at: '2026-01-01T00:00:00Z',
+    root_ids: ['sw1'],
+    nodes: [{ id: 'client:02:00:00:00:00:01', kind: 'client' as const, label: 'laptop', online: true }],
+    edges: [laptop],
+  };
+
   it('names a connected client, which has no page to open', () => {
-    const topology = {
-      generated_at: '2026-01-01T00:00:00Z',
-      root_ids: ['sw1'],
-      nodes: [{ id: 'client:02:00:00:00:00:01', kind: 'client' as const, label: 'laptop', online: true }],
-      edges: [{ id: 'e', from_id: 'sw1', from_link: 'lan1', to_id: 'client:02:00:00:00:00:01', kind: 'wired', evidence: 'fdb_unique', confidence: 0.9, member_links: [] }],
-    };
     wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
     expect(screen.getByText('laptop')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the device on a port, also when a client behind it is seen there', () => {
+    const uplink = { ...laptop, id: 'e2', from_id: 'sw2', from_link: 'lag7', to_id: 'sw1', to_link: 'lan1', evidence: 'lldp' };
+    const onOpenDevice = vi.fn();
+    wrap(faceplate(four, { onOpenDevice, topology: { ...topology, edges: [laptop, uplink] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
+    fireEvent.click(screen.getByRole('button', { name: /^Attic:lag7/ }));
+    expect(onOpenDevice).toHaveBeenCalledWith('sw2', 'lag7');
+    expect(screen.queryByText('laptop')).not.toBeInTheDocument();
   });
 
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {
