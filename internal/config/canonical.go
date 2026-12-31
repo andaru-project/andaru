@@ -183,6 +183,15 @@ func normalizeDeclaration(d *declaration) {
 	for i := range d.Routes {
 		canonicalizeRoute(&d.Routes[i])
 	}
+	if len(d.Schedules) == 0 {
+		d.Schedules = nil // absent, so a declaration without Schedules keeps its form
+	}
+	slices.SortFunc(d.Schedules, func(a, b schedule) int { return strings.Compare(a.ID, b.ID) })
+	for _, s := range d.Schedules {
+		for _, r := range s.Ranges {
+			slices.Sort(r.Weekdays)
+		}
+	}
 	if len(d.VPN.WireGuard) == 0 {
 		d.VPN.WireGuard = nil // absent, so a declaration without VPNs keeps its form
 	}

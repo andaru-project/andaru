@@ -1,0 +1,58 @@
+package config
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata" // the zones do not depend on the image's package
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// clockZoneUnknown is the message key of a time zone that does not exist.
+const clockZoneUnknown msg.Key = "config.clock.zoneUnknown"
+
+// clockSettings are the box's time zone, by its IANA name, which Schedules follow; UTC without them. The operating system and
+// its logs stay in UTC.
+type clockSettings struct {
+	TimeZone string `json:"timeZone"`
+}
+
+// schedule is a named set of weekly times.
+type schedule struct {
+	identity
+	Ranges []scheduleRange `json:"ranges"`
+}
+
+// scheduleRange is from Start to End, "HH:MM", on each of Weekdays, 1 for Monday to 7 for Sunday. An End that is not after Start
+// is on the next day, so equal ones are 24 hours.
+type scheduleRange struct {
+	Weekdays []int  `json:"weekdays"`
+	Start    string `json:"start"`
+	End      string `json:"end"`
+}
+
+// validateSchedules checks the Schedules and the time zone; the schema holds the form of the times and the weekdays.
+func validateSchedules(d *declaration) []FieldError {
+	var out []FieldError
+	seen := map[string]bool{}
+	for i, s := range d.Schedules {
+		p := fmt.Sprintf("/schedules/%d", i)
+		if seen[s.ID] {
+			out = append(out, fieldError(p+"/id", msg.New(objectDuplicateId)))
+		}
+		if invalidText(s.Name, true) {
+			out = append(out, fieldError(p+"/name", msg.New(objectControlOrFormat)))
+		}
+		if seen["name:"+s.Name] {
+			out = append(out, fieldError(p+"/name", msg.New(objectNameExists)))
+		}
+		seen[s.ID], seen["name:"+s.Name] = true, true
+	}
+	if d.Clock != nil {
+		// Go reads Local as the host's own zone.
+		if _, err := time.LoadLocation(d.Clock.TimeZone); err != nil || d.Clock.TimeZone == "Local" {
+			out = append(out, fieldError("/clock/timeZone", msg.New(clockZoneUnknown)))
+		}
+	}
+	return out
+}
