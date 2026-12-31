@@ -166,7 +166,7 @@ type hostListener struct {
 	addrs    []netip.Addr
 	// idle: the configuration does not run the service, whose port is reserved all the same.
 	idle bool
-	// offLoopback: the service listens on addresses of the interfaces only, whichever they are.
+	// offLoopback: the service listens on addresses that are not known here, none of them 127.0.0.1.
 	offLoopback bool
 }
 
@@ -249,7 +249,9 @@ func hostListeners(d *declaration) []hostListener {
 	}
 	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	out := []hostListener{
-		every("tcp", 53, "DNS"), every("udp", 53, "DNS"), // systemd-resolved's while there is no DNS service
+		// Without the DNS service, systemd-resolved has it on addresses of its own (resolvedListens), which a socket on
+		// 127.0.0.1 binds beside.
+		{protocol: "tcp", port: 53, what: "DNS", offLoopback: d.DNS == nil}, {protocol: "udp", port: 53, what: "DNS", offLoopback: d.DNS == nil},
 		{protocol: "udp", port: 67, what: "DHCP", idle: len(d.DHCP) == 0, offLoopback: true},
 		{protocol: "udp", port: 547, what: "DHCPv6", idle: len(d.DHCP6) == 0, offLoopback: true},
 		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
@@ -283,6 +285,7 @@ func hostListeners(d *declaration) []hostListener {
 			}
 		}
 	}
+	web.idle = web.addrs == nil // it runs on addresses that it is given only
 	out = append(out, web)
 	for _, w := range d.VPN.WireGuard {
 		if w.Enabled {
