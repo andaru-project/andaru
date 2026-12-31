@@ -316,14 +316,14 @@ describe('PortFaceplate', () => {
   it('shows a port of the group that was asked for, and says so', () => {
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lag2' }));
     expect(pressed()).toEqual(['lan3']);
-    expect(screen.getByRole('status')).toHaveTextContent('lag2 is a group of the ports lan3, lan4. This is lan3.');
+    expect(screen.getByRole('status')).toHaveTextContent('lag2 is a group of lan3 and lan4. Showing lan3.');
   });
 
   it('shows no other port for one that the device does not have', () => {
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan9' }));
     expect(pressed()).toEqual([]);
     expect(screen.queryByText('Connected peer')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(`${device.name} has no port with the name lan9. Choose a port above.`);
+    expect(screen.getByRole('status')).toHaveTextContent(`${device.name} has no port named lan9. Choose a port above.`);
   });
 
   it.each([[null, 'lan1'], ['lan2', 'lan2']])('says nothing about the port when %s is asked for', (selectedPort, shown) => {
@@ -340,7 +340,7 @@ describe('PortFaceplate', () => {
       edges: [{ id: 'e', from_id: 'sw1', from_link: 'lan1', to_id: 'client:02:00:00:00:00:01', kind: 'wired', evidence: 'fdb_unique', confidence: 0.9, member_links: [] }],
     };
     wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
-    expect(screen.getByText('laptop (FDB_UNIQUE)')).toBeInTheDocument();
+    expect(screen.getByText('laptop')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
   });
 

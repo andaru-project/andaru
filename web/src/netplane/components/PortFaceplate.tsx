@@ -280,7 +280,7 @@ export function PortFaceplate({
         {selectedPort && !exact && sortedLinks.length > 0 && (
           <Alert color={selected ? 'blue' : 'yellow'} role="status" py="xs">
             {selected
-              ? t('netplane.port.groupShown', { group: selectedPort, members: members.map((l) => l.if_name).join(', '), port: selected.if_name })
+              ? t('netplane.port.groupShown', { group: selectedPort, members: new Intl.ListFormat(locale).format(members.map((l) => l.if_name)), port: selected.if_name })
               : t('netplane.port.missing', { device: device.name, port: selectedPort })}
           </Alert>
         )}
@@ -333,8 +333,8 @@ export function PortFaceplate({
                   <div style={{ marginTop: 2 }}>
                     {selPeer && !selPeer.peerDevice ? (
                       // A client is in the topology, but has no page.
-                      <Text size="xs" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
-                        {topology?.nodes.find((n) => n.id === selPeer.peerId)?.label ?? selPeer.peerId} ({selPeer.edge.evidence.toUpperCase()})
+                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                        {topology?.nodes.find((n) => n.id === selPeer.peerId)?.label ?? selPeer.peerId}
                       </Text>
                     ) : selPeer ? (
                       <PortButton
