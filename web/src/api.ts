@@ -993,8 +993,17 @@ export class ApiClient {
     return this.request<{ savedVersion: string }>('/api/v1/config/upgrade', { method: 'POST', body: JSON.stringify({ choices, expectedSavedVersion }) }, true);
   }
 
-  finishApply(id: string, action: 'confirmation' | 'rollback') {
-    return this.request<Apply>(`/api/v1/applies/${encodeURIComponent(id)}/${action}`, { method: 'POST' }, true);
+  // The change that a confirmation is for may have cut its connection, which the browser can take minutes to notice: longer
+  // than the time left to confirm. So this waits ten seconds only. The request goes on, as the engine may just be slow, and
+  // a second one does no harm.
+  async finishApply(id: string, action: 'confirmation' | 'rollback') {
+    const answer = this.request<Apply>(`/api/v1/applies/${encodeURIComponent(id)}/${action}`, { method: 'POST' }, true);
+    if (action === 'rollback') return answer;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ApiError(0, 'DISCONNECTED', t('api.disconnected'))), 10_000);
+    });
+    return Promise.race([answer, limit]).finally(() => clearTimeout(timer));
   }
 
   listTokens(accountId: string, cursor = '') {
