@@ -11,6 +11,7 @@ Describe 'image/iso/render.sh'
     cat >"$work/bin/podman" <<'EOF'
 #!/bin/sh
 case " $* " in
+" image inspect "*) ;;
 *" --files-dir "*) cat >/dev/null ;;
 *) cat >"$FAKE_DEST" ;;
 esac
