@@ -566,7 +566,13 @@ path.traffic-sent {
   }
 }
 
-/* Below 600px a table row becomes a block, one labelled field per line. The header row stays for assistive
+@media not all and (max-width: 37.4375em) {
+  .narrow-only {
+    display: none;
+  }
+}
+
+/* Below 600px a table row becomes a block, one labelled field per line, or a few lines with `compact`. The header row stays for assistive
    technology, out of sight. Dialogs take the whole screen. */
 @media (max-width: 37.4375em) {
   /* The table's header row stays for assistive technology, out of sight. So do the product's name, which the mark
@@ -658,6 +664,155 @@ path.traffic-sent {
   .rules td[data-column="action"]::before,
   .rules td[data-column="name"]::before {
     content: none;
+  }
+
+  /* A compact row on a narrow screen: its name and state on the first line, with its buttons beside
+     them, then its values. The headings stay for assistive technology; a value that does not explain itself shows
+     its own before it. */
+  .compact tr {
+    column-gap: var(--mantine-spacing-xs);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+    padding-block: 0.4rem;
+    position: relative;
+    row-gap: 0;
+  }
+
+  /* The table clips what reaches above its first row, so a link there needs the room inside it. */
+  .compact tbody tr:first-child {
+    padding-top: 0.75rem;
+  }
+
+  .compact td {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    padding-block: 0.1rem;
+  }
+
+  .compact td:first-child {
+    align-self: center;
+  }
+
+  .compact td:first-child:has(~ .row-actions) {
+    grid-column: 1;
+  }
+
+  .compact td.row-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  /* A button that names what it opens shows the whole name. */
+  .compact .row-actions .mantine-Button-root {
+    height: auto;
+  }
+
+  .compact .row-actions .mantine-Button-label {
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  /* Edit and Delete are single words, which must not break. */
+  .compact .row-actions .mantine-Group-root:has(> [data-variant="subtle"]) .mantine-Button-label {
+    white-space: nowrap;
+  }
+
+  .compact td:first-child .mantine-Group-root {
+    row-gap: 0;
+  }
+
+  /* A short value goes beside the one before it. */
+  .compact td:has(+ .beside) {
+    align-self: center;
+    grid-column: 1;
+  }
+
+  .compact td.beside {
+    align-self: center;
+    grid-column: 2;
+  }
+
+  /* A link reaches over the lines around it, and lies above them, so that it adds no height. Two links that wrap keep
+     clear of each other. */
+  .compact td .mantine-Anchor-root {
+    margin-block: calc((1lh - 2.75rem) / 2);
+    position: relative;
+  }
+
+  .compact td .mantine-Group-root:has(> .mantine-Anchor-root + .mantine-Anchor-root) {
+    row-gap: 1.75rem;
+  }
+
+  /* So does a link below another, or below the buttons. */
+  .compact td .mantine-Stack-root > .mantine-Stack-root:has(> .mantine-Group-root > .mantine-Anchor-root) {
+    margin-top: 0.5rem;
+  }
+
+  /* So does a link at the end of the first cell from a field below it. */
+  .compact td:first-child .mantine-Group-root:has(> .mantine-Anchor-root) {
+    margin-bottom: 0.75rem;
+  }
+
+  .compact td[data-label][data-label]::before {
+    content: attr(data-label);
+    clip-path: inset(50%);
+    position: absolute;
+  }
+
+  .compact td.labelled {
+    align-items: baseline;
+    column-gap: 0.35em;
+    display: flex;
+    font-size: var(--mantine-font-size-xs);
+  }
+
+  .compact td.labelled[data-label]::before {
+    clip-path: none;
+    flex: none;
+    letter-spacing: normal;
+    position: static;
+    text-transform: none;
+  }
+
+  .compact td.labelled .mantine-Text-root {
+    font-size: inherit;
+  }
+
+  .compact td.one-line {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--mantine-spacing-xs);
+  }
+
+  /* A list: its place and switch before its name, and its buttons beside what it does. */
+  .compact.rules tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+
+  .compact.rules td[data-column="does"] {
+    grid-column: 1 / 4;
+  }
+
+  .compact.rules td[data-column="position"],
+  .compact.rules td[data-column="enabled"] {
+    align-self: center;
+    grid-column: auto;
+  }
+
+  .compact .mantine-Switch-body {
+    align-items: center;
+  }
+
+  .compact.rules td[data-column="name"] {
+    align-self: center;
+    grid-column: 3 / -1;
+    grid-row: 1;
+  }
+
+  .compact.rules td.row-actions {
+    grid-column: 4;
+    grid-row: 2 / span 2;
   }
 
   /* An interface on a narrow screen: its name and state on one line, then the device and the addresses. */
