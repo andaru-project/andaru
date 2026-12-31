@@ -34,6 +34,9 @@ export interface Unread {
 export const unreadParts = (failed: FailedReads): Unread[] =>
   (['state', 'topology', 'flow'] as const).flatMap((part) => failed[part] ? [{ id: `part ${part}`, deviceIds: [], failed: true, gone: false, part, from: failed[part].from }] : []);
 
+/** Since when the network shows as it does, when no part could be read again. */
+export const networkFrom = ({ state, topology, flow }: FailedReads) => [state, topology, flow].flatMap((read) => read?.from ?? []).sort()[0];
+
 const day = 24 * 60 * 60 * 1000;
 
 export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null, targets: TargetConfig[]): Unread[] {

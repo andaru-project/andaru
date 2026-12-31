@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { t } from '../../i18n';
 import { ReloadButton } from '../../screens/ReloadButton';
 import { formatTimestamp, useTimeZone } from '../../timezone';
-import { deviceNames, FailedReadsContext, namedAtMost, type Part, type Reading, readingText, unreadWhole, useUnread } from '../reading';
+import { deviceNames, FailedReadsContext, namedAtMost, networkFrom, type Part, type Reading, readingText, unreadWhole, useUnread } from '../reading';
 import { netplanePath } from '../routing';
 
 /** A clock for what is still being read, a warning sign for what could not be. */
@@ -57,7 +57,7 @@ export function AllFailedNotice() {
   const { failed, all } = use(FailedReadsContext);
   const timeZone = useTimeZone();
   if (!all) return null;
-  const from = [failed.state, failed.topology, failed.flow].flatMap((read) => read?.from ?? []).sort()[0];
+  const from = networkFrom(failed);
   return <FailedRead error={failed.state?.error ?? ''} first={!from} text={from ? t('netplane.reads.allAgain', { time: formatTimestamp(from, timeZone) }) : t('netplane.reads.all')} />;
 }
 

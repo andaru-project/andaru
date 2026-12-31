@@ -149,6 +149,20 @@ describe('a page of which one read failed', () => {
   });
 });
 
+describe('a page with nothing to show', () => {
+  // The number of VLAN issues still stands above it.
+  it('says that the VLAN flow of before is old', async () => {
+    vi.spyOn(api, 'getDevice').mockRejectedValue(new Error('no device'));
+    for (const [path, never, notices] of [['/network/clients', ['state'], [words.state]], ['/network/devices/gone', [], []]] as [string, Name[], string[]][]) {
+      await open(path, never);
+      expect(said()).toEqual(notices);
+      await refresh([...never, 'flow']);
+      expect(again('flow')).toBeInTheDocument();
+      expect(said()).toHaveLength(notices.length + 1);
+    }
+  });
+});
+
 describe('the page of a device that could not be read', () => {
   const detail = { device: router, links: [], lag_groups: [], segments: [], zones: [], gateways: [], routes: [], vpns: [], radios: [], wireless_uplinks: [], clients: [] } as never;
 
@@ -170,6 +184,47 @@ describe('the page of a device that could not be read', () => {
     read.mockResolvedValue(detail);
     fireEvent.click(within(later).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(said()).toEqual([]));
+  });
+
+  const own = () => screen.queryByText(/^This device could not be read again/)?.textContent;
+
+  it('gives the time of its last reading, also when the rest of the network is newer', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T12:00:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const read = vi.spyOn(api, 'getDevice').mockResolvedValue(detail);
+    await open('/network/devices/router', []);
+    await screen.findByRole('heading', { level: 2, name: 'Router' });
+    const at = async (day: number, device: 'read' | 'not read', failing: Name[] = []) => {
+      vi.setSystemTime(new Date(`2026-01-0${day}T12:00:00Z`));
+      if (device === 'read') read.mockResolvedValue(detail); else read.mockRejectedValue(new TypeError('Failed to fetch'));
+      await refresh(failing);
+    };
+    await at(2, 'read');
+    await at(3, 'not read');
+    await waitFor(() => expect(own()).toContain('2026-01-02'));
+    expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument();
+    await at(4, 'not read', all);
+    expect(own()).toContain('2026-01-02');
+    expect(screen.getByText(/^The network could not be read again/).textContent).toContain('2026-01-03');
+    await at(5, 'read');
+    await waitFor(() => expect(own()).toBeUndefined());
+    await at(6, 'not read', all);
+    expect(said()).toHaveLength(1);
+    expect(own()).toBeUndefined();
+  });
+
+  it('shows nothing of the one that was open before', async () => {
+    const other = { ...router, id: 'other', name: 'Other' };
+    vi.spyOn(api, 'getDevice').mockImplementation(async (id) => { if (id === 'other') throw new Error('no device'); return detail; });
+    answer([]);
+    vi.mocked(api.getState).mockResolvedValue({ ...state, devices: [router, other] });
+    mount('/network/devices/router');
+    await screen.findByRole('heading', { level: 2, name: 'Router' });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Switch device' }));
+    fireEvent.click(await screen.findByText(/^Other \(/));
+    expect(await screen.findByRole('alert', { name: 'Could not load device' })).toBeInTheDocument();
+    expect(own()).toBeUndefined();
+    expect(screen.queryByRole('heading', { name: 'Router' })).not.toBeInTheDocument();
   });
 });
 

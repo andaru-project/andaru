@@ -82,7 +82,7 @@ export function useFleetLookups(
 const noTargets: TargetConfig[] = [];
 
 // A request that never reached the server fails with the browser's own text (a TypeError), which is not translated.
-function failureText(reason: unknown): string {
+export function failureText(reason: unknown): string {
   if (reason instanceof TypeError) return t('netplane.api.unreachable');
   return reason instanceof Error ? reason.message : String(reason);
 }

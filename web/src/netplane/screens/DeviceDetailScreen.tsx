@@ -32,9 +32,10 @@ import { formatTimestamp, useTimeZone } from '../../timezone';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { PortFaceplate } from '../components/PortFaceplate';
 import { FailedRead, PartNotice } from '../components/Reading';
-import { FailedReadsContext } from '../reading';
+import { FailedReadsContext, networkFrom } from '../reading';
 import { CardHeader, Stat } from '../components/ui';
 import { deviceIdFromPath, devicePath, netplanePath, vlanFlowPath } from '../routing';
+import { failureText } from '../useFleetData';
 import {
   type ColorPair,
   getClientVlanIssue,
@@ -64,7 +65,7 @@ export function DeviceDetailScreen({
   vlanColors,
   refreshNonce,
 }: Props) {
-  const { all } = use(FailedReadsContext);
+  const { failed, all } = use(FailedReadsContext);
   const timeZone = useTimeZone();
   const deviceId = deviceIdFromPath(useLocation().pathname);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -97,7 +98,7 @@ export function DeviceDetailScreen({
         try {
           detail = await api.getDevice(deviceId);
         } catch (e) {
-          error = e instanceof Error ? e.message : String(e);
+          error = failureText(e);
         }
         if (reading.current !== read) return;
         const now = new Date().toISOString();
@@ -146,6 +147,7 @@ export function DeviceDetailScreen({
         <Anchor component={Link} to={netplanePath('/devices')} size="sm">{t('netplane.device.back')}</Anchor>
         <Title order={2} size="h3">{t('frame.title.device')}</Title>
         {!all && <FailedRead first error={error} text={t('netplane.device.loadFailed')} />}
+        <PartNotice parts={['state', 'flow']} only="before" />
       </Stack>
     );
   }
@@ -216,7 +218,8 @@ export function DeviceDetailScreen({
 
   return (
     <Stack gap="md">
-      {error && !all && fetched.from && <FailedRead first={false} error={error} text={t('netplane.device.again', { time: formatTimestamp(fetched.from, timeZone) })} />}
+      {/* When all failed, the notice of the network says it, unless this is older still. */}
+      {error && fetched.from && (!all || fetched.from < (networkFrom(failed) ?? '')) && <FailedRead first={false} error={error} text={t('netplane.device.again', { time: formatTimestamp(fetched.from, timeZone) })} />}
 
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>

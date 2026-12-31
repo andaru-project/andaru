@@ -104,6 +104,7 @@ export function FleetWorkspace({
       <Stack gap="md">
         <Title order={2} size="h3">{title}</Title>
         {needs && !fleet.allFailed && <Card withBorder radius="md" p={0}><PartNotice parts={[needs]} /></Card>}
+        <PartNotice parts={['state', 'flow']} only="before" />
       </Stack>
     );
   };

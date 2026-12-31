@@ -260,7 +260,7 @@ describe('the notice of the devices that were not read', () => {
     ['for a day, but not to who may not change it', '2025-12-31T00:00:00Z', {}, false, false],
   ])('says how to be rid of a device that fails %s', async (_, failing_since, own, says, canWrite = true) => {
     const report = { ...flow, generated_at: '2026-01-01T00:00:00Z' };
-    await open('/network/clients', { devices: [router], unread: [{ ...failed, failing_since }] }, { targets: [{ ...target('t-attic', 'Attic'), ...own }], flow: report, canWrite });
+    await open('/network/clients', { devices: [{ ...router, last_seen: '2025-12-31T00:00:00Z' }], unread: [{ ...failed, failing_since }] }, { targets: [{ ...target('t-attic', 'Attic'), ...own }], flow: report, canWrite });
     expect(screen.getByText(/^Could not read Attic\./).textContent).toBe(`Could not read Attic.${says ? ' Turn it off on Devices if it is gone.' : ''}`);
   });
 
