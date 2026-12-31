@@ -1,12 +1,16 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // portsDeclaration has a LAN with the management address, a WAN, a held virtual address, one answered by proxy ARP, a
@@ -261,5 +265,75 @@ func TestOnlyDisablesKeepsPorts(t *testing.T) {
 	entry.Ports = entry.Ports[:1]
 	if onlyDisables(saved, entry) {
 		t.Fatal("a disable that drops a port passed")
+	}
+}
+
+// An OpenVPN server and an add-on on every address of a segment have that port too, which is theirs without a DNS service.
+func TestUnboundPortTakenByOpenVPNAndAddons(t *testing.T) {
+	d := portsDeclaration()
+	d.VPN.OpenVPN = []openvpnInstance{{identity: identity{ID: "ovp_1"}, Enabled: true, Role: "server", Protocol: "udp", Port: pfblockerng.UnboundProxyPort}}
+	d.Addons = d.Addons[:1]
+	d.Addons[0].Ports[0] = addonPort{Name: "https", Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Listen: []string{"seg_lan"}}
+	for name, c := range map[string]struct {
+		dns  *dnsService
+		want []string
+	}{
+		"recursive":      {defaultDNS("seg_lan"), []string{"/addons/0/ports/0/port", "/vpn/openvpn/0/port"}},
+		"no DNS service": {nil, nil},
+	} {
+		d.DNS = c.dns
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range UnboundPortTaken(raw) {
+			if strings.HasSuffix(e.Path, "/port") { // the fixture is no whole configuration
+				got = append(got, e.Path)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
+	}
+}
+
+// Behind pfB-DNS, Unbound has a port of loopback, which an apply keeps the other services off.
+func TestUnboundPortTaken(t *testing.T) {
+	const taken = pfblockerng.UnboundProxyPort
+	for name, c := range map[string]struct {
+		mode                    render.DNSMode
+		ssh, wireguard, metrics int
+		want                    []string
+	}{
+		"SSH and WireGuard": {render.DNSRecursive, taken, taken, 9100, []string{"/vpn/wireguard/0/listenPort", "/management/ssh/port"}},
+		"the metrics":       {render.DNSRecursive, 2222, 51820, taken, nil}, // not on loopback
+		"another port":      {render.DNSRecursive, taken + 1, taken + 1, 9100, nil},
+		"forward mode":      {render.DNSForward, taken, taken, 9100, nil},
+	} {
+		d := withSSH(wgFixture(t, wgIface(map[string]any{"listenPort": c.wireguard})), true, c.ssh)
+		d["metrics"] = metricsMap(map[string]any{"port": c.metrics})
+		dns := map[string]any{"mode": c.mode, "segments": []any{}}
+		if c.mode == render.DNSForward {
+			dns["upstreams"] = []any{map[string]any{"protocol": "do53", "address": "192.0.2.53"}}
+		}
+		d["dns"] = dns
+		// A configuration saved before still opens. The engine has the gate read it with what is known of its secrets.
+		state := seededState(t)
+		state.Config = accepted(t, d)
+		for _, name := range []string{"WG0_KEY", "metrics_pw"} {
+			state.Secrets.Scopes["core"][name] = secretEntry{Kind: "password", Value: "TEST_ONLY", Version: "7"}
+		}
+		saved, err := publicSnapshot(state)
+		if err != nil || !strings.Contains(string(saved.Value), `"isSet"`) {
+			t.Fatalf("%s %v", saved.Value, err)
+		}
+		var got []string
+		for _, e := range UnboundPortTaken(saved.Value) {
+			got = append(got, e.Path)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
 	}
 }

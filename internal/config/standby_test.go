@@ -135,6 +135,30 @@ func TestStandbyDeclaration(t *testing.T) {
 	}
 }
 
+// The DNS service cannot answer on a link-local address, and an apply is refused for one it is told to: a node whose only
+// address is one takes its role without it.
+func TestStandbyOnALinkLocalAddressHasNoDNS(t *testing.T) {
+	d := standbyFixture(t, false)
+	v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "169.254.7.8/24"}
+	delete(d, "dhcp")
+	d["management"].(map[string]any)["standby"] = map[string]any{"address": "169.254.7.8/24", "gateway": "169.254.7.7"}
+	saved, err := decodeMap(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := canonical(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := StandbyDeclaration(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := decodeDeclaration(raw); err != nil || got.DNS != nil || len(got.Rules) != 2 {
+		t.Fatalf("%v: %s", err, raw)
+	}
+}
+
 func TestStandbyDeclarationNeedsTheBlock(t *testing.T) {
 	saved, err := decodeMap(t, policyFixture(t))
 	if err != nil {

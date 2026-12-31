@@ -51,7 +51,7 @@ func TestMetricsFiles(t *testing.T) {
 		t.Fatalf("metrics.json %+v", conf)
 	}
 	env := metricsFile(t, r, NodeExporterEnv)
-	if !strings.Contains(env.Content, "ARGS=--web.listen-address=127.0.0.1:9199 ") || !strings.Contains(env.Content, "--collector.textfile.directory=/run/andaru-textfile\n") {
+	if !strings.Contains(env.Content, "ARGS=--web.listen-address=127.0.0.1:9199 ") || !strings.Contains(env.Content, "|pfblockerng-core|pfblockerng-outpost") || !strings.Contains(env.Content, "--collector.textfile.directory=/run/andaru-textfile\n") {
 		t.Fatalf("node-exporter.env %s", env.Content)
 	}
 	f, _ := nftFile(t, r)

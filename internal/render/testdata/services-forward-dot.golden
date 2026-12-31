@@ -138,7 +138,8 @@ forward-zone:
           "netblock": "192.168.40.0/24",
           "action": "allow"
         }
-      ]
+      ],
+      "openListeners": []
     },
     "dhcp": {
       "static": {

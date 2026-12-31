@@ -86,16 +86,9 @@
 
 ### /run/andaru-unbound/andaru.conf 0644 secret=false sources=/dhcp,/dns
 server:
-	interface: 127.0.0.1
-	interface: ::1
-	# Unbound may start before networkd has the addresses.
-	ip-freebind: yes
-	interface: 192.0.2.1
-	interface: fd00:a5d:1::1
-	access-control: 127.0.0.0/8 allow
-	access-control: ::1/128 allow
-	access-control: 192.0.2.0/24 allow
-	interface-action: fd00:a5d:1::1 allow
+	interface: 127.0.0.1@10053
+	proxy-protocol-port: 10053
+	interface-action: 127.0.0.1@10053 allow
 	local-zone: "home.arpa." static
 	prefer-ip4: yes
 
@@ -144,13 +137,20 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
       "state": "loaded",
       "rows": [
         {
-          "netblock": "0.0.0.0/0",
+          "netblock": "127.0.0.0/8",
           "action": "allow"
         },
         {
-          "netblock": "::/0",
+          "netblock": "::1/128",
+          "action": "allow"
+        },
+        {
+          "netblock": "192.0.2.0/24",
           "action": "allow"
         }
+      ],
+      "openListeners": [
+        "fd00:a5d:1::1"
       ]
     },
     "dhcp": {
@@ -181,6 +181,7 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
   }
 }
 
+### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01

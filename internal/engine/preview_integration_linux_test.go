@@ -7,16 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 const previewSentinel = "TEST_ONLY_PREVIEW_SECRET"
@@ -64,6 +67,8 @@ func previewFixture(t *testing.T) (http.Handler, *config.Store, *previewHost) {
 	return newHandler(h.links, newSavedHandler(s, h.links, h.facts, http.NotFoundHandler(), nil)), s, h
 }
 
+type previewFinding struct{ Severity, Code, Path, Message string }
+
 type previewBody struct {
 	State        string `json:"state"`
 	SavedVersion string `json:"savedVersion"`
@@ -74,7 +79,33 @@ type previewBody struct {
 		Secret              bool
 		Sources             []string
 	} `json:"files"`
-	Findings []struct{ Severity, Code, Path, Message string } `json:"findings"`
+	Findings []previewFinding `json:"findings"`
+}
+
+// A service on the port that Unbound has behind pfB-DNS blocks the apply in the preview too, not only once it is asked for.
+func TestPreviewUnboundPort(t *testing.T) {
+	_, store, box := previewFixture(t)
+	facts := func() (host.RealizerFacts, error) { return standbyFacts, nil } // no finding of its own
+	h := newHandler(box.links, newSavedHandler(store, box.links, facts, http.NotFoundHandler(), nil))
+	changes := fmt.Sprintf(`{"operations":[
+{"op":"create","collection":"zones","localId":"zl","value":{"name":"lan"}},
+{"op":"create","collection":"links","localId":"lan0","value":{"name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}},
+{"op":"create","collection":"segments","localId":"sl","value":{"name":"lan","link":"@lan0","zone":"@zl","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.1/24"]},"ipv6":{"mode":"none"}}}},
+{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"@sl","ssh":{"enabled":true,"port":%d,"passwords":true}}},
+{"op":"replace","collection":"dns","expectedVersion":"0","value":{"mode":"recursive","segments":["@sl"]}}
+]}`, pfblockerng.UnboundProxyPort)
+	if w := configCall(h, "POST", "/api/v1/config/changes", changes, ""); w.Code != 200 {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	w := configCall(h, "GET", "/api/v1/preview/network", "", "")
+	var body previewBody
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Realizable == nil || *body.Realizable {
+		t.Fatalf("preview: %d %v %s", w.Code, err, w.Body)
+	}
+	refusals := slices.DeleteFunc(body.Findings, func(f previewFinding) bool { return f.Severity != "error" })
+	if len(refusals) != 1 || refusals[0].Code != "DNS_PORT_TAKEN" || refusals[0].Path != "/management/ssh/port" || !strings.HasSuffix(refusals[0].Message, "Choose another port.") {
+		t.Errorf("findings: %+v", refusals)
+	}
 }
 
 func TestPreviewHTTPContract(t *testing.T) {
