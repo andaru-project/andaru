@@ -29,6 +29,7 @@ import {
   findingKey,
   findingsForPort,
   getVlanColor,
+  lagGroupOf,
   modeShort,
 } from '../vlanUtils';
 import { t } from '../../i18n';
@@ -52,6 +53,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
   const vlans = useMemo(() => flow?.vlans ?? [], [flow?.vlans]);
   const findings = useMemo(() => flow?.findings ?? [], [flow?.findings]);
   const links = useMemo(() => state?.links ?? [], [state?.links]);
+  const lagGroups = useMemo(() => state?.lag_groups ?? [], [state?.lag_groups]);
   const devices = state?.devices ?? [];
   // Segments the API lists as a VLAN's gateway appear with that VLAN; every other one is listed here.
   const vlanGateways = new Set(vlans.flatMap((v) => v.gateways.map((g) => `${g.device_id}\u0000${g.segment_id}`)));
@@ -77,7 +79,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
     return links
       .filter((l) => {
         if (deviceFilter !== 'all' && l.device_id !== deviceFilter) return false;
-        const portFindings = findingsForPort(findings, l.device_id, l.if_name, l.lag_group_id);
+        const portFindings = findingsForPort(findings, l.device_id, l.if_name, lagGroupOf(l, lagGroups));
         const hasStrandedAccess = l.pvid != null && unreachableAccess.has(`${l.device_id}|${l.if_name}|${l.pvid}`);
         if (anomaliesOnly) {
           return portFindings.length > 0 || hasStrandedAccess;
@@ -89,7 +91,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
         if (devCmp !== 0) return devCmp;
         return a.index - b.index;
       });
-  }, [links, deviceFilter, anomaliesOnly, findings, unreachableAccess, devicesById]);
+  }, [links, lagGroups, deviceFilter, anomaliesOnly, findings, unreachableAccess, devicesById]);
 
   return (
     <Stack gap="md">
@@ -285,7 +287,11 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
             <Table.Tbody>
               {matrixPorts.map((l) => {
                 const devName = deviceName(devicesById, l.device_id);
-                const portAnoms = findingsForPort(findings, l.device_id, l.if_name, l.lag_group_id);
+                const lagGroup = lagGroupOf(l, lagGroups);
+                const portAnoms = findingsForPort(findings, l.device_id, l.if_name, lagGroup);
+                // The firewall reports the VLANs of a group on the group, not on its ports.
+                const reported = l.pvid != null || l.tagged_vlans.length > 0;
+                const carrier = (!reported && links.find((g) => g.device_id === l.device_id && g.if_name === lagGroup)) || l;
 
                 return (
                   <Table.Tr key={`${l.device_id}|${l.if_name}`}>
@@ -299,9 +305,9 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                         {devName}
                       </Anchor>
                       <Text span ff="monospace" size="sm">:{l.if_name}</Text>
-                      {l.lag_group_id && (
+                      {lagGroup && (
                         <Badge size="xs" variant="light" color="blue" ff="monospace" ml={6}>
-                          {l.lag_group_id}
+                          {lagGroup}
                         </Badge>
                       )}
                     </Table.Td>
@@ -309,8 +315,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                       <Text size="xs" c="dimmed">{l.label || l.oper_state}</Text>
                     </Table.Td>
                     {vlans.map((v) => {
-                      const isU = l.pvid === v.id;
-                      const isT = l.tagged_vlans.includes(v.id);
+                      const isU = carrier.pvid === v.id;
+                      const isT = carrier.tagged_vlans.includes(v.id);
                       const leakHere = portAnoms.find((f) => f.kind === 'leak' && f.vlans.includes(v.id));
                       const deadHere = portAnoms.find((f) => f.kind === 'dead_end' && f.vlans.includes(v.id));
                       const misHere = portAnoms.find((f) => f.kind === 'tag_mismatch' && f.vlans.includes(v.id));
