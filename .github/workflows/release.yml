@@ -274,7 +274,7 @@ jobs:
           set -eu
           echo "${INDEX#sha256:}  $NAME" >subjects
           # The signed index says which images are its own, not what a build job uploaded.
-          skopeo inspect --raw "docker://$NAME@$INDEX" >index
+          skopeo inspect --retry-times 3 --raw "docker://$NAME@$INDEX" >index
           for arch in amd64 arm64; do
             digest=$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch).digest' index)
             sh scripts/ci/sbom.sh "$NAME@$digest" "sbom-$arch.json"
