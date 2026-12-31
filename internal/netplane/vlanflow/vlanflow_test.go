@@ -188,6 +188,16 @@ func TestLinkOfOneReporter(t *testing.T) {
 	if p := vlan(t, f, 10).AccessPorts; len(p) != 1 || p[0].Link != "lan5" {
 		t.Errorf("access ports of VLAN 10 = %+v", p)
 	}
+	// Its trunk allows a VLAN that nobody behind it uses: no dead end.
+	state, g = chain([]model.Link{
+		{DeviceID: "fw", IfName: "p0", PVID: ip(1), TaggedVLANs: []int{10}},
+		{DeviceID: "a", IfName: "up", PVID: ip(1), TaggedVLANs: []int{10, 30}},
+	}, []model.Segment{{DeviceID: "fw", AdminUp: true, ID: "s", Name: "S", ParentLink: "wlan0", VLANID: ip(30)}})
+	g.Edges = g.Edges[:1]
+	g.Edges[0].ReportedBy = "fw"
+	if f := Analyze(state, g); len(f.Findings) != 0 {
+		t.Errorf("findings = %+v", f.Findings)
+	}
 }
 
 func TestHopState(t *testing.T) {

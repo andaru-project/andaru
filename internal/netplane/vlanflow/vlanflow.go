@@ -272,9 +272,6 @@ func Analyze(state *store.NetworkState, g topology.Graph) Flow {
 		for k, p := range ends {
 			// A port that only the other device calls a link may have clients: it stays an access port.
 			linked := e.ReportedBy == "" || e.ReportedBy == p.dev
-			if linked {
-				a.infra[p] = true
-			}
 			for _, m := range a.portNames(p.dev, p.link) {
 				if linked {
 					a.infra[portKey{p.dev, m}] = true
@@ -489,10 +486,11 @@ func (a *analyzer) trace(v int) (VLAN, []Finding) {
 	for _, l := range a.state.Links {
 		if l.PVID != nil && *l.PVID == v || slices.Contains(l.TaggedVLANs, v) {
 			configured[l.DeviceID] = true
-			// A trunk toward a device that reports no VLAN membership stands in for the use behind it.
+			// A trunk toward a device that reports no VLAN membership stands in for the use behind it. Any other
+			// trunk is no use, not even when one device alone reports the link.
 			k := portKey{l.DeviceID, l.IfName}
-			peer, toOpaque := a.peerOf[k]
-			if !a.infra[k] || toOpaque && a.port(peer.dev, peer.link).mode(v) == ModeUnknown {
+			peer, hasPeer := a.peerOf[k]
+			if !hasPeer && !a.infra[k] || hasPeer && a.port(peer.dev, peer.link).mode(v) == ModeUnknown {
 				using[l.DeviceID] = true
 			}
 		}
