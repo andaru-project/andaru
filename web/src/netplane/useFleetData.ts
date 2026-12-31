@@ -45,7 +45,7 @@ export function useFleetLookups(
   state: NetworkState | null,
   flow: VLANFlow | null,
   targets: TargetConfig[],
-  failed: FailedReads = {},
+  failed: FailedReads,
 ) {
   const devices = useMemo(() => state?.devices ?? [], [state?.devices]);
   const clients = state?.clients ?? [];
@@ -126,8 +126,9 @@ export function useFleetData({
       const read = async <T,>(part: Part, request: Promise<T>, show: (value: T) => void) => {
         try {
           const value = await request;
+          const at = new Date().toISOString();
           return () => {
-            readAt.current[part] = new Date().toISOString();
+            readAt.current[part] = at;
             show(value);
           };
         } catch (e) {

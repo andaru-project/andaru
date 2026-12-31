@@ -51,7 +51,7 @@ const pages: [path: string, uses: Name[]][] = [
   ['/network/topology', ['topology', 'state', 'flow']],
   ['/network/vlans', ['flow', 'state']],
   ['/network/vlans/flow', ['flow', 'state', 'topology']],
-  ['/network/devices', ['state', 'flow']],
+  ['/network/devices', ['state', 'flow', 'targets']],
   ['/network/clients', ['state', 'flow']],
 ];
 
@@ -88,7 +88,8 @@ describe('a page of which one read failed', () => {
       expect(again(name)).toHaveTextContent(`no ${name}`);
       expect(said()).toHaveLength(1);
       expect(screen.getAllByRole('heading').map((e) => e.textContent)).toEqual(shown);
-      if (name !== 'topology') expect(screen.queryByText(/✓|^(All VLANs clean|All clear|Healthy)$/)).not.toBeInTheDocument();
+      if (name === 'state') expect(screen.queryByText('All online')).not.toBeInTheDocument();
+      if (name === 'state' || name === 'flow') expect(screen.queryByText(/✓|^(All VLANs clean|All clear|Healthy)$/)).not.toBeInTheDocument();
       await refresh([]);
       expect(said()).toEqual([]);
     }
@@ -107,7 +108,7 @@ describe('a page of which one read failed', () => {
     mount('/');
     const again = await screen.findByRole('button', { name: 'Try again' });
     act(() => again.focus());
-    await act(async () => { fireEvent.click(again); });
+    await act(async () => { fireEvent.click(again); again.blur(); }); // jsdom leaves the focus on a disabled button
     await waitFor(() => expect(again).toBeEnabled());
     expect(again).toHaveFocus();
     answer([]);
@@ -134,7 +135,7 @@ describe('a page of which one read failed', () => {
 
   it('says on the page of a device that its far ends or VLANs could not be read', async () => {
     vi.spyOn(api, 'getDevice').mockResolvedValue({ device: router, links: [], lag_groups: [], segments: [], zones: [], gateways: [], routes: [], vpns: [], radios: [], wireless_uplinks: [], clients: [] } as never);
-    for (const name of ['topology', 'flow'] as const) {
+    for (const name of ['topology', 'flow', 'state'] as const) {
       await open('/network/devices/router', [name]);
       await waitFor(() => expect(said()).toEqual([words[name]]));
     }
@@ -152,6 +153,19 @@ describe('the pages when every read failed', () => {
       fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(said()).toEqual([]));
     }
+  });
+
+  it('hands the focus on after the page was changed under the notice', async () => {
+    await open('/', []);
+    await refresh(all);
+    const again = screen.getByRole('button', { name: 'Try again' });
+    fireEvent.click(screen.getByRole('link', { name: 'Open topology' }));
+    await screen.findByRole('heading', { level: 2, name: 'Topology' });
+    act(() => again.focus());
+    answer([]);
+    await act(async () => { fireEvent.click(again); });
+    await waitFor(() => expect(again).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
   });
 
   it('keep what was read before', async () => {

@@ -133,7 +133,7 @@ export function OverviewScreen({
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
           <Text size="xl" fw={700} ff="monospace">{deviceCount === 0 && devicesNote ? '—' : `${onlineDevices} / ${deviceCount}`}</Text>
           <Group gap={6} wrap="wrap">
-            {deviceCount > 0 && (offlineCount > 0 || !devicesNote) && (
+            {deviceCount > 0 && (offlineCount > 0 || unreadForDevices(unread).length === 0) && (
               <Badge size="xs" variant="dot" color={offlineCount === 0 ? 'green' : 'red'}>
                 {offlineCount === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineCount })}
               </Badge>

@@ -225,6 +225,7 @@ export function FleetWorkspace({
                   ))}
                 </Alert>
               )}
+              {overview && canReadTargets && <PartNotice parts={['targets']} />}
               {!overview && canReadTargets && (fleet.targetsRead || !fleet.allFailed) && <TargetsPanel targets={fleet.targetsRead ? fleet.targets : null} canWrite={canWrite} onChanged={() => void fleet.refresh()} />}
             </Stack>
           )} />
