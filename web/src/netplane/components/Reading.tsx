@@ -25,7 +25,7 @@ export function ReadingBadge({ reading, text = readingText(reading), compact = f
   );
 }
 
-function FailedRead({ text, error, first }: { text: string; error: string; first: boolean }) {
+export function FailedRead({ text, error, first }: { text: string; error: string; first: boolean }) {
   const { retry } = use(FailedReadsContext);
   const [loading, setLoading] = useState(false);
   const reload = () => { setLoading(true); void retry().finally(() => setLoading(false)); };
@@ -40,13 +40,15 @@ function FailedRead({ text, error, first }: { text: string; error: string; first
 }
 
 /** Says, where the data of these parts shows, which of them could not be read. When all failed, AllFailedNotice says it, but
- * not of a list of the targets that still shows. */
-export function PartNotice({ parts }: { parts: Part[] }) {
+ * not of a list of the targets that still shows. Where data from before and none at all stand in different places, only
+ * says which of the two this one is for. */
+export function PartNotice({ parts, only }: { parts: Part[]; only?: 'before' | 'none' }) {
   const { failed, all } = use(FailedReadsContext);
   const timeZone = useTimeZone();
   return parts.map((part) => {
     const read = failed[part];
     if (all && !(part === 'targets' && read?.from)) return null;
+    if (only && only !== (read?.from ? 'before' : 'none')) return null;
     return read && <FailedRead key={part} error={read.error} first={!read.from} text={read.from ? t(`netplane.reads.${part}Again`, { time: formatTimestamp(read.from, timeZone) }) : t(`netplane.reads.${part}`)} />;
   });
 }

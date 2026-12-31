@@ -56,6 +56,13 @@ const pages: [path: string, uses: Name[]][] = [
 ];
 
 describe('a page of which one read failed', () => {
+  it('says on the VLANs page beside the numbers of the ports that they are old', async () => {
+    await open('/network/vlans', []);
+    await refresh(['state']);
+    const table = screen.getByRole('columnheader', { name: 'Gateway & subnets' });
+    expect(again('state')!.compareDocumentPosition(table)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it.each(pages)('says so once on %s, where the data shows, and nothing for the reads it does not use', async (path, uses) => {
     for (const name of all) {
       await open(path, [name]);
@@ -139,6 +146,30 @@ describe('a page of which one read failed', () => {
       await open('/network/devices/router', [name]);
       await waitFor(() => expect(said()).toEqual([words[name]]));
     }
+  });
+});
+
+describe('the page of a device that could not be read', () => {
+  const detail = { device: router, links: [], lag_groups: [], segments: [], zones: [], gateways: [], routes: [], vpns: [], radios: [], wireless_uplinks: [], clients: [] } as never;
+
+  it('says why, reads it again on request, and says since when what shows is', async () => {
+    const read = vi.spyOn(api, 'getDevice').mockRejectedValue(new Error('no device'));
+    await open('/network/devices/router', []);
+    const first = await screen.findByRole('alert', { name: 'Could not load device' });
+    expect(first).toHaveTextContent('no device');
+    read.mockResolvedValue(detail);
+    fireEvent.click(within(first).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Router' })).toBeInTheDocument();
+    expect(screen.queryByText('no device')).not.toBeInTheDocument();
+
+    read.mockRejectedValue(new Error('no device'));
+    await refresh([]);
+    const later = await screen.findByRole('status', { name: /^This device could not be read again\. What shows is from .*20\d\d.*\.$/ });
+    expect(later).toHaveTextContent('no device');
+    expect(screen.getByRole('heading', { level: 2, name: 'Router' })).toBeInTheDocument();
+    read.mockResolvedValue(detail);
+    fireEvent.click(within(later).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(said()).toEqual([]));
   });
 });
 
@@ -325,6 +356,22 @@ describe('Device ping', () => {
     answer([]);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Device' })).toHaveAttribute('placeholder', 'No devices support ping'));
+  });
+
+  // Above it stand the number of VLAN issues and what is said of the devices.
+  it('says of what was read before since when it is, whatever the kind', async () => {
+    for (const name of ['state', 'flow'] as const) {
+      await open('/network/diagnostics', []);
+      await refresh([name]);
+      expect(again(name)).toBeInTheDocument();
+      expect(said()).toHaveLength(1);
+      await ping();
+      expect(said()).toHaveLength(1);
+      await refresh([]);
+      expect(said()).toEqual([]);
+    }
+    await open('/network/diagnostics', ['flow']);
+    expect(said()).toEqual([]);
   });
 });
 

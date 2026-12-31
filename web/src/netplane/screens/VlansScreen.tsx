@@ -119,6 +119,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
           <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
         <PartNotice parts={['flow']} />
+        {/* The ports are counted in the state. */}
+        <PartNotice parts={['state']} only="before" />
         <Table.ScrollContainer minWidth={0} type="native">
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>
@@ -266,7 +268,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
           </Group>
         </CardHeader>
 
-        <PartNotice parts={['state']} />
+        <PartNotice parts={['state']} only="none" />
         {state && <Table.ScrollContainer minWidth={0} type="native">
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>

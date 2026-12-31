@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
-  Alert,
   Anchor,
   Badge,
   Card,
@@ -29,9 +28,10 @@ import {
   type VLANFlowVLAN,
 } from '../api';
 import { locale, t } from '../../i18n';
+import { formatTimestamp, useTimeZone } from '../../timezone';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { PortFaceplate } from '../components/PortFaceplate';
-import { PartNotice } from '../components/Reading';
+import { FailedRead, PartNotice } from '../components/Reading';
 import { FailedReadsContext } from '../reading';
 import { CardHeader, Stat } from '../components/ui';
 import { deviceIdFromPath, devicePath, netplanePath, vlanFlowPath } from '../routing';
@@ -65,13 +65,14 @@ export function DeviceDetailScreen({
   refreshNonce,
 }: Props) {
   const { all } = use(FailedReadsContext);
+  const timeZone = useTimeZone();
   const deviceId = deviceIdFromPath(useLocation().pathname);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const selectedPortParam = searchParams.get('port');
 
-  const [fetched, setFetched] = useState<{ id: string; detail: DeviceDetail | null; error: string | null }>({
+  const [fetched, setFetched] = useState<{ id: string; detail: DeviceDetail | null; from?: string; error: string | null }>({
     id: '',
     detail: null,
     error: null,
@@ -99,7 +100,8 @@ export function DeviceDetailScreen({
           error = e instanceof Error ? e.message : String(e);
         }
         if (reading.current !== read) return;
-        setFetched((prev) => ({ id: deviceId, detail: detail ?? (prev.id === deviceId ? prev.detail : null), error }));
+        const now = new Date().toISOString();
+        setFetched((prev) => ({ ...(detail ? { detail, from: now } : prev.id === deviceId ? prev : { detail: null }), id: deviceId, error }));
         if (!read.again) reading.current = null;
       }
     };
@@ -143,7 +145,7 @@ export function DeviceDetailScreen({
       <Stack gap="sm">
         <Anchor component={Link} to={netplanePath('/devices')} size="sm">{t('netplane.device.back')}</Anchor>
         <Title order={2} size="h3">{t('frame.title.device')}</Title>
-        {!all && <Alert color="red" title={t('netplane.device.loadFailed')}>{error}</Alert>}
+        {!all && <FailedRead first error={error} text={t('netplane.device.loadFailed')} />}
       </Stack>
     );
   }
@@ -214,7 +216,7 @@ export function DeviceDetailScreen({
 
   return (
     <Stack gap="md">
-      {error && !all && <Alert color="orange" title={t('netplane.device.refreshFailed')}>{error}</Alert>}
+      {error && !all && fetched.from && <FailedRead first={false} error={error} text={t('netplane.device.again', { time: formatTimestamp(fetched.from, timeZone) })} />}
 
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>

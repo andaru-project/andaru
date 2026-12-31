@@ -2840,6 +2840,7 @@ export interface CatalogArgs {
   "netplane.clients.vlanFilter.all": Record<never, never>;
   "netplane.clients.vlanFilter.label": Record<never, never>;
   "netplane.clients.vlanUnreachable": { vlan: string | number };
+  "netplane.device.again": { time: string | number };
   "netplane.device.back": Record<never, never>;
   "netplane.device.breadcrumb": Record<never, never>;
   "netplane.device.clients.column.hostname": Record<never, never>;
@@ -2888,7 +2889,6 @@ export interface CatalogArgs {
   "netplane.device.radios.noSsids": Record<never, never>;
   "netplane.device.radios.title": Record<never, never>;
   "netplane.device.radios.unreachable": Record<never, never>;
-  "netplane.device.refreshFailed": Record<never, never>;
   "netplane.device.segments.column.addresses": Record<never, never>;
   "netplane.device.segments.column.kind": Record<never, never>;
   "netplane.device.segments.column.parent": Record<never, never>;

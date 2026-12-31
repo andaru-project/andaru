@@ -263,4 +263,10 @@ describe('the notice of the devices that were not read', () => {
     await open('/network/clients', { devices: [router], unread: [{ ...failed, failing_since }] }, { targets: [{ ...target('t-attic', 'Attic'), ...own }], flow: report, canWrite });
     expect(screen.getByText(/^Could not read Attic\./).textContent).toBe(`Could not read Attic.${says ? ' Turn it off on Devices if it is gone.' : ''}`);
   });
+
+  it('says how to be rid of a device, though the VLAN flow is old', async () => {
+    const report = { ...flow, generated_at: '2025-12-31T00:00:00Z' };
+    await open('/network/clients', { devices: [router], unread: [{ ...failed, failing_since: '2025-12-31T00:00:00Z' }] }, { flow: report });
+    expect(screen.getByText(/Turn it off on Devices if it is gone\./)).toBeInTheDocument();
+  });
 });

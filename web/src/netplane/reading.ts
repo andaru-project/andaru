@@ -41,8 +41,8 @@ export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null,
     const own = (state?.devices ?? []).filter((device) => device.target_id === id);
     return { id, name: target?.name || (own.length === 1 ? own[0].name : undefined), driver: target?.driver, error: target?.status?.last_error };
   };
-  // The engine's clock on both sides: this computer's may be wrong.
-  const now = flow ? Date.parse(flow.generated_at) : NaN;
+  // The engine's clock on both sides: this computer's may be wrong. The flow may be old, or not read.
+  const now = Math.max(...[flow?.generated_at, ...(state?.devices ?? []).map((device) => device.last_seen)].map((at) => Date.parse(at ?? '') || 0));
   return [
     ...(state?.unread ?? []).map((unread): Unread => {
       const target = targets.find((item) => item.id === unread.target_id);

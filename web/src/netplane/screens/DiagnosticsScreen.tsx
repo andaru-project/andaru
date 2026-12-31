@@ -104,6 +104,9 @@ export function DiagnosticsScreen({
         </Text>
       </div>
 
+      {/* Of the number of VLAN issues, and what is said of the devices, above every page. */}
+      <PartNotice parts={['state', 'flow']} only="before" />
+
       <div className="np-grid-2-md">
         <Card withBorder radius="md" p="md">
           <Title order={4} size="h5" mb="sm">{t('netplane.diagnostics.run.title')}</Title>
@@ -137,7 +140,7 @@ export function DiagnosticsScreen({
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}
-            {diagKind !== 'fdb_lookup' && <PartNotice parts={['state']} />}
+            {diagKind !== 'fdb_lookup' && <PartNotice parts={['state']} only="none" />}
             <TextInput
               label={diagKind === 'fdb_lookup' ? t('netplane.diagnostics.run.target.lookup') : t('netplane.diagnostics.run.target.device')}
               value={diagTarget}
