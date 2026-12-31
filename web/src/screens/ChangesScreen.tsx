@@ -36,7 +36,7 @@ function FindingsList({ findings, declaration, capabilities }: { findings: Findi
     <List size="sm">
       {findings.map((finding, index) => {
         const place = findingPlace(finding, declaration, capabilities);
-        return <List.Item key={index}>{finding.message}{place && <> {place.to ? <Anchor component={Link} to={place.to} inherit>{place.text}</Anchor> : <span>{place.text}</span>}</>}</List.Item>;
+        return <List.Item key={index}>{finding.message}{place && <div>{place.to ? <Anchor component={Link} to={place.to} inherit>{place.text}</Anchor> : place.text}</div>}</List.Item>;
       })}
     </List>
   );
@@ -48,6 +48,8 @@ interface Refusal {
   // lost says that no answer came, or none that can be read: an apply newer than lastApply then answers in its place.
   lost: boolean;
   lastApply: string;
+  // shown is the newest apply that this page knew at the press.
+  shown: string;
   // message is empty when the findings say it all.
   message: string;
   findings: Finding[];
@@ -206,7 +208,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     const base = { lastApply: applies.items[0]?.id ?? '0', liveId: applies.pointers.live ?? '', reviewed };
     if (!applies.unapplied) return { ...base, unapplied: false, changes: null };
     // A standby configuration runs, which no saved version describes: nothing to tell the saved one's difference from.
-    if (liveAtLoad?.standby) return { ...base, unapplied: true, changes: { baseline: null, preview: await api.previewNetwork(reviewed), versions: [] } };
+    if (liveAtLoad?.standby) {
+      const [preview, { value }] = await Promise.all([api.previewNetwork(reviewed), api.version(reviewed)]);
+      return { ...base, unapplied: true, changes: { baseline: null, preview, versions: [], saved: value } };
+    }
     const saved: VersionInfo[] = [];
     let page = first;
     collect: for (;;) {
@@ -220,7 +225,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     if (saved.length === 0) return { ...base, unapplied: applies.unapplied, changes: null };
     // shortcut: one request per saved version since the live one; a server-side difference (spec call 10) replaces it.
     const [baseline, preview, ...versions] = await Promise.all([api.version(liveSaved), api.previewNetwork(reviewed), ...saved.map((info) => api.version(info.id))]);
-    return { ...base, unapplied: applies.unapplied, changes: { baseline, preview, versions } };
+    return { ...base, unapplied: applies.unapplied, changes: { baseline, preview, versions, saved: versions[0].value } };
   }, [api]);
   const review = useResource(load, onSessionLost);
   const reloadReview = review.reload;
@@ -279,7 +284,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
       // One that only the review knew can be the one that was in the way, which the shell has yet to see end.
       const waits = code === 'APPLY_IN_PROGRESS';
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, message: findings.length > 0 ? '' : message, findings, declaration, standby: status === 409 && code === 'STANDBY', waits });
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, shown: seen[0], message: findings.length > 0 ? '' : message, findings, declaration, standby: status === 409 && code === 'STANDBY', waits });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -325,7 +330,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied && !newer(detail.lastApply, heard?.id ?? '0') ? t('changes.stale.unapplied', { version: state.head }) : liveMoved ? t('changes.stale.live') : '';
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
-  const declaration = changes?.versions[0]?.value;
+  const declaration = changes?.saved;
   const applyShown = detail && changes;
   // An apply that came after says what became of a lost one, and one of the same version that went live disproves the refusal,
   // for good: it must not come back over the notice that this apply was rolled back.
@@ -368,8 +373,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {awaiting && canConfirm && <Alert color="orange" role="note"><Group justify="space-between"><Text size="sm">{t('changes.awaiting.top')}</Text><Button size="xs" variant="default" onClick={() => { const card = document.getElementById(awaitingId); card?.scrollIntoView({ block: 'center' }); card?.focus({ preventScroll: true }); }}>{t('changes.awaiting.show')}</Button></Group></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
-      {/* Unless a refusal below says it, or came after it: an older apply that left nothing behind would read as what was refused. */}
-      {unsuccessful && !refusalSaysIt && !(refusalAlert && !newer(latest.id, refusal.lastApply) && !stayedLive(latest)) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion, time: formatTimestamp(latest.createdAt, timeZone) })}{latestReason && ` ${latestReason}`}</Alert>}
+      {/* Unless a refusal below says it, or came after it: an apply that the page told of before, and that left nothing behind would read as what was refused. */}
+      {unsuccessful && !refusalSaysIt && !(refusalAlert && latest.id === refusal.shown && !stayedLive(latest)) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion, time: formatTimestamp(latest.createdAt, timeZone) })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}

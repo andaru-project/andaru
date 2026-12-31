@@ -1136,7 +1136,7 @@
   "changes.apply": "Apply saved version {version}",
   "changes.applyLost.text": "Its state is unknown. If it started, it shows on this page once the firewall answers.",
   "changes.applyLost.title": "Connection lost during the apply",
-  "changes.applyOf": "Apply {id} of saved version {version}, {time}.",
+  "changes.applyOf": "Apply {id} of saved version {version} at {time}.",
   "changes.applyResult": "Apply {id}: {state}.",
   "changes.applying.text": "Saved version {version} is going live. Your connection may drop while the network changes.",
   "changes.applying.title": "Applying",

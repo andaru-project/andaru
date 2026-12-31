@@ -2,9 +2,11 @@ import { expect, it } from 'vitest';
 import { findingPlace } from './findingPlace';
 import type { Finding } from './types';
 
+// A link, its segment and its zone often have one name.
 const saved = {
   links: [{ id: 'lnk_wan', name: 'WAN', kind: 'ethernet', permanentMac: '02:00:00:00:00:01' }, { id: 'lnk_00000000-0000-0000-0000-0000000000ab', name: 'Trunk', kind: 'bridge', members: ['lnk_wan'] }],
-  segments: [{ id: 'seg_lan', name: 'LAN' }],
+  segments: [{ id: 'seg_lan', name: 'WAN' }],
+  zones: [{ id: 'zon_wan', name: 'WAN' }],
   dns: { segments: ['seg_lan'], upstreams: [{ address: '192.0.2.53' }] },
   dhcp: [{ segment: 'seg_lan' }],
   virtualAddresses: [{ id: 'vip_a', name: 'Shop', address: '192.0.2.7' }],
@@ -20,16 +22,17 @@ const at = (path: string, code = 'X', declaration: Record<string, unknown> | und
 it.each([
   ['/links/0/permanentMac', 'Network › Interfaces › WAN', '/network/interfaces'],
   ['/links/1/members/0', 'Network › Interfaces › Trunk › WAN', '/network/interfaces'],
-  ['/segments/0/addressing/ipv6/ra/mode', 'Network › Interfaces › LAN', '/network/interfaces'],
+  ['/segments/0/addressing/ipv6/ra/mode', 'Network › Interfaces › WAN', '/network/interfaces'],
   ['/management/ssh/port', 'Network › Interfaces', '/network/interfaces'],
-  ['/dns/segments/0', 'Network › DNS › LAN', '/network/dns'],
-  ['/dhcp/0/dnsServers', 'Network › DHCP › LAN', '/network/dhcp'],
+  ['/dns/segments/0', 'Network › DNS › WAN', '/network/dns'],
+  ['/dhcp/0/dnsServers', 'Network › DHCP › WAN', '/network/dhcp'],
   ['/virtualAddresses/0/address', 'Network › Virtual IPs › Shop', '/network/virtual-ips'],
   ['/dns/upstreams/0/address', 'Network › DNS › 192.0.2.53', '/network/dns'],
   ['/vpn/wireguard/0/peers/0/presharedKeyRef', 'VPN › WireGuard › Road › Phone', '/vpn/wireguard'],
   ['/nat/portForwards/0', 'Firewall › NAT › Web', '/firewall/nat'],
   ['/addons/0/settings/rows/0/name', 'System › Add-ons › org.andaru.adguard-home', '/system/addons'],
   ['/pfblockerng/ipSettings/proxy/password', 'pfBlockerNG › General', '/pfblockerng/general'],
+  ['/pfblockerng/ipSettings/updateAt', 'pfBlockerNG › General', '/pfblockerng/general'],
   ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/ipSettings/maxmind/licenseKey', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip'],
   ['/pfblockerng/ipSettings/reputation/excludedCountries/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=reputation'],
@@ -62,5 +65,5 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
   expect(at('/links/0', 'X', saved, ['configuration.read'])).toEqual({ text: 'Network › Interfaces › WAN', to: undefined });
-  expect(at('/addons/0', 'X', saved, ['configuration.read'])?.to).toBeUndefined();
+  for (const path of ['/segments/0', '/management/ssh', '/addons/0']) expect(at(path, 'X', saved, ['configuration.read'])?.to).toBeUndefined();
 });

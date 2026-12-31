@@ -1,4 +1,3 @@
-import { referenceNames } from './changes';
 import { t } from './i18n';
 import type { Finding, SavedLink } from './types';
 import { kernelName } from './zones';
@@ -12,7 +11,8 @@ const system = t('nav.group.system');
 
 // The page of each part of the configuration that the engine has findings about: its group and name in the navigation, and its address. The first row that a
 // path starts with counts. The last column is the capability the page needs beyond configuration.read, which findings need.
-const pages: Array<[part: string, group: string, page: string, to: string, need?: string]> = [
+type Page = [part: string, group: string, page: string, to: string, need?: string];
+const pages: Page[] = [
   ['links', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
   ['segments', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
   ['management', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
@@ -25,8 +25,8 @@ const pages: Array<[part: string, group: string, page: string, to: string, need?
   ['pfblockerng/ipFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds'],
   ['pfblockerng/credentials', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds?tab=credentials'],
   ['pfblockerng/scripts', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
-  ['pfblockerng/ipSettings/proxy', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
-  ['pfblockerng/ipSettings/allowedHosts', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
+  ...['allowedHosts', 'blockPrivateHosts', 'checkText', 'maxFailures', 'proxy', 'scheduledUpdates', 'updateAt']
+    .map((setting): Page => [`pfblockerng/ipSettings/${setting}`, pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general']),
   ['pfblockerng/ipSettings/maxmind', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=geoip'],
   ['pfblockerng/ipSettings/reputation', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=reputation'],
   ['pfblockerng/ipSettings', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
@@ -44,7 +44,9 @@ const text = (value: unknown) => (typeof value === 'string' && value ? value : u
 
 // objectNames names the objects on the way to a path, from the outside in: a WireGuard interface, then its peer.
 function objectNames(declaration: Record<string, unknown>, parts: string[]) {
-  const names = referenceNames({}, declaration);
+  // What a path leads to as an ID is a link or a segment. Theirs are not the names of the diff, which add the ID to a name used twice.
+  const named = [declaration.links, declaration.segments].flat() as Array<{ id: string; name: string } | undefined>;
+  const nameOf = (id: unknown) => named.find((item) => item?.id === id)?.name;
   const found: string[] = [];
   let node: unknown = declaration;
   for (const part of parts) {
@@ -52,12 +54,12 @@ function objectNames(declaration: Record<string, unknown>, parts: string[]) {
     const list = Array.isArray(node);
     node = (node as Record<string, unknown>)[part];
     if (!list) continue;
-    if (typeof node === 'string') found.push(names.get(node) ?? '');
+    if (typeof node === 'string') found.push(nameOf(node) ?? '');
     if (!node || typeof node !== 'object') break;
     const item = node as Record<string, unknown>;
     // What is in the settings of an add-on is its own: only its ID is known here.
     if (parts[0] === 'addons') return [text(item.id) ?? ''];
-    found.push(text(item.name) ?? names.get(text(item.segment) ?? '') ?? text(item.address) ?? '');
+    found.push(text(item.name) ?? nameOf(item.segment) ?? text(item.address) ?? '');
   }
   return found.filter(Boolean);
 }
