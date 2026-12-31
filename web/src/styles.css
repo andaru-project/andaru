@@ -1043,7 +1043,8 @@ main h2:focus-visible {
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
-  /* Over whatever scrolls behind them: Mantine's own layers go up to 11, the panel's header has 1000. */
+  /* Over whatever scrolls behind them: Mantine's own layers go up to 11, the panel's header has 1000. A table's
+     scrollbar has 1001, within its own table only (below). */
   z-index: 20;
 }
 

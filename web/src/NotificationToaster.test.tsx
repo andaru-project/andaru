@@ -215,6 +215,7 @@ it('keeps toasts for after an open side panel, with their whole time', async () 
 });
 
 it('drops the oldest minor toast before a critical one', () => {
+  vi.useFakeTimers();
   mountToaster({ items: [] });
   const push = (id: string, severity: Notification['severity']) => act(() => { pushNotificationToast({ id, severity, subject: id }); });
   const shown = () => [...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent);
@@ -228,6 +229,7 @@ it('drops the oldest minor toast before a critical one', () => {
 });
 
 it('shows a critical notification of a burst before newer minor ones', () => {
+  vi.useFakeTimers();
   const view = mountToaster({ items: [] });
   view.update({ items: [
     ...[5, 4, 3, 2].map((id) => sample({ id, severity: 'info', subject: plain(`info ${id}`) })),

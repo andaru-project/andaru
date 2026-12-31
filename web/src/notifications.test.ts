@@ -319,7 +319,18 @@ describe('notifications helpers', () => {
       });
       expect(screen.getByTestId('queue')).toHaveTextContent('7:Updated while hidden');
 
+      // Nor does the tab's return, or a pointer that leaves the toast, while a panel hides it.
       visibility = 'visible';
+      const panel = document.body.appendChild(document.createElement('div'));
+      panel.setAttribute('aria-modal', 'true');
+      act(() => {
+        resumeHeldNotificationToasts();
+        resumeNotificationToast(7);
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(screen.getByTestId('queue')).toHaveTextContent('7:Updated while hidden');
+      panel.remove();
+
       act(() => {
         resumeHeldNotificationToasts();
         vi.advanceTimersByTime(6_000);

@@ -290,8 +290,8 @@ function notifyToasts() {
   for (const listener of toastListeners) listener();
 }
 
-// While the tab is hidden nobody sees a toast, and while a side panel or a dialog is open the stack is hidden, so that it
-// covers none of its buttons: the time of a toast starts afterwards.
+// Nobody sees a toast that comes while the tab is hidden, and while a side panel or a dialog is open the stack is hidden, so
+// that it covers none of its buttons: the time of such a toast starts afterwards.
 export function dialogOpen() {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
