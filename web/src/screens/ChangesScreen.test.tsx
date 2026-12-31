@@ -38,7 +38,7 @@ function show(state: ChangeState, options: { connected?: boolean; who?: Session 
   const api = new ApiClient('csrf');
   const onChanged = vi.fn();
   const onSessionLost = vi.fn();
-  const screenFor = (next: ChangeState, connected: boolean) => <main><ChangesScreen api={api} session={options.who ?? admin} state={next} stateError="" connected={connected} onChanged={onChanged} onSessionLost={onSessionLost} /></main>;
+  const screenFor = (next: ChangeState, connected: boolean) => <MemoryRouter><main><ChangesScreen api={api} session={options.who ?? admin} state={next} stateError="" connected={connected} onChanged={onChanged} onSessionLost={onSessionLost} /></main></MemoryRouter>;
   const result = render(screenFor(state, options.connected ?? true));
   return { onChanged, rerender: (next: ChangeState, connected = true) => result.rerender(screenFor(next, connected)) };
 }
@@ -212,7 +212,7 @@ it('lists the findings of a refused apply', async () => {
   // The title and the findings say it, and the preview's "nothing to report" would contradict them.
   expect(refused).not.toHaveTextContent('as it stands');
   expect(screen.queryByText(/found nothing to report/)).not.toBeInTheDocument();
-  expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
+  expect(within(refused).getByText('Network › Interfaces › enp1s0')).toBeInTheDocument();
   // By the button, as the top of a long page is out of sight there, and with the focus the button lost.
   expect(refused).toHaveFocus();
   expect(scrolled.mock.contexts).toEqual([refused]);
@@ -337,16 +337,78 @@ it('names the version it sent while the apply runs, after a reload reviews a new
   expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
 
-it('blocks the apply on a preview error and lists its path', async () => {
-  routes({ '/api/v1/preview/network': preview([
+it('names the object of a refused setting as the refused version has it, also when a newer one is reviewed meanwhile', async () => {
+  let head = '5';
+  let refuse: (response: Response) => void = () => {};
+  const nat = (name: string) => ({ schemaVersion: 3, links: [], segments: [], zones: [], roles: [], nat: { portForwards: [{ id: 'nat_a', name }] } });
+  routes({
+    '/api/v1/versions?': () => jsonResponse(200, head === '5' ? history('5', '4', '3', '2') : history('6', '5', '4', '3', '2')),
+    '/api/v1/versions/5': { ...info('5'), state: 'saved', value: nat('Web'), changes: [] },
+    '/api/v1/versions/6': { ...info('6'), state: 'saved', value: nat('Mail'), changes: [] },
+    'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }),
+  });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  head = '6';
+  rerender({ ...unapplied, head });
+  await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
+  expect(await screen.findByText('Saved version 6 by admin', { exact: false })).toBeInTheDocument();
+
+  refuse(failure(422, 'APPLY_REFUSED', 'Refused.', { findings: [{ severity: 'error', code: 'X', path: '/nat/portForwards/0', message: 'Not this one.' }] })());
+  const refused = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  expect(within(refused).getByRole('link', { name: 'Firewall › NAT › Web' })).toHaveAttribute('href', '/firewall/nat');
+});
+
+it('shows how the apply of another session ended that only the review knew when Apply was refused', async () => {
+  const other = apply({ id: '2', savedVersion: '4', state: 'activating' });
+  routes({ '/api/v1/applies': { ...live, items: [other, apply({})] }, 'POST /api/v1/applies': failure(409, 'STANDBY', 'This node is a standby.') });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  rerender({ ...unapplied, applies: { ...live, items: [{ ...other, state: 'failed' }, apply({})] } });
+  expect(screen.getByRole('status', { name: 'The last apply failed' })).toBeInTheDocument();
+});
+
+it('keeps the notice of an older apply that stayed live beside a refusal', async () => {
+  const kept = apply({ id: '2', savedVersion: '4', state: 'failed', reason: { message: 'There is nothing to restore.', key: 'generation.nothingToRestore', params: { detail: 'it cannot be read' } } });
+  const applies = { ...live, items: [kept, apply({})] };
+  routes({ '/api/v1/applies': applies, 'POST /api/v1/applies': failure(409, 'STANDBY', 'This node is a standby.') });
+  show({ ...unapplied, applies });
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'The last apply failed' })).toBeInTheDocument();
+});
+
+it('does not show an older apply that was rolled back beside a refusal, but one that came after it', async () => {
+  const older = apply({ id: '2', savedVersion: '4', state: 'rolled_back' });
+  const applies = { ...live, items: [older, apply({})] };
+  routes({ '/api/v1/applies': applies, 'POST /api/v1/applies': failure(409, 'STANDBY', 'This node is a standby.') });
+  const { rerender } = show({ ...unapplied, applies });
+  // Until then the page says it, and when it was.
+  expect(await screen.findByRole('status', { name: 'The last apply was rolled back' })).toHaveTextContent('Apply 2 of saved version 4 at ');
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(screen.queryByText('The last apply was rolled back')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+  rerender({ ...unapplied, applies: { ...applies, items: [apply({ id: '3', savedVersion: '4', state: 'rolled_back' }), ...applies.items] } });
+  expect(screen.getByRole('status', { name: 'The last apply was rolled back' })).toHaveTextContent('Apply 3');
+});
+
+it.each([['', false], [' while the standby configuration runs', true]])('blocks the apply on a preview error and links to the page of its setting%s', async (_, standby) => {
+  const applies = { ...live, items: [apply({ standby })] };
+  const five = { ...info('5'), state: 'saved', value: { ...declaration([]), links: [{ id: 'lnk_a', name: 'Uplink', kind: 'ethernet' }] }, changes: [] };
+  routes({ '/api/v1/applies': applies, '/api/v1/versions/5': five, '/api/v1/preview/network': preview([
     { severity: 'error', code: 'HARDWARE_MISSING', path: '/links/0/permanentMac', message: 'No interface with this permanent MAC is present.' },
     { severity: 'warning', code: 'DNS_NOT_APPLIED', path: '', message: 'DNS is not applied.' },
   ]) });
-  show(unapplied);
+  show({ ...unapplied, applies }, { who: session(['configuration.read', 'configuration.apply', 'status.read']) });
 
   const blocking = await screen.findByRole('alert', { name: 'These problems block the apply' });
   expect(blocking).toHaveTextContent('No interface with this permanent MAC is present.');
-  expect(within(blocking).getByText('/links/0/permanentMac')).toBeInTheDocument();
+  expect(blocking).not.toHaveTextContent('/links/0');
+  expect(within(blocking).getByRole('link', { name: 'Network › Interfaces › Uplink' })).toHaveAttribute('href', '/network/interfaces');
   expect(screen.getByText('DNS is not applied.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
 });
@@ -1179,7 +1241,7 @@ it('shows nothing for a reason whose text is empty', async () => {
   routes();
   const empty = { message: '', key: 'common.detail', params: { detail: '' } };
   show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state: 'failed', reason: empty }), apply({})] }, head: '5' });
-  expect(screen.getByRole('status', { name: 'The last apply failed' }).textContent).toMatch(/Apply 2 of saved version 3\.$/);
+  expect(screen.getByRole('status', { name: 'The last apply failed' }).textContent).toMatch(/Apply 2 of saved version 3 at [^.]+\.$/);
   const history = screen.getByRole('table', { name: 'Apply history' });
   expect(within(history).getAllByRole('row')[1]).toHaveTextContent('—');
 });
