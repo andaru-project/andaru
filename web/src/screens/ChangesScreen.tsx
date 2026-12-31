@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
 import { engineText, t } from '../i18n';
-import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState, windowEnd } from '../changes';
+import { askedFor, clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState, windowEnd } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Apply, Finding, Session, VersionInfo } from '../types';
 import { useResource } from '../useResource';
@@ -104,8 +104,6 @@ function EndAlert({ apply, wasHere }: { apply: Apply; wasHere(): boolean }) {
 }
 
 const endTitle = (apply: Apply) => t(apply.state === 'failed' ? 'pending.failed' : 'pending.rolledBack');
-// askedFor says that somebody pressed Roll back: that the apply is gone is then no failure.
-const askedFor = (apply: Apply) => apply.state === 'rolled_back' && ['generation.requested', 'generation.requestedLastKnownGood'].includes(apply.reason?.key ?? '');
 
 // MessageAlert is the answer to Confirm or Roll back.
 function MessageAlert({ message }: { message: string }) {
@@ -172,13 +170,13 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
   const runs = inFlight || (sent?.action === 'apply' && ended && ended.id === latest?.id) ? latest?.id : '';
   if (runs && runs !== ran) setRan(runs);
-  // here says that the focus, or a press, was last by the Apply button. A button that goes or is disabled drops the focus
-  // without a word, which changes nothing.
+  // here says that the focus, or a click, was last by the Apply button. A button that goes or is disabled drops the focus
+  // without a word, which changes nothing. Not pointerdown: a finger that scrolls gives one too.
   const here = useRef(false);
   useEffect(() => {
     const note = (event: Event) => { here.current = event.target instanceof Element && event.target.closest('[data-by-apply]') !== null; };
-    for (const type of ['focusin', 'pointerdown']) document.addEventListener(type, note);
-    return () => { for (const type of ['focusin', 'pointerdown']) document.removeEventListener(type, note); };
+    for (const type of ['focusin', 'click']) document.addEventListener(type, note, true);
+    return () => { for (const type of ['focusin', 'click']) document.removeEventListener(type, note, true); };
   }, []);
   const remaining = useCountdown(end);
   const over = useSecondsLeft(end) === 0; // the engine confirms nothing after that
@@ -215,13 +213,19 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const reloadReview = review.reload;
   const refreshReview = review.refresh;
 
+  // press counts Apply, Confirm and Roll back: an answer that comes after a later one says nothing new.
+  const press = useRef(0);
+
   // A reload the user asks for starts over: old answers no longer describe the review.
   const asked = { loading: review.loading, reload: () => {
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     setRan('');
-    // A request that still hangs although its apply has ended tells nothing new.
-    if (ended) setSent(null);
+    // A request that still hangs although its apply has ended tells nothing new, also when it is answered later.
+    if (ended) {
+      press.current++;
+      setSent(null);
+    }
     onChanged();
     return reloadReview();
   } };
@@ -238,9 +242,6 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     if (connected && !wasConnected.current) reconnect();
     wasConnected.current = connected;
   }, [connected, reconnect]);
-
-  // press counts Apply, Confirm and Roll back: an answer that comes after a later one says nothing new.
-  const press = useRef(0);
 
   async function apply(reviewed: string) {
     const mine = ++press.current;

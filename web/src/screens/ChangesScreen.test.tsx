@@ -754,6 +754,8 @@ it('shows an apply that failed beside the Apply button', async () => {
   expect(screen.queryByRole('status', { name: 'The last apply was rolled back' })).not.toBeInTheDocument();
 });
 
+interface Ends { resolve(response: Response): void; reject(error: Error): void }
+
 describe('an apply that ends while the page shows its wait', () => {
   const over = (state: 'rolled_back' | 'failed'): ChangeState => ({ applies: { ...awaitingApplies, pointers: { ...pointers, confirmed: '1', live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '5', state, reason: { message: 'fallback', key: 'generation.deadline' } }), apply({})] }, head: '5' });
 
@@ -817,6 +819,15 @@ describe('an apply that ends while the page shows its wait', () => {
     expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).not.toHaveFocus();
   });
 
+  it('takes the focus of whoever applied, and then scrolled with a finger', async () => {
+    const { rerender } = await accept();
+    fireEvent.pointerDown(screen.getByRole('heading', { name: 'What is live' }));
+    fireEvent.pointerCancel(screen.getByRole('heading', { name: 'What is live' }));
+    dropFocus();
+    rerender(over('rolled_back'));
+    expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toHaveFocus();
+  });
+
   it('is said for the apply of another session, while the own request still hangs', async () => {
     routes({ 'POST /api/v1/applies': () => new Promise(() => {}) });
     const { rerender } = show(unapplied);
@@ -827,8 +838,12 @@ describe('an apply that ends while the page shows its wait', () => {
     expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toHaveTextContent('Apply 3 of saved version 4 is not live.');
   });
 
-  it('goes with the next Apply, and with a reload, also while the own request still hangs', async () => {
-    routes({ 'POST /api/v1/applies': () => new Promise(() => {}) });
+  it.each([
+    ['is answered', (end: Ends) => end.resolve(jsonResponse(200, apply({ id: '3', savedVersion: '5', state: 'rolled_back' })))],
+    ['loses its connection', (end: Ends) => end.reject(new TypeError('Failed to fetch'))],
+  ])('goes with the next Apply, and with a reload, also when the own request %s after that', async (_, finish) => {
+    let end: Ends = { resolve: () => {}, reject: () => {} };
+    routes({ 'POST /api/v1/applies': () => new Promise((resolve, reject) => { end = { resolve, reject }; }) });
     const { rerender } = show(unapplied);
     const press = async () => { const button = await screen.findByRole('button', { name: 'Apply saved version 5' }); await waitFor(() => expect(button).toBeEnabled()); await userEvent.click(button); };
     await press();
@@ -840,7 +855,9 @@ describe('an apply that ends while the page shows its wait', () => {
     rerender({ ...unapplied, head: '6', applies: { ...live, items: [third, apply({})] } });
     expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    expect(screen.queryByRole('alert', { name: 'The last apply was rolled back' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await act(async () => finish(end));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('is said for an apply whose answer was lost, and which was over when the connection came back', async () => {
