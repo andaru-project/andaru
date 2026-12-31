@@ -39,6 +39,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   // undefined until the engine's offer arrives; null when no management LAN is kept, and only the console can reset.
   const [dhcp, setDhcp] = useState<ManagementDhcp | null | undefined>(undefined);
   const [url, setUrl] = useState('');
+  const [lan, setLan] = useState<string>();
   const [droppedArguments, setDroppedArguments] = useState<string[]>([]);
   const [argumentsOpen, setArgumentsOpen] = useState(false);
   const argumentsId = useId();
@@ -64,23 +65,27 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const loading = dhcp === undefined && !offerFailed;
   // The form that replaces the loader takes the focus without scrolling, so a small screen still shows the warning above
   // it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
+  const outdated = useRef(false);
   useEffect(() => {
-    if (!loading) currentRef.current?.focus({ preventScroll: true });
+    if (!loading) (outdated.current && errorRef.current ? errorRef : currentRef).current?.focus({ preventScroll: true });
   }, [loading]);
 
-  async function loadOffer() {
+  // refusal is what the engine says of an offer that is out of date: the next one replaces it, and what is typed stays.
+  async function loadOffer(refusal = '') {
+    outdated.current = refusal !== '';
     const request = ++offerRequest.current;
     setDhcp(undefined);
     setUrl('');
     setDroppedArguments([]);
     setArgumentsOpen(false);
     setOfferFailed(false);
-    setError('');
+    setError(refusal);
     try {
       const offer = await api.factoryResetOffer();
       if (request !== offerRequest.current) return;
       setDhcp(offer.dhcp ?? null);
       setUrl(offer.url ?? '');
+      setLan(offer.lan);
       setDroppedArguments(Array.isArray(offer.droppedKernelArguments) ? offer.droppedKernelArguments : []);
     } catch (requestError) {
       if (request !== offerRequest.current) return;
@@ -125,9 +130,8 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     }
     setBusy(true);
     try {
-      // The reset says where the box comes back: the kept LAN may have changed since the offer, which is all there is
-      // to go by when the answer's body did not arrive.
-      const started = await api.factoryReset(password, newPassword, range);
+      // The offer's address is all there is to go by when the answer's body did not arrive.
+      const started = await api.factoryReset(password, newPassword, range, lan);
       onStarted({ url: started ? started.url ?? '' : url, certain: true });
     } catch (requestError) {
       if (withoutAnswer(requestError)) {
@@ -137,6 +141,11 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       // A wrong password is asked again; a refused new password is changed; anything else leaves the form as it is.
       const code = requestError instanceof ApiError ? requestError.code : '';
       if (code === 'PASSWORD_INCORRECT') setPassword('');
+      if (code === 'FACTORY_RESET_OUTDATED') {
+        setBusy(false);
+        void loadOffer((requestError as ApiError).message);
+        return;
+      }
       // A range the kept LAN does not take is said beside it.
       const said = requestError instanceof ApiError ? requestError.details.filter((detail) => detail.path?.startsWith('/dhcp/')).map((detail) => detail.message) : [];
       if (said.length) setFieldError({ field: 'dhcp', message: [...new Set(said)].join(' ') });

@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,6 +20,7 @@ const (
 	factoryResetBusy      msg.Key = "api.factoryReset.busy"
 	factoryResetForbidden msg.Key = "api.factoryReset.forbidden"
 	factoryResetNoLAN     msg.Key = "api.factoryReset.noLAN"
+	factoryResetOutdated  msg.Key = "api.factoryReset.outdated"
 )
 
 const (
@@ -29,16 +32,19 @@ const (
 
 // factoryResetRequest carries the caller's password, which the restore's rule asks of a session, admin's password on
 // the new installation, and the DHCP server the management LAN comes back with (#541). Neither password is kept: the
-// engine hashes the new one at once and passes on its verifier.
+// engine hashes the new one at once and passes on its verifier. LAN is the offer's, which the reset refuses once the kept
+// LAN is another; absent, the reset takes the LAN as it is.
 type factoryResetRequest struct {
 	Password    string                `json:"password,omitempty"`
 	NewPassword string                `json:"newPassword"`
 	DHCP        config.ManagementDHCP `json:"dhcp"`
+	LAN         string                `json:"lan,omitempty"`
 }
 
 // factoryResetOffer is what the reset dialog offers: the DHCP server the kept management LAN comes back with unless
 // the caller chooses otherwise (config.KeptDHCP), or null when no LAN is kept and the reset is the console's to start;
-// the kernel arguments that go, or null when they cannot be read; and where the web interface answers afterwards.
+// the kernel arguments that go, or null when they cannot be read; where the web interface answers afterwards; and which
+// LAN that is, for the reset to refuse another.
 func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
@@ -52,6 +58,7 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 		DHCP             *config.ManagementDHCP `json:"dhcp"`
 		DroppedArguments []string               `json:"droppedKernelArguments"`
 		URL              string                 `json:"url,omitempty"`
+		LAN              string                 `json:"lan,omitempty"`
 	}{}
 	body, err := h.box.KeptLAN()
 	if err == nil {
@@ -59,6 +66,7 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 		if dhcp, err = config.KeptDHCP(body); err == nil {
 			offer.DHCP = &dhcp
 			offer.URL = keptURL(body)
+			offer.LAN = lanVersion(body)
 		}
 	}
 	if err != nil {
@@ -82,7 +90,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !h.authorizeAdministrator(w, r, actor, nil, false, msg.New(factoryResetForbidden)) {
 		return
 	}
-	_, request, ok := decodeIdentityBody[factoryResetRequest](w, r, factoryResetBodyMax, "password", "newPassword", "dhcp")
+	_, request, ok := decodeIdentityBody[factoryResetRequest](w, r, factoryResetBodyMax, "password", "newPassword", "dhcp", "lan")
 	if !ok {
 		return
 	}
@@ -106,6 +114,11 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
 		writeMessage(w, r, http.StatusConflict, "FACTORY_RESET_REFUSED", msg.New(factoryResetNoLAN))
+		return
+	}
+	// The person agreed to the address and the range of the LAN that the offer showed.
+	if request.LAN != "" && request.LAN != lanVersion(lan) {
+		writeMessage(w, r, http.StatusConflict, "FACTORY_RESET_OUTDATED", msg.New(factoryResetOutdated))
 		return
 	}
 	if err = config.CheckKeptDHCP(lan, request.DHCP); err != nil {
@@ -145,6 +158,12 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		State string `json:"state"`
 		URL   string `json:"url,omitempty"`
 	}{State: "resetting", URL: keptURL(lan)})
+}
+
+// lanVersion tells one kept LAN from another.
+func lanVersion(lan []byte) string {
+	sum := sha256.Sum256(lan)
+	return hex.EncodeToString(sum[:16])
 }
 
 // keptURL is where the web interface answers once a reset has brought the box back on the kept LAN lan, or "" when it
