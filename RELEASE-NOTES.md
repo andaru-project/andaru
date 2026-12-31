@@ -22,4 +22,4 @@ Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:
 
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
-Changes are no longer applied while an enabled add-on listens on a port that a service of the firewall uses, such as SSH, WireGuard or the metrics. The message names the service. Choose another port for one of them, or disable the add-on.
+Changes are no longer applied while an enabled add-on listens on a port that a service of the firewall uses, such as SSH, WireGuard or the metrics. The message names the service. Choose another port where one can be set, or disable the add-on.

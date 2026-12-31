@@ -307,19 +307,23 @@ func TestAddonEndpointPortsTaken(t *testing.T) {
 		endpoint addon.EndpointSpec
 		want     string
 	}{
-		"free":                             {nil, addon.EndpointSpec{Protocol: "http", Port: 8080, Exposure: addon.ExposureManaged}, ""},
-		"SSH":                              {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "tcp", Port: 2222, Exposure: addon.ExposureInternal}, "/addons/0: Port 2222/tcp is taken by SSH."},
-		"UDP on an SSH port":               {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "udp", Port: 2222, Exposure: addon.ExposureManaged}, ""},
-		"WireGuard":                        {nil, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, "/addons/0: Port 51820/udp is taken by WireGuard."},
-		"the web interface, by a setting":  {func(d *declaration) { d.Addons[0].Settings = map[string]any{"httpPort": 8443} }, addon.EndpointSpec{Protocol: "https", Port: 8080, PortSetting: "/httpPort", Exposure: addon.ExposureManaged}, "/addons/0/settings/httpPort: Port 8443/tcp is taken by the web interface."},
-		"beside the web interface":         {nil, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureInternal}, ""},
-		"the web interface on any address": {func(d *declaration) { d.Management = nil }, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureInternal}, "/addons/0: Port 8443/tcp is taken by the web interface."},
-		"the metrics":                      {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureManaged}, "/addons/0: Port 9100/tcp is taken by the metrics listener."},
-		"beside the metrics":               {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureInternal}, ""},
-		"Unbound":                          {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, "/addons/0: Port 10053/tcp is taken by the DNS service, which uses it inside the firewall in recursive mode. Choose another port."},
-		"without Unbound there":            {nil, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, ""},
-		"a disabled add-on":                {func(d *declaration) { d.Addons[0].Enabled = false }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
-		"an uninstalled add-on":            {func(d *declaration) { off := false; d.Addons[0].Installed = &off }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
+		"free":                                  {nil, addon.EndpointSpec{Protocol: "http", Port: 8080, Exposure: addon.ExposureManaged}, ""},
+		"SSH":                                   {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "tcp", Port: 2222, Exposure: addon.ExposureInternal}, "/addons/0: Port 2222/tcp is taken by SSH."},
+		"UDP on an SSH port":                    {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "udp", Port: 2222, Exposure: addon.ExposureManaged}, ""},
+		"WireGuard":                             {nil, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, "/addons/0: Port 51820/udp is taken by WireGuard."},
+		"the web interface, by a setting":       {func(d *declaration) { d.Addons[0].Settings = map[string]any{"httpPort": 8443} }, addon.EndpointSpec{Protocol: "https", Port: 8080, PortSetting: "/httpPort", Exposure: addon.ExposureManaged}, "/addons/0/settings/httpPort: Port 8443/tcp is taken by the web interface."},
+		"beside the web interface":              {nil, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureInternal}, ""},
+		"the web interface, which does not run": {func(d *declaration) { d.Management = nil }, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureManaged}, ""},
+		"DNS":                                   {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "udp", Port: 53, Exposure: addon.ExposureInternal}, "/addons/0: Port 53/udp is taken by DNS."},
+		"without the DNS service":               {nil, addon.EndpointSpec{Protocol: "udp", Port: 53, Exposure: addon.ExposureManaged}, ""},
+		"DHCP":                                  {func(d *declaration) { d.DHCP = []dhcpEntry{{Segment: "seg_lan"}} }, addon.EndpointSpec{Protocol: "udp", Port: 67, Exposure: addon.ExposureManaged}, "/addons/0: Port 67/udp is taken by DHCP."},
+		"without a DHCP server":                 {nil, addon.EndpointSpec{Protocol: "udp", Port: 67, Exposure: addon.ExposureManaged}, ""},
+		"the metrics":                           {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureManaged}, "/addons/0: Port 9100/tcp is taken by the metrics listener."},
+		"beside the metrics":                    {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureInternal}, ""},
+		"Unbound":                               {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, "/addons/0: Port 10053/tcp is taken by the DNS service, which uses it inside the firewall in recursive mode. Choose another port."},
+		"without Unbound there":                 {nil, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, ""},
+		"a disabled add-on":                     {func(d *declaration) { d.Addons[0].Enabled = false }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
+		"an uninstalled add-on":                 {func(d *declaration) { off := false; d.Addons[0].Installed = &off }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
 	} {
 		d := portsDeclaration()
 		if c.change != nil {
@@ -339,8 +343,16 @@ func TestAddonEndpointPortsTaken(t *testing.T) {
 			t.Errorf("%s: %q, not %q", name, got, c.want)
 		}
 	}
-	if got := AddonEndpointPortsTaken([]byte(`{"addons":[{"id":"x","enabled":true}]}`), nil); got != nil {
-		t.Errorf("without a catalog: %v", got)
+	// Every endpoint is looked at.
+	taken := addon.EndpointSpec{Name: "a", Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}
+	second := addon.EndpointSpec{Name: "b", Protocol: "udp", Port: 51820, PortSetting: "/port", Exposure: addon.ExposureManaged}
+	raw, err := json.Marshal(portsDeclaration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := addon.ComposeCatalog(map[string]*addon.Manifest{id: {ID: id, Slug: "proxy", Endpoints: []addon.EndpointSpec{taken, second}}}, nil, nil)
+	if got := AddonEndpointPortsTaken(raw, catalog); len(got) != 2 || got[0].Path != "/addons/0" || got[1].Path != "/addons/0/settings/port" {
+		t.Errorf("two endpoints: %v", got)
 	}
 }
 
