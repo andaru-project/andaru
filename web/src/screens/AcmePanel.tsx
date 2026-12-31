@@ -40,6 +40,7 @@ import type {
 } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 
 interface AcmePanelProps {
   api: ApiClient;
@@ -555,7 +556,7 @@ export function AcmePanel({
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <Alert color="red" role="alert" title={t('certificates.delete.failed')}>{deleteError}</Alert>}
+          {deleteError && <SaveAlert title={t('certificates.delete.failed')}>{deleteError}</SaveAlert>}
           <Text size="sm">
             {t('certificates.delete.before')}<strong>{deleteTarget?.item.value.name}</strong>
             {deleteTarget?.kind === 'account'
@@ -653,7 +654,7 @@ function AcmeAccountModal({ api, existing, onClose, onSaved, onSessionLost }: Ac
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('acme.account.failed')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('acme.account.failed')}>{failure}</SaveAlert>}
           <TextInput
             label={t('certificates.field.name')}
             placeholder={t('acme.directory.production')}
@@ -883,7 +884,7 @@ function AcmeOrderModal({ api, existing, accounts, segments, onClose, onSaved, o
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('acme.order.failed')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('acme.order.failed')}>{failure}</SaveAlert>}
           <TextInput
             label={t('certificates.field.name')}
             placeholder={t('acme.order.namePlaceholder')}

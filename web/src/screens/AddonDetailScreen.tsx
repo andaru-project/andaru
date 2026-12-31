@@ -37,6 +37,7 @@ import {
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { engineText, t } from '../i18n';
+import { SaveAlert } from './SaveAlert';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
@@ -831,7 +832,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               <Card withBorder padding="md">
                 <Stack gap="sm">
                   <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
-                  {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.installFailed')}>{saveError}</Alert>}
+                  {saveError && <SaveAlert ref={saveErrorRef} title={t('addons.detail.installFailed')}>{saveError}</SaveAlert>}
                   {/* An uninstall lands here: its notice stays. */}
                   {noticeAlert}
                   <Text size="sm">{detail.settingsKept ? t('addons.detail.install.kept', { name: detail.name }) : t('addons.detail.install', { name: detail.name })}</Text>
@@ -1007,7 +1008,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       </>
                     )}
 
-                    {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.saveFailed')}>{saveError}</Alert>}
+                    {saveError && <SaveAlert ref={saveErrorRef} title={t('addons.detail.saveFailed')}>{saveError}</SaveAlert>}
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
                         <Button variant="default" disabled={saving || Boolean(installAfterDownload)} onClick={() => { initializedKey.current = ''; setSaveNotice(null); setResets((n) => n + 1); }}>{t('common.reset')}</Button>

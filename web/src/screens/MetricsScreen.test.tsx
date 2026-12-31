@@ -338,7 +338,7 @@ describe('MetricsScreen', () => {
     fireEvent.change(await screen.findByLabelText('Port'), { target: { value: '9101' } });
     answer = () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '4', value: stored });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByText(/Saving will be refused: click Reset to load the current settings/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your edits cannot be saved\. Click Reset to load the current settings/)).toBeInTheDocument();
 
     answer = unsetSingleton;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));

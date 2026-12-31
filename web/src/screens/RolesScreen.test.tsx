@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
-import { render, screen } from '../test/render';
+import { render, screen, within } from '../test/render';
 import userEvent from '@testing-library/user-event';
 import { RolesScreen } from './RolesScreen';
 
@@ -25,6 +25,30 @@ it('keeps saved role edits visibly separate from effective live permissions', as
   expect(screen.getAllByText('Effective live')).toHaveLength(1);
   expect(screen.getByText('status.read').closest('td')).toHaveAttribute('data-label', 'Saved draft');
   expect(screen.getByText('status.read, configuration.read').closest('td')).toHaveAttribute('data-label', 'Effective live');
+});
+
+it('says that a role may have been saved when the answer was lost', async () => {
+  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
+  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.type(within(dialog).getByLabelText(/^Role name/), 'Other');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save role draft' }));
+  expect(await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
+});
+
+it('says when an earlier save of yours may have changed the role, and shows what is saved behind the dialog', async () => {
+  fetchQueue(
+    jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities),
+    jsonResponse(412, { error: { code: 'CONFLICT', message: 'The object has changed.' } }),
+    jsonResponse(200, { ...saved, savedVersion: '9', items: [{ version: '9', value: { ...saved.items[0].value, name: 'Saved already' } }] }), jsonResponse(200, live), jsonResponse(200, capabilities),
+  );
+  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Operator' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save role draft' }));
+  expect(await within(dialog).findByText(/This role was changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
+  expect(await screen.findByText('Saved already')).toBeInTheDocument();
 });
 
 it('leaves applying to the Review and apply page', async () => {

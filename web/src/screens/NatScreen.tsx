@@ -14,6 +14,7 @@ import { Address } from './Address';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { OneToOneEditor, PortForwardEditor } from './NatEditors';
+import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 interface NatScreenProps {
@@ -373,7 +374,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.refresh')}</Button>
       </Group>
 
-      {error && <Alert color="red" role="alert" title={t('nat.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <SaveAlert title={t('nat.notChanged')} withCloseButton onClose={() => setError('')}>{error}</SaveAlert>}
 
       <Loaded resource={resource} what={t('nat.what')}>
         {({ forwards, oneToOne, outbound, snapshot }) => {

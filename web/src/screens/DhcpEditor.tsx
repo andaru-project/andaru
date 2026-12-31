@@ -7,6 +7,7 @@ import {
 import { dnsListenAddresses } from '../dnsEdit';
 import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, DhcpOptionType, SavedObject, Segment, Snapshot } from '../types';
+import { SaveAlert } from './SaveAlert';
 
 export type DhcpEditorTarget =
   | { family: 'v4'; segment: Segment; snapshot: Snapshot; saved?: SavedObject<Dhcp4Entry> }
@@ -280,7 +281,7 @@ export function DhcpEditor({
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
           <Text size="sm" c="dimmed" ff="monospace">{subtitle}</Text>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('dhcp.editor.saveFailed', { family })}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('dhcp.editor.saveFailed', { family })}>{failure}</SaveAlert>}
           {!target.saved && (
             <Text size="sm" c="dimmed">{t('dhcp.editor.draftNote')}</Text>
           )}
