@@ -6,6 +6,7 @@ import { newRowKey } from '../dhcpEdit';
 import {
   checkDns, defaultDnsSegments, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
 } from '../dnsEdit';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -111,9 +112,15 @@ describe('DnsScreen', () => {
     expect(await screen.findByText('DNS service is off')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Enable DNS service' }));
 
+    // Nothing is saved yet.
+    expect(screen.getByText('Configuring')).toBeInTheDocument();
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
     // Eligible non-WAN segments are pre-selected with their listen addresses shown.
-    expect(screen.getByText('192.168.10.1, fd00:10::1')).toBeInTheDocument();
-    expect(screen.getByText('192.168.20.1')).toBeInTheDocument();
+    expect(screen.getByText('192.168.10.1, fd00:10::1').parentElement).toHaveTextContent('DNS address 192.168.10.1, fd00:10::1');
+    expect(screen.getByText('192.168.20.1').parentElement).toHaveTextContent('DNS address 192.168.20.1');
+    fireEvent.click(screen.getByRole('checkbox', { name: /guest/ }));
+    expect(screen.getByText('192.168.20.1').parentElement).not.toHaveTextContent('DNS address');
+    fireEvent.click(screen.getByRole('checkbox', { name: /guest/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /dns-vip/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable DNS' }));
 
@@ -519,7 +526,8 @@ describe('DnsScreen', () => {
 
     expect(await screen.findByText('Temporary read error.')).toBeInTheDocument();
     await waitFor(() => expect(configCalls).toBe(3));
-    expect(screen.getByText('Serving')).toBeInTheDocument();
+    // The page knows the saved settings, not whether DNS answers.
+    expect(badgeColor(screen.getByText('Enabled'))).toBe('blue');
     expect(screen.queryByText('DNS service is off')).not.toBeInTheDocument();
   });
 
@@ -559,7 +567,7 @@ describe('DnsScreen', () => {
     expect(await screen.findByText('Temporary read error.')).toBeInTheDocument();
     await waitFor(() => expect(configCalls).toBe(3));
     expect(screen.getByText('DNS service is off')).toBeInTheDocument();
-    expect(screen.queryByText('Serving')).not.toBeInTheDocument();
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
   });
 });
 
