@@ -935,6 +935,37 @@ it('keeps what was typed, and the notice, when a lost save turns out to have bee
   expect(screen.queryByText(/changed by someone else/)).not.toBeInTheDocument();
 });
 
+it('takes with Reset what a lost save has saved, and names no panel when the add-on is gone', async () => {
+  let saved = makeDetail().saved!;
+  let version = '9';
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: saved, version }),
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
+      if (version === '10') return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } });
+      saved = JSON.parse(String(init?.body)) as typeof saved;
+      version = '10';
+      return jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
+    },
+  });
+  renderDetail();
+  const host = await screen.findByRole('textbox', { name: /WebUI Hostname/ });
+  await userEvent.clear(host);
+  await userEvent.type(host, 'other.lan');
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await screen.findByRole('alert', { name: 'Your changes may have been saved' });
+  const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url) === '/api/v1/config/addons/org.andaru.sample' && !init?.method).length;
+  await vi.waitFor(() => expect(reads()).toBe(2));
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(host).toHaveValue('other.lan');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const notice = await screen.findByRole('alert', { name: 'Save failed' });
+  expect(notice).toHaveTextContent('Reload this page in the browser to see what is saved');
+});
+
 it('does not call an install failed whose answer was lost', async () => {
   let installed = false;
   const base = makeDetail({ installed: false, saved: undefined });
