@@ -710,7 +710,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   Core may never say that it stopped.
 - **Port 53 has one owner at a time.** Core stops before Unbound takes the port back, and Unbound has left it before Core is
   told. Core is told right after Unbound, before the other services, as nothing answers DNS in between.
-- **A restore goes on without a Core that does not take its settings** in 5 s. The address sync, at most a minute apart, has
+- **A restore goes on without a Core that does not take its settings** in 5 s. The address sync, about a minute apart, has
   Core read them again while pfB-DNS is on (`SettingsChanged`, which reads the platform document too), so DNS comes back by
   itself. The engine does so only while a list is on.
 - **With no DNS service configured**, pfB-DNS does not answer, as Unbound does not today. The IP lists work all the same.
@@ -770,7 +770,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
 - The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
-- A program that does not run for 30 s although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
+- A program that a check finds down, and another at least 30 s later still does, although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its
   family and the first reason (Core may keep a script's failure beside a later download's), and one for each

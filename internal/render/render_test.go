@@ -545,6 +545,11 @@ func TestDNSAvoidsLinkLocal(t *testing.T) {
 			if err != nil || !slices.Equal(listen, []netip.Addr{netip.MustParseAddr(c.on)}) {
 				t.Errorf("listens on %v, %v", listen, err)
 			}
+			if !c.forward {
+				if s, err := pfblockerng.ReadFile([]byte(fileContent(t, got, pfblockerng.SettingsFile))); err != nil || !s.ServesDNS {
+					t.Errorf("pfB-DNS is not on: %+v %v", s, err)
+				}
+			}
 			for _, address := range c.addresses {
 				if network := netip.MustParsePrefix(address.(string)).Masked().String(); !strings.Contains(string(platform), network) {
 					t.Errorf("clients of %s may not ask", network)

@@ -371,7 +371,7 @@ func TestPfbRefusedNotWhileOff(t *testing.T) {
 	b.followed()
 	b.core.Stop()
 	b.after(time.Minute, "")
-	b.set = pfblockerng.FileState{}
+	b.set = pfblockerng.FileState{Revision: 1} // of the DNS service only
 	b.after(20*time.Minute, "")
 	b.save(8)
 	b.after(20*time.Minute, "")
@@ -455,7 +455,7 @@ func TestPfbUpdateNow(t *testing.T) {
 	if len(b.poke) != 1 {
 		t.Error("nobody looks how it ends")
 	}
-	b.set = pfblockerng.FileState{}
+	b.set = pfblockerng.FileState{Revision: 1} // of the DNS service only
 	now(false, pfblockerng.DownloadNone, errPfbOff, "")
 }
 

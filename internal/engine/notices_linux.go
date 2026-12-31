@@ -312,7 +312,7 @@ func (n *notices) state(ctx context.Context) {
 			}
 			want[pfbUnitsKey] = notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning,
 				Subject: msg.New(noticePfbUnitsSubject), Detail: msg.New(noticePfbUnitsDetail), Lines: lines,
-				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
+				Link: "/system/logs", Requires: string(authz.ConfigurationRead)}
 		}
 	}
 	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) {

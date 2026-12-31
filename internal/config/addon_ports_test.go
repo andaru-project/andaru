@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -264,6 +265,36 @@ func TestOnlyDisablesKeepsPorts(t *testing.T) {
 	entry.Ports = entry.Ports[:1]
 	if onlyDisables(saved, entry) {
 		t.Fatal("a disable that drops a port passed")
+	}
+}
+
+// An OpenVPN server and an add-on on every address of a segment have that port too, which is theirs without a DNS service.
+func TestUnboundPortTakenByOpenVPNAndAddons(t *testing.T) {
+	d := portsDeclaration()
+	d.VPN.OpenVPN = []openvpnInstance{{identity: identity{ID: "ovp_1"}, Enabled: true, Role: "server", Protocol: "udp", Port: pfblockerng.UnboundProxyPort}}
+	d.Addons = d.Addons[:1]
+	d.Addons[0].Ports[0] = addonPort{Name: "https", Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Listen: []string{"seg_lan"}}
+	for name, c := range map[string]struct {
+		dns  *dnsService
+		want []string
+	}{
+		"recursive":      {defaultDNS("seg_lan"), []string{"/addons/0/ports/0/port", "/vpn/openvpn/0/port"}},
+		"no DNS service": {nil, nil},
+	} {
+		d.DNS = c.dns
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range UnboundPortTaken(raw) {
+			if strings.HasSuffix(e.Path, "/port") { // the fixture is no whole configuration
+				got = append(got, e.Path)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
 	}
 }
 

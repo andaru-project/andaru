@@ -224,6 +224,8 @@ func (r Realizer) dnsServes(ctx context.Context, set []placed) error {
 	if err != nil {
 		return err
 	}
+	// Core always listens on loopback too, where the firewall itself asks.
+	listen = append(listen, netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback())
 	status, err := r.dnsFollows(ctx, pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}, pfblockerng.DNSChange{})
 	if err != nil {
 		return err

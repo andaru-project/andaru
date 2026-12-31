@@ -39,8 +39,8 @@ type fakePfBlockerNG struct {
 	dns  []dnsState
 }
 
-// dnsState is a state of pfB-DNS: how many of the changes it was told of it does not follow yet, and the listeners it has not, of the
-// two that withDNS has.
+// dnsState is a state of pfB-DNS: how many of the changes it was told of it does not follow yet, and the listeners it has not, of
+// loopback's and the two that withDNS has.
 type dnsState struct {
 	state   pfblockerng.DNSState
 	behind  int
@@ -154,9 +154,9 @@ func (f *fakePfBlockerNG) start(units ...string) {
 			if len(f.dns) > 1 {
 				f.dns = f.dns[1:]
 			}
-			listeners := []map[string]string{{"address": "127.0.0.1:53", "state": "listening"}}
-			for _, a := range []string{dnsOn, dnsElsewhere} {
-				listeners = append(listeners, map[string]string{"address": a + ":53", "state": map[bool]string{true: "refused", false: "listening"}[slices.Contains(now.refused, a)]})
+			var listeners []map[string]string
+			for _, a := range []string{"127.0.0.1", "::1", dnsOn, dnsElsewhere} {
+				listeners = append(listeners, map[string]string{"address": net.JoinHostPort(a, "53"), "state": map[bool]string{true: "refused", false: "listening"}[slices.Contains(now.refused, a)]})
 			}
 			answer = map[string]any{"instance": "one", "generation": f.told - now.behind, "outcome": map[string]any{"state": now.state}, "status": map[string]any{"listeners": listeners}}
 		}
@@ -480,6 +480,7 @@ func TestPfBlockerNGServesDNS(t *testing.T) {
 		"another host's":     {[]dnsState{noLAN}, []string{asked, asked}, `"dadfailed":true`, ""},
 		"never by a failure": {[]dnsState{{state: pfblockerng.DNSFailed}}, nil, "", "it did not start"},
 		"never on LAN":       {[]dnsState{noLAN}, nil, "", "does not serve on " + dnsOn},
+		"never on loopback":  {[]dnsState{{state: pfblockerng.DNSServing, refused: []string{"::1"}}}, nil, "", "does not serve on ::1"},
 		"never this one":     {[]dnsState{{state: pfblockerng.DNSServing, behind: 1}}, nil, "", "does not follow its settings yet"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -488,7 +489,10 @@ func TestPfBlockerNGServesDNS(t *testing.T) {
 			run := b.r.Run
 			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				out, err := run(ctx, name, args...)
-				if c.address != "" && slices.Equal(args, []string{"-d", "-j", "address", "show"}) {
+				if slices.Equal(args, []string{"-d", "-j", "address", "show"}) {
+					out = append([]byte(`[{"ifindex":1,"ifname":"lo","link_type":"loopback","operstate":"UNKNOWN","mtu":65536,"flags":["UP"],"address":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host"},{"family":"inet6","local":"::1","prefixlen":128,"scope":"host"}]},`), out[1:]...)
+				}
+				if c.address != "" {
 					out = bytes.ReplaceAll(out, []byte(`"local":"`+dnsOn+`"`), []byte(c.address+`,"local":"`+dnsOn+`"`))
 				}
 				return out, err
@@ -650,6 +654,20 @@ func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
 			}
 			took("rolled back to Unbound", forwards)
 		})
+	}
+}
+
+// Without a DNS service Unbound does not start, so Core, which the lists still need, goes on and only hears of it.
+func TestPfBlockerNGOutlivesTheDNSService(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	b.live(withDNS())
+	f.runs(true)
+	without := withSettings("A")
+	without["50-andaru-eth0.network"] = uplinkStatic
+	b.applied(without)
+	if got := f.took(); got != "GetVersion A; SettingsChanged A" {
+		t.Fatalf("%q", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package generation
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -83,6 +84,13 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
 	settings, _ := pfblockerng.ForDNS().File(nil, true)
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: document, pfblockerng.SettingsFile: settings})
+	run := b.r.Run
+	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if slices.Equal(args, []string{"-d", "-j", "address", "show"}) {
+			return exec.Command("ip", args...).Output() // of this network, on this thread
+		}
+		return run(ctx, name, args...)
+	}
 	var log bytes.Buffer
 	stop := startCore(t, program, b.net.root, &log)
 	t.Cleanup(func() {

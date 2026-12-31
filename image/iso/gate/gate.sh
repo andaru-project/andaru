@@ -336,7 +336,7 @@ services() {
 	# No server on the internet is reached here. Unbound has a zone of its own that says that no name under invalid exists;
 	# pfB-DNS has none, and answers SERVFAIL without Unbound.
 	for transport in +notcp +tcp; do
-		dns=$(dig "$transport" +tries=3 +time=5 "@$MGMT" gate.invalid 2>&1) || :
+		dns=$(dig "$transport" +ignore +tries=3 +time=5 "@$MGMT" gate.invalid 2>&1) || :
 		case $dns in
 		*'status: NXDOMAIN'*) ;;
 		*) fail "the box does not answer DNS from Unbound ($transport): $dns" ;;
