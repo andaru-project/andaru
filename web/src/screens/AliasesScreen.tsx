@@ -11,6 +11,7 @@ import { useResource } from '../useResource';
 import { Address } from './Address';
 import { AliasEditor } from './AliasEditor';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 
 interface AliasesScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -287,7 +288,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
           </Group>
         )}
       </Group>
-      {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel={t('aliases.dismissError')} onClose={() => setError(undefined)}>{error.message}</Alert>}
+      {error && <SaveAlert title={error.title} withCloseButton closeButtonLabel={t('aliases.dismissError')} onClose={() => setError(undefined)}>{error.message}</SaveAlert>}
       {notice && <Alert color="blue" role="status" title={t('aliases.refresh.requestedTitle')} withCloseButton closeButtonLabel={t('aliases.dismissNotice')} onClose={() => setNotice('')}>{notice}</Alert>}
       <Loaded resource={resource} what={t('aliases.what')}>
         {({ addresses, ports, snapshot, statusById, statusError }) => {

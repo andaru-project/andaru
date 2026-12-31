@@ -533,6 +533,8 @@ export interface CatalogArgs {
   "api.fieldsRefused": Record<never, never>;
   "api.refused": Record<never, never>;
   "api.requestFailed": Record<never, never>;
+  "api.saveLost": Record<never, never>;
+  "api.saveLost.text": Record<never, never>;
   "app.connecting": Record<never, never>;
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
@@ -4576,6 +4578,7 @@ export interface CatalogArgs {
   "roles.savedVersion": { version: string | number };
   "roles.title": Record<never, never>;
   "roles.unavailable": Record<never, never>;
+  "roles.what.role": Record<never, never>;
   "routes.add": Record<never, never>;
   "routes.cancel": Record<never, never>;
   "routes.column.actions": Record<never, never>;
@@ -5278,6 +5281,7 @@ export interface CatalogArgs {
   "users.delete.title": Record<never, never>;
   "users.deleteLabel": { login: string | number };
   "users.description": Record<never, never>;
+  "users.dialog.changed": Record<never, never>;
   "users.dialog.displayName": Record<never, never>;
   "users.dialog.enabled": Record<never, never>;
   "users.dialog.failed": Record<never, never>;
@@ -5312,6 +5316,7 @@ export interface CatalogArgs {
   "users.tab.singleSignOn": Record<never, never>;
   "users.tab.users": Record<never, never>;
   "users.title": Record<never, never>;
+  "users.what.user": Record<never, never>;
   "virtualIps.add": Record<never, never>;
   "virtualIps.cancel": Record<never, never>;
   "virtualIps.column.actions": Record<never, never>;
@@ -5557,6 +5562,7 @@ export interface CatalogArgs {
   "wireguard.peer.allowedIps": Record<never, never>;
   "wireguard.peer.allowedIpsHelp": Record<never, never>;
   "wireguard.peer.browserKey.body": Record<never, never>;
+  "wireguard.peer.browserKey.lost": Record<never, never>;
   "wireguard.peer.browserKey.title": Record<never, never>;
   "wireguard.peer.descriptionPlaceholder": Record<never, never>;
   "wireguard.peer.editTitle": { ifname: string | number };
