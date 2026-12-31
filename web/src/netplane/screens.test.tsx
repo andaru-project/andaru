@@ -355,6 +355,12 @@ describe('PortFaceplate', () => {
     expect(screen.queryByText('laptop')).not.toBeInTheDocument();
   });
 
+  it('finds the peer of a group\'s port, whose link names the group', () => {
+    const trunk = { ...laptop, from_link: 'lag2', to_id: 'sw2', to_link: 'lag7', evidence: 'lldp' };
+    wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan4', topology: { ...topology, edges: [trunk] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
+    expect(screen.getByRole('button', { name: /^Attic:lag7/ })).toBeInTheDocument();
+  });
+
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {
     const { rerender } = wrap(faceplate([port(20)]));
     fireEvent.click(screen.getByRole('button', { name: '20' }));
