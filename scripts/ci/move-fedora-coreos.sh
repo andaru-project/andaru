@@ -22,7 +22,9 @@ for base; do
 		echo "$base: pull request #$open is open"
 		continue
 	fi
-	old=$(git show "origin/$base:$file" | sed -n 's/^ARG BASE_IMAGE=//p')
+	was=$(git show "origin/$base:$file")
+	old=$(printf '%s\n' "$was" | sed -n 's/^ARG BASE_IMAGE=//p')
+	[ -n "$old" ] || { echo "move-fedora-coreos.sh: $file of $base names no BASE_IMAGE" >&2; exit 1; }
 	if [ "$new" = "$old" ]; then
 		echo "$base: $version is the newest"
 		continue
@@ -33,7 +35,7 @@ for base; do
 	gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" >/dev/null 2>&1 || :
 	gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$commit" >/dev/null
 	# GitHub signs a commit made this way, and main takes signed ones only.
-	git show "origin/$base:$file" | sed "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=$new|" | base64 -w0 |
+	printf '%s\n' "$was" | sed "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=$new|" | base64 -w0 |
 		jq -R --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" --arg base "$commit" --arg title "$title" --arg file "$file" '{
 			query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
 			variables: {input: {

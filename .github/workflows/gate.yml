@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   gate:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'fedora-coreos/')
+    if: >-
+      github.event_name != 'pull_request' || startsWith(github.head_ref, 'fedora-coreos/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 60 # it takes about 30
     strategy:

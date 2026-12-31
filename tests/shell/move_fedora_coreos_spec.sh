@@ -23,7 +23,7 @@ EOF
     cat >"$work/bin/git" <<'EOF'
 #!/bin/sh
 case "$1 $2" in
-"show origin/"*:image/Containerfile) printf '# base\nARG BASE_IMAGE=%s\nFROM ${BASE_IMAGE}\n' "$BASE" ;;
+"show origin/"*:image/Containerfile) [ -n "$BASE" ] || exit 128; printf '# base\nARG BASE_IMAGE=%s\nFROM ${BASE_IMAGE}\n' "$BASE" ;;
 "rev-parse origin/"*) echo "at-${2#origin/}" ;;
 *) exit 9 ;;
 esac
@@ -33,12 +33,12 @@ EOF
 echo "gh $*" >>"$LOG"
 case "$1 $2" in
 "pr list")
-  case " $* " in *" --base main "*) open=$OPEN ;; *) open='[]' ;; esac
+  case " $* " in *" --head fedora-coreos/main --base main --state open "*) open=$OPEN ;; *) open='[]' ;; esac
   while [ "$1" != --jq ]; do shift; done
   echo "$open" | jq -r "$2" ;;
 "api graphql") cat >"$LOG.commit" ;;
 "api -X") case $3 in # LEFT: a branch is left over, which has to go before a new one can come
-  DELETE) [ -e "$LEFT" ] && rm "$LEFT" ;;
+  DELETE) [ "$4" = repos/o/r/git/refs/heads/fedora-coreos/main ] && [ -e "$LEFT" ] && rm "$LEFT" ;;
   POST) [ ! -e "$LEFT" ] ;;
   esac ;;
 esac
@@ -83,7 +83,8 @@ EOF
     When call move main release/0.6
     The status should be success
     The output should equal 'main: pull request #12 is open'
-    The contents of file "$LOG" should not include '--base main --head fedora-coreos/main --title'
+    The contents of file "$LOG" should not include 'heads/fedora-coreos/main'
+    The contents of file "$LOG" should not include '--base main --head'
     The contents of file "$LOG" should include 'gh pr create --base release/0.6'
   End
 
@@ -100,6 +101,16 @@ EOF
     When call move main
     The status should be success
     The output should equal 'main: 45.20261215.3.0 is the newest'
+    The contents of file "$LOG" should not include 'api'
+  End
+
+  Parameters:value '' unnamed
+  It "changes nothing when the file cannot be read or names no base: '$1'"
+    BASE=$1
+    [ "$1" != unnamed ] || sed -i 's/ARG BASE_IMAGE/ARG OTHER/' "$work/bin/git"
+    When call move main
+    The status should be failure
+    The error should be defined
     The contents of file "$LOG" should not include 'api'
   End
 
