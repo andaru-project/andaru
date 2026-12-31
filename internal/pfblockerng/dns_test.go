@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -169,8 +170,13 @@ func TestRealCoreDNSLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if failures, err := updatedCore(t, program, s, nil).Failures(t.Context()); err != nil || len(failures) != 0 {
+	core := updatedCore(t, program, s, nil)
+	if failures, err := core.Failures(t.Context()); err != nil || len(failures) != 0 {
 		t.Errorf("%+v %v", failures, err)
+	}
+	// What pfB-DNS blocks by, which Core makes only when it answers DNS and a DNS list is on.
+	if made, err := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-*")); err != nil || len(made) == 0 {
+		t.Errorf("no DNS list was made: %v", err)
 	}
 	for _, wrong := range []struct {
 		from, to, path string

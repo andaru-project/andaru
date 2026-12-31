@@ -83,6 +83,7 @@ func TestPfBlockerNGDNSRefused(t *testing.T) {
 		"Core's word for an action":  {good, entries(pfbDNSEntryMap(pfbNames, "noaaaa")), list + "/entries/0/action", ""},
 		"a country":                  {good, entries(map[string]any{"kind": "country", "ref": "NL", "enabled": true, "action": "deny"}), list + "/entries/0/kind", ""},
 		"two lists of a name":        {good, []any{pfbDNSListMap(nil), pfbDNSListMap(map[string]any{"id": pfbDNSList2})}, "/pfblockerng/dnsLists/1/name", ""},
+		"two feeds of a name":        {[]any{pfbNamesMap(nil), pfbNamesMap(map[string]any{"id": pfbFeed4})}, nil, "/pfblockerng/dnsFeeds/1/name", ""},
 		"a feed with a family":       {[]any{pfbNamesMap(map[string]any{"family": "ipv4"})}, nil, feed + "/family", ""},
 		"a download with content":    {[]any{pfbNamesMap(map[string]any{"content": "domains"})}, nil, feed + "/content", ""},
 		"a regex format":             {[]any{pfbNamesMap(map[string]any{"format": "regex"})}, nil, feed + "/format", ""},

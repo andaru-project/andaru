@@ -344,7 +344,7 @@ one that blocks a name:
 | `name` | `name` | 1 to 64 of `0-9A-Za-z_`, once |
 | `description` | None | For the administrator |
 | `enabled` | `action`: `unbound` or `Disabled` | A list that is on needs an entry that is on |
-| `entries` | `entries` | In order, each with a `kind` (`feed`), a `ref` (the ID of a DNS feed), `enabled` and an `action` |
+| `entries` | `entries` | In order, but Core puts the Custom Lists after the feeds it downloads. Each with a `kind` (`feed`), a `ref` (the ID of a DNS feed), `enabled` and an `action` |
 
 The `action` of an entry is `deny`, `permit`, which wins over `deny`, or `noAaaa`, which hides the IPv6 addresses of the
 names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only with whole names in it.
