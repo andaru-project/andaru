@@ -212,7 +212,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                     <>
                       {direction('inbound')}
                       {direction('outbound')}
-                      <Toggle readOnly={readOnly} label={t('pfb.list.log')} description={t('pfb.list.logHelp', { place: t('page.system.logs') })} checked={draft.log} error={err('log')} onChange={(log) => patch({ log })} />
+                      <Toggle readOnly={readOnly} label={t('pfb.list.log')} description={t('pfb.list.logHelp', { place: t('pfb.page.logs') })} checked={draft.log} error={err('log')} onChange={(log) => patch({ log })} />
                     </>
                   )}
                 </Stack>

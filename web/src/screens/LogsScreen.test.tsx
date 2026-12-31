@@ -245,21 +245,21 @@ it('does not ask for an address or a port that is none', async () => {
   expect(port).not.toHaveAccessibleDescription();
 });
 
-it('offers what can have decided, with deleted rules by their IDs', async () => {
+it('offers what can have decided, with deleted rules by their IDs and deleted groups as the entries name them', async () => {
   filteredLog('/system/logs?source=firewall&rule=pfw_9', { items: [packet({ ...tcp, rule: 'rul_9', ruleName: undefined }), packet({ ...tcp, rule: 'policy:input', ruleName: undefined }), packet({ ...listed, rule: 'ipl_9', ruleName: undefined })] });
   await screen.findByRole('table');
   await answered();
   await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
   await userEvent.clear(screen.getByLabelText('Decided by', { selector: 'input' }));
   const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-  expect(names).toEqual(['Block SSH', 'Allow web', 'Deleted rule rul_9', 'Web server', 'Deleted port forward pfw_9', 'Abuse (IPv4)', 'Abuse (IPv6)', 'Deleted group ipl_9', 'Default policy, to this firewall', 'Default policy, between networks']);
+  expect(names).toEqual(['Block SSH', 'Allow web', 'Deleted rule rul_9', 'Web server', 'Deleted port forward pfw_9', 'Abuse (IPv4)', 'Abuse (IPv6)', 'Mine (IPv4)', 'Spare (IPv4)', 'Deleted group pfB_Abuse_v4', 'Default policy, to this firewall', 'Default policy, between networks']);
 });
 
-it('offers the IDs it has seen to an account that may only read logs', async () => {
-  filteredLog('/system/logs?source=firewall', { capabilities: ['logs.read'] });
+it('offers what it has seen to an account that may only read logs, by ID and a group by its set', async () => {
+  filteredLog('/system/logs?source=firewall', { capabilities: ['logs.read'], items: [packet({ ...tcp, ruleName: undefined }), packet({ ...listed, ruleName: undefined })] });
   await screen.findByRole('table');
   await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
-  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['rul_1', 'Default policy, to this firewall', 'Default policy, between networks']);
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['rul_1', 'pfB_Abuse_v4', 'Default policy, to this firewall', 'Default policy, between networks']);
 });
 
 const phoneMedia = () => {

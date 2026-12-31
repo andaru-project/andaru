@@ -2451,7 +2451,7 @@ export interface CatalogArgs {
   "logs.filter.addressWrong": Record<never, never>;
   "logs.filter.any": Record<never, never>;
   "logs.filter.clear": Record<never, never>;
-  "logs.filter.deletedGroup": { id: string | number };
+  "logs.filter.deletedGroup": { name: string | number };
   "logs.filter.deletedPortForward": { id: string | number };
   "logs.filter.deletedRule": { id: string | number };
   "logs.filter.group": { family: string | number; name: string | number };
@@ -4510,6 +4510,7 @@ export interface CatalogArgs {
   "pfb.page.feedsCredentials": Record<never, never>;
   "pfb.page.geoip": Record<never, never>;
   "pfb.page.ipGeneral": Record<never, never>;
+  "pfb.page.logs": Record<never, never>;
   "pfb.page.rules": Record<never, never>;
   "pfb.place.listsFirst": Record<never, never>;
   "pfb.place.listsFirst.help": Record<never, never>;

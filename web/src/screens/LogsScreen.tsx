@@ -5,7 +5,7 @@ import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../a
 import { logFilterNames, type LogFilters } from '../firewallLog';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { familyName, hasRule } from '../pfblockerng';
+import { familyName } from '../pfblockerng';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
@@ -70,7 +70,7 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
       rules: new Map([
         ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
         // An IPv4 and an IPv6 group may have the same name.
-        ...(pfblockerng?.ipLists ?? []).filter((list) => hasRule(list.action)).map((list) => [list.id, t('logs.filter.group', { name: list.name, family: familyName[list.family] })] as const),
+        ...(pfblockerng?.ipLists ?? []).map((list) => [list.id, t('logs.filter.group', { name: list.name, family: familyName[list.family] })] as const),
       ]),
     };
   }, [api, wanted]);
@@ -136,7 +136,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
         <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && show({ source, period: value as Period, ...filters })} />
         <Button variant="default" loading={loading && entries.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
       </Group>
-      {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
+      {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName ?? (firewall.list && (canReadConfig ? t('logs.filter.deletedGroup', { name: firewall.list }) : firewall.list))]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
       {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}{canReadConfig && ` ${t('logs.source.firewallNames')}`}</Text>}
       {error && <Alert color="red" role="alert" title={t('logs.failed')}>{error}</Alert>}
       {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{filterText ? t('logs.filter.none') : t('logs.empty')}</Alert>) : source === 'firewall' ? (
