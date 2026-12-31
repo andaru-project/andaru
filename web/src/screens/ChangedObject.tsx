@@ -56,7 +56,7 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
         <Table withTableBorder className="data-table">
           <Table.Thead><Table.Tr>{!order && <Table.Th>{t('changes.column.field')}</Table.Th>}<Table.Th>{t('changes.column.now')}</Table.Th><Table.Th>{t('changes.column.after')}</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>
-            {order ? <Table.Tr>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, before, after }) => {
+            {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, before, after }) => {
               const same = before !== undefined && after !== undefined && words(before) === words(after);
               return (
                 <Table.Tr key={field}>
