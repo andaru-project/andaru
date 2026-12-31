@@ -74,22 +74,25 @@ type Slot struct {
 // Feed is a feed, which any list of its family may refer to. Core takes the source and the script of one whose ID its catalog
 // has from there.
 type Feed struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Family        string   `json:"family"`
-	Kind          string   `json:"kind"`        // download, or custom, whose content is Text
-	CatalogFeed   string   `json:"catalogFeed"` // the one that this is a variant of
-	State         string   `json:"state"`
-	Update        *Update  `json:"update"` // nil is never
-	DownloadFrom  string   `json:"downloadFrom"`
-	Source        string   `json:"source"`
-	Format        string   `json:"format"`
-	Credential    string   `json:"credential"`
-	UserField     string   `json:"userField"`
-	PasswordField string   `json:"passwordField"`
-	Headers       []Header `json:"headers"`
-	Script        string   `json:"script"` // the ID of one of Scripts or the name of one of Core's own
-	Text          string   `json:"text"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Family      string `json:"family"`
+	Kind        string `json:"kind"`        // download, or custom, whose content is Text
+	CatalogFeed string `json:"catalogFeed"` // the one that this is a variant of
+	State       string `json:"state"`
+	// SkipCertificateCheck and AllowOldTLS are for a server that has no valid certificate, or no newer TLS.
+	SkipCertificateCheck bool     `json:"skipCertificateCheck"`
+	AllowOldTLS          bool     `json:"allowOldTls"`
+	Update               *Update  `json:"update"` // nil is never
+	DownloadFrom         string   `json:"downloadFrom"`
+	Source               string   `json:"source"`
+	Format               string   `json:"format"`
+	Credential           string   `json:"credential"`
+	UserField            string   `json:"userField"`
+	PasswordField        string   `json:"passwordField"`
+	Headers              []Header `json:"headers"`
+	Script               string   `json:"script"` // the ID of one of Scripts or the name of one of Core's own
+	Text                 string   `json:"text"`
 }
 
 type Header struct {
@@ -568,8 +571,12 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	if update.At != nil {
 		slot = *update.At
 	}
+	// A configuration saved before Core had the two settings may hold flex, which did nothing for a feed with credentials.
+	if f.State == "flex" {
+		f.State, f.SkipCertificateCheck, f.AllowOldTLS = "enabled", f.Credential == "", f.Credential == ""
+	}
 	out := slot.fields()
-	maps.Copy(out, map[string]any{"id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, "enabled"), "typed": f.Kind == "custom", "text": f.Text,
+	maps.Copy(out, map[string]any{"skipCertificateCheck": f.SkipCertificateCheck, "allowOldTls": f.AllowOldTLS, "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, "enabled"), "typed": f.Kind == "custom", "text": f.Text,
 		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
 		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
 		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})

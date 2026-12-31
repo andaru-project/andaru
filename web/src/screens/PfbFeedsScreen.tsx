@@ -6,7 +6,7 @@ import { engineText, locale, t } from '../i18n';
 import {
   catalogVariant, feedOfCatalog, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
-import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus } from '../pfblockerng';
+import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus, weakTls } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -265,7 +265,8 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                     </Table.Td>
                     <Table.Td data-label={t('pfb.feeds.column.updates')}>
                       <Text size="sm">{f.kind === 'custom' && !holdsNames(f.text ?? '') ? t('pfb.feeds.noLookups') : f.state === 'hold' ? t('pfb.feedState.hold') : everyLabel(f.update?.every) || '—'}</Text>
-                      {f.state === 'flex' && <Badge size="xs" variant="light" color="orange">{t('pfb.feedState.flex')}</Badge>}
+                      {weakTls(f).skipCertificateCheck && <Badge size="xs" variant="light" color="orange">{t('pfb.feed.skipCertificateCheck.mark')}</Badge>}
+                      {weakTls(f).allowOldTls && <Badge size="xs" variant="light" color="orange">{t('pfb.feed.allowOldTls.mark')}</Badge>}
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">

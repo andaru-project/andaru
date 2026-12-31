@@ -325,6 +325,28 @@ describe('PfbFeedEditor', () => {
     await waitFor(() => expect(editor.getByLabelText('Download from address')).toHaveFocus());
   });
 
+  it('saves each of the two settings for an old server alone, and neither with credentials', async () => {
+    const operations = saves();
+    const { editor, onSaved } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), old = editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ });
+    expect(skip).not.toBeChecked();
+    fireEvent.click(skip);
+    expect(old).not.toBeChecked();
+    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    for (const s of [skip, old]) {
+      expect(s).toBeDisabled();
+      expect(s).not.toBeChecked();
+      expect(s).toHaveAccessibleName(/not available with credentials/);
+    }
+    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    expect(skip).toBeChecked();
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ state: 'enabled', skipCertificateCheck: true });
+    expect(operations[0].value).not.toHaveProperty('allowOldTls');
+  });
+
   it('chooses the script and the credentials that were added from it, and keeps the field names they have', async () => {
     const operations = saves(undefined, {
       'POST /api/v1/config/pfblockerng/scripts': () => jsonResponse(201, { value: { id: 'lsc_9', name: 'ip_pre_x.star', content: 'x' }, version: '1' }),

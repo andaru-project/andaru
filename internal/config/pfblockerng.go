@@ -22,6 +22,7 @@ const (
 	pfblockerngCredentialNotTaken msg.Key = "config.pfblockerng.credentialNotTaken"
 	pfblockerngCredentialRequired msg.Key = "config.pfblockerng.credentialRequired"
 	pfblockerngCredentialUnknown  msg.Key = "config.pfblockerng.credentialUnknown"
+	pfblockerngCredentialNeedsTLS msg.Key = "config.pfblockerng.credentialNeedsTls"
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
 	pfblockerngDownloadFromNone   msg.Key = "config.pfblockerng.downloadFromNone"
 	pfblockerngEntryTwice         msg.Key = "config.pfblockerng.entryTwice"
@@ -112,7 +113,11 @@ type pfbFeed struct {
 	// Kind is download, or custom: a Custom Source, whose content is Text.
 	Kind        string `json:"kind"`
 	CatalogFeed string `json:"catalogFeed,omitempty"`
-	State       string `json:"state,omitempty"`
+	// State is enabled or hold. A configuration saved before the two settings below holds flex, which stood for both.
+	State string `json:"state,omitempty"`
+	// SkipCertificateCheck takes any certificate, and AllowOldTLS takes TLS 1.0 and 1.1 too. Neither goes with Credential.
+	SkipCertificateCheck bool `json:"skipCertificateCheck,omitempty"`
+	AllowOldTLS          bool `json:"allowOldTls,omitempty"`
 	// Update is how often it is downloaded, or how often the domain names in Text are looked up; nil is never.
 	Update *pfbUpdate `json:"update,omitempty"`
 	// DownloadFrom is the box's address that downloads leave from.
@@ -435,6 +440,11 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 		bad(p+"/downloadFrom", msg.New(policyAddressExpected))
 	} else if a.IsValid() && a.Unmap().IsUnspecified() {
 		bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
+	}
+	for path, on := range map[string]bool{"/skipCertificateCheck": f.SkipCertificateCheck, "/allowOldTls": f.AllowOldTLS} {
+		if on && f.Credential != "" {
+			bad(p+path, msg.New(pfblockerngCredentialNeedsTLS))
+		}
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
 	case own && scripts[f.Script]:

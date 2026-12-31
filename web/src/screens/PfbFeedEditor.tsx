@@ -269,6 +269,12 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
     <NativeSelect label={t('pfb.feed.state')} data={pfbFeedStates.map((s) => ({ value: s, label: t(`pfb.feedState.${s}`) }))} value={feed.state} error={err('state')} w="fit-content"
       description={feed.state === 'enabled' ? undefined : t(`pfb.feedState.${feed.state}.help`)} inputWrapperOrder={below} onChange={(e) => onChange({ state: e.currentTarget.value as PfbFeedState })} />
   );
+  // The secrets of credentials go only to a server with a valid certificate and TLS 1.2.
+  const signed = feed.credential !== '' && feed.signIn && signsIn(feed);
+  const weak = (['skipCertificateCheck', 'allowOldTls'] as const).map((k) => (
+    <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}
+      description={signed ? t('pfb.feed.tlsCredentials') : <>{t(`pfb.feed.${k}.help`)} <span className="warning-text">{t(`pfb.feed.${k}.warning`)}</span></>} />
+  ));
   if (locked) {
     return (
       <>
@@ -276,6 +282,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
         <TextInput variant="filled" label={t('pfb.feed.source')} classNames={mono} readOnly value={feed.source} error={err('source')} />
         {(feed.credential || err('credential')) && <TextInput variant="filled" label={t('pfb.feed.credential')} readOnly value={chosen?.name ?? ''} error={err('credential')} />}
         {state}
+        {weak}
       </>
     );
   }
@@ -286,6 +293,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
       <TextInput label={t('pfb.feed.source')} description={local ? <>{t(`pfb.feed.source.${feed.format}`, { folder: localFeeds })} {t('pfb.feed.local')}</> : t(`pfb.feed.source.${feed.format}`, { folder: localFeeds })} required classNames={mono} maxLength={2048}
         placeholder={feed.format === 'rsync' ? examples.rsync : examples[feed.family]} value={feed.source} error={err('source')} onChange={(e) => onChange({ source: e.currentTarget.value })} />
       {state}
+      {weak}
       {signsIn(feed) && (
         <>
           <Toggle readOnly={readOnly} label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={feed.signIn} onChange={(signIn) => onChange({ signIn })} />

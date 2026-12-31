@@ -4008,6 +4008,10 @@ export interface CatalogArgs {
   "pfb.feed.addCustomFamily": { family: string | number };
   "pfb.feed.addFamily": { family: string | number };
   "pfb.feed.addHeader": Record<never, never>;
+  "pfb.feed.allowOldTls": Record<never, never>;
+  "pfb.feed.allowOldTls.help": Record<never, never>;
+  "pfb.feed.allowOldTls.mark": Record<never, never>;
+  "pfb.feed.allowOldTls.warning": Record<never, never>;
   "pfb.feed.alsoIn": { lists: string | number };
   "pfb.feed.catalog.text": Record<never, never>;
   "pfb.feed.catalog.title": Record<never, never>;
@@ -4058,6 +4062,10 @@ export interface CatalogArgs {
   "pfb.feed.scriptHelp": Record<never, never>;
   "pfb.feed.signIn": Record<never, never>;
   "pfb.feed.signInHelp": Record<never, never>;
+  "pfb.feed.skipCertificateCheck": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.help": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.mark": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.warning": Record<never, never>;
   "pfb.feed.source": Record<never, never>;
   "pfb.feed.source.auto": { folder: string | number };
   "pfb.feed.source.regex": Record<never, never>;
@@ -4065,6 +4073,7 @@ export interface CatalogArgs {
   "pfb.feed.state": Record<never, never>;
   "pfb.feed.text": Record<never, never>;
   "pfb.feed.textHelp": { family: string | number };
+  "pfb.feed.tlsCredentials": Record<never, never>;
   "pfb.feed.unsure.text": Record<never, never>;
   "pfb.feed.unsure.title": Record<never, never>;
   "pfb.feed.userField": Record<never, never>;
@@ -4072,8 +4081,6 @@ export interface CatalogArgs {
   "pfb.feed.what": Record<never, never>;
   "pfb.feed.when": Record<never, never>;
   "pfb.feedState.enabled": Record<never, never>;
-  "pfb.feedState.flex": Record<never, never>;
-  "pfb.feedState.flex.help": Record<never, never>;
   "pfb.feedState.hold": Record<never, never>;
   "pfb.feedState.hold.help": Record<never, never>;
   "pfb.feeds.add": Record<never, never>;
