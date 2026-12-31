@@ -106,6 +106,14 @@ it('shows no toast over a side panel or a dialog', () => {
   expect(/body:has\(\[aria-modal="true"\]\) \.notification-toast-stack \{\s*display: none/.test(read('src/styles.css'))).toBe(true);
 });
 
+// At the top right a toast would cover the open account menu, and a phone's navigation.
+it('shows a toast below the header, and under its menus and the navigation', () => {
+  const stack = /\.notification-toast-stack \{[^}]*\}/.exec(read('src/styles.css'))?.[0];
+  expect(stack).toMatch(/top: calc\(var\(--app-shell-header-height\)/);
+  const app = /--mantine-z-index-app: (\d+)/.exec(readFileSync('node_modules/@mantine/core/styles.css', 'utf8'))?.[1];
+  expect(Number(/z-index: (\d+)/.exec(stack ?? '')?.[1])).toBeLessThan(Number(app));
+});
+
 // Mantine gives the scrollbar of a table the layer 1001, above a panel's header and its Cancel and Save.
 it('keeps the scrollbar of a table in a panel or a dialog under its header and actions', () => {
   expect(/\.mantine-Drawer-body \.mantine-ScrollArea-root,\s*\.mantine-Modal-body \.mantine-ScrollArea-root \{\s*isolation: isolate/.test(read('src/styles.css'))).toBe(true);
@@ -127,7 +135,7 @@ it('makes tabs, checkboxes, radio buttons and links that stand alone 44px high o
     expect(renderToStaticMarkup(createElement(MantineProvider, null, control))).toMatch(new RegExp(`<input[^>]*${name}`));
   }
   expect(phone).toMatch(/\.facts \.mantine-Anchor-root \{\s*margin-block: /);
-  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
+  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.notification-toast-open,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
 });
 
 // tabRow.ts scrolls the row and says at which side it goes on; without these rules that shows nowhere.

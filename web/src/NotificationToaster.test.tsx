@@ -105,7 +105,7 @@ afterEach(() => {
   Object.defineProperty(window, 'Notification', { configurable: true, writable: true, value: originalNotification });
 });
 
-it('seeds existing notifications silently, keeps pre-mounted live regions outside CloseButton, and renders valid button HTML', async () => {
+it('seeds existing notifications silently, keeps pre-mounted live regions outside CloseButton, and leaves the page only by the link', async () => {
   const user = userEvent.setup();
   const initial = sample({ id: 1, subject: plain('Existing alert') });
   const view = mountToaster(undefined);
@@ -126,19 +126,18 @@ it('seeds existing notifications silently, keeps pre-mounted live regions outsid
   expect(document.querySelector('[aria-live="assertive"]')).toHaveTextContent('critical: Apply 9 rolled back');
   expect(document.querySelector('[aria-live="assertive"]')?.querySelector('.notification-toast-close')).toBeNull();
 
-  // Toast body button contains only phrasing elements (no <div> or <p> inside <button>).
-  const bodyButton = within(region).getByRole('button', { name: /^critical Apply 9 rolled back/ });
-  expect(bodyButton.querySelector('div, p')).toBeNull();
-
-  // Clicking the toast navigates to its safe in-app link and dismisses it.
-  await user.click(bodyButton);
+  // A press on the text does nothing; the link opens the safe in-app link and dismisses the toast.
+  await user.click(within(region).getByText('Apply 9 rolled back'));
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
+  expect(region).toBeInTheDocument();
+  await user.click(within(region).getByRole('link', { name: 'Open Apply 9 rolled back' }));
   expect(screen.getByTestId('location')).toHaveTextContent('/changes');
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // Updating an existing notification's timestamp announces politely; unsafe links fall back to /system/notifications.
   view.update({ items: [critical, sample({ id: 1, subject: plain('Existing alert escalated'), link: '//evil.example', updated: '2026-11-27T08:05:00Z' })] });
   expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('warning: Existing alert escalated');
-  await user.click(screen.getByRole('button', { name: /^warning Existing alert escalated/ }));
+  await user.click(screen.getByRole('link', { name: 'Open Existing alert escalated' }));
   expect(screen.getByTestId('location')).toHaveTextContent('/system/notifications');
 });
 
@@ -157,14 +156,14 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(screen.getByRole('region', { name: 'Live notifications' })).toBeInTheDocument();
 
   // Focus inside toast prevents mouseLeave from resuming the timer prematurely.
-  const bodyButton = screen.getByRole('button', { name: /^info Update ready/ });
-  bodyButton.focus();
+  const openLink = screen.getByRole('link', { name: 'Open Update ready' });
+  openLink.focus();
   fireEvent.mouseLeave(toastCard);
   act(() => { vi.advanceTimersByTime(10_000); });
   expect(screen.getByRole('region', { name: 'Live notifications' })).toBeInTheDocument();
 
   // Blurring outside resumes timeout and removes the toast after 6s.
-  fireEvent.blur(bodyButton, { relatedTarget: document.body });
+  fireEvent.blur(openLink, { relatedTarget: document.body });
   act(() => { vi.advanceTimersByTime(6_000); });
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
@@ -184,6 +183,7 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   act(() => { pushNotificationToast({ id: 'test-2', severity: 'warning', subject: ' \n ', detail: '  ' }); });
   expect(document.querySelector('.notification-toast-subject')).toBeNull();
   expect(document.querySelector('.notification-toast-detail')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open warning' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: warning' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });

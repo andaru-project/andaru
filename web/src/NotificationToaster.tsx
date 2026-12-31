@@ -1,6 +1,6 @@
-import { Badge, CloseButton, Group, Text, VisuallyHidden } from '@mantine/core';
+import { Anchor, Badge, CloseButton, Group, Text, VisuallyHidden } from '@mantine/core';
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { t } from './i18n';
 import {
   clearNotificationToasts,
@@ -40,6 +40,10 @@ function isHovered(element: HTMLElement): boolean {
   } catch {
     return false;
   }
+}
+
+function toastName(toast: ToastMessage): string {
+  return toast.subject.trim() || severityLabel(toast.severity);
 }
 
 function toastAnnouncement(toast: ToastMessage): string {
@@ -169,11 +173,6 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     }
   }, [notifications, hostname]);
 
-  function openToast(toast: ToastMessage) {
-    dismissNotificationToast(toast.id);
-    void navigate(isSafeAppLink(toast.link) ? toast.link : '/system/notifications');
-  }
-
   const politeToasts = toasts.filter((toast) => toast.severity !== 'critical');
   const assertiveToasts = toasts.filter((toast) => toast.severity === 'critical');
 
@@ -209,10 +208,9 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                 }
               }}
             >
-              <button type="button" className="notification-toast-body" onClick={() => openToast(toast)}>
-                <Group component="span" gap="xs" wrap="nowrap" align="center">
+              <div className="notification-toast-body">
+                <Group gap="xs" wrap="nowrap" align="center">
                   <Badge
-                    component="span"
                     size="xs"
                     flex="none"
                     className="plain-badge"
@@ -221,30 +219,26 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   >
                     {severityLabel(toast.severity)}
                   </Badge>
-                  {toast.subject.trim() && (
-                    <>
-                      {' '}
-                      <Text component="span" size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>
-                    </>
-                  )}
+                  {toast.subject.trim() && <Text size="sm" fw={600} className="notification-toast-subject">{toast.subject}</Text>}
                 </Group>
-                {toast.detail?.trim() && (
-                  <>
-                    {' '}
-                    <Text component="span" size="xs" c="dimmed" className="notification-toast-detail">{toast.detail}</Text>
-                  </>
-                )}
-                {toast.source && (
-                  <>
-                    {' '}
-                    <Text component="span" size="xs" c="dimmed" className="notification-toast-source">{toast.source}</Text>
-                  </>
-                )}
-              </button>
+                {toast.detail?.trim() && <Text size="xs" c="dimmed" className="notification-toast-detail">{toast.detail}</Text>}
+                {toast.source && <Text size="xs" c="dimmed" className="notification-toast-source">{toast.source}</Text>}
+                {/* Only this leaves the page: a press beside it, meant for what the notification covers, does nothing. */}
+                <Anchor
+                  component={Link}
+                  to={isSafeAppLink(toast.link) ? toast.link : '/system/notifications'}
+                  size="xs"
+                  className="notification-toast-open"
+                  aria-label={t('notifications.openLabel', { subject: toastName(toast) })}
+                  onClick={() => dismissNotificationToast(toast.id)}
+                >
+                  {t('notifications.open')} <span aria-hidden="true">→</span>
+                </Anchor>
+              </div>
               <CloseButton
                 size="sm"
                 className="notification-toast-close"
-                aria-label={t('notifications.toasts.close', { subject: toast.subject.trim() || severityLabel(toast.severity) })}
+                aria-label={t('notifications.toasts.close', { subject: toastName(toast) })}
                 onClick={() => dismissNotificationToast(toast.id)}
               />
             </div>
