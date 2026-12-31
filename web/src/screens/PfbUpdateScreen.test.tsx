@@ -169,7 +169,7 @@ describe('PfbUpdateScreen', () => {
 
     // An answer that refuses the next one is known again.
     updating = false;
-    answer = () => jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.', details: [] } });
+    answer = () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'Not now.', details: [] } });
     fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);

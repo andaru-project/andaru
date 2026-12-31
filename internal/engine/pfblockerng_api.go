@@ -308,15 +308,14 @@ func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})
 		return
 	}
-	result := audit.ResultFailure
 	if errors.Is(err, pfblockerng.ErrUncertain) {
-		result = audit.ResultUnavailable // whether Core started it is not known
-	}
-	finish(result)
-	switch {
-	case errors.Is(err, pfblockerng.ErrUncertain):
+		finish(audit.ResultUnavailable) // whether Core started it is not known
 		slog.ErrorContext(r.Context(), "ask for pfBlockerNG's Update", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNCERTAIN", msg.New(pfbUpdateUncertain))
+		return
+	}
+	finish(audit.ResultFailure)
+	switch {
 	case errors.Is(err, errPfbOff):
 		writeMessage(w, r, http.StatusConflict, "PFBLOCKERNG_OFF", msg.New(pfbOff))
 	case errors.Is(err, errPfbPending):

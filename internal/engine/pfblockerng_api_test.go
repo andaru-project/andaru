@@ -191,15 +191,13 @@ func TestPfbUpdateNowWhoseAnswerIsLost(t *testing.T) {
 	if w := ask(t.Context()); w.Code != 503 || !strings.Contains(w.Body.String(), "UPDATE_UNCERTAIN") {
 		t.Fatalf("lost: %d %s", w.Code, w.Body)
 	}
-	b.core.Mu.Lock() // the call that broke off did not wait for Core
+	b.core.Took() // waits for Core, which the call that broke off did not
 	b.core.Started = nil
-	b.core.Mu.Unlock()
-	b.core.Took()
 	b.ends(pfblockerng.Succeeded)
 
-	// A browser that leaves does not end the request, which Core carries out all the same.
+	// A browser that leaves does not end the request.
 	ctx, leave := context.WithCancel(t.Context())
-	b.core.Started = leave
+	leave()
 	if w := ask(ctx); w.Code != http.StatusAccepted {
 		t.Fatalf("left: %d %s", w.Code, w.Body)
 	}
