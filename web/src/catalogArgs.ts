@@ -3042,7 +3042,6 @@ export interface CatalogArgs {
   "netplane.diagnostics.result.fail": Record<never, never>;
   "netplane.diagnostics.result.ok": Record<never, never>;
   "netplane.diagnostics.run.device": Record<never, never>;
-  "netplane.diagnostics.run.device.changed": Record<never, never>;
   "netplane.diagnostics.run.device.none": { kind: string | number };
   "netplane.diagnostics.run.device.placeholder": Record<never, never>;
   "netplane.diagnostics.run.failed": Record<never, never>;

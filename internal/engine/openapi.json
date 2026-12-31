@@ -12630,7 +12630,6 @@
       "post": {
         "operationId": "runFleetDiagnostic",
         "summary": "Run a fleet diagnostic probe and return its result, which is not saved (a ping or traceroute from this firewall itself leaves its output in the system log)",
-        "description": "A device that has a target_version needs it sent with its device_id, so that the diagnostic runs on the device that was chosen: an ID stays the same when the device's address is changed.",
         "responses": {
           "503": {
             "description": "Not every device has been read yet (NOT_READ_YET), and none of those read is this one: ask again in a moment"
@@ -12640,9 +12639,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "target_version is not the one the device has now, or is missing, and nothing ran (TARGET_CHANGED)"
           }
         }
       }

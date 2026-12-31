@@ -28,12 +28,10 @@ func (k DiagnosticKind) Valid() bool {
 
 // DiagnosticRequest describes a single diagnostic action to execute on a device.
 type DiagnosticRequest struct {
-	Kind     DiagnosticKind `json:"kind"`
-	DeviceID string         `json:"device_id"`
-	// TargetVersion is the chosen device's: if the device has another one now, nothing runs.
-	TargetVersion string            `json:"target_version,omitempty"`
-	Target        string            `json:"target"`
-	Params        map[string]string `json:"params,omitempty"`
+	Kind     DiagnosticKind    `json:"kind"`
+	DeviceID string            `json:"device_id"`
+	Target   string            `json:"target"`
+	Params   map[string]string `json:"params,omitempty"`
 }
 
 // DiagnosticResult captures the structured and raw output of a diagnostic run.

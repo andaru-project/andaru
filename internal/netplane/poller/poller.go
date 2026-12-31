@@ -243,9 +243,6 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 			snap.CollectedAt = now
 		}
 		snap.PollInterval = s.pollInterval(cfg)
-		for i := range snap.Devices {
-			snap.Devices[i].TargetVersion = cfg.Version
-		}
 		prev, err = s.store.SaveSnapshot(snap) // an answer that cannot be kept is a failure too
 	}
 	if err != nil {
