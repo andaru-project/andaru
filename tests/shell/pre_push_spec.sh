@@ -1,6 +1,6 @@
 # .githooks/pre-push: only the owner pushes to main. Agents use the owner's account, so GitHub cannot tell them apart.
 Describe 'an agent does not push to main'
-  hook=$PWD/.githooks/pre-push setup=$PWD/.config/wt.toml
+  hook=$PWD/.githooks/pre-push rules=$PWD/AGENTS.md
 
   as() { # MARKER COMMAND...: run as the agent that sets MARKER, or as the owner (OWNER=1).
     marker=$1; shift
@@ -8,7 +8,7 @@ Describe 'an agent does not push to main'
       -u OMP_CLI -u PI_CLI GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null "$marker" "$@"
   }
 
-  # A clone with the hook, set up as worktrunk does it: with the command of .config/wt.toml, in a new worktree.
+  # A clone with the hook, set up with the command of AGENTS.md, which an agent runs in its worktree.
   prepare() {
     dir=$(mktemp -d) && clone="$dir/my clone"
     for owner in andaru-project someone; do as OWNER=1 git init -q --bare "$dir/$owner/andaru"; done
@@ -16,15 +16,15 @@ Describe 'an agent does not push to main'
     mkdir "$clone/.githooks" && cp -p "$hook" "$clone/.githooks/" 2>/dev/null
     as OWNER=1 git -C "$clone" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m one
     as OWNER=1 git -C "$clone" worktree add -q "$dir/worktree"
-    command=$(sed -n "s/^pre-start = \"\(.*\)\"$/\1/p" "$setup" 2>/dev/null |
-      sed "s|{{ primary_worktree_path }}|'$clone'|")
+    command=$(sed -n 's/^ *`\(git config core.hooksPath .*\)`\.*$/\1/p' "$rules")
     (cd "$dir/worktree" && as OWNER=1 sh -c "$command")
   }
   cleanup() { rm -rf "$dir"; }
   BeforeEach prepare
   AfterEach cleanup
 
-  push() { as "$1" git -C "$dir/worktree" push -q "$dir/$2/andaru" "HEAD:refs/heads/$3"; }
+  # The branch comes second, after one that is always free.
+  push() { as "$1" git -C "$dir/worktree" push -q "$dir/$2/andaru" HEAD:refs/heads/topic "HEAD:refs/heads/$3"; }
   address() { echo "refs/heads/x 1 refs/heads/main 2" | as CLAUDECODE=1 "$hook" origin "$1"; }
 
   Context 'refused with the rule and the merge command'

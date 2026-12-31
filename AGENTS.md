@@ -32,9 +32,9 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
 - **Never pass `--admin`, never push to `main`** (owner, 2026-12-31). GitHub allows both to the owner's account, which
   agents use, but the right is the owner's alone: no agent lands past the queue, the check or an open review thread.
   Exception: the coordinator, for one pull request, on the owner's word.
-  `.githooks/pre-push` refuses an agent's push to `main`. The first worktree that `wt` creates sets the hook up for the
-  whole clone (`.config/wt.toml`). `wt` asks for approval of that command: pass `--yes`, or run
-  `wt config approvals add --yes` once per machine. In a clone without `wt`: `git config core.hooksPath "$PWD/.githooks"`.
+- **At the start of a session,** switch on the Git hooks of the clone, once for all its worktrees. `.githooks/pre-push`
+  refuses an agent's push to `main`:
+  `git config core.hooksPath "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.githooks"`
 
 ## Localization
 
