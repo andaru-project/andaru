@@ -61,7 +61,7 @@ func (apiMockDriver) Poll(_ context.Context, cfg driver.TargetConfig) (*driver.S
 	}, nil
 }
 
-func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req model.DiagnosticRequest) (*model.DiagnosticResult, error) {
+func (apiMockDriver) RunDiagnostic(_ context.Context, cfg driver.TargetConfig, req model.DiagnosticRequest) (*model.DiagnosticResult, error) {
 	switch {
 	case req.Kind == model.DiagCableTest:
 		return nil, fmt.Errorf("%w: mock", driver.ErrDiagnosticUnsupported)
@@ -71,6 +71,10 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, _ driver.TargetConfig, req
 		return nil, fmt.Errorf("%w: mock", driver.ErrDiagnosticBusy)
 	case req.Target == "unreachable":
 		return nil, errors.New("connection refused")
+	case req.Target == "echo":
+		return nil, fmt.Errorf("login failed for %s", cfg.ResolvedSecrets["password"])
+	case req.Target == "-echo":
+		return nil, fmt.Errorf("%w: login failed for %s", driver.ErrDiagnosticRequest, cfg.ResolvedSecrets["password"])
 	case req.Target == "overflow":
 		return &model.DiagnosticResult{Kind: req.Kind, Structured: math.Inf(1)}, nil
 	}
@@ -496,6 +500,18 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"overflow"}`)))
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "DIAG_FAILED") {
 		t.Fatalf("POST = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A device can repeat the credential it was sent.
+func TestDiagnosticErrorHoldsNoCredential(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	for target, want := range map[string]int{"echo": http.StatusBadGateway, "-echo": http.StatusBadRequest} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"`+target+`"}`)))
+		if body := rec.Body.String(); rec.Code != want || !strings.Contains(body, "login failed for") || strings.Contains(body, "never-leak-this-secret") {
+			t.Errorf("%s: %d %s", target, rec.Code, body)
+		}
 	}
 }
 
