@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the start or end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the start or end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). The same holds while the record of the updates cannot be read, with a key of its own (engine.update.trialUnreadable), as an update may be on trial. A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -75,7 +75,7 @@
     "/api/v1/session/update-trial": {
       "get": {
         "operationId": "getUpdateTrial",
-        "summary": "Whether an update is on trial, during which every change is refused with 409 UPDATE_TRIAL",
+        "summary": "Whether an update is on trial, during which, or while that cannot be told, every change is refused with 409 UPDATE_TRIAL",
         "x-andaru-web-auth-route": true,
         "responses": {
           "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
@@ -12384,7 +12384,7 @@
         "summary": "Read current fleet network state",
         "responses": {
           "200": {
-            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. While it is true, a missing device or client may only not have been read yet. old_readings (always there) lists the devices, as they were last read, that are online although reading them failed at least twice in a row: what the state says of them is from their last_seen or earlier. One with partial (true) was read, except for its configuration: what the state says of its names, VLANs, zones and firewall may be missing or out of date. missing_parts (always there) lists the devices that answer, but whose last two readings or more could not read some parts that an earlier one could, such as fdb or clients: what the state says of those parts may be old or missing. A part that no reading had since the engine started or the device was last changed is not listed, because it may be one that the device does not offer."
+            "description": "The merged state of all devices. awaiting_first_read (boolean, always there) is true while an enabled device has neither been read nor failed twice in a row since the engine started or the device was added, enabled or changed. While it is true, a missing device or client may only not have been read yet. unread (always there) lists the enabled devices that were not read. Each has its target_id and device_ids, the devices it had when it was last read, none if it never was: what the state says of those is from that reading. failed (boolean) is false while the device is still being read for the first time, and true once reading it failed at least twice in a row, since failing_since. One with partial (true) was read, except for its configuration: what the state says of its names, VLANs, zones and firewall may be missing or out of date. One with incomplete (true) has given no answer since, and its last reading already lacked something, or may have, when the entry was changed after it. missing_parts (always there) lists the devices that answer, but whose last two readings or more could not read some parts that an earlier one could, such as fdb or clients: what the state says of those parts may be old or missing. A part that no reading had since the engine started or the device was last changed is not listed, because it may be one that the device does not offer."
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"

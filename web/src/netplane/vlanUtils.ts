@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readingOf, type Unread, unreadOfVlan } from './reading';
 import type { KeyboardEvent } from 'react';
 import type {
   Client,
@@ -122,13 +123,16 @@ export function vlanLabel(vlansById: Map<number, VLANFlowVLAN>, vid: number, lon
   return long ? `VLAN ${vid} · ${v.name}` : `${vid} · ${v.name}`;
 }
 
-export type VlanHealth = 'leak' | 'dead_end' | 'mismatch' | 'unverified' | 'ok';
+export type VlanHealth = 'leak' | 'dead_end' | 'mismatch' | 'failed' | 'reading' | 'unverified' | 'ok';
 
-export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[]): VlanHealth {
+/** What is known of a VLAN: a problem that was found always counts, and it is ok only once all of its devices were read. */
+export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[], unread: Unread[]): VlanHealth {
   const vf = findings.filter((f) => f.vlans.includes(vlan.id));
   if (vf.some((f) => f.kind === 'leak')) return 'leak';
   if (vf.some((f) => f.kind === 'dead_end')) return 'dead_end';
   if (vf.some((f) => f.kind === 'tag_mismatch')) return 'mismatch';
+  const reading = readingOf(unreadOfVlan(unread, vlan));
+  if (reading !== 'read') return reading;
   if (vlan.hops.some((h) => h.state === 'unverified')) return 'unverified';
   return 'ok';
 }
@@ -201,6 +205,8 @@ export interface PortPeer {
   name: string;
 }
 
+const byName = new Intl.Collator(locale, { numeric: true }).compare;
+
 // What is seen on a port: devices first, then the clients behind it, each in the order of their names.
 export function findPeersForLink(
   topology: TopologyGraph | null,
@@ -212,7 +218,7 @@ export function findPeersForLink(
   const here = (id: string, link?: string) => id === deviceId && (link === ifName || (!!lagGroupId && link === lagGroupId));
   const labels = new Map((topology?.nodes ?? []).map((n) => [n.id, n.label]));
   const peer = (edge: TopologyEdge, id: string, link?: string): PortPeer =>
-    ({ edge, peerDevice: devicesById.get(id), peerId: id, peerLink: link ?? '', name: labels.get(id) || id });
+    ({ edge, peerDevice: devicesById.get(id), peerId: id, peerLink: link ?? '', name: devicesById.get(id)?.name || labels.get(id) || id });
   return (topology?.edges ?? [])
     .flatMap((e) => {
       // The link of a wireless client is its SSID, not a port.
@@ -221,7 +227,7 @@ export function findPeersForLink(
       if (here(e.to_id, e.to_link)) return [peer(e, e.from_id, e.from_link)];
       return [];
     })
-    .sort((x, y) => Number(!x.peerDevice) - Number(!y.peerDevice) || x.name.localeCompare(y.name, locale, { numeric: true }));
+    .sort((x, y) => Number(!x.peerDevice) - Number(!y.peerDevice) || byName(x.name, y.name));
 }
 
 export function findWirelessSignal(

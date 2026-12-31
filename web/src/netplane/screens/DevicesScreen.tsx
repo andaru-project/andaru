@@ -19,6 +19,8 @@ import {
 } from '../api';
 import { t } from '../../i18n';
 import { DriverBadge } from '../components/Badges';
+import { ReadingBadge } from '../components/Reading';
+import { emptyText, readingOf, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
 import { devicePath } from '../routing';
 import { findingsForDevice, getSfpAlerts } from '../vlanUtils';
 
@@ -29,6 +31,7 @@ interface Props {
 
 export function DevicesScreen({ state, flow }: Props) {
   const navigate = useNavigate();
+  const unread = useUnread();
   const [query, setQuery] = useState('');
 
   const devices = useMemo(() => state?.devices ?? [], [state?.devices]);
@@ -88,6 +91,7 @@ export function DevicesScreen({ state, flow }: Props) {
                 const up = devLinks.filter((l) => l.link_up).length;
                 const devFindings = findingsForDevice(findings, d.id);
                 const sfpAlerts = getSfpAlerts(devLinks);
+                const reading = readingOf(unreadOf(unreadForVlans(unread), [d.id]));
                 const hasUpdate = Boolean(d.firmware.available && d.firmware.available !== d.firmware.current);
 
                 return (
@@ -130,7 +134,7 @@ export function DevicesScreen({ state, flow }: Props) {
                           <Badge size="xs" variant="light" color="yellow">{t('netplane.devices.finding.dom')}</Badge>
                         )}
                         {devFindings.length === 0 && sfpAlerts.length === 0 && (
-                          <Text size="xs" c="dimmed">{t('netplane.devices.finding.none')}</Text>
+                          reading === 'read' ? <Text size="xs" c="dimmed">{t('netplane.devices.finding.none')}</Text> : <ReadingBadge reading={reading} />
                         )}
                       </Group>
                     </Table.Td>
@@ -146,7 +150,7 @@ export function DevicesScreen({ state, flow }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={10}>
                     <Text size="sm" c="dimmed">
-                      {devices.length === 0 ? t('netplane.devices.empty') : t('netplane.devices.noMatch')}
+                      {devices.length === 0 ? emptyText(unreadWhole(unread), devices, t('netplane.devices.empty')) : t('netplane.devices.noMatch')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>

@@ -39,6 +39,7 @@ import {
   modeShort,
   type PortPeer,
 } from '../vlanUtils';
+import { unreadForLinks, unreadOf, useUnread } from '../reading';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
 
@@ -61,16 +62,20 @@ function hardwareCounters(c: NonNullable<Link['counters']>) {
     value == null ? [] : [{ key, text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
 }
 
+// Up to this many entries on a port all show. Of more, only the first few do until the rest is asked for.
+const peersUnfolded = 3;
+const peersFolded = 2;
+
 /** What is seen on a port. A client is in the topology, but has no page. */
 function PortPeers({ peers, none, devicesById, onOpenDevice }: { peers: PortPeer[]; none: string } & Pick<Props, 'devicesById' | 'onOpenDevice'>) {
   const [open, setOpen] = useState(false);
   const id = useId();
   if (peers.length === 0) return <Text size="xs" c="dimmed" ff="monospace" mt={2}>{none}</Text>;
-  const folds = peers.length > 3;
+  const folds = peers.length > peersUnfolded;
   return (
     <Stack gap={4} mt={2} align="flex-start">
       <Stack component="ul" role="list" aria-label={t('netplane.port.peer')} id={id} gap={4} m={0} p={0} maw="100%" style={{ listStyle: 'none' }}>
-        {(folds && !open ? peers.slice(0, 2) : peers).map((peer) => (
+        {(folds && !open ? peers.slice(0, peersFolded) : peers).map((peer) => (
           <li key={peer.edge.id}>
             {peer.peerDevice ? (
               <PortButton
@@ -88,7 +93,7 @@ function PortPeers({ peers, none, devicesById, onOpenDevice }: { peers: PortPeer
       </Stack>
       {folds && (
         <Button size="compact-xs" variant="subtle" px={0} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          {open ? t('netplane.port.peersFewer') : t('netplane.port.peersMore', { count: peers.length - 2 })}
+          {open ? t('netplane.port.peersFewer') : t('netplane.port.peersMore', { count: peers.length - peersFolded })}
         </Button>
       )}
     </Stack>
@@ -128,6 +133,8 @@ export function PortFaceplate({
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
   const sortedLinks = useMemo(() => [...links].sort((a, b) => a.index - b.index), [links]);
+  const unread = useUnread();
+  const farEndRead = unreadOf(unreadForLinks(unread), [device.id]).length === 0;
   const [hlVlan, setHlVlan] = useState<number | null>(null);
 
   // An address may name a group of ports, as the topology does for its members, or a port the device does not have. No
@@ -366,7 +373,7 @@ export function PortFaceplate({
                   <PortPeers
                     key={`${device.id}|${selected.if_name}`}
                     peers={findPeersForLink(topology, devicesById, device.id, selected.if_name, selectedGroup)}
-                    none={topology ? t('netplane.port.endpoint') : '—'}
+                    none={topology ? t(farEndRead ? 'netplane.port.endpoint' : 'netplane.port.endpointUnknown') : '—'}
                     devicesById={devicesById}
                     onOpenDevice={onOpenDevice}
                   />

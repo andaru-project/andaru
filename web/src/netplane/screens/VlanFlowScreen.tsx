@@ -23,6 +23,8 @@ import {
 import { FindingBadge, VlanHealthBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts, PortButton, PortSide, Stat } from '../components/ui';
 import { VlanFlowCanvas } from '../components/VlanFlowCanvas';
+import { ReadingBadge } from '../components/Reading';
+import { anyRead, emptyText, readingOf, unreadForVlans, unreadOfVlan, useUnread, vlanReadingText } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
   type ColorPair,
@@ -75,6 +77,11 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
   }, [findings, selectedFindingParam, mode, activeVlanId]);
 
   const activeVlan = vlans.find((v) => v.id === activeVlanId) ?? null;
+
+  const unread = unreadForVlans(useUnread());
+  const reading = readingOf(unread);
+  const activeUnread = activeVlan ? unreadOfVlan(unread, activeVlan) : [];
+  const devices = state?.devices ?? [];
 
   const updateParams = (next: { mode?: 'single' | 'all'; vlanId?: number | null; finding?: string | null }) => {
     const params = new URLSearchParams();
@@ -156,13 +163,15 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
               );
             })}
             {vlans.length === 0 && (
-              <Text size="xs" c="dimmed">{t('netplane.vlanFlow.noVlans')}</Text>
+              <Text size="xs" c="dimmed">{emptyText(unread, devices, t('netplane.vlanFlow.noVlans'))}</Text>
             )}
           </Group>
 
           <FindingCounts
             findings={findings}
-            empty={vlans.length > 0 ? <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge> : undefined}
+            empty={vlans.length === 0 ? undefined : reading === 'read'
+              ? <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge>
+              : <ReadingBadge reading={reading} text={t('netplane.reading.noProblems')} />}
           />
         </Group>
       </Card>
@@ -210,7 +219,9 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             {activeFinding ? (
               <FindingBadge finding={activeFinding} />
             ) : activeVlan && (
-              <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
+              activeUnread.length > 0
+                ? <ReadingBadge reading={readingOf(activeUnread)} />
+                : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
             )}
           </CardHeader>
 
@@ -277,8 +288,8 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
               <>
                 <Text fw={700} size="sm">{vlanLabel(vlansById, activeVlan.id, true)}</Text>
                 <Text size="sm" c="dimmed">
-                  {t('netplane.vlanFlow.inspector.noFindings', { vlan: activeVlan.id })}
-                  {activeVlan.hops.some((h) => h.state === 'unverified')
+                  {activeUnread.length > 0 ? vlanReadingText(activeVlan.id, activeUnread) : t('netplane.vlanFlow.inspector.noFindings', { vlan: activeVlan.id })}
+                  {activeUnread.length === 0 && activeVlan.hops.some((h) => h.state === 'unverified')
                     ? ` ${t('netplane.vlanFlow.inspector.unverifiedHops')}`
                     : ''}
                 </Text>
@@ -289,7 +300,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                         ? activeVlan.gateways
                             .map((g) => `${g.segment_name}${g.zone_name ? ` (${g.zone_name})` : ''}`)
                             .join(', ')
-                        : t('netplane.vlanFlow.inspector.noGateway')}
+                        : activeUnread.length > 0 ? '—' : t('netplane.vlanFlow.inspector.noGateway')}
                     </Text>
                   </Stat>
                   <Stat label={t('netplane.vlanFlow.inspector.reached')}>
@@ -314,7 +325,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
 
         <Card withBorder radius="md" p={0}>
           <CardHeader>
-            <Title order={4} size="h5">{t('netplane.vlanFlow.findings.title', { count: findings.length })}</Title>
+            <Title order={4} size="h5">{t('netplane.vlanFlow.findings.title', { count: findings.length || (unread.length > 0 && !anyRead(unread, devices) ? '—' : 0) })}</Title>
           </CardHeader>
           <div>
             {findings.map((f) => {
@@ -347,7 +358,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             })}
             {findings.length === 0 && (
               <AlertRow>
-                <Text size="sm" c="dimmed">{t('netplane.vlanFlow.findings.none')}</Text>
+                <Text size="sm" c="dimmed">{reading === 'read' ? t('netplane.vlanFlow.findings.none') : anyRead(unread, devices) ? t('netplane.reading.noProblems') : emptyText(unread, devices, '')}</Text>
               </AlertRow>
             )}
           </div>

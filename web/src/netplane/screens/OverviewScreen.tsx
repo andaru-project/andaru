@@ -22,7 +22,8 @@ import {
 import { engineText, locale, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
-import type { UnreadTarget } from '../useFleetData';
+import { ReadingBadge, ReadingMark } from '../components/Reading';
+import { anyRead, deviceNames, emptyText, numberNote, readingOf, readingText, unreadForClients, unreadForLinks, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
 import { formatTime, formatTimestamp, useTimeZone } from '../../timezone';
 import {
@@ -42,8 +43,6 @@ interface Props {
   events: NetplaneEvent[];
   sseConnected: boolean;
   devicesById: Map<string, Device>;
-  /** The targets that failed and have no device in the state. */
-  unreadTargets?: UnreadTarget[];
 }
 
 export function OverviewScreen({
@@ -53,7 +52,6 @@ export function OverviewScreen({
   events,
   sseConnected,
   devicesById,
-  unreadTargets = [],
 }: Props) {
   const navigate = useNavigate();
   const timeZone = useTimeZone();
@@ -67,10 +65,20 @@ export function OverviewScreen({
   // No report yet, or one over no devices as none was read so far: VLAN health is unknown, not clean.
   const flowLoaded = flow != null && devices.length > 0;
 
+  const unread = useUnread();
+  // These have no device in the state to show as offline.
+  const neverRead = unreadWhole(unread).filter((u) => u.failed && u.deviceIds.length === 0);
+  const reading = readingOf(unread);
+  const vlanReading = readingOf(unreadForVlans(unread));
+  const devicesNote = numberNote(unreadWhole(unread), devices);
+  const clientsNote = numberNote(unreadForClients(unread), devices);
+  const linksNote = numberNote(unreadForLinks(unread), devices);
+  const some = anyRead(unread, devices);
+
   const onlineDevices = devices.filter((d) => d.online).length;
   const offlineDevices = devices.filter((d) => !d.online);
-  const offlineCount = offlineDevices.length + unreadTargets.length;
-  const deviceCount = devices.length + unreadTargets.length;
+  const offlineCount = offlineDevices.length + neverRead.length;
+  const deviceCount = devices.length + neverRead.length;
   const drivers = Array.from(new Set(devices.map((d) => d.driver)));
 
   const onlineClients = clients.filter((c) => c.online);
@@ -81,8 +89,6 @@ export function OverviewScreen({
 
   const sfpAlerts = getSfpAlerts(links);
   const totalAttention = offlineCount + findings.length + sfpAlerts.length;
-
-  const incomplete = Boolean(state?.missing_parts?.length);
 
   // WAN & PoE KPI: only render fields the API actually returned.
   const primaryGw = gateways.find((g) => g.is_default) ?? gateways[0] ?? null;
@@ -106,7 +112,7 @@ export function OverviewScreen({
         <div>
           <Title order={2} size="h3">{t('netplane.overview.title')}</Title>
           <Text size="sm" c="dimmed">
-            {t('netplane.overview.subtitle.devices', { count: devices.length })}
+            {devices.length > 0 ? t('netplane.overview.subtitle.devices', { count: devices.length }) : emptyText(unreadWhole(unread), devices, t('netplane.overview.subtitle.devices', { count: 0 }))}
             {drivers.length > 0 ? ` ${t('netplane.overview.subtitle.drivers', { count: drivers.length })}` : ''}
             {updatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTimestamp(updatedAt, timeZone) })}` : ''}
           </Text>
@@ -125,13 +131,14 @@ export function OverviewScreen({
       <div className="np-grid-4-md">
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/devices'))}>
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
-          <Text size="xl" fw={700} ff="monospace">{onlineDevices} / {deviceCount}</Text>
+          <Text size="xl" fw={700} ff="monospace">{deviceCount === 0 && devicesNote ? '—' : `${onlineDevices} / ${deviceCount}`}</Text>
           <Group gap={6} wrap="wrap">
-            {deviceCount > 0 && (
+            {deviceCount > 0 && (offlineCount > 0 || !devicesNote) && (
               <Badge size="xs" variant="dot" color={offlineCount === 0 ? 'green' : 'red'}>
                 {offlineCount === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineCount })}
               </Badge>
             )}
+            {devicesNote && (some || offlineCount === 0) && <Text size="xs" c="dimmed">{devicesNote}</Text>}
             {drivers.length > 0 && (
               <Text size="xs" c="dimmed">{t('netplane.overview.kpi.drivers', { count: drivers.length })}</Text>
             )}
@@ -143,13 +150,13 @@ export function OverviewScreen({
           <Text
             size="xl"
             fw={700}
-            c={!flowLoaded ? 'dimmed' : leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : incomplete ? 'dimmed' : 'green'}
+            c={leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : vlanReading === 'failed' ? undefined : vlanReading === 'reading' || !flowLoaded ? 'dimmed' : 'green'}
           >
-            {!flowLoaded
-              ? t('netplane.overview.kpi.unavailable')
-              : findings.length === 0
-                ? t(incomplete ? 'netplane.overview.kpi.cleanKnown' : 'netplane.overview.kpi.clean')
-                : t('netplane.overview.kpi.issues', { count: findings.length })}
+            {findings.length > 0
+              ? t('netplane.overview.kpi.issues', { count: findings.length })
+              : vlanReading !== 'read'
+                ? <><Text span inherit c={vlanReading === 'failed' ? 'orange' : undefined}><ReadingMark reading={vlanReading} /></Text> {readingText(vlanReading)}</>
+                : t(flowLoaded ? 'netplane.overview.kpi.clean' : 'netplane.overview.kpi.unavailable')}
           </Text>
           <FindingCounts
             findings={findings}
@@ -164,10 +171,13 @@ export function OverviewScreen({
 
         <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/clients'))}>
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.activeClients')}</Text>
-          <Text size="xl" fw={700} ff="monospace">{onlineClients.length}</Text>
-          <Text size="xs" c="dimmed">
-            {t('netplane.overview.kpi.wiredWireless', { wired: wiredClients, wireless: wifiClients })}
-          </Text>
+          <Text size="xl" fw={700} ff="monospace">{some || !clientsNote ? onlineClients.length : '—'}</Text>
+          {(some || !clientsNote) && (
+            <Text size="xs" c="dimmed">
+              {t('netplane.overview.kpi.wiredWireless', { wired: wiredClients, wireless: wifiClients })}
+            </Text>
+          )}
+          {clientsNote && <Text size="xs" c="dimmed">{clientsNote}</Text>}
         </button>
 
         {hasWanOrPoe ? (
@@ -216,10 +226,13 @@ export function OverviewScreen({
         ) : (
           <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/topology'))}>
             <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.topologyLinks')}</Text>
-            <Text size="xl" fw={700} ff="monospace">{topology?.edges.length ?? 0}</Text>
-            <Text size="xs" c="dimmed">
-              {t('netplane.overview.kpi.nodesMapped', { count: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
-            </Text>
+            <Text size="xl" fw={700} ff="monospace">{some || !linksNote ? topology?.edges.length ?? 0 : '—'}</Text>
+            {(some || !linksNote) && (
+              <Text size="xs" c="dimmed">
+                {t('netplane.overview.kpi.nodesMapped', { count: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
+              </Text>
+            )}
+            {linksNote && <Text size="xs" c="dimmed">{linksNote}</Text>}
           </button>
         )}
       </div>
@@ -229,19 +242,21 @@ export function OverviewScreen({
         <CardHeader>
           <Group gap="xs">
             <Title order={4} size="h5">{t('netplane.overview.attention.title')}</Title>
-            <Badge
-              size="sm"
-              variant="light"
-              color={
-                totalAttention > 0
-                  ? leakCount > 0 || offlineCount > 0 ? 'red' : 'yellow'
-                  : flowLoaded && !incomplete ? 'green' : 'gray'
-              }
-            >
-              {totalAttention > 0
-                ? t('netplane.overview.attention.findings', { count: totalAttention })
-                : t(incomplete ? 'netplane.overview.attention.incomplete' : flowLoaded ? 'netplane.overview.attention.allClear' : 'netplane.overview.attention.pending')}
-            </Badge>
+            {totalAttention === 0 && reading !== 'read' ? <ReadingBadge reading={reading} size="sm" /> : (
+              <Badge
+                size="sm"
+                variant="light"
+                color={
+                  totalAttention > 0
+                    ? leakCount > 0 || offlineCount > 0 ? 'red' : 'yellow'
+                    : flowLoaded ? 'green' : 'gray'
+                }
+              >
+                {totalAttention > 0
+                  ? t('netplane.overview.attention.findings', { count: totalAttention })
+                  : t(flowLoaded ? 'netplane.overview.attention.allClear' : 'netplane.overview.attention.pending')}
+              </Badge>
+            )}
           </Group>
           <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
         </CardHeader>
@@ -263,13 +278,13 @@ export function OverviewScreen({
             />
           ))}
 
-          {unreadTargets.map(({ id, name, driver, error }) => (
+          {neverRead.map(({ id, driver, error, ...device }) => (
             <AlertRow
               key={`unread-${id}`}
               severity="crit"
               badge={<Badge size="xs" variant="light" color="red">{t('netplane.overview.attention.critOffline')}</Badge>}
-              title={<Text size="sm" fw={600}>{t('netplane.overview.attention.unreachable', { device: name })}</Text>}
-              subtitle={`${driver} · ${engineText(error)}`}
+              title={<Text size="sm" fw={600}>{t('netplane.overview.attention.unreachable', { device: deviceNames([{ id, ...device }]) })}</Text>}
+              subtitle={[driver, error && engineText(error)].filter(Boolean).join(' · ')}
             />
           ))}
 
@@ -335,9 +350,9 @@ export function OverviewScreen({
           {totalAttention === 0 && (
             <AlertRow>
               <Text size="sm" c="dimmed">
-                {flowLoaded
-                  ? t(incomplete ? 'netplane.overview.attention.noneKnown' : 'netplane.overview.attention.none')
-                  : t(incomplete ? 'netplane.overview.attention.noneKnownWithoutFlow' : 'netplane.overview.attention.noneWithoutFlow')}
+                {reading !== 'read' && !some
+                  ? emptyText(unread, devices, '')
+                  : t(reading !== 'read' ? 'netplane.reading.noProblems' : flowLoaded ? 'netplane.overview.attention.none' : 'netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>
           )}
@@ -370,6 +385,7 @@ export function OverviewScreen({
                   const devLinks = links.filter((l) => l.device_id === dev.id);
                   const up = devLinks.filter((l) => l.link_up).length;
                   const devFindings = findingsForDevice(findings, dev.id);
+                  const devReading = readingOf([...unreadOf(unreadForVlans(unread), [dev.id]), ...unread.filter((u) => u.deviceIds.includes(dev.id))]);
                   const hasLeak = devFindings.some((f) => f.kind === 'leak');
                   const hasWarn = devFindings.some((f) => f.kind !== 'leak') || getSfpAlerts(devLinks).length > 0;
 
@@ -397,6 +413,8 @@ export function OverviewScreen({
                           <Badge size="xs" variant="light" color="red">{t('netplane.overview.devices.leak')}</Badge>
                         ) : hasWarn ? (
                           <Badge size="xs" variant="light" color="yellow">{t('netplane.overview.devices.warn')}</Badge>
+                        ) : devReading !== 'read' ? (
+                          <ReadingBadge reading={devReading} />
                         ) : (
                           <Badge size="xs" variant="light" color="green">{t('netplane.overview.devices.healthy')}</Badge>
                         )}
@@ -407,7 +425,7 @@ export function OverviewScreen({
                 {devices.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={6}>
-                      <Text size="sm" c="dimmed">{t('netplane.overview.devices.none')}</Text>
+                      <Text size="sm" c="dimmed">{emptyText(unreadWhole(unread), devices, t('netplane.overview.devices.none'))}</Text>
                     </Table.Td>
                   </Table.Tr>
                 )}

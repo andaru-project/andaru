@@ -15,10 +15,10 @@ import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
 import { VlanFlowScreen } from './screens/VlanFlowScreen';
 import { VlansScreen } from './screens/VlansScreen';
+import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
-import { findingKey } from './vlanUtils';
-import { badgeColor } from '../test/badge';
+import { findingKey, lagGroupOf } from './vlanUtils';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -97,26 +97,6 @@ describe('OverviewScreen', () => {
     );
     expect(screen.getByText('Clean')).toBeInTheDocument();
     expect(screen.getByText('All clear')).toBeInTheDocument();
-  });
-
-  it.each([
-    ['with a VLAN report', emptyFlow, 'No problems found, but some readings are not up to date.'],
-    ['before the VLAN report', null, 'No problems found, but some readings are not up to date. VLAN flow analysis is not available yet.'],
-  ])('does not call it all clear while readings are missing, %s', (_, flow, line) => {
-    wrap(
-      <OverviewScreen
-        state={{ ...emptyState, devices: [device], missing_parts: [{ target_id: 't1', parts: ['fdb'] }] }}
-        topology={null}
-        flow={flow}
-        events={[]}
-        sseConnected
-        devicesById={new Map()}
-      />,
-    );
-    expect(badgeColor(screen.getByText('Some readings not up to date'))).toBe('gray');
-    expect(screen.getByText(line)).toBeInTheDocument();
-    expect(screen.getByText(flow ? 'No problems found' : 'Unavailable').getAttribute('style')).toContain('dimmed');
-    for (const text of ['All clear', 'Clean']) expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 });
 
@@ -355,16 +335,20 @@ describe('PortFaceplate', () => {
     expect(onPort()).toEqual(['cam 9', 'cam 10', 'tv']);
     expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
     const show = (extra: Partial<ComponentProps<typeof PortFaceplate>> = {}) => rerender(
-      <MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: clients(['tv', 'cam 10', 'cam 9', 'zither']), ...extra })}</MemoryRouter></MantineProvider>,
+      <MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: clients(['tv', 'cam 10', 'cam 9', 'zither', 'yak']), ...extra })}</MemoryRouter></MantineProvider>,
     );
     show();
     expect(onPort()).toEqual(['cam 9', 'cam 10']);
-    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more', expanded: false }));
-    expect(onPort()).toEqual(['cam 9', 'cam 10', 'tv', 'zither']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 more', expanded: false }));
+    const everything = ['cam 9', 'cam 10', 'tv', 'yak', 'zither'];
+    expect(onPort()).toEqual(everything);
+    // The next read of the network leaves them open.
+    show();
+    expect(onPort()).toEqual(everything);
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer', expanded: true }));
     expect(onPort()).toEqual(['cam 9', 'cam 10']);
     // Another port starts folded.
-    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 3 more' }));
     show({ selectedPort: 'lan2' });
     show();
     expect(onPort()).toEqual(['cam 9', 'cam 10']);
@@ -374,6 +358,18 @@ describe('PortFaceplate', () => {
     wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
     expect(screen.getByRole('list', { name: 'On this port' })).toHaveTextContent(/^laptop$/);
     expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
+  });
+
+  it('does not name what is on a port of the same name on another device', () => {
+    wrap(faceplate(four, { topology: { ...topology, edges: [{ ...laptop, from_id: 'sw2' }] } }));
+    expect(screen.queryByText('laptop')).not.toBeInTheDocument();
+  });
+
+  it('puts the devices on a port in the order of the names it shows', () => {
+    const ap = (id: string) => ({ ...laptop, id: `e-${id}`, to_id: id, to_link: 'p1', evidence: 'lldp' });
+    const nodes = [{ id: 'ap1', kind: 'device' as const, label: 'a-hostname', online: true }, { id: 'ap2', kind: 'device' as const, label: 'b-hostname', online: true }];
+    wrap(faceplate(four, { topology: { ...topology, nodes, edges: [ap('ap1'), ap('ap2')] }, devicesById: new Map([['sw1', device], ['ap1', { ...device, id: 'ap1', name: 'Porch' }], ['ap2', { ...device, id: 'ap2', name: 'Attic' }]]) }));
+    expect(onPort()).toEqual([expect.stringMatching(/^Attic/), expect.stringMatching(/^Porch/)]);
   });
 
   it('does not take the SSID of a wireless client for a port', () => {
@@ -398,6 +394,17 @@ describe('PortFaceplate', () => {
     expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
   });
 
+  it.each([
+    ['another device was never read', { deviceIds: [] }, 'Far end not known'],
+    ['its own neighbours could not be read', { deviceIds: ['sw1'], lacks: ['lldp' as const] }, 'Far end not known'],
+    ['its own VPNs could not be read', { deviceIds: ['sw1'], lacks: ['vpns' as const] }, 'Access / endpoint'],
+    ['the neighbours of another device could not be read', { deviceIds: ['sw2'], lacks: ['lldp' as const] }, 'Far end not known'],
+    ['another device fails, which was read before', { deviceIds: ['sw2'] }, 'Access / endpoint'],
+  ])('knows the far end of a port or says that it does not: %s', (_, unread, text) => {
+    wrap(<UnreadContext value={[{ id: 't2', failed: true, gone: false, ...unread }]}>{faceplate(four, { topology: emptyTopology })}</UnreadContext>);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('finds the peer of a group\'s port, whose link names the group', () => {
     const trunk = { ...laptop, from_link: 'lag2', to_id: 'sw2', to_link: 'lag7', evidence: 'lldp' };
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan4', topology: { ...topology, edges: [trunk] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
@@ -413,22 +420,26 @@ describe('PortFaceplate', () => {
     expect(screen.getByText('LAG: lag2')).toBeInTheDocument();
   });
 
+  it('takes the group that the port names itself when the list of groups lacks it', () => {
+    expect(lagGroupOf(port(10, { lag_group_id: 'lag9' }), [lag2])).toBe('lag9');
+  });
+
   it('lists the ports of a group with its finding in the table of ports, and none on a port of another device', () => {
     const finding: VLANFlowFinding = { kind: 'dead_end', severity: 'warn', vlans: [10], edge_id: 'e1', device_id: 'sw1', link: 'lag2', peer_id: 'sw2', peer_link: 'p2', message: 'VLAN 10 stops here', stranded: [] };
-    const none = { pvid: undefined };
+    const vlan = { gateways: [], devices: [], reached: [], hops: [], access_ports: [], ssids: [], clients: 0 };
     // Another device has ports of the same names.
-    const links = [port(20, { device_id: 'sw3', if_name: 'lan3' }), port(20, { device_id: 'sw3', if_name: 'lag2' }), port(10), port(0, { if_name: 'lag2', tagged_vlans: [10], ...none }), ...['lan3', 'lan4'].map((if_name) => port(0, { if_name, ...none }))];
+    const links = [port(20, { device_id: 'sw3', if_name: 'lan3' }), port(20, { device_id: 'sw3', if_name: 'lag2' }), port(10), port(0, { if_name: 'lag2', pvid: 20, tagged_vlans: [10] }), ...['lan3', 'lan4'].map((if_name) => port(0, { if_name, pvid: undefined }))];
     wrap(
       <VlansScreen
-        flow={{ ...emptyFlow, vlans: [{ id: 10, name: 'Office', gateways: [], devices: [], reached: [], hops: [], access_ports: [], ssids: [], clients: 0 }], findings: [finding] }}
+        flow={{ ...emptyFlow, vlans: [{ ...vlan, id: 10, name: 'Office' }, { ...vlan, id: 20, name: 'Guests' }], findings: [finding] }}
         state={{ ...emptyState, links, lag_groups: [lag2] }}
         devicesById={new Map([['sw1', device], ['sw3', { ...device, id: 'sw3', name: 'Attic' }]])}
         vlanColors={new Map()}
       />,
     );
     const rows = () => screen.getAllByRole('row').map((row) => row.textContent).filter((text) => text?.includes(':la'));
-    const marked = ['Switch:lag2upT ⊘', 'Switch:lan3lag2upT ⊘', 'Switch:lan4lag2upT ⊘'];
-    expect(rows()).toEqual(['Attic:lan3up·', 'Attic:lag2up·', 'Switch:lan1upU', ...marked]);
+    const marked = ['Switch:lag2upT ⊘U', 'Switch:lan3lag2upT ⊘U', 'Switch:lan4lag2upT ⊘U'];
+    expect(rows()).toEqual(['Attic:lan3up·U', 'Attic:lag2up·U', 'Switch:lan1upU·', ...marked]);
     expect(screen.getAllByTitle('VLAN 10 stops here')).toHaveLength(3);
     fireEvent.click(screen.getByRole('switch', { name: 'Anomalies only' }));
     expect(rows()).toEqual(marked);
@@ -799,6 +810,7 @@ describe('App with a device that could not be read', () => {
     id: 't2', name: 'Attic', driver: 'snmp', endpoint: 'x', enabled: true, poll_interval: 60e9,
     status: { last_error: { message: 'fallback', key: 'netplane.poller.pollFailed', params: { detail: 'connection refused' } } },
   };
+  const never = { target_id: 't2', device_ids: [], failed: true };
   function serve(state: NetworkState, targets: TargetConfig[]) {
     vi.spyOn(api, 'getState').mockResolvedValue(state);
     vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
@@ -808,7 +820,7 @@ describe('App with a device that could not be read', () => {
   }
 
   it('counts it on the Overview and never says that all is well', async () => {
-    serve({ ...emptyState, devices: [device] }, [{ ...failed, id: 't1', name: 'Switch', status: {} }, failed]);
+    serve({ ...emptyState, devices: [device], unread: [never] }, [{ ...failed, id: 't1', name: 'Switch', status: {} }, failed]);
     wrap(<App />);
     expect(await screen.findByText('Attic is unreachable')).toBeInTheDocument();
     expect(screen.getByText(/connection refused/)).toBeInTheDocument();
@@ -817,41 +829,25 @@ describe('App with a device that could not be read', () => {
   });
 
   it('names it on the Devices page', async () => {
-    serve(emptyState, [failed]);
+    serve({ ...emptyState, unread: [never] }, [failed]);
     wrap(<App />, '/network/devices');
     expect(await screen.findByText(/Attic: .*connection refused/)).toBeInTheDocument();
   });
 
   it('leaves it to its last state when it was read before', async () => {
-    serve({ ...emptyState, devices: [{ ...device, target_id: 't2', online: false }] }, [failed]);
+    serve({ ...emptyState, devices: [{ ...device, target_id: 't2', online: false }], unread: [{ ...never, device_ids: ['sw1'] }] }, [failed]);
     wrap(<App />);
     expect(await screen.findByText('Switch is unreachable')).toBeInTheDocument();
     expect(screen.queryByText('Attic is unreachable')).not.toBeInTheDocument();
     expect(screen.getByText('0 / 1')).toBeInTheDocument();
   });
 
-  // The firewall that serves the page stays online. Whoever may not list the targets learns it too, without the error.
-  it.each([[true, 1], [false, 0]])('says from when an old reading is; the targets are listed: %s', async (listed, errors) => {
-    setTimeZone('Europe/Amsterdam');
-    onTestFinished(() => setTimeZone('local'));
-    const devices = [{ ...device, target_id: 't2', last_seen: '2025-12-31T03:00:00Z' }, { ...device, id: 'other', name: 'Other' }];
-    serve({ ...emptyState, devices, old_readings: [devices[0]] }, listed ? [{ ...failed, id: 'a', status: { last_error: { message: 'of another' } } }, failed] : []);
+  // The firewall that serves the page stays online, and is not in the list of the devices.
+  it.each([[undefined, 'Could not read Switch.'], [true, /^Could not read the configuration of Switch\. Port names, /]])('names this firewall, and why it failed on the Devices page; only the configuration: %s', async (partial, text) => {
+    serve({ ...emptyState, devices: [{ ...device, target_id: 'local' }], unread: [{ target_id: 'local', device_ids: ['sw1'], failed: true, partial }] }, [{ ...failed, id: 'local', name: '' }]);
     wrap(<App />, '/network/devices');
-    expect(await screen.findByText('Switch could not be read')).toBeInTheDocument();
-    expect(screen.getByText(`What the pages show of it is from ${formatTimestamp('2025-12-31T03:00:00Z', 'Europe/Amsterdam')} or earlier.`)).toBeInTheDocument();
-    expect(screen.queryByText('of another')).not.toBeInTheDocument();
-    expect(screen.queryAllByText(/connection refused/)).toHaveLength(errors);
-    expect(screen.queryByText('Other could not be read')).not.toBeInTheDocument();
-  });
-
-  it('says it when only the configuration could not be read, without a time', async () => {
-    const local = { ...device, target_id: 't2' };
-    serve({ ...emptyState, devices: [local], old_readings: [{ ...local, partial: true }] }, [failed]);
-    wrap(<App />, '/network/devices');
-    expect(await screen.findByText('The configuration of Switch could not be read')).toBeInTheDocument();
-    expect(screen.getByText('Its port names, networks, VLANs, zones and firewall rules may be missing or out of date.')).toBeInTheDocument();
-    expect(screen.getByText(/connection refused/)).toBeInTheDocument();
-    expect(screen.queryByText(/or earlier/)).not.toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText(/^Switch: .*connection refused/)).toBeInTheDocument();
   });
 
   it('names the parts of each device that could not be read twice', async () => {
@@ -864,18 +860,10 @@ describe('App with a device that could not be read', () => {
     expect(screen.getByText('t4: zones')).toBeInTheDocument();
     expect(screen.getByText('Netplane could not read these items the last two times, so the values shown may be old or missing.')).toBeInTheDocument();
   });
-
-  it('says that devices are still being read, until they were', async () => {
-    serve({ ...emptyState, awaiting_first_read: true, missing_parts: [] }, []);
-    wrap(<App />);
-    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
-    expect(screen.queryByText('Some readings could not be updated')).not.toBeInTheDocument();
-  });
 });
 
 describe('the first read of the fleet', () => {
   const nothingKnown = /clean|No topology nodes|No VLAN|none|0 \/ 0|No .* yet/i;
-  const attic = { id: 't2', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60, status: { last_error: { message: 'connection refused' } } };
   const mount = (path: string) => {
     const read = {} as { resolve: (state: NetworkState) => void; reject: (error: Error) => void };
     vi.spyOn(api, 'getState').mockReturnValue(new Promise((resolve, reject) => Object.assign(read, { resolve, reject })));
@@ -903,37 +891,6 @@ describe('the first read of the fleet', () => {
     expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toHaveTextContent('The state could not be read.');
     expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument();
-    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
-  });
-
-  it('goes on loading while the engine still reads the first device, and lets the devices be repaired', async () => {
-    const read = mount('/network/vlans/flow');
-    await screen.findByLabelText('Loading the network');
-    read.resolve({ ...emptyState, awaiting_first_read: true });
-    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
-    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'Devices' }));
-    expect(await screen.findByRole('heading', { name: 'Devices', level: 2 })).toBeInTheDocument();
-  });
-
-  it.each([
-    ['a device was read', [device], []],
-    ['a device failed', [], [attic]],
-  ])('shows the page while the engine still reads another device, once %s', async (_, devices, targets) => {
-    const read = mount('/');
-    vi.spyOn(api, 'listTargets').mockResolvedValue(targets);
-    read.resolve({ ...emptyState, devices, awaiting_first_read: true });
-    expect(await screen.findByRole('heading', { name: 'Overview', level: 2 })).toBeInTheDocument();
-    expect(screen.queryAllByText('Attic is unreachable')).toHaveLength(targets.length);
-  });
-
-  it.each(['/network/topology', '/network/vlans', '/network/vlans/flow', '/network/clients'])('says nothing about the fleet on %s while a device is still being read and another failed', async (path) => {
-    const read = mount(path);
-    vi.spyOn(api, 'listTargets').mockResolvedValue([attic]);
-    read.resolve({ ...emptyState, awaiting_first_read: true });
-    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
     expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
   });
 
