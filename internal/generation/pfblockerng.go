@@ -59,8 +59,8 @@ func turnsDNSOn(settings []byte) bool {
 	return err == nil && state.ServesDNS
 }
 
-// stopPfBlockerNG stops Core and its Outpost when to has no settings file, and when to has Unbound answer DNS, as a generation
-// from before pfB-DNS did that in both modes: Unbound cannot start while Core may have the port. With no DNS service Unbound does not start. It comes before the box's settings file
+// stopPfBlockerNG stops Core and its Outpost when to has no settings file, and when to has Unbound answer DNS, which cannot
+// start while Core may have the port. So does forward mode in a generation of an Andaru where Unbound forwarded. With no DNS service Unbound does not start. It comes before the box's settings file
 // goes, which says whether Core has it: systemd does not look at the units' condition again when it restarts a program that
 // ended.
 func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error {

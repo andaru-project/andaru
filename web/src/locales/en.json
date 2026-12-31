@@ -3773,7 +3773,7 @@
   "engine.render.services.dnsUpstreamSelf": "The DNS service answers on {address} itself, so it cannot use this address as an upstream server. Choose another upstream server.",
   "engine.render.services.kea6Missing": "The DHCPv6 server is not installed; install the kea and kea-hooks packages.",
   "engine.render.services.keaMissing": "The DHCP server is not installed; install the kea and kea-hooks packages.",
-  "engine.render.services.unboundMissing": "The DNS service is not installed; install the unbound package.",
+  "engine.render.services.unboundMissing": "Recursive mode needs Unbound, which is not installed. Install the unbound package.",
   "engine.render.upnp.miniupnpdMissing": "miniupnpd is not installed, so UPnP and NAT-PMP cannot run; install the miniupnpd package.",
   "engine.render.upnp.noPorts": "A rule opens every port on the firewall from the uplink, so miniupnpd refuses every mapping. Name the rule's ports or zones.",
   "engine.render.upnp.segmentsUnavailable": "UPnP and NAT-PMP are not rendered: the external segment or every listen segment is unavailable.",

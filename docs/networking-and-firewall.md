@@ -27,8 +27,10 @@ Andaru models networking in three clean layers:
 
 - **DHCP (`Network › DHCP`):** Managed by Kea DHCPv4 and DHCPv6, with pools, options,
   static leases, and automatic registration of client hostnames in local DNS.
-- **DNS (`Network › DNS`):** In recursive mode, pfBlockerNG's `pfB-DNS` answers and Unbound
-  resolves for it. In forwarding mode (with DNS over TLS upstream support), Unbound answers.
+- **DNS (`Network › DNS`):** pfBlockerNG's `pfB-DNS` answers DNS. In recursive mode, Unbound
+  resolves for it and checks DNSSEC. In forward mode, `pfB-DNS` asks the upstream servers, over plain
+  DNS or DNS over TLS, and Unbound does not run. `pfB-DNS` does not check DNSSEC itself, relying on
+  the upstream servers for that.
   `Network › DNS` is the home for DNS server settings, and `pfBlockerNG › DNS` will be the
   one for blocking ([#112](https://github.com/andaru-project/andaru/issues/112)).
 - **Static routes (`Network › Routes`):** Static IPv4/IPv6 routes and gateways.

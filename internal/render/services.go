@@ -58,17 +58,20 @@ type dhcpEntry struct {
 	} `json:"staticLeases"`
 }
 type dnsService struct {
-	Mode      DNSMode `json:"mode"`
-	Upstreams []struct {
-		Address, Protocol string
-		TLSName           string `json:"tlsName"`
-	} `json:"upstreams"`
-	Segments       []string `json:"segments"`
-	LocalDomain    string   `json:"localDomain"`
-	SearchDomains  []string `json:"searchDomains"`
-	RegisterLeases *bool    `json:"registerLeases"`
+	Mode           DNSMode       `json:"mode"`
+	Upstreams      []dnsUpstream `json:"upstreams"`
+	Segments       []string      `json:"segments"`
+	LocalDomain    string        `json:"localDomain"`
+	SearchDomains  []string      `json:"searchDomains"`
+	RegisterLeases *bool         `json:"registerLeases"`
 	// VirtualAddresses the DNS service also listens on, by ID.
 	VirtualAddresses []string `json:"virtualAddresses"`
+}
+
+type dnsUpstream struct {
+	Address  string
+	Protocol UpstreamProtocol
+	TLSName  string `json:"tlsName"`
 }
 
 // served is a segment's interface name and static IPv4 address, when it has both.
@@ -125,10 +128,22 @@ func (r *renderer) pfbDNS() pfblockerng.DNS {
 		return pfblockerng.DNSOff
 	case r.d.DNS.Mode != DNSForward:
 		return pfblockerng.DNSRecursive
-	case r.d.DNS.Upstreams[0].Protocol == "dot": // one protocol for all
+	case slices.ContainsFunc(r.d.DNS.Upstreams, func(u dnsUpstream) bool { return u.Protocol == UpstreamDoT }): // one protocol for all
 		return pfblockerng.DNSForwardTLS
 	}
 	return pfblockerng.DNSForward
+}
+
+// UpstreamAddress is where an upstream server is asked: at the port in its address, or else at its protocol's.
+func UpstreamAddress(address string, protocol UpstreamProtocol) (netip.AddrPort, error) {
+	a, err := netip.ParseAddr(address)
+	switch {
+	case err != nil:
+		return netip.ParseAddrPort(address)
+	case protocol == UpstreamDoT:
+		return netip.AddrPortFrom(a, pfblockerng.DNSTLSPort), nil
+	}
+	return netip.AddrPortFrom(a, pfblockerng.DNSPort), nil
 }
 
 // services renders the DHCP server, the DNS service and the host's resolver.
@@ -294,14 +309,7 @@ func (r *renderer) services() {
 	}
 	if d.DNS.Mode == DNSForward {
 		for i, u := range d.DNS.Upstreams {
-			at, err := netip.ParseAddrPort(u.Address)
-			if a, plain := netip.ParseAddr(u.Address); plain == nil {
-				port := uint16(pfblockerng.DNSPort)
-				if u.Protocol == "dot" {
-					port = pfblockerng.DNSTLSPort
-				}
-				at, err = netip.AddrPortFrom(a, port), nil
-			}
+			at, err := UpstreamAddress(u.Address, u.Protocol)
 			if err != nil {
 				continue // a save refuses it
 			}
@@ -311,7 +319,7 @@ func (r *renderer) services() {
 				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": at.Addr().String()}))
 			}
 			upstream := pfblockerng.Upstream{Address: at.String()}
-			if u.Protocol == "dot" {
+			if u.Protocol == UpstreamDoT {
 				upstream.Host = u.TLSName
 			}
 			platform.Upstreams = append(platform.Upstreams, upstream)

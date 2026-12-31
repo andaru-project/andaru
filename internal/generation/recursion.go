@@ -66,7 +66,7 @@ func (r Realizer) startRecursion(ctx context.Context, set []placed) {
 // followIPv6Route has Unbound follow the route to the IPv6 internet as it comes and goes.
 func (r Realizer) followIPv6Route(ctx context.Context) error {
 	if _, err := os.Stat(r.Root + unboundFile); errors.Is(err, fs.ErrNotExist) {
-		return nil // no DNS service
+		return nil // Unbound does not run
 	}
 	unlock, err := r.lock()
 	if err != nil {

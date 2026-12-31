@@ -49,7 +49,7 @@ Andaru is based on Fedora CoreOS. It is not provided or supported by the
   manifest-rendered settings (zero third-party JavaScript in the web UI), one-boot safe
   mode, and an authenticated event bus with explicit per-topic permissions.
 - **Complete Linux firewall stack.** `nftables`, `systemd-networkd`, Kea DHCPv4/v6,
-  Unbound DNS, WireGuard, strongSwan IPsec, OpenVPN, SELinux enforcing, RBAC with OpenID
+  DNS with pfB-DNS and Unbound, WireGuard, strongSwan IPsec, OpenVPN, SELinux enforcing, RBAC with OpenID
   Connect SSO, and built-in Netplane network topology.
 
 ## Event bus & add-on permissions

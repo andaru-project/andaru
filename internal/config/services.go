@@ -308,25 +308,17 @@ func validateServices(d *declaration) []FieldError {
 	}
 	for j, u := range s.Upstreams {
 		up := fmt.Sprintf("/dns/upstreams/%d", j)
-		a, err := netip.ParseAddr(u.Address)
-		port := uint16(pfblockerng.DNSPort)
-		if u.Protocol == "dot" {
-			port = pfblockerng.DNSTLSPort
-		}
-		if err != nil {
-			var ap netip.AddrPort
-			ap, err = netip.ParseAddrPort(u.Address)
-			a, port = ap.Addr(), ap.Port()
-		}
+		at, err := render.UpstreamAddress(u.Address, u.Protocol)
+		a, port := at.Addr(), at.Port()
 		// A zone could carry any text into the rendered file, and an upstream needs none.
 		if err != nil || a.Zone() != "" {
 			bad(up+"/address", msg.New(dnsUpstreamAddressInvalid))
-		} else if port == 53 && resolvedListens(a.Unmap()) {
+		} else if port == pfblockerng.DNSPort && resolvedListens(a.Unmap()) {
 			bad(up+"/address", msg.New(dnsUpstreamResolvedLoop))
-		} else if port == 53 && listensOn(d, a.Unmap()) {
+		} else if port == pfblockerng.DNSPort && listensOn(d, a.Unmap()) {
 			bad(up+"/address", msg.New(dnsUpstreamSelf))
 		}
-		if u.Protocol == "dot" && !searchDomain.MatchString(u.TLSName) {
+		if u.Protocol == render.UpstreamDoT && !searchDomain.MatchString(u.TLSName) {
 			bad(up+"/tlsName", msg.New(dnsTlsNameRequired))
 		}
 		// Encryption is set for all of pfB-DNS's upstreams, not for each.
@@ -555,13 +547,13 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 }
 
 // resolvedListens says whether a is one of systemd-resolved's loopback listeners (stub 127.0.0.53, proxy
-// 127.0.0.54). With dns declared resolved forwards to Unbound, so an upstream there would loop.
+// 127.0.0.54). With dns declared resolved asks the DNS service, so an upstream there would loop.
 func resolvedListens(a netip.Addr) bool {
 	return a == netip.AddrFrom4([4]byte{127, 0, 0, 53}) || a == netip.AddrFrom4([4]byte{127, 0, 0, 54})
 }
 
 // listensOn says whether the DNS service listens on a, port 53: 127.0.0.1 or ::1 (the only loopback addresses
-// Unbound binds), a served segment's address, or a virtual address it names.
+// it has), a served segment's address, or a virtual address it names.
 func listensOn(d *declaration, a netip.Addr) bool {
 	if a == netip.AddrFrom4([4]byte{127, 0, 0, 1}) || a == netip.IPv6Loopback() || a.IsUnspecified() {
 		return true

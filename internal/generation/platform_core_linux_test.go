@@ -269,7 +269,9 @@ func TestRealCoreForwards(t *testing.T) {
 
 	b.until("an unknown local name", client, listener, "laptop.lan.example.", dns.TypeA, "NXDOMAIN")
 	b.until("an unknown local address", client, listener, mustReverse(t, "192.168.40.77"), dns.TypePTR, "NXDOMAIN")
-	if got := asked(); !slices.Contains(got, "checked.example.") || slices.ContainsFunc(got, func(name string) bool { return strings.HasSuffix(name, ".lan.example.") || strings.HasSuffix(name, ".arpa.") }) {
+	if got := asked(); !slices.Contains(got, "checked.example.") || slices.ContainsFunc(got, func(name string) bool {
+		return strings.HasSuffix(name, ".lan.example.") || strings.HasSuffix(name, ".arpa.")
+	}) {
 		t.Errorf("the upstream server was asked %q", got)
 	}
 

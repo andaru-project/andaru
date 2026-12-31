@@ -713,15 +713,6 @@ func TestLegacyAdvertisementRenders(t *testing.T) {
 	lines(t, networkFile(t, render(t, in), "ens20"), "Managed=no", "OtherInformation=no", "Prefix=fd00:a5d:2::/64", "ValidLifetimeSec=86400")
 }
 
-func fileOf(result Result, path string) (string, bool) {
-	for _, f := range result.Files {
-		if f.Path == path {
-			return f.Content, true
-		}
-	}
-	return "", false
-}
-
 func fileContent(t *testing.T, result Result, path string) string {
 	t.Helper()
 	for _, f := range result.Files {
@@ -861,7 +852,7 @@ func TestDNSForwards(t *testing.T) {
 			if !got.Realizable {
 				t.Errorf("findings %+v", got.Findings)
 			}
-			if _, ok := fileOf(got, unboundPath); ok {
+			if hasFile(got, unboundPath) {
 				t.Error("Unbound is on")
 			}
 			if system := readPlatform(t, got).System; !slices.Equal(system.Servers, c.want) || !system.DomainLocal {

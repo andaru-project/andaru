@@ -8,7 +8,7 @@ This page covers how pfBlockerNG integrates with Andaru — configuration lifecy
 
 Two pfBlockerNG binaries ship inside the Andaru appliance image, each running under its own systemd service, dedicated system user, and sandbox:
 
-- **Core (`pfblockerng-core.service`, user `pfb-core`, `CAP_NET_BIND_SERVICE`):** Answers DNS (`pfB-DNS`) when **Network › DNS** is in recursive mode, downloads and parses feeds, resolves countries/ASNs, runs Starlark scripts and hooks, and manages Update schedules.
+- **Core (`pfblockerng-core.service`, user `pfb-core`, `CAP_NET_BIND_SERVICE`):** Answers DNS (`pfB-DNS`) while the DNS service under **Network › DNS** is on, downloads and parses feeds, resolves countries/ASNs, runs Starlark scripts and hooks, and manages Update schedules.
 - **Outpost (`pfblockerng-outpost.service`, user `pfb-outpost`, `CAP_NET_ADMIN`):** Updates `nftables` sets atomically over netlink on behalf of Core.
 
 Key integration principles:
