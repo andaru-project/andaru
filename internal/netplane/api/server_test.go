@@ -63,6 +63,8 @@ func (apiMockDriver) Poll(_ context.Context, cfg driver.TargetConfig) (*driver.S
 
 func (apiMockDriver) RunDiagnostic(_ context.Context, cfg driver.TargetConfig, req model.DiagnosticRequest) (*model.DiagnosticResult, error) {
 	switch {
+	case req.Kind == model.DiagCableTest && req.Target == "echo":
+		return nil, fmt.Errorf("%w: login failed for %s", driver.ErrDiagnosticUnsupported, cfg.ResolvedSecrets["password"])
 	case req.Kind == model.DiagCableTest:
 		return nil, fmt.Errorf("%w: mock", driver.ErrDiagnosticUnsupported)
 	case req.Target == "-bad":
@@ -506,11 +508,15 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 // A device can repeat the credential it was sent.
 func TestDiagnosticErrorHoldsNoCredential(t *testing.T) {
 	srv, _ := newTestServer(t, "")
-	for target, want := range map[string]int{"echo": http.StatusBadGateway, "-echo": http.StatusBadRequest} {
+	for ask, want := range map[string]int{
+		`"kind":"ping","target":"echo"`:       http.StatusBadGateway,
+		`"kind":"ping","target":"-echo"`:      http.StatusBadRequest,
+		`"kind":"cable_test","target":"echo"`: http.StatusNotImplemented,
+	} {
 		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"`+target+`"}`)))
+		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"device_id":"mock:02:51:0a:00:00:01",`+ask+`}`)))
 		if body := rec.Body.String(); rec.Code != want || !strings.Contains(body, "login failed for") || strings.Contains(body, "never-leak-this-secret") {
-			t.Errorf("%s: %d %s", target, rec.Code, body)
+			t.Errorf("%s: %d %s", ask, rec.Code, body)
 		}
 	}
 }
