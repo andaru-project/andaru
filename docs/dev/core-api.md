@@ -514,7 +514,7 @@ until then:
 | No answer, or the web proxy's `502`; a `504` from a proxy in front | The connection was lost, most likely to the restart. The UI shows the same page with the offer's `url`, which adds that the box was not reset if the previous account and password still work. |
 | `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
 | `409 FACTORY_RESET_OUTDATED` | The kept LAN is no longer that of the offer (`lan`). |
-| `409 UPDATE_TRIAL` | An update is on trial. |
+| `409 UPDATE_TRIAL` | An update is on trial, or that cannot be told. |
 | `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
 | `500 FACTORY_RESET_FAILED` | A step failed. The box still runs the old installation, and starts it too, unless only the restart failed: then the next restart completes the reset. |
 

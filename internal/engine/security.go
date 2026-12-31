@@ -550,7 +550,7 @@ type securityCoordinator struct {
 	standby func() bool
 	// onTrial says why nothing may change (update.Refusal), when no sign-in writes a provider account either; nil is never.
 	onTrial func() *msg.Error
-	// readTrial is the same for who shows it, with why it cannot be told; nil is never.
+	// readTrial says whether an update is on trial, for who shows it, or why that cannot be told; nil is never.
 	readTrial func() (bool, error)
 }
 
