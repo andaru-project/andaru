@@ -1158,6 +1158,7 @@ export interface CatalogArgs {
   "changes.live.title": Record<never, never>;
   "changes.loading": Record<never, never>;
   "changes.notApplied": { version: string | number };
+  "changes.notLive": { id: string | number; version: string | number };
   "changes.notSet": Record<never, never>;
   "changes.preview.clean": { version: string | number };
   "changes.preview.errors": Record<never, never>;
