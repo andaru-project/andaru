@@ -228,7 +228,7 @@ it('says so also when a read is refused before the answer to the sign-out arrive
 
 it('keeps the page and says so when a sign-out is refused, and signs out on the next try', async () => {
   let answer = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Try again later.', details: [] } });
-  fetchRoutes({ '/api/v1/session': session([]), 'DELETE /api/v1/session': () => answer() });
+  const fetchMock = fetchRoutes({ '/api/v1/session': session([]), 'DELETE /api/v1/session': () => answer() });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   render(<App />);
   const signOut = async () => {
@@ -241,6 +241,8 @@ it('keeps the page and says so when a sign-out is refused, and signs out on the 
   answer = () => new Response(null, { status: 204 });
   await signOut();
   expect(await screen.findByText('You signed out.')).toBeInTheDocument();
+  const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').at(-1);
+  expect(new Headers(last?.[1]?.headers).get('X-Andaru-CSRF')).toBe('csrf');
 });
 
 it('leaves the next session alone when the answer to an earlier sign-out comes late', async () => {
