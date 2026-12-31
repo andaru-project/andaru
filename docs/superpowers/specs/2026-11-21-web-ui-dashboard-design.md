@@ -33,13 +33,13 @@ This document amends the [shell design](2026-11-21-web-ui-shell-design.md): its 
 4. **One layout, three widths.** No separate mobile site and no user-agent checks.
    - **900 px and wider:** the navigation is always visible.
    - **Below 900 px:** the navigation is a drawer behind the header's button, and closes when a page is chosen.
-   - **Below 600 px:** a table row becomes a labelled block, one field per line, or a few lines where the table has the class `compact` (the pfBlockerNG tables), and dialogs and side panels take the whole screen.
+   - **Below 600 px:** a table row becomes a labelled block, one field per line, or a few lines where the table has the class `compact`, and dialogs and side panels take the whole screen.
 
 5. **Widths are static CSS.** The content security policy refuses the inline styles that Mantine's responsive props generate ([#100](https://github.com/andaru-project/andaru/issues/100)). Breakpoints therefore live in `styles.css` as media queries, and grids use `auto-fill` with `minmax`, which needs no breakpoint at all. This closes #100: its remaining cases are replaced, not worked around.
 
 6. **Touch.** Every control is at least 44 px tall below 900 px. Nothing depends on hover: what a tooltip says is also reachable by focus or is on the page.
 
-7. **A row as a block** is the same HTML table, restyled: each cell carries its column name in a `data-label` attribute that CSS shows before the value. A `compact` table shows it only for a cell with the class `labelled`; a screen reader gets it either way. One markup, no second component per table.
+7. **A row as a block** is the same HTML table, restyled: each cell carries its column name in a `data-label` attribute that CSS shows before the value. A `compact` table shows it only for a cell with the class `labelled`; a screen reader gets it either way. An empty cell with the class `no-value` takes no line there. One markup, no second component per table.
 
 ## Author calls: dashboard
 

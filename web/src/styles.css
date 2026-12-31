@@ -685,9 +685,9 @@ path.traffic-sent {
     content: none;
   }
 
-  /* A compact row on a narrow screen: its name and state on the first line, with its buttons beside
-     them, then its values. The headings stay for assistive technology; a value that does not explain itself shows
-     its own before it. */
+  /* A compact row on a narrow screen: its name and state on the first line, with its buttons or a badge beside them,
+     then its values. The headings stay for assistive technology; a value that does not explain itself shows its own
+     before it. */
   .compact tr {
     column-gap: var(--mantine-spacing-xs);
     display: grid;
@@ -712,11 +712,13 @@ path.traffic-sent {
     align-self: center;
   }
 
-  .compact td:first-child:has(~ .row-actions) {
+  .compact td:first-child:has(~ .row-actions),
+  .compact td:first-child:has(~ .corner) {
     grid-column: 1;
   }
 
-  .compact td.row-actions {
+  .compact td.row-actions,
+  .compact td.corner {
     grid-column: 2;
     grid-row: 1;
   }
@@ -749,6 +751,12 @@ path.traffic-sent {
   .compact td.beside {
     align-self: center;
     grid-column: 2;
+  }
+
+  /* A cell without a value takes no line. It stays for assistive technology, which counts the cells of a row. */
+  .compact td.no-value {
+    clip-path: inset(50%);
+    position: absolute;
   }
 
   /* A link reaches over the lines around it, and lies above them, so that it adds no height. Two links that wrap keep
