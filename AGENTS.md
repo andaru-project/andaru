@@ -28,7 +28,7 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
   `merge_group` run or rebase, fix, and queue it again.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
   `gh api graphql -f query='mutation{dequeuePullRequest(input:{id:"<node ID>"}){clientMutationId}}'`.
-  Checks still running, so not queued yet: `gh pr merge N --disable-auto`.
+  Only waiting, so not queued yet: `gh pr merge N --disable-auto`.
 - **Never pass `--admin`, never push to `main`** (owner, 2026-12-31). GitHub allows both to the owner's account, which
   agents use, but the right is the owner's alone: no agent lands past the queue, the check or an open review thread.
   Exception: the coordinator, for one pull request, on the owner's word.

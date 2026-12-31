@@ -10,7 +10,9 @@ Describe 'an agent does not push to main'
 
   # A clone with the hook, set up with the command of AGENTS.md, which an agent runs in its worktree.
   prepare() {
-    dir=$(mktemp -d) && clone="$dir/my clone"
+    # Without a directory, git would work in the checkout the spec runs in.
+    dir=$(mktemp -d) || return 1
+    clone="$dir/my clone"
     for owner in andaru-project someone; do as OWNER=1 git init -q --bare "$dir/$owner/andaru"; done
     as OWNER=1 git init -q "$clone"
     mkdir "$clone/.githooks" && cp -p "$hook" "$clone/.githooks/" 2>/dev/null
