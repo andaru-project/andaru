@@ -57,8 +57,10 @@ const laneCorner = 12;
 // The further apart, the less room for the label. Links that leave on the same side stand next to each other.
 const legInset = 72;
 const legGap = 14;
-// The straight part of a link to the next row goes past the deepest lane by this much, so that it clears the label there.
+// How far a link to the next row runs straight below the room of the lanes, so that it clears the label of the deepest.
 const laneClearance = 14;
+// A neighbour chooses the name of its port. With no more characters than this, a label does not reach the next in its lane.
+const labelMax = 80;
 
 interface LaneLink {
   edge: TopologyEdge;
@@ -81,7 +83,10 @@ function laneLinks(edges: TopologyEdge[], level: Map<string, number>, column: Ma
     .sort((a, b) => (a.right - a.left) - (b.right - b.left) || a.left - b.left)
     .forEach((link) => {
       const beside = placed.filter((o) => o.level === link.level && o.left < link.right && link.left < o.right);
-      placed.push({ ...link, lane: Math.max(-1, ...beside.map((o) => o.lane)) + 1 });
+      // The first free lane that is deeper than each shorter one.
+      let lane = Math.max(-1, ...beside.filter((o) => o.right - o.left < link.right - link.left).map((o) => o.lane)) + 1;
+      while (beside.some((o) => o.lane === lane)) lane++;
+      placed.push({ ...link, lane });
     });
   return placed;
 }
@@ -459,7 +464,8 @@ export function TopologyView({
         const evTag = showEvidence && !stpBlocked
           ? ` · ${e.evidence === 'wireless_uplink' ? t('netplane.topology.edge.mesh') : e.evidence.toUpperCase()}`
           : '';
-        const pillText = `${overlayBadge ? `${overlayBadge} · ` : ''}${mainCap}${evTag}`;
+        const fullText = `${overlayBadge ? `${overlayBadge} · ` : ''}${mainCap}${evTag}`;
+        const pillText = fullText.length > labelMax ? `${fullText.slice(0, labelMax - 1)}…` : fullText;
         const pillW = Math.max(82, pillText.length * 5.8 + 14);
         const pillBg = overlayBadge.startsWith('⚠')
           ? C.red

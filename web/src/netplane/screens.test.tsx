@@ -665,6 +665,12 @@ describe('TopologyView', () => {
       expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom} C`));
     });
 
+    const five = [...row, 'e'];
+    const drawFive = (edges: TopologyEdge[]) => {
+      cleanup();
+      wrap(<TopologyView graph={{ ...graph, root_ids: five, nodes: five.map(node), edges }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
+    };
+
     it('gets a deeper lane than each shorter one it overlaps, and shares a lane with one beside it', () => {
       draw([edge('e1', 'a', 'd'), edge('e2', 'a', 'c'), edge('e3', 'b', 'd'), edge('e4', 'a', 'c')]);
       const { bottom } = box('a');
@@ -676,10 +682,26 @@ describe('TopologyView', () => {
       // No line runs over the label of a lane: what comes later is drawn on top.
       const drawn = screen.getAllByRole('button', { name: /^Inspect link/ }).map((button) => /link (\w+)a↔/.exec(button.getAttribute('aria-label')!)![1]);
       expect(drawn).toEqual(['down', 'e1', 'e3', 'e4', 'e2']);
-      cleanup();
-      const five = [...row, 'e'];
-      wrap(<TopologyView graph={{ ...graph, root_ids: five, nodes: five.map(node), edges: [edge('e1', 'a', 'c'), edge('e2', 'c', 'e')] }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
-      expect(link('e1').flat).toBe(link('e2').flat);
+      drawFive([edge('e1', 'a', 'c'), edge('e2', 'c', 'e')]);
+      expect(link('e1').flat).toBe(box('a').bottom + 28);
+      expect(link('e2').flat).toBe(link('e1').flat);
+    });
+
+    it('takes the first free lane, though one beside it is deeper', () => {
+      drawFive([edge('e1', 'a', 'c'), edge('e2', 'b', 'd'), edge('e3', 'c', 'e'), edge('e4', 'a', 'e')]);
+      expect(['e1', 'e2', 'e3', 'e4'].map((id) => link(id).flat - box('a').bottom)).toEqual([28, 54, 28, 80]);
+    });
+
+    it('has a label that does not reach the next one in its lane, whatever a neighbour calls its port', () => {
+      drawFive([edge('e1', 'a', 'c'), { ...edge('e2', 'c', 'e'), to_link: 'x'.repeat(255) }]);
+      const pill = screen.getByText(/xxx…$/).previousElementSibling!;
+      expect(Number(pill.getAttribute('x'))).toBeGreaterThan(link('e1').label.right);
+    });
+
+    it('is none to a device of another row, however far to the side', () => {
+      draw([edge('e1', 'd', 'below')]);
+      expect(link('e1').flat).toBeUndefined();
+      expect(link('e1').path).toContain(' C ');
     });
 
     it('leaves below the device, however many leave there', () => {
@@ -690,7 +712,6 @@ describe('TopologyView', () => {
       expect(new Set(starts).size).toBe(9);
       // Beside three parallel links to the next row, of which the outer one is 17 from the middle.
       expect(Math.min(...starts) - box('a').middle).toBeGreaterThan(25);
-      expect(Math.min(...starts)).toBeGreaterThan(box('a').middle);
       expect(Math.max(...starts)).toBeLessThan(box('a').right);
       expect(Math.min(...ends)).toBeGreaterThan(box('c').x);
       expect(Math.max(...ends)).toBeLessThan(box('c').middle);
