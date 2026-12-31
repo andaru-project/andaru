@@ -207,6 +207,26 @@ func TestSNMPCounter32FromIfTable(t *testing.T) {
 	}
 }
 
+func TestSNMPLLDPRemotePortID(t *testing.T) {
+	for _, tc := range []struct {
+		subtype int
+		id      []byte
+		want    string
+	}{
+		{3, []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x02}, "00:11:22:33:44:02"},
+		{5, []byte("port12"), "port12"},
+		{3, []byte("cut"), ""},
+	} {
+		snap := pollFixture(t, map[string][]gosnmp.SnmpPDU{oidLldpRem: {
+			{Name: oidLldpRem + ".6.0.1.1", Type: gosnmp.Integer, Value: tc.subtype},
+			{Name: oidLldpRem + ".7.0.1.1", Type: gosnmp.OctetString, Value: tc.id},
+		}})
+		if len(snap.LLDP) != 1 || snap.LLDP[0].RemotePort != tc.want {
+			t.Errorf("subtype %d, port ID %q: LLDP = %+v, want port %q", tc.subtype, tc.id, snap.LLDP, tc.want)
+		}
+	}
+}
+
 func TestSNMPLLDPLocalPortNumMapsViaLocPortTable(t *testing.T) {
 	snap := pollFixture(t, map[string][]gosnmp.SnmpPDU{
 		oidIfTable: {
