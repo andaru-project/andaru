@@ -5,6 +5,7 @@ import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../a
 import { logFilterNames, type LogFilters } from '../firewallLog';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { familyName, hasRule } from '../pfblockerng';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
@@ -57,16 +58,20 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
 }
 
 const noNames = new Map<string, string>();
-// The names the user gave the interfaces, by the kernel's, and those of the rules and port forwards, by ID. Until they are
+// The names the user gave the interfaces, by the kernel's, and those of the rules, port forwards and pfBlockerNG groups, by ID. Until they are
 // read, and if they cannot be, there are none.
 function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
   const load = useCallback(async () => {
     if (!wanted) return undefined;
     const snapshot = await api.config();
-    const { rules = [], nat } = snapshot.value;
+    const { rules = [], nat, pfblockerng } = snapshot.value;
     return {
       interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
-      rules: new Map([...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name])),
+      rules: new Map([
+        ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
+        // An IPv4 and an IPv6 group may have the same name.
+        ...(pfblockerng?.ipLists ?? []).filter((list) => hasRule(list.action)).map((list) => [list.id, t('logs.filter.group', { name: list.name, family: familyName[list.family] })] as const),
+      ]),
     };
   }, [api, wanted]);
   return useResource(load, onSessionLost).data;

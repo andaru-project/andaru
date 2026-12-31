@@ -3761,8 +3761,6 @@
   "logs.source.dhcp": "DHCP",
   "logs.source.dns": "DNS",
   "logs.source.firewall": "Firewall",
-  "logs.source.firewallHelp": "Pacotes correspondentes a regras com registro ativado e o que a política padrão descarta silenciosamente, se isso estiver sendo registrado.",
-  "logs.source.firewallNames": "Regras, redirecionamentos de porta e interfaces são exibidos pelos nomes que têm agora.",
   "logs.source.label": "Origem",
   "logs.tab.logs": "Logs",
   "logs.tab.settings": "Configurações",

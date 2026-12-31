@@ -2451,8 +2451,11 @@ export interface CatalogArgs {
   "logs.filter.addressWrong": Record<never, never>;
   "logs.filter.any": Record<never, never>;
   "logs.filter.clear": Record<never, never>;
+  "logs.filter.deletedGroup": { id: string | number };
   "logs.filter.deletedPortForward": { id: string | number };
   "logs.filter.deletedRule": { id: string | number };
+  "logs.filter.group": { family: string | number; name: string | number };
+  "logs.filter.groups": Record<never, never>;
   "logs.filter.noMatch": Record<never, never>;
   "logs.filter.none": Record<never, never>;
   "logs.filter.policies": Record<never, never>;
@@ -2518,10 +2521,17 @@ export interface CatalogArgs {
   "logs.packet.between": { from: string | number; to: string | number };
   "logs.packet.blocked": Record<never, never>;
   "logs.packet.defaultPolicy": Record<never, never>;
+  "logs.packet.deletedGroup": { name: string | number };
   "logs.packet.deletedPortForward": { id: string | number };
   "logs.packet.deletedRule": { id: string | number };
+  "logs.packet.device": { name: string | number };
+  "logs.packet.feed": { feed: string | number };
+  "logs.packet.feedEntry": { entry: string | number; feed: string | number };
   "logs.packet.from": { from: string | number };
+  "logs.packet.group": { name: string | number };
   "logs.packet.lost": { count: number };
+  "logs.packet.matched": Record<never, never>;
+  "logs.packet.on": { interface: string | number };
   "logs.packet.portForward": { name: string | number };
   "logs.packet.protocol": { number: string | number };
   "logs.packet.raw": Record<never, never>;
@@ -4412,6 +4422,8 @@ export interface CatalogArgs {
   "pfb.list.killStates.narrowed": Record<never, never>;
   "pfb.list.killStatesHelp": { place: string | number };
   "pfb.list.lessOptions": Record<never, never>;
+  "pfb.list.log": Record<never, never>;
+  "pfb.list.logHelp": { place: string | number };
   "pfb.list.moreOptions": Record<never, never>;
   "pfb.list.nameHelp": Record<never, never>;
   "pfb.list.narrow.hide": Record<never, never>;

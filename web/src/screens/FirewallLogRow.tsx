@@ -5,7 +5,8 @@ import { t } from '../i18n';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
 
-function place({ direction, interfaceIn, interfaceOut }: FirewallLogEntry, interfaces: Map<string, string>) {
+function place({ direction, interfaceIn, interfaceOut, interface: on }: FirewallLogEntry, interfaces: Map<string, string>) {
+  if (on) return t('logs.packet.on', { interface: interfaces.get(on) ?? on });
   const from = interfaceIn && (interfaces.get(interfaceIn) ?? interfaceIn);
   const to = interfaceOut && (interfaces.get(interfaceOut) ?? interfaceOut);
   if (!from) return undefined;
@@ -14,8 +15,12 @@ function place({ direction, interfaceIn, interfaceOut }: FirewallLogEntry, inter
 }
 
 // What decided. A rule without a name is deleted, if the account may read the configuration.
-function decided({ rule, ruleName }: FirewallLogEntry, canReadConfig: boolean): ReactNode {
+function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: boolean): ReactNode {
   if (!rule) return undefined;
+  if (rule.startsWith('ipl_')) {
+    if (ruleName) return <Linked text={(name) => t('logs.packet.group', { name })} to={`/pfblockerng/ip?family=${list?.endsWith('_v6') ? 'ipv6' : 'ipv4'}&list=${rule}`} place={ruleName} />;
+    return canReadConfig ? t('logs.packet.deletedGroup', { name: list ?? rule }) : t('logs.packet.group', { name: list ?? rule });
+  }
   if (rule.startsWith('policy:')) return t('logs.packet.defaultPolicy');
   const portForward = rule.startsWith('pfw_');
   if (!ruleName && canReadConfig) return portForward ? t('logs.packet.deletedPortForward', { id: rule }) : t('logs.packet.deletedRule', { id: rule });
@@ -24,13 +29,15 @@ function decided({ rule, ruleName }: FirewallLogEntry, canReadConfig: boolean): 
 }
 
 function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; canReadConfig: boolean }) {
-  const { action = '', source, destination, protocol, destinationPort } = packet;
+  const { action = '', source, destination, protocol, destinationPort, feed, entry, client } = packet;
   const known = packetActions[action];
   const parts = [
     source && destination && t('logs.packet.addresses', { source, destination }),
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
     place(packet, interfaces),
     decided(packet, canReadConfig),
+    feed && (entry ? t('logs.packet.feedEntry', { feed, entry }) : t('logs.packet.feed', { feed })),
+    client && t('logs.packet.device', { name: client }),
   ].filter(Boolean);
   return (
     <Text size="sm" component="div">

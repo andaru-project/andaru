@@ -3761,8 +3761,6 @@
   "logs.source.dhcp": "DHCP",
   "logs.source.dns": "DNS",
   "logs.source.firewall": "Pare-feu",
-  "logs.source.firewallHelp": "Paquets correspondant aux règles avec journalisation activée, ainsi que ce que la politique par défaut supprime silencieusement si cette journalisation est activée.",
-  "logs.source.firewallNames": "Les règles, redirections de port et interfaces portent leur nom actuel.",
   "logs.source.label": "Source",
   "logs.tab.logs": "Journaux",
   "logs.tab.settings": "Paramètres",

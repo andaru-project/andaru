@@ -6,7 +6,7 @@ import { t } from '../i18n';
 import { parseIp } from '../trafficFlow';
 
 const ruleName = (id: string, names: Map<string, string> | undefined) => names?.get(id)
-  ?? (!names ? id : id.startsWith('pfw_') ? t('logs.filter.deletedPortForward', { id }) : t('logs.filter.deletedRule', { id }));
+  ?? (!names ? id : id.startsWith('pfw_') ? t('logs.filter.deletedPortForward', { id }) : id.startsWith('ipl_') ? t('logs.filter.deletedGroup', { id }) : t('logs.filter.deletedRule', { id }));
 const policyName = (id: string) => ({ 'policy:input': t('logs.filter.policyInput'), 'policy:forward': t('logs.filter.policyForward') })[id];
 
 // A field whose value counts once it is valid, with Enter or when the field is left.
@@ -27,7 +27,7 @@ function TextFilter({ label, value, error, w, inputMode, onChange }: { label: st
   return <TextInput label={label} w={w} value={draft} error={text && text === checked ? error(text) : undefined} errorProps={{ role: 'alert' }} inputMode={inputMode} autoComplete="off" spellCheck={false} onChange={(event) => setDraft(event.currentTarget.value)} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') commit(); }} />;
 }
 
-// The filters of the firewall log. names are those of the rules and port forwards, undefined while they are not known;
+// The filters of the firewall log. names are those of the rules, port forwards and pfBlockerNG groups, undefined while they are not known;
 // seen are those that the entries on the page name, by ID, without a name when the engine gave none.
 export function FirewallLogFilters({ filters, names, seen, onChange }: { filters: LogFilters; names: Map<string, string> | undefined; seen: Map<string, string | undefined>; onChange(filters: LogFilters): void }) {
   const phone = useMediaQuery('(max-width: 36em)', false, { getInitialValueInEffect: false });
@@ -56,10 +56,12 @@ export function FirewallLogFilters({ filters, names, seen, onChange }: { filters
 
   const known = names && new Map([...[...seen].flatMap(([id, name]) => (name ? [[id, name] as const] : [])), ...names]);
   const ids = [...new Set([...(names?.keys() ?? []), ...seen.keys(), ...(filters.rule ? [filters.rule] : [])])].filter((id) => !policyName(id));
-  const items = (portForwards: boolean) => ids.filter((id) => id.startsWith('pfw_') === portForwards).map((value) => ({ value, label: ruleName(value, known) }));
+  const kind = (id: string) => /^(?:pfw|ipl)_/.exec(id)?.[0] ?? 'rul_';
+  const items = (of: string) => ids.filter((id) => kind(id) === of).map((value) => ({ value, label: ruleName(value, known) }));
   const deciders = [
-    { group: t('logs.filter.rules'), items: items(false) },
-    { group: t('logs.filter.portForwards'), items: items(true) },
+    { group: t('logs.filter.rules'), items: items('rul_') },
+    { group: t('logs.filter.portForwards'), items: items('pfw_') },
+    { group: t('logs.filter.groups'), items: items('ipl_') },
     { group: t('logs.filter.policies'), items: ['policy:input', 'policy:forward'].map((value) => ({ value, label: policyName(value)! })) },
   ].filter((group) => group.items.length > 0);
   const shown = (name: keyof LogFilters, value: string) => ({

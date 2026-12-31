@@ -5,6 +5,7 @@ export const packetActions: Record<string, { label(): string; color: string }> =
   reject: { label: () => t('logs.packet.rejected'), color: 'gray' },
   accept: { label: () => t('logs.packet.allowed'), color: 'green' },
   translate: { label: () => t('logs.packet.redirected'), color: 'blue' },
+  match: { label: () => t('logs.packet.matched'), color: 'gray' },
 };
 
 export const logFilterNames = ['action', 'address', 'port', 'rule'] as const;

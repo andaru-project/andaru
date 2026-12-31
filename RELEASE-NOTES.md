@@ -38,6 +38,8 @@ The firewall log now says in words what happened to each packet, with the names 
 
 The firewall log can be filtered by action, address, port and the rule that decided, over the whole period, and a link to the page keeps the filters.
 
+The rules of a pfBlockerNG group can now log what they match. Turn on "Log what this group matches" in the group's settings under pfBlockerNG > IP. The firewall log then shows each packet with the group, and with the feed that had the address. These entries count towards the size and age limits of the firewall log, and are forwarded to a syslog server together with it.
+
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
 The review before an apply now names each object and shows what changed in words, now and after. The JSON stays behind Details, and a secret shows only that it changed.

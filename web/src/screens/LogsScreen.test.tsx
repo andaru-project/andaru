@@ -89,6 +89,24 @@ it('says in words what the firewall did with a packet', async () => {
   expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
 });
 
+const listed: FirewallLogEntry = { action: 'drop', rule: 'ipl_1', ruleName: 'Abuse', list: 'pfB_Abuse_v4', feed: 'ET_Block_v4', entry: '198.51.100.0/24', client: 'nas', interface: 'ens18', source: '198.51.100.7', destination: '192.0.2.10', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
+
+it('says which pfBlockerNG group and which feed had the address of a packet', async () => {
+  const rows = await firewallRows([
+    packet(listed),
+    packet({ ...listed, action: 'match', rule: 'ipl_2', ruleName: 'Seen', list: 'pfB_Seen_v6', feed: undefined, entry: undefined, client: undefined }),
+    packet({ ...listed, action: 'accept', ruleName: undefined, entry: undefined }),
+  ]);
+  const cells = rows.map((row) => within(row).getAllByRole('cell')[1]);
+  expect(cells[0]).toHaveTextContent('Blocked198.51.100.7 to 192.0.2.10 · TCP 22 · on WAN · group Abuse · feed ET_Block_v4 (198.51.100.0/24) · device nas');
+  expect(cells[1]).toHaveTextContent(/^Matched198.51.100.7 to 192.0.2.10 · TCP 22 · on WAN · group Seen$/);
+  // A deleted group has its set's name still, which says more than its ID.
+  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 192.0.2.10 · TCP 22 · on WAN · deleted group pfB_Abuse_v4 · feed ET_Block_v4 · device nas');
+  expect(within(rows[0]).getByRole('link', { name: 'Abuse' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv4&list=ipl_1');
+  expect(within(rows[1]).getByRole('link', { name: 'Seen' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv6&list=ipl_2');
+  expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
+});
+
 it('opens the raw line of one firewall entry under what it says', async () => {
   setTimeZone('UTC');
   const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);
@@ -122,9 +140,10 @@ it('names a deleted rule by its ID, and says how many packets are missing', asyn
 });
 
 it('shows IDs and the kernel\'s interface names to an account that may only read logs', async () => {
-  const rows = await firewallRows([packet({ ...tcp, ruleName: undefined })], ['logs.read']);
+  const rows = await firewallRows([packet({ ...tcp, ruleName: undefined }), packet({ ...listed, ruleName: undefined })], ['logs.read']);
   expect(rows[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · ens18 to this firewall · rule rul_1');
   expect(rows[0]).not.toHaveTextContent('deleted');
+  expect(rows[1]).toHaveTextContent('· on ens18 · group pfB_Abuse_v4 · feed');
   expect(screen.queryByText(/are shown by the names they have now/)).not.toBeInTheDocument();
 });
 
@@ -134,6 +153,7 @@ function filteredLog(address: string, { capabilities = ['logs.read', 'configurat
     '/api/v1/logs': { items },
     '/api/v1/config': { state: 'saved', savedVersion: '1', value: {
       links: [], segments: [], zones: [], rules: [{ id: 'rul_1', name: 'Block SSH' }, { id: 'rul_2', name: 'Allow web' }], nat: { portForwards: [{ id: 'pfw_1', name: 'Web server' }] },
+      pfblockerng: { ipLists: [{ id: 'ipl_1', name: 'Abuse', family: 'ipv4', action: 'deny' }, { id: 'ipl_2', name: 'Abuse', family: 'ipv6', action: 'match' }, { id: 'ipl_3', name: 'Mine', family: 'ipv4', action: 'alias' }, { id: 'ipl_4', name: 'Spare', family: 'ipv4', action: 'exempt' }] },
     } },
     '/api/v1/config/pki/cas': { items: [] },
     '/api/v1/preview/network': { resolved: [], findings: [] },
@@ -184,6 +204,15 @@ it('filters the firewall log in the engine and keeps the filters in the address'
   expect(where()).toBe('?source=firewall&period=week');
 });
 
+it('filters by a pfBlockerNG group and by what a Match group saw', async () => {
+  const { asked } = filteredLog('/system/logs?source=firewall', { items: [packet(listed)] });
+  await screen.findByRole('table');
+  await answered();
+  await choose('Action', 'Matched');
+  await choose('Decided by', 'Abuse (IPv6)');
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'match', rule: 'ipl_2' }));
+});
+
 it('opens a link with its filters, and drops them with the source', async () => {
   const { asked, where } = filteredLog('/system/logs?source=firewall&action=reject&port=0&rule=policy:input', { items: [] });
   expect(await screen.findByText('No entry in this period matches the filters.')).toBeInTheDocument();
@@ -217,13 +246,13 @@ it('does not ask for an address or a port that is none', async () => {
 });
 
 it('offers what can have decided, with deleted rules by their IDs', async () => {
-  filteredLog('/system/logs?source=firewall&rule=pfw_9', { items: [packet({ ...tcp, rule: 'rul_9', ruleName: undefined }), packet({ ...tcp, rule: 'policy:input', ruleName: undefined })] });
+  filteredLog('/system/logs?source=firewall&rule=pfw_9', { items: [packet({ ...tcp, rule: 'rul_9', ruleName: undefined }), packet({ ...tcp, rule: 'policy:input', ruleName: undefined }), packet({ ...listed, rule: 'ipl_9', ruleName: undefined })] });
   await screen.findByRole('table');
   await answered();
   await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
   await userEvent.clear(screen.getByLabelText('Decided by', { selector: 'input' }));
   const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
-  expect(names).toEqual(['Block SSH', 'Allow web', 'Deleted rule rul_9', 'Web server', 'Deleted port forward pfw_9', 'Default policy, to this firewall', 'Default policy, between networks']);
+  expect(names).toEqual(['Block SSH', 'Allow web', 'Deleted rule rul_9', 'Web server', 'Deleted port forward pfw_9', 'Abuse (IPv4)', 'Abuse (IPv6)', 'Deleted group ipl_9', 'Default policy, to this firewall', 'Default policy, between networks']);
 });
 
 it('offers the IDs it has seen to an account that may only read logs', async () => {

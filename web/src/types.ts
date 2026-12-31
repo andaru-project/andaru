@@ -429,10 +429,18 @@ export interface LogEntry {
 // What an entry of the firewall log says in fields, as far as the packet could be read.
 export interface FirewallLogEntry {
   action?: string;
-  // The ID of what decided: a rule (rul_…), a port forward (pfw_…) or a default policy (policy:input, policy:forward).
+  // The ID of what decided: a rule (rul_…), a port forward (pfw_…), a pfBlockerNG group (ipl_…) or a default policy
+  // (policy:input, policy:forward).
   rule?: string;
   // The name it has now.
   ruleName?: string;
+  // Of a group's packet only: its set's name, the feed and its entry that held the address then, the name of the address on
+  // the other side, and the one interface that is known.
+  list?: string;
+  feed?: string;
+  entry?: string;
+  client?: string;
+  interface?: string;
   direction?: string;
   interfaceIn?: string;
   interfaceOut?: string;
@@ -1428,7 +1436,7 @@ export interface Snapshot {
     };
     pfblockerng?: {
       ipFeeds?: PfbFeed[];
-      ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound'>>;
+      ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
       ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };
     };
