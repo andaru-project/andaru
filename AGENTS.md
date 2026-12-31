@@ -13,15 +13,25 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
 
 - **Before:** CI green, every review finding answered. The pull request's title becomes the commit's title (a
   repository setting): the queue ignores `--subject` and `--body`.
+- **Reply, then resolve** (owner, 2026-12-31): the queue takes no pull request with an open review thread. Its author
+  answers every thread with the verdict (fixed in which commit, or rejected and why) and then resolves it, never
+  without that answer. A thread that needs a human decision stays open. List them with
+  `gh api graphql -f query='{repository(owner:"andaru-project",name:"andaru"){pullRequest(number:N){reviewThreads(first:100){nodes{id isResolved path}}}}}'`,
+  resolve one with
+  `gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:"ID"}){thread{isResolved}}}'`.
 - **Add to the queue:** `gh pr merge N --squash --match-head-commit <reviewed SHA>`, without `--delete-branch`, which
-  `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. `gh` needs the repository
-  setting "Allow auto-merge" for this (cli/cli#13398).
+  `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. With a check still running
+  or a review thread still open it reports success too, but the pull request only waits: it enters the queue by itself
+  once that is done, so look at `isInMergeQueue`. `gh` needs the repository setting "Allow auto-merge" for this
+  (cli/cli#13398).
 - **Out of the queue but still open:** a check failed or timed out on the merged result, or it conflicts. Read the
   `merge_group` run or rebase, fix, and queue it again.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
   `gh api graphql -f query='mutation{dequeuePullRequest(input:{id:"<node ID>"}){clientMutationId}}'`.
   Checks still running, so not queued yet: `gh pr merge N --disable-auto`.
-- **Never pass `--admin`:** it lands past the queue. Only the owner does that, in an emergency.
+- **Never pass `--admin`, never push to `main`** (owner, 2026-12-31). GitHub allows both to the owner's account, which
+  agents use, but the right is the owner's alone: no agent lands past the queue, the check or an open review thread.
+  Exception: the coordinator, for one pull request, on the owner's word.
 
 ## Localization
 
