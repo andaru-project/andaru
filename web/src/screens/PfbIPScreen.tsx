@@ -155,10 +155,10 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
   // Firewall › Rules links to a list as ?family=<family>&list=<id>: its tab, with its editor open once, not again when
-  // the tab is left and shown again. The dashboard links to the unlocks as ?tab=general.
+  // the tab is left and shown again. Other pages link to a tab as ?tab=<tab>.
   const [search] = useSearchParams();
   const [linked, setLinked] = useState(() => search.get('list') ?? undefined);
-  const [tab, setTab] = useState<Tab>(() => (search.get('tab') === 'general' ? 'general' : search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
+  const [tab, setTab] = useState<Tab>(() => tabs.find((name) => name === search.get('tab')) ?? (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   // A settings form stays once its tab was opened: its edits, and a refused save, are there when the tab is shown again.
   const [opened, setOpened] = useState([tab]);
   if (!opened.includes(tab)) setOpened([...opened, tab]);

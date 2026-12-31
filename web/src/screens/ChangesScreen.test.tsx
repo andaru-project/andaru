@@ -337,12 +337,36 @@ it('names the version it sent while the apply runs, after a reload reviews a new
   expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
 
-it('links a refused setting to its page, with the name of its object', async () => {
-  routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'Refused.', { findings: [{ severity: 'error', code: 'X', path: '/zones/1/name', message: 'Not this one.' }] }) });
-  show(unapplied);
+it('names the object of a refused setting as the refused version has it, also when a newer one is reviewed meanwhile', async () => {
+  let head = '5';
+  let refuse: (response: Response) => void = () => {};
+  const nat = (name: string) => ({ schemaVersion: 3, links: [], segments: [], zones: [], roles: [], nat: { portForwards: [{ id: 'nat_a', name }] } });
+  routes({
+    '/api/v1/versions?': () => jsonResponse(200, head === '5' ? history('5', '4', '3', '2') : history('6', '5', '4', '3', '2')),
+    '/api/v1/versions/5': { ...info('5'), state: 'saved', value: nat('Web'), changes: [] },
+    '/api/v1/versions/6': { ...info('6'), state: 'saved', value: nat('Mail'), changes: [] },
+    'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }),
+  });
+  const { rerender } = show(unapplied);
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  head = '6';
+  rerender({ ...unapplied, head });
+  await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
+  expect(await screen.findByText('Saved version 6 by admin', { exact: false })).toBeInTheDocument();
+
+  refuse(failure(422, 'APPLY_REFUSED', 'Refused.', { findings: [{ severity: 'error', code: 'X', path: '/nat/portForwards/0', message: 'Not this one.' }] })());
   const refused = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
-  expect(within(refused).getByRole('link', { name: 'Firewall › Zones › DMZ' })).toHaveAttribute('href', '/firewall/zones');
+  expect(within(refused).getByRole('link', { name: 'Firewall › NAT › Web' })).toHaveAttribute('href', '/firewall/nat');
+});
+
+it('keeps the notice of an older apply that stayed live beside a refusal', async () => {
+  const kept = apply({ id: '2', savedVersion: '4', state: 'failed', reason: { message: 'There is nothing to restore.', key: 'generation.nothingToRestore', params: { detail: 'it cannot be read' } } });
+  const applies = { ...live, items: [kept, apply({})] };
+  routes({ '/api/v1/applies': applies, 'POST /api/v1/applies': failure(409, 'STANDBY', 'This node is a standby.') });
+  show({ ...unapplied, applies });
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'The last apply failed' })).toBeInTheDocument();
 });
 
 it('does not show an older apply that was rolled back beside a refusal, but one that came after it', async () => {

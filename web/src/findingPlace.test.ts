@@ -5,11 +5,12 @@ import type { Finding } from './types';
 const saved = {
   links: [{ id: 'lnk_wan', name: 'WAN', kind: 'ethernet', permanentMac: '02:00:00:00:00:01' }, { id: 'lnk_00000000-0000-0000-0000-0000000000ab', name: 'Trunk', kind: 'bridge', members: ['lnk_wan'] }],
   segments: [{ id: 'seg_lan', name: 'LAN' }],
-  dns: { segments: ['seg_lan'] },
+  dns: { segments: ['seg_lan'], upstreams: [{ address: '192.0.2.53' }] },
   dhcp: [{ segment: 'seg_lan' }],
-  virtualAddresses: [{ id: 'vip_a', address: '192.0.2.7' }],
+  virtualAddresses: [{ id: 'vip_a', name: 'Shop', address: '192.0.2.7' }],
   vpn: { wireguard: [{ id: 'wg_a', name: 'Road', peers: [{ id: 'peer_a', name: 'Phone' }] }] },
   nat: { portForwards: [{ id: 'nat_a', name: 'Web' }] },
+  pfblockerng: { ipLists: [{ id: 'l4', name: 'Bad', family: 'ipv4' }, { id: 'l6', name: 'Bad', family: 'ipv6' }], ipFeeds: [{ id: 'f6', name: 'Feed', family: 'ipv6' }] },
   addons: [{ id: 'org.andaru.adguard-home', settings: { rows: [{ name: 'typed by the user' }] } }],
 };
 const all = ['configuration.read', 'status.read', 'addons.read', 'users.read'];
@@ -23,12 +24,24 @@ it.each([
   ['/management/ssh/port', 'Network › Interfaces', '/network/interfaces'],
   ['/dns/segments/0', 'Network › DNS › LAN', '/network/dns'],
   ['/dhcp/0/dnsServers', 'Network › DHCP › LAN', '/network/dhcp'],
-  ['/virtualAddresses/0/address', 'Network › Virtual IPs › 192.0.2.7', '/network/virtual-ips'],
+  ['/virtualAddresses/0/address', 'Network › Virtual IPs › Shop', '/network/virtual-ips'],
+  ['/dns/upstreams/0/address', 'Network › DNS › 192.0.2.53', '/network/dns'],
   ['/vpn/wireguard/0/peers/0/presharedKeyRef', 'VPN › WireGuard › Road › Phone', '/vpn/wireguard'],
   ['/nat/portForwards/0', 'Firewall › NAT › Web', '/firewall/nat'],
   ['/addons/0/settings/rows/0/name', 'System › Add-ons › org.andaru.adguard-home', '/system/addons'],
   ['/pfblockerng/ipSettings/proxy/password', 'pfBlockerNG › General', '/pfblockerng/general'],
   ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
+  ['/pfblockerng/ipSettings/maxmind/licenseKey', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip'],
+  ['/pfblockerng/ipSettings/reputation/excludedCountries/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=reputation'],
+  ['/pfblockerng/ipLists/0/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv4'],
+  ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],
+  ['/pfblockerng/ipFeeds/0/credential', 'pfBlockerNG › Feeds › Feed', '/pfblockerng/feeds?family=ipv6'],
+  ['/pfblockerng/credentials/0', 'pfBlockerNG › Feeds', '/pfblockerng/feeds?tab=credentials'],
+  ['/pfblockerng', 'pfBlockerNG › General', '/pfblockerng/general'],
+  ['/vpn/openvpn/0/caId', 'VPN › OpenVPN', '/vpn/openvpn'],
+  ['/upnp', 'Services › UPnP & NAT-PMP', '/services/upnp'],
+  ['/metrics/certificate', 'System › Metrics', '/system/metrics'],
+  ['/logs/forwarding/caId', 'System › Logs', '/system/logs'],
 ])('says where the setting %s is', (path, text, to) => {
   expect(at(path)).toEqual({ text, to });
 });
@@ -49,4 +62,5 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
   expect(at('/links/0', 'X', saved, ['configuration.read'])).toEqual({ text: 'Network › Interfaces › WAN', to: undefined });
+  expect(at('/addons/0', 'X', saved, ['configuration.read'])?.to).toBeUndefined();
 });

@@ -175,6 +175,12 @@ describe('PfbIPScreen', () => {
     expect((await screen.findByRole('heading', { name: 'Temporary unlocks' })).id).toBe('pfb-unlocks');
   });
 
+  it('opens on the tab that a page links to', async () => {
+    routes();
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?tab=reputation');
+    expect(await screen.findByRole('tab', { name: 'Reputation', selected: true })).toBeInTheDocument();
+  });
+
   it('offers an unlock to whoever may apply, not to whoever may only write', async () => {
     routes();
     renderIP(['configuration.read', 'configuration.write']);

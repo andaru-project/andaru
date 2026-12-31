@@ -51,6 +51,8 @@ interface Refusal {
   // message is empty when the findings say it all.
   message: string;
   findings: Finding[];
+  // declaration is the refused version, as read before the press: a reload may review another one meanwhile.
+  declaration?: Record<string, unknown>;
   // standby says the engine refused because this node is a standby: the message links to its role.
   standby: boolean;
   // waits says the engine refused because another apply was in progress: no longer true once that one ended.
@@ -91,14 +93,14 @@ function useAnswerFocus<T extends HTMLElement>(may = true) {
 const byApply = { 'data-by-apply': true };
 
 // RefusalAlert stands by the Apply button. may is false when it moves while newer news appears, which takes the focus.
-function RefusalAlert({ refusal, may, declaration, capabilities }: { refusal: Refusal; may: boolean; declaration?: Record<string, unknown>; capabilities: string[] }) {
+function RefusalAlert({ refusal, may, capabilities }: { refusal: Refusal; may: boolean; capabilities: string[] }) {
   const { ref } = useAnswerFocus<HTMLDivElement>(may);
   return (
     <Alert {...byApply} ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
       <Stack gap="xs">
         {/* The role is changed on System › Backups, with backups.create. */}
         {refusal.message && <Text size="sm">{refusal.message}{refusal.standby && capabilities.includes('backups.create') && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>}
-        {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} declaration={declaration} capabilities={capabilities} />}
+        {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} declaration={refusal.declaration} capabilities={capabilities} />}
       </Stack>
     </Alert>
   );
@@ -110,10 +112,11 @@ function EndAlert({ apply, wasHere }: { apply: Apply; wasHere(): boolean }) {
   const [may] = useState(wasHere);
   const { ref } = useAnswerFocus<HTMLDivElement>(may);
   const wanted = askedFor(apply);
-  // Nothing could be restored: what it applied stays live.
-  const kept = apply.reason?.key === 'generation.nothingToRestore';
-  return <Alert {...byApply} ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{[kept ? '' : t('changes.notLive', { id: apply.id, version: apply.savedVersion }), apply.reason && engineText(apply.reason)].filter(Boolean).join(' ')}</Alert>;
+  return <Alert {...byApply} ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{[stayedLive(apply) ? '' : t('changes.notLive', { id: apply.id, version: apply.savedVersion }), apply.reason && engineText(apply.reason)].filter(Boolean).join(' ')}</Alert>;
 }
+
+// stayedLive says that nothing could be restored after the apply: what it applied stays live.
+const stayedLive = (apply: Apply) => apply.reason?.key === 'generation.nothingToRestore';
 
 const endTitle = (apply: Apply) => t(apply.state === 'failed' ? 'pending.failed' : 'pending.rolledBack');
 
@@ -253,7 +256,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     wasConnected.current = connected;
   }, [connected, reconnect]);
 
-  async function apply(reviewed: string) {
+  async function apply(reviewed: string, declaration?: Record<string, unknown>) {
     const mine = ++press.current;
     // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
     const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
@@ -276,7 +279,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
       // One that only the review knew can be the one that was in the way, which the shell has yet to see end.
       const waits = code === 'APPLY_IN_PROGRESS';
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, message: findings.length > 0 ? '' : message, findings, declaration, standby: status === 409 && code === 'STANDBY', waits });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -322,7 +325,6 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied && !newer(detail.lastApply, heard?.id ?? '0') ? t('changes.stale.unapplied', { version: state.head }) : liveMoved ? t('changes.stale.live') : '';
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
-  // Findings outlive no review: this is the version that they are about.
   const declaration = changes?.versions[0]?.value;
   const applyShown = detail && changes;
   // An apply that came after says what became of a lost one, and one of the same version that went live disproves the refusal,
@@ -340,7 +342,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // The refusal of a version says it for a failed apply of that version too, but not for one of the standby configuration.
   const refusalSaysIt = Boolean(refusal) && !answered && refusal?.version === latest?.savedVersion && !latest?.standby;
   const endAlert = unsuccessful && latest.id === ran && !refusalSaysIt && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
-  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} may={!endAlert} declaration={declaration} capabilities={session.capabilities} />;
+  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} may={!endAlert} capabilities={session.capabilities} />;
   const awaiting = latest?.state === 'awaiting_confirmation';
   // Not while the request of Apply is out: the apply may have cut its connection, and must be confirmed all the same.
   const finishing = busy === 'confirmation' || busy === 'rollback';
@@ -366,8 +368,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {awaiting && canConfirm && <Alert color="orange" role="note"><Group justify="space-between"><Text size="sm">{t('changes.awaiting.top')}</Text><Button size="xs" variant="default" onClick={() => { const card = document.getElementById(awaitingId); card?.scrollIntoView({ block: 'center' }); card?.focus({ preventScroll: true }); }}>{t('changes.awaiting.show')}</Button></Group></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
-      {/* Unless a refusal below says it, or came after it: an older apply would then read as what was refused. */}
-      {unsuccessful && !refusalSaysIt && !(refusalAlert && !newer(latest.id, refusal.lastApply)) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion, time: formatTimestamp(latest.createdAt, timeZone) })}{latestReason && ` ${latestReason}`}</Alert>}
+      {/* Unless a refusal below says it, or came after it: an older apply that left nothing behind would read as what was refused. */}
+      {unsuccessful && !refusalSaysIt && !(refusalAlert && !newer(latest.id, refusal.lastApply) && !stayedLive(latest)) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion, time: formatTimestamp(latest.createdAt, timeZone) })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}
@@ -435,7 +437,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
                   <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={t('changes.seconds', { count: Number(seconds) })} />)}</Group>
                 </Radio.Group>
-                <Button {...byApply} disabled={!changes.preview.realizable || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
+                <Button {...byApply} disabled={!changes.preview.realizable || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed, declaration)}>{t('changes.apply', { version: detail.reviewed })}</Button>
               </Group>
             )}
           </Stack>

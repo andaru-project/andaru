@@ -10,7 +10,7 @@ const vpn = t('nav.group.vpn');
 const services = t('nav.group.services');
 const system = t('nav.group.system');
 
-// The page of each part of the configuration: its group and name in the navigation, and its address. The first row that a
+// The page of each part of the configuration that the engine has findings about: its group and name in the navigation, and its address. The first row that a
 // path starts with counts. The last column is the capability the page needs beyond configuration.read, which findings need.
 const pages: Array<[part: string, group: string, page: string, to: string, need?: string]> = [
   ['links', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
@@ -20,30 +20,24 @@ const pages: Array<[part: string, group: string, page: string, to: string, need?
   ['dhcp6', network, t('nav.network.dhcp'), '/network/dhcp'],
   ['dns', network, t('nav.network.dns'), '/network/dns'],
   ['virtualAddresses', network, t('nav.network.virtual_ips'), '/network/virtual-ips'],
-  ['routes', network, t('nav.network.routes'), '/network/routes'],
-  ['rules', firewall, t('nav.firewall.rules'), '/firewall/rules'],
   ['nat', firewall, t('nav.firewall.nat'), '/firewall/nat'],
-  ['aliases', firewall, t('nav.firewall.aliases'), '/firewall/aliases'],
-  ['zones', firewall, t('nav.firewall.zones'), '/firewall/zones'],
   ['pfblockerng/ipLists', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip'],
   ['pfblockerng/ipFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds'],
   ['pfblockerng/credentials', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds?tab=credentials'],
   ['pfblockerng/scripts', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
   ['pfblockerng/ipSettings/proxy', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
   ['pfblockerng/ipSettings/allowedHosts', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
+  ['pfblockerng/ipSettings/maxmind', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=geoip'],
+  ['pfblockerng/ipSettings/reputation', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=reputation'],
   ['pfblockerng/ipSettings', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
+  ['pfblockerng', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
   ['vpn/wireguard', vpn, t('nav.vpn.wireguard'), '/vpn/wireguard'],
   ['vpn/ipsec', vpn, t('nav.vpn.ipsec'), '/vpn/ipsec'],
   ['vpn/openvpn', vpn, t('nav.vpn.openvpn'), '/vpn/openvpn'],
-  ['ddns', services, t('nav.services.ddns'), '/services/ddns'],
   ['upnp', services, t('nav.services.upnp'), '/services/upnp'],
   ['addons', system, t('nav.system.addons'), '/system/addons', 'addons.read'],
-  ['pki', system, t('nav.system.certificates'), '/system/certificates'],
-  ['acme', system, t('nav.system.certificates'), '/system/certificates'],
   ['metrics', system, t('nav.system.metrics'), '/system/metrics'],
   ['logs', system, t('nav.system.logs'), '/system/logs'],
-  ['notifications', system, t('nav.system.notifications'), '/system/notifications'],
-  ['oidc', system, t('nav.system.users'), '/system/users', 'users.read'],
 ];
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
@@ -81,5 +75,9 @@ export function findingPlace({ code, path }: Finding, declaration: Record<string
   const [, group, page, to, need] = place;
   const links = (declaration?.links ?? []) as SavedLink[];
   const names = device ? [links.find((link) => kernelName(link, links) === device)?.name ?? device] : declaration ? objectNames(declaration, parts) : [];
-  return { text: [group, page, ...names].join(' › '), to: need && !capabilities.includes(need) ? undefined : to };
+  // The lists and feeds of each family have a tab.
+  const [, kind, index] = parts;
+  const lists = declaration && (kind === 'ipLists' || kind === 'ipFeeds') ? (declaration.pfblockerng as Record<string, Array<{ family?: string }>> | undefined)?.[kind] : undefined;
+  const family = lists?.[Number(index)]?.family;
+  return { text: [group, page, ...names].join(' › '), to: need && !capabilities.includes(need) ? undefined : family ? `${to}?family=${family}` : to };
 }
