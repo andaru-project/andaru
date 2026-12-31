@@ -70,7 +70,8 @@ func lostAddress(b []byte, name string) bool {
 		return false
 	}
 	for _, m := range messages {
-		if m.Header.Type != unix.RTM_DELADDR {
+		// ParseNetlinkRouteAttr panics on a message without its address header, which a process with CAP_NET_ADMIN can send.
+		if m.Header.Type != unix.RTM_DELADDR || len(m.Data) < unix.SizeofIfAddrmsg {
 			continue
 		}
 		attrs, err := syscall.ParseNetlinkRouteAttr(&m)

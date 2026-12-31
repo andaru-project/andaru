@@ -258,7 +258,7 @@ func (n *notices) state(ctx context.Context) {
 			want[systemDiskKey] = notify.Raise{Key: systemDiskKey, Severity: severity, Subject: msg.New(noticeSystemDiskSubject), Detail: msg.New(noticeSystemDiskDetail)}
 		}
 	}
-	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
+	if wait, err := n.upnpWait(ctx); read("UPnP addresses", err, func(k string) bool { return k == upnpKey }) {
 		if n.lasting(&n.upnpSince, len(wait) > 0, upnpPatience) {
 			lines := make([]*msg.Error, len(wait))
 			for i, w := range wait {

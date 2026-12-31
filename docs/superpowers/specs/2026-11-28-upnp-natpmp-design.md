@@ -51,7 +51,7 @@ the link has its IPv4 address, restarts the unit when that link is `ext_ifname`:
 reads the new address. It also covers a miniupnpd started before the link first came up, which takes no mapping.
 Clients that renew their mappings get them back, as after any restart.
 
-On any other uplink, miniupnpd 2.3.10 maps nothing once the interface has been without an IPv4 address, also after the
+On every uplink, miniupnpd 2.3.10 maps nothing once the interface has been without an IPv4 address, also after the
 address is back, until it is restarted ([#1060](https://github.com/andaru-project/andaru/issues/1060)). So
 `upnp-ready` also holds the start until the uplink has an IPv4 address, and the engine, which follows the kernel's
 address messages, restarts the unit when the uplink loses one.

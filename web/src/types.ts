@@ -556,7 +556,7 @@ export interface FirewallCounters {
 export interface UpnpStatus {
   serviceActive: boolean;
   mappings: UpnpMapping[];
-  /** What keeps a stopped miniupnpd from starting: each listen interface without its addresses. */
+  /** What keeps a stopped miniupnpd from starting: each interface without its addresses. */
   waiting?: EngineMessage[];
 }
 

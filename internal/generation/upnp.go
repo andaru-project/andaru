@@ -26,7 +26,7 @@ const (
 // upnp starts miniupnpd on the generation's file, restarts it only when the file changed, so an unrelated apply keeps
 // its mappings, and stops it when the file goes; its unit removes miniupnpd's table as it stops. A start or restart is
 // queued, not waited for: networkd may not have put a listen segment's new address up yet, so the unit refuses to start
-// miniupnpd until every listen interface has its addresses (UPnPListenWait) and tries again, instead of failing the apply.
+// miniupnpd until the interfaces have their addresses (UPnPListenWait) and tries again, instead of failing the apply.
 func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 	next, want := find(to, upnpConf)
 	prev, had := find(from, upnpConf)
