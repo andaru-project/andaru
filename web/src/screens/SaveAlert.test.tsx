@@ -1,6 +1,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ApiError, saveFailure } from '../api';
+import { ApiClient, ApiError, saveFailure } from '../api';
+import { fetchQueue } from '../test/fetch';
 import { render } from '../test/render';
 import { SaveAlert } from './SaveAlert';
 
@@ -17,6 +18,14 @@ describe('SaveAlert', () => {
     expect(alert).toHaveTextContent('reload this page in the browser to see what is saved before you try again');
     expect(alert).not.toHaveTextContent('The zone was not saved');
     expect(alert.style.getPropertyValue('--alert-color')).toContain('yellow');
+  });
+
+  it('tells a save that lost its connection from a read before it that did', async () => {
+    fetchQueue(new TypeError('network failed'), new TypeError('network failed'));
+    const api = new ApiClient('csrf');
+    const said = async (request: Promise<unknown>) => saveFailure(await request.catch((error: unknown) => error), new Map(), 'zone');
+    expect(await said(api.orderRules([], '1'))).toContain('to see what is saved before you try again');
+    expect(await said(api.links())).not.toContain('to see what is saved');
   });
 
   it('says that a refused save was not saved, and why', () => {
