@@ -81,6 +81,13 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	if len(report.Problems) > 0 {
 		return out
 	}
+	// Core's check does not name CrowdSec's sets. They are blocked in both directions, ahead of the groups.
+	if s.CrowdSec() {
+		for _, family := range []int{4, 6} {
+			out.Sets = append(out.Sets, List{Name: fmt.Sprintf("crowdsec_v%d", family), Family: family, Action: ListDeny,
+				Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: pfblockerng.CrowdSecID})
+		}
+	}
 	for _, set := range report.Sets {
 		l := List{Name: set.Name, Family: set.Family, Action: ListAlias, ID: set.List}
 		if i := slices.IndexFunc(s.IPLists, func(l pfblockerng.IPList) bool { return l.ID == set.List }); i >= 0 {

@@ -307,6 +307,9 @@ func (s *Settings) on() bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames() || s.CrowdSec()
 }
 
+// CrowdSecID is what CrowdSec's two sets and their rules are named by, where a group has its ID.
+const CrowdSecID = "crowdsec"
+
 // CrowdSec says whether Core's CrowdSec bouncer is on.
 func (s *Settings) CrowdSec() bool {
 	return s.IPSettings != nil && s.IPSettings.CrowdSec != nil && s.IPSettings.CrowdSec.Enabled
