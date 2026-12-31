@@ -563,7 +563,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                               </Text>
                             </Table.Td>
                             {editable && (
-                              <Table.Td className="row-actions">
+                              <Table.Td className={canPromote ? 'row-actions' : 'no-value'}>
                                 {canPromote && seg && serverEntry && (
                                   <Button
                                     size="compact-xs"
