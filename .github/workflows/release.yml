@@ -511,8 +511,8 @@ jobs:
             echo "$short=$digest" >>"$GITHUB_OUTPUT"
           done
 
-  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As nothing
-  # is published before the gate, which needs this whole job, a failed ISO of either architecture holds the release
+  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As no tag
+  # moves before the gate, which needs this whole job, a failed ISO of either architecture holds the release
   # (boxes' tags included) until it is rerun.
   iso:
     needs: [version, sign]

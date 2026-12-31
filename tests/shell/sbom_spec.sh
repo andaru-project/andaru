@@ -62,7 +62,7 @@ pkg:npm/react@1'
     WEB='{"bomFormat":"CycloneDX"}' # as Syft writes it when it finds nothing
     When run sbom image@sha256:1
     The status should equal 1
-    The stderr should include 'no npm packages'
+    The stderr should include 'web/package-lock.json: no npm packages'
     The path "$bin/sbom.json" should not be exist
   End
 End
