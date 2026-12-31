@@ -239,8 +239,14 @@ func TestOneToOneTakesManagementAddress(t *testing.T) {
 			setup: func(d map[string]any) { v4(d, 1)["addresses"] = []any{"192.0.2.8/24", "192.0.2.7/24"} }},
 		"secondary by its place, not its text": {fields: map[string]any{"external": "192.0.2.7"}, key: natRangeHoldsManagement,
 			setup: func(d map[string]any) { v4(d, 1)["addresses"] = []any{"192.0.2.8/24", "192.0.2.7/24"} }},
-		"reflected":            {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: natRangeHoldsManagement},
-		"not management zone":  {fields: map[string]any{"external": "192.0.2.8", "zone": "wan"}},
+		"reflected":           {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: natRangeHoldsManagement},
+		"not management zone": {fields: map[string]any{"external": "192.0.2.8", "zone": "wan"}},
+		// An apply refuses it: a saved configuration has to load.
+		"the masquerade's address": {fields: map[string]any{"external": "198.51.100.5", "zone": "wan"},
+			setup: func(d map[string]any) {
+				withDMZ(d)
+				v4(d, 2)["addresses"], v4(d, 2)["gateway"] = []any{"10.0.1.19/16", "198.51.100.5/24"}, "198.51.100.1"
+			}},
 		"disabled":             {fields: map[string]any{"external": "192.0.2.8", "enabled": false}},
 		"misses every address": {fields: map[string]any{"external": "192.0.2.10"}},
 		"recovery segment": {fields: map[string]any{"external": "198.51.100.2", "zone": dmzZone}, key: natRangeHoldsManagement,
