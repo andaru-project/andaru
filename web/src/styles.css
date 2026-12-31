@@ -1048,7 +1048,8 @@ main h2:focus-visible {
 }
 
 /* Mantine puts a scrollbar in a panel over everything in it, and so over those actions. */
-.mantine-Drawer-body .mantine-ScrollArea-root {
+.mantine-Drawer-body .mantine-ScrollArea-root,
+.mantine-Modal-body .mantine-ScrollArea-root {
   isolation: isolate;
 }
 

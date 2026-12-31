@@ -214,6 +214,19 @@ it('keeps toasts for after an open side panel, with their whole time', async () 
   expect(document.querySelector('.notification-toast-stack')).toBeNull();
 });
 
+it('drops the oldest minor toast before a critical one', () => {
+  mountToaster({ items: [] });
+  const push = (id: string, severity: Notification['severity']) => act(() => { pushNotificationToast({ id, severity, subject: id }); });
+  const shown = () => [...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent);
+  push('critical 1', 'critical');
+  for (const id of ['info 1', 'info 2', 'info 3', 'info 4']) push(id, 'info');
+  expect(shown()).toEqual(['critical 1', 'info 2', 'info 3', 'info 4']);
+  for (const id of ['critical 2', 'critical 3', 'critical 4', 'critical 5']) push(id, 'critical');
+  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+  push('info 5', 'info');
+  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+});
+
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {
   const view = mountToaster({ items: [] });
   const burst = [6, 5, 4, 3, 2, 1].map((id) => sample({ id, subject: plain(`Burst ${id}`) }));

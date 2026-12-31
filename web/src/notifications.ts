@@ -320,14 +320,15 @@ function scheduleToastDismiss(id: number | string, severity: NotificationSeverit
 export function pushNotificationToast(message: ToastMessage) {
   const combined = [...currentToasts.filter((item) => item.id !== message.id), message];
   if (combined.length > maxVisibleToasts) {
-    for (const evicted of combined.slice(0, -maxVisibleToasts)) {
-      clearToastTimer(evicted.id);
-      pausedToasts.delete(evicted.id);
-    }
-    currentToasts = combined.slice(-maxVisibleToasts);
-  } else {
-    currentToasts = combined;
+    // The oldest goes, but a critical one only for another critical one: toasts add up behind an open panel, and minor
+    // ones must not push it out unseen.
+    const oldest = combined.findIndex((item) => item.severity !== 'critical');
+    const [evicted] = combined.splice(Math.max(oldest, 0), 1);
+    clearToastTimer(evicted.id);
+    pausedToasts.delete(evicted.id);
+    if (evicted.id === message.id) return;
   }
+  currentToasts = combined;
   // Always clear any prior timer for this id so an update while toasts are held cannot expire under an earlier timer.
   clearToastTimer(message.id);
   if (!pausedToasts.has(message.id) && !toastsHeld()) {

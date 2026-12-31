@@ -106,6 +106,11 @@ it('shows no toast over a side panel or a dialog', () => {
   expect(/body:has\(\[aria-modal="true"\]\) \.notification-toast-stack \{\s*display: none/.test(read('src/styles.css'))).toBe(true);
 });
 
+// Mantine gives the scrollbar of a table the layer 1001, above a panel's header and its Cancel and Save.
+it('keeps the scrollbar of a table in a panel or a dialog under its header and actions', () => {
+  expect(/\.mantine-Drawer-body \.mantine-ScrollArea-root,\s*\.mantine-Modal-body \.mantine-ScrollArea-root \{\s*isolation: isolate/.test(read('src/styles.css'))).toBe(true);
+});
+
 // On a phone a row of several fields is one field per line.
 it('stacks a row of fields on a phone', () => {
   expect(/@media \(max-width: 37\.4375em\) \{\s*\.field-row \{[^}]*flex-direction: column/.test(read('src/styles.css'))).toBe(true);
