@@ -44,6 +44,61 @@ interface Props {
 // Narrowest layout width; graphs this small still shrink to fit a narrow panel.
 const MIN_SVG_W = 760;
 
+const nodeW = 200;
+const nodeH = 68;
+const gapX = 56;
+const gapY = 92;
+
+// A link between devices of one row that are not side by side runs below the row, in a lane.
+const firstLane = 28;
+const laneH = 26;
+const laneCorner = 12;
+// Where it leaves a device, from the side: between the links to the next row, which leave at the middle, and the corner.
+// The further apart, the less room for the label. Links that leave on the same side stand next to each other.
+const legInset = 80;
+const legGap = 14;
+
+interface LaneLink {
+  id: string;
+  level: number;
+  left: number;
+  right: number;
+  lane: number;
+}
+
+/** Gives the links of a row that pass a device their lanes, by the columns of their ends. A shorter one is inside. */
+function laneLinks(edges: TopologyEdge[], level: Map<string, number>, column: Map<string, number>): LaneLink[] {
+  const placed: LaneLink[] = [];
+  edges
+    .filter((e) => level.get(e.from_id) === level.get(e.to_id))
+    .map((e) => {
+      const [left, right] = [column.get(e.from_id) ?? 0, column.get(e.to_id) ?? 0].sort((a, b) => a - b);
+      return { id: e.id, level: level.get(e.from_id) ?? 0, left, right };
+    })
+    .filter(({ left, right }) => right - left > 1)
+    .sort((a, b) => (a.right - a.left) - (b.right - b.left) || a.left - b.left)
+    .forEach((link) => {
+      const beside = placed.filter((o) => o.level === link.level && o.left < link.right && link.left < o.right);
+      placed.push({ ...link, lane: Math.max(-1, ...beside.map((o) => o.lane)) + 1 });
+    });
+  return placed;
+}
+
+/** The line of such a link, and the middle of its label: in a gap between two devices, where no link to the next row runs. */
+function laneRoute(link: LaneLink, links: LaneLink[], startX: number, bottom: number) {
+  // The deepest leaves nearest to the middle of the device, so that the ones inside do not cross it.
+  const deeper = (end: 'left' | 'right') => links.filter((o) => o.level === link.level && o[end] === link[end] && o.lane > link.lane).length;
+  const x1 = startX + link.left * (nodeW + gapX) + nodeW - legInset + deeper('left') * legGap;
+  const x2 = startX + link.right * (nodeW + gapX) + legInset - deeper('right') * legGap;
+  const y = bottom + firstLane + link.lane * laneH;
+  const gap = Math.floor((link.left + link.right + 1) / 2);
+  return {
+    d: `M ${x1} ${bottom} V ${y - laneCorner} Q ${x1} ${y}, ${x1 + laneCorner} ${y} H ${x2 - laneCorner} Q ${x2} ${y}, ${x2} ${y - laneCorner} V ${bottom}`,
+    midX: startX + gap * (nodeW + gapX) - gapX / 2,
+    midY: y,
+  };
+}
+
 export function TopologyView({
   graph,
   state,
@@ -130,10 +185,10 @@ export function TopologyView({
       arr.forEach((n, idx) => parentPos.set(n.id, idx));
     }
 
-    const nodeW = 200;
-    const nodeH = 68;
-    const gapX = 56;
-    const gapY = 92;
+    const lanes = laneLinks(infraEdges, layer, parentPos);
+    // How much the lanes below a row push away what comes next.
+    const lanesH = (lv: number) => laneH * Math.max(0, ...lanes.filter((l) => l.level === lv).map((l) => l.lane + 1));
+
     const padX = 32;
     const padY = 28;
 
@@ -162,20 +217,26 @@ export function TopologyView({
       1,
     );
     let svgW = Math.max(MIN_SVG_W, maxCols * nodeW + (maxCols - 1) * gapX + padX * 2);
-    const devRowsH = levels.length * nodeH + Math.max(0, levels.length - 1) * gapY;
+    const devRowsH = levels.reduce((h, lv) => h + nodeH + lanesH(lv), Math.max(0, levels.length - 1) * gapY);
     const clientRowY = padY + devRowsH + 68;
     const svgH = padY * 2 + devRowsH + (showClients && clientGroups.length > 0 ? 124 : 10);
 
-    const pos = new Map<string, { x: number; y: number }>();
-    levels.forEach((lv, rowIdx) => {
+    // lanes: how far down a link to the next row runs straight, past the lanes.
+    const pos = new Map<string, { x: number; y: number; lanes: number }>();
+    const routes = new Map<string, ReturnType<typeof laneRoute>>();
+    let y = padY;
+    for (const lv of levels) {
       const arr = byLayer.get(lv) ?? [];
       const rowW = arr.length * nodeW + Math.max(0, arr.length - 1) * gapX;
       const startX = (svgW - rowW) / 2;
-      const y = padY + rowIdx * (nodeH + gapY);
       arr.forEach((n, colIdx) => {
-        pos.set(n.id, { x: startX + colIdx * (nodeW + gapX), y });
+        pos.set(n.id, { x: startX + colIdx * (nodeW + gapX), y, lanes: lanesH(lv) });
       });
-    });
+      for (const link of lanes) {
+        if (link.level === lv) routes.set(link.id, laneRoute(link, lanes, startX, y + nodeH));
+      }
+      y += nodeH + lanesH(lv) + gapY;
+    }
 
     // Position client summary boxes cleanly in a bottom row ordered by parent X
     clientGroups.sort((a, b) => (pos.get(a.devId)?.x ?? 0) - (pos.get(b.devId)?.x ?? 0));
@@ -194,10 +255,9 @@ export function TopologyView({
       infraEdges,
       layer,
       pos,
+      routes,
       clientGroups,
       clientPos,
-      nodeW,
-      nodeH,
       svgW,
       svgH,
     };
@@ -260,28 +320,31 @@ export function TopologyView({
         let midX: number;
         let midY: number;
 
-        if (Math.abs(p1.y - p2.y) < 5) {
+        const route = layout.routes.get(e.id);
+        if (route) {
+          ({ d: pathD, midX, midY } = route);
+        } else if (Math.abs(p1.y - p2.y) < 5) {
           // Same-layer peer link: arch softly above
           const left = p1.x < p2.x ? p1 : p2;
           const right = p1.x < p2.x ? p2 : p1;
-          const x1 = left.x + layout.nodeW;
-          const y1 = left.y + layout.nodeH / 2 + offset * 0.4;
+          const x1 = left.x + nodeW;
+          const y1 = left.y + nodeH / 2 + offset * 0.4;
           const x2 = right.x;
-          const y2 = right.y + layout.nodeH / 2 + offset * 0.4;
+          const y2 = right.y + nodeH / 2 + offset * 0.4;
           const archY = Math.min(y1, y2) - 24 - Math.abs(offset);
           pathD = `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${archY}, ${x2} ${y2}`;
           midX = (x1 + x2) / 2;
           // Labels stack apart from the curves: one 22-unit lane per sibling clears the 20-unit pill.
-          const yc = Math.min(left.y, right.y) + layout.nodeH / 2;
+          const yc = Math.min(left.y, right.y) + nodeH / 2;
           midY = yc - 8 + (sibIdx - (siblings.length - 1) / 2) * 22;
         } else {
-          const x1 = p1.x + layout.nodeW / 2 + offset * 0.5;
-          const y1 = p1.y + layout.nodeH;
-          const x2 = p2.x + layout.nodeW / 2 + offset * 0.5;
+          const x1 = p1.x + nodeW / 2 + offset * 0.5;
+          const y1 = p1.y + nodeH + p1.lanes;
+          const x2 = p2.x + nodeW / 2 + offset * 0.5;
           const y2 = p2.y;
           const dy = Math.max(36, (y2 - y1) * 0.45);
           const ctrlOffset = offset * 1.4;
-          pathD = `M ${x1} ${y1} C ${x1 + ctrlOffset} ${y1 + dy}, ${x2 + ctrlOffset} ${y2 - dy}, ${x2} ${y2}`;
+          pathD = `M ${x1} ${p1.y + nodeH} V ${y1} C ${x1 + ctrlOffset} ${y1 + dy}, ${x2 + ctrlOffset} ${y2 - dy}, ${x2} ${y2}`;
           midX = (x1 + x2) / 2 + ctrlOffset * 0.72;
           midY = (y1 + y2) / 2 + (sibIdx % 2 === 0 ? -6 : 14);
         }
@@ -432,18 +495,16 @@ export function TopologyView({
           if (!dp || !cp) return null;
           return (
             <g key={`cg-${cg.devId}`}>
-              <line
-                x1={dp.x + layout.nodeW / 2}
-                y1={dp.y + layout.nodeH}
-                x2={cp.x + layout.nodeW / 2}
-                y2={cp.y}
+              <path
+                d={`M ${dp.x + nodeW / 2} ${dp.y + nodeH} v ${dp.lanes} L ${cp.x + nodeW / 2} ${cp.y}`}
+                fill="none"
                 stroke={C.gray}
                 strokeWidth={1.3}
                 strokeDasharray="3,3"
               />
               <g transform={`translate(${cp.x}, ${cp.y})`}>
                 <rect
-                  width={layout.nodeW}
+                  width={nodeW}
                   height={48}
                   rx={6}
                   fill={C.subtle}
@@ -502,15 +563,15 @@ export function TopologyView({
             onKeyDown={onActivate(() => onSelect({ type: 'device', id: n.id }))}
           >
             <rect
-              width={layout.nodeW}
-              height={layout.nodeH}
+              width={nodeW}
+              height={nodeH}
               rx={6}
               fill={C.surface}
               stroke={stroke}
               strokeWidth={strokeW}
             />
-            <rect className="np-focus-ring" x={-5} y={-5} width={layout.nodeW + 10} height={layout.nodeH + 10} rx={10} />
-            <rect width={5} height={layout.nodeH} rx={2} fill={accent} />
+            <rect className="np-focus-ring" x={-5} y={-5} width={nodeW + 10} height={nodeH + 10} rx={10} />
+            <rect width={5} height={nodeH} rx={2} fill={accent} />
             <g transform="translate(14, 12)" style={{ color: accent }}>
               <RoleSvgIcon role={role} size={20} />
             </g>
@@ -526,12 +587,12 @@ export function TopologyView({
               {dev?.poe_budget ? ` · ${t('netplane.topology.watts', { value: dev.poe_budget.used_watts.toFixed(1) })}` : ''}
             </text>
             {(!n.online || hasLeak) ? (
-              <g transform={`translate(${layout.nodeW - 22}, 10)`}>
+              <g transform={`translate(${nodeW - 22}, 10)`}>
                 <circle cx={6} cy={6} r={6} fill={C.red} />
                 <text x={6} y={9.5} textAnchor="middle" fill="#fff" fontSize={9} fontWeight={700}>!</text>
               </g>
             ) : hasWarn ? (
-              <g transform={`translate(${layout.nodeW - 22}, 10)`}>
+              <g transform={`translate(${nodeW - 22}, 10)`}>
                 <circle cx={6} cy={6} r={6} fill={C.amber} />
                 <text x={6} y={9.5} textAnchor="middle" fill="#17212c" fontSize={9} fontWeight={700}>!</text>
               </g>
