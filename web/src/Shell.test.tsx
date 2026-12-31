@@ -830,7 +830,7 @@ it('hides header notifications and nav link without notifications.read, and shar
     </MemoryRouter>,
   );
   const bell = await screen.findByRole('link', { name: '1 notification, highest severity warning' });
-  expect(await screen.findByRole('region', { name: 'Notifications' })).toHaveTextContent('Disk almost full');
+  expect(await screen.findByRole('region', { name: 'Needs attention' })).toHaveTextContent('Disk almost full');
   expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/notifications')).toHaveLength(1);
 
   await userEvent.click(bell);

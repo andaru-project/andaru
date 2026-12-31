@@ -18,8 +18,10 @@ In recursive mode, Unbound now uses port 10053 inside the firewall. No change ca
 
 In recursive mode, no change can be applied either while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, uncheck it under Network > DNS, or choose "Forward to upstreams".
 
+Changes are no longer applied while an enabled add-on listens on a port that a service of the firewall uses, such as SSH, WireGuard or the metrics. The message names the service. Choose another port where one can be set, or disable the add-on.
+
 Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:1 NAT entry cannot take over the ports or addresses that the web interface and SSH use, and an OpenVPN server cannot use a port that another service of the firewall uses.
 
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
-Changes are no longer applied while an enabled add-on listens on a port that a service of the firewall uses, such as SSH, WireGuard or the metrics. The message names the service. Choose another port where one can be set, or disable the add-on.
+The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.

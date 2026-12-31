@@ -5,6 +5,7 @@ import { ApiClient, ApiError, reportError } from '../api';
 import { t } from '../i18n';
 import {
   isSafeAppLink,
+  mostSevereFirst,
   notificationTexts,
   pushNotificationToast,
   requestBrowserNotificationPermission,
@@ -19,7 +20,6 @@ import {
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Notification, NotificationList, NotificationSeverity, Session } from '../types';
 import { useConnected, type Resource } from '../useResource';
-import { Loaded } from './Loaded';
 import { NotificationChannelsPanel } from './NotificationChannelsPanel';
 
 interface NotificationsScreenProps {
@@ -31,7 +31,7 @@ interface NotificationsScreenProps {
   onSessionLost(): void;
 }
 
-const widgetLimit = 5;
+const attentionLimit = 5;
 
 const browserSupportHint: Partial<Record<BrowserNotificationSupport, string>> = {
   insecure: t('notifications.browser.insecure'),
@@ -40,7 +40,13 @@ const browserSupportHint: Partial<Record<BrowserNotificationSupport, string>> = 
 };
 
 function SeverityBadge({ severity }: { severity: NotificationSeverity }) {
-  return <Badge size="sm" className="plain-badge" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
+  return <Badge size="sm" className="plain-badge no-shrink" color={severityColor[severity]} variant={severity === 'critical' ? 'filled' : 'light'}>{severityLabel(severity)}</Badge>;
+}
+
+function ReadFailed({ notifications }: { notifications: Resource<NotificationList | undefined> }) {
+  const connected = useConnected();
+  if (!notifications.error || (!connected && notifications.data !== undefined)) return null;
+  return <Alert color="orange" role="alert" title={t('notifications.readFailed')}>{notifications.error}</Alert>;
 }
 
 function BrowserAlertsCard({ hostname }: { hostname?: string }) {
@@ -143,7 +149,6 @@ function BrowserAlertsCard({ hostname }: { hostname?: string }) {
 }
 
 export function NotificationsScreen({ api, session, notifications, hostname, onSaved, onSessionLost }: NotificationsScreenProps) {
-  const connected = useConnected();
   const timeZone = useTimeZone();
   const canReadActive = session.capabilities.includes('notifications.read');
   const canReadChannels = session.capabilities.includes('configuration.read');
@@ -174,14 +179,13 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
     setDismissing(null);
   }
 
-  const showNotificationsError = Boolean(notifications.error) && (connected || notifications.data === undefined);
   const activeContent = (
     <Stack>
       <BrowserAlertsCard hostname={hostname} />
-      {showNotificationsError && <Alert color="orange" role="alert" title={t('notifications.readFailed')}>{notifications.error}</Alert>}
+      <ReadFailed notifications={notifications} />
       {dismissError && <Alert color="red" role="alert" title={t('notifications.dismissFailed')}>{dismissError}</Alert>}
       {notifications.data === undefined
-        ? (!showNotificationsError && <Loader aria-label={t('notifications.loading')} />)
+        ? (!notifications.error && <Loader aria-label={t('notifications.loading')} />)
         : items.length === 0
           ? <Alert role="status">{t('notifications.none')}</Alert>
           : (
@@ -190,7 +194,7 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
                 const { subject, detail } = notificationTexts(item);
                 const name = subject || severityLabel(item.severity);
                 return (
-                <Paper key={item.id} component="article" withBorder p="md">
+                <Paper key={item.id} component="article" withBorder p="md" style={{ overflowWrap: 'anywhere' }}>
                   <Stack gap="xs">
                     <Group justify="space-between" align="flex-start" wrap="nowrap">
                       <Group gap="xs" wrap="wrap">
@@ -269,31 +273,37 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
   );
 }
 
-export function NotificationsWidget({ resource }: { resource: Resource<NotificationList | undefined> }) {
-  const timeZone = useTimeZone();
+// NeedsAttention is what the dashboard opens with: the active notifications, the most severe first. Without one it shows
+// nothing, as that does not prove that all is well.
+export function NeedsAttention({ notifications }: { notifications: Resource<NotificationList | undefined> }) {
+  const items = mostSevereFirst(notifications.data?.items ?? []);
+  const rest = items.length - attentionLimit;
   return (
-    <Loaded resource={resource} what={t('notifications.what')}>
-      {(list) => {
-        if (!list) return null;
-        const shown = list.items.slice(0, widgetLimit);
-        return shown.length === 0 ? <Text size="sm" c="dimmed">{t('notifications.none')}</Text> : (
-          <Stack gap="xs">
-            {shown.map((item) => {
-              const { subject } = notificationTexts(item);
+    <>
+      <ReadFailed notifications={notifications} />
+      {items.length > 0 && (
+        <Paper component="section" withBorder p="md" aria-labelledby="needs-attention" style={{ overflowWrap: 'anywhere' }}>
+          <Title order={3} size="h5" mb="sm" id="needs-attention">{t('dashboard.attention.title')}</Title>
+          <ul className="plain-list">
+            {items.slice(0, attentionLimit).map((item) => {
+              const { subject, detail } = notificationTexts(item);
               return (
-                <div key={item.id}>
-                  <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start">
-                    {subject && <Text size="sm" fw={600}>{subject}</Text>}
+                <li key={item.id}>
+                  <Group gap="xs" wrap="nowrap" align="baseline">
                     <SeverityBadge severity={item.severity} />
+                    {isSafeAppLink(item.link)
+                      ? <Anchor component={Link} to={item.link} size="sm" fw={600}>{subject || t('notifications.open')} <span aria-hidden="true">→</span></Anchor>
+                      : subject && <Text size="sm" fw={600}>{subject}</Text>}
                   </Group>
-                  <Text size="xs" c="dimmed" className="tabular">{formatTimestamp(item.updated, timeZone)} · {item.source}</Text>
-                </div>
+                  {/* The lines that name what failed come after a sentence about all of them. */}
+                  {detail && <Text size="sm" className="notification-detail" lineClamp={6}>{detail}</Text>}
+                </li>
               );
             })}
-            {list.items.length > widgetLimit && <Text size="xs" c="dimmed">{t('notifications.more', { count: list.items.length - widgetLimit })}</Text>}
-          </Stack>
-        );
-      }}
-    </Loaded>
+          </ul>
+          {rest > 0 && <Group mt="sm"><Anchor component={Link} to="/system/notifications" size="sm">{t('dashboard.attention.all', { count: rest })} <span aria-hidden="true">→</span></Anchor></Group>}
+        </Paper>
+      )}
+    </>
   );
 }

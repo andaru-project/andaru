@@ -33,6 +33,11 @@ export function highestSeverity(items: readonly Notification[]): NotificationSev
   return highest;
 }
 
+// mostSevereFirst keeps the engine's order, the newest first, among equals. A severity this page does not know comes last.
+export function mostSevereFirst(items: readonly Notification[]): Notification[] {
+  return items.toSorted((a, b) => (severityRank[b.severity] ?? 0) - (severityRank[a.severity] ?? 0));
+}
+
 // isSafeAppLink allows only single-slash in-app paths that a browser cannot read as another site's. The page's own
 // origin must come back from the URL parser itself: it drops tabs and new lines and reads a backslash as a slash, so
 // `/\t/host` and `/\host` are `//host`. Leading `//` is also rejected so same-origin protocol-relative URLs never reach
