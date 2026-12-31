@@ -7,7 +7,7 @@ Describe 'scripts/ci/release-notes.sh'
 
   notes() {
     printf '%s\n' '# Release notes' '' '## Next release' '' 'Later.' '' '## 1.2.0-rc.1' '' '**First.**' '' '### More' '' 'Last.' '' \
-      '## 1.2.0' '' ' ' '## 1.1.0' 'Old.' >"$file"
+      '## 1.2.0' '' ' ' '## 1x3x0' 'Mistyped.' '' '## 1.1.0' 'Old.' >"$file"
   }
   Before notes
 
@@ -25,23 +25,23 @@ Last."
     The output should equal 'Old.'
   End
 
+  It 'reads the notes of the repository when no file is given'
+    When run sh "$script" none
+    The status should equal 1
+    The stderr should include '/RELEASE-NOTES.md'
+    The stderr should not include 'cannot open'
+  End
+
   Parameters
     1.2.0
     1.2.0-rc.10
     1.2
-    1x1.0
+    1.3.0 # the file has 1x3x0
   End
 
   It "refuses $1, whose section is empty or missing"
     When run sh "$script" "$1" "$file"
     The status should equal 1
     The stderr should include "no notes under \"## $1\""
-  End
-
-  It 'reads the notes of the repository when no file is given'
-    When run sh "$script" none
-    The status should equal 1
-    The stderr should include '/RELEASE-NOTES.md'
-    The stderr should not include 'cannot open'
   End
 End

@@ -710,4 +710,4 @@ jobs:
           files=$(cut -d' ' -f3- SHA256SUMS)
           # shellcheck disable=SC2086 # one argument per file
           gh release upload "$TAG" --clobber $files SHA256SUMS SHA256SUMS.cosign.bundle
-          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --notes "$notes" # the draft may be an older attempt's
