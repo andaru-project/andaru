@@ -51,6 +51,7 @@
       "values": {
         "feeds": [
           {
+            "allowOldTls": false,
             "basicPassword": "token",
             "basicUser": "user",
             "bindAddress": "192.0.2.9",
@@ -67,6 +68,7 @@
             "ownTime": true,
             "postScript": "",
             "preScript": "",
+            "skipCertificateCheck": false,
             "state": "enabled",
             "text": "",
             "typed": false,
@@ -75,6 +77,7 @@
             "weekday": 3
           },
           {
+            "allowOldTls": false,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
@@ -96,7 +99,8 @@
             "ownTime": false,
             "postScript": "",
             "preScript": "ip_pre_pfB_AWS_EU.star",
-            "state": "flex",
+            "skipCertificateCheck": false,
+            "state": "enabled",
             "text": "",
             "typed": false,
             "updateFrequency": "Never",
@@ -104,6 +108,7 @@
             "weekday": 7
           },
           {
+            "allowOldTls": false,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
@@ -120,6 +125,7 @@
             "ownTime": false,
             "postScript": "",
             "preScript": "",
+            "skipCertificateCheck": false,
             "state": "hold",
             "text": "",
             "typed": false,
@@ -128,6 +134,7 @@
             "weekday": 7
           },
           {
+            "allowOldTls": true,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
@@ -144,6 +151,7 @@
             "ownTime": false,
             "postScript": "",
             "preScript": "",
+            "skipCertificateCheck": true,
             "state": "enabled",
             "text": "",
             "typed": false,
@@ -152,6 +160,7 @@
             "weekday": 7
           },
           {
+            "allowOldTls": false,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
@@ -168,6 +177,7 @@
             "ownTime": false,
             "postScript": "",
             "preScript": "",
+            "skipCertificateCheck": false,
             "state": "enabled",
             "text": "198.51.100.0/24\n",
             "typed": true,
@@ -274,6 +284,7 @@
       "values": {
         "feeds": [
           {
+            "allowOldTls": false,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
@@ -290,6 +301,7 @@
             "ownTime": false,
             "postScript": "",
             "preScript": "",
+            "skipCertificateCheck": false,
             "state": "enabled",
             "text": "2001:db8::/32\nhost.example\n",
             "typed": true,
@@ -429,5 +441,5 @@
       }
     }
   },
-  "revision": 1833711036899104
+  "revision": 1249628247608224
 }

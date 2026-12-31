@@ -150,6 +150,23 @@ it('disables Confirm and Roll back while a request runs', async () => {
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
+it('offers Confirm for the next apply while a request for the one before it hangs', async () => {
+  let fail: (error: Error) => void = () => {};
+  fetchRoutes({
+    'POST /api/v1/applies/2/rollback': () => new Promise<Response>((_, reject) => { fail = reject; }),
+    'POST /api/v1/applies/3/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 3 } } }),
+  });
+  const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
+  await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  rerender(notice(awaiting('2026-11-21T12:10:00Z', '3')));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(await screen.findByText('The time to confirm apply 3 has ended; it is being rolled back.')).toBeInTheDocument();
+  // What becomes of the first request does not take that away.
+  await act(async () => { fail(new TypeError('Failed to fetch')); });
+  expect(screen.getByText('The time to confirm apply 3 has ended; it is being rolled back.')).toBeInTheDocument();
+});
+
 it('drops an error once the notice shows another apply', async () => {
   fetchRoutes({ 'POST /api/v1/applies/2/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 2 } } }) });
   const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
