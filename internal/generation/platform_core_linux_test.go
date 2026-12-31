@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
@@ -492,9 +491,6 @@ func standInEncrypted(t *testing.T, host, answer string) (asked func() []string)
 
 	https := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		packet, _ := io.ReadAll(r.Body)
-		if r.Method == http.MethodGet {
-			packet, _ = base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
-		}
 		if r.URL.Path != "/dns-query" {
 			http.NotFound(w, r)
 			return

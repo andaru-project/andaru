@@ -29,7 +29,7 @@ Andaru models networking in three clean layers:
   static leases, and automatic registration of client hostnames in local DNS.
 - **DNS (`Network › DNS`):** pfBlockerNG's `pfB-DNS` answers DNS. In recursive mode, Unbound
   resolves for it and checks DNSSEC. In forward mode, `pfB-DNS` asks the upstream servers, over
-  plain DNS or DNS over TLS, HTTPS or QUIC, and Unbound does not run. `pfB-DNS` does not check
+  plain DNS or encrypted over TLS, HTTPS or QUIC, and Unbound does not run. `pfB-DNS` does not check
   DNSSEC itself, relying on the upstream servers for that. If you want DNSSEC checked, enter only
   servers that check it, because `pfB-DNS` asks the next server when one answers with a failure. Use
   an encrypted protocol too, because someone on the way can change the answers of plain DNS.

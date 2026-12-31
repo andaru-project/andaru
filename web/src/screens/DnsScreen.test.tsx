@@ -235,7 +235,7 @@ describe('DnsScreen', () => {
   });
 
   it.each([
-    ['HTTPS', 'doh', 'DNS over HTTPS. The port is 443 unless the address has another. The server has to answer at the path /dns-query.'],
+    ['HTTPS', 'doh', 'DNS over HTTPS. The server has to answer at the path /dns-query. The port is 443 unless the address has another.'],
     ['QUIC', 'doq', 'DNS over QUIC. The port is UDP 853 unless the address has another.'],
   ])('switches the upstreams to %s, which needs the TLS server name', async (label, protocol, help) => {
     let putBody: Record<string, unknown> | undefined;
@@ -731,6 +731,23 @@ describe('dnsEdit helpers', () => {
       searchDomains: ['home.arpa', 'lab.example'],
       registerLeases: false,
     });
+  });
+
+  it.each(['dot', 'doh', 'doq'] as const)('keeps a %s row that has only a TLS name, and asks for its address', (protocol) => {
+    const draft = {
+      mode: 'forward' as const,
+      protocol,
+      upstreams: [
+        { key: newRowKey(), address: '1.1.1.1', tlsName: 'dns.example' },
+        { key: newRowKey(), address: '', tlsName: 'dns.example' },
+      ],
+      segments: ['seg_lan'],
+      virtualAddresses: [],
+      localDomain: 'home.arpa',
+      searchDomains: '',
+      registerLeases: false,
+    };
+    expect([...checkDns(pruneDnsDraft(draft)).keys()]).toEqual(['upstreams/1/address']);
   });
 
   it('maps server DNS error pointers and falls back unrendered paths to top-level banner', () => {
