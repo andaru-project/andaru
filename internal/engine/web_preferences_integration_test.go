@@ -16,6 +16,8 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
@@ -49,7 +51,12 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	liveGenerationFixture(t, ctx, stateDir, configuration)
 	const origin = "https://router.example"
 	onTrial, unreadable := false, error(nil)
-	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }, readTrial: func() (bool, error) { return onTrial, unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
+	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() *msg.Error {
+		if onTrial {
+			return update.ErrTrial
+		}
+		return nil
+	}, readTrial: func() (bool, error) { return onTrial, unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
 	signIn := func(name string) identity.LoginResult {
 		t.Helper()
 		var login identity.LoginResult

@@ -3,6 +3,9 @@ import { t } from '../i18n';
 import { randomHex } from '../secrets';
 import type { TargetConfig, TargetWrite } from './api';
 
+// The engine's own target, this firewall: built in, so it is neither edited nor removed.
+export const localTarget = 'local';
+
 /** The values of a driver's fields, by the name the engine knows each by. */
 type Values = Record<string, string | boolean>;
 

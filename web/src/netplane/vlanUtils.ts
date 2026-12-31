@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readingOf, type Unread, unreadOfVlan } from './reading';
 import type { KeyboardEvent } from 'react';
 import type {
   Client,
@@ -122,13 +123,16 @@ export function vlanLabel(vlansById: Map<number, VLANFlowVLAN>, vid: number, lon
   return long ? `VLAN ${vid} · ${v.name}` : `${vid} · ${v.name}`;
 }
 
-export type VlanHealth = 'leak' | 'dead_end' | 'mismatch' | 'unverified' | 'ok';
+export type VlanHealth = 'leak' | 'dead_end' | 'mismatch' | 'failed' | 'reading' | 'unverified' | 'ok';
 
-export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[]): VlanHealth {
+/** What is known of a VLAN: a problem that was found always counts, and it is ok only once all of its devices were read. */
+export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[], unread: Unread[]): VlanHealth {
   const vf = findings.filter((f) => f.vlans.includes(vlan.id));
   if (vf.some((f) => f.kind === 'leak')) return 'leak';
   if (vf.some((f) => f.kind === 'dead_end')) return 'dead_end';
   if (vf.some((f) => f.kind === 'tag_mismatch')) return 'mismatch';
+  const reading = readingOf(unreadOfVlan(unread, vlan));
+  if (reading !== 'read') return reading;
   if (vlan.hops.some((h) => h.state === 'unverified')) return 'unverified';
   return 'ok';
 }

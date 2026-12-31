@@ -23,6 +23,7 @@ import {
 } from '../api';
 import { t } from '../../i18n';
 import { VlanChip } from '../components/Badges';
+import { emptyText, unreadForClients, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
   type ColorPair,
@@ -40,6 +41,7 @@ interface Props {
 }
 
 export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColors }: Props) {
+  const unread = useUnread();
   const [query, setQuery] = useState('');
   const [connType, setConnType] = useState<string>('all');
   const [vlanFilter, setVlanFilter] = useState<string>('all');
@@ -205,7 +207,7 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
                 <Table.Tr>
                   <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed">
-                      {clients.length === 0 ? t('netplane.clients.empty') : t('netplane.clients.noMatch')}
+                      {clients.length === 0 ? emptyText(unreadForClients(unread), [...devicesById.values()], t('netplane.clients.empty')) : t('netplane.clients.noMatch')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>

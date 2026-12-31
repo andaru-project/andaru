@@ -38,6 +38,7 @@ import {
   lagGroupOf,
   modeShort,
 } from '../vlanUtils';
+import { unreadForLinks, unreadOf, useUnread } from '../reading';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
 
@@ -93,6 +94,8 @@ export function PortFaceplate({
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
   const sortedLinks = useMemo(() => [...links].sort((a, b) => a.index - b.index), [links]);
+  const unread = useUnread();
+  const farEndRead = unreadOf(unreadForLinks(unread), [device.id]).length === 0;
   const [hlVlan, setHlVlan] = useState<number | null>(null);
 
   // An address may name a group of ports, as the topology does for its members, or a port the device does not have. No
@@ -347,7 +350,7 @@ export function PortFaceplate({
                       />
                     ) : (
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {selected.label || (topology ? t('netplane.port.endpoint') : '—')}
+                        {selected.label || (topology ? t(farEndRead ? 'netplane.port.endpoint' : 'netplane.port.endpointUnknown') : '—')}
                       </Text>
                     )}
                   </div>
