@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
@@ -654,6 +654,152 @@ describe('TopologyView', () => {
     const naturalW = Number(svg.getAttribute('viewBox')?.split(' ')[2]);
     expect(naturalW).toBeGreaterThan(760);
     expect(svg.style.minWidth).toBe(`${naturalW}px`);
+  });
+
+  describe('a link that passes other devices of its row', () => {
+    // Four devices in one row, and one below the second.
+    const row = ['a', 'b', 'c', 'd'];
+    const client = { mac: '52:54:00:00:00:01', ips: [], online: true, connection_type: 'wired' as const, attached_device_id: 'b', attached_link: 'p1', last_seen: '2026-01-01T00:00:00Z' };
+    const draw = (edges: TopologyEdge[], showClients = false) => {
+      cleanup();
+      wrap(
+        <TopologyView
+          graph={{ ...graph, root_ids: row, nodes: [...row, 'below'].map(node), edges: [edge('down', 'b', 'below'), ...edges] }}
+          state={{ ...emptyState, clients: [client] }}
+          flow={null}
+          devicesById={new Map()}
+          vlanOverlay={null}
+          showClients={showClients}
+          showEvidence={false}
+          selection={null}
+          onSelect={() => {}}
+        />,
+      );
+    };
+    const box = (id: string) => {
+      const [x, y] = screen.getByRole('button', { name: `Select ${id}` }).getAttribute('transform')!.match(/[\d.]+/g)!.map(Number);
+      return { x, y, right: x + 200, bottom: y + 68, middle: x + 100 };
+    };
+    const link = (id: string) => {
+      const button = screen.getByRole('button', { name: `Inspect link ${id}a↔${id}b` });
+      const label = button.querySelector('text')!.previousElementSibling!;
+      const [x, y, width] = ['x', 'y', 'width'].map((name) => Number(label.getAttribute(name)));
+      const path = button.querySelector('.np-lane-focus')!.getAttribute('d')!;
+      const [, x1, top, flat, x2, end] = path.match(/^M ([\d.]+) ([\d.]+) V [\d.]+ Q [\d.]+ ([\d.]+), .* H [\d.]+ Q .* ([\d.]+) [\d.]+ V ([\d.]+)$/)?.map(Number) ?? [];
+      return { path, x1, x2, top, end, flat, label: { left: x, right: x + width, middle: y + 10 } };
+    };
+
+    it('runs flat below them, with its label in a gap between two', () => {
+      draw([edge('e1', 'c', 'a')]);
+      const { x1, x2, top, end, flat, label } = link('e1');
+      expect([top, end]).toEqual([box('a').bottom, box('c').bottom]);
+      expect(flat).toBe(box('b').bottom + 28);
+      expect(x1).toBeGreaterThan(box('a').middle);
+      expect(x1).toBeLessThan(box('a').right);
+      expect(x2).toBeGreaterThan(box('c').x);
+      expect(x2).toBeLessThan(box('c').middle);
+      expect(label.middle).toBe(flat);
+      expect((label.left + label.right) / 2).toBe((box('a').right + box('b').x) / 2);
+      // With two devices between the ends, the gap is the one in the middle.
+      draw([edge('e1', 'a', 'd')]);
+      const wide = link('e1').label;
+      expect((wide.left + wide.right) / 2).toBe((box('b').right + box('c').x) / 2);
+    });
+
+    it('is not drawn so between neighbours', () => {
+      draw([edge('e1', 'a', 'b')]);
+      expect(link('e1').flat).toBeUndefined();
+      // And without lanes, a link to the next row bends right away.
+      const { bottom, middle } = box('b');
+      expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom} C`));
+    });
+
+    const five = [...row, 'e'];
+    const drawFive = (edges: TopologyEdge[]) => {
+      cleanup();
+      wrap(<TopologyView graph={{ ...graph, root_ids: five, nodes: five.map(node), edges }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
+    };
+
+    it('gets a deeper lane than each shorter one it overlaps, and shares a lane with one beside it', () => {
+      draw([edge('e1', 'a', 'd'), edge('e2', 'a', 'c'), edge('e3', 'b', 'd'), edge('e4', 'a', 'c')]);
+      const { bottom } = box('a');
+      expect(['e2', 'e4', 'e3', 'e1'].map((id) => link(id).flat - bottom)).toEqual([28, 54, 80, 106]);
+      // Those that leave a device on one side do not cross: the deepest is outside.
+      expect(link('e1').x1).toBeLessThan(link('e4').x1);
+      expect(link('e4').x1).toBeLessThan(link('e2').x1);
+      expect(link('e1').x2).toBeGreaterThan(link('e3').x2);
+      // No line runs over the label of a lane: what comes later is drawn on top.
+      const drawn = screen.getAllByRole('button', { name: /^Inspect link/ }).map((button) => /link (\w+)a↔/.exec(button.getAttribute('aria-label')!)![1]);
+      expect(drawn).toEqual(['down', 'e1', 'e3', 'e4', 'e2']);
+      drawFive([edge('e1', 'a', 'c'), edge('e2', 'c', 'e')]);
+      expect(link('e1').flat).toBe(box('a').bottom + 28);
+      expect(link('e2').flat).toBe(link('e1').flat);
+    });
+
+    it('takes the first free lane, though one beside it is deeper', () => {
+      drawFive([edge('e1', 'a', 'c'), edge('e2', 'b', 'd'), edge('e3', 'c', 'e'), edge('e4', 'a', 'e')]);
+      expect(['e1', 'e2', 'e3', 'e4'].map((id) => link(id).flat - box('a').bottom)).toEqual([28, 54, 28, 80]);
+    });
+
+    it('has a label that does not reach the next one in its lane, whatever a neighbour calls its port', () => {
+      drawFive([edge('e1', 'a', 'c'), { ...edge('e2', 'c', 'e'), to_link: 'x'.repeat(255) }]);
+      const pill = screen.getByText(/xxx…$/).previousElementSibling!;
+      expect(Number(pill.getAttribute('x'))).toBeGreaterThan(link('e1').label.right);
+    });
+
+    it('is none to a device of another row, however far to the side', () => {
+      draw([edge('e1', 'd', 'below')]);
+      expect(link('e1').flat).toBeUndefined();
+      expect(link('e1').path).toContain(' C ');
+    });
+
+    it('leaves below the device, however many leave there', () => {
+      const many = Array.from({ length: 9 }, (_, i) => `e${i + 1}`);
+      draw(many.map((id) => edge(id, 'a', 'c')));
+      const starts = many.map((id) => link(id).x1);
+      const ends = many.map((id) => link(id).x2);
+      expect(new Set(starts).size).toBe(9);
+      // Beside three parallel links to the next row, of which the outer one is 17 from the middle.
+      expect(Math.min(...starts) - box('a').middle).toBeGreaterThan(25);
+      expect(Math.max(...starts)).toBeLessThan(box('a').right);
+      expect(Math.min(...ends)).toBeGreaterThan(box('c').x);
+      expect(Math.max(...ends)).toBeLessThan(box('c').middle);
+    });
+
+    it('takes room and lanes in its own row only', () => {
+      const low = ['l1', 'l2', 'l3'];
+      const two = (edges: TopologyEdge[]) => {
+        cleanup();
+        wrap(<TopologyView graph={{ ...graph, root_ids: row, nodes: [...row, ...low].map(node), edges: [...low.map((id, i) => edge(`c${i}`, row[i], id)), ...edges] }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
+        return Number(screen.getByRole('group', { name: /topology graph/ }).getAttribute('viewBox')!.split(' ')[3]);
+      };
+      const plain = two([]);
+      expect(two([edge('e1', 'l1', 'l3')])).toBe(plain + 26);
+      const alone = link('e1').x1 - box('l1').x;
+      expect(two([edge('e1', 'l1', 'l3'), edge('e2', 'a', 'd')])).toBe(plain + 52);
+      expect(link('e1').flat).toBe(box('l1').bottom + 28);
+      expect(link('e2').flat).toBe(box('a').bottom + 28);
+      expect(link('e1').x1 - box('l1').x).toBe(alone);
+      two([edge('e1', 'l1', 'l3'), edge('e2', 'a', 'd'), edge('e3', 'a', 'c')]);
+      expect(link('e1').x1 - box('l1').x).toBe(alone);
+    });
+
+    it('moves what is below the row down, which its links reach straight past the lanes', () => {
+      const height = () => Number(screen.getByRole('group', { name: /topology graph/ }).getAttribute('viewBox')!.split(' ')[3]);
+      const clients = () => Number(/translate\([\d.]+, ([\d.]+)\)/.exec(screen.getByText('1 online client').parentElement!.getAttribute('transform')!)![1]);
+      draw([], true);
+      const before = { below: box('below').y, height: height(), clients: clients() };
+      draw([edge('e1', 'a', 'c'), edge('e2', 'a', 'd')], true);
+      expect({ below: box('below').y - 52, height: height() - 52, clients: clients() - 52 }).toEqual(before);
+      const { bottom, middle } = box('b');
+      expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom + 66} C`));
+      expect(document.querySelector(`path[d^="M ${middle} ${bottom} v 66 L"]`)).toBeInTheDocument();
+      // Under the links, as it can run over their labels.
+      const clientLine = document.querySelector('path[d*=" v 66 L"]')!;
+      expect(clientLine.compareDocumentPosition(screen.getAllByRole('button', { name: /^Inspect link/ })[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // Past the label of the deepest lane.
+      expect(bottom + 66).toBeGreaterThan(link('e2').label.middle + 10);
+    });
   });
 });
 
