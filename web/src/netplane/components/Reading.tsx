@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Alert, Anchor, Badge, type BadgeProps, Button, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Badge, type BadgeProps, Stack, Text } from '@mantine/core';
 import { type ReactNode, use, useState } from 'react';
 import { Link } from 'react-router';
 import { t } from '../../i18n';
+import { ReloadButton } from '../../screens/ReloadButton';
 import { formatTimestamp, useTimeZone } from '../../timezone';
 import { deviceNames, FailedReadsContext, namedAtMost, type Part, type Reading, readingText, unreadWhole, useUnread } from '../reading';
 import { netplanePath } from '../routing';
@@ -26,12 +27,13 @@ export function ReadingBadge({ reading, text = readingText(reading), compact = f
 
 function FailedRead({ text, error, first }: { text: string; error: string; first: boolean }) {
   const { retry } = use(FailedReadsContext);
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const reload = () => { setLoading(true); void retry().finally(() => setLoading(false)); };
   return (
     <Alert color={first ? 'red' : 'yellow'} role={first ? 'alert' : 'status'} title={text}>
       <Stack gap="xs" align="flex-start">
         <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{error}</Text>
-        <Button size="xs" variant="default" loading={busy} onClick={() => { setBusy(true); void retry().finally(() => setBusy(false)); }}>{t('netplane.reads.retry')}</Button>
+        <ReloadButton resource={{ loading, reload }}>{t('netplane.reads.retry')}</ReloadButton>
       </Stack>
     </Alert>
   );
@@ -52,7 +54,7 @@ export function AllFailedNotice() {
   const { failed, all } = use(FailedReadsContext);
   const timeZone = useTimeZone();
   if (!all) return null;
-  const from = Object.values(failed).flatMap((read) => read.from ?? []).sort()[0];
+  const from = [failed.state, failed.topology, failed.flow].flatMap((read) => read?.from ?? []).sort()[0];
   return <FailedRead error={failed.state?.error ?? ''} first={!from} text={from ? t('netplane.reads.allAgain', { time: formatTimestamp(from, timeZone) }) : t('netplane.reads.all')} />;
 }
 

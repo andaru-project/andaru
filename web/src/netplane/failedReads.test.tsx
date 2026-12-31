@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { MantineProvider } from '@mantine/core';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { api, type Device, type NetworkState, type TargetConfig, type VLANFlow } from './api';
 import { FleetWorkspace } from './FleetWorkspace';
+import { emptyText, numberNote, unreadParts, vlanReadingText } from './reading';
+import { useFleetData } from './useFleetData';
 
 const router: Device = { id: 'router', name: 'Router', driver: 'openwrt', target_id: 't', role: 'switch', macs: [], firmware: {}, uptime_sec: 1, online: true, last_seen: '2026-01-01T00:00:00Z', capabilities: [], system_stats: {}, sensors: [] };
 const state: NetworkState = { ...emptyState, devices: [router] };
@@ -99,6 +101,22 @@ describe('a page of which one read failed', () => {
     expect(said()).toEqual([]);
   });
 
+  it('keeps the focus: on the button when the read fails again, else on the heading of the page', async () => {
+    answer(['topology']);
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
+    render(<MantineProvider><MemoryRouter initialEntries={['/']}><main><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview /></main></MemoryRouter></MantineProvider>);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    act(() => again.focus());
+    await act(async () => { fireEvent.click(again); });
+    await waitFor(() => expect(again).toBeEnabled());
+    expect(again).toHaveFocus();
+    answer([]);
+    await act(async () => { fireEvent.click(again); });
+    await waitFor(() => expect(again).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+  });
+
   it('shows no number on the Overview for what was not read', async () => {
     const value = (title: string) => within(screen.getByText(title).closest('button')!);
     await open('/', ['topology']);
@@ -107,6 +125,7 @@ describe('a page of which one read failed', () => {
     expect(value('Devices online').getByText('1 / 1')).toBeInTheDocument();
     expect(value('VLAN health').getByText('Clean')).toBeInTheDocument();
     await open('/', ['state']);
+    expect(screen.queryByText('No VLAN flow report yet')).not.toBeInTheDocument(); // it was read
     for (const title of ['Devices online', 'Active clients']) expect(value(title).getByText('—')).toBeInTheDocument();
     await open('/', ['flow']);
     expect(value('VLAN health').getByText('Not fully checked')).toBeInTheDocument();
@@ -143,6 +162,12 @@ describe('the pages when every read failed', () => {
     expect(screen.getAllByText('net10').length).toBeGreaterThan(0);
   });
 
+  it('do not claim to show something for a list of the devices that was read before', async () => {
+    await open('/network/topology', ['state', 'topology', 'flow']);
+    await refresh(all);
+    expect(said()).toEqual(['The network could not be read']);
+  });
+
   it('say it once on the page of a device too', async () => {
     vi.spyOn(api, 'getDevice').mockRejectedValue(new Error('no device'));
     await open('/network/devices/router', all);
@@ -165,6 +190,24 @@ describe('the list of the device connections', () => {
     expect(screen.getByText('Attic')).toBeInTheDocument();
     expect(add()).toBeInTheDocument();
     expect(said()).toEqual(['The network could not be read']);
+  });
+
+  it('says that it failed, and shows again, while the state is still being read', async () => {
+    answer(['targets']);
+    vi.mocked(api.getState).mockReturnValue(new Promise(() => {}));
+    mount('/devices', { overview: false });
+    await waitFor(() => expect(said()).toEqual([words.targets]));
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    answer([]);
+    vi.mocked(api.getState).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Attic')).toBeInTheDocument();
+    expect(said()).toEqual([]);
+  });
+
+  it('is not asked for by whoever may not see it', async () => {
+    await open('/network/devices', [], { canReadTargets: false });
+    expect(api.listTargets).not.toHaveBeenCalled();
   });
 
   it('says for itself that it could not be read, and calls no list empty', async () => {
@@ -207,5 +250,98 @@ describe('Device ping', () => {
     answer([]);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Device' })).toHaveAttribute('placeholder', 'No devices support ping'));
+  });
+});
+
+describe('a refresh', () => {
+  // Each read is answered by hand: its answers in the order in which they were asked for.
+  const byHand = () => {
+    const asked: Record<Name, { answer(value: unknown): void; fail(): void }[]> = { state: [], topology: [], flow: [], targets: [] };
+    for (const name of all) {
+      const call = vi.spyOn(api, calls[name]) as unknown as { mockImplementation(f: () => Promise<unknown>): void };
+      call.mockImplementation(() => new Promise((resolve, reject) => { asked[name].push({ answer: resolve, fail: () => reject(new Error(`no ${name}`)) }); }));
+    }
+    const settle = (n: number, how: Partial<Record<Name, unknown>> = {}) => act(async () => {
+      // The topology and the flow are asked for once the state is answered.
+      const at = { targets: n, state: n, topology: asked.topology.length, flow: asked.flow.length };
+      for (const name of ['targets', 'state', 'topology', 'flow'] as const) {
+        await vi.waitFor(() => expect(asked[name].length).toBeGreaterThan(at[name]));
+        const read = asked[name][at[name]];
+        if (how[name] === 'fail') read.fail(); else read.answer(how[name] ?? values[name]);
+      }
+    });
+    return { asked, settle };
+  };
+
+  it('that a newer one overtook changes nothing, whether it was read or not', async () => {
+    const { asked, settle } = byHand();
+    const { result } = renderHook(() => useFleetData());
+    act(() => { void result.current.refresh(); });
+    await settle(1);
+    expect(result.current.targets).toEqual([attic]);
+    expect(result.current.failed).toEqual({});
+    const shown = result.current;
+    await settle(0, { targets: 'fail', state: { ...state, devices: [] }, topology: 'fail', flow: 'fail' });
+    expect(asked.state).toHaveLength(2);
+    expect(result.current.failed).toEqual({});
+    expect(result.current.state).toBe(shown.state);
+    expect(result.current.refreshNonce).toBe(shown.refreshNonce);
+    act(() => { void result.current.refresh(); void result.current.refresh(); });
+    await settle(3);
+    await settle(2, { targets: [] });
+    expect(result.current.targets).toEqual([attic]);
+  });
+
+  it('ends for whoever asked for it before the next one that is due', async () => {
+    const { asked, settle } = byHand();
+    const { result } = renderHook(() => useFleetData());
+    await settle(0);
+    const ended = vi.fn();
+    act(() => { void result.current.refresh().then(ended); });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(asked.state).toHaveLength(2);
+    await settle(1);
+    expect(ended).toHaveBeenCalled();
+    expect(asked.state).toHaveLength(3);
+  });
+
+  it('of which a part failed still makes the page of a device read again', async () => {
+    answer([]);
+    const { result } = renderHook(() => useFleetData());
+    await waitFor(() => expect(result.current.refreshed).toBe(true));
+    const before = result.current.refreshNonce;
+    answer(['flow']);
+    await act(() => result.current.refresh());
+    expect(result.current.failed).toEqual({ flow: { error: 'no flow', from: expect.any(String) } });
+    expect(result.current.refreshNonce).toBe(before + 1);
+  });
+
+  it('that never reached the server says so in the language of the page', async () => {
+    answer([]);
+    vi.mocked(api.getTopology).mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => useFleetData());
+    await waitFor(() => expect(result.current.failed.topology).toBeDefined());
+    expect(result.current.failed.topology?.error).not.toContain('Failed to fetch');
+  });
+});
+
+describe('what a failed read means for a verdict', () => {
+  const error = 'x';
+  it('nothing, when it is the list of the devices: the state tells which of them were read', () => {
+    expect(unreadParts({ targets: { error } })).toEqual([]);
+    expect(unreadParts({ state: { error }, targets: { error } })).toHaveLength(1);
+  });
+
+  it('that a list is as empty as it was, when it was read before', () => {
+    expect(emptyText(unreadParts({ state: { error } }), [router], 'None')).toBe('Could not be read');
+    expect(emptyText(unreadParts({ state: { error, from: '2026-01-01T00:00:00Z' } }), [router], 'None')).toBe('None');
+    expect(numberNote(unreadParts({ state: { error, from: '2026-01-01T00:00:00Z' } }), [router])).toBe('');
+  });
+
+  it('that a VLAN is not fully checked, and it counts as no device', () => {
+    const parts = unreadParts({ flow: { error } });
+    expect(vlanReadingText(10, parts)).toBe('Not fully checked');
+    const device = { id: 'x', name: 'Attic', deviceIds: [], failed: true, gone: false };
+    expect(vlanReadingText(10, [...parts, device])).toBe(vlanReadingText(10, [device]));
   });
 });

@@ -102,8 +102,10 @@ export function useFleetData({
   const targets = targetList ?? noTargets;
   const [events, setEvents] = useState<NetplaneEvent[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
-  // What the last refresh could not read; null before the first one ended.
-  const [failed, setFailed] = useState<FailedReads | null>(null);
+  // What the last refresh could not read; null before the first one ended. The list of the targets tells it on its own.
+  const [failedRest, setFailedRest] = useState<FailedReads | null>(null);
+  const [failedTargets, setFailedTargets] = useState<FailedReads['targets']>();
+  const failed = useMemo<FailedReads>(() => ({ ...failedRest, ...(failedTargets && { targets: failedTargets }) }), [failedRest, failedTargets]);
   const readAt = useRef<Partial<Record<Part, string>>>({});
   const [pollErr, setPollErr] = useState<string | null>(null);
   const [pollBusy, setPollBusy] = useState(false);
@@ -113,56 +115,56 @@ export function useFleetData({
   const inFlight = useRef(0);
   const pendingBackground = useRef(false);
 
-  const runRefresh = useCallback(async (initialBackground: boolean) => {
-    let background = initialBackground;
-    while (true) {
-      const gen = ++refreshGen.current;
-      const opts = background ? { background: true } : undefined;
-      inFlight.current++;
-      try {
-        const missing: FailedReads = {};
-        let signedOut = false;
-        // Reads one part, and answers with what shows it. What is there already stays when it fails.
-        const read = async <T,>(part: Part, request: Promise<T>, show: (value: T) => void) => {
-          try {
-            const value = await request;
-            return () => {
-              readAt.current[part] = new Date().toISOString();
-              show(value);
-            };
-          } catch (e) {
-            signedOut ||= e instanceof ApiError && e.status === 401;
-            missing[part] = { error: failureText(e), from: readAt.current[part] };
-            return () => {};
-          }
-        };
-        // The list of the devices to connect to waits for nothing else.
-        const list = canReadTargets && read('targets', api.listTargets(opts), setTargetList).then((show) => { if (gen === refreshGen.current) show(); });
-        // First: what it calls read is then in what is solved from the devices after it.
-        const showState = await read('state', api.getState(opts), setState);
-        // The page goes away: whatever else it asked would only be refused too.
-        if (signedOut) return;
-        const [showTopology, showFlow] = await Promise.all([
-          read('topology', api.getTopology(opts), setTopology),
-          read('flow', api.getVLANFlow(opts), setFlow),
-          list,
-        ]);
-        if (gen === refreshGen.current) {
-          showState();
-          showTopology();
-          showFlow();
-          setFailed(missing);
-          setRefreshNonce((n) => n + 1);
+  const runRefresh = useCallback(async function run(background: boolean) {
+    const gen = ++refreshGen.current;
+    const opts = background ? { background: true } : undefined;
+    inFlight.current++;
+    try {
+      const missing: FailedReads = {};
+      let signedOut = false;
+      // Reads one part, and answers with what shows it. What is there already stays when it fails.
+      const read = async <T,>(part: Part, request: Promise<T>, show: (value: T) => void) => {
+        try {
+          const value = await request;
+          return () => {
+            readAt.current[part] = new Date().toISOString();
+            show(value);
+          };
+        } catch (e) {
+          signedOut ||= e instanceof ApiError && e.status === 401;
+          missing[part] = { error: failureText(e), from: readAt.current[part] };
+          return () => {};
         }
-      } finally {
-        inFlight.current--;
+      };
+      // The list of the devices to connect to waits for nothing else.
+      const list = canReadTargets && read('targets', api.listTargets(opts), setTargetList).then((show) => {
+        if (gen !== refreshGen.current) return;
+        show();
+        setFailedTargets(missing.targets);
+      });
+      // First: what it calls read is then in what is solved from the devices after it.
+      const showState = await read('state', api.getState(opts), setState);
+      // The page goes away, or another tab signed in and the next poll reads: what else it asks now would be refused too.
+      if (signedOut) return;
+      const [showTopology, showFlow] = await Promise.all([
+        read('topology', api.getTopology(opts), setTopology),
+        read('flow', api.getVLANFlow(opts), setFlow),
+        list,
+      ]);
+      if (gen === refreshGen.current) {
+        showState();
+        showTopology();
+        showFlow();
+        setFailedRest({ state: missing.state, topology: missing.topology, flow: missing.flow });
+        setRefreshNonce((n) => n + 1);
       }
-      if (inFlight.current === 0 && pendingBackground.current) {
-        pendingBackground.current = false;
-        background = true;
-        continue;
-      }
-      return;
+    } finally {
+      inFlight.current--;
+    }
+    // Whoever asked for this refresh does not wait for the next one: with slow answers, another is always due.
+    if (inFlight.current === 0 && pendingBackground.current) {
+      pendingBackground.current = false;
+      void run(true);
     }
   }, [canReadTargets]);
 
@@ -266,9 +268,10 @@ export function useFleetData({
     targetsRead: targetList !== null,
     events,
     sseConnected,
+    refreshed: failedRest !== null,
     failed,
     // The list of the targets shows other things, and counts only for itself.
-    allFailed: Boolean(failed?.state && failed.topology && failed.flow),
+    allFailed: Boolean(failed.state && failed.topology && failed.flow),
     pollErr,
     pollBusy,
     refreshNonce,

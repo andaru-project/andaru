@@ -7,7 +7,7 @@ import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
 import { configureNetplaneApi } from './api';
 import { AllFailedNotice, PartNotice, UnreadNotice } from './components/Reading';
-import { type FailedReads, FailedReadsContext, flowAsRead, type Part, UnreadContext } from './reading';
+import { FailedReadsContext, flowAsRead, type Part, UnreadContext } from './reading';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
 import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
@@ -36,7 +36,6 @@ export interface FleetWorkspaceProps {
   onConnection?: (connected: boolean) => void;
 }
 
-const noneFailed: FailedReads = {};
 
 // Standalone Netplane's paths from before its routes followed Andaru's.
 const oldPaths = ['topology', 'vlans', 'vlans/flow', 'devices', 'devices/:id', 'clients', 'diagnostics'];
@@ -68,7 +67,7 @@ export function FleetWorkspace({
   const base = overview ? 'network/' : '';
 
   const fleet = useFleetData({ canReadTargets, canPoll: canWrite });
-  const failed = fleet.failed ?? noneFailed;
+  const { failed } = fleet;
   const {
     devices,
     clients,
@@ -100,7 +99,7 @@ export function FleetWorkspace({
   const reads = useMemo(() => ({ failed, all: fleet.allFailed, retry: fleet.refresh }), [failed, fleet.allFailed, fleet.refresh]);
   // needs is the part without which a page has nothing to show. The others say for themselves where they are missing.
   const page = (title: string, needs: Part | null, show: () => ReactElement) => {
-    if (!fleet.failed) return <Loader aria-label={t('netplane.fleet.loading')} />;
+    if (!fleet.refreshed) return <Loader aria-label={t('netplane.fleet.loading')} />;
     if (needs ? read[needs] : state || topology || flow) return show();
     return (
       <Stack gap="md">

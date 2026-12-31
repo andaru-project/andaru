@@ -161,7 +161,7 @@ export function OverviewScreen({
           <FindingCounts
             findings={findings}
             gap={4}
-            empty={flow &&
+            empty={flow && (flowLoaded || vlanReading === 'read') &&
               <Text size="xs" c="dimmed">
                 {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
               </Text>
