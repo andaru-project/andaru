@@ -165,7 +165,7 @@ describe('the notice of the devices that were not read', () => {
   // The engine does not say how a device is called to whoever may not list them.
   it('counts the devices that this account may not know by name', async () => {
     await open('/network/clients', { devices: [router], unread: [{ ...failed, target_id: 't-router', device_ids: ['router'] }, ...unread(['x', 'y'])] }, { targets: [] });
-    expect(screen.getByText('Could not read Router and 2 devices.')).toBeInTheDocument();
+    expect(screen.getByText('Could not read Router and 2 more.')).toBeInTheDocument();
   });
 
   it.each([

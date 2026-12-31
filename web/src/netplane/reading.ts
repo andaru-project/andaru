@@ -114,10 +114,10 @@ export const namedAtMost = 3;
 /** Names in one text: all of them up to three, else three and how many more. Those without a name are only counted. */
 export function deviceNames(unread: Unread[], most = namedAtMost): string {
   const names = unread.flatMap(({ name }) => name ? [name] : []);
-  const list = new Intl.ListFormat(locale);
-  if (unread.length > most && names.length >= most) return t('netplane.reading.more', { names: new Intl.ListFormat(locale, { type: 'unit' }).format(names.slice(0, most)), count: unread.length - most });
-  const unnamed = unread.length - names.length;
-  return list.format(unnamed > 0 ? [...names, t('netplane.reading.unnamed', { count: unnamed })] : names);
+  if (names.length === 0) return t('netplane.reading.unnamed', { count: unread.length });
+  if (names.length === unread.length && names.length <= most) return new Intl.ListFormat(locale).format(names);
+  const first = names.slice(0, most);
+  return t('netplane.reading.more', { names: new Intl.ListFormat(locale, { type: 'unit' }).format(first), count: unread.length - first.length });
 }
 
 /** Which devices keep a verdict on a VLAN open, as a sentence. Those that failed outweigh those still being read. */

@@ -14,6 +14,7 @@ import { FindingCallout } from './components/ui';
 import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
 import { VlanFlowScreen } from './screens/VlanFlowScreen';
+import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey } from './vlanUtils';
@@ -341,6 +342,16 @@ describe('PortFaceplate', () => {
     expect(screen.queryByText('Access / endpoint')).not.toBeInTheDocument();
     rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
     expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['another device was never read', { deviceIds: [] }, 'Far end not known'],
+    ['its own neighbours could not be read', { deviceIds: ['sw1'], lacks: ['lldp' as const] }, 'Far end not known'],
+    ['its own VPNs could not be read', { deviceIds: ['sw1'], lacks: ['vpns' as const] }, 'Access / endpoint'],
+    ['another device fails, which was read before', { deviceIds: ['sw2'] }, 'Access / endpoint'],
+  ])('knows the far end of a port or says that it does not: %s', (_, unread, text) => {
+    wrap(<UnreadContext value={[{ id: 't2', failed: true, gone: false, ...unread }]}>{faceplate(four, { topology: emptyTopology })}</UnreadContext>);
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it('finds the peer of a group\'s port, whose link names the group', () => {
