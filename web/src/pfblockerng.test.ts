@@ -46,6 +46,9 @@ describe('pfblockerng', () => {
     const settings = { ...pfbDefaultSettings, maxmind: { account: '42', licenseKey: stored } } as PfbIPSettings;
     expect(settingsPayload(settings, {})).toMatchObject({ maxmind: { account: '42', licenseKey: {} } });
     expect(settingsPayload(settings, { maxmind: undefined }).maxmind).toBeUndefined();
+    const withCrowdSec = { ...pfbDefaultSettings, crowdsec: { enabled: true, url: 'http://c.example', key: stored } } as PfbIPSettings;
+    expect(settingsPayload(withCrowdSec, {}).crowdsec).toEqual({ enabled: true, url: 'http://c.example', key: {} });
+    expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/url')).keys()]).toEqual(['crowdsec/url']);
     expect(hasCountryAccess(settings)).toBe(true);
     expect(hasCountryAccess({ maxmind: { account: '42', licenseKey: { ...stored, isSet: false } } })).toBe(false);
     expect(hasCountryAccess(null)).toBe(false);

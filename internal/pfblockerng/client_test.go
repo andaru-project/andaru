@@ -272,7 +272,7 @@ func TestClientCrowdSec(t *testing.T) {
 	}
 	core.Answer["CrowdSecStatus"] = `{"running":true,"status":{"version":"1","start_time":100,"last_pull":160,"last_error_time":130,"last_error":"connection refused",
 		"banned":{"ipv4":{"total":12,"origins":{"crowdsec":12}},"ipv6":{"total":3,"origins":{}}}}}`
-	want := pfblockerng.CrowdSecStatus{Running: true, LastPull: 160, LastErrorTime: 130, LastError: "connection refused", BannedV4: 12, BannedV6: 3}
+	want := pfblockerng.CrowdSecStatus{Running: true, LastPull: 160, LastErrorTime: 130, BannedV4: 12, BannedV6: 3}
 	if s, err := c.CrowdSec(t.Context()); err != nil || s != want {
 		t.Errorf("%+v %v, not %+v", s, err, want)
 	}

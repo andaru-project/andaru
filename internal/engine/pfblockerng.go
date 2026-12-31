@@ -84,7 +84,7 @@ type pfbUpdates struct {
 	// failing is the last look's error, logged once.
 	failing string
 	// An open page repeats these reads, any number of them at once. Their errors are logged once too.
-	noStatus, noSchedule, noUnlocks lastError
+	noStatus, noSchedule, noUnlocks, noCrowdSec lastError
 }
 
 // lastError is how a read that is repeated failed last, so that the same error is not logged each time.

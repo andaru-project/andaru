@@ -61,6 +61,34 @@ type pfbStatus struct {
 	Feeds []pfbFeedView `json:"feeds"`
 	// Failures are the lists, feeds and countries that failed in the last Update that tried them, and what the lists share.
 	Failures []pfbFailureView `json:"failures"`
+	// CrowdSec is what Core's CrowdSec bouncer does, absent while the settings have it off.
+	CrowdSec *pfbCrowdSecView `json:"crowdsec,omitempty"`
+}
+
+type pfbCrowdSecView struct {
+	// Running is nil when Core does not say.
+	Running *bool `json:"running"`
+	// PulledAt is when the bouncer last read the server's decisions, and FailedAt when that last failed.
+	PulledAt *time.Time `json:"pulledAt"`
+	FailedAt *time.Time `json:"failedAt"`
+	// BannedV4 and BannedV6 are the addresses and networks that it blocks.
+	BannedV4 int `json:"bannedV4"`
+	BannedV6 int `json:"bannedV6"`
+}
+
+// crowdSec is what the CrowdSec bouncer does by a settings file that has it on.
+func (u *pfbUpdates) crowdSec(ctx context.Context, file pfblockerng.FileState) *pfbCrowdSecView {
+	if !file.CrowdSec {
+		return nil
+	}
+	s, err := u.core.CrowdSec(ctx)
+	if u.noCrowdSec.news(err) {
+		slog.WarnContext(ctx, "pfBlockerNG's CrowdSec status", "error", err)
+	}
+	if err != nil {
+		return &pfbCrowdSecView{}
+	}
+	return &pfbCrowdSecView{Running: &s.Running, PulledAt: unixTime(s.LastPull), FailedAt: unixTime(s.LastErrorTime), BannedV4: s.BannedV4, BannedV6: s.BannedV6}
 }
 
 type pfbUpdate struct {
@@ -113,6 +141,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	defer u.unlock()
 	out := pfbStatus{Lists: []pfbListView{}, Feeds: []pfbFeedView{}, Failures: []pfbFailureView{}}
 	seen, err := u.look(ctx)
+	out.CrowdSec = u.crowdSec(ctx, seen.file)
 	if errors.Is(err, errPfbOff) {
 		return out, nil
 	}

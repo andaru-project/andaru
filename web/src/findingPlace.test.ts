@@ -37,6 +37,7 @@ it.each([
     .map((setting) => [`/pfblockerng/ipSettings/${setting}`, 'pfBlockerNG › General', '/pfblockerng/general']),
   ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/ipSettings/maxmind/licenseKey', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip'],
+  ['/pfblockerng/ipSettings/crowdsec/key', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=crowdsec'],
   ['/pfblockerng/ipSettings/reputation/excludedCountries/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=reputation'],
   ['/pfblockerng/ipLists/0/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv4'],
   ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],

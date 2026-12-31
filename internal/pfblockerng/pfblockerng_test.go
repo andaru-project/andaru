@@ -1330,6 +1330,9 @@ func TestCrowdSec(t *testing.T) {
 	if got := parse(content).Projections["crowdsec"].Values; !reflect.DeepEqual(got, want) {
 		t.Errorf("Core is given %v, not %v", got, want)
 	}
+	if state, err := ReadFile([]byte(content)); err != nil || !state.CrowdSec || state.Lists {
+		t.Errorf("the file's state: %+v %v", state, err)
+	}
 	if strings.Contains(shown, "bouncer-key") || parse(shown).Projections["crowdsec"].Values["apiKey"] != "<redacted>" {
 		t.Errorf("the key is shown: %s", shown)
 	}
@@ -1342,6 +1345,9 @@ func TestCrowdSec(t *testing.T) {
 	// With a list: off is said too, and the revision, which is the token of an Update, does not follow CrowdSec.
 	lists := read(t)
 	plain, _ := lists.File(secrets, DNSOff)
+	if state, err := ReadFile([]byte(plain)); err != nil || state.CrowdSec || !state.Lists {
+		t.Errorf("the file's state without CrowdSec: %+v %v", state, err)
+	}
 	if got := parse(plain).Projections["crowdsec"].Values; !reflect.DeepEqual(got, map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}) {
 		t.Errorf("without CrowdSec Core is given %v", got)
 	}

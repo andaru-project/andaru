@@ -94,12 +94,15 @@ export interface PfbIPSettings extends PfbIPSettingsBase {
   ipinfoToken?: SecretView;
   // The access to MaxMind, where the country data comes from.
   maxmind?: { account: string; licenseKey: SecretView };
+  // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
+  crowdsec?: { enabled: boolean; url: string; key: SecretView };
 }
 type KeepOrSet = SecretWrite | Record<string, never>;
 export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: KeepOrSet };
   ipinfoToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
+  crowdsec?: { enabled: boolean; url: string; key: KeepOrSet };
 }
 
 // hasCountryAccess says whether the settings can get country data from MaxMind: an account, and a key whose value is there.
@@ -131,6 +134,9 @@ export interface PfbStatus {
   lists: Array<{ id: string }>;
   feeds: Array<{ id: string; checkedAt: string | null }>;
   failures: PfbFailure[];
+  // What the CrowdSec connection does, absent while the running configuration has it off. running is null when
+  // pfBlockerNG does not say.
+  crowdsec?: { running: boolean | null; pulledAt: string | null; failedAt: string | null; bannedV4: number; bannedV6: number };
 }
 
 export interface PfbFailure {
@@ -483,17 +489,18 @@ export function secretPayload(typed: string, stored: SecretView | undefined, pre
 // settingsPayload is the saved settings to write back unchanged but for change: each secret kept as it is.
 export function settingsPayload(saved: PfbIPSettings | null, change: Partial<PfbIPSettingsWrite>): PfbIPSettingsWrite {
   const base = saved ?? pfbDefaultSettings;
-  const { proxy, ipinfoToken, maxmind, ...rest } = base;
+  const { proxy, ipinfoToken, maxmind, crowdsec, ...rest } = base;
   return {
     ...rest,
     ...(proxy ? { proxy: { url: proxy.url, ...(proxy.username ? { username: proxy.username } : {}), ...(proxy.password ? { password: {} } : {}) } } : {}),
     ...(ipinfoToken ? { ipinfoToken: {} } : {}),
     ...(maxmind ? { maxmind: { account: maxmind.account, licenseKey: {} } } : {}),
+    ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {} } } : {}),
     ...change,
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

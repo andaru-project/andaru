@@ -150,10 +150,8 @@ func (c Client) DNSStatus(ctx context.Context) (DNSStatus, error) {
 type CrowdSecStatus struct {
 	// Running says that the bouncer runs: it is on and has a key.
 	Running bool
-	// LastPull is when it last read the server's decisions, and LastErrorTime when that last failed, with LastError, which is
-	// the server's or a library's text.
+	// LastPull is when it last read the server's decisions, and LastErrorTime when that last failed.
 	LastPull, LastErrorTime int64
-	LastError               string
 	// BannedV4 and BannedV6 are the addresses and networks it blocks.
 	BannedV4, BannedV6 int
 }
@@ -163,9 +161,8 @@ func (c Client) CrowdSec(ctx context.Context) (CrowdSecStatus, error) {
 	var answer struct {
 		Running *bool
 		Status  *struct {
-			LastPull      int64  `json:"last_pull"`
-			LastErrorTime int64  `json:"last_error_time"`
-			LastError     string `json:"last_error"`
+			LastPull      int64 `json:"last_pull"`
+			LastErrorTime int64 `json:"last_error_time"`
 			Banned        map[string]struct{ Total int }
 		}
 	}
@@ -177,7 +174,7 @@ func (c Client) CrowdSec(ctx context.Context) (CrowdSecStatus, error) {
 	}
 	s := CrowdSecStatus{Running: *answer.Running}
 	if st := answer.Status; st != nil {
-		s.LastPull, s.LastErrorTime, s.LastError = st.LastPull, st.LastErrorTime, st.LastError
+		s.LastPull, s.LastErrorTime = st.LastPull, st.LastErrorTime
 		s.BannedV4, s.BannedV6 = st.Banned["ipv4"].Total, st.Banned["ipv6"].Total
 	}
 	return s, nil

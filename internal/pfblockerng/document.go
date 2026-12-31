@@ -472,6 +472,8 @@ type FileState struct {
 	ServesDNS bool `json:"-"`
 	// Lists says that a list is on or a DNS setting that blocks by itself, and IPLists that an IP list is on.
 	Lists, IPLists bool `json:"-"`
+	// CrowdSec says that Core's CrowdSec bouncer is on.
+	CrowdSec bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -486,6 +488,9 @@ func ReadFile(content []byte) (FileState, error) {
 			DNS struct {
 				Values struct{ PfbDNSEnabled bool }
 			}
+			CrowdSec struct {
+				Values struct{ Enabled bool }
+			}
 			IPv4  lists `json:"feeds/ipv4"`
 			IPv6  lists `json:"feeds/ipv6"`
 			Names struct {
@@ -497,6 +502,7 @@ func ReadFile(content []byte) (FileState, error) {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
+	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
