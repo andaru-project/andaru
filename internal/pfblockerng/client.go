@@ -146,6 +146,43 @@ func (c Client) DNSStatus(ctx context.Context) (DNSStatus, error) {
 	return s, nil
 }
 
+// CrowdSecStatus is what Core's CrowdSec bouncer does. Times are Unix seconds, 0 for never.
+type CrowdSecStatus struct {
+	// Running says that the bouncer runs: it is on and has a key.
+	Running bool
+	// LastPull is when it last read the server's decisions, and LastErrorTime when that last failed, with LastError, which is
+	// the server's or a library's text.
+	LastPull, LastErrorTime int64
+	LastError               string
+	// BannedV4 and BannedV6 are the addresses and networks it blocks.
+	BannedV4, BannedV6 int
+}
+
+// CrowdSec asks what the CrowdSec bouncer does.
+func (c Client) CrowdSec(ctx context.Context) (CrowdSecStatus, error) {
+	var answer struct {
+		Running *bool
+		Status  *struct {
+			LastPull      int64  `json:"last_pull"`
+			LastErrorTime int64  `json:"last_error_time"`
+			LastError     string `json:"last_error"`
+			Banned        map[string]struct{ Total int }
+		}
+	}
+	if err := c.call(ctx, "CrowdSecStatus", nil, &answer); err != nil {
+		return CrowdSecStatus{}, err
+	}
+	if answer.Running == nil || *answer.Running != (answer.Status != nil) {
+		return CrowdSecStatus{}, errors.New("CrowdSecStatus: the answer does not say whether the bouncer runs")
+	}
+	s := CrowdSecStatus{Running: *answer.Running}
+	if st := answer.Status; st != nil {
+		s.LastPull, s.LastErrorTime, s.LastError = st.LastPull, st.LastErrorTime, st.LastError
+		s.BannedV4, s.BannedV6 = st.Banned["ipv4"].Total, st.Banned["ipv6"].Total
+	}
+	return s, nil
+}
+
 // PlatformChanged has Core read the platform document again, and try each of its listeners that it could not bind.
 func (c Client) PlatformChanged(ctx context.Context) error {
 	return c.call(ctx, "PlatformChanged", nil, nil)
@@ -272,7 +309,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true}
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true, "CrowdSecStatus": true}
 
 // Metrics are the series of pfBlockerNG in the Prometheus text format.
 func (c Client) Metrics(ctx context.Context) ([]byte, error) {
