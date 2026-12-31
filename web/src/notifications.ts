@@ -322,8 +322,8 @@ export function pushNotificationToast(message: ToastMessage) {
   if (combined.length > maxVisibleToasts) {
     // The oldest goes, but a critical one only for another critical one: toasts add up behind an open panel, and minor
     // ones must not push it out unseen.
-    const oldest = combined.findIndex((item) => item.severity !== 'critical');
-    const [evicted] = combined.splice(Math.max(oldest, 0), 1);
+    const oldestMinor = combined.findIndex((item) => item.severity !== 'critical');
+    const [evicted] = combined.splice(Math.max(oldestMinor, 0), 1);
     clearToastTimer(evicted.id);
     pausedToasts.delete(evicted.id);
     if (evicted.id === message.id) return;

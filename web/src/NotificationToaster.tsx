@@ -24,7 +24,7 @@ import {
   useNotificationToasts,
   type ToastMessage,
 } from './notifications';
-import type { NotificationList } from './types';
+import type { Notification, NotificationList } from './types';
 
 interface NotificationToasterProps {
   notifications?: NotificationList;
@@ -143,9 +143,11 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
 
     if (!useBrowser && !prefs.toasts) return;
 
-    // Iterate oldest-to-newest within the capped batch so newest lands last in the toast stack.
+    // The critical ones go into the capped batch first. Iterate it oldest-to-newest so newest lands last in the toast stack.
     const limit = useBrowser ? maxBrowserBatch : maxVisibleToasts;
-    const batch = changed.slice(0, limit).reverse();
+    const isCritical = (item: Notification) => item.severity === 'critical';
+    const chosen = [...changed.filter(isCritical), ...changed.filter((item) => !isCritical(item))].slice(0, limit);
+    const batch = changed.filter((item) => chosen.includes(item)).reverse();
     for (const item of batch) {
       const toast = notificationToast(item);
       closeNative(item.id);

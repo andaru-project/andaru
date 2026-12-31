@@ -227,6 +227,15 @@ it('drops the oldest minor toast before a critical one', () => {
   expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
 });
 
+it('shows a critical notification of a burst before newer minor ones', () => {
+  const view = mountToaster({ items: [] });
+  view.update({ items: [
+    ...[5, 4, 3, 2].map((id) => sample({ id, severity: 'info', subject: plain(`info ${id}`) })),
+    sample({ id: 1, severity: 'critical', subject: plain('critical 1') }),
+  ] });
+  expect([...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent)).toEqual(['critical 1', 'info 3', 'info 4', 'info 5']);
+});
+
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {
   const view = mountToaster({ items: [] });
   const burst = [6, 5, 4, 3, 2, 1].map((id) => sample({ id, subject: plain(`Burst ${id}`) }));
