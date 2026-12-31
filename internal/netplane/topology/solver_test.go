@@ -277,6 +277,50 @@ func TestSolveParallelLLDPLinks(t *testing.T) {
 	}
 }
 
+// Only one side reports LLDP, so the other end has the name that the device announces for its port.
+func TestSolveFindsAnnouncedPort(t *testing.T) {
+	const chassis = "00:00:00:00:00:0b"
+	for name, tc := range map[string]struct{ announced, want string }{
+		"its name":                          {"port3", "port3"},
+		"its name, spelled another way":     {"Port 3", "port3"},
+		"its label":                         {"attic uplink", "port4"},
+		"its MAC address":                   {"00-00-00-00-00-B5", "port5"},
+		"a member of a group":               {"Port 6", "lag1"},
+		"the group":                         {"lag1", "lag1"},
+		"a label that two ports have":       {"Spare", "Spare"},
+		"the address of the device":         {chassis, chassis},
+		"a port of another device":          {"Port 9", "Port 9"},
+		"a name of another kind":            {"Gi0/3", "Gi0/3"},
+		"nothing but a space":               {" ", " "},
+		"the name of one, label of another": {"port 7", "port 7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := Solve(&store.NetworkState{
+				Devices: []model.Device{
+					{ID: "a", Name: "a", PrimaryMAC: "00:00:00:00:00:0a", Online: true},
+					{ID: "b", Name: "b", PrimaryMAC: chassis, Online: true},
+				},
+				Links: []model.Link{
+					{DeviceID: "a", IfName: "port9"},
+					{DeviceID: "b", IfName: "port1", MAC: chassis, Label: "Spare"},
+					{DeviceID: "b", IfName: "port2", Label: "Spare"},
+					{DeviceID: "b", IfName: "port3"},
+					{DeviceID: "b", IfName: "port4", Label: "Attic uplink"},
+					{DeviceID: "b", IfName: "port5", MAC: "00:00:00:00:00:b5"},
+					{DeviceID: "b", IfName: "port6"},
+					{DeviceID: "b", IfName: "Port7"},
+					{DeviceID: "b", IfName: "port8", Label: "Port 7"},
+				},
+				LagGroups: []model.LagGroup{{DeviceID: "b", Name: "lag1", MemberLinks: []string{"port6"}}},
+				LLDP:      []model.LldpNeighbor{{DeviceID: "a", LocalLink: "p1", ChassisID: chassis, RemotePort: tc.announced}},
+			}, time.Unix(0, 0))
+			if len(g.Edges) != 1 || *side(&g.Edges[0], "b") != tc.want {
+				t.Fatalf("edges = %+v, want one that ends at %q", g.Edges, tc.want)
+			}
+		})
+	}
+}
+
 func TestSolveIgnoresDanglingAndOfflineEvidence(t *testing.T) {
 	state := &store.NetworkState{
 		Devices: []model.Device{
