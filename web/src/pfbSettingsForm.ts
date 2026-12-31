@@ -40,7 +40,7 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
 // elsewhere counts as one only when it changes what draftOf gives: a save writes the rest as it was last read. So draftOf
 // has to give all that the form saves, also which secret is stored.
 export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, onRefused, onSaved, onConflict, onSessionLost }: Partial<FormOnTab> & {
-  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
+  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): Promise<void>; onSessionLost(): void;
 }) {
   const [seen, setSeen] = useState(loaded);
   const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
@@ -115,8 +115,8 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
       setDone(true);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      // Read again, so the change made elsewhere shows and Reset can take it.
-      if (error instanceof ApiError && error.status === 412) onConflict();
+      // Read again, so the change made elsewhere shows. Reset, which takes it, waits for that.
+      if (error instanceof ApiError && error.status === 412) await onConflict();
       if (!mounted.current) return;
       const fields = settingsErrors(error);
       // A refusal of a setting the other form shows is said here, with its text: this form has no field for it.
