@@ -3,9 +3,9 @@ package pfblockerng
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
-	"path/filepath"
 	"strings"
 	"testing"
 
