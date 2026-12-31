@@ -214,24 +214,19 @@ func (s *solver) normalizePort(devID, portName string) (normName string, isLag b
 	return portName, false, []string{}, s.linkSpeed[k]
 }
 
-// announcedPort returns the name that devID's own driver gives the port or LAG that its LLDP announces as name. A device
-// may announce the port's label, or spell the name another way. What fits none, or more than one, stays as it is. So does
-// a MAC address: interfaces share them, and a wrong port is worse than an unknown one.
+// announcedPort returns the name that devID's own driver gives the port or LAG that its LLDP announces as name, which may
+// be spelled another way. What fits none, or more than one, stays as it is. Labels and MAC addresses do not count: a label
+// is free text and often names the far end, interfaces share addresses, and a wrong port is worse than an unknown one.
 func (s *solver) announcedPort(devID, name string) string {
 	fold := func(n string) string { return strings.ToLower(strings.Join(strings.Fields(n), "")) }
-	want := fold(name)
-	if want == "" {
-		return name
-	}
 	found := map[string]bool{}
 	for _, l := range s.state.Links {
-		if l.DeviceID == devID && (fold(l.IfName) == want || fold(l.Label) == want) {
-			port, _, _, _ := s.normalizePort(devID, l.IfName)
-			found[port] = true
+		if l.DeviceID == devID && fold(l.IfName) == fold(name) {
+			found[l.IfName] = true
 		}
 	}
 	for _, g := range s.state.LagGroups {
-		if g.DeviceID == devID && fold(g.Name) == want {
+		if g.DeviceID == devID && fold(g.Name) == fold(name) {
 			found[g.Name] = true
 		}
 	}
