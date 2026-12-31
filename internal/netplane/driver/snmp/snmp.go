@@ -2,15 +2,19 @@
 package snmp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gosnmp/gosnmp"
 
@@ -60,10 +64,11 @@ const (
 	colIfAlias          = 18
 
 	// lldpRemTable
-	colLldpRemChassisId     = 5
-	colLldpRemPortIdSubtype = 6
-	colLldpRemPortId        = 7
-	colLldpRemSysName       = 9
+	colLldpRemChassisIdSubtype = 4
+	colLldpRemChassisId        = 5
+	colLldpRemPortIdSubtype    = 6
+	colLldpRemPortId           = 7
+	colLldpRemSysName          = 9
 
 	// lldpLocPortTable
 	colLldpLocPortId   = 3
@@ -73,7 +78,14 @@ const (
 	colPethPsePortAdminEnable     = 3
 	colPethPsePortDetectionStatus = 6
 
-	lldpPortIDMAC = 3 // LldpPortIdSubtype macAddress
+	// LldpChassisIdSubtype and LldpPortIdSubtype
+	lldpChassisIDMAC     = 4
+	lldpChassisIDAddress = 5
+	lldpPortIDMAC        = 3
+	lldpPortIDAddress    = 4
+	// AddressFamilyNumbers, the first byte of an ID that is a network address
+	familyIPv4 = 1
+	familyIPv6 = 2
 )
 
 // Values the MIBs give those columns.
@@ -579,7 +591,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	// LLDP-MIB: .1.0.8802.1.1.2.1.4.1.1.<col>.<timeMark>.<localPortNum>.<remIndex>
 	type lldpKey struct{ localPort, remIdx string }
 	lldpAcc := map[lldpKey]*model.LldpNeighbor{}
-	portIDIsMAC := map[lldpKey]bool{} // a walk gives this column before the port IDs
+	chassisIDSubtype, portIDSubtype := map[lldpKey]uint64{}, map[lldpKey]uint64{} // a walk gives these columns before the IDs
 	for _, p := range lldpPDUs {
 		rest := strings.TrimPrefix(p.Name, oidLldpRem+".")
 		parts := strings.Split(rest, ".")
@@ -598,20 +610,14 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			lldpAcc[k] = n
 		}
 		switch col {
+		case colLldpRemChassisIdSubtype:
+			chassisIDSubtype[k] = pduUint64(p)
 		case colLldpRemChassisId:
-			if mac := pduMAC(p); mac != "" {
-				n.ChassisID = mac
-			} else {
-				n.ChassisID = pduString(p)
-			}
+			n.ChassisID = lldpID(p, chassisIDSubtype[k], lldpChassisIDMAC, lldpChassisIDAddress)
 		case colLldpRemPortIdSubtype:
-			portIDIsMAC[k] = pduUint64(p) == lldpPortIDMAC // "port12" has six bytes, too
+			portIDSubtype[k] = pduUint64(p)
 		case colLldpRemPortId:
-			if portIDIsMAC[k] {
-				n.RemotePort = pduMAC(p)
-			} else {
-				n.RemotePort = pduString(p)
-			}
+			n.RemotePort = lldpID(p, portIDSubtype[k], lldpPortIDMAC, lldpPortIDAddress)
 		case colLldpRemSysName:
 			n.RemoteSysName = pduString(p)
 		}
@@ -619,6 +625,10 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	for _, n := range lldpAcc {
 		snap.LLDP = append(snap.LLDP, *n)
 	}
+	// Of two that lead to the same device, the topology takes the first.
+	slices.SortFunc(snap.LLDP, func(a, b model.LldpNeighbor) int {
+		return cmp.Or(cmp.Compare(a.LocalLink, b.LocalLink), cmp.Compare(a.RemoteSysName, b.RemoteSysName), cmp.Compare(a.ChassisID, b.ChassisID), cmp.Compare(a.RemotePort, b.RemotePort))
+	})
 
 	// A failed base-port walk only matters for LLDP when a local port needed that mapping.
 	if lldpErr != nil || lldpLocErr != nil || (basePortErr != nil && lldpNeededBridgePorts) {
@@ -767,6 +777,34 @@ func pduString(p gosnmp.SnmpPDU) string {
 	default:
 		return fmt.Sprintf("%v", v)
 	}
+}
+
+// lldpID reads the ID of a neighbour or of its port. The subtype says what it is, as "port12" has six bytes like a MAC
+// address. Without one, only what is no text counts as an address. Other bytes come out as this firewall writes those of
+// its own neighbours.
+func lldpID(p gosnmp.SnmpPDU, subtype, macSubtype, addressSubtype uint64) string {
+	text := strings.TrimRight(pduString(p), "\x00")
+	raw, _ := p.Value.([]byte)
+	switch {
+	case subtype == macSubtype:
+		if mac := pduMAC(p); mac != "" {
+			return mac
+		}
+		mac, _ := model.NormalizeMAC(text)
+		return mac
+	case subtype == addressSubtype && len(raw) > 0:
+		addr, _ := netip.AddrFromSlice(raw[1:])
+		if raw[0] == familyIPv4 && addr.Is4() || raw[0] == familyIPv6 && addr.Is6() {
+			return addr.String()
+		}
+	}
+	if !strings.ContainsFunc(text, func(r rune) bool { return r == utf8.RuneError || !unicode.IsPrint(r) }) {
+		return text
+	}
+	if mac := pduMAC(p); subtype == 0 && mac != "" {
+		return mac
+	}
+	return fmt.Sprintf("subtype-%d:%s", subtype, net.HardwareAddr(raw))
 }
 
 func pduMAC(p gosnmp.SnmpPDU) string {
