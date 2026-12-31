@@ -9,9 +9,11 @@ Describe 'the SBOM of an image'
     bin=$(mktemp -d)
     cat >"$bin/syft" <<'EOF'
 #!/bin/sh
-out=${3#cyclonedx-json=}
+for out; do :; done
+out=${out#cyclonedx-json=}
+[ "$SYFT_FILE_METADATA_SELECTION" = none ] || exit 1
 case "$1 $2" in
-'registry:image@sha256:1 -o') printf '%s' "$IMAGE" >"$out" ;;
+'registry:image@sha256:1 --select-catalogers=-linux-kernel-cataloger') printf '%s' "$IMAGE" >"$out" ;;
 'file:web/package-lock.json -o') printf '%s' "$WEB" >"$out" ;;
 *) exit 1 ;;
 esac

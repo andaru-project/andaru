@@ -8,9 +8,10 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# With the digest of every file, that of Andaru's image is larger than the 16 MB an attestation takes.
+# An attestation takes 16 MB. With the digest of every file and each of the kernel's modules, which its packages cover,
+# Andaru's image would come near or over that.
 export SYFT_FILE_METADATA_SELECTION=none
-syft "registry:$1" -o "cyclonedx-json=$work/image"
+syft "registry:$1" --select-catalogers=-linux-kernel-cataloger -o "cyclonedx-json=$work/image"
 syft file:web/package-lock.json -o "cyclonedx-json=$work/web"
 jq --slurpfile web "$work/web" \
 	'.components += [$web[0].components[] | select(.purl // "" | startswith("pkg:npm/"))]' "$work/image" >"$work/sbom"

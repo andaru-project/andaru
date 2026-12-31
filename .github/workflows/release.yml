@@ -5,8 +5,8 @@ name: Release
 # An installed box tracks its channel's moving tag: stable for a release's ISO, next for a prerelease's, which every
 # prerelease and release moves. Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
 # Standalone Netplane's image and its Home Assistant add-on's go the same way, tagged with the version (and latest, for
-# a release); Netplane's binaries, with their licenses, go into the release beside the ISOs. Nothing is tagged or
-# published before the gate.
+# a release); Netplane's binaries, with their licenses, go into the release beside the ISOs. No tag moves and no release
+# is published before the gate; a build that fails it does have signatures and attestations, under its digest.
 on:
   push:
     tags: ['v*']
@@ -234,7 +234,7 @@ jobs:
   # the workflow that built it. GitHub signs and keeps them by digest, so the copy at Quay has them too. Boxes do not
   # check them; docs/dev/core-api.md says how a person does. No tag moves without them.
   attest:
-    needs: [version, sign, netplane-sign]
+    needs: [sign, netplane-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -322,35 +322,29 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
           DIGEST: ${{ needs.sign.outputs.digest }}
+          NETPLANE_DIGEST: ${{ needs.netplane-sign.outputs.netplane }}
+          NETPLANE_HA_DIGEST: ${{ needs.netplane-sign.outputs.netplane-ha }}
           TOKEN: ${{ github.token }}
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          tags="$VERSION next"
-          [ "$PRERELEASE" = true ] || tags="$tags stable"
-          for tag in $tags; do
-            skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"
-          done
-          echo "$IMAGE@$DIGEST: $tags" >>"$GITHUB_STEP_SUMMARY"
-
-      - name: Tag Netplane
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
-          NETPLANE: ${{ needs.netplane-sign.outputs.netplane }}
-          NETPLANE_HA: ${{ needs.netplane-sign.outputs.netplane-ha }}
-        run: |
-          set -eu
-          # Home Assistant pulls the add-on's version.
-          tags=$VERSION
-          [ "$PRERELEASE" = true ] || tags="$tags latest"
-          for pair in "$NETPLANE_IMAGE $NETPLANE" "$NETPLANE_HA_IMAGE $NETPLANE_HA"; do
-            image=${pair% *} digest=${pair#* }
-            for tag in $tags; do
-              skopeo copy --all --preserve-digests "docker://$image@$digest" "docker://$image:$tag"
+          tag() { # IMAGE DIGEST TAG...
+            source=$1@$2 image=$1
+            shift 2
+            for tag; do
+              skopeo copy --all --preserve-digests "docker://$source" "docker://$image:$tag"
             done
-            echo "$image@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
-          done
+            echo "$source: $*" >>"$GITHUB_STEP_SUMMARY"
+          }
+          stable='' latest=''
+          [ "$PRERELEASE" = true ] || stable=stable latest=latest
+          # Andaru's last: a failure before it moves no tag that boxes follow. Home Assistant pulls the add-on's version.
+          # shellcheck disable=SC2086 # no argument for a prerelease
+          {
+            tag "$NETPLANE_IMAGE" "$NETPLANE_DIGEST" "$VERSION" $latest
+            tag "$NETPLANE_HA_IMAGE" "$NETPLANE_HA_DIGEST" "$VERSION" $latest
+            tag "$IMAGE" "$DIGEST" "$VERSION" next $stable
+          }
 
   # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes resolve
   # stable and next at Quay: until this job succeeds, they see the previous release there. A failure is a release to rerun.
