@@ -1160,7 +1160,6 @@ export interface CatalogArgs {
   "changes.preview.title": Record<never, never>;
   "changes.preview.warnings": Record<never, never>;
   "changes.refused": Record<never, never>;
-  "changes.reload": Record<never, never>;
   "changes.requestFailed": Record<never, never>;
   "changes.retention.countFailed": Record<never, never>;
   "changes.retention.description": Record<never, never>;

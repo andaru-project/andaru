@@ -1,4 +1,4 @@
-import { Alert, MantineProvider } from '@mantine/core';
+import { Alert, Drawer, MantineProvider, Modal } from '@mantine/core';
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { theme, themeCss } from './theme';
@@ -15,4 +15,9 @@ it('defines the primary colour statically', () => {
 it('gives the button that closes a notice a name', () => {
   render(<MantineProvider theme={theme}><Alert withCloseButton>Saved.</Alert></MantineProvider>);
   expect(screen.getByRole('button', { name: 'Dismiss notice' })).toBeInTheDocument();
+});
+
+it.each([['Modal', Modal], ['Drawer', Drawer]])('gives the button that closes a %s a name, also when the dialog disables it', (_, Dialog) => {
+  render(<MantineProvider theme={theme}><Dialog opened onClose={() => {}} title="Delete" closeButtonProps={{ disabled: true }} /></MantineProvider>);
+  expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
 });

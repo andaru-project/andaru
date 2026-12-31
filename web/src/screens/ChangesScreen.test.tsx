@@ -6,7 +6,7 @@ import { clock, type ChangeState } from '../changes';
 import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { apply, pointers, session } from '../test/fixtures';
-import { render, screen, within } from '../test/render';
+import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
 import { ChangesScreen } from './ChangesScreen';
 
@@ -38,7 +38,7 @@ function show(state: ChangeState, options: { connected?: boolean; who?: Session 
   const api = new ApiClient('csrf');
   const onChanged = vi.fn();
   const onSessionLost = vi.fn();
-  const screenFor = (next: ChangeState, connected: boolean) => <ChangesScreen api={api} session={options.who ?? admin} state={next} stateError="" connected={connected} onChanged={onChanged} onSessionLost={onSessionLost} />;
+  const screenFor = (next: ChangeState, connected: boolean) => <main><ChangesScreen api={api} session={options.who ?? admin} state={next} stateError="" connected={connected} onChanged={onChanged} onSessionLost={onSessionLost} /></main>;
   const result = render(screenFor(state, options.connected ?? true));
   return { onChanged, rerender: (next: ChangeState, connected = true) => result.rerender(screenFor(next, connected)) };
 }
@@ -113,6 +113,26 @@ it('keeps the review on the version it loaded until reloaded', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
   expect(await screen.findByRole('button', { name: 'Apply saved version 6' })).toBeEnabled();
   expect(screen.queryByText('Saved version 6 arrived since this review.')).not.toBeInTheDocument();
+  // The button is gone with its notice.
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+});
+
+it('keeps the focus on Reload when an outdated review cannot be read, and when what it reads is outdated too', async () => {
+  let answer = () => jsonResponse(200, history('5', '4', '3'));
+  const fetchMock = routes({ '/api/v1/versions?': () => answer() });
+  const { rerender } = show(unapplied);
+  await screen.findByRole('button', { name: 'Apply saved version 5' });
+  rerender({ ...unapplied, head: '6' });
+  // A browser takes the focus from a button that is disabled; jsdom does not.
+  const press = async () => { const reload = screen.getByRole('button', { name: 'Reload' }); const reads = versionLists(fetchMock).length; act(() => reload.focus()); fireEvent.click(reload); act(() => reload.blur()); await waitFor(() => expect(versionLists(fetchMock)).toHaveLength(reads + 1)); };
+
+  answer = failure(503, 'UNAVAILABLE', 'The store is busy.');
+  await press();
+  await waitFor(() => expect(within(screen.getByRole('alert', { name: 'Review request failed' })).getByRole('button', { name: 'Reload' })).toHaveFocus());
+
+  answer = () => jsonResponse(200, history('5', '4', '3'));
+  await press();
+  await waitFor(() => expect(within(screen.getByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' })).toHaveFocus());
 });
 
 it('reloads the review when the server says the saved head moved', async () => {
