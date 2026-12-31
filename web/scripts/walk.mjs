@@ -186,8 +186,8 @@ function stop(message) {
 
 const args = ['--ignore-certificate-errors'];
 // An empty value is a pin that went missing on the way: relay refuses it. Every address leads to the relay, and a proxy
-// would look them up itself.
-if (ANDARU_FINGERPRINT !== undefined) args.push(`--host-resolver-rules=MAP * 127.0.0.1:${await relay(ANDARU_FINGERPRINT)}`, '--no-proxy-server');
+// would look them up itself. Playwright's headless shell does not know --no-proxy-server.
+if (ANDARU_FINGERPRINT !== undefined) args.push(`--host-resolver-rules=MAP * 127.0.0.1:${await relay(ANDARU_FINGERPRINT)}`, '--proxy-server=direct://');
 // Without a port, Chromium knows an IPv6 address only without its brackets.
 else if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.port ? box.host : bare(box.hostname)} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
