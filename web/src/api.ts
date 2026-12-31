@@ -172,10 +172,11 @@ export function fieldErrors(error: unknown, field: RegExp | ((path: string) => s
   return new Map([...said].map(([name, messages]) => [name, [...messages].join(' ')]));
 }
 
-// saveFailure is what a side panel says above its form when a save was refused. Someone else's change
+// saveFailure is what a side panel says above its form, in a SaveAlert, when a save was refused or its answer was lost. Someone else's change
 // underneath keeps what was typed and says what happened; refusals beside their fields are also said once,
 // where the form begins, for whoever hears the page.
 export function saveFailure(error: unknown, fields: Map<string, string>, what: string) {
+  if (withoutAnswer(error)) return t('api.saveLost.text');
   if (error instanceof ApiError && error.status === 412) return t('api.changedElsewhere', { what });
   if (error instanceof ApiError && error.status === 404) return t('api.deletedElsewhere', { what });
   if (fields.size === 0 || fields.has('')) return fields.get('') ?? apiErrorMessage(error);

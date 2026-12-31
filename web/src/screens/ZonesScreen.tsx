@@ -7,6 +7,7 @@ import { useResource } from '../useResource';
 import type { SavedObject, Session, Snapshot, Zone, ZoneColor } from '../types';
 import { zoneColor, zoneColors } from '../zones';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 import { ZoneBadge, ZonePill } from './ZoneBadge';
 
 interface ZonesScreenProps {
@@ -159,7 +160,7 @@ function ZoneEditor({
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('zones.editor.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} tabIndex={-1} title={t('zones.editor.notSaved')}>{failure}</SaveAlert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput
@@ -304,7 +305,7 @@ export function ZonesScreen({ api, session, onSaved, onSessionLost }: ZonesScree
         </Group>
       </Group>
 
-      {error && <Alert color="red" role="alert" title={t('zones.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <SaveAlert title={t('zones.notChanged')} withCloseButton onClose={() => setError('')}>{error}</SaveAlert>}
 
       <Loaded resource={resource} what={t('zones.what')}>
         {({ zones, snapshot }) => {

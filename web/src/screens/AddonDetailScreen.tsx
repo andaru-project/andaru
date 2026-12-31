@@ -37,6 +37,7 @@ import {
 } from '../addons';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { engineText, t } from '../i18n';
+import { SaveAlert } from './SaveAlert';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonPropertyForm } from './AddonPropertyForm';
 import { buildPortsPayload, initialPortDrafts, listenChoices, portErrorPointer, withoutRow, type PortChoiceGroup, type PortDraft } from '../addonPorts';
@@ -1007,7 +1008,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                       </>
                     )}
 
-                    {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.saveFailed')}>{saveError}</Alert>}
+                    {saveError && <SaveAlert ref={saveErrorRef} title={t('addons.detail.saveFailed')}>{saveError}</SaveAlert>}
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
                         <Button variant="default" disabled={saving || Boolean(installAfterDownload)} onClick={() => { initializedKey.current = ''; setSaveNotice(null); setResets((n) => n + 1); }}>{t('common.reset')}</Button>

@@ -13,6 +13,7 @@ import type { Resource } from '../useResource';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
 import { SlotFields, Toggle } from './PfbSettingsForm';
 import { ReloadButton } from './ReloadButton';
+import { SaveAlert } from './SaveAlert';
 
 const mono = { input: 'mono-input' };
 // As many headers as the engine takes for a feed.
@@ -153,7 +154,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('pfb.feed.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('pfb.feed.notSaved')}>{failure}</SaveAlert>}
           {unsure && (
             <Alert role="status" color="orange" title={t('pfb.feed.unsure.title')}>
               <Stack gap="xs" align="flex-start">

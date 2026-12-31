@@ -12,6 +12,7 @@ import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
 import { ReloadButton } from './ReloadButton';
+import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DnsScreenProps {
@@ -324,7 +325,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                 {t('dns.draftNote')}
               </Text>
             )}
-            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('dns.notSaved')}>{failure}</Alert>}
+            {failure && <SaveAlert ref={failureRef} title={t('dns.notSaved')}>{failure}</SaveAlert>}
             {needsManagementForVips && (
               <Alert color="yellow" role="status" title={t('dns.vipsNeedManagement.title')}>
                 {t('dns.vipsNeedManagement.body')}

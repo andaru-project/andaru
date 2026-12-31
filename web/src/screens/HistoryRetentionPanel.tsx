@@ -4,6 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { useResource } from '../useResource';
 import type { SavedObject, SystemSettings } from '../types';
+import { SaveAlert } from './SaveAlert';
 
 const defaultKeep = 100;
 const minKeep = 10;
@@ -88,7 +89,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
     <Paper withBorder p="md">
       <Stack>
         <div><Title order={3} size="h4">{t('changes.retention.title')}</Title><Text size="sm" c="dimmed">{t('changes.retention.description')}</Text></div>
-        {message && <Alert color="red" role="alert">{message}</Alert>}
+        {message && <SaveAlert>{message}</SaveAlert>}
         <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={typed} disabled={!canWrite || busy}
             onChange={(value) => { setDraft(value); setTried(false); setNotice(''); setMessage(''); }}
             // An emptied input is judged on save; a number out of range at once.
