@@ -25,7 +25,7 @@ import { formatTimestamp, useTimeZone } from '../../timezone';
 import { api, type TargetConfig } from '../api';
 import { DriverBadge } from '../components/Badges';
 import { PartNotice } from '../components/Reading';
-import { FailedReadsContext } from '../reading';
+import { FailedReadsContext, useUnread } from '../reading';
 import { CardHeader } from '../components/ui';
 import {
   driverForms,
@@ -53,6 +53,8 @@ interface Props {
 
 export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
   const { failed } = use(FailedReadsContext);
+  // The engine has not read which ones are saved.
+  const unknown = useUnread().some((u) => u.id === '');
   const [editing, setEditing] = useState<{ saved?: TargetConfig } | null>(null);
   const [removing, setRemoving] = useState<TargetConfig | null>(null);
   const devices = (targets ?? []).filter((target) => target.id !== localTarget);
@@ -68,7 +70,7 @@ export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
       </CardHeader>
       <PartNotice parts={['targets']} />
       {!targets ? !failed.targets && <Loader m="md" size="sm" aria-label={t('netplane.targets.loading')} /> : devices.length === 0 ? (
-        <Text size="sm" c="dimmed" p="md">{t('netplane.targets.empty')}</Text>
+        <Text size="sm" c="dimmed" p="md">{t(unknown ? 'netplane.reading.stillReading' : 'netplane.targets.empty')}</Text>
       ) : (
         <Table.ScrollContainer minWidth={760} type="native">
           <Table className="np-data-table">

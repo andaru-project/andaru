@@ -518,7 +518,7 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 			check := func(step string, old, partial bool) {
 				t.Helper()
 				got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String()
-				if strings.Contains(got, `"unread":[]`) == old || strings.Contains(got, `"partial":true`) != partial || !strings.Contains(got, `"name":"LAN"`) {
+				if strings.Contains(got, `"unread":[]`) == old || strings.Contains(got, `"failed":true,"partial":true`) != partial || !strings.Contains(got, `"name":"LAN"`) {
 					t.Errorf("%s: state = %s, want an old reading %v, partial %v, and the zone", step, got, old, partial)
 				}
 			}
@@ -549,13 +549,27 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 				t.Fatal(err)
 			}
 			check("readable again", false, false)
+
+			// Without a reading before, one failure is not the last word.
+			first := openFleetService(t.Context(), t.TempDir(), netplaneService(t), &memoryDevices{}, broken, nil)
+			defer first.Close()
+			for _, failed := range []bool{false, true} {
+				_ = first.refreshLocal(t.Context())
+				want := fmt.Sprintf(`"awaiting_first_read":%v,"unread":[{"target_id":"local","device_ids":["andaru:local"],"failed":%v,`, !failed, failed)
+				if got := callFleet(first, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, want) {
+					t.Errorf("never read: state = %s, want %s", got, want)
+				}
+			}
 		})
 	}
 }
 
 // Until the saved devices were read once, this host alone is not the whole network.
 func TestFleetIsNotCompleteBeforeTheSavedDevicesWereRead(t *testing.T) {
-	devices := &memoryDevices{readErr: errors.New("the store is busy")}
+	devices := &memoryDevices{
+		saved:   map[string]config.NetplaneDevice{"sw": {ID: "sw", Driver: "snmp", Endpoint: "192.0.2.7", Version: "1"}},
+		readErr: errors.New("the store is busy"),
+	}
 	fleet := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }}, nil)
 	defer fleet.Close()
 	if err := fleet.refreshLocal(t.Context()); err != nil {
@@ -569,6 +583,9 @@ func TestFleetIsNotCompleteBeforeTheSavedDevicesWereRead(t *testing.T) {
 		}
 		if rec := callFleet(fleet, http.MethodGet, "/devices/snmp:sw", "", ""); rec.Code != saved {
 			t.Errorf("%s: a saved device = %d, want %d", step, rec.Code, saved)
+		}
+		if got := callFleet(fleet, http.MethodGet, "/targets", "", "").Body.String(); strings.Contains(got, `"id":"sw"`) == awaiting {
+			t.Errorf("%s: targets = %s, want the saved one %v", step, got, !awaiting)
 		}
 	}
 	const unknown = `[{"target_id":"","device_ids":[],"failed":false}]`

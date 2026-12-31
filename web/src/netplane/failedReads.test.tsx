@@ -285,6 +285,18 @@ describe('the list of the device connections', () => {
     expect(api.listTargets).not.toHaveBeenCalled();
   });
 
+  it('is not called empty while the engine has not read which devices are saved', async () => {
+    answer([]);
+    vi.mocked(api.listTargets).mockResolvedValue([{ ...attic, id: 'local' }]);
+    const unknown: [NonNullable<NetworkState['unread']>, RegExp] = [[{ target_id: '', device_ids: [], failed: false }], /^Still reading the devices\./];
+    for (const [unread, says] of [unknown, [[], /^No other devices yet/] as typeof unknown]) {
+      vi.mocked(api.getState).mockResolvedValue({ ...state, unread });
+      mount('/devices', { overview: false });
+      expect(await screen.findByText(says)).toBeInTheDocument();
+      expect(screen.queryAllByText(/^No other devices yet/)).toHaveLength(unread.length ? 0 : 1);
+    }
+  });
+
   it('says for itself that it could not be read, and calls no list empty', async () => {
     await open('/devices', ['targets'], { overview: false });
     expect(said()).toEqual([words.targets]);
