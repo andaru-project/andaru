@@ -37,7 +37,7 @@ import {
 import { t } from '../../i18n';
 
 interface Props {
-  flow: VLANFlow | null;
+  flow: VLANFlow;
   state: NetworkState | null;
   topology: TopologyGraph | null;
   devicesById: Map<string, Device>;
@@ -50,8 +50,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const vlans = flow?.vlans ?? [];
-  const findings = useMemo(() => flow?.findings ?? [], [flow?.findings]);
+  const { vlans, findings } = flow;
 
   const mode: 'single' | 'all' = searchParams.get('mode') === 'all' ? 'all' : 'single';
   const rawVlan = searchParams.get('vlan');
@@ -101,10 +100,10 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
     });
   };
 
-  const activeFindingDesc = activeFinding && flow
+  const activeFindingDesc = activeFinding
     ? describeFinding(activeFinding, flow, state, devicesById)
     : null;
-  const activeFindingHop = activeFinding && flow ? findHopForFinding(flow, activeFinding) : null;
+  const activeFindingHop = activeFinding ? findHopForFinding(flow, activeFinding) : null;
 
   const hopMatchesOrder = activeFinding && activeFindingHop
     ? activeFindingHop.from_id === activeFinding.device_id &&
@@ -171,24 +170,18 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
       {/* Full-width Flow Diagram */}
       <Card withBorder radius="md" p={0}>
         <div className="np-svg-stage">
-          {flow ? (
-            <VlanFlowCanvas
-              mode={mode}
-              flow={flow}
-              selectedVlanId={activeVlanId}
-              selectedFindingKey={activeFinding ? findingKey(activeFinding) : null}
-              devicesById={devicesById}
-              topology={topology}
-              vlanColors={vlanColors}
-              onSelectVlan={handleSelectVlan}
-              onSelectFinding={handleSelectFinding}
-              onOpenDevice={(devId) => void navigate(devicePath(devId))}
-            />
-          ) : (
-            <div style={{ padding: 36, textAlign: 'center' }}>
-              <Text size="sm" c="dimmed">{t('netplane.vlanFlow.loading')}</Text>
-            </div>
-          )}
+          <VlanFlowCanvas
+            mode={mode}
+            flow={flow}
+            selectedVlanId={activeVlanId}
+            selectedFindingKey={activeFinding ? findingKey(activeFinding) : null}
+            devicesById={devicesById}
+            topology={topology}
+            vlanColors={vlanColors}
+            onSelectVlan={handleSelectVlan}
+            onSelectFinding={handleSelectFinding}
+            onOpenDevice={(devId) => void navigate(devicePath(devId))}
+          />
         </div>
         <div className="np-legend-bar">
           <span className="np-legend-item"><span className="np-tag-chip t">{modeShort('tagged')}</span> {t('netplane.vlanFlow.legend.tagged')}</span>
@@ -216,7 +209,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             <Title order={4} size="h5">{t('netplane.vlanFlow.inspector.title')}</Title>
             {activeFinding ? (
               <FindingBadge finding={activeFinding} />
-            ) : (
+            ) : activeVlan && (
               <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
             )}
           </CardHeader>
@@ -327,7 +320,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             {findings.map((f) => {
               const fk = findingKey(f);
               const isSel = activeFinding != null && findingKey(activeFinding) === fk;
-              const desc = flow ? describeFinding(f, flow, state, devicesById) : null;
+              const desc = describeFinding(f, flow, state, devicesById);
               return (
                 <AlertRow
                   key={fk}
@@ -335,7 +328,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                   selected={isSel}
                   onClick={() => handleSelectFinding(f)}
                   badge={<FindingBadge finding={f} />}
-                  title={<Text size="xs" fw={700}>{desc?.shortLabel ?? f.kind}</Text>}
+                  title={<Text size="xs" fw={700}>{desc.shortLabel}</Text>}
                   subtitle={`${portLabel(devicesById, f.device_id, f.link)} ↔ ${portLabel(devicesById, f.peer_id, f.peer_link)}`}
                   subtitleMono
                   action={

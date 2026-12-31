@@ -346,7 +346,7 @@ export function PortFaceplate({
                       />
                     ) : (
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {selected.label || t('netplane.port.endpoint')}
+                        {selected.label || (topology ? t('netplane.port.endpoint') : '—')}
                       </Text>
                     )}
                   </div>
