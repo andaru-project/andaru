@@ -27,16 +27,6 @@ it('keeps saved role edits visibly separate from effective live permissions', as
   expect(screen.getByText('status.read, configuration.read').closest('td')).toHaveAttribute('data-label', 'Effective live');
 });
 
-it('says that a role may have been saved when the answer was lost', async () => {
-  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
-  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
-  const dialog = await screen.findByRole('dialog');
-  await userEvent.type(within(dialog).getByLabelText(/^Role name/), 'Other');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save role draft' }));
-  expect(await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
-});
-
 it('says when an earlier save of yours may have changed the role, and shows what is saved behind the dialog', async () => {
   fetchQueue(
     jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities),

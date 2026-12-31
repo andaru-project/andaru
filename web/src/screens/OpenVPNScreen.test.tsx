@@ -307,17 +307,6 @@ describe('OpenVPNScreen', () => {
     expect(within(dialog).getByRole('alert')).not.toHaveTextContent(/not valid/);
   });
 
-  it('does not say that a profile may have been saved when its review got no answer, as a review saves nothing', async () => {
-    const user = userEvent.setup();
-    routes({ 'POST /api/v1/vpn/openvpn/import-profile': () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }) });
-    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'Import profile' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Import OpenVPN client profile' });
-    fireEvent.change(within(dialog).getByLabelText('Or paste the profile'), { target: { value: 'client\n' } });
-    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Unavailable.');
-  });
-
   it('keeps what was typed across Back, reviews once at a time, and names the instance after a new file', async () => {
     const user = userEvent.setup();
     const sent: Array<Record<string, unknown>> = [];

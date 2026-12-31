@@ -48,7 +48,6 @@ import type {
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { LanguageSelect } from './LanguageSelect';
-import { SaveAlert } from './SaveAlert';
 
 interface NotificationChannelsPanelProps {
   api: ApiClient;
@@ -349,9 +348,9 @@ function NotificationChannelEditor({
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
           {failure && (
-            <SaveAlert ref={failureRef} tabIndex={-1} title={t('notifications.channels.notSaved')}>
+            <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('notifications.channels.notSaved')}>
               {failure}
-            </SaveAlert>
+            </Alert>
           )}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>

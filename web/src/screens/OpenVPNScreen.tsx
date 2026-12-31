@@ -51,7 +51,6 @@ import { certificateAuthority } from '../x509';
 import { CertificateSelect } from './CertificateSelect';
 import { OpenVPNImportModal } from './OpenVPNImportModal';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 interface OpenVPNScreenProps {
   api: ApiClient;
@@ -544,7 +543,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <SaveAlert title={t('openvpn.delete.failed')}>{deleteError}</SaveAlert>}
+          {deleteError && <Alert color="red" role="alert" title={t('openvpn.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
             {t('openvpn.delete.confirm')}<strong>{deleteTarget?.value.name}</strong>{t('openvpn.delete.confirmAfter', { ifname: deleteTarget?.value.ifname ?? '' })}
           </Text>
@@ -771,7 +770,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} title={t('openvpn.editor.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('openvpn.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />

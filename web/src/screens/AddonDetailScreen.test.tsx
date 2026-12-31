@@ -875,23 +875,18 @@ it('installs an add-on again from its kept settings before showing them, disable
   expect(puts[0].body.busGrants).toEqual({ publish: { 'notification/addon.sample': 'granted' } });
 });
 
-it('does not call a save refused whose answer was lost, nor blames only someone else for a change underneath', async () => {
-  const saved = makeDetail().saved!;
-  let answer = () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
+it('says that somebody else changed the add-on when its save is refused for that', async () => {
   fetchRoutes({
     '/api/v1/addons/sample': makeDetail(),
     '/api/v1/config/zones': zonesFixture,
-    '/api/v1/config/addons/org.andaru.sample': { value: saved, version: '9' },
+    '/api/v1/config/addons/org.andaru.sample': { value: makeDetail().saved!, version: '9' },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
-    'PUT /api/v1/config/addons/org.andaru.sample': () => answer(),
+    'PUT /api/v1/config/addons/org.andaru.sample': () => jsonResponse(412, { error: { code: 'CONFLICT', message: 'Precondition failed.' } }),
   });
   renderDetail();
 
   await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
-  expect(await screen.findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
-  answer = () => jsonResponse(412, { error: { code: 'CONFLICT', message: 'Precondition failed.' } });
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-  expect(await screen.findByText(/changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
+  expect(await screen.findByRole('alert', { name: 'Save failed' })).toHaveTextContent('changed by someone else while it was open here');
 });
 
 it('leaves out kept settings that no longer fit, such as a deleted zone, and says so', async () => {

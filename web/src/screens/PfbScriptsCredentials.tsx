@@ -1,11 +1,10 @@
-import { Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { familyName, pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbFeed, type PfbScript } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SavedObject } from '../types';
-import { SaveAlert } from './SaveAlert';
 
 const mono = { input: 'mono-input' };
 
@@ -57,7 +56,7 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onConflict, o
       closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Fieldset variant="unstyled" disabled={busy}><Stack>
-          {failure && <SaveAlert title={t('pfb.script.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
           <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} readOnly={readOnly} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
@@ -153,7 +152,7 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
       closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Fieldset variant="unstyled" disabled={busy}><Stack>
-          {failure && <SaveAlert title={t('pfb.credentials.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t(saved ? 'pfb.credentials.introEdit' : 'pfb.credentials.intro')}</Text>
           {preset && !saved && <Text size="sm" c="dimmed">{t('pfb.credentials.presetIntro', { provider: preset.description, name: preset.name })}</Text>}
           <TextInput data-autofocus={!preset || Boolean(saved) || undefined} label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
@@ -253,7 +252,7 @@ export function ScriptsSection({ api, items, feeds, canWrite, onChanged, onSessi
         {canWrite && <Button size="xs" variant="default" disabled={items.length >= 32} onClick={() => setEditing('new')}>{t('pfb.script.add')}</Button>}
       </Group>
       <Text size="sm" c="dimmed">{t('pfb.scripts.intro')}</Text>
-      {error && <SaveAlert title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</SaveAlert>}
+      {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.scripts.none')}</Text> : (
         <ScrollArea>
           <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.scripts.title')}>
@@ -303,7 +302,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
         {canWrite && <Button size="xs" variant="default" onClick={() => setEditing('new')}>{t('pfb.credentials.add')}</Button>}
       </Group>
       <Text size="sm" c="dimmed">{t('pfb.credentials.sectionIntro')}</Text>
-      {error && <SaveAlert title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</SaveAlert>}
+      {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
       {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.credentials.none')}</Text> : (
         <ScrollArea>
           <Table className="data-table compact" verticalSpacing="xs" aria-label={t('pfb.credentials.title')}>

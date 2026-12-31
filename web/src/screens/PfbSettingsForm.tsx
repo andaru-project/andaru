@@ -5,7 +5,6 @@ import { t } from '../i18n';
 import { hourOptions, minuteOptions, weekdayOptions, type PfbSlot } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SecretView } from '../types';
-import { SaveAlert } from './SaveAlert';
 
 // SettingsFrame is the form around part of the settings: what became of the last save, the fields, and the buttons.
 export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }: {
@@ -18,7 +17,7 @@ export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }:
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate>
       <Stack>
-        {failure && <SaveAlert title={t('pfb.settings.notSaved')}>{failure}</SaveAlert>}
+        {failure && <Alert color="red" role="alert" title={t('pfb.settings.notSaved')}>{failure}</Alert>}
         {remoteChanged && <Alert color="yellow" role="status" title={t('pfb.settings.remote.title')}>{t('pfb.settings.remote.text')}</Alert>}
         {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton onClose={onDismiss}><Linked text={(place) => t('pfb.settings.savedText', { place })} to="/changes" place={t('nav.changes')} /></Alert>}
         <Fieldset variant="unstyled" disabled={busy || !canWrite} className={canWrite ? undefined : 'pfb-read-only'}>{children}</Fieldset>

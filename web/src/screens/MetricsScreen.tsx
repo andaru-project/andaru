@@ -15,7 +15,6 @@ import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
-import { SaveAlert } from './SaveAlert';
 import { SegmentCheckboxes } from './SegmentCheckboxes';
 import { BreakableUrl, UrlRow } from './UrlRow';
 
@@ -224,7 +223,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
           <Stack>
             {!current && <Text size="sm" c="dimmed">{t('metrics.draftNote')}</Text>}
-            {failure && <SaveAlert ref={failureRef} title={t('metrics.saveFailed')}>{failure}</SaveAlert>}
+            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('metrics.saveFailed')}>{failure}</Alert>}
             {noManagement && active.enabled && (
               <Alert color="yellow" role="status" title={t('metrics.management.title')}>
                 {t('metrics.management.body')}

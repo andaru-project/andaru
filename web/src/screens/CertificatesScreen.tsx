@@ -33,7 +33,6 @@ import { useResource } from '../useResource';
 import { certificateAuthority } from '../x509';
 import { AcmePanel } from './AcmePanel';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 // withAddonNames is error with each add-on that still uses the object named as the add-ons page names it. The engine
 // names it by its ID, which stays when the add-ons cannot be read.
@@ -664,9 +663,9 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       >
         <Stack>
           {deleteError && (
-            <SaveAlert title={t(revoking ? 'certificates.revoke.failed' : 'certificates.delete.failed')}>
+            <Alert color="red" role="alert" title={t(revoking ? 'certificates.revoke.failed' : 'certificates.delete.failed')}>
               {deleteError}
-            </SaveAlert>
+            </Alert>
           )}
           {revoking ? (
             <Text size="sm">
@@ -773,7 +772,7 @@ function CreateCAModal({ api, signingCAs, onClose, onCreated, onSessionLost }: C
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert title={t('certificates.ca.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.ca.failed')}>{failure}</Alert>}
           <TextInput
             label={t('certificates.field.name')}
             placeholder={t('certificates.ca.namePlaceholder')}
@@ -924,7 +923,7 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert title={t('certificates.generate.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t('certificates.generate.failed')}>{failure}</Alert>}
           {signingCAs.length === 0 && (
             <Alert color="orange" role="status" title={t('certificates.generate.noSigningCa.title')}>
               {t('certificates.generate.noSigningCa.text')}
@@ -1085,7 +1084,7 @@ function ImportCertModal({ api, ca = false, onClose, onCreated, onSessionLost }:
     >
       <form onSubmit={submit} noValidate aria-describedby={ca ? descriptionId : undefined}>
         <Stack>
-          {failure && <SaveAlert title={ca ? t('certificates.trustCa.failed') : t('certificates.import.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={ca ? t('certificates.trustCa.failed') : t('certificates.import.failed')}>{failure}</Alert>}
           {ca && <Text id={descriptionId} size="sm" c="dimmed">{t('certificates.trustCa.description')}</Text>}
           <TextInput
             data-autofocus
@@ -1219,7 +1218,7 @@ function GenerateTlsCryptModal({ api, importing, onClose, onCreated, onSessionLo
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert title={t(importing ? 'certificates.tlsCrypt.importFailed' : 'certificates.tlsCrypt.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t(importing ? 'certificates.tlsCrypt.importFailed' : 'certificates.tlsCrypt.failed')}>{failure}</Alert>}
           <TextInput
             data-autofocus
             label={t('certificates.field.name')}

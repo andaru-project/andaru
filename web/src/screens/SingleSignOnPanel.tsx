@@ -8,7 +8,6 @@ import { checkOidc, newOidcRole, oidcDraftOf, oidcErrors, oidcPayload, oidcUrls,
 import type { OidcSettings, Role, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
 import { ReloadButton } from './ReloadButton';
-import { SaveAlert } from './SaveAlert';
 import { UrlRow } from './UrlRow';
 
 const mono = { input: 'mono-input' };
@@ -154,7 +153,7 @@ function OidcForm({ api, initial, roles, canEdit, onSaved, onSessionLost }: Oidc
   if (!saved && !settingUp) {
     return (
       <>
-        {failure && <SaveAlert>{failure}</SaveAlert>}
+        {failure && <Alert color="red" role="alert">{failure}</Alert>}
         {notice && <Alert role="status">{notice}</Alert>}
         <Paper component="section" withBorder p="md" aria-labelledby="oidc-off">
           <Stack gap="sm" align="flex-start">
@@ -175,7 +174,7 @@ function OidcForm({ api, initial, roles, canEdit, onSaved, onSessionLost }: Oidc
     <form ref={formRef} onSubmit={submit} noValidate>
       <Stack>
         {!canEdit && <Text size="sm" c="dimmed">{t('oidc.readOnly')}</Text>}
-        {failure && <SaveAlert>{failure}</SaveAlert>}
+        {failure && <Alert color="red" role="alert">{failure}</Alert>}
         <Fieldset variant="unstyled" m={0} disabled={!canEdit || busy}>
           <Stack>
             <Paper component="section" withBorder p="md" aria-labelledby="oidc-provider">

@@ -535,8 +535,6 @@ export interface CatalogArgs {
   "api.fieldsRefused": Record<never, never>;
   "api.refused": Record<never, never>;
   "api.requestFailed": Record<never, never>;
-  "api.saveLost": Record<never, never>;
-  "api.saveLost.text": Record<never, never>;
   "app.connecting": Record<never, never>;
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
@@ -5629,7 +5627,6 @@ export interface CatalogArgs {
   "wireguard.peer.allowedIps": Record<never, never>;
   "wireguard.peer.allowedIpsHelp": Record<never, never>;
   "wireguard.peer.browserKey.body": Record<never, never>;
-  "wireguard.peer.browserKey.lost": Record<never, never>;
   "wireguard.peer.browserKey.title": Record<never, never>;
   "wireguard.peer.descriptionPlaceholder": Record<never, never>;
   "wireguard.peer.editTitle": { ifname: string | number };

@@ -1,10 +1,9 @@
-import { Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import type { Role, User } from '../types';
 import { roleNames } from '../users';
-import { SaveAlert } from './SaveAlert';
 
 interface UserDialogProps {
   user?: User;
@@ -51,7 +50,7 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
     <Modal opened onClose={onClose} title={user ? t('users.editLabel', { login: user.login }) : t('users.create')} centered closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form onSubmit={submit}>
         <Stack>
-          {error && <SaveAlert title={t('users.dialog.failed')}>{error}</SaveAlert>}
+          {error && <Alert color="red" role="alert" title={t('users.dialog.failed')}>{error}</Alert>}
           {user?.external ? <ProviderAccount user={user} roles={roles} /> : (
             <>
               <TextInput data-autofocus error={loginError || undefined} label={t('users.dialog.login')} maxLength={64} required value={login} onChange={(event) => { setLogin(event.currentTarget.value.toLowerCase()); setLoginError(''); }} />

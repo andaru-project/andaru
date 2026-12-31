@@ -609,8 +609,6 @@ it('turns a saved forwarding off keeping its settings, and says when another ses
   await userEvent.type(host, 'logs.example.com');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Changed elsewhere')).toBeInTheDocument();
-  // An earlier save whose answer was lost may have worked: only this one is known to have failed.
-  expect(within(panel).getByText(/so this save was refused/)).toBeInTheDocument();
   refuse = false;
   press(within(panel).getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(within(panel).queryByText('Changed elsewhere')).not.toBeInTheDocument());
