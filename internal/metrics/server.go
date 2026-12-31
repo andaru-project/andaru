@@ -17,10 +17,19 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/net/netutil"
 )
 
 // NodeExporter is where node_exporter answers, on loopback only.
 const NodeExporter = "127.0.0.1:9199"
+
+// maxConnections is how many connections each address serves at once; the next ones wait to be accepted.
+const maxConnections = 128
+
+// requestLimit bounds a whole request, and its answer. Past it a request's context ends too, so it leaves room for a
+// scrape that proxyTransport waits 30 s for.
+const requestLimit = time.Minute
 
 const realm = `realm="Andaru metrics"`
 
@@ -66,14 +75,15 @@ func listenAddresses(config Config) ([]netip.Addr, error) {
 // address goes, and the connections it took stay open. At the first look an error ends it, which fails the apply that set
 // it (#605); later, addresses that cannot be read change nothing, and one that cannot be taken is tried at each look.
 func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, error), tick <-chan time.Time, handler http.Handler, log *slog.Logger) error {
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	server := newServer(handler)
+	var secure *tls.Config // not read back from server, which sets one itself
 	defer server.Close()
 	if config.TLS {
 		if config.Certificate == nil {
 			return errors.New("TLS without a certificate")
 		}
 		// The certificate is loaded once: cert-sync restarts the unit when it is renewed.
-		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*config.Certificate}}
+		secure = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*config.Certificate}}
 	}
 	failed := make(chan error, 1)
 	open := map[netip.Addr]net.Listener{}
@@ -117,12 +127,9 @@ func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, e
 			}
 			delete(refused, a)
 			log.Info("andaru-metrics: listening", "address", a)
-			if config.TLS {
-				listener = tls.NewListener(listener, server.TLSConfig)
-			}
 			open[a] = listener
 			go func() {
-				if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				if err := serveOn(server, listener, secure); !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 					select {
 					case failed <- err:
 					default:
@@ -135,14 +142,40 @@ func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, e
 		case err := <-failed:
 			return err
 		case <-ctx.Done():
-			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			// It closes again a listener whose address has just gone, and has waited for the connections all the same.
-			if err := server.Shutdown(shutdown); !errors.Is(err, net.ErrClosed) {
-				return err
-			}
+			stop(server, log)
 			return nil
 		}
+	}
+}
+
+func newServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       requestLimit,
+		WriteTimeout:      requestLimit,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+	}
+}
+
+// serveOn answers the connections of l until it closes, over TLS when secure is set.
+func serveOn(server *http.Server, l net.Listener, secure *tls.Config) error {
+	l = netutil.LimitListener(l, maxConnections)
+	if secure != nil {
+		l = tls.NewListener(l, secure)
+	}
+	return server.Serve(l)
+}
+
+// stop waits a moment for the requests that are being answered, and ends the connections that are open after it.
+func stop(server *http.Server, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// net.ErrClosed: it closed again a listener whose address has just gone. It has waited all the same.
+	if err := server.Shutdown(ctx); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Warn("andaru-metrics: ending the connections that are still open", "error", err)
+		_ = server.Close()
 	}
 }
 

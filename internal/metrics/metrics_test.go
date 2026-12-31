@@ -351,6 +351,12 @@ func TestServeFollowsItsAddresses(t *testing.T) {
 	s.look(loopback(3), nil)
 	answers(t, "moved", loopback(2)[0], config.Port, false)
 	answers(t, "moved", loopback(3)[0], config.Port, true)
+	// A later listener speaks plain HTTP too, as the first.
+	response, err := http.Get("http://" + netip.AddrPortFrom(loopback(3)[0], uint16(config.Port)).String() + "/")
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("moved: %v, %v", response, err)
+	}
+	response.Body.Close()
 	ask()
 	s.stop()
 }
