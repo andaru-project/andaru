@@ -189,7 +189,7 @@ func TestLogsRuleNames(t *testing.T) {
 	readJournal = func(_ context.Context, a []string, _ int) ([]logEntry, string, error) {
 		args = a
 		entry := func(id string) logEntry { return logEntry{Firewall: &firewallEntry{Action: "drop", Rule: id}} }
-		return []logEntry{entry("rul_1"), entry("pfw_1"), entry("rul_deleted"), entry("policy:input"), {Firewall: &firewallEntry{Lost: 3}}, {Message: "plain"}}, "", nil
+		return []logEntry{entry("rul_1"), entry("pfw_1"), entry("rul_deleted"), entry("policy:input"), {Firewall: &firewallEntry{Lost: new(3)}}, {Message: "plain"}}, "", nil
 	}
 	saved, failure := map[string]string{"rul_1": "Allow LAN out", "pfw_1": "Web server"}, error(nil)
 	h := newHandlerWithDeps(handlerDeps{ruleNames: func(context.Context) (map[string]string, error) { return saved, failure }})

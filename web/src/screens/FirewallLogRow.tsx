@@ -24,11 +24,9 @@ function decided({ rule, ruleName }: FirewallLogEntry, canReadConfig: boolean): 
   if (!rule) return undefined;
   if (rule.startsWith('policy:')) return t('logs.packet.defaultPolicy');
   const portForward = rule.startsWith('pfw_');
-  if (ruleName) return portForward
-    ? <Linked text={(name) => t('logs.packet.portForward', { name })} to="/firewall/nat" place={ruleName} />
-    : <Linked text={(name) => t('logs.packet.rule', { name })} to="/firewall/rules" place={ruleName} />;
-  if (canReadConfig) return portForward ? t('logs.packet.deletedPortForward', { id: rule }) : t('logs.packet.deletedRule', { id: rule });
-  return portForward ? t('logs.packet.portForward', { name: rule }) : t('logs.packet.rule', { name: rule });
+  if (!ruleName && canReadConfig) return portForward ? t('logs.packet.deletedPortForward', { id: rule }) : t('logs.packet.deletedRule', { id: rule });
+  const text = (name: string) => (portForward ? t('logs.packet.portForward', { name }) : t('logs.packet.rule', { name }));
+  return ruleName ? <Linked text={text} to={portForward ? '/firewall/nat' : '/firewall/rules'} place={ruleName} /> : text(rule);
 }
 
 function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; canReadConfig: boolean }) {

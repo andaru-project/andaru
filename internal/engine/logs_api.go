@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -128,7 +129,7 @@ type firewallEntry struct {
 	Protocol        string `json:"protocol,omitempty"`
 	SourcePort      *int   `json:"sourcePort,omitempty"`
 	DestinationPort *int   `json:"destinationPort,omitempty"`
-	Lost            int    `json:"lost,omitempty"`
+	Lost            *int   `json:"lost,omitempty"`
 }
 
 // firewallFields are the journal's fields of a firewallEntry, for journalctl's --output-fields.
@@ -172,61 +173,38 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 	entries := []logEntry{}
 	cursor := ""
 	for scanner.Scan() && len(entries) < limit {
-		var raw struct {
-			Cursor     string          `json:"__CURSOR"`
-			Realtime   string          `json:"__REALTIME_TIMESTAMP"`
-			Priority   json.RawMessage `json:"PRIORITY"`
-			Identifier json.RawMessage `json:"SYSLOG_IDENTIFIER"`
-			Unit       json.RawMessage `json:"_SYSTEMD_UNIT"`
-			Message    json.RawMessage `json:"MESSAGE"`
-
-			Action          json.RawMessage `json:"ANDARU_ACTION"`
-			Rule            json.RawMessage `json:"ANDARU_RULE"`
-			Direction       json.RawMessage `json:"ANDARU_DIRECTION"`
-			Device          json.RawMessage `json:"ANDARU_DEVICE"`
-			DeviceOut       json.RawMessage `json:"ANDARU_DEVICE_OUT"`
-			Source          json.RawMessage `json:"ANDARU_SOURCE"`
-			Destination     json.RawMessage `json:"ANDARU_DESTINATION"`
-			Protocol        json.RawMessage `json:"ANDARU_PROTOCOL"`
-			SourcePort      json.RawMessage `json:"ANDARU_SOURCE_PORT"`
-			DestinationPort json.RawMessage `json:"ANDARU_DESTINATION_PORT"`
-			Lost            json.RawMessage `json:"ANDARU_LOST"`
-		}
+		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(scanner.Bytes(), &raw); err != nil {
 			return nil, "", fmt.Errorf("journalctl: %w", err)
 		}
-		micros, err := strconv.ParseInt(raw.Realtime, 10, 64)
-		if err != nil {
-			return nil, "", fmt.Errorf("journalctl: an entry's time %q", raw.Realtime)
-		}
-		priority, err := strconv.Atoi(journalText(raw.Priority))
-		if err != nil || priority < 0 || priority > 7 {
-			priority = 6 // journald's default when a program gives none
-		}
-		identifier := journalText(raw.Identifier)
-		if identifier == "" {
-			identifier = journalText(raw.Unit)
-		}
-		number := func(field json.RawMessage) *int {
-			if n, err := strconv.Atoi(journalText(field)); err == nil {
+		field := func(name string) string { return journalText(raw[name]) }
+		number := func(name string) *int {
+			if n, err := strconv.Atoi(field(name)); err == nil {
 				return &n
 			}
 			return nil
 		}
-		firewall := &firewallEntry{
-			Action:          journalText(raw.Action),
-			Rule:            journalText(raw.Rule),
-			Direction:       journalText(raw.Direction),
-			InterfaceIn:     journalText(raw.Device),
-			InterfaceOut:    journalText(raw.DeviceOut),
-			Source:          journalText(raw.Source),
-			Destination:     journalText(raw.Destination),
-			Protocol:        journalText(raw.Protocol),
-			SourcePort:      number(raw.SourcePort),
-			DestinationPort: number(raw.DestinationPort),
+		micros, err := strconv.ParseInt(field("__REALTIME_TIMESTAMP"), 10, 64)
+		if err != nil {
+			return nil, "", fmt.Errorf("journalctl: an entry's time %q", field("__REALTIME_TIMESTAMP"))
 		}
-		if lost := number(raw.Lost); lost != nil {
-			firewall.Lost = *lost
+		priority, err := strconv.Atoi(field("PRIORITY"))
+		if err != nil || priority < 0 || priority > 7 {
+			priority = 6 // journald's default when a program gives none
+		}
+		identifier := cmp.Or(field("SYSLOG_IDENTIFIER"), field("_SYSTEMD_UNIT"))
+		firewall := &firewallEntry{
+			Action:          field("ANDARU_ACTION"),
+			Rule:            field("ANDARU_RULE"),
+			Direction:       field("ANDARU_DIRECTION"),
+			InterfaceIn:     field("ANDARU_DEVICE"),
+			InterfaceOut:    field("ANDARU_DEVICE_OUT"),
+			Source:          field("ANDARU_SOURCE"),
+			Destination:     field("ANDARU_DESTINATION"),
+			Protocol:        field("ANDARU_PROTOCOL"),
+			SourcePort:      number("ANDARU_SOURCE_PORT"),
+			DestinationPort: number("ANDARU_DESTINATION_PORT"),
+			Lost:            number("ANDARU_LOST"),
 		}
 		if *firewall == (firewallEntry{}) {
 			firewall = nil
@@ -235,10 +213,10 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 			Time:       time.UnixMicro(micros).UTC().Format(time.RFC3339Nano),
 			Priority:   priority,
 			Identifier: identifier,
-			Message:    redact.Text(journalText(raw.Message), redact.Known()),
+			Message:    redact.Text(field("MESSAGE"), redact.Known()),
 			Firewall:   firewall,
 		})
-		cursor = raw.Cursor
+		cursor = field("__CURSOR")
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, "", fmt.Errorf("journalctl: %w", err)

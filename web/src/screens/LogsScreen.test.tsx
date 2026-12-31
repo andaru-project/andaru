@@ -109,6 +109,7 @@ it('names a deleted rule by its ID, and says how many packets are missing', asyn
   expect(rows[1]).toHaveTextContent('· deleted port forward pfw_1');
   expect(within(rows[0]).queryByRole('link')).not.toBeInTheDocument();
   expect(rows[2]).toHaveTextContent('Warning12 packets were not logged here');
+  expect(within(rows[2]).queryByRole('button')).not.toBeInTheDocument();
   expect(rows[3]).toHaveTextContent('Warning1 packet was not logged here');
   expect(rows[4]).toHaveTextContent('a line without fields');
   expect(within(rows[4]).queryByRole('button')).not.toBeInTheDocument();
