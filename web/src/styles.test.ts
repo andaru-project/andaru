@@ -95,7 +95,7 @@ it('keeps a side panel\'s actions at its foot', () => {
 });
 
 // A choice that scrolls behind the actions would take their taps: Cancel would pick it. The panel's header, at 1000, is over all.
-it('keeps a side panel\'s actions over every layer of the controls that scroll behind them', () => {
+it('keeps a side panel\'s actions over the layers that Mantine gives what scrolls behind them', () => {
   const layers = [...readFileSync('node_modules/@mantine/core/styles.css', 'utf8').matchAll(/z-index:\s*(\d+)/g)].map(([, layer]) => Number(layer)).filter((layer) => layer < 1000);
   expect(layers.length).toBeGreaterThan(0);
   expect(Number(/\.drawer-actions \{[^}]*z-index: (\d+)/.exec(read('src/styles.css'))?.[1])).toBeGreaterThan(Math.max(...layers));
