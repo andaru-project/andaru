@@ -135,6 +135,10 @@ jobs:
           npm run build:netplane
           sh ../scripts/ci/npm-audit.sh
 
+      - name: Check in Chrome that nothing covers the buttons of a side panel
+        working-directory: web
+        run: npm run check:browser
+
       - name: Set up Go for embedded Netplane UI build check
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:

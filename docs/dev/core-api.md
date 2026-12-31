@@ -1000,7 +1000,8 @@ The Debian lab qualifications below are records of what was proven on Debian. An
 
 ### Walking the web UI in a browser
 
-No CI job opens the web UI in a browser. After a change to it, [`web/scripts/walk.mjs`](../../web/scripts/walk.mjs)
+In CI, `npm run check:browser` opens some side panels of the build in Chrome, with one made-up answer in place of an
+engine, and fails when something covers their buttons. No CI job walks the web UI against an engine. After a change to it, [`web/scripts/walk.mjs`](../../web/scripts/walk.mjs)
 walks a build against a running engine: `ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs`
 in `web/`, after `npm run build`, `npm install --no-save playwright-core@1.66.1` and
 `npx playwright-core install chromium`. It signs in, opens pages from each menu,
