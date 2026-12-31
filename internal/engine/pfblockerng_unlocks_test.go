@@ -1,10 +1,8 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -300,22 +298,19 @@ func TestPfbReadsLogAnErrorOnce(t *testing.T) {
 	b, _ := unlockBench(t)
 	var broken error
 	a := &pfbAPI{updates: b.pfbUpdates, down: func(context.Context) ([]string, error) { return nil, broken }}
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	defer slog.SetDefault(previous)
-	read := func(ctx context.Context, path string) {
-		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil), authz.ConfigurationApply))
+	logs := journal(t)
+	read := func(path string) {
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.ConfigurationApply))
 	}
 	logged := func(path, line string, fail, mend func()) {
 		t.Helper()
 		for range 2 {
 			fail()
 			for range 3 {
-				read(t.Context(), path)
+				read(path)
 			}
 			mend()
-			read(t.Context(), path)
+			read(path)
 		}
 		if n := strings.Count(logs.String(), line); n != 2 {
 			t.Errorf("%q logged %d times, want once for each time that it began:\n%s", line, n, logs.String())
@@ -331,14 +326,11 @@ func TestPfbReadsLogAnErrorOnce(t *testing.T) {
 	logged(pfbStatusPath, "pfBlockerNG's schedule", fail, mend)
 	logged(pfbStatusPath, "pfBlockerNG's status unavailable", func() { broken = errors.New("no systemd") }, func() { broken = nil })
 
-	// Another error is news, and a page that was closed meanwhile is none.
-	broken = errors.New("one")
-	read(t.Context(), pfbStatusPath)
-	broken = context.Canceled
-	read(t.Context(), pfbStatusPath)
-	broken = errors.New("two")
-	read(t.Context(), pfbStatusPath)
-	if n := strings.Count(logs.String(), "status unavailable"); n != 2 {
-		t.Errorf("logged %d times, want the two errors:\n%s", n, logs.String())
+	// Another error is news. A page that was closed meanwhile is none, and the same error after it is still known.
+	for _, broken = range []error{errors.New("one"), context.Canceled, errors.New("one"), errors.New("two")} {
+		read(pfbStatusPath)
+	}
+	if out := logs.String(); strings.Count(out, "status unavailable") != 2 || !strings.Contains(out, "error=one") || !strings.Contains(out, "error=two") {
+		t.Errorf("logged, want one and two, once each:\n%s", out)
 	}
 }
