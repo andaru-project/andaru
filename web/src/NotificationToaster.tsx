@@ -85,16 +85,22 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     };
   }, []);
 
-  // The style sheet hides the stack while a side panel, a dialog or a phone's navigation is open. Only the document tells.
+  // The style sheet hides the stack while a side panel, a dialog or a phone's navigation is open. Only the document tells,
+  // and the width: a turned tablet can have the navigation of a phone or not.
   const anyToast = toasts.length > 0;
   useEffect(() => {
     if (!anyToast) return;
-    const observer = new MutationObserver(() => {
+    const sync = () => {
       if (toastsCovered()) holdNotificationToasts();
       else resumeHeldNotificationToasts();
-    });
+    };
+    const observer = new MutationObserver(sync);
     observer.observe(document.body, { attributeFilter: ['data-nav-open'], childList: true, subtree: true });
-    return () => observer.disconnect();
+    window.addEventListener('resize', sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', sync);
+    };
   }, [anyToast]);
 
   // Clear open toasts and OS notification handles on unmount (e.g. sign-out).

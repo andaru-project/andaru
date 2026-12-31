@@ -219,7 +219,12 @@ it('keeps toasts for after a phone\'s open navigation, which covers them', async
   onTestFinished(() => { nav.remove(); vi.unstubAllGlobals(); });
   nav.className = 'app-shell';
   const wide = window.matchMedia('');
-  vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 56.24375em)' }));
+  let phone = true;
+  vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: phone && query === '(max-width: 56.24375em)' }));
+  const turn = (toPhone: boolean) => act(() => {
+    phone = toPhone;
+    window.dispatchEvent(new Event('resize'));
+  });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   mountToaster({ items: [] });
   act(() => { pushNotificationToast({ id: 30, severity: 'info', subject: 'Behind the navigation' }); });
@@ -227,6 +232,17 @@ it('keeps toasts for after a phone\'s open navigation, which covers them', async
   act(() => { vi.advanceTimersByTime(60_000); });
   expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('Behind the navigation');
   await act(async () => { delete nav.dataset.navOpen; });
+  act(() => { vi.advanceTimersByTime(6_000); });
+  expect(document.querySelector('.notification-toast-stack')).toBeNull();
+  // A turned tablet keeps the mark of the open navigation, which covers nothing on a wide screen.
+  act(() => { pushNotificationToast({ id: 31, severity: 'info', subject: 'On a tablet' }); });
+  await act(async () => { nav.dataset.navOpen = 'true'; });
+  turn(false);
+  act(() => { vi.advanceTimersByTime(5_000); });
+  turn(true);
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('On a tablet');
+  turn(false);
   act(() => { vi.advanceTimersByTime(6_000); });
   expect(document.querySelector('.notification-toast-stack')).toBeNull();
 });
