@@ -321,17 +321,20 @@ it('shows a refusal beside the field it names and keeps the panel open', async (
 it('sends the addresses in the order typed, and says what to do about a DHCP server left behind', async () => {
   const user = userEvent.setup();
   const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [
-    { path: '/dhcp/0/ranges/0', message: 'x', key: 'config.dhcp.outsideServed', params: { name: 'LAN', value: '192.168.1.100–192.168.1.199', subnet: '192.168.2.0/24' } }] } }));
+    { path: '/dhcp/0/ranges/0', message: 'x', key: 'config.dhcp.outsideServed', params: { name: 'LAN', value: '192.168.1.100–192.168.1.199', subnet: '192.168.2.0/24' } },
+    { path: '/dhcp/0/staticLeases/0/address', message: 'x', key: 'config.dhcp.outsideServed', params: { name: 'LAN', value: '192.168.1.10', subnet: '192.168.2.0/24' } }] } }));
   routes({ extra: { ...lanObjects, 'POST /api/v1/config/changes': sent } });
   render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
   const addresses = within(panel).getByLabelText('IPv4 addresses', { exact: false });
+  expect(addresses).toHaveAccessibleDescription(/The first is the primary address\./);
   await user.clear(addresses);
   await user.type(addresses, '192.168.2.1/24, 192.168.1.1/24');
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
   expect(await within(panel).findByText(/^The DHCP server "LAN" uses 192\.168\.1\.100–192\.168\.1\.199, .*disable the DHCP server on the DHCP page/)).toBeInTheDocument();
+  expect(within(panel).queryByText(/192\.168\.1\.10,/)).not.toBeInTheDocument(); // the server is named once
   expect(JSON.parse(String(sent.mock.calls[0][0]?.body)).operations[0].value.addressing.ipv4.addresses).toEqual(['192.168.2.1/24', '192.168.1.1/24']);
 });
 

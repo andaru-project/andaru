@@ -202,6 +202,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a prefixed ID":           {map[string]any{"id": pfbList1}, "/id"},
 		"an AS number as a feed":  {map[string]any{"format": "asn"}, "/format"},
 		"a feed that is off":      {map[string]any{"state": "disabled"}, "/state"},
+		"a state of schema 4":     {map[string]any{"state": "flex"}, "/state"},
 		"no update":               {map[string]any{"update": nil}, ""},
 		"a download with text":    {map[string]any{"text": "192.0.2.1"}, "/text"},
 		"no kind":                 {map[string]any{"kind": nil}, ""},

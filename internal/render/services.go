@@ -189,6 +189,8 @@ func (r *renderer) services() {
 		}
 		subnet := map[string]any{
 			"id": subnetID(e.Segment, ids), "subnet": own.Masked().String(), "pools": pools, "valid-lifetime": e.LeaseTime,
+			// Without it Kea goes by the first address the kernel lists, which may be one of another subnet of the segment.
+			"interface":    name,
 			"reservations": reservations, "option-data": options,
 			// The lease sync reads this, so it needs nothing but Kea's own configuration.
 			"user-context": map[string]any{"andaru": map[string]any{"segment": e.Segment, "domain": domain, "register": register && dnsServes(e.Segment)}},

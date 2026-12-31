@@ -3883,7 +3883,7 @@
   "interfaces.editor.bondMode": "Bond mode",
   "interfaces.editor.cancel": "Cancel",
   "interfaces.editor.choose": "Choose…",
-  "interfaces.editor.dhcpOutside": "Keep an address of the DHCP server's network first. To move the segment to another network, disable the DHCP server on the DHCP page, save this change, and set the server up again.",
+  "interfaces.editor.dhcpOutside": "Keep an address of the DHCP server's network first. To move the segment to another network, disable the DHCP server on the DHCP page, save this change, and set the server up again. Disabling the server also removes its static leases and options.",
   "interfaces.editor.dnsServers": "DNS servers",
   "interfaces.editor.dnsServers.description": "Resolvers for Andaru itself, on this segment. Empty uses those DHCP or router advertisements give, if any.",
   "interfaces.editor.dnsService": "Once the DNS service is applied, this firewall uses it for its own lookups and ignores the DNS servers that this interface gets from DHCP or router advertisements. Set the resolver mode, upstreams and search domains on its page.",

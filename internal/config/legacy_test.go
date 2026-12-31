@@ -260,6 +260,7 @@ func TestSchema4ReadsAsItWas(t *testing.T) {
 	raw := sorted4(t, func(d map[string]any) {
 		v4 := segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
 		v4["addresses"] = []any{"192.0.2.7/24", "9.0.0.1/24"}
+		segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"fd00:1::1/64", "fd00:9::1/64"}}
 	})
 	// The engine of schema 4 took them in any order, from a file of settings sync for one, and sorted them.
 	var given map[string]any
@@ -270,6 +271,8 @@ func TestSchema4ReadsAsItWas(t *testing.T) {
 		t.Fatalf("the fixture is not sorted: %v", got)
 	}
 	slices.Reverse(addresses(given))
+	v6 := segmentsOf(given)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"].([]any)
+	slices.Reverse(v6)
 	reversed, _ := json.Marshal(given)
 	want := strings.Replace(string(raw), `"schemaVersion":4`, `"schemaVersion":5`, 1)
 	for name, saved := range map[string][]byte{"as saved": raw, "reversed": reversed} {
@@ -323,21 +326,36 @@ func TestSchema4FlexIsTwoSettings(t *testing.T) {
 	}
 }
 
-// A change of the first address that leaves the DHCP server behind is refused in words that name the server.
+// A change of the first address that leaves a DHCP server behind is refused in words that name the server, for all it uses.
 func TestOutsideServedNamesTheServer(t *testing.T) {
 	d := servicesFixture(t)
-	segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{"198.51.100.1/24", "192.0.2.7/24"}
+	lan := segmentsOf(d)[1].(map[string]any)
+	addressing := lan["addressing"].(map[string]any)
+	addressing["ipv4"].(map[string]any)["addresses"] = []any{"198.51.100.1/24", "192.0.2.7/24"}
+	addressing["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"fd00:9::1/64", "fd00:1::1/64"}, "ra": map[string]any{"mode": "managed"}}
+	d["dhcp"].([]any)[0].(map[string]any)["gateway"] = "192.0.2.1"
+	d["dhcp6"] = []any{map[string]any{"id": "dh6_00000001-0000-4000-8000-000000000001", "name": "lan6", "segment": lan["id"],
+		"ranges":       []any{map[string]any{"first": "fd00:1::100", "last": "fd00:1::1ff"}},
+		"staticLeases": []any{map[string]any{"duid": "00:03:00:01:02:00:00:00:00:10", "address": "fd00:1::10"}}}}
 	_, err := decodeMap(t, d)
 	refused, _ := err.(validationError)
-	for _, f := range refused {
-		if f.Path == "/dhcp/0/ranges/0" {
-			if f.Key != string(dhcpOutsideServed) || f.Params["name"] == "" || f.Params["subnet"] != "198.51.100.0/24" {
-				t.Fatalf("%+v", f)
-			}
-			return
+	for path, want := range map[string][3]string{
+		"/dhcp/0/ranges/0":                {"192.0.2.100–192.0.2.199", "lan", "198.51.100.0/24"},
+		"/dhcp/0/gateway":                 {"192.0.2.1", "lan", "198.51.100.0/24"},
+		"/dhcp/0/staticLeases/0/address":  {"192.0.2.10", "lan", "198.51.100.0/24"},
+		"/dhcp6/0/ranges/0":               {"fd00:1::100–fd00:1::1ff", "lan6", "fd00:9::/64"},
+		"/dhcp6/0/staticLeases/0/address": {"fd00:1::10", "lan6", "fd00:9::/64"},
+	} {
+		i := slices.IndexFunc(refused, func(f FieldError) bool { return f.Path == path })
+		if i < 0 {
+			t.Errorf("%s is not refused: %#v", path, err)
+			continue
+		}
+		f := refused[i]
+		if got := [3]any{f.Params["value"], f.Params["name"], f.Params["subnet"]}; f.Key != string(dhcpOutsideServed) || got != [3]any{want[0], want[1], want[2]} {
+			t.Errorf("%s: %s %v, want %v", path, f.Key, got, want)
 		}
 	}
-	t.Fatalf("not refused: %#v", err)
 }
 
 // Whatever needs one address of a segment takes the first given, not the first by its text.

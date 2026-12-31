@@ -2,7 +2,7 @@ import { Alert, Anchor, Badge, Button, Checkbox, Drawer, Fieldset, Group, List, 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
-import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
+import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, serversLeftBehind, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
 import type { BondMode, ConfigBatchOperation, LacpRate, LinkStatus, LldpEmitMode, LldpReceiveMode, OffloadKey, RaMode, RaPriority, SavedLink, SavedObject, Segment, Snapshot, TransmitHashPolicy, VirtualLinkKind } from '../types';
 import { useResource } from '../useResource';
 import { ZonePill } from './ZoneBadge';
@@ -324,14 +324,15 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
     try {
       if (operations.length > 0) await onSave(operations);
       if (open.current) onClose();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('interfaces.noun')));
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) return onSessionLost();
+      const { error, behind } = serversLeftBehind(caught);
+      // The engine names the DHCP server left behind, on another page; what to do about it is said here.
+      const refusal = (fields: Map<string, string>) => [saveFailure(error, fields, t('interfaces.noun')), behind && t('interfaces.editor.dhcpOutside')].filter(Boolean).join(' ');
+      if (!open.current) return onAbandoned(refusal(new Map()));
       const fields = foldHiddenRaErrors(interfaceErrors(error, operations), draft);
       setErrors(fields);
-      // The engine names the DHCP server left behind, on another page; what to do about it is said here.
-      const behind = error instanceof ApiError && error.details.some((d) => d.key === 'config.dhcp.outsideServed');
-      setFailure([saveFailure(error, fields, t('interfaces.noun')), behind && t('interfaces.editor.dhcpOutside')].filter(Boolean).join(' '));
+      setFailure(refusal(fields));
     } finally {
       setBusy(false);
     }

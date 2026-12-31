@@ -32,6 +32,7 @@
     "subnet4": [
       {
         "id": 240797876,
+        "interface": "ens19",
         "option-data": [
           {
             "data": "192.168.40.1",

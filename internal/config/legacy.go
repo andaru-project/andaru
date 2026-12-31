@@ -47,8 +47,8 @@ func currentCollection(name Collection) Collection {
 }
 
 // decodeSaved decodes a saved or backed-up document of any form into the declaration it is now. stored is the
-// form it was written in. A document of an earlier form keeps its bytes in the store and is read through
-// upgradeLegacy each time; origin then names, for each rule the upgrade had to add, the rule it was split from.
+// form it was written in. A document of an earlier form keeps its bytes in the store and is upgraded each time it
+// is read; origin then names, for each rule that upgradeLegacy had to add, the rule it was split from.
 func decodeSaved(raw []byte) (d declaration, stored int, origin map[string]string, err error) {
 	d, stored, origin, _, err = decodeSavedWith(raw, nil)
 	return
@@ -114,8 +114,7 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	return d, head.SchemaVersion, origin, questions, err
 }
 
-// dropNeverMatching removes the rules upgradeLegacy added that can never match, and returns the document
-// without them. A zone on a legacy side stood for both families, so "from lan or an IPv4 host, to an IPv6
+// dropNeverMatching removes the rules upgradeLegacy added that can never match from m. A zone on a legacy side stood for both families, so "from lan or an IPv4 host, to an IPv6
 // network" was a valid rule; its host half matches nothing, which a rule of the current form may not, and the
 // engine before rendered no line for it. The half that keeps the legacy rule's ID is never such a half: it is
 // the one with the zones.

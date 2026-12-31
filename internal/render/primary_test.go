@@ -27,7 +27,7 @@ func TestThePrimaryAddressIsTheFirstGiven(t *testing.T) {
 		})
 		result := render(t, in)
 		for file, want := range map[string][]string{
-			"kea-dhcp4.conf": {`"subnet": "` + first.v4 + `.0/24"`, `"data": "` + first.v4 + `.1"`},
+			"kea-dhcp4.conf": {`"interface": "`, `"subnet": "` + first.v4 + `.0/24"`, `"data": "` + first.v4 + `.1"`},
 			"kea-dhcp6.conf": {`"subnet": "` + first.v6 + `/64"`, `"data": "` + first.v6 + `1"`},
 			"lan.network":    {"DNS=" + first.v6 + "1\n", "Address=" + first.v4 + ".1/24\nAddress=" + second.v4 + ".1/24\nAddress=fe80::1/64\nAddress=" + first.v6 + "1/64\nAddress=" + second.v6 + "1/64\n"},
 		} {
