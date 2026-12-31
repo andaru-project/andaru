@@ -204,6 +204,10 @@ jobs:
           go test ./...
           go test -race ./...
 
+      # vulnerabilities.yml runs the same version daily: bump both together.
+      - name: Look for known vulnerabilities that the Go code reaches
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
       - name: Build and run root integration suites
         shell: bash
         run: |

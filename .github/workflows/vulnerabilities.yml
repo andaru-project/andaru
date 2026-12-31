@@ -1,0 +1,99 @@
+name: Vulnerabilities
+
+# Looks once a day for known vulnerabilities: in the newest released images, listed in one issue, and in the Go code of
+# main. A failed images job means that it could not check, not that it found something. It releases nothing: a new release
+# on a newer base is what fixes an image.
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once could each open an issue.
+concurrency:
+  group: vulnerabilities
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Grype
+        run: |
+          set -eu
+          curl -fsSLo grype.tar.gz https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  grype.tar.gz" | sha256sum -c -
+          sudo tar -xzf grype.tar.gz -C /usr/local/bin grype
+
+      # The amd64 images alone: arm64's are built from the same commit and the same base.
+      - name: Check the newest release's images
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
+          mapped=$(sh scripts/ci/version.sh "$tag")
+          version=${mapped% *}
+          sh scripts/ci/image-holes.sh "ghcr.io/andaru-project/andaru:$version" "ghcr.io/andaru-project/netplane:$version" \
+            "ghcr.io/andaru-project/netplane-ha:$version" | tee holes.md
+          cat holes.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: holes
+          path: holes.md
+          if-no-files-found: error
+
+  issue:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Collect the list
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: holes
+
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh scripts/ci/holes-issue.sh holes.md
+
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # ci.yml runs the same version: bump both together.
+      - name: Look for known vulnerabilities that the Go code reaches
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
