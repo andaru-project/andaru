@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { clock, type ChangeState } from '../changes';
 import { badgeColor } from '../test/badge';
@@ -492,6 +492,72 @@ it('confirms an apply whose own request never got an answer', async () => {
   secondLater();
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
+});
+
+describe('a late answer to Apply', () => {
+  const rolledBack = apply({ id: '2', savedVersion: '5', state: 'rolled_back' });
+  // The first Apply hangs; its apply 2 is rolled back, and Apply is pressed again.
+  const applyTwice = async (second: () => Response | Promise<Response>) => {
+    const answers: Array<(response: Response) => void> = [];
+    let first = true;
+    routes({
+      'POST /api/v1/applies': () => {
+        if (!first) return second();
+        first = false;
+        return new Promise<Response>((resolve) => { answers.push(resolve); });
+      },
+      'POST /api/v1/applies/2/rollback': rolledBack,
+    });
+    const { rerender } = show(unapplied);
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+    rerender(heardOf(waiting));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+    rerender({ ...unapplied, applies: { ...live, items: [rolledBack, apply({})] } });
+    const again = await screen.findByRole('button', { name: 'Apply saved version 5' });
+    await waitFor(() => expect(again).toBeEnabled());
+    await userEvent.click(again);
+    return (response: Response) => act(async () => { answers[0](response); });
+  };
+
+  it('leaves the next request alone when it is an error', async () => {
+    const late = await applyTwice(() => new Promise<Response>(() => {}));
+    await late(failure(503, 'REALIZE_UNAVAILABLE', 'The apply machinery is unavailable; inspect the engine journal.')());
+    expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Apply saved version 5' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the next wait alone when it is a success', async () => {
+    const late = await applyTwice(() => jsonResponse(200, apply({ id: '3', savedVersion: '5', state: 'awaiting_confirmation' })));
+    const heading = await screen.findByRole('heading', { name: 'Awaiting confirmation' });
+    await late(jsonResponse(200, waiting));
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  });
+});
+
+it.each(['Confirm', 'Roll back'])('takes no other answer while %s runs', async (name) => {
+  const never = () => new Promise<Response>(() => {});
+  routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/confirmation': never, 'POST /api/v1/applies/2/rollback': never });
+  show(awaiting);
+  const button = await screen.findByRole('button', { name });
+  secondLater();
+  await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+});
+
+it('drops a refusal once its version is applied after all, and never hides the failure of another', async () => {
+  routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied.') });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  const failed = apply({ id: '2', savedVersion: '4', state: 'failed' });
+  rerender({ ...unapplied, applies: { ...live, items: [failed, apply({})] } });
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'The last apply failed' })).toBeInTheDocument();
+  rerender(heardOf(apply({ id: '3', savedVersion: '5', state: 'confirmed' }), failed));
+  expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
 });
 
 it('still says that the answer was lost when the connection is back and nothing started', async () => {
