@@ -24,7 +24,7 @@ import { FindingBadge, VlanHealthBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts, PortButton, PortSide, Stat } from '../components/ui';
 import { VlanFlowCanvas } from '../components/VlanFlowCanvas';
 import { PartNotice, ReadingBadge } from '../components/Reading';
-import { anyRead, emptyText, readingOf, unreadForVlans, unreadOfVlan, useUnread, vlanReadingText } from '../reading';
+import { anyRead, emptyText, readingOf, unreadForVlans, unreadOf, unreadOfVlan, useUnread, vlanNumbersNote, vlanReadingText } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
   type ColorPair,
@@ -78,10 +78,12 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
 
   const activeVlan = vlans.find((v) => v.id === activeVlanId) ?? null;
 
-  const unread = unreadForVlans(useUnread());
+  const allUnread = useUnread();
+  const unread = unreadForVlans(allUnread);
   const reading = readingOf(unread);
   const activeUnread = activeVlan ? unreadOfVlan(unread, activeVlan) : [];
   const devices = state?.devices ?? [];
+  const numbersNote = activeVlan ? vlanNumbersNote(unreadOf(allUnread, activeVlan.devices), devices) : '';
 
   const updateParams = (next: { mode?: 'single' | 'all'; vlanId?: number | null; finding?: string | null }) => {
     const params = new URLSearchParams();
@@ -317,6 +319,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                     </Text>
                   </Stat>
                 </Group>
+                {numbersNote && <Text size="xs" c="dimmed">{numbersNote}</Text>}
               </>
             ) : (
               <Text size="sm" c="dimmed">{t('netplane.vlanFlow.inspector.select')}</Text>

@@ -140,6 +140,12 @@ export function numberNote(all: Unread[], devices: Device[]): string {
   return t(unread.some((u) => !u.failed) ? 'netplane.reading.notKnownYet' : 'netplane.reading.notRead');
 }
 
+/** What stands once at the numbers of a VLAN, clients among them: only that a device is missing in them. When none was read, "—" says it. */
+export function vlanNumbersNote(all: Unread[], devices: Device[]): string {
+  const unread = all.filter((u) => unreadForVlans([u]).length > 0 || unreadForClients([u]).length > 0);
+  return anyRead(unread, devices) ? numberNote(unread, devices) : '';
+}
+
 export const readingText = (reading: Reading) => t(reading === 'failed' ? 'netplane.reading.notFully' : 'netplane.reading.notYet');
 
 /** How many devices are named before the rest is only counted. */
