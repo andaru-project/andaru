@@ -179,13 +179,59 @@ const (
 // opens. The metrics are not among them: they listen on the addresses of their segments only.
 func UnboundPortTaken(value []byte) []FieldError {
 	var d declaration
-	if json.Unmarshal(value, &d) != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
+	if json.Unmarshal(value, &d) != nil || !d.unboundBehindPfB() {
 		return nil
 	}
 	d.reserveUnbound = true
 	var out []FieldError
 	validateAddonPortConflicts(&d, func(path string, m *msg.Error) { out = append(out, fieldError(path, m)) })
 	return slices.Concat(out, validateWireGuard(&d), validateSSH(&d), validateOpenVPN(&d))
+}
+
+// unboundBehindPfB is whether Unbound has its port on loopback.
+func (d *declaration) unboundBehindPfB() bool { return d.DNS != nil && d.DNS.Mode != render.DNSForward }
+
+// AddonEndpointPortsTaken are the endpoints of enabled add-ons in value, a saved configuration as RealizationInput has it,
+// on a port that one of the firewall's own services has where the endpoint listens. As with UnboundPortTaken, an apply is
+// refused for them, not a save. An add-on that catalog does not have is the renderer's to refuse.
+func AddonEndpointPortsTaken(value []byte, catalog *addon.Catalog) (out []FieldError) {
+	var d declaration
+	if json.Unmarshal(value, &d) != nil || catalog == nil {
+		return nil
+	}
+	d.reserveUnbound = d.unboundBehindPfB()
+	listeners := hostListeners(&d)
+	for i, a := range d.Addons {
+		m, ok := catalog.ByID(a.ID)
+		if !ok || !a.Enabled || !a.installed() {
+			continue
+		}
+		for _, ep := range m.Endpoints {
+			port, _ := m.EndpointPort(ep.Name, a.Settings)
+			protocol := "tcp"
+			if ep.Protocol == "udp" {
+				protocol = "udp"
+			}
+			j := slices.IndexFunc(listeners, func(l hostListener) bool {
+				return l.protocol == protocol && l.port == port && (ep.Exposure != addon.ExposureInternal || l.onLoopback())
+			})
+			if j < 0 {
+				continue
+			}
+			path := fmt.Sprintf("/addons/%d", i)
+			if ep.PortSetting != "" {
+				path += "/settings/" + strings.TrimPrefix(ep.PortSetting, "/")
+			}
+			out = append(out, fieldError(path, portTaken(listeners[j], protocol)))
+		}
+	}
+	return out
+}
+
+// onLoopback is whether l takes its port there. The metrics take theirs on every address that they may be given, none of
+// which is loopback.
+func (l hostListener) onLoopback() bool {
+	return l.addrs == nil && l.what != metricsListener || slices.ContainsFunc(l.addrs, netip.Addr.IsLoopback)
 }
 
 // hostListeners are the ports the firewall's own services take. The services that listen on every address count

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
@@ -36,9 +37,11 @@ const factoryFile = generation.FactoryNetwork
 // gateInput is everything that decides whether a rendered generation may go live.
 type gateInput struct {
 	Declaration json.RawMessage
-	Result      render.Result
-	Links       []host.LinkStatus
-	Managed     []host.Managed
+	// Catalog has the manifests that the declaration's add-ons render with.
+	Catalog *addon.Catalog
+	Result  render.Result
+	Links   []host.LinkStatus
+	Managed []host.Managed
 	// BootUnit reports andaru-network-boot.service enabled.
 	BootUnit bool
 	// LiveFiles is the content of the generation in /run now, by path; empty when none runs.
@@ -137,7 +140,7 @@ func applyFindings(in gateInput) []render.Finding {
 		}
 		return in.Result.Files[i], true
 	}
-	out = append(out, dnsPortFindings(in.Declaration)...)
+	out = append(out, portFindings(in.Declaration, in.Catalog)...)
 	for _, m := range in.Managed {
 		if in.Standby || in.Seed && m.NetworkFile == factoryFile {
 			continue
@@ -161,11 +164,16 @@ func applyFindings(in gateInput) []render.Finding {
 	return out
 }
 
-// dnsPortFindings are the services on the port that Unbound has behind pfB-DNS. The preview shows them too.
-func dnsPortFindings(declaration json.RawMessage) (out []render.Finding) {
-	for _, e := range config.UnboundPortTaken(declaration) {
-		out = append(out, render.Finding{Severity: "error", Code: "DNS_PORT_TAKEN", Path: e.Path, Key: e.Key, Message: e.Message, Params: e.Params})
+// portFindings are the services on the port that Unbound has behind pfB-DNS, and the add-ons' endpoints on a port of the
+// firewall's own services. The preview shows them too.
+func portFindings(declaration json.RawMessage, catalog *addon.Catalog) (out []render.Finding) {
+	add := func(code string, taken []config.FieldError) {
+		for _, e := range taken {
+			out = append(out, render.Finding{Severity: "error", Code: code, Path: e.Path, Key: e.Key, Message: e.Message, Params: e.Params})
+		}
 	}
+	add("DNS_PORT_TAKEN", config.UnboundPortTaken(declaration))
+	add("ADDON_PORT_TAKEN", config.AddonEndpointPortsTaken(declaration, catalog))
 	return out
 }
 

@@ -15589,6 +15589,7 @@
               "APPLY_UNSUPPORTED",
               "WOULD_UNCONFIGURE",
               "NETDEV_CHANGE_UNSUPPORTED",
+              "ADDON_PORT_TAKEN",
               "DNS_PORT_TAKEN",
               "FOREIGN_FILTER",
               "MANAGEMENT_REQUIRED",

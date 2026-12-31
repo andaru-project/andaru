@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
@@ -263,6 +264,16 @@ func TestUnboundPortGate(t *testing.T) {
 	in := taken()
 	in.Declaration = []byte(fmt.Sprintf(`{"management":{"ssh":{"enabled":true,"port":%d}},"dns":{"mode":"recursive"}}`, pfblockerng.UnboundProxyPort))
 	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/management/ssh/port" {
+		t.Errorf("a taken port: %+v", got)
+	}
+}
+
+// An add-on's endpoint has no port of the firewall's own services.
+func TestAddonEndpointPortGate(t *testing.T) {
+	in := taken()
+	in.Declaration = []byte(`{"management":{"ssh":{"enabled":true,"port":2222}},"addons":[{"id":"org.example.a","enabled":true}]}`)
+	in.Catalog = addon.ComposeCatalog(map[string]*addon.Manifest{"org.example.a": {ID: "org.example.a", Endpoints: []addon.EndpointSpec{{Name: "main", Protocol: "tcp", Port: 2222, Exposure: addon.ExposureInternal}}}}, nil, nil)
+	if got := applyFindings(in); len(got) != 1 || got[0].Code != "ADDON_PORT_TAKEN" || got[0].Path != "/addons/0" {
 		t.Errorf("a taken port: %+v", got)
 	}
 }

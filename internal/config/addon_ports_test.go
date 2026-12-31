@@ -298,6 +298,52 @@ func TestUnboundPortTakenByOpenVPNAndAddons(t *testing.T) {
 	}
 }
 
+// An add-on's endpoint has no port that a service of the firewall has where the endpoint listens: on loopback when it is
+// internal, on any address when it is managed.
+func TestAddonEndpointPortsTaken(t *testing.T) {
+	const id = "org.example.proxy"
+	for name, c := range map[string]struct {
+		change   func(d *declaration)
+		endpoint addon.EndpointSpec
+		want     string
+	}{
+		"free":                             {nil, addon.EndpointSpec{Protocol: "http", Port: 8080, Exposure: addon.ExposureManaged}, ""},
+		"SSH":                              {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "tcp", Port: 2222, Exposure: addon.ExposureInternal}, "/addons/0: Port 2222/tcp is taken by SSH."},
+		"UDP on an SSH port":               {func(d *declaration) { d.Management.SSH = &managementSSH{Enabled: true, Port: 2222} }, addon.EndpointSpec{Protocol: "udp", Port: 2222, Exposure: addon.ExposureManaged}, ""},
+		"WireGuard":                        {nil, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, "/addons/0: Port 51820/udp is taken by WireGuard."},
+		"the web interface, by a setting":  {func(d *declaration) { d.Addons[0].Settings = map[string]any{"httpPort": 8443} }, addon.EndpointSpec{Protocol: "https", Port: 8080, PortSetting: "/httpPort", Exposure: addon.ExposureManaged}, "/addons/0/settings/httpPort: Port 8443/tcp is taken by the web interface."},
+		"beside the web interface":         {nil, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureInternal}, ""},
+		"the web interface on any address": {func(d *declaration) { d.Management = nil }, addon.EndpointSpec{Protocol: "https", Port: 8443, Exposure: addon.ExposureInternal}, "/addons/0: Port 8443/tcp is taken by the web interface."},
+		"the metrics":                      {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureManaged}, "/addons/0: Port 9100/tcp is taken by the metrics listener."},
+		"beside the metrics":               {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureInternal}, ""},
+		"Unbound":                          {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, "/addons/0: Port 10053/tcp is taken by the DNS service, which uses it inside the firewall in recursive mode. Choose another port."},
+		"without Unbound there":            {nil, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, ""},
+		"a disabled add-on":                {func(d *declaration) { d.Addons[0].Enabled = false }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
+		"an uninstalled add-on":            {func(d *declaration) { off := false; d.Addons[0].Installed = &off }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
+	} {
+		d := portsDeclaration()
+		if c.change != nil {
+			c.change(d)
+		}
+		c.endpoint.Name = "main"
+		catalog := addon.ComposeCatalog(map[string]*addon.Manifest{id: {ID: id, Slug: "proxy", Endpoints: []addon.EndpointSpec{c.endpoint}}}, nil, nil)
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range AddonEndpointPortsTaken(raw, catalog) {
+			got = append(got, e.Path+": "+e.Message)
+		}
+		if strings.Join(got, "; ") != c.want {
+			t.Errorf("%s: %q, not %q", name, got, c.want)
+		}
+	}
+	if got := AddonEndpointPortsTaken([]byte(`{"addons":[{"id":"x","enabled":true}]}`), nil); got != nil {
+		t.Errorf("without a catalog: %v", got)
+	}
+}
+
 // Behind pfB-DNS, Unbound has a port of loopback, which an apply keeps the other services off.
 func TestUnboundPortTaken(t *testing.T) {
 	const taken = pfblockerng.UnboundProxyPort
