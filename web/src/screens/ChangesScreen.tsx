@@ -100,7 +100,9 @@ function EndAlert({ apply, wasHere }: { apply: Apply; wasHere(): boolean }) {
   const [may] = useState(wasHere);
   const { ref } = useAnswerFocus<HTMLDivElement>(may);
   const wanted = askedFor(apply);
-  return <Alert {...byApply} ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{t('changes.notLive', { id: apply.id, version: apply.savedVersion })}{apply.reason && ` ${engineText(apply.reason)}`}</Alert>;
+  // Nothing could be restored: what it applied stays live.
+  const kept = apply.reason?.key === 'generation.nothingToRestore';
+  return <Alert {...byApply} ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{[kept ? '' : t('changes.notLive', { id: apply.id, version: apply.savedVersion }), apply.reason && engineText(apply.reason)].filter(Boolean).join(' ')}</Alert>;
 }
 
 const endTitle = (apply: Apply) => t(apply.state === 'failed' ? 'pending.failed' : 'pending.rolledBack');
@@ -326,7 +328,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   }
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const unsuccessful = latest?.state === 'failed' || latest?.state === 'rolled_back';
-  const endAlert = unsuccessful && latest.id === ran && !refusalAlert && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
+  const endAlert = unsuccessful && latest.id === ran && !(refusalAlert && refusal.version === latest.savedVersion) && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
   const awaiting = latest?.state === 'awaiting_confirmation';
   // Not while the request of Apply is out: the apply may have cut its connection, and must be confirmed all the same.
   const finishing = busy === 'confirmation' || busy === 'rollback';
@@ -392,8 +394,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         </Paper>
       )}
 
-      {busy === 'apply' && !awaiting && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: applying })}</Text></Group></Alert>}
-      {latest?.state === 'activating' && (latest.savedVersion !== applying || latestReason) && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {busy === 'apply' && !awaiting && <Alert {...byApply} color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: applying })}</Text></Group></Alert>}
+      {latest?.state === 'activating' && (latest.savedVersion !== applying || latestReason) && <Alert {...byApply} color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {awaiting && (
         <AwaitingCard key={latest.id} id={awaitingId} connected={connected} pressed={answer?.apply.id === latest.id || latest.savedVersion === applying}>
           {connected
@@ -406,15 +408,16 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         </AwaitingCard>
       )}
       {message.text && message.apply === latest?.id && !endAlert && <MessageAlert message={message.text} />}
-      {(!applyShown || running) && (refusalAlert || endAlert)}
+      {(!applyShown || running) && <>{refusalAlert}{endAlert}</>}
       {applyShown && !running && (
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.preview.title')}</Title>
-            {changes.preview.findings.length === 0 && !(refusalAlert && refusal.version === detail.reviewed) && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
+            {changes.preview.findings.length === 0 && !(refusalAlert && refusal.version === detail.reviewed) && !(endAlert && latest.savedVersion === detail.reviewed) && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
             {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
             {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
-            {refusalAlert || endAlert}
+            {refusalAlert}
+            {endAlert}
             {canApply && (
               <Group align="flex-end">
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>

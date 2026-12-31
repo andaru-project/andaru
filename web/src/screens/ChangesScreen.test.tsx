@@ -749,6 +749,8 @@ it('shows an apply that failed beside the Apply button', async () => {
   const failed = await screen.findByRole('alert', { name: 'The last apply was rolled back' });
   expect(failed).toHaveTextContent('Apply 2 of saved version 5 is not live. Nobody confirmed the apply in time, so it was rolled back.');
   expect(failed).toHaveFocus();
+  expect(failed.getAttribute('style')).toContain('--mantine-color-red-light');
+  expect(screen.queryByText('The network preview of saved version 5 found nothing to report.')).not.toBeInTheDocument();
   // The one at the top stays, for whoever opens the page later, and is not announced too.
   expect(screen.getByRole('note', { name: 'The last apply was rolled back' })).toBeInTheDocument();
   expect(screen.queryByRole('status', { name: 'The last apply was rolled back' })).not.toBeInTheDocument();
@@ -773,12 +775,15 @@ describe('an apply that ends while the page shows its wait', () => {
   const dropFocus = () => act(() => (document.activeElement as HTMLElement).blur());
 
   it('takes the focus that Confirm lost when its time was over', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     routes({ '/api/v1/applies': awaitingApplies });
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const { rerender } = show({ ...awaiting, windowEnd: 5000 });
     act(() => screen.getByRole('button', { name: 'Confirm' }).focus());
     now.mockReturnValue(5000);
-    rerender({ ...awaiting, windowEnd: 5000 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     dropFocus();
     rerender(over('rolled_back'));
     expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toHaveFocus();
@@ -817,6 +822,39 @@ describe('an apply that ends while the page shows its wait', () => {
     dropFocus();
     rerender(over('rolled_back'));
     expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).not.toHaveFocus();
+  });
+
+  it.each([
+    ['the wait for the answer', () => new Promise(() => {}), 'Applying'],
+    ['the wait while it starts', apply({ id: '2', savedVersion: '5', state: 'activating', reason: { message: 'fallback', key: 'generation.requested' } }), 'Activating'],
+  ])('takes the focus of whoever applied, and then clicked %s', async (_, answer, title) => {
+    routes({ 'POST /api/v1/applies': answer });
+    const { rerender } = show(unapplied);
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+    await userEvent.click(await screen.findByRole('status', { name: title }));
+    dropFocus();
+    rerender(over('rolled_back'));
+    expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toHaveFocus();
+  });
+
+  it('does not say that an apply is not live when nothing could be restored', async () => {
+    const { rerender } = await accept();
+    const failed = apply({ id: '2', savedVersion: '5', state: 'failed', reason: { message: 'fallback', key: 'generation.nothingToRestore', params: { detail: 'it cannot be read' } } });
+    rerender({ ...unapplied, applies: { ...live, pointers: { ...pointers, live: '2' }, items: [failed, apply({})] } });
+    const notice = screen.getByRole('alert', { name: 'The last apply failed' });
+    expect(notice).toHaveTextContent('The apply was not rolled back: there is nothing to restore: it cannot be read.');
+    expect(notice).not.toHaveTextContent('is not live');
+  });
+
+  it('is said beside an older refusal, which was about another version', async () => {
+    routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied.') });
+    const { rerender } = show(unapplied);
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+    await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+    rerender(heardOf(apply({ id: '2', savedVersion: '4', state: 'activating' })));
+    rerender({ ...unapplied, applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'failed' }), apply({})] } });
+    expect(screen.getByRole('alert', { name: 'The last apply failed' })).toHaveTextContent('Apply 2 of saved version 4 is not live.');
+    expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   });
 
   it('takes the focus of whoever applied, and then scrolled with a finger', async () => {
@@ -973,8 +1011,8 @@ it('offers no Confirm once the time to confirm is over', () => {
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
 });
 
-it('rolls back an apply awaiting confirmation', async () => {
-  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
+it.each(['generation.requested', 'generation.requestedLastKnownGood'])('rolls back an apply awaiting confirmation, for the reason %s', async (key) => {
+  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key } }) });
   show(awaiting);
 
   secondLater();
@@ -982,8 +1020,9 @@ it('rolls back an apply awaiting confirmation', async () => {
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/rollback', expect.objectContaining({ method: 'POST' }));
   // It is what was asked for: no alarm.
   const [notice] = await screen.findAllByRole('status', { name: 'The last apply was rolled back' });
-  expect(notice).toHaveTextContent('Apply 2 of saved version 5 is not live. The apply was rolled back on request.');
+  expect(notice).toHaveTextContent('Apply 2 of saved version 5 is not live. The apply was rolled back on request');
   expect(notice).toHaveFocus();
+  expect(notice.getAttribute('style')).toContain('--mantine-color-blue-light');
   expect(screen.getAllByText('The last apply was rolled back')).toHaveLength(2);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Apply 2: Rolled back/)).not.toBeInTheDocument();
