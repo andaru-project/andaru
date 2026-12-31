@@ -75,12 +75,17 @@ describe('PfbIPScreen', () => {
   it('colors a state and not an action, so that red means a failure', async () => {
     const exempt: PfbIPList = { ...unsaved, id: 'ipl_5', name: 'Spare', action: 'exempt', outbound: undefined };
     const alias: PfbIPList = { ...unsaved, id: 'ipl_6', name: 'Mine', action: 'alias', outbound: undefined };
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, unsaved, exempt, alias) });
+    const off: PfbIPList = { ...deny, id: 'ipl_7', name: 'Resting', enabled: false };
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, unsaved, exempt, alias, off) });
     renderIP();
     await screen.findByText('Drop', { selector: 'p' });
     const actions = [['Drop', 'Deny'], ['Fresh', 'Permit'], ['Later', 'Match'], ['Spare', 'Exempt'], ['Mine', 'Alias']];
     expect(actions.map(([name, action]) => badgeColor(within(cell(rowOf(name), 'Action')).getByText(action)))).toEqual(actions.map(() => 'gray'));
-    expect(badgeColor(await within(rowOf('Drop')).findByText('Failed'))).toBe('red');
+    // Once in the state, and once beside the name, where the styles show it on a phone only.
+    expect((await within(rowOf('Drop')).findAllByText('Failed')).map((b) => [b.closest('td')!.dataset.label, badgeColor(b), b.closest('.narrow-only') !== null])).toEqual([['Name', 'red', true], ['State', 'red', false]]);
+    expect(within(rowOf('Fresh')).queryByText('Failed')).toBeNull();
+    // A list that is off shares the feed that failed, and its state says only that it is off.
+    expect(within(rowOf('Resting')).queryByText('Failed')).toBeNull();
   });
 
   it('lists a family in Core\'s order with what the status knows of each list', async () => {
@@ -88,7 +93,7 @@ describe('PfbIPScreen', () => {
     renderIP();
     await screen.findByText('Drop');
     const rows = within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
-    expect(rows.map((r) => cell(r, 'Name').textContent)).toEqual(['Drop', 'Fresh', 'Later']);
+    expect(rows.map((r) => cell(r, 'Name').querySelector('p')!.textContent)).toEqual(['Drop', 'Fresh', 'Later']);
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
     expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
@@ -596,10 +601,10 @@ describe('PfbIPScreen', () => {
     // The IPv6 list keeps its place among them.
     await waitFor(() => expect(order).toEqual(['ipl_1', 'ipl_3', 'ipl_4', 'ipl_2']));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).toHaveAttribute('data-disabled'));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].querySelector('p')!.textContent)).toEqual(['Drop', 'Later', 'Fresh']);
     read(jsonResponse(200, ordered(deny, v6, unsaved, fresh)));
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).not.toHaveAttribute('data-disabled'));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].querySelector('p')!.textContent)).toEqual(['Drop', 'Later', 'Fresh']);
   });
 
   it('turns a list off as it is saved, and deletes one once asked', async () => {
@@ -637,6 +642,7 @@ describe('PfbIPScreen', () => {
     });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect((await screen.findByText('drop (IPv4)')).closest('td')).toHaveClass('labelled');
     // The button answers with the reason, which a hint on a button that is off would keep from touch and keyboard.
     fireEvent.click(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' }));
     const ask = await screen.findByRole('dialog');
