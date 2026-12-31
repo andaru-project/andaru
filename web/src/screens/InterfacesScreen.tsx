@@ -9,7 +9,6 @@ import { bindingFindings, kernelName } from '../zones';
 import { Address } from './Address';
 import { InterfaceEditor } from './InterfaceEditor';
 import { ManagementPanel } from './ManagementPanel';
-import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 // webCertificateSha256 is the served certificate's fingerprint, from the system description the shell polls.
@@ -330,7 +329,7 @@ export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, 
         <Tabs.Panel value="interfaces">
           <Stack>
             {error && <Alert color="red" role="alert" title={t('interfaces.openFailed')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
-            {saveError && <SaveAlert title={t('interfaces.saveFailed')} withCloseButton onClose={() => setSaveError('')}>{saveError}</SaveAlert>}
+            {saveError && <Alert color="red" role="alert" title={t('interfaces.saveFailed')} withCloseButton onClose={() => setSaveError('')}>{saveError}</Alert>}
             {resource.error && <Alert color="red" role="alert" title={t('interfaces.failed')}>{resource.error}</Alert>}
             {savedError && <Alert color="red" role="alert" title={t('interfaces.savedFailed')}>{savedError} {t('interfaces.liveOnly')}</Alert>}
             {!canReadConfig && <Alert color="gray" role="status">{t('interfaces.noConfigRead')}</Alert>}

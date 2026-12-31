@@ -14,7 +14,6 @@ import { trustableCertificates } from '../x509';
 import { namesByInterface } from '../zones';
 import { FirewallLogFilters } from './FirewallLogFilters';
 import { FirewallLogRow } from './FirewallLogRow';
-import { SaveAlert } from './SaveAlert';
 
 // The image keeps 30 days while no setting says otherwise.
 const defaultRetentionDays = 30;
@@ -288,7 +287,7 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
       <form onSubmit={(event) => void submit(event)} noValidate>
         <Stack gap="xs">
           <Title order={3} size="h5" id="logs-retention">{t('logs.retention.title')}</Title>
-          {failure && <SaveAlert>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert">{failure}</Alert>}
           {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
           {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
             <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
@@ -373,7 +372,7 @@ function FirewallLog({ api, canWrite, saved, reading, onReload, onSaved, onSessi
       <form onSubmit={(event) => void submit(event)} noValidate>
         <Stack gap="sm">
           <Title order={3} size="h5" id="logs-firewall">{t('logs.firewall.title')}</Title>
-          {failure && <SaveAlert>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert">{failure}</Alert>}
           {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
           {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.firewall.loading')} />) : (
             <>
@@ -574,7 +573,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
             </Group>
             <Text c="dimmed" size="sm">{t('logs.forwarding.description')}</Text>
           </div>
-          {failure && <SaveAlert ref={failureRef} title={t('logs.forwarding.saveFailed')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('logs.forwarding.saveFailed')}>{failure}</Alert>}
           {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
           {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.forwarding.loading')} />) : !showForm ? (
             canWrite && <Group><Button onClick={() => { setConfiguring(true); setDraft({ ...forwardingDraft(undefined), enabled: true }); setNotice(''); }}>{t('logs.forwarding.setUp')}</Button></Group>

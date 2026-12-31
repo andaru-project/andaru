@@ -14,7 +14,6 @@ import { findLiveLink, isIpv6Uplink } from '../trafficFlow';
 import type { DdnsEntry, DdnsEntryStatus, DdnsFamilyStatus, DdnsProvider, DdnsSource, LinkStatus, SavedObject, Segment, Session, Snapshot } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 interface DdnsScreenProps {
   api: ApiClient;
@@ -155,7 +154,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
           {canWrite && resource.data && <Button size="xs" onClick={() => setEditing('new')}>{t('ddns.add')}</Button>}
         </Group>
       </Group>
-      {error && <SaveAlert title={error.title} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError(undefined)}>{error.message}</SaveAlert>}
+      {error && <Alert color="red" role="alert" title={error.title} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError(undefined)}>{error.message}</Alert>}
       {notice && <Alert color="blue" role="status" title={t('ddns.update.requested')} withCloseButton onClose={() => setNotice('')}>{notice}</Alert>}
       {statusResource.error && <Alert color="orange" role="alert" title={t('ddns.statusUnavailable')}>{statusResource.error}</Alert>}
       <Loaded resource={resource} what={t('ddns.what.entries')}>
@@ -410,7 +409,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
       title={saved ? t('common.editNamed', { name: saved.value.name }) : t('ddns.editor.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
-          {failure && <SaveAlert title={t('ddns.editor.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert color="red" role="alert" title={t('ddns.editor.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput data-autofocus label={t('ddns.editor.name')} required maxLength={128} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />

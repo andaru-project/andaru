@@ -1,9 +1,8 @@
-import { Button, Checkbox, Group, Modal, ScrollArea, Stack, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, ScrollArea, Stack, Textarea, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { saveFailure } from '../api';
 import { t } from '../i18n';
 import type { Role } from '../types';
-import { SaveAlert } from './SaveAlert';
 
 interface RoleDialogProps {
   role?: Role;
@@ -46,7 +45,7 @@ export function RoleDialog({ role, capabilities, onClose, onSessionLost, onSave 
     <Modal opened onClose={onClose} title={role ? t('roles.editLabel', { name: role.name }) : t('roles.create')} centered size="lg" closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form onSubmit={submit}>
         <Stack>
-          {error && <SaveAlert title={t('roles.dialog.failed')}>{error}</SaveAlert>}
+          {error && <Alert color="red" role="alert" title={t('roles.dialog.failed')}>{error}</Alert>}
           <TextInput data-autofocus error={nameError || undefined} label={t('roles.dialog.name')} maxLength={128} required value={name} onChange={(event) => { setName(event.currentTarget.value); setNameError(''); }} />
           <Textarea autosize label={t('roles.dialog.description')} maxLength={4096} maxRows={4} minRows={2} value={description} onChange={(event) => setDescription(event.currentTarget.value)} />
           <Checkbox.Group description={t('roles.dialog.capabilitiesHelp')} label={t('roles.dialog.capabilities')} value={selected} onChange={setSelected}>

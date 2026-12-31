@@ -13,7 +13,6 @@ import { zoneColorMap } from '../zones';
 import { Address } from './Address';
 import { DhcpEditor, type DhcpEditorTarget } from './DhcpEditor';
 import { MakeStaticModal, type MakeStaticTarget } from './MakeStaticModal';
-import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DhcpScreenProps {
@@ -271,7 +270,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
       </Group>
 
       {error && <Alert color="red" role="alert" title={t('dhcp.openFailed')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
-      {saveError && <SaveAlert title={t('dhcp.saveFailed')} withCloseButton onClose={() => setSaveError('')}>{saveError}</SaveAlert>}
+      {saveError && <Alert color="red" role="alert" title={t('dhcp.saveFailed')} withCloseButton onClose={() => setSaveError('')}>{saveError}</Alert>}
       {configError && <Alert color="red" role="alert" title={t('dhcp.configFailed')}>{configError}</Alert>}
       {leasesError && <Alert color="red" role="alert" title={t('dhcp.leasesFailed')}>{leasesError}</Alert>}
 

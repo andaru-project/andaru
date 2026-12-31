@@ -15,7 +15,6 @@ import { t } from '../i18n';
 import { isDynamicAddressAlias, type AddressAlias, type AliasKinds, type PortAlias, type SavedObject, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import type { Row } from './AliasesScreen';
-import { SaveAlert } from './SaveAlert';
 
 interface AliasEditorProps {
   api: ApiClient;
@@ -228,7 +227,7 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
     <Drawer opened onClose={onClose} position="right" size="md" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} title={t('aliases.editor.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('aliases.editor.notSaved')}>{failure}</Alert>}
           {/* What is sent is what the form held when Save was pressed: nothing is typed over it meanwhile. */}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>

@@ -1,4 +1,4 @@
-import { Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Drawer, Fieldset, Group, MultiSelect, SegmentedControl, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { useDynamicAliasTracker } from '../dynamicAlias';
@@ -9,7 +9,6 @@ import {
 import { type OneToOneNat, type PortForward, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect, AliasSelect } from './AliasPicker';
-import { SaveAlert } from './SaveAlert';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -145,7 +144,7 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
     <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? t('nat.forward.editTitle', { name: entry.name }) : t('nat.forward.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} tabIndex={-1} title={t('nat.forward.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('nat.forward.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput data-autofocus label={t('nat.column.name')} maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
@@ -418,7 +417,7 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
     <Drawer opened onClose={onClose} position="right" size="lg" title={entry ? t('nat.oneToOne.editTitle', { name: entry.name }) : t('nat.oneToOne.addTitle')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} tabIndex={-1} title={t('nat.oneToOne.notSaved')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('nat.oneToOne.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput data-autofocus label={t('nat.column.name')} maxLength={128} required value={draft.name} error={errors.get('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />

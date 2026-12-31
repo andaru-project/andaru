@@ -23,7 +23,6 @@ import { t } from '../i18n';
 import type { IPsecConnection, RouteTargetKind, SavedObject, Segment, Session, StaticRoute, WireGuardInterface } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 interface RoutesScreenProps {
   api: ApiClient;
@@ -283,7 +282,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <SaveAlert title={t('routes.deleteModal.failed')}>{deleteError}</SaveAlert>}
+          {deleteError && <Alert color="red" role="alert" title={t('routes.deleteModal.failed')}>{deleteError}</Alert>}
           <Text size="sm">
             {t('routes.deleteModal.before')}{' '}
             <strong>{deleteTarget?.value.name}</strong>{' '}
@@ -464,7 +463,7 @@ function RouteEditor({ api, existing, segments, wireguard, ipsec, onClose, onSav
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} title={t('routes.modal.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('routes.modal.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput

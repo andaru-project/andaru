@@ -79,29 +79,16 @@ it('sends the edited user revision when updating a user', async () => {
   expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ displayName: 'Other Updated', expectedRevision: 9 });
 });
 
-it('says that a user may have been saved when the answer was lost', async () => {
-  fetchQueue(jsonResponse(200, userPage), jsonResponse(200, roles), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
-  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Create user' }));
-  const dialog = await screen.findByRole('dialog');
-  await userEvent.type(within(dialog).getByLabelText(/^Login/), 'other');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
-  expect(await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
-});
-
 it('says when an earlier save of yours may have changed the users, and shows what is saved behind the dialog', async () => {
-  const lost = () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
   const other = { id: '11111111-1111-4111-8111-111111111111', login: 'other', displayName: 'Other', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 9, createdAt: 1, updatedAt: 1 };
   fetchQueue(
-    jsonResponse(200, { items: [other] }), jsonResponse(200, roles), lost(),
+    jsonResponse(200, { items: [other] }), jsonResponse(200, roles),
     jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The identity revision has changed.' } }),
     jsonResponse(200, { items: [{ ...other, displayName: 'Saved already', revision: 10 }] }), jsonResponse(200, roles),
   );
   render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
   await userEvent.click(await screen.findByRole('button', { name: /edit other/i }));
   const dialog = await screen.findByRole('dialog');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Save user' }));
-  await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save user' }));
   expect(await within(dialog).findByText(/an earlier save of yours, changed the user list/)).toBeInTheDocument();
   expect(await screen.findByText('Saved already')).toBeInTheDocument();

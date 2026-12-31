@@ -47,7 +47,6 @@ import { useResource, useVisiblePoll } from '../useResource';
 import { certificateAuthority } from '../x509';
 import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 interface IPsecScreenProps {
   api: ApiClient;
@@ -723,7 +722,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
-          {deleteError && <SaveAlert title={t('ipsec.delete.failed')}>{deleteError}</SaveAlert>}
+          {deleteError && <Alert color="red" role="alert" title={t('ipsec.delete.failed')}>{deleteError}</Alert>}
           <Text size="sm">
             {t('ipsec.delete.confirm')}<strong>{deleteTarget?.value.name}</strong>{t('ipsec.delete.confirmEnd')}
             {deleteTarget?.value.ifname ? ` ${t('ipsec.delete.interface', { ifname: deleteTarget.value.ifname })}` : ''}
@@ -1058,7 +1057,7 @@ function IPsecEditor({
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <SaveAlert ref={failureRef} title={t('ipsec.form.failed')}>{failure}</SaveAlert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('ipsec.form.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
               <TextInput
