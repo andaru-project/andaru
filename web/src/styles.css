@@ -1538,13 +1538,13 @@ main h2:focus-visible {
     position: relative;
   }
 
-  /* Its drop marker is a shadow, which goes. */
-  .widget[data-over] {
-    outline: 2px dashed Highlight;
-  }
-
   .np-alert-row:not(.crit, .warn) {
     border-left-color: Canvas;
+  }
+
+  /* The drop marker of a dashboard widget is a shadow, which goes. */
+  .widget[data-over] {
+    outline: 2px dashed Highlight;
   }
 
   /* Around the bar: the thinnest is 3px high, and a border would leave 1px of it. */

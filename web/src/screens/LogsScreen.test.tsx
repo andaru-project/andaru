@@ -67,7 +67,9 @@ it('saves the retention as a change to apply, keeping the firewall log settings 
 });
 
 const page = (capabilities = ['configuration.read', 'configuration.write']) =>
-  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<main><MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter></main>);
+// A browser takes the focus from a button that is disabled; jsdom does not.
+const press = (button: HTMLElement) => { act(() => button.focus()); fireEvent.click(button); act(() => button.blur()); };
 
 it('saves the firewall log settings as a change to apply, keeping the others', async () => {
   const bodies: unknown[] = [];
@@ -355,8 +357,9 @@ it('turns a saved forwarding off keeping its settings, and says when another ses
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Changed elsewhere')).toBeInTheDocument();
   refuse = false;
-  await userEvent.click(within(panel).getByRole('button', { name: 'Reload' }));
+  press(within(panel).getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(within(panel).queryByText('Changed elsewhere')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   // The settings read again are the same, so what was typed stays.
   expect(within(panel).getByRole('switch', { name: 'Forward logs to a syslog server' })).not.toBeChecked();
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
@@ -468,14 +471,12 @@ it('reads the CAs again on a reload after they failed', async () => {
 it('keeps a failed read of the settings, and the focus on its Reload, until a read succeeds', async () => {
   let answer: () => Response | Promise<Response> = () => jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } });
   fetchRoutes({ '/api/v1/config/logs': () => answer() });
-  render(<main><MemoryRouter><LogsScreen api={new ApiClient()} session={session(['configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter></main>);
+  page();
   const failure = await screen.findByRole('alert', { name: 'Log settings request failed' });
-  // A browser takes the focus from a button that is disabled; jsdom does not.
-  const press = () => { const reload = within(failure).getByRole('button', { name: 'Reload' }); act(() => reload.focus()); fireEvent.click(reload); act(() => reload.blur()); };
 
   let refuse: (response: Response) => void = () => {};
   answer = () => new Promise<Response>((resolve) => { refuse = resolve; });
-  press();
+  press(within(failure).getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(within(failure).getByRole('button', { name: 'Reload' })).toBeDisabled());
   expect(failure).toBeInTheDocument();
   refuse(jsonResponse(500, { error: { code: 'INTERNAL', message: 'Still unavailable.' } }));
@@ -483,7 +484,7 @@ it('keeps a failed read of the settings, and the focus on its Reload, until a re
   expect(failure).toHaveTextContent('Still unavailable.');
 
   answer = () => jsonResponse(200, { value: {}, version: '2' });
-  press();
+  press(within(failure).getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(failure).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
 });
@@ -506,7 +507,8 @@ it('reads the CAs again on Try again, keeping the draft', async () => {
   await userEvent.clear(host);
   await userEvent.type(host, 'syslog.example.com');
   fail = false;
-  await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+  press(within(panel).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   await pick(panel, 'Certificate authority', 'Logging CA (CN=Logging CA)');
   expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
   expect(host).toHaveValue('syslog.example.com');
