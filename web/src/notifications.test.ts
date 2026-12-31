@@ -13,7 +13,7 @@ import {
   pauseNotificationToast,
   pushNotificationToast,
   requestBrowserNotificationPermission,
-  resumeHiddenNotificationToasts,
+  resumeHeldNotificationToasts,
   resumeNotificationToast,
   setNotificationPrefs,
   notificationTexts,
@@ -321,7 +321,7 @@ describe('notifications helpers', () => {
 
       visibility = 'visible';
       act(() => {
-        resumeHiddenNotificationToasts();
+        resumeHeldNotificationToasts();
         vi.advanceTimersByTime(6_000);
       });
       expect(screen.getByTestId('queue')).toHaveTextContent('');

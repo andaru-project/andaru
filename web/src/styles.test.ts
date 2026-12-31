@@ -101,6 +101,11 @@ it('keeps a side panel\'s actions over the layers that Mantine gives what scroll
   expect(Number(/\.drawer-actions \{[^}]*z-index: (\d+)/.exec(read('src/styles.css'))?.[1])).toBeGreaterThan(Math.max(...layers));
 });
 
+// A toast over a side panel took the presses on Cancel and Save, and left the page.
+it('shows no toast over a side panel or a dialog', () => {
+  expect(/body:has\(\[aria-modal="true"\]\) \.notification-toast-stack \{\s*display: none/.test(read('src/styles.css'))).toBe(true);
+});
+
 // On a phone a row of several fields is one field per line.
 it('stacks a row of fields on a phone', () => {
   expect(/@media \(max-width: 37\.4375em\) \{\s*\.field-row \{[^}]*flex-direction: column/.test(read('src/styles.css'))).toBe(true);

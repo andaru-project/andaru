@@ -1,3 +1,4 @@
+import { Drawer } from '@mantine/core';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -185,6 +186,32 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(document.querySelector('.notification-toast-detail')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: warning' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
+});
+
+it('keeps toasts for after an open side panel, with their whole time', async () => {
+  const view = mountToaster({ items: [] });
+  const before = sample({ id: 20, severity: 'info', subject: plain('Before the panel') });
+  const panel = (opened: boolean) => <Drawer opened={opened} onClose={() => {}} lockScroll={false} transitionProps={{ duration: 0 }}>Port forward</Drawer>;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  view.update({ items: [before] });
+  act(() => { vi.advanceTimersByTime(5_000); });
+  const drawer = render(panel(true));
+  // The observer answers in a microtask.
+  await act(async () => {});
+  expect(document.querySelector('[aria-modal="true"]')).not.toBeNull();
+  view.update({ items: [before, sample({ id: 21, severity: 'info', subject: plain('During the panel') })] });
+  act(() => { vi.advanceTimersByTime(60_000); });
+  const stack = document.querySelector('.notification-toast-stack');
+  expect(stack).toHaveTextContent('Before the panel');
+  expect(stack).toHaveTextContent('During the panel');
+  expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('During the panel');
+  drawer.rerender(panel(false));
+  await act(async () => { vi.advanceTimersByTime(0); });
+  expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+  act(() => { vi.advanceTimersByTime(5_900); });
+  expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('Before the panel');
+  act(() => { vi.advanceTimersByTime(200); });
+  expect(document.querySelector('.notification-toast-stack')).toBeNull();
 });
 
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {

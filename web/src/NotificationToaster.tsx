@@ -4,16 +4,18 @@ import { useNavigate } from 'react-router';
 import { t } from './i18n';
 import {
   clearNotificationToasts,
+  dialogOpen,
   diffNotifications,
   dismissNotificationToast,
   getBrowserNotificationSupport,
   getNotificationPrefs,
+  holdNotificationToasts,
   isSafeAppLink,
   maxVisibleToasts,
   notificationToast,
   pauseNotificationToast,
   pushNotificationToast,
-  resumeHiddenNotificationToasts,
+  resumeHeldNotificationToasts,
   resumeNotificationToast,
   severityColor,
   severityLabel,
@@ -64,7 +66,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         markActive();
-        resumeHiddenNotificationToasts();
+        resumeHeldNotificationToasts();
       }
     };
     window.addEventListener('pointerdown', markActive, { passive: true });
@@ -78,6 +80,18 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
+
+  // The style sheet hides the stack while a side panel or a dialog is open. Nothing tells of one but the document.
+  const anyToast = toasts.length > 0;
+  useEffect(() => {
+    if (!anyToast) return;
+    const observer = new MutationObserver(() => {
+      if (dialogOpen()) holdNotificationToasts();
+      else resumeHeldNotificationToasts();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [anyToast]);
 
   // Clear open toasts and OS notification handles on unmount (e.g. sign-out).
   useEffect(() => {
@@ -198,6 +212,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   <Badge
                     component="span"
                     size="xs"
+                    flex="none"
                     className="plain-badge"
                     color={severityColor[toast.severity]}
                     variant={toast.severity === 'critical' ? 'filled' : 'light'}
