@@ -96,7 +96,7 @@ func newPreviewHandler(store *config.Store, readLinks func(context.Context) ([]h
 			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configSavedUnavailable))
 			return
 		}
-		if taken := dnsPortFindings(input.Value); len(taken) > 0 {
+		if taken := portFindings(input.Value, input.Catalog); len(taken) > 0 {
 			result.Findings, result.Realizable = append(result.Findings, taken...), false
 		}
 		w.Header().Set("Andaru-Saved-Version", string(input.SavedVersion))

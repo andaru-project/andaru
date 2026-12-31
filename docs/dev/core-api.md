@@ -610,6 +610,7 @@ Boot needs `andaru-network-boot.service` ([unit](../../packaging/systemd/andaru-
 | `APPLY_UNSUPPORTED` | Router advertisement modes `managed`, `assisted` and `stateless` need a `dhcp6` entry for the segment; advertisements, delegated prefixes and proxy ARP entries need the packet filter, so a management segment, since forwarding stays off without it. In `recursive` mode the DNS service cannot serve a segment whose IPv4 addresses are all link-local. In `forward` mode an upstream cannot be an address that the DNS service has itself. |
 | `NETDEV_CHANGE_UNSUPPORTED` | An existing bridge or bond would change (a VLAN with another tag or parent is a new device, and a WireGuard or IPsec device is recreated). Remove it in one apply and add it again in the next. |
 | `DNS_PORT_TAKEN` | In `recursive` mode SSH, WireGuard, OpenVPN or an add-on whose port includes the loopback address is set to port 10053, which Unbound has there. Give that service another port. The network preview reports it too. |
+| `ADDON_PORT_TAKEN` | An enabled add-on's endpoint has a port that one of the firewall's own services has where the endpoint listens: an `internal` one on loopback, a `managed` one on any address. Give the one whose port can be set another port, or disable the add-on. The network preview reports it too. |
 | `BOOT_UNIT_DISABLED` | `andaru-network-boot.service` is not enabled, so a confirmed configuration would not return after a reboot. |
 
 ### Packet filter

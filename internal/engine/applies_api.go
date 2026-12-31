@@ -97,7 +97,7 @@ func checkedLists(ctx context.Context, declaration json.RawMessage, secrets map[
 
 // gatherGate collects everything the apply gates judge: the host, the rendered files and what is live now.
 func gatherGate(ctx context.Context, read hostReader, dir string, pointers generation.Pointers, value json.RawMessage, secrets map[string]secret.SecretValue, addonSecrets map[string]map[string]string, certificateKeys map[string]secret.SecretValue, catalog *addon.Catalog) (gateInput, error) {
-	gate := gateInput{Declaration: value}
+	gate := gateInput{Declaration: value, Catalog: catalog}
 	var facts host.RealizerFacts
 	var err error
 	if gate.Links, err = read.Links(ctx); err == nil {
