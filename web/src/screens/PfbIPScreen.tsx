@@ -8,7 +8,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { newer } from '../changes';
-import { engineText, t } from '../i18n';
+import { engineText, locale, t } from '../i18n';
 import {
   countryDataFailure, feedPath, hasCountryAccess, listFailures,
   limitOptions, combinedEntries, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
@@ -516,6 +516,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
 
 // --- CrowdSec: a server elsewhere whose banned addresses the firewall blocks
 
+const number = new Intl.NumberFormat(locale);
 const crowdsecDraftOf = (s: PfbIPSettings | null) => ({ enabled: Boolean(s?.crowdsec?.enabled), url: s?.crowdsec?.url ?? '', key: '', dropKey: false, storedKey: s?.crowdsec?.key });
 
 function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
@@ -565,7 +566,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
                 <>
                   {failing && <Alert color="orange" role="status" title={t('pfb.crowdsec.state.failed', { time: formatTimestamp(failing, timeZone) })}>{t('pfb.crowdsec.state.failedHelp')}</Alert>}
                   <Text size="sm" className="tabular">{state.pulledAt ? t('pfb.crowdsec.state.pulled', { time: formatTimestamp(state.pulledAt, timeZone) }) : t('pfb.crowdsec.state.neverPulled')}</Text>
-                  {state.pulledAt && <Text size="sm" className="tabular">{t('pfb.crowdsec.state.banned', { v4: state.bannedV4, v6: state.bannedV6 })}</Text>}
+                  {state.pulledAt && <Text size="sm" className="tabular">{t('pfb.crowdsec.state.banned', { v4: number.format(state.bannedV4), v6: number.format(state.bannedV6) })}</Text>}
                 </>
               )}
             </Stack>

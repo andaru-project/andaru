@@ -227,7 +227,7 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
-	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets CrowdSecSets; nil is none.
+	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets crowdsec_v4 and crowdsec_v6; nil is none.
 	CrowdSec *struct {
 		Enabled bool   `json:"enabled"`
 		URL     string `json:"url"`
