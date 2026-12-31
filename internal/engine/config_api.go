@@ -651,12 +651,18 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: f.Code, Message: m.Error(), Key: string(m.Key), Details: details, Current: f.Current}})
 }
 
+// recordLiveLAN keeps the live LAN for a factory reset, once a save is done.
 func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) error {
-	body, live, err := liveLAN(ctx, generation.Dir(store.Directory()), store)
+	return recordLiveLANIn(ctx, kept.Root, store.Directory(), store, actor)
+}
+
+func recordLiveLANIn(ctx context.Context, keptRoot, stateDir string, store *config.Store, actor authz.Actor) error {
+	ctx = context.WithoutCancel(ctx) // the save stays when its client leaves, so its copy is written too
+	body, live, err := liveLAN(ctx, generation.Dir(stateDir), store)
 	if !live {
 		return err
 	}
-	return kept.RecordLiveLAN(ctx, kept.Root, store.Directory(), actor, body, err)
+	return kept.RecordLiveLAN(ctx, keptRoot, stateDir, actor, body, err)
 }
 
 // liveLAN is the LAN closure of the live generation in dir (live), which a factory reset keeps, or why it could not be

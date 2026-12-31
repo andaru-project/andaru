@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -590,6 +591,16 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 	body, live, err := liveLAN(t.Context(), dir, nil)
 	if err != nil || !live || string(body) != closure {
 		t.Fatalf("live LAN %s %v: %v", body, live, err)
+	}
+	// It is kept although the client that saved has left.
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	root := filepath.Join(t.TempDir(), "kept")
+	if err = recordLiveLANIn(left, root, stateDir, nil, authz.Actor{Kind: authz.ActorAccount, ID: "acc_1"}); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := os.ReadFile(filepath.Join(root, "last-lan", "last-lan.json")); err != nil || string(kept) != closure {
+		t.Fatalf("kept LAN %s: %v", kept, err)
 	}
 }
 
