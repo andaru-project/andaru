@@ -178,6 +178,18 @@ it('names a feed of a pfBlockerNG list where its entry changed', () => {
   expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Drop (pfBlockerNG IPv4 feed) › enabled', 'on', 'off']]);
 });
 
+it('names the country of a pfBlockerNG list where its entry changed', () => {
+  const list = (enabled: boolean) => ({ pfblockerng: { ipLists: [{ id: 'ipl_1', name: 'Threats', family: 'ipv4', entries: [{ kind: 'country', ref: 'DE', enabled }] }] } });
+  show(list(true), list(false), ['pfblockerng.ipLists', 'ipl_1']);
+  expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Germany › enabled', 'on', 'off']]);
+});
+
+it('shows where a new UPnP rule stands, as the first match wins', () => {
+  const [allow, deny] = [{ action: 'allow', address: '192.0.2.0/24' }, { action: 'deny', address: '192.0.2.50/32' }];
+  show({ upnp: { acl: [allow] } }, { upnp: { acl: [deny, allow] } }, ['upnp', 'upnp']);
+  expect(rows('UPnP & NAT-PMP, changed')).toEqual([['acl', JSON.stringify([allow]), JSON.stringify([deny, allow])]]);
+});
+
 it('lists an entry that has only its ID beside another change', () => {
   const addon = (rows: unknown[]) => ({ addons: [{ id: 'org.example.app', settings: { rows, certificate: 'crt_a' } }], pki: { certificates: [{ id: 'crt_a', name: 'Home' }, { id: 'crt_b', name: 'Office' }] } });
   const after = addon([{ id: 'a', x: 2 }, { id: 'b' }]);

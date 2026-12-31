@@ -244,6 +244,8 @@ export interface FieldChange {
 // and into lists whose entries can be told apart. A value that it cannot go into is one change.
 export function fieldChanges(before: unknown, after: unknown, field = '', place: string[] = []): FieldChange[] {
   const whole = [{ field, place, before, after }];
+  // The first UPnP rule that matches wins, so a rule says what it does only with its place in the list.
+  if (field === 'acl') return whole;
   // The engine leaves out an empty list.
   const a = entriesOf(before ?? (entriesOf(after) && []));
   const b = entriesOf(after ?? (entriesOf(before) && []));

@@ -69,7 +69,7 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
               const same = now !== undefined && next !== undefined && text(now) === text(next);
               return (
                 <Table.Tr key={index}>
-                  <Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'break-word' }}>{place.map((part) => names.get(part) ?? part).join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
+                  <Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'break-word' }}>{place.map((part) => shown(part, 'entries.ref')).join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
                   {isSecret(before ?? after)
                     ? <Table.Td colSpan={2}><Text c="dimmed" size="sm">{secretChange(before, after)}</Text></Table.Td>
                     : sides(<Value className="diff-old" json={same} value={same ? before : now} />, <Value className="diff-new" json={same} value={same ? after : next} />)}
