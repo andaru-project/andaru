@@ -15,9 +15,10 @@
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
 #   - pfB-DNS answers a client's DNS question over UDP and TCP with what Unbound, behind it, says (#803);
-#   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
-#     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
-#     sets, and a line that a service starts with <3> is logged as an error (#674);
+#   - a packet that a rule logs, and one from the WAN that no rule matches and one of pfBlockerNG's lists logs, with the
+#     feed that has its source (#1093), are in the firewall log that the web interface reads; they reach a syslog server,
+#     and are not in the kernel's log; that log's journal has the size the configuration sets, and a line that a service
+#     starts with <3> is logged as an error (#674);
 #   - the report of a crash of Unbound reaches the syslog server, and one that an ordinary user makes up does not (#832);
 #   - the box reads another device, on the management LAN, over the network, with the credentials it was given (#749);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
@@ -329,7 +330,7 @@ services() {
 	rule=$(jq -r '.items[0].value.id' "$work/body")
 	check "the management segment is the only one" 200 '.items | length == 1' GET /api/v1/config/segments
 	changes=$(jq -c --arg wan_mac "$WAN_MAC" --arg ca "$ca" --arg cert "$cert" --arg tls_crypt "$tls_crypt" \
-		--arg psk "$(openssl rand -hex 16)" --arg rule "$rule" --arg refused "$REFUSED" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
+		--arg psk "$(openssl rand -hex 16)" --arg rule "$rule" --arg refused "$REFUSED" --arg wan_client "${WAN_CLIENT%/*}" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
 	apply "the services' configuration" "$changes"
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
@@ -342,6 +343,12 @@ services() {
 		*) fail "the box does not answer DNS from Unbound ($transport): $dns" ;;
 		esac
 	done
+	# The Update that fills the list's set, which Core would start at the next quarter hour. It may run already.
+	case $(api POST /api/v1/pfblockerng/update) in
+	202 | 409) ;;
+	*) fail "pfBlockerNG starts no Update: $(cat "$work/body")" ;;
+	esac
+	until_check "pfBlockerNG's list is not made" '(.updating or .waiting | not) and .update.result == "success" and .failures == []' /api/v1/pfblockerng/status
 	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
 	# in the log once, as a try sends one of each kind: the reset ends the refused connection at once, and nothing sends a
 	# datagram again, where a connection that gets no answer would send its SYN again.
@@ -350,12 +357,16 @@ services() {
 	sent=0
 	until [ "$(api GET '/api/v1/logs?source=firewall&limit=500')" = 200 ] &&
 		jq -e --argjson sent "$sent" --arg refused " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" --arg unmatched " DST=$WAN PROTO=UDP .* DPT=$UNMATCHED\$" \
-			'[.items[].message] | [(map(select(startswith("andaru reject rul_") and test($refused))),
-				map(select(startswith("andaru drop policy:input ") and test($unmatched)))) | length] == [$sent, $sent]' "$work/body" >/dev/null &&
+			--argjson port "$UNMATCHED" --arg source "${WAN_CLIENT%/*}" \
+			'[(.items | map(.message) | (map(select(startswith("andaru reject rul_") and test($refused))),
+				map(select(startswith("andaru drop policy:input ") and test($unmatched))))),
+				(.items | map(.firewall | select(.action == "match" and .ruleName == "gate" and .list == "pfB_gate_v4" and .entry == $source and
+					(.feed | startswith("gate")) and .source == $source and .destinationPort == $port))) | length] == [$sent, $sent, $sent]' "$work/body" >/dev/null &&
+		grep -aqs " pfblockerng .* list pfB_gate_v4, feed gate" "$work/syslog" &&
 		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog" &&
 		grep -aqs " andaru-firewall .*andaru drop policy:input .* DPT=$UNMATCHED" "$work/syslog"; do
 		[ "$(date +%s)" -lt "$end" ] ||
-			fail "the $sent refused packets and the $sent unmatched ones are not in the firewall log once each, or none of a kind is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
+			fail "the $sent refused packets and the $sent unmatched ones are not in the firewall log once each, the latter for the list too, or none of a kind is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
 		curl -s --max-time 0.9 -o /dev/null "http://$MGMT:$REFUSED" || :
 		echo gate | socat -u - "UDP4-SENDTO:$WAN:$UNMATCHED"
 		sent=$((sent + 1))
