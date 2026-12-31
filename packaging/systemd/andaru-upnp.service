@@ -18,5 +18,7 @@ ExecStartPre=/usr/sbin/nft -f /usr/share/andaru/upnp.nft
 ExecStart=/usr/sbin/miniupnpd -f /run/andaru-upnp/miniupnpd.conf -P /run/andaru-upnp/miniupnpd.pid
 # A stopped miniupnpd leaves no mapping behind.
 ExecStopPost=/usr/sbin/nft destroy table inet miniupnpd
+# miniupnpd can miss a SIGTERM while it handles an address change, which is when the engine restarts it.
+TimeoutStopSec=5s
 Restart=always
 RestartSec=5s

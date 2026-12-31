@@ -47,3 +47,5 @@ No change can be applied while a 1:1 NAT entry has the external address that out
 A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.
 
 Behind another router, UPnP can now find the public address by itself: choose "Find it" under Services > UPnP & NAT-PMP. The firewall then asks stun.nextcloud.com for it.
+
+UPnP and NAT-PMP map ports again after the uplink lost its address for a moment, for example when the modem restarted. Before, they mapped nothing until the mappings were cleared or the firewall restarted.

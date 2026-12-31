@@ -42,7 +42,7 @@ func upnpClearVerb(ctx context.Context, stderr io.Writer) int {
 	return 0
 }
 
-// upnpReadyVerb fails, saying why, until every listen interface has the addresses miniupnpd's file names for it.
+// upnpReadyVerb fails, saying why, until every listen interface has the addresses miniupnpd's file names for it, and the uplink one.
 func upnpReadyVerb(stderr io.Writer) int {
 	wait, err := generation.UPnPListenWait()
 	if err != nil {

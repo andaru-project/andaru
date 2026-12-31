@@ -218,14 +218,14 @@ func TestUPnPListenWait(t *testing.T) {
 		have map[string][]netip.Prefix
 		want string
 	}{
-		{"ready, in any order", map[string][]netip.Prefix{"ens19": {p("192.0.2.9/24"), p("192.0.2.1/24")}, "ens20": {p("198.51.100.1/24")}}, ""},
-		{"no address yet", map[string][]netip.Prefix{"ens19": ens19, "ens20": nil},
+		{"ready, in any order", map[string][]netip.Prefix{"ens18": {p("81.2.69.2/24")}, "ens19": {p("192.0.2.9/24"), p("192.0.2.1/24")}, "ens20": {p("198.51.100.1/24")}}, ""},
+		{"no address yet", map[string][]netip.Prefix{"ens18": {p("81.2.69.2/24")}, "ens19": ens19, "ens20": nil},
 			"Interface ens20 has no IPv4 address (expected 198.51.100.1/24)."},
-		{"old address still there", map[string][]netip.Prefix{"ens19": ens19, "ens20": {p("198.51.100.7/24"), p("198.51.100.1/24")}},
+		{"old address still there", map[string][]netip.Prefix{"ens18": {p("81.2.69.2/24")}, "ens19": ens19, "ens20": {p("198.51.100.7/24"), p("198.51.100.1/24")}},
 			"Interface ens20 has 198.51.100.7/24, 198.51.100.1/24 (expected 198.51.100.1/24)."},
-		{"prefix length differs, two wait", map[string][]netip.Prefix{"ens19": {p("192.0.2.1/25"), p("192.0.2.9/24")}, "ens20": nil},
+		{"prefix length differs, two wait", map[string][]netip.Prefix{"ens18": {p("81.2.69.2/24")}, "ens19": {p("192.0.2.1/25"), p("192.0.2.9/24")}, "ens20": nil},
 			"Interface ens19 has 192.0.2.1/25, 192.0.2.9/24 (expected 192.0.2.1/24, 192.0.2.9/24). Interface ens20 has no IPv4 address (expected 198.51.100.1/24)."},
-		{"interface missing", map[string][]netip.Prefix{"ens19": ens19},
+		{"interface missing", map[string][]netip.Prefix{"ens18": {p("81.2.69.2/24")}, "ens19": ens19},
 			"Interface ens20 is missing (expected 198.51.100.1/24)."},
 	} {
 		got := english(upnpListenWait(conf, func(name string) ([]netip.Prefix, error) {
@@ -237,6 +237,14 @@ func TestUPnPListenWait(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
+	}
+	// The uplink needs an address, unless the file names the one to offer.
+	none := func(string) ([]netip.Prefix, error) { return nil, nil }
+	if got := english(upnpListenWait([]byte("ext_ifname=ens18\nenable_upnp=yes\n"), none)); got != "The uplink ens18 has no IPv4 address." {
+		t.Errorf("uplink without an address: got %q", got)
+	}
+	if got := upnpListenWait([]byte("ext_ifname=ens18\nenable_upnp=yes\next_ip=81.2.69.2\n"), none); got != nil {
+		t.Errorf("uplink with a set address: got %q", got)
 	}
 	have := func(string) ([]netip.Prefix, error) { return nil, errors.New("netlink: busy") }
 	if got := english(upnpListenWait([]byte("# br0 serves 10.0.0.1/24\n"), have)); got != "Interface br0's addresses cannot be read (netlink: busy)." {
