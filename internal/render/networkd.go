@@ -72,6 +72,19 @@ func offered(useDNS string) []string {
 	return []string{"UseDNS=" + useDNS, "UseNTP=no", "UseHostname=no", "UseDomains=no"}
 }
 
+// mergeAddresses is both families' addresses in one list, each family in its own order, which decides its primary
+// address. The two are merged by their text, as they were when every address was sorted, so that addresses in that order
+// give the file they gave then.
+func mergeAddresses(v4, v6 []string) (out []string) {
+	for _, a := range v4 {
+		for len(v6) > 0 && v6[0] < a {
+			out, v6 = append(out, v6[0]), v6[1:]
+		}
+		out = append(out, a)
+	}
+	return append(out, v6...)
+}
+
 // addressing renders one link's segment. ppp marks a pppd-owned interface:
 // IPv4 comes from pppd and DHCPv6 must not wait for a router advertisement.
 func (r *renderer) addressing(id string, ppp bool) (sections []section, sources []string) {
@@ -98,9 +111,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	if dhcp != "" {
 		network = append(network, "DHCP="+dhcp)
 	}
-	addresses := slices.Concat(v4.Addresses, v6.Addresses)
-	slices.Sort(addresses)
-	for _, a := range addresses {
+	for _, a := range mergeAddresses(v4.Addresses, v6.Addresses) {
 		network = append(network, "Address="+a)
 	}
 	for _, g := range []string{v4.Gateway, v6.Gateway} {
@@ -111,7 +122,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	// A segment that learns nothing from its wire is configured without carrier, so an apply verifies with its port
 	// unplugged (#576). Losing carrier still drops its addresses and routes; until a cable is plugged in, the kernel
 	// does not use its routes (packaging/sysctl.d/50-andaru-carrier.conf), so a route through it fails over.
-	if !ppp && dhcp == "" && v6.Mode != IPv6SLAAC && v4.Gateway == "" && v6.Gateway == "" && len(addresses) > 0 {
+	if !ppp && dhcp == "" && v6.Mode != IPv6SLAAC && v4.Gateway == "" && v6.Gateway == "" && len(v4.Addresses)+len(v6.Addresses) > 0 {
 		network = append(network, "ConfigureWithoutCarrier=yes", "IgnoreCarrierLoss=no")
 	}
 	useDNS := yesNo(r.d.DNS == nil)

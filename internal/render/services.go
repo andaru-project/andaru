@@ -109,7 +109,7 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 		if s.ID != id || !r.usable[s.Link] || (s.Addressing.IPv6.Mode != IPv6Static && s.Addressing.IPv6.Mode != IPv6Delegated) {
 			continue
 		}
-		for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
+		for _, raw := range s.Addressing.IPv6.Addresses {
 			if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() {
 				return r.name[s.Link], p, s.Addressing.IPv6.Mode, true
 			}
@@ -189,6 +189,8 @@ func (r *renderer) services() {
 		}
 		subnet := map[string]any{
 			"id": subnetID(e.Segment, ids), "subnet": own.Masked().String(), "pools": pools, "valid-lifetime": e.LeaseTime,
+			// Without it Kea goes by the first address the kernel lists, which may be one of another subnet of the segment.
+			"interface":    name,
 			"reservations": reservations, "option-data": options,
 			// The lease sync reads this, so it needs nothing but Kea's own configuration.
 			"user-context": map[string]any{"andaru": map[string]any{"segment": e.Segment, "domain": domain, "register": register && dnsServes(e.Segment)}},
@@ -268,7 +270,7 @@ func (r *renderer) services() {
 					if s.ID != id {
 						continue
 					}
-					for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
+					for _, raw := range s.Addressing.IPv6.Addresses {
 						if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() {
 							allow(p.Masked().String())
 						}
@@ -437,7 +439,7 @@ func (r *renderer) served6(id string) (string, netip.Prefix, bool) {
 		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv6.Mode != IPv6Static {
 			continue
 		}
-		for _, raw := range slices.Sorted(slices.Values(s.Addressing.IPv6.Addresses)) {
+		for _, raw := range s.Addressing.IPv6.Addresses {
 			if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() && p.Bits() == 64 {
 				return r.name[s.Link], p, true
 			}

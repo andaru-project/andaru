@@ -555,6 +555,7 @@ func (a *pkiAPI) revoke(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	finish(audit.ResultSuccess)
+	recordLiveLAN(r.Context(), a.store, actor.Actor)
 	w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 	for _, item := range result.Items {
 		if item.Collection == config.CollectionCAs {
@@ -640,6 +641,7 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 		return
 	}
 	finish(audit.ResultSuccess)
+	recordLiveLAN(r.Context(), a.store, actor.Actor)
 	if renewed != nil {
 		publishCertificateRenewed(a.events, id, *renewed)
 	}

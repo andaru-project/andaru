@@ -98,8 +98,8 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 			"update": map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9"}),
 		pfbFeedMap(map[string]any{"id": id(11), "name": "b", "credential": pfbCreds, "skipCertificateCheck": false, "allowOldTls": false, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
 		pfbFeedMap(map[string]any{"id": id(12), "name": "c", "catalogFeed": pfbFeed4, "state": "hold", "script": pfbPre}),
-		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token", "state": "flex"}),
-		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync", "state": "flex"}), // as it was saved before the two settings
+		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
+		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync"}),
 		pfbFeedMap(map[string]any{"id": id(18), "name": "s", "skipCertificateCheck": true}),
 		pfbFeedMap(map[string]any{"id": id(19), "name": "t", "state": "hold", "allowOldTls": true}),
 		pfbFeedMap(map[string]any{"id": id(15), "name": "e", "source": "file:///var/lib/andaru/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
@@ -202,6 +202,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"a prefixed ID":           {map[string]any{"id": pfbList1}, "/id"},
 		"an AS number as a feed":  {map[string]any{"format": "asn"}, "/format"},
 		"a feed that is off":      {map[string]any{"state": "disabled"}, "/state"},
+		"a state of schema 4":     {map[string]any{"state": "flex"}, "/state"},
 		"no update":               {map[string]any{"update": nil}, ""},
 		"a download with text":    {map[string]any{"text": "192.0.2.1"}, "/text"},
 		"no kind":                 {map[string]any{"kind": nil}, ""},
@@ -815,19 +816,5 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 	}
 	if _, err = run(t, &s, `{"operations":[`+settings(key("a\nb"))+`]}`); !strings.Contains(faultText(err), "/maxmind/licenseKey") {
 		t.Fatalf("control character: %s", faultText(err))
-	}
-}
-
-// Beside flex, a setting that is off is not the same as one that is not given, so a save keeps it.
-func TestPfBlockerNGKeepsASettingThatIsOff(t *testing.T) {
-	for given, other := range map[string]string{`"skipCertificateCheck":false`: "allowOldTls", `"allowOldTls":false`: "skipCertificateCheck"} {
-		var f pfbFeed
-		if err := json.Unmarshal([]byte(`{"state":"flex",`+given+`}`), &f); err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(f)
-		if err != nil || !bytes.Contains(raw, []byte(given)) || bytes.Contains(raw, []byte(other)) {
-			t.Errorf("%s: %s, %v", given, raw, err)
-		}
 	}
 }

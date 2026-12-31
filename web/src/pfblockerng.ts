@@ -29,8 +29,7 @@ export interface PfbFeed {
   family: PfbFamily;
   kind: 'download' | 'custom';
   catalogFeed?: string;
-  // flex, of a configuration saved before the two settings below, stands for both but for one that is given.
-  state?: PfbFeedState | 'flex';
+  state?: PfbFeedState;
   skipCertificateCheck?: boolean;
   allowOldTls?: boolean;
   // How often it is downloaded, or how often the domain names of a Custom Source are looked up.
@@ -292,20 +291,14 @@ function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
   return every && every !== 'never' ? every : 'weekly';
 }
 
+// weakTlsSettings are for a server without a valid certificate, or without newer TLS. Neither goes with credentials.
 export const weakTlsSettings = ['skipCertificateCheck', 'allowOldTls'] as const;
-
-// weakTls is which of the two settings for a server without a valid certificate, or without newer TLS, act on a feed. Neither
-// goes with credentials.
-export function weakTls(feed: PfbFeed | undefined) {
-  const flex = feed?.state === 'flex' && !feed.credential;
-  return { skipCertificateCheck: feed?.skipCertificateCheck ?? flex, allowOldTls: feed?.allowOldTls ?? flex };
-}
 
 // feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.
 export function feedDraftOf(feed: PfbFeed | undefined, family: PfbFamily, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
   return {
     id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
-    state: feed?.state === 'hold' ? 'hold' : 'enabled', ...weakTls(feed), every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
+    state: feed?.state ?? 'enabled', skipCertificateCheck: Boolean(feed?.skipCertificateCheck), allowOldTls: Boolean(feed?.allowOldTls), every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
     downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
     userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
     script: feed?.script ?? '', shipped: false, text: feed?.text ?? '',
