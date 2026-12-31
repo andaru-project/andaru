@@ -505,6 +505,50 @@ it.each(['confirmed', 'rolled_back', 'failed'] as const)('says no longer that it
   heard(apply({ id: '3', savedVersion: '5', state }), apply({ id: '2', savedVersion: '4', state }));
   expect(screen.queryByRole('status', { name: 'Applying' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeEnabled();
+  // Nor when another apply came after it.
+  heard(apply({ id: '4', savedVersion: '4', state: 'failed' }), apply({ id: '3', savedVersion: '5', state }));
+  expect(screen.queryByRole('status', { name: 'Applying' })).not.toBeInTheDocument();
+});
+
+it('goes on applying when the shell hears of an ended apply that the review knew', async () => {
+  const older = { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'rolled_back' }), apply({})] };
+  routes({ '/api/v1/applies': older, 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  rerender({ ...unapplied, applies: older });
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+});
+
+it('lets Confirm be sent again when it got no answer', async () => {
+  let answers = 0;
+  const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/confirmation': () => answers++ === 0 ? Promise.reject(new DOMException('', 'TimeoutError')) : jsonResponse(200, apply({ id: '2', savedVersion: '5', state: 'confirmed' })) });
+  show(awaiting);
+  await screen.findByRole('button', { name: 'Confirm' });
+  secondLater();
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(await screen.findByText(/Cannot reach/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(await screen.findByText('Apply 2: Confirmed.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/confirmation'))).toHaveLength(2);
+});
+
+it('is free for the next apply when a rollback hangs, and its late answer leaves that one alone', async () => {
+  let answer: (response: Response) => void = () => {};
+  const rolledBack = apply({ id: '2', savedVersion: '5', state: 'rolled_back' });
+  const next = apply({ id: '3', savedVersion: '5', state: 'awaiting_confirmation' });
+  routes({ 'POST /api/v1/applies/2/rollback': () => new Promise<Response>((resolve) => { answer = resolve; }), 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
+  const { rerender } = show(heardOf(waiting));
+  await screen.findByRole('button', { name: 'Roll back' });
+  secondLater();
+  await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  rerender({ ...unapplied, applies: { ...live, items: [rolledBack, apply({})] } });
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await act(async () => { answer(jsonResponse(200, rolledBack)); });
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  rerender(heardOf(next, rolledBack));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
 it('gives the focus to the wait of an apply whose answer was lost', async () => {

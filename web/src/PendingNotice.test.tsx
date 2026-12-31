@@ -150,6 +150,15 @@ it('disables Confirm and Roll back while a request runs', async () => {
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
+it('offers Confirm for the next apply while a request for the one before it hangs', async () => {
+  fetchRoutes({ 'POST /api/v1/applies/2/rollback': () => new Promise<Response>(() => {}) });
+  const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
+  await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  rerender(notice(awaiting('2026-11-21T12:10:00Z', '3')));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+});
+
 it('drops an error once the notice shows another apply', async () => {
   fetchRoutes({ 'POST /api/v1/applies/2/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 2 } } }) });
   const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));

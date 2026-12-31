@@ -213,8 +213,8 @@ function operationID() {
 
 const readTimeoutMilliseconds = 30_000;
 
-// A confirmation answers within a second or so. The change it confirms may have cut its connection, which the browser can
-// take minutes to notice: longer than the time left to confirm. A second one is harmless.
+// The change that a confirmation confirms may have cut its connection, which the browser can take minutes to notice: longer
+// than the time left to confirm. One that only takes long is still carried out, and a second one is harmless.
 const confirmTimeoutMilliseconds = 10_000;
 
 function combineSignals(caller?: AbortSignal, timeout?: AbortSignal): { signal?: AbortSignal; cleanup(): void } {

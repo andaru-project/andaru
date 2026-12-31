@@ -141,11 +141,13 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const end = ahead ? answer.end : state?.windowEnd;
   const awaitingId = useId();
   const [confirmWindow, setConfirmWindow] = useState('120');
-  const [busy, setBusy] = useState('');
-  // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
-  const [applying, setApplying] = useState('');
-  // before is the newest apply this page knew when it sent that request.
-  const [before, setBefore] = useState('0');
+  // sent is the request that runs: Apply of a saved version, when after was the newest apply this page knew, or an answer to
+  // one apply. It counts until its apply has ended: the request can hang for minutes on a connection the apply cut.
+  const [sent, setSent] = useState<{ action: 'apply'; version: string; after: string } | { action: 'confirmation' | 'rollback'; id: string } | null>(null);
+  const ended = sent && state?.applies.items.some((item) => ['confirmed', 'rolled_back', 'failed'].includes(item.state) && (sent.action === 'apply' ? item.savedVersion === sent.version && newer(item.id, sent.after) : item.id === sent.id));
+  const busy = sent && !ended ? sent.action : '';
+  // A reload meanwhile reviews another version than the one that is applied.
+  const applying = sent?.action === 'apply' && !ended ? sent.version : '';
   // message is about one apply, and goes with it.
   const [message, setMessage] = useState({ apply: '', text: '' });
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -205,17 +207,15 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     wasConnected.current = connected;
   }, [connected, reconnect]);
 
-  // press counts Apply, Confirm and Roll back: an answer to Apply that comes after a later one says nothing new.
+  // press counts Apply, Confirm and Roll back: an answer that comes after a later one says nothing new.
   const press = useRef(0);
 
   async function apply(reviewed: string) {
     const mine = ++press.current;
-    setBusy('apply');
-    setApplying(reviewed);
     // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
     const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
     const last = newer(seen[1], seen[0]) ? seen[1] : seen[0];
-    setBefore(last);
+    setSent({ action: 'apply', version: reviewed, after: last });
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     try {
@@ -242,38 +242,29 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         reportError(error, onSessionLost, refuse);
       }
     } finally {
-      if (mine === press.current) {
-        setBusy('');
-        setApplying('');
-      }
+      if (mine === press.current) setSent(null);
       onChanged();
     }
   }
 
   async function finish(id: string, action: 'confirmation' | 'rollback') {
-    press.current++;
-    setBusy(action);
-    setApplying('');
+    const mine = ++press.current;
+    setSent({ action, id });
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     try {
       const result = await api.finishApply(id, action);
       const text = describe(result);
+      if (mine !== press.current) return;
       setAnswer({ apply: result, end: windowEnd(result, performance.now()) });
       setMessage({ apply: id, text });
     } catch (error) {
-      reportError(error, onSessionLost, (text) => setMessage({ apply: id, text }));
+      if (mine === press.current) reportError(error, onSessionLost, (text) => setMessage({ apply: id, text }));
     } finally {
-      setBusy('');
+      if (mine === press.current) setSent(null);
       onChanged();
       void reloadReview();
     }
-  }
-
-  // The apply can end while its request still hangs on the connection it cut.
-  if (busy === 'apply' && heard && heard.savedVersion === applying && newer(heard.id, before) && ['confirmed', 'rolled_back', 'failed'].includes(heard.state)) {
-    setBusy('');
-    setApplying('');
   }
 
   if (!state) return stateError ? <Stack><Title order={2}>{t('page.changes')}</Title><Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert></Stack> : <Loader aria-label={t('changes.loading')} />;
