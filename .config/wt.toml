@@ -1,0 +1,2 @@
+# worktrunk (`wt`) runs this when it creates a worktree, so a clone has the Git hooks from its first worktree on.
+pre-start = "git config core.hooksPath {{ primary_worktree_path }}/.githooks"
