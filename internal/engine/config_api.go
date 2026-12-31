@@ -294,6 +294,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			}
 			result, e := store.Upgrade(r.Context(), actor.Actor, request.ExpectedSavedVersion, request.Choices)
 			if e == nil {
+				recordLiveLAN(r.Context(), store, actor.Actor)
 				w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 			}
 			send(200, result, e)
@@ -485,9 +486,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		for _, fin := range pkiFinishes {
 			fin(audit.ResultSuccess)
 		}
-		if err := recordLiveLAN(r.Context(), store, actor.Actor); err != nil {
-			slog.Error("record the last LAN", "error", err)
-		}
+		recordLiveLAN(r.Context(), store, actor.Actor)
 		if pkiHandler != nil && (len(replacedCertIDs) > 0 || replacedCA) {
 			var pending []pendingRenewal
 			for _, certID := range replacedCertIDs {
@@ -651,9 +650,11 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: f.Code, Message: m.Error(), Key: string(m.Key), Details: details, Current: f.Current}})
 }
 
-// recordLiveLAN keeps the live LAN for a factory reset, once a save is done.
-func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) error {
-	return recordLiveLANIn(ctx, kept.Root, store.Directory(), store, actor)
+// recordLiveLAN keeps the live LAN for a factory reset, once a save is done. The save stays when that fails.
+func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) {
+	if err := recordLiveLANIn(ctx, kept.Root, store.Directory(), store, actor); err != nil {
+		slog.Error("record the last LAN", "error", err)
+	}
 }
 
 func recordLiveLANIn(ctx context.Context, keptRoot, stateDir string, store *config.Store, actor authz.Actor) error {
