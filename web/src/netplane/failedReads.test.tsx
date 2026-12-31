@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { MantineProvider } from '@mantine/core';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
+import { api, type Device, type NetworkState, type TargetConfig, type VLANFlow } from './api';
+import { FleetWorkspace } from './FleetWorkspace';
+
+const router: Device = { id: 'router', name: 'Router', driver: 'openwrt', target_id: 't', role: 'switch', macs: [], firmware: {}, uptime_sec: 1, online: true, last_seen: '2026-01-01T00:00:00Z', capabilities: [], system_stats: {}, sensors: [] };
+const state: NetworkState = { ...emptyState, devices: [router] };
+const flow: VLANFlow = { ...emptyFlow, vlans: [{ id: 10, name: 'net10', devices: ['router'], reached: ['router'], gateways: [], access_ports: [], ssids: [], hops: [], clients: 0 }] };
+const topology = { ...emptyTopology, nodes: [{ id: 'router', label: 'Router', kind: 'device', online: true }] } as typeof emptyTopology;
+const attic: TargetConfig = { id: 't', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60e9, version: '1' };
+
+const calls = { state: 'getState', topology: 'getTopology', flow: 'getVLANFlow', targets: 'listTargets' } as const;
+type Name = keyof typeof calls;
+const all = Object.keys(calls) as Name[];
+const values = { state, topology, flow, targets: [attic] };
+const answer = (failing: Name[]) => {
+  for (const name of all) {
+    const call = vi.spyOn(api, calls[name]) as unknown as { mockImplementation(f: () => Promise<unknown>): void };
+    call.mockImplementation(async () => { if (failing.includes(name)) throw new Error(`no ${name}`); return values[name]; });
+  }
+};
+const mount = (path: string, props: Partial<Parameters<typeof FleetWorkspace>[0]> = {}) => {
+  cleanup();
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
+  render(<MantineProvider><MemoryRouter initialEntries={[path]}><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview {...props} /></MemoryRouter></MantineProvider>);
+};
+const open = async (path: string, failing: Name[], props = {}) => {
+  answer(failing);
+  mount(path, props);
+  await waitFor(() => expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument());
+  await screen.findByRole('heading', { level: 2 });
+};
+const refresh = async (failing: Name[]) => {
+  answer(failing);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Poll all' })); });
+};
+const said = () => screen.queryAllByText(/could not be read( again\.|\.?$)/).map((e) => e.textContent);
+const words = { state: 'The devices could not be read.', topology: 'The topology could not be read.', flow: 'The VLAN flow could not be read.', targets: 'The device connections could not be read.' };
+const again = (name: Name) => screen.queryByRole('status', { name: new RegExp(`^${words[name].slice(0, -1)} again\\. What shows is from .*20\\d\\d.*\\.$`) });
+
+// Which parts each page shows, in the order in which it says them.
+const pages: [path: string, uses: Name[]][] = [
+  ['/', ['topology', 'flow', 'state']],
+  ['/network/topology', ['topology', 'state', 'flow']],
+  ['/network/vlans', ['flow', 'state']],
+  ['/network/vlans/flow', ['flow', 'state', 'topology']],
+  ['/network/devices', ['state', 'flow']],
+  ['/network/clients', ['state', 'flow']],
+];
+
+describe('a page of which one read failed', () => {
+  it.each(pages)('says so once on %s, where the data shows, and nothing for the reads it does not use', async (path, uses) => {
+    for (const name of all) {
+      await open(path, [name]);
+      const notices = uses.includes(name) ? [words[name]] : [];
+      expect(said()).toEqual(notices);
+      expect(screen.queryAllByText(`no ${name}`)).toHaveLength(notices.length);
+      expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(notices.length);
+      expect(screen.queryByText('The network could not be read')).not.toBeInTheDocument();
+    }
+  });
+
+  it.each(pages)('calls nothing on %s clean, or empty, that depends on it', async (path, uses) => {
+    const good = {
+      flow: /✓|^(Clean|All VLANs clean|All clear|Healthy|None)$/,
+      state: /✓|^(Clean|All VLANs clean|All clear|All online|Healthy|None)$|^No .*(detected|observed|polled|discovered|reported)|^0 (devices|links)$/,
+    };
+    for (const name of ['flow', 'state'] as const) {
+      if (!uses.includes(name)) continue;
+      await open(path, [name]);
+      expect(screen.queryAllByText(good[name]).map((e) => e.textContent)).toEqual([]);
+    }
+  });
+
+  it.each(pages)('keeps on %s what was read before, and says since when', async (path, uses) => {
+    for (const name of uses) {
+      await open(path, []);
+      expect(said()).toEqual([]);
+      const shown = screen.getAllByRole('heading').map((e) => e.textContent);
+      await refresh([name]);
+      expect(again(name)).toHaveTextContent(`no ${name}`);
+      expect(said()).toHaveLength(1);
+      expect(screen.getAllByRole('heading').map((e) => e.textContent)).toEqual(shown);
+      if (name !== 'topology') expect(screen.queryByText(/✓|^(All VLANs clean|All clear|Healthy)$/)).not.toBeInTheDocument();
+      await refresh([]);
+      expect(said()).toEqual([]);
+    }
+  });
+
+  it('reads again on request', async () => {
+    await open('/network/clients', ['state']);
+    answer([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('textbox', { name: 'Search clients' })).toBeInTheDocument();
+    expect(said()).toEqual([]);
+  });
+
+  it('shows no number on the Overview for what was not read', async () => {
+    const value = (title: string) => within(screen.getByText(title).closest('button')!);
+    await open('/', ['topology']);
+    expect(value('Topology links').getByText('—')).toBeInTheDocument();
+    expect(value('Topology links').getByText('Could not be read')).toBeInTheDocument();
+    expect(value('Devices online').getByText('1 / 1')).toBeInTheDocument();
+    expect(value('VLAN health').getByText('Clean')).toBeInTheDocument();
+    await open('/', ['state']);
+    for (const title of ['Devices online', 'Active clients']) expect(value(title).getByText('—')).toBeInTheDocument();
+    await open('/', ['flow']);
+    expect(value('VLAN health').getByText('Not fully checked')).toBeInTheDocument();
+    expect(screen.queryByText('No VLAN flow report yet')).not.toBeInTheDocument();
+    expect(value('Active clients').getByText('0')).toBeInTheDocument();
+  });
+
+  it('says on the page of a device that its far ends or VLANs could not be read', async () => {
+    vi.spyOn(api, 'getDevice').mockResolvedValue({ device: router, links: [], lag_groups: [], segments: [], zones: [], gateways: [], routes: [], vpns: [], radios: [], wireless_uplinks: [], clients: [] } as never);
+    for (const name of ['topology', 'flow'] as const) {
+      await open('/network/devices/router', [name]);
+      await waitFor(() => expect(said()).toEqual([words[name]]));
+    }
+  });
+});
+
+describe('the pages when every read failed', () => {
+  it.each(pages)('say it once at the top of %s, with the reason and another try', async (path) => {
+    for (const canReadTargets of [true, false]) {
+      await open(path, all, { canReadTargets });
+      expect(said()).toEqual(['The network could not be read']);
+      const notice = screen.getByRole('alert', { name: 'The network could not be read' });
+      expect(notice).toHaveTextContent('no state');
+      answer([]);
+      fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(said()).toEqual([]));
+    }
+  });
+
+  it('keep what was read before', async () => {
+    await open('/network/vlans', []);
+    await refresh(all);
+    expect(said()).toEqual([expect.stringMatching(/^The network could not be read again\. What shows is from .+\.$/)]);
+    expect(screen.getAllByText('net10').length).toBeGreaterThan(0);
+  });
+
+  it('say it once on the page of a device too', async () => {
+    vi.spyOn(api, 'getDevice').mockRejectedValue(new Error('no device'));
+    await open('/network/devices/router', all);
+    expect(await screen.findByRole('link', { name: /Back/ })).toBeInTheDocument();
+    expect(screen.queryByText('no device')).not.toBeInTheDocument();
+    expect(said()).toEqual(['The network could not be read']);
+  });
+});
+
+describe('the list of the device connections', () => {
+  const add = () => screen.queryByRole('button', { name: 'Add device' });
+  it('waits for nothing else, and shows without the state', async () => {
+    answer([]);
+    vi.mocked(api.getState).mockReturnValue(new Promise(() => {}));
+    mount('/devices', { overview: false });
+    expect(await screen.findByText('Attic')).toBeInTheDocument();
+    expect(add()).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    await open('/devices', ['state', 'topology', 'flow'], { overview: false });
+    expect(screen.getByText('Attic')).toBeInTheDocument();
+    expect(add()).toBeInTheDocument();
+    expect(said()).toEqual(['The network could not be read']);
+  });
+
+  it('says for itself that it could not be read, and calls no list empty', async () => {
+    await open('/devices', ['targets'], { overview: false });
+    expect(said()).toEqual([words.targets]);
+    expect(screen.queryByText(/No other devices yet/)).not.toBeInTheDocument();
+    expect(add()).not.toBeInTheDocument();
+    expect(screen.getByText('None')).toBeInTheDocument(); // the state tells which devices were read
+    await open('/devices', all, { overview: false });
+    expect(said()).toEqual(['The network could not be read']);
+    expect(add()).not.toBeInTheDocument();
+  });
+});
+
+describe('Device ping', () => {
+  const ping = async () => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+    fireEvent.click(await screen.findByText('Device ping', { selector: '[role=option] span' }));
+    return screen.getByRole('combobox', { name: 'Device' }).getAttribute('placeholder');
+  };
+  it('says that no device supports it only once they were read', async () => {
+    answer([]);
+    vi.mocked(api.getState).mockReturnValue(new Promise(() => {}));
+    mount('/network/diagnostics');
+    expect(await ping()).toBe('The devices are not read yet.');
+    vi.mocked(api.getState).mockResolvedValue({ ...state, unread: [{ target_id: 'x', device_ids: [], failed: false }] });
+    mount('/network/diagnostics');
+    await waitFor(() => expect(screen.getByText(/^Still reading/)).toBeInTheDocument());
+    expect(await ping()).toBe('The devices are not read yet.');
+    await open('/network/diagnostics', []);
+    await waitFor(() => expect(screen.queryByText(/^Still reading/)).not.toBeInTheDocument());
+    await waitFor(async () => expect(await ping()).toBe('No devices support ping'));
+  });
+
+  it('says that they could not be read, with another try', async () => {
+    await open('/network/diagnostics', ['state']);
+    expect(said()).toEqual([]);
+    expect(await ping()).toBe('Could not be read');
+    expect(said()).toContain(words.state);
+    answer([]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Device' })).toHaveAttribute('placeholder', 'No devices support ping'));
+  });
+});

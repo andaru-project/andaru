@@ -19,8 +19,8 @@ import {
 } from '../api';
 import { t } from '../../i18n';
 import { DriverBadge } from '../components/Badges';
-import { ReadingBadge } from '../components/Reading';
-import { emptyText, readingOf, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
+import { PartNotice, ReadingBadge } from '../components/Reading';
+import { emptyText, readingOf, unreadForDevices, unreadForVlans, unreadOf, useUnread } from '../reading';
 import { devicePath } from '../routing';
 import { findingsForDevice, getSfpAlerts } from '../vlanUtils';
 
@@ -69,7 +69,8 @@ export function DevicesScreen({ state, flow }: Props) {
       </Group>
 
       <Card withBorder radius="md" p={0}>
-        <Table.ScrollContainer minWidth={0} type="native">
+        <PartNotice parts={['state', 'flow']} />
+        {state && <Table.ScrollContainer minWidth={0} type="native">
           <Table striped highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
@@ -150,14 +151,14 @@ export function DevicesScreen({ state, flow }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={10}>
                     <Text size="sm" c="dimmed">
-                      {devices.length === 0 ? emptyText(unreadWhole(unread), devices, t('netplane.devices.empty')) : t('netplane.devices.noMatch')}
+                      {devices.length === 0 ? emptyText(unreadForDevices(unread), devices, t('netplane.devices.empty')) : t('netplane.devices.noMatch')}
                     </Text>
                   </Table.Td>
                 </Table.Tr>
               )}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
+        </Table.ScrollContainer>}
       </Card>
     </Stack>
   );

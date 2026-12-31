@@ -14,7 +14,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useRef, useState } from 'react';
+import { use, useRef, useState } from 'react';
 import {
   api,
   type Device,
@@ -22,10 +22,13 @@ import {
   type NetplaneEvent,
 } from '../api';
 import { engineText, t } from '../../i18n';
+import { PartNotice } from '../components/Reading';
+import { emptyText, FailedReadsContext, unreadForDevices, useUnread } from '../reading';
 import { formatTime, useTimeZone } from '../../timezone';
 
 interface Props {
   devices: Device[];
+  devicesRead: boolean;
   events: NetplaneEvent[];
   sseConnected: boolean;
   canRunDiagnostics?: boolean;
@@ -33,6 +36,7 @@ interface Props {
 
 export function DiagnosticsScreen({
   devices,
+  devicesRead,
   events,
   sseConnected,
   canRunDiagnostics = true,
@@ -51,6 +55,12 @@ export function DiagnosticsScreen({
   const error = result?.error ? engineText(result.error).trim() : '';
 
   const capableDevices = devices.filter((d) => d.capabilities.includes(`cap:diag_${diagKind}`));
+
+  const { failed } = use(FailedReadsContext);
+  const unread = unreadForDevices(useUnread());
+  const noDevice = !devicesRead
+    ? t(failed.state ? 'netplane.reading.notRead' : 'netplane.diagnostics.run.device.notYet')
+    : unread.some((u) => !u.failed) ? t('netplane.diagnostics.run.device.notYet') : emptyText(unread, devices, t('netplane.diagnostics.run.device.none', { kind: diagKind }));
 
   // Its target may have been pointed at another device since, which then has the same id.
   const found = devices.find((d) => d.id === chosen?.id);
@@ -117,7 +127,7 @@ export function DiagnosticsScreen({
             {diagKind !== 'fdb_lookup' && (
               <Select
                 label={t('netplane.diagnostics.run.device')}
-                placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : t('netplane.diagnostics.run.device.none', { kind: diagKind })}
+                placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : noDevice}
                 value={device?.id ?? null}
                 error={found && !device && t('netplane.diagnostics.run.device.changed')}
                 onChange={(v) => {
@@ -127,6 +137,7 @@ export function DiagnosticsScreen({
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}
+            {diagKind !== 'fdb_lookup' && <PartNotice parts={['state']} />}
             <TextInput
               label={diagKind === 'fdb_lookup' ? t('netplane.diagnostics.run.target.lookup') : t('netplane.diagnostics.run.target.device')}
               value={diagTarget}

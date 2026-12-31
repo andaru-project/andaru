@@ -6,6 +6,7 @@ import {
   Card,
   Checkbox,
   Group,
+  Loader,
   Modal,
   NumberInput,
   PasswordInput,
@@ -18,11 +19,13 @@ import {
   Title,
   VisuallyHidden,
 } from '@mantine/core';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { use, useEffect, useRef, useState, type FormEvent } from 'react';
 import { engineText, t } from '../../i18n';
 import { formatTimestamp, useTimeZone } from '../../timezone';
 import { api, type TargetConfig } from '../api';
 import { DriverBadge } from '../components/Badges';
+import { PartNotice } from '../components/Reading';
+import { FailedReadsContext } from '../reading';
 import { CardHeader } from '../components/ui';
 import {
   driverForms,
@@ -42,15 +45,17 @@ const nameOf = (target: TargetConfig) => target.name || target.id;
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 interface Props {
-  targets: TargetConfig[];
+  /** Null before they are read. */
+  targets: TargetConfig[] | null;
   canWrite: boolean;
   onChanged(): void;
 }
 
 export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
+  const { failed } = use(FailedReadsContext);
   const [editing, setEditing] = useState<{ saved?: TargetConfig } | null>(null);
   const [removing, setRemoving] = useState<TargetConfig | null>(null);
-  const devices = targets.filter((target) => target.id !== localTarget);
+  const devices = (targets ?? []).filter((target) => target.id !== localTarget);
 
   return (
     <Card withBorder radius="md" p={0}>
@@ -59,9 +64,10 @@ export function TargetsPanel({ targets, canWrite, onChanged }: Props) {
           <Title order={3} size="h4">{t('netplane.targets.title')}</Title>
           <Text size="sm" c="dimmed">{t('netplane.targets.description')}</Text>
         </div>
-        {canWrite && <Button size="xs" onClick={() => setEditing({})}>{t('netplane.targets.add')}</Button>}
+        {canWrite && targets && <Button size="xs" onClick={() => setEditing({})}>{t('netplane.targets.add')}</Button>}
       </CardHeader>
-      {devices.length === 0 ? (
+      <PartNotice parts={['targets']} />
+      {!targets ? !failed.targets && <Loader m="md" size="sm" aria-label={t('netplane.targets.loading')} /> : devices.length === 0 ? (
         <Text size="sm" c="dimmed" p="md">{t('netplane.targets.empty')}</Text>
       ) : (
         <Table.ScrollContainer minWidth={760} type="native">
