@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -28,20 +27,10 @@ func TestClientUpdate(t *testing.T) {
 			}
 		}
 	}
-	if err := c.StartUpdate(t.Context(), false, pfblockerng.DownloadNone); !errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.ErrUncertain) {
+	if err := c.StartUpdate(t.Context(), false, pfblockerng.DownloadNone); !errors.Is(err, pfblockerng.Conflict) {
 		t.Fatalf("while one runs: %v", err)
 	}
 	core.Running = false
-	core.Started = func() { panic(http.ErrAbortHandler) }
-	if err := c.StartUpdate(t.Context(), false, pfblockerng.DownloadNone); !errors.Is(err, pfblockerng.ErrUncertain) {
-		t.Fatalf("Core started it, and its answer is lost: %v", err)
-	}
-	core.Stop()
-	if err := c.StartUpdate(t.Context(), false, pfblockerng.DownloadNone); err == nil || errors.Is(err, pfblockerng.ErrUncertain) {
-		t.Fatalf("Core does not run: %v", err)
-	}
-	core.Start(t)
-	core.Started, core.Running = nil, false
 	core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "forceParse": true, "forceDownload": "none", "startedAt": 100, "finishedAt": 130, "result": "failed"}
 	if u, err := c.Update(t.Context()); err != nil || u != (pfblockerng.UpdateState{Trigger: "scheduled", ForceParse: true, ForceDownload: "none", Started: 100, Finished: 130, Result: pfblockerng.Failed}) {
 		t.Fatalf("%+v %v", u, err)

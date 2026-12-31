@@ -2459,7 +2459,6 @@
   "engine.api.pfblockerng.unlock.listsChange": "pfBlockerNG's lists have just changed, so this may not have worked for {address}. See whether it is unlocked, and try again in a few minutes.",
   "engine.api.pfblockerng.unlock.notBlocked": "No list that blocks holds {address}, so there is nothing to unlock. If it is blocked all the same, look for the rule on Firewall › Rules: an unlock changes no rule of your own, and opens an Alias list only when its combined list is Deny.",
   "engine.api.pfblockerng.updateInvalid": "Invalid Update request: forceParse is true or false, and forceDownload is none, scheduled, feeds or all.",
-  "engine.api.pfblockerng.updateUncertain": "pfBlockerNG did not confirm the request in time. Check whether an Update started before you try again.",
   "engine.api.pki.caCannotSign": "The certificate authority cannot sign: {detail}.",
   "engine.api.pki.caCreateFailed": "The certificate authority could not be created: {detail}.",
   "engine.api.pki.caKeyMissing": "The CA's private key is unavailable.",

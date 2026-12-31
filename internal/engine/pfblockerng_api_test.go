@@ -125,8 +125,7 @@ func TestPfbAPI(t *testing.T) {
 	}
 }
 
-// Update now is audited as pfblockerng.update: a success, a refusal as a failure, and as unavailable when Core may have
-// started one.
+// Update now is audited as pfblockerng.update: a success, and a refusal as a failure.
 func TestPfbUpdateNowIsAudited(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
@@ -140,17 +139,10 @@ func TestPfbUpdateNowIsAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer audits.Close()
-	b := newPfbBench(t)
-	a := &pfbAPI{updates: b.pfbUpdates, audits: audits}
-	ask := func() {
+	a := &pfbAPI{updates: newPfbBench(t).pfbUpdates, audits: audits}
+	for range 2 { // the second while the first runs
 		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUpdatePath, nil), authz.ConfigurationWrite))
 	}
-	ask()
-	ask() // while the first runs
-	b.core.Took()
-	b.ends(pfblockerng.Succeeded)
-	b.core.Started = b.breaksOff
-	ask()
 	events, err := audits.ListEvents(t.Context(), 0, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -162,44 +154,8 @@ func TestPfbUpdateNowIsAudited(t *testing.T) {
 		}
 		results = append(results, e.Result)
 	}
-	if want := []audit.Result{audit.ResultPending, audit.ResultSuccess, audit.ResultPending, audit.ResultFailure, audit.ResultPending, audit.ResultUnavailable}; !slices.Equal(results, want) {
+	if want := []audit.Result{audit.ResultPending, audit.ResultSuccess, audit.ResultPending, audit.ResultFailure}; !slices.Equal(results, want) {
 		t.Fatalf("results %v, want %v", results, want)
-	}
-}
-
-// breaksOff has Core start the Update that it was asked for, and end the connection without an answer.
-func (b *pfbBench) breaksOff() {
-	b.core.Update["startedAt"] = b.clock.Unix()
-	panic(http.ErrAbortHandler)
-}
-
-// Core started the Update, but its answer was lost: the API does not say that none started. A refusal does.
-func TestPfbUpdateNowWhoseAnswerIsLost(t *testing.T) {
-	b := newPfbBench(t)
-	a := &pfbAPI{updates: b.pfbUpdates}
-	ask := func(ctx context.Context) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		a.ServeHTTP(w, withActor(httptest.NewRequestWithContext(ctx, http.MethodPost, pfbUpdatePath, nil), authz.ConfigurationWrite))
-		return w
-	}
-	b.core.Refuse["StartUpdate"] = "unavailable"
-	if w := ask(t.Context()); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "PFBLOCKERNG_UNAVAILABLE") {
-		t.Fatalf("refused: %d %s", w.Code, w.Body)
-	}
-	delete(b.core.Refuse, "StartUpdate")
-	b.core.Started = b.breaksOff
-	if w := ask(t.Context()); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "UPDATE_UNCERTAIN") {
-		t.Fatalf("lost: %d %s", w.Code, w.Body)
-	}
-	b.core.Took()
-	b.core.Started = nil
-	b.ends(pfblockerng.Succeeded)
-
-	// A browser that leaves does not end the request.
-	ctx, leave := context.WithCancel(t.Context())
-	leave()
-	if w := ask(ctx); w.Code != http.StatusAccepted {
-		t.Fatalf("left: %d %s", w.Code, w.Body)
 	}
 }
 

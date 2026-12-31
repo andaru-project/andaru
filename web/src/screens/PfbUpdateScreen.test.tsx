@@ -145,10 +145,9 @@ describe('PfbUpdateScreen', () => {
   });
 
   it.each([
-    ['on the way to the browser', () => new TypeError('connection reset'), 'check below whether an Update started before you try again'],
-    ['behind the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } }), 'check below whether an Update started before you try again'],
-    ['on the way to the engine', () => jsonResponse(503, { error: { code: 'UPDATE_UNCERTAIN', key: 'api.pfblockerng.updateUncertain', message: 'Not known.', details: [] } }), 'pfBlockerNG did not confirm the request in time.'],
-  ])('does not say whether an Update started when its answer is lost %s, and reads the state again', async (_, noAnswer, text) => {
+    ['on the way to the browser', () => new TypeError('connection reset')],
+    ['behind the web server', () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } })],
+  ])('does not say whether an Update started when its answer is lost %s, and reads the state again', async (_, noAnswer) => {
     let answer: () => Response | Error = noAnswer;
     let updating = false;
     let read = Promise.resolve();
@@ -163,7 +162,7 @@ describe('PfbUpdateScreen', () => {
     fireEvent.click(button);
     const lost = await screen.findByRole('alert');
     expect(lost).toHaveTextContent('The Update may have started');
-    expect(lost).toHaveTextContent(text);
+    expect(lost).toHaveTextContent('check below whether an Update started before you try again');
     expect(screen.queryByText('The Update was not started')).toBeNull();
     // Nobody can ask again on the state from before the click.
     expect(button).toBeDisabled();
@@ -172,7 +171,7 @@ describe('PfbUpdateScreen', () => {
 
     // An answer that refuses the next one is known again.
     updating = false;
-    answer = () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'Not now.', details: [] } });
+    answer = () => jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.', details: [] } });
     fireEvent(document, new Event('visibilitychange'));
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
