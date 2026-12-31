@@ -188,6 +188,50 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
 
+it('hands the focus on when one is closed, or opens the page that is open', async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/system/details']}>
+      <main><h2>Details</h2><input aria-label="Name" /></main>
+      <NotificationToaster />
+    </MemoryRouter>,
+  );
+  const show = (...ids: number[]) => act(() => {
+    for (const id of ids) pushNotificationToast({ id, severity: 'warning', subject: `Notice ${id}`, link: '/system/details' });
+  });
+  const close = (id: number) => screen.getByRole('button', { name: `Close notification: Notice ${id}` });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+
+  show(1, 2, 3);
+  await user.click(name);
+  await user.tab();
+  close(2).focus();
+  await user.keyboard('{Enter}');
+  expect(close(1)).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(close(3)).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(name).toHaveFocus();
+
+  show(4);
+  await user.tab();
+  expect(screen.getByRole('link', { name: /Notice 4/ })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(name).toHaveFocus();
+
+  // Nothing had the focus before.
+  name.blur();
+  show(5);
+  await user.click(close(5));
+  expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus();
+
+  // A click that does not give the button the focus takes none away.
+  show(6);
+  name.focus();
+  fireEvent.click(close(6));
+  expect(name).toHaveFocus();
+});
+
 it('keeps toasts for after an open side panel, with their whole time', async () => {
   const view = mountToaster({ items: [] });
   const before = sample({ id: 20, severity: 'info', subject: plain('Before the panel') });
