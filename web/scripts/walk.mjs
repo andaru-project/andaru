@@ -6,9 +6,9 @@
 // box. It signs in and out and reads: it saves nothing. The account's language must be English, its dashboard must
 // show the System card, and the box must have no upgrade question open, which would take the dashboard's place.
 //
-// The walk does not check the box's certificate, which an installation signs itself: the password goes to whoever
-// answers at the address. Walk a box whose password is for tests, over a network or a tunnel that is trusted. A pin
-// of the box's certificate is proposed in https://github.com/andaru-project/andaru/issues/845.
+// An installation signs its certificate itself, so no browser can check it. With ANDARU_FINGERPRINT the walk accepts
+// only the box that has that certificate, and sends the password to no other. Without it the password goes to whoever
+// answers at the address: walk a box whose password is for tests, over a network or a tunnel that is trusted.
 //
 //   npm run build
 //   npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium
@@ -22,6 +22,7 @@
 // ANDARU_URL            the address the box's web interface answers at
 // ANDARU_PASSWORD_FILE  a file outside the repository that holds the password
 // ANDARU_LOGIN          the account; admin when absent
+// ANDARU_FINGERPRINT    the SHA-256 fingerprint of the box's certificate, as the box's console shows it
 // ANDARU_CONNECT        host:port to connect to in place of ANDARU_URL's, for a box behind a tunnel
 // ANDARU_DIST           the build to walk; web/dist when absent, and the box's own pages when empty
 // ANDARU_CHROMIUM       the browser to run, when it is not the one playwright-core installs
@@ -29,18 +30,21 @@
 // Each step waits for its address and heading, takes a screenshot, and fails on a console error or warning, a page
 // error, a request that failed or an answer of 400 or more. The screenshots show the box: they go to a new directory
 // for temporary files unless one is named, and a directory inside the repository is refused. Copy the file to add the steps of the screen you changed.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { connect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 const usage = `Usage: ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
 
 Walks a build of the web UI in a browser against the box at ANDARU_URL, which must be https. It only reads: besides
 the sign-in, the sign-out and the requests the engine knows to change nothing, a request that could change the box is
-not sent, and fails its step. It does not check the box's certificate: use a password that is for tests.
+not sent, and fails its step. It checks the box's certificate only with ANDARU_FINGERPRINT, the certificate's SHA-256
+fingerprint: without it, use a password that is for tests.
 
   --allow-changes  send such requests; only when the walk's steps are meant to change a box that may be changed
   --help           show this
@@ -48,7 +52,7 @@ not sent, and fails its step. It does not check the box's certificate: use a pas
 The top of the file lists the other settings.`;
 const flags = process.argv.slice(2).filter((a) => a.startsWith('-'));
 const [shotsArgument] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const { ANDARU_URL, ANDARU_PASSWORD_FILE, ANDARU_LOGIN = 'admin', ANDARU_CONNECT, ANDARU_CHROMIUM } = process.env;
+const { ANDARU_URL, ANDARU_PASSWORD_FILE, ANDARU_LOGIN = 'admin', ANDARU_CONNECT, ANDARU_FINGERPRINT, ANDARU_CHROMIUM } = process.env;
 if (flags.includes('--help')) {
   console.log(usage);
   process.exit(0);
@@ -125,10 +129,36 @@ async function serve(route) {
 
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1440, height: 900 };
-const args = ['--ignore-certificate-errors'];
+
+// pinnedKey reads the box's certificate, ends the walk when it is not the pinned one, and returns the hash of its key,
+// the only one the browser then accepts.
+async function pinnedKey(pin) {
+  const at = ANDARU_CONNECT || box.host;
+  const [, host, port = box.port || '443'] = /^(\[.*\]|[^:]*)(?::(\d+))?$/.exec(at) ?? [];
+  const bare = (name) => name.replace(/^\[|\]$/g, '');
+  const certificate = await new Promise((done, fail) => {
+    // Checked by its fingerprint below, and nothing is sent.
+    const socket = connect({ host: bare(host), port: Number(port), servername: isIP(bare(box.hostname)) ? '' : box.hostname, rejectUnauthorized: false, timeout: patience }, () => {
+      done(socket.getPeerX509Certificate());
+      socket.destroy();
+    });
+    socket.on('error', fail).on('timeout', () => socket.destroy(new Error('no answer')));
+  }).catch((e) => {
+    console.error(`The certificate of ${at} cannot be read: ${e.message}`);
+    process.exit(2);
+  });
+  const plain = (fingerprint) => fingerprint.replace(/[:\s]/g, '').toLowerCase();
+  if (plain(certificate.fingerprint256) !== plain(pin)) {
+    console.error(`${at} answers with another certificate than ANDARU_FINGERPRINT says: ${certificate.fingerprint256}. No password was sent.`);
+    process.exit(2);
+  }
+  return createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
+}
+
+const args = [ANDARU_FINGERPRINT ? `--ignore-certificate-errors-spki-list=${await pinnedKey(ANDARU_FINGERPRINT)}` : '--ignore-certificate-errors'];
 if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
-const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: true });
+const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: !ANDARU_FINGERPRINT });
 await context.route('**/*', serve);
 const page = await context.newPage();
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`); });
