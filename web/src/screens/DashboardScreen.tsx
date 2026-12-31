@@ -21,7 +21,6 @@ import { NeedsAttention } from './NotificationsScreen';
 import { PfbWidget } from './PfbWidget';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
-import { SaveAlert } from './SaveAlert';
 import { SystemWidget } from './SystemWidget';
 import { TrafficWidget, type TrafficChoice } from './TrafficWidget';
 import { InterfaceName } from './InterfaceName';
@@ -302,7 +301,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
         </Group>}
       </Group>
       {allowed.length > 0 && preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
-      {saveError && <SaveAlert title={t('dashboard.notSaved')}>{saveError}</SaveAlert>}
+      {saveError && <Alert color="red" role="alert" title={t('dashboard.notSaved')}>{saveError}</Alert>}
       <NeedsAttention notifications={notifications} />
       {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} capabilities={session.capabilities} onDismiss={dismiss} />}
       {allowed.length === 0 ? <Alert role="status">{t('dashboard.noWidgets')}</Alert> : !preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (

@@ -16,7 +16,6 @@ import { ApiClient, reportError } from '../api';
 import { duration } from '../format';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { SaveAlert } from './SaveAlert';
 import { formatSafeModeReasons } from './SystemWidget';
 import { AddonIcon } from './AddonIcon';
 import { InstallAddonModal } from './InstallAddonModal';
@@ -276,9 +275,9 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       })()}
 
       {catalogFailure && (
-        <SaveAlert title={t('addons.catalog.failed')}>{catalogFailure}</SaveAlert>
+        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogFailure}</Alert>
       )}
-      {actionError && <SaveAlert title={t('addons.action.failed')}>{actionError}</SaveAlert>}
+      {actionError && <Alert color="red" role="alert" title={t('addons.action.failed')}>{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}
 
       <Loaded resource={resource} what={t('addons.what')}>

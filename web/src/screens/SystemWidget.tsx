@@ -1,14 +1,13 @@
 import { Alert, Anchor, Badge, Button, Group, Modal, Paper, Stack, Table, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, actionFailure, reportError } from '../api';
+import { ApiClient, apiErrorMessage, reportError } from '../api';
 import { bytes, duration, firmwareDate } from '../format';
 import { t } from '../i18n';
 import { sourceUrl } from '../source';
 import type { SafeModeReason, SafeModeStatus, SystemInfo, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 const hostnamePattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const hostnameError = t('system.hostname.invalid');
@@ -244,7 +243,7 @@ export function SystemDetailsScreen({
       setNotice(t('system.hostname.updated', { hostname: updated.hostname }));
     } catch (error) {
       if (onSessionLost) reportError(error, onSessionLost, setSubmitError);
-      else setSubmitError(actionFailure(error));
+      else setSubmitError(apiErrorMessage(error));
     } finally {
       submittingRef.current = false;
       setBusy(false);
@@ -276,7 +275,7 @@ export function SystemDetailsScreen({
       >
         <form onSubmit={saveHostname} noValidate>
           <Stack>
-            {submitError && <SaveAlert title={t('system.hostname.notChanged')}>{submitError}</SaveAlert>}
+            {submitError && <Alert color="red" role="alert" title={t('system.hostname.notChanged')}>{submitError}</Alert>}
             <TextInput
               data-autofocus
               label={t('system.hostname')}

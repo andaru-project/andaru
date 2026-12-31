@@ -242,9 +242,9 @@ it('says why a device could not be removed', async () => {
 });
 
 it.each([
-  { button: 'Edit Attic AP', submit: 'Save', method: 'POST', title: 'Your changes may have been saved' },
-  { button: 'Remove Attic AP', submit: 'Remove', method: 'DELETE', title: 'This may have been done' },
-])('frees the dialog and reads the list again when a $method gets no answer', async ({ button, submit, method, title }) => {
+  { button: 'Edit Attic AP', submit: 'Save', method: 'POST' },
+  { button: 'Remove Attic AP', submit: 'Remove', method: 'DELETE' },
+])('frees the dialog and reads the list again when a $method gets no answer', async ({ button, submit, method }) => {
   const { mock } = engine([ap]);
   const answer = mock.getMockImplementation()!;
   const deadline = new AbortController();
@@ -261,25 +261,9 @@ it.each([
   const before = lists();
 
   deadline.abort(new DOMException('signal timed out', 'TimeoutError'));
-  expect(await dialog.findByRole('alert', { name: title })).toBeInTheDocument();
+  expect(await dialog.findByRole('alert')).toHaveTextContent('No answer after 30 seconds.');
   expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   await waitFor(() => expect(lists()).toBeGreaterThan(before));
-});
-
-it.each([
-  { what: 'the connection was lost', answer: () => Promise.reject(new TypeError('Failed to fetch')) },
-  { what: 'the engine did not answer the web server', answer: () => Promise.resolve(jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } })) },
-  { what: 'a proxy gave up', answer: () => Promise.resolve(new Response('<html>Gateway Timeout</html>', { status: 504 })) },
-  { what: 'the answer broke off', answer: () => Promise.resolve(new Response('{"id":', { status: 200 })) },
-])('says that a device may have been saved when $what', async ({ answer: lost }) => {
-  const { mock } = engine([ap]);
-  const answer = mock.getMockImplementation()!;
-  mock.mockImplementation((input, init) => init?.method === 'POST' ? lost() : answer(input, init));
-  open();
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit Attic AP' }));
-  const dialog = within(await screen.findByRole('dialog'));
-  await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
-  expect(await dialog.findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
 });
 
 it('removes a device once confirmed', async () => {

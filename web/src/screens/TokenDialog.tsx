@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, Group, Modal, PasswordInput, ScrollArea, Stack, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiError, apiErrorMessage, changeLost } from '../api';
+import { ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import { useProviderAccount } from '../providerAccount';
 import type { TokenIssueResponse, User } from '../types';
@@ -49,8 +49,6 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
   // error is the engine's refusal; fieldError the one a field shows.
   const [error, setError] = useState('');
   const [fieldError, setFieldError] = useState<{ field: TokenField; message: string } | null>(null);
-  // lost says that the answer was lost: the token may have been created.
-  const [lost, setLost] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const holdsEvery = (value: string[]) => everyCapability.length > 0 && everyCapability.every((capability) => value.includes(capability));
@@ -110,10 +108,7 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
         setPassword('');
         setFieldError({ field: 'password', message: apiErrorMessage(requestError) });
         refusedRef.current = true;
-      } else {
-        setLost(changeLost(requestError));
-        setError(changeLost(requestError) ? t('tokens.dialog.lost.text', { login: account.login, name: name.trim() }) : apiErrorMessage(requestError));
-      }
+      } else setError(apiErrorMessage(requestError));
     } finally {
       setBusy(false);
     }
@@ -124,7 +119,7 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
       title={t('tokens.dialog.title', { login: account.login })} centered size="lg">
       <form onSubmit={(event) => void submit(event)} noValidate>
         <Stack>
-          {error && <Alert color={lost ? 'yellow' : 'red'} role="alert" title={lost && t('tokens.dialog.lost')}>{error}</Alert>}
+          {error && <Alert color="red" role="alert">{error}</Alert>}
           <TextInput ref={nameRef} data-autofocus disabled={busy} error={fieldError?.field === 'name' ? fieldError.message : undefined} label={t('tokens.dialog.name')} maxLength={128} required value={name} onChange={(event) => { setName(event.currentTarget.value); clearFieldError('name'); }} />
           <Checkbox.Group label={t('tokens.dialog.scope')} value={scope} onChange={changeScope}>
             <ScrollArea.Autosize mah={220} mt="xs"><Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} disabled={busy} label={capability} value={capability} />)}</Stack></ScrollArea.Autosize>

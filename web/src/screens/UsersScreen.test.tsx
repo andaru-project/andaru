@@ -256,26 +256,12 @@ it('says on the single sign-on settings why a save was refused while they were h
   expect(screen.getByRole('textbox', { name: /^Issuer/ })).toHaveAccessibleDescription(/Not an issuer\./);
 });
 
-it('keeps the dialog open while a user is saved, so that its outcome is seen', async () => {
-  const api = new ApiClient('csrf');
-  fetchQueue(jsonResponse(200, userPage), jsonResponse(200, roles));
-  vi.spyOn(api, 'createUser').mockReturnValue(new Promise(() => {}));
-  render(<UsersScreen api={api} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Create user' }));
-  const dialog = within(await screen.findByRole('dialog'));
-  await userEvent.type(dialog.getByLabelText(/^Login/), 'other');
-  await userEvent.click(dialog.getByRole('button', { name: 'Create user' }));
-  for (const name of ['Cancel', 'Close']) expect(dialog.getByRole('button', { name })).toBeDisabled();
-  await userEvent.keyboard('{Escape}');
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-});
-
-it('closes the question of a delete whose answer was lost, so that its notice is seen', async () => {
+it('closes the question of a refused delete, so that the reason is seen', async () => {
   const other = { id: '11111111-1111-4111-8111-111111111111', login: 'other', displayName: 'Other', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 9, createdAt: 1, updatedAt: 1 };
-  fetchQueue(jsonResponse(200, { items: [other] }), jsonResponse(200, roles), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
+  fetchQueue(jsonResponse(200, { items: [other] }), jsonResponse(200, roles), jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.' } }));
   render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Delete other' }));
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete user' })).getByRole('button', { name: /^Delete/ }));
-  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
+  expect(await screen.findByRole('alert', { name: 'User request failed' })).toHaveTextContent('Not now.');
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });

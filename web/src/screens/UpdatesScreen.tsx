@@ -7,7 +7,6 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import type { FailedUpdate, Session, UpdateDeployment, UpdateDownloadEstimate, UpdateProgress, UpdateStatus } from '../types';
 import { useVisiblePoll, type Resource } from '../useResource';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 interface UpdatesScreenProps {
   api: ApiClient;
@@ -365,7 +364,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
         )}
       </Group>
 
-      {actionError && <SaveAlert title={t('updates.actionFailed')}>{actionError}</SaveAlert>}
+      {actionError && <Alert color="red" role="alert" title={t('updates.actionFailed')}>{actionError}</Alert>}
       {rebooting && (
         <Alert color="teal" role="status" title={t('updates.rebooting.title')}>
           {t('updates.rebooting.text')}

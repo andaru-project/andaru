@@ -3,7 +3,7 @@ import {
   Textarea, TextInput, Title, Tooltip, VisuallyHidden,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, deleteFailure, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, reportError, saveFailure } from '../api';
 import {
   checkDdns, ddnsDraftOf, ddnsErrors, ddnsPayload, ddnsProviderLabel, ddnsProviders, ddnsSecretLabels, ddnsSecretNames, ddnsTtlMin, hasUla64, isHostSegment, isIpv4Uplink,
   isPrivateIPv4, newDdnsHeader, own, type DdnsCheck, type DdnsDraft, type DdnsFamilyDraft,
@@ -135,7 +135,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
       if (!mounted.current) return;
       setDeleting(undefined);
       const message = requestError instanceof ApiError && requestError.status === 412 ? t('ddns.delete.changed')
-        : requestError instanceof ApiError && requestError.status === 404 ? t('ddns.delete.gone') : deleteFailure(requestError, t('ddns.what.entry'));
+        : requestError instanceof ApiError && requestError.status === 404 ? t('ddns.delete.gone') : saveFailure(requestError, new Map(), t('ddns.what.entry'));
       setError({ title: t('ddns.delete.failed'), message });
     } finally {
       if (mounted.current) setBusy(false);

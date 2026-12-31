@@ -166,19 +166,6 @@ it('shows the 503 unavailable alert and the empty state', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('No active notifications.');
 });
 
-it('says that a notification may have been dismissed when the answer was lost', async () => {
-  fetchRoutes({
-    'POST /api/v1/notifications/1/dismiss': () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }),
-  });
-  render(
-    <MemoryRouter>
-      <NotificationsScreen api={new ApiClient('csrf')} session={session(['notifications.read', 'notifications.manage'])} notifications={resourceOf({ data: { items: [sample()] } })} onSessionLost={vi.fn()} />
-    </MemoryRouter>,
-  );
-  await userEvent.click(screen.getByRole('button', { name: 'Dismiss Apply 12 rolled back automatically' }));
-  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
-});
-
 it('says the dismiss failed, with the message of the server, when it fails with 503', async () => {
   fetchRoutes({
     'POST /api/v1/notifications/1/dismiss': () => jsonResponse(503, { error: { code: 'NOTIFICATIONS_UNAVAILABLE', message: 'Notifications are temporarily unavailable.' } }),

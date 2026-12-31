@@ -34,8 +34,6 @@ A scrape of the firewall's metrics now ends after about a minute, even when the 
 
 A request to the firewall's metrics with a wrong username, password or token now leaves a warning in the log, with the address it came from. There is at most one such line a minute, which also says how many came unlogged since the line before.
 
-When the connection is lost before the firewall has answered, the web interface now says that your change may have been made and tells you what to check before you try again. It used to say that the change had failed.
-
 The firewall log now says in words what happened to each packet, with the names its rule and interfaces have now. A row takes a few lines on a phone, and the line as it was logged opens under it.
 
 The firewall log can be filtered by action, address, port and the rule that decided, over the whole period, and a link to the page keeps the filters.

@@ -527,8 +527,6 @@ export interface CatalogArgs {
   "aliases.usedBy.count": { count: number };
   "aliases.usedBy.nothing": Record<never, never>;
   "aliases.what": Record<never, never>;
-  "api.actionLost": Record<never, never>;
-  "api.actionLost.text": Record<never, never>;
   "api.changedElsewhere": { what: string | number };
   "api.changedElsewhere.page": { what: string | number };
   "api.changedElsewhere.reset": { what: string | number };
@@ -2856,6 +2854,7 @@ export interface CatalogArgs {
   "nav.vpn.openvpn": Record<never, never>;
   "nav.vpn.wireguard": Record<never, never>;
   "netplane.api.authRequired": Record<never, never>;
+  "netplane.api.changeTimeout": Record<never, never>;
   "netplane.api.tokenEmpty": Record<never, never>;
   "netplane.api.tokenRefused": Record<never, never>;
   "netplane.api.tokenUnchecked": { status: string | number };
@@ -4933,8 +4932,6 @@ export interface CatalogArgs {
   "tokens.dialog.expiry": Record<never, never>;
   "tokens.dialog.expiryRange": { max: string | number; min: string | number };
   "tokens.dialog.expiryRequired": Record<never, never>;
-  "tokens.dialog.lost": Record<never, never>;
-  "tokens.dialog.lost.text": { login: string | number; name: string | number };
   "tokens.dialog.name": Record<never, never>;
   "tokens.dialog.nameRequired": Record<never, never>;
   "tokens.dialog.noExpiry": Record<never, never>;
@@ -5375,10 +5372,6 @@ export interface CatalogArgs {
   "users.password.consoleOnly": Record<never, never>;
   "users.password.current": Record<never, never>;
   "users.password.invalid": Record<never, never>;
-  "users.password.lost": Record<never, never>;
-  "users.password.lost.own": Record<never, never>;
-  "users.password.lost.own.text": Record<never, never>;
-  "users.password.lost.text": Record<never, never>;
   "users.password.mismatch": Record<never, never>;
   "users.password.new": Record<never, never>;
   "users.password.rules": Record<never, never>;
