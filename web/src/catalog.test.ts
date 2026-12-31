@@ -49,3 +49,33 @@ it('has no key the web UI does not use', () => {
   const unused = Object.keys(en).filter((key) => !key.startsWith('engine.') && !used(key) && !(family(key) && used(key.replace(plural, ''))));
   expect(unused).toEqual([]);
 });
+
+const catalogOf = (file: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, 'locales', file), 'utf8')) as Record<string, string>;
+const placeholdersOf = (text: string) => [...new Set(text.match(/\{[A-Za-z][A-Za-z0-9_]*\}/g))].sort();
+const pluralForm = /\.(zero|one|two|few|many|other)$/;
+
+// faults are what a translation may not have: a key English lacks, an empty text, and placeholders that are not its English's.
+// A plural form may have those of the same form or of x.other, as the languages differ in their forms and what each counts.
+// A key the translation lacks is no fault: the page shows its English, or for a missing plural form the translation's x.other.
+function faults(translation: Record<string, string>, english: Record<string, string>): string[] {
+  return Object.entries(translation).flatMap(([key, text]) => {
+    const sources = [key, ...(pluralForm.test(key) ? [key.replace(pluralForm, '.other')] : [])].filter((k) => Object.hasOwn(english, k));
+    if (sources.length === 0) return [`${key}: not in en.json`];
+    if (!text.trim()) return [`${key}: empty`];
+    const [got, ...want] = [text, ...sources.map((k) => english[k])].map((s) => placeholdersOf(s).join(' '));
+    return want.includes(got) ? [] : [`${key}: has ${got || 'no placeholder'}, English has ${want[0] || 'none'}`];
+  });
+}
+
+it('finds what is wrong in a translation', () => {
+  const english = { a: 'Save {name}', b: 'Close', 'n.one': '{count} file', 'n.other': '{count} files' };
+  expect(faults({ a: '{name} enregistrer', 'n.one': '{count} fichier', 'n.many': '{count} de fichiers', 'n.other': '{count} fichiers' }, english)).toEqual([]);
+  expect(faults({ a: 'Enregistrer {nom}', b: ' ', c: 'Quoi', 'n.one': 'Un fichier' }, english)).toEqual([
+    'a: has {nom}, English has {name}', 'b: empty', 'c: not in en.json', 'n.one: has no placeholder, English has {count}']);
+});
+
+it.each(readdirSync(resolve(import.meta.dirname, 'locales')).filter((file) => file.endsWith('.json') && file !== 'en.json'))('has nothing wrong in %s', (file) => {
+  const translation = catalogOf(file);
+  expect(faults(translation, en)).toEqual([]);
+  expect(Object.keys(translation), 'the keys are sorted').toEqual(Object.keys(translation).sort());
+});

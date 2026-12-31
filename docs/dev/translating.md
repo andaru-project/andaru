@@ -1,0 +1,191 @@
+# Translating Andaru
+
+Andaru's texts are in `web/src/locales`: `en.json` has every text, and each other file is one language. The page shows the
+English of a text that a language lacks. This page says which words to use in French (`fr`) and Brazilian Portuguese
+(`pt-BR`).
+
+Use one word for one thing on every page, exactly as the tables have it, so that a later change of a word is one
+search. The words are those of a router's administrator, and those that pfBlockerNG uses in the same language, as its
+texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
+[its glossary](https://github.com/pfBlockerNG/pfBlockerNG/blob/devel/docs/misc/interface-glossary.md).
+
+## Rules for both languages
+
+- Translate what the sentence says to its reader, not its words. Look at where the text stands: the key names the page.
+- `{placeholders}` and text in `` `backticks` `` stay as they are. A placeholder may move within the sentence.
+- A page, button or field that a sentence names has exactly the words of its own label: "Network › DNS" is
+  "Réseau › DNS" and "Rede › DNS".
+- Only the first word of a label has a capital, besides names.
+- Names of products and protocols stay: Andaru, Netplane, pfBlockerNG, pfB-DNS, Unbound, WireGuard, Proxy ARP, VLAN, MTU.
+- French and Brazilian Portuguese count 0 as singular, so the text of a `.one` key keeps its `{count}` where the English
+  has one, and never says "one" where the count can be 0.
+
+| | French | Brazilian Portuguese |
+| --- | --- | --- |
+| The reader | vous | você |
+| Buttons and actions | infinitive: Enregistrer | infinitive: Salvar |
+| Instructions in a sentence | Saisissez une adresse. | Digite um endereço. |
+| Before `:` `;` `?` `!` | a no-break space, U+00A0 | no space |
+| Quotes | « … », with U+00A0 inside | "…" |
+
+## Actions and states
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Save | Enregistrer | Salvar | Changes no traffic: only an apply does |
+| Review and apply | Vérifier et appliquer | Revisar e aplicar | |
+| Apply, an apply | Appliquer, une application | Aplicar, uma aplicação | |
+| Confirm | Confirmer | Confirmar | Keeps what was applied. Without it, the firewall rolls back |
+| Roll back, rollback | Revenir en arrière, retour en arrière | Reverter, reversão | |
+| Saved, applied, confirmed | enregistrée, appliquée, confirmée | salva, aplicada, confirmada | The three states of a configuration |
+| Draft | brouillon | rascunho | Saved, but not applied |
+| Pending | en attente | pendente | |
+| Add, edit, delete | Ajouter, modifier, supprimer | Adicionar, editar, excluir | |
+| Remove | Retirer | Remover | Takes something out of a list or a group and does not delete it |
+| Close, cancel | Fermer, annuler | Fechar, cancelar | |
+| Dismiss | Ignorer | Dispensar | Takes a message away |
+| Refresh | Actualiser | Recarregar | Never "atualizar", which is an update |
+| Reload | Recharger | Recarregar | |
+| Reset | Réinitialiser | Redefinir | |
+| Enable, disable | Activer, désactiver | Habilitar, desabilitar | |
+| On, off | Activé, désactivé | Ativado, desativado | |
+| Status | Statut | Status | The column or field |
+| State | État | Estado | Also a connection that the firewall remembers |
+| Settings | Paramètres | Configurações | |
+| Configuration | Configuration | Configuração | The whole of the settings |
+
+## Firewall
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Accept | Accepter | Aceitar | The action of a rule |
+| Allow, permit | Autoriser | Permitir | |
+| Drop, block | Bloquer | Bloquear | Discarded without an answer. In a sentence: supprimé silencieusement, descartado silenciosamente |
+| Reject | Rejeter | Rejeitar | Discarded with an answer. Never "refuser" |
+| Deny | Refuser | Negar | |
+| Firewall rule | Règle de pare-feu | Regra de firewall | |
+| Zone | Zone | Zona | A group of networks that rules name |
+| Alias | Alias | Alias (plural: aliases) | A named list of addresses or ports |
+| Port forward | Redirection de port | Redirecionamento de porta | |
+| Outbound NAT, 1:1 NAT | NAT sortant, NAT 1:1 | NAT de saída, NAT 1:1 | |
+| Inbound, outbound | entrant, sortant | de entrada, de saída | |
+| Source, destination | Source, destination | Origem, destino | |
+| Match (column) | Critères | Critérios | What a rule applies to |
+| No match | Aucune correspondance | Nenhuma correspondência | |
+| Default policy | Politique par défaut | Política padrão | What happens when no rule matches |
+| Traffic simulator | Simulateur de trafic | Simulador de tráfego | |
+
+## Network
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Segment | Segment | Segmento | A network of the firewall with its own addresses. Not a subnet |
+| Management segment | Segment d'administration | Segmento de gerenciamento | |
+| Interface, link | Interface, lien | Interface, link | |
+| Uplink | Uplink | Uplink | A connection towards the internet |
+| Gateway | Passerelle | Gateway | |
+| Virtual IP | IP virtuelle | IP virtual | |
+| Held address | Adresse attribuée | Endereço atribuído | A virtual IP that the firewall has itself. Proxy ARP only answers for one. An address from DHCP is "obtenue par DHCP", "obtido por DHCP", never this word |
+| Bond | Agrégation | Bond | |
+| Bridge | Pont | Bridge | |
+| Delegated prefix | Préfixe délégué | Prefixo delegado | |
+| Offloads | Déchargement matériel | Offload de hardware | Work that the network card does |
+| Hostname | Nom d'hôte | Nome de host | |
+
+## DHCP and DNS
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Lease, static lease | Bail (plural: baux), bail statique | Concessão, concessão estática | |
+| Range | Plage | Faixa | |
+| Resolver | Résolveur | Resolvedor | |
+| Recursive mode, forward mode | Mode récursif, mode de transfert | Modo recursivo, modo de encaminhamento | |
+| Upstream server | Serveur en amont | Servidor upstream | The DNS server that is asked in forward mode |
+| Search domain | Domaine de recherche | Domínio de pesquisa | |
+| Dynamic DNS | DNS dynamique | DNS dinâmico | |
+| Mapping (UPnP) | Mappage | Mapeamento | |
+
+## VPN and certificates
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Peer | Pair | Peer | |
+| Endpoint | Endpoint | Endpoint | |
+| Allowed IPs | IP autorisées | IPs permitidos | |
+| Preshared key | Clé prépartagée | Chave pré-compartilhada | |
+| Initiate, terminate (IPsec) | Établir, couper | Iniciar, encerrar | |
+| Remote access | Accès distant | Acesso remoto | |
+| Certificate authority, CA | Autorité de certification, AC | Autoridade certificadora, CA | |
+| Self-signed | Autosigné | Autoassinado | |
+| Subject | Sujet | Assunto | Of a certificate |
+| Revoke | Révoquer | Revogar | |
+| ACME order, challenge | Commande ACME, défi | Pedido ACME, desafio | |
+
+## Accounts
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Account, user | Compte, utilisateur | Conta, usuário | |
+| Login | Identifiant | Login | The name an account signs in with |
+| Username | Nom d'utilisateur | Nome de usuário | The name for another service |
+| Sign in, sign out | Se connecter, se déconnecter | Entrar, sair | |
+| Role | Rôle | Função | |
+| Capability (of a role, a session or a token) | Droit | Permissão | What an account may do |
+| Capability (of a device, as LLDP reports it) | Capacité | Capacidade | What a device is or can do, such as bridge or router |
+| Capability (of an add-on's container) | Capacité | Capacidade | A Linux capability that its manifest asks for |
+| Capability (what a version or a build offers) | Fonctionnalité | Funcionalidade | No text of Andaru has it yet |
+| Permission (of an add-on) | Autorisation | Permissão | What an add-on may do |
+| API token, scope | Jeton d'API, portée | Token de API, escopo | |
+| Single sign-on | Authentification unique | Autenticação única | |
+
+## System, updates and add-ons
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Box, this device | Appareil | Dispositivo | The machine that Andaru runs on. Not a device that Netplane asks |
+| Dashboard | Tableau de bord | Painel | |
+| Update | Mise à jour | Atualização | |
+| Upgrade | Mise à niveau | Atualização | Answering the questions that a new version has about the saved settings |
+| Stage an update | Préparer une mise à jour | Preparar uma atualização | It is downloaded, and starts with the next reboot |
+| Deployment | Image système | Imagem do sistema | One of the system versions that the box can start |
+| Reboot | Redémarrer | Reiniciar | |
+| Backup, restore | Sauvegarde, restaurer | Backup, restaurar | |
+| Factory reset | Réinitialisation d'usine | Redefinição de fábrica | |
+| Safe mode | Mode sans échec | Modo de segurança | Andaru starts without its add-ons |
+| Active, standby | Actif, de secours | Ativo, standby | The two firewalls of a settings sync |
+| Audit log, logs | Journal d'audit, journaux | Log de auditoria, logs | |
+| Scrape | Collecte | Coleta | Prometheus reads the metrics |
+| Add-on | Extension | Extensão | |
+| Event bus, topic | Bus d'événements, topic | Barramento de eventos, tópico | |
+
+## pfBlockerNG
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
+| Group | Groupe | Grupo | Feeds and other entries with one action |
+| Custom List | (as pfBlockerNG has it, once its translation is there) | (the same) | Entries that the user types |
+| Predefined feed, own version | Liste prédéfinie, version personnelle | Feed predefinido, versão própria | |
+| Credential set | Jeu d'identifiants | Conjunto de credenciais | |
+| Match (action) | Détection | Detecção | Only counts and logs |
+| Exempt (action) | Exempter | Isentar | |
+| Unlock | Débloquer, déblocage | Desbloquear, desbloqueio | Lets an address through for a time |
+| Block again | Bloquer à nouveau | Bloquear novamente | Ends an unlock early |
+| Block downloads from private addresses | Bloquer les téléchargements depuis des adresses privées | Bloquear downloads a partir de endereços privados | |
+| Allowed private hosts | Hôtes privés autorisés | Hosts privados permitidos | |
+| Failed downloads per day | Échecs de téléchargement par jour | Falhas de download por dia | |
+| Process again | Traiter à nouveau | Processar novamente | |
+| Update | Mise à jour | Atualização | Downloads the feeds and builds the lists |
+
+## Netplane
+
+| English | French | Brazilian Portuguese | Meaning, where it is not obvious |
+| --- | --- | --- | --- |
+| Device | Équipement | Dispositivo | A switch, access point or router. On Network › Interfaces it is the kernel's name: périphérique, dispositivo |
+| Target | Cible | Alvo | A device that Netplane asks |
+| Poll | Interroger, interrogation | Consultar, consulta | |
+| Faceplate | Façade | Painel frontal | |
+| Attachment | Point de connexion | Ponto de conexão | The port or Wi-Fi network that a client is on |
+| VLAN flow | Parcours VLAN | Percurso da VLAN | |
+| Dead end | Impasse | Sem saída | A VLAN that the other side does not carry |
+| Leak, mismatch | Fuite, incohérence | Vazamento, divergência | |
