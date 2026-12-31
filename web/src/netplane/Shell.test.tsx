@@ -2,7 +2,7 @@
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptyFleet } from '../test/fleet';
+import { emptyFleet, emptyState } from '../test/fleet';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen, within } from '../test/render';
 import { configureNetplaneApi } from './api';
@@ -82,12 +82,14 @@ it.each([
 
 it('says when the server stops answering, and when it answers again', async () => {
   let reachable = false;
-  mount('/', undefined, Object.fromEntries(Object.entries(emptyFleet).map(([path, body]) => [path, () => (reachable ? jsonResponse(200, body) : new TypeError('Failed to fetch'))])));
+  mount('/', undefined, { ...emptyFleet, '/api/v1/state': () => (reachable ? jsonResponse(200, emptyState) : new TypeError('Failed to fetch')) });
   expect(await screen.findByText('Connection lost')).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'Fleet API error' })).toHaveTextContent('Could not reach the Netplane server.');
   reachable = true;
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(await screen.findByText('Connected')).toBeInTheDocument();
   expect(screen.queryByText('Connection lost')).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 });
 
 it('keeps the account menu to appearance and time zone', async () => {

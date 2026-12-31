@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import './styles.css';
-import { Alert, Badge, Button, Card, Group, List, Loader, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Group, List, Loader, Stack, Text, Title } from '@mantine/core';
 import { type ReactElement, useMemo } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
-import { configureNetplaneApi } from './api';
-import { AllFailedNotice, PartNotice, UnreadNotice } from './components/Reading';
-import { FailedReadsContext, flowAsRead, UnreadContext } from './reading';
+import { configureNetplaneApi, type NetworkState, type TopologyGraph, type VLANFlow } from './api';
+import { UnreadNotice } from './components/Reading';
+import { flowAsRead, UnreadContext } from './reading';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
 import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
@@ -66,7 +66,6 @@ export function FleetWorkspace({
   const base = overview ? 'network/' : '';
 
   const fleet = useFleetData({ canReadTargets, canPoll: canWrite });
-  const { failed } = fleet;
   const {
     devices,
     clients,
@@ -77,7 +76,7 @@ export function FleetWorkspace({
     hasCrit,
     enabledTargets,
     unread,
-  } = useFleetLookups(fleet.state, fleet.flow, fleet.targets, failed);
+  } = useFleetLookups(fleet.state, fleet.flow, fleet.targets);
 
   // Whoever may not list the targets knows one by its device, or by its ID when it has none or several.
   const targetName = (id: string) => {
@@ -92,24 +91,16 @@ export function FleetWorkspace({
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
   const flow = useMemo(() => flowAsRead(fleet.flow, unread), [fleet.flow, unread]);
-  const { state, topology } = fleet;
-  const read = { state, topology, flow };
-  const reads = useMemo(() => ({ failed, all: fleet.allFailed, retry: fleet.refresh }), [failed, fleet.allFailed, fleet.refresh]);
   // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
-  // needs is the part without which a page has nothing to show. The others say for themselves where they are missing.
-  const page = (title: string, needs: keyof typeof read | null, show: () => ReactElement) => {
-    if (!fleet.refreshed) return <Loader aria-label={t('netplane.fleet.loading')} />;
-    if (needs ? read[needs] : state || topology || flow) return show();
-    return (
-      <Stack gap="md">
-        <Title order={2} size="h3">{title}</Title>
-        {needs && !fleet.allFailed && <Card withBorder radius="md" p={0}><PartNotice parts={[needs]} /></Card>}
-      </Stack>
-    );
+  const page = (title: string, show: (read: { state: NetworkState; topology: TopologyGraph; flow: VLANFlow }) => ReactElement) => {
+    const { state, topology } = fleet;
+    if (state && topology && flow) return show({ state, topology, flow });
+    // The alert above says what failed.
+    return fleet.errMsg ? <Title order={2} size="h3">{title}</Title> : <Loader aria-label={t('netplane.fleet.loading')} />;
   };
 
   return (
-    <FailedReadsContext value={reads}><UnreadContext value={unread}>
+    <UnreadContext value={unread}>
       <Stack gap="md">
         <Group justify="flex-end" gap="xs" wrap="wrap">
           {findings.length > 0 && (
@@ -141,7 +132,11 @@ export function FleetWorkspace({
           </Button>
         </Group>
 
-        <AllFailedNotice />
+        {fleet.errMsg && (
+          <Alert color="red" role="alert" title={t('netplane.fleet.apiError')}>
+            {fleet.errMsg}
+          </Alert>
+        )}
         {fleet.pollErr && (
           <Alert color="yellow" role="alert" title={t('netplane.fleet.pollFailed')}>
             {fleet.pollErr}
@@ -150,11 +145,11 @@ export function FleetWorkspace({
 
         <UnreadNotice canTurnOff={canWrite} />
 
-        {Boolean(state?.missing_parts?.length) && (
+        {Boolean(fleet.state?.missing_parts?.length) && (
           <Alert color="yellow" role="status" title={t('netplane.fleet.missingParts')}>
             <Text size="sm">{t('netplane.fleet.missingPartsEffect')}</Text>
             <List size="sm" style={{ overflowWrap: 'anywhere' }}>
-              {state?.missing_parts?.map((target) => (
+              {fleet.state?.missing_parts?.map((target) => (
                 <List.Item key={target.target_id}>{t('netplane.fleet.missingPartsOf', { name: targetName(target.target_id), parts: target.parts.map((part) => t(`netplane.fleet.part.${part}`)).join(', ') })}</List.Item>
               ))}
             </List>
@@ -166,11 +161,11 @@ export function FleetWorkspace({
           {overview && (
             <Route
               index
-              element={page(t('netplane.overview.title'), null, () => (
+              element={page(t('netplane.overview.title'), (read) => (
                 <OverviewScreen
-                  state={state}
-                  topology={topology}
-                  flow={flow}
+                  state={read.state}
+                  topology={read.topology}
+                  flow={read.flow}
                   events={fleet.events}
                   sseConnected={fleet.sseConnected}
                   devicesById={devicesById}
@@ -180,11 +175,11 @@ export function FleetWorkspace({
           )}
           <Route
             path={`${base}topology`}
-            element={page(t('netplane.topology.title'), 'topology', () => (
+            element={page(t('netplane.topology.title'), (read) => (
               <TopologyScreen
-                graph={topology}
-                state={state}
-                flow={flow}
+                graph={read.topology}
+                state={read.state}
+                flow={read.flow}
                 devicesById={devicesById}
                 vlansById={vlansById}
                 vlanColors={vlanColors}
@@ -193,31 +188,31 @@ export function FleetWorkspace({
           />
           <Route
             path={`${base}vlans/flow`}
-            element={page(t('nav.network.vlans.flow'), 'flow', () => flow ? (
+            element={page(t('nav.network.vlans.flow'), (read) => (
               <VlanFlowScreen
-                flow={flow}
-                state={state}
-                topology={topology}
+                flow={read.flow}
+                state={read.state}
+                topology={read.topology}
                 devicesById={devicesById}
                 vlansById={vlansById}
                 vlanColors={vlanColors}
               />
-            ) : <></>)}
+            ))}
           />
           <Route
             path={`${base}vlans`}
-            element={page(t('nav.network.vlans'), 'flow', () => (
+            element={page(t('nav.network.vlans'), (read) => (
               <VlansScreen
-                flow={flow}
-                state={state}
+                flow={read.flow}
+                state={read.state}
                 devicesById={devicesById}
                 vlanColors={vlanColors}
               />
             ))}
           />
-          <Route path={`${base}devices`} element={(
+          <Route path={`${base}devices`} element={page(t('page.network.devices'), (read) => (
             <Stack gap="md">
-              {page(t('page.network.devices'), null, () => <DevicesScreen state={state} flow={flow} />)}
+              <DevicesScreen state={read.state} flow={read.flow} />
               {failures.length > 0 && (
                 <Alert color="red" title={t('netplane.targets.state.failed')}>
                   {failures.map(({ id, name, error }) => (
@@ -225,17 +220,16 @@ export function FleetWorkspace({
                   ))}
                 </Alert>
               )}
-              {overview && canReadTargets && !fleet.allFailed && <PartNotice parts={['targets']} />}
-              {!overview && canReadTargets && (fleet.targetsRead || !fleet.allFailed) && <TargetsPanel targets={fleet.targetsRead ? fleet.targets : null} canWrite={canWrite} onChanged={() => void fleet.refresh()} />}
+              {!overview && canReadTargets && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
             </Stack>
-          )} />
+          ))} />
           <Route
             path={`${base}devices/:id`}
             element={
               <DeviceDetailScreen
                 devices={devices}
-                state={state}
-                topology={topology}
+                state={fleet.state}
+                topology={fleet.topology}
                 flow={flow}
                 devicesById={devicesById}
                 vlansById={vlansById}
@@ -246,10 +240,10 @@ export function FleetWorkspace({
           />
           <Route
             path={`${base}clients`}
-            element={page(t('page.network.clients'), 'state', () => (
+            element={page(t('page.network.clients'), (read) => (
               <ClientsScreen
                 clients={clients}
-                flow={flow}
+                flow={read.flow}
                 devicesById={devicesById}
                 vlansById={vlansById}
                 vlanColors={vlanColors}
@@ -261,7 +255,6 @@ export function FleetWorkspace({
             element={
               <DiagnosticsScreen
                 devices={devices}
-                devicesRead={state !== null}
                 events={fleet.events}
                 sseConnected={fleet.sseConnected}
                 canRunDiagnostics={canWrite}
@@ -271,6 +264,6 @@ export function FleetWorkspace({
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Stack>
-    </UnreadContext></FailedReadsContext>
+    </UnreadContext>
   );
 }

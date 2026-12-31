@@ -23,7 +23,6 @@ import {
 } from '../api';
 import { t } from '../../i18n';
 import { VlanChip } from '../components/Badges';
-import { PartNotice } from '../components/Reading';
 import { emptyText, unreadForClients, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
@@ -116,7 +115,6 @@ export function ClientsScreen({ clients, flow, devicesById, vlansById, vlanColor
       </Group>
 
       <Card withBorder radius="md" p={0}>
-        <PartNotice parts={['state', 'flow']} />
         <Table.ScrollContainer minWidth={0} type="native">
           <Table striped highlightOnHover className="np-data-table">
             <Table.Thead>
