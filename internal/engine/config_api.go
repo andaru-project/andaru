@@ -485,6 +485,9 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		for _, fin := range pkiFinishes {
 			fin(audit.ResultSuccess)
 		}
+		if err := recordLiveLAN(r.Context(), store, actor.Actor); err != nil {
+			slog.Error("record the last LAN", "error", err)
+		}
 		if pkiHandler != nil && (len(replacedCertIDs) > 0 || replacedCA) {
 			var pending []pendingRenewal
 			for _, certID := range replacedCertIDs {
@@ -507,9 +510,6 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					publishCertificateRenewed(pkiHandler.events, item.id, item.r)
 				}
 			}
-		}
-		if err := recordLiveLAN(r.Context(), store, actor.Actor); err != nil {
-			slog.Error("record the last LAN", "error", err)
 		}
 		w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 		if reconcileErr != nil {

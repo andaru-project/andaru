@@ -640,6 +640,9 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 		return
 	}
 	finish(audit.ResultSuccess)
+	if err := recordLiveLAN(r.Context(), a.store, actor.Actor); err != nil {
+		slog.Error("record the last LAN", "error", err)
+	}
 	if renewed != nil {
 		publishCertificateRenewed(a.events, id, *renewed)
 	}
