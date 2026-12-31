@@ -172,7 +172,7 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 			}
 		}
 		one := `msg="andaru-metrics: refused a wrong credential" client=192.0.2.1`
-		more := `msg="andaru-metrics: refused more wrong credentials in the last minute" count=%d last_client=192.0.2.1`
+		more := `msg="andaru-metrics: refused more wrong credentials in the last minute" count=%d last_client=%s`
 
 		get(t, h, "GET", "/", nil) // a browser's first request
 		get(t, h, "GET", "/", basic("prom", "pw"))
@@ -184,14 +184,19 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 		asked.Wait()
 		logged("the first of 5", one)
 		time.Sleep(time.Minute - 1)
-		get(t, h, "GET", "/", http.Header{"Authorization": {"Bearer guess"}})
+		other := httptest.NewRequest("GET", "/", nil)
+		other.RemoteAddr = "[2001:db8::2]:50000"
+		other.Header.Set("Authorization", "Bearer guess")
+		h.ServeHTTP(httptest.NewRecorder(), other)
 		logged("within the minute")
 		time.Sleep(1)
-		logged("after the minute", fmt.Sprintf(more, 5))
+		logged("after the minute", fmt.Sprintf(more, 5, "2001:db8::2"))
 		get(t, h, "GET", "/", basic("prom", "guess"))
 		logged("within the next minute")
-		time.Sleep(time.Minute)
-		logged("after the next minute", fmt.Sprintf(more, 1))
+		time.Sleep(time.Minute - 1)
+		logged("at the end of the next minute")
+		time.Sleep(1)
+		logged("after the next minute", fmt.Sprintf(more, 1, "192.0.2.1"))
 		time.Sleep(time.Minute)
 		logged("after a quiet minute")
 		get(t, h, "GET", "/", basic("prom", "guess"))
