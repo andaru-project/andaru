@@ -35,7 +35,7 @@ const requestLimit = time.Minute
 // connectLimit bounds the connection to an exporter, and then its TLS handshake.
 const connectLimit = 5 * time.Second
 
-// refusalInterval is how often the refused credentials are logged, after the first.
+// refusalInterval is the least time between two log lines of refused credentials.
 const refusalInterval = time.Minute
 
 const realm = `realm="Andaru metrics"`
@@ -293,38 +293,26 @@ func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 	})
 }
 
-// refusalLog logs wrong credentials: one at once, then the number of those that follow, once a minute until there are
-// none. Whoever sends them must not fill the journal. It never logs what was sent, as people type a password in the field
-// for the username.
+// refusalLog logs a wrong credential, at most once in refusalInterval, with the number of those since the line before that
+// it did not log. Whoever sends them must not fill the journal. It never logs what was sent, as people type a password in
+// the field for the username.
 type refusalLog struct {
 	log *slog.Logger
 
 	mu       sync.Mutex
-	counting bool // a minute runs
-	count    int  // refused in it
-	last     string
+	logged   time.Time // the last line
+	unlogged int       // refused since
 }
 
 func (l *refusalLog) add(remote string) {
 	client, _, _ := net.SplitHostPort(remote)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.counting {
-		l.count++
-		l.last = client
+	now := time.Now()
+	if now.Sub(l.logged) < refusalInterval {
+		l.unlogged++
 		return
 	}
-	l.counting = true
-	l.log.Warn("andaru-metrics: refused a wrong credential", "client", client)
-	time.AfterFunc(refusalInterval, l.minuteEnds)
-}
-
-func (l *refusalLog) minuteEnds() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.counting = l.count > 0; l.counting {
-		l.log.Warn("andaru-metrics: refused more wrong credentials in the last minute", "count", l.count, "last_client", l.last)
-		l.count = 0
-		time.AfterFunc(refusalInterval, l.minuteEnds)
-	}
+	l.log.Warn("andaru-metrics: refused a wrong credential", "client", client, "unlogged_before", l.unlogged)
+	l.logged, l.unlogged = now, 0
 }

@@ -148,8 +148,8 @@ type lineWriter chan string
 
 func (w lineWriter) Write(line []byte) (int, error) { w <- string(line); return len(line), nil }
 
-// A wrong credential is logged with the client's address, and those of the minute after it are counted in one line. What
-// was sent is never logged.
+// A wrong credential is logged with the client's address, at most once a minute, and the next line counts those between.
+// What was sent is never logged.
 func TestWrongCredentialsAreLogged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		lines := make(lineWriter, 10)
@@ -171,8 +171,7 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 				}
 			}
 		}
-		one := `msg="andaru-metrics: refused a wrong credential" client=192.0.2.1`
-		more := `msg="andaru-metrics: refused more wrong credentials in the last minute" count=%d last_client=%s`
+		line := `msg="andaru-metrics: refused a wrong credential" client=%s unlogged_before=%d`
 
 		get(t, h, "GET", "/", nil) // a browser's first request
 		get(t, h, "GET", "/", basic("prom", "pw"))
@@ -182,28 +181,20 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 			asked.Go(func() { get(t, h, "GET", "/", basic("typed-here", "guess")) })
 		}
 		asked.Wait()
-		logged("the first of 5", one)
+		logged("the first of 5", fmt.Sprintf(line, "192.0.2.1", 0))
 		time.Sleep(time.Minute - 1)
+		get(t, h, "GET", "/", basic("prom", "guess"))
+		logged("within the minute")
+		time.Sleep(1)
+		logged("after the minute, without a request")
 		other := httptest.NewRequest("GET", "/", nil)
 		other.RemoteAddr = "[2001:db8::2]:50000"
 		other.Header.Set("Authorization", "Bearer guess")
 		h.ServeHTTP(httptest.NewRecorder(), other)
-		logged("within the minute")
-		time.Sleep(1)
-		logged("after the minute", fmt.Sprintf(more, 5, "2001:db8::2"))
-		get(t, h, "GET", "/", basic("prom", "guess"))
-		logged("within the next minute")
-		time.Sleep(time.Minute - 1)
-		logged("at the end of the next minute")
-		time.Sleep(1)
-		logged("after the next minute", fmt.Sprintf(more, 1, "192.0.2.1"))
+		logged("after the minute", fmt.Sprintf(line, "2001:db8::2", 5))
 		time.Sleep(time.Minute)
-		logged("after a quiet minute")
 		get(t, h, "GET", "/", basic("prom", "guess"))
-		logged("another first", one)
-		get(t, h, "GET", "/", basic("prom", "guess"))
-		time.Sleep(time.Minute)
-		logged("the minute after it", fmt.Sprintf(more, 1, "192.0.2.1"))
+		logged("after a quiet minute", fmt.Sprintf(line, "192.0.2.1", 0))
 	})
 }
 
