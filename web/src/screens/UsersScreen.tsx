@@ -64,9 +64,15 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
   }
 
   async function saveUser(input: { login: string; displayName: string; kind: User['kind']; enabled: boolean; roleIds: string[]; expectedRevision: number }) {
-    if (editing === 'new') await api.createUser(input);
-    // Only whether a provider account is enabled is decided here: its sign-ins decide the rest.
-    else if (editing) await api.updateUser(editing.id, editing.external ? { enabled: input.enabled, expectedRevision: input.expectedRevision } : input);
+    try {
+      if (editing === 'new') await api.createUser(input);
+      // Only whether a provider account is enabled is decided here: its sign-ins decide the rest.
+      else if (editing) await api.updateUser(editing.id, editing.external ? { enabled: input.enabled, expectedRevision: input.expectedRevision } : input);
+    } catch (error) {
+      // The dialog says to close it to see what is saved.
+      if (error instanceof ApiError && error.status === 412) void load();
+      throw error;
+    }
     await load();
   }
 

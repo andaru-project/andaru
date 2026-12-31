@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { fetchQueue } from '../test/fetch';
 import { render } from '../test/render';
@@ -26,6 +26,14 @@ describe('SaveAlert', () => {
     const said = async (request: Promise<unknown>) => saveFailure(await request.catch((error: unknown) => error), new Map(), 'zone');
     expect(await said(api.orderRules([], '1'))).toContain('to see what is saved before you try again');
     expect(await said(api.links())).not.toContain('to see what is saved');
+  });
+
+  it('takes an answer that broke off for a lost one, also when it began with success', async () => {
+    const cut = new Response('{"value"', { status: 200 });
+    vi.spyOn(cut, 'json').mockRejectedValue(new TypeError('network error'));
+    fetchQueue(cut);
+    const error = await new ApiClient('csrf').orderRules([], '1').catch((e: unknown) => e);
+    expect(saveFailure(error, new Map(), 'zone')).toContain('to see what is saved before you try again');
   });
 
   it('says that a refused save was not saved, and why', () => {

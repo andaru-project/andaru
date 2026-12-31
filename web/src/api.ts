@@ -338,8 +338,8 @@ export class ApiClient {
           input ||= carried;
           throw err;
         }
-        // The limit can also pass while the body arrives; that is no answer, not an empty one.
-        if (signal?.aborted) throw this.disconnectedError(!init.method);
+        // The limit can also pass, or the connection drop, while the body arrives; that is no answer, not an empty one.
+        if (signal?.aborted || !(err instanceof SyntaxError)) throw this.disconnectedError(!init.method);
         body = undefined;
       }
     } finally {
