@@ -845,6 +845,7 @@ export function VlanFlowCanvas({
           (f) => f.kind === 'leak' && f.vlans.includes(activeVlan.id) && (f.device_id === dc.deviceId || f.peer_id === dc.deviceId),
         );
         const unreached = dc.hasGateway && !dc.reached;
+        const reading = readingOf(unreadOf(unreadForVlans(unread), [dc.deviceId]));
         const stroke = hasLeak ? C.red : unreached ? C.amber : C.border;
         const footerParts = [
           dc.localAccessCount > 0 ? t('netplane.vlanFlow.device.access', { count: dc.localAccessCount }) : '',
@@ -868,6 +869,7 @@ export function VlanFlowCanvas({
                     ? t('netplane.vlanFlow.device.unreachable', { vlan: activeVlan.id })
                     : footerParts.length > 0
                       ? footerParts.join(' · ')
+                      : reading !== 'read' ? readingText(reading)
                       : dc.hasGateway ? t('netplane.vlanFlow.device.reachesGateway') : t('netplane.vlanFlow.device.transit')}
               </text>
             </SvgButton>
