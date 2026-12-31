@@ -94,6 +94,13 @@ it('keeps a side panel\'s actions at its foot', () => {
   expect(/\.drawer-actions \{[^}]*margin-top: auto/.test(css)).toBe(true);
 });
 
+// A choice that scrolls behind the actions would take their taps: Cancel would pick it. The panel's header, at 1000, is over all.
+it('keeps a side panel\'s actions over the layers that Mantine gives what scrolls behind them', () => {
+  const layers = [...readFileSync('node_modules/@mantine/core/styles.css', 'utf8').matchAll(/z-index:\s*(\d+)/g)].map(([, layer]) => Number(layer)).filter((layer) => layer < 1000);
+  expect(layers.length).toBeGreaterThan(0);
+  expect(Number(/\.drawer-actions \{[^}]*z-index: (\d+)/.exec(read('src/styles.css'))?.[1])).toBeGreaterThan(Math.max(...layers));
+});
+
 // On a phone a row of several fields is one field per line.
 it('stacks a row of fields on a phone', () => {
   expect(/@media \(max-width: 37\.4375em\) \{\s*\.field-row \{[^}]*flex-direction: column/.test(read('src/styles.css'))).toBe(true);
