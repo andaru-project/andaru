@@ -362,7 +362,7 @@ function RouteEditor({ api, existing, segments, wireguard, ipsec, onClose, onSav
       ? sortedIpsec.map((c) => ({ value: c.id, label: `${c.name} (${c.ifname})` }))
       : sortedSegments.map((s) => ({ value: s.id, label: s.name }));
   if (targetId && !targetData.some((i) => i.value === targetId)) {
-    targetData.unshift({ value: targetId, label: t('routes.field.targetMissing', { id: targetId, kind: targetKind }) });
+    targetData.unshift({ value: targetId, label: t('routes.field.targetMissing', { id: targetId, kind: targetKindLabels[targetKind] }) });
   }
 
   function handleTargetKindChange(nextKind: RouteTargetKind) {
