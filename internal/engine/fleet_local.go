@@ -190,6 +190,9 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 				for _, mid := range *dl.Members {
 					if name := linkIfName[mid]; name != "" {
 						members = append(members, name)
+						if idx, ok := linkIdxByName[name]; ok {
+							snap.Links[idx].LagGroupID = linkIfName[dl.ID]
+						}
 					}
 				}
 				if len(members) > 0 {

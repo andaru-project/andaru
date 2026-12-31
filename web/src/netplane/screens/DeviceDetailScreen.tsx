@@ -13,7 +13,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   api,
@@ -74,17 +74,21 @@ export function DeviceDetailScreen({
     error: null,
   });
 
+  // A refresh reads the device again and leaves the read before it running: with answers slower than the refreshes, the page
+  // would never show. An answer counts unless a later one is there.
+  const reads = useRef({ sent: 0, shown: 0 });
   useEffect(() => {
     if (!deviceId) return;
-    let active = true;
+    const read = ++reads.current.sent;
     api
       .getDevice(deviceId)
       .then((res) => {
-        if (!active) return;
+        if (read < reads.current.shown) return;
+        reads.current.shown = read;
         setFetched({ id: deviceId, detail: res, error: null });
       })
       .catch((e) => {
-        if (!active) return;
+        if (read < reads.current.shown) return;
         const msg = e instanceof Error ? e.message : String(e);
         setFetched((prev) => ({
           id: deviceId,
@@ -92,9 +96,6 @@ export function DeviceDetailScreen({
           error: msg,
         }));
       });
-    return () => {
-      active = false;
-    };
   }, [deviceId, refreshNonce]);
 
   const detail = fetched.id === deviceId ? fetched.detail : null;

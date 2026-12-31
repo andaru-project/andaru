@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { BrowserRouter } from 'react-router';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { BrowserRouter, Link, MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, apiUrl, configureNetplaneApi } from './api';
+import { api, apiUrl, configureNetplaneApi, type DeviceDetail } from './api';
 import { apiBasePath, deviceIdFromPath, devicePath, getRouterBasename, netplanePath, pinAppRoot, resetPinnedRoot, setRoutePrefix, vlanFlowPath } from './routing';
+import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
 import { Shell } from './Shell';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 
@@ -36,34 +38,36 @@ function mockFleet() {
   vi.spyOn(api, 'listTargets').mockResolvedValue([]);
 }
 
+const detailOf = (id: string, name: string): DeviceDetail => ({
+  device: {
+    id,
+    driver: 'openwrt',
+    target_id: 't1',
+    name,
+    role: 'switch',
+    macs: [],
+    firmware: {},
+    uptime_sec: 10,
+    online: true,
+    last_seen: '2026-01-01T00:00:00Z',
+    capabilities: [],
+    system_stats: {},
+    sensors: [],
+  },
+  links: [],
+  lag_groups: [],
+  segments: [],
+  zones: [],
+  gateways: [],
+  routes: [],
+  vpns: [],
+  radios: [],
+  wireless_uplinks: [],
+  clients: [],
+});
+
 function mockDevice() {
-  return vi.spyOn(api, 'getDevice').mockImplementation(async (id) => ({
-    device: {
-      id,
-      driver: 'openwrt',
-      target_id: 't1',
-      name: 'Rack Switch',
-      role: 'switch',
-      macs: [],
-      firmware: {},
-      uptime_sec: 10,
-      online: true,
-      last_seen: '2026-01-01T00:00:00Z',
-      capabilities: [],
-      system_stats: {},
-      sensors: [],
-    },
-    links: [],
-    lag_groups: [],
-    segments: [],
-    zones: [],
-    gateways: [],
-    routes: [],
-    vpns: [],
-    radios: [],
-    wireless_uplinks: [],
-    clients: [],
-  }));
+  return vi.spyOn(api, 'getDevice').mockImplementation(async (id) => detailOf(id, 'Rack Switch'));
 }
 
 function renderDeviceDetail(rawId: string) {
@@ -157,6 +161,53 @@ describe('Ingress base href routing', () => {
       expect(screen.getByRole('heading', { name: 'Rack Switch' })).toBeInTheDocument();
     });
     expect(spy).toHaveBeenCalledWith(rawId);
+  });
+
+  it('shows a device whose answers take longer than the refreshes, and never an older answer over a newer one', async () => {
+    const answers: Array<(name: string) => void> = [];
+    vi.spyOn(api, 'getDevice').mockImplementation((id) => new Promise((resolve) => {
+      answers.push((name) => resolve(detailOf(id, name)));
+    }));
+    const page = (path: string, refreshNonce: number) => (
+      <MantineProvider theme={testTheme}>
+        <MemoryRouter key={path} initialEntries={[path]}>
+          <DeviceDetailScreen devices={[]} state={null} topology={null} flow={null} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} refreshNonce={refreshNonce} />
+        </MemoryRouter>
+      </MantineProvider>
+    );
+    setRoutePrefix('/network');
+    const { rerender } = render(page(devicePath('a'), 0));
+    rerender(page(devicePath('a'), 1));
+    rerender(page(devicePath('a'), 2));
+    expect(answers).toHaveLength(3);
+    await act(async () => { answers[1]('Second'); });
+    expect(screen.getByRole('heading', { name: 'Second' })).toBeInTheDocument();
+    await act(async () => { answers[0]('First'); });
+    expect(screen.getByRole('heading', { name: 'Second' })).toBeInTheDocument();
+    await act(async () => { answers[2]('Third'); });
+    expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument();
+  });
+
+  it('shows no answer about the device that was open before', async () => {
+    const answers = new Map<string, () => void>();
+    vi.spyOn(api, 'getDevice').mockImplementation((id) => new Promise((resolve) => {
+      answers.set(id, () => resolve(detailOf(id, `Device ${id}`)));
+    }));
+    setRoutePrefix('/network');
+    window.history.replaceState({}, '', devicePath('a'));
+    render(
+      <MantineProvider theme={testTheme}>
+        <BrowserRouter>
+          <Link to={devicePath('b')}>Next</Link>
+          <DeviceDetailScreen devices={[]} state={null} topology={null} flow={null} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} refreshNonce={0} />
+        </BrowserRouter>
+      </MantineProvider>,
+    );
+    await userEvent.click(screen.getByRole('link', { name: 'Next' }));
+    await act(async () => { answers.get('a')?.(); });
+    expect(screen.queryByRole('heading', { name: 'Device a' })).not.toBeInTheDocument();
+    await act(async () => { answers.get('b')?.(); });
+    expect(screen.getByRole('heading', { name: 'Device b' })).toBeInTheDocument();
   });
 
   it('keeps API paths on the root pinned at startup after the route changes', () => {
