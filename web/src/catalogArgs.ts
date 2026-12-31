@@ -531,6 +531,7 @@ export interface CatalogArgs {
   "api.actionLost.text": Record<never, never>;
   "api.changedElsewhere": { what: string | number };
   "api.changedElsewhere.page": { what: string | number };
+  "api.changedElsewhere.reset": { what: string | number };
   "api.deletedElsewhere": { what: string | number };
   "api.disconnected": Record<never, never>;
   "api.fieldsRefused": Record<never, never>;

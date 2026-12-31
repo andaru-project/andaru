@@ -176,11 +176,12 @@ export function fieldErrors(error: unknown, field: RegExp | ((path: string) => s
 
 // saveFailure is what a side panel says above its form, in a SaveAlert, when a save was refused or its answer was lost. Someone else's change
 // underneath keeps what was typed and says what happened; refusals beside their fields are also said once,
-// where the form begins, for whoever hears the page. onPage is for a form that is a page, which has no panel to close.
-export function saveFailure(error: unknown, fields: Map<string, string>, what: string, onPage = false) {
+// where the form begins, for whoever hears the page. where says how the form shows what
+// is saved: once its panel is closed, once its page is reloaded, or with Reset, on a page that read again.
+export function saveFailure(error: unknown, fields: Map<string, string>, what: string, where: 'panel' | 'page' | 'reset' = 'panel') {
   // An editor may read before it saves; such a read without an answer saved nothing.
   if (changeLost(error)) return t('api.saveLost.text');
-  if (onPage && error instanceof ApiError && [404, 412].includes(error.status)) return t('api.changedElsewhere.page', { what });
+  if (where !== 'panel' && error instanceof ApiError && [404, 412].includes(error.status)) return t(where === 'page' ? 'api.changedElsewhere.page' : 'api.changedElsewhere.reset', { what });
   if (error instanceof ApiError && error.status === 412) return t('api.changedElsewhere', { what });
   if (error instanceof ApiError && error.status === 404) return t('api.deletedElsewhere', { what });
   if (fields.size === 0 || fields.has('')) return fields.get('') ?? apiErrorMessage(error);
