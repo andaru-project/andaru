@@ -189,6 +189,8 @@ func (s *Server) registerRoutes() {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	// Anew: the server's has run since the request came, also while a device was read.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(AnswerTimeout))
 	setJSONHeaders(w)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)

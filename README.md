@@ -144,6 +144,8 @@ See **[Getting Started](docs/getting-started.md)** for the full walkthrough.
 - **Lockout & recovery safety:** Built-in anti-lockout rules, rollback timers, optional
   recovery LAN segments, one-boot safe mode, and clean factory resets.
 
+Found a vulnerability? Report it in private, as the [Security Policy](SECURITY.md) says.
+
 ## Reference & documentation
 
 Browse the full [documentation index](docs/README.md) or jump straight to a guide:

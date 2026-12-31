@@ -544,9 +544,20 @@ path.traffic-sent {
   /* A link that stands alone: beside other things in a row or a column, or alone in a cell or a list. A link in a
      sentence is as high as its line. */
   :is(.mantine-Group-root, .mantine-Stack-root, td, .fixed-rules > li) > .mantine-Anchor-root,
+  .notification-toast-open,
   .login-source {
     display: inline-block;
     padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  /* The open navigation covers the notifications: none is reached by keyboard behind it. */
+  .app-shell[data-nav-open] .notification-toast-stack {
+    display: none;
+  }
+
+  /* At the end of a notification it reaches over the space below it. */
+  .notification-toast-open {
+    margin-bottom: calc(-1 * var(--mantine-spacing-xs));
   }
 
   /* Beside a widget's title or a value it reaches over the space around it, so the two stay on one line. */
@@ -1072,20 +1083,38 @@ main h2:focus-visible {
   white-space: pre-wrap;
 }
 
-/* Live notification toast stack: strict-CSP safe, fixed bottom-right, severity accent along the left edge. */
+/* Live notification toast stack: strict-CSP safe, severity accent along the left edge. It has no height and
+   takes no gap in the page. It stays below the header when the page is scrolled, and starts at the middle of the
+   screen at the latest, however many notices are above it. */
+.notification-toasts {
+  bottom: 50%;
+  height: 0;
+  margin-bottom: calc(-1 * var(--mantine-spacing-md));
+  position: sticky;
+  top: calc(var(--app-shell-header-height) + var(--mantine-spacing-xs));
+  /* Below the header and its menus, which are at 100 and above. */
+  z-index: 95;
+}
+
 .notification-toast-stack {
-  bottom: var(--mantine-spacing-md);
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
+  left: 0;
+  margin-left: auto;
+  max-width: 24rem;
   pointer-events: none;
-  position: fixed;
-  right: var(--mantine-spacing-md);
-  width: min(24rem, calc(100vw - 2 * var(--mantine-spacing-md)));
-  z-index: 400;
+  position: absolute;
+  right: 0;
 }
 
-/* Not over a side panel or a dialog, whose buttons it would cover: a press on Cancel would leave the page (andaru#954). */
+@media (max-width: 37.4375em) {
+  .notification-toast-stack {
+    max-width: none;
+  }
+}
+
+/* Not over a side panel or a dialog, whose buttons it would cover (andaru#954). */
 body:has([aria-modal="true"]) .notification-toast-stack {
   display: none;
 }
@@ -1112,24 +1141,15 @@ body:has([aria-modal="true"]) .notification-toast-stack {
 }
 
 .notification-toast-body {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  cursor: pointer;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  font: inherit;
   gap: 0.2rem;
   min-width: 0;
-  padding: 0;
-  text-align: left;
 }
 
-.notification-toast-body:focus-visible {
-  border-radius: var(--mantine-radius-xs);
-  outline: 2px solid var(--mantine-primary-color-filled);
-  outline-offset: 2px;
+.notification-toast-open {
+  align-self: flex-start;
 }
 
 .notification-toast-subject,

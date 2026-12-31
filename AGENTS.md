@@ -23,7 +23,8 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
   `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. With a check still running
   or a review thread still open it reports success too, but the pull request only waits: it enters the queue by itself
   once that is done, so look at `isInMergeQueue`. `gh` needs the repository setting "Allow auto-merge" for this
-  (cli/cli#13398).
+  (cli/cli#13398). Never run `gh pr merge` right after a push: wait until the new commit's CI run shows on the pull
+  request, because until then GitHub may judge it by the commit before.
 - **Out of the queue but still open:** a check failed or timed out on the merged result, or it conflicts. Read the
   `merge_group` run or rebase, fix, and queue it again.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
@@ -69,6 +70,13 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   not a constant, a constant missing from the catalog, an `engine.` catalog entry no constant names, a literal params
   map missing a placeholder of its text, and a message (any struct with `Key`, `Message` and `Params`) built without
   its key.
+
+## Security findings
+
+A finding that an outsider could use to get in or to read data goes to the coordinator first (owner, 2026-12-31),
+whether you found it, a review did or a user told you. Write nothing about it in public until the coordinator says how:
+no issue, pull request, commit or comment. Not sure whether a finding is one, such as a crash that an outsider can cause:
+ask the coordinator first. For everybody else, `SECURITY.md` says how to report one.
 
 ## Secrets
 

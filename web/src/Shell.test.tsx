@@ -5,7 +5,7 @@ import type { Apply } from './types';
 import { configureNetplaneApi } from './netplane/api';
 import { setRoutePrefix } from './netplane/routing';
 import { Shell } from './Shell';
-import { clearNotificationToasts, defaultNotificationPrefs, setNotificationPrefs } from './notifications';
+import { clearNotificationToasts, defaultNotificationPrefs, pushNotificationToast, setNotificationPrefs } from './notifications';
 import { openStreams } from './test/events';
 import { setTimeZone } from './timezone';
 import { fetchRoutes, jsonResponse } from './test/fetch';
@@ -24,11 +24,11 @@ function routes() {
   });
 }
 
-function mount(path: string) {
+function mount(path: string, user = reader) {
   const api = new ApiClient('csrf');
   const onLogout = vi.fn();
   const onSessionLost = vi.fn();
-  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={reader} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} /></MemoryRouter>;
+  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={user} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} /></MemoryRouter>;
   const result = render(shell(true));
   return (connected: boolean) => result.rerender(shell(connected));
 }
@@ -190,6 +190,17 @@ it('hides the pending notice and nav badge when a newer saved version has unappl
   await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/config/upgrade/preview')).toBe(true));
   expect(screen.queryByText('Saved changes are not applied yet')).not.toBeInTheDocument();
   expect(screen.queryByText('Pending')).not.toBeInTheDocument();
+});
+
+// Above it, the notification would cover its button.
+it('shows a notification below the notice of pending changes, and above the page', async () => {
+  routes();
+  mount('/system/session', session(['configuration.read', 'notifications.read']));
+  const notice = await screen.findByRole('status', { name: 'Saved changes are not applied yet' });
+  act(() => { pushNotificationToast({ id: 1, severity: 'info', subject: 'A subject' }); });
+  const place = screen.getByRole('button', { name: /A subject/ }).closest('.notification-toasts');
+  expect(notice.nextElementSibling).toBe(place);
+  expect(place?.nextElementSibling).toContainElement(screen.getByRole('heading', { level: 2 }));
 });
 
 it('says so when the change state cannot be read: no news must not look like nothing pending', async () => {
