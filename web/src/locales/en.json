@@ -6891,7 +6891,7 @@
   "rules.lists.inbound.through": "Only for traffic through this firewall: it never opens the firewall's own services.",
   "rules.lists.intro": "The rules of the IP groups that are on in the saved settings, in the order the firewall takes them once the change is applied.",
   "rules.lists.link": "{name}, {family}",
-  "rules.lists.match": "A Match group's rule only counts and logs what it matches: it neither blocks nor allows.",
+  "rules.lists.match": "A Match group's rule neither blocks nor allows what it matches.",
   "rules.lists.notLogged": "not logged",
   "rules.lists.outbound.by": "Outbound by",
   "rules.lists.outbound.other": "from",
