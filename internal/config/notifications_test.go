@@ -373,7 +373,8 @@ func TestRestoredUnresolvedAppChannelCanBeEdited(t *testing.T) {
 }
 
 // A channel's language is a locale web/src/locales ships.
-func TestChannelLanguagesAreTheShippedLocales(t *testing.T) {
+// A language that is not offered yet has a catalog too, so there may be more catalogs than languages.
+func TestChannelLanguagesHaveACatalog(t *testing.T) {
 	var bundle struct {
 		Defs map[string]struct {
 			AllOf []struct {
@@ -387,7 +388,8 @@ func TestChannelLanguagesAreTheShippedLocales(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := bundle.Defs["channelFields"].AllOf[1].Properties["language"].Enum
-	if want := slices.Sorted(maps.Keys(locales.Catalogs())); !slices.Equal(got, want) {
-		t.Fatalf("channel languages %v, locales %v", got, want)
+	catalogs := locales.Catalogs()
+	if len(got) == 0 || slices.ContainsFunc(got, func(language string) bool { return catalogs[language] == nil }) {
+		t.Fatalf("channel languages %v, locales %v", got, slices.Sorted(maps.Keys(catalogs)))
 	}
 }
