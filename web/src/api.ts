@@ -207,7 +207,9 @@ export function changeLost(error: unknown) {
 
 // actionFailure is what a page says, in a SaveAlert, of an action that failed or whose answer was lost.
 export function actionFailure(error: unknown) {
-  return changeLost(error) ? t('api.actionLost.text') : apiErrorMessage(error);
+  if (changeLost(error)) return t('api.actionLost.text');
+  // A proxy's words for it, such as "refused", would be wrong.
+  return withoutAnswer(error) ? t('api.disconnected') : apiErrorMessage(error);
 }
 
 // reportError signs the session out on a 401 and shows what actionFailure says of any other error.
