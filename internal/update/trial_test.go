@@ -48,7 +48,7 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 		"none":            {"", nil},
 		"no trial":        {`{"passed":["x"]}`, nil},
 		"a trial":         {trialRecord + `}`, ErrTrial},
-		"half a record":   {`{"passed":`, ErrUnreadable},
+		"half a record":   {`{"passed":`, ErrTrial},
 		"the state's way": {`{"trial":{"phase":"restoring"}}`, ErrTrial},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -58,9 +58,6 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 			}
 			if onTrial, err := ReadTrial(dir); (err != nil) != (name == "half a record") || err == nil && onTrial != (c.want != nil) {
 				t.Errorf("ReadTrial: %v, %v", onTrial, err)
-			}
-			if OnTrial(dir) != (c.want != nil) {
-				t.Errorf("OnTrial: %v, want %v", OnTrial(dir), c.want)
 			}
 			unlock, err := Lock(dir)
 			if !errors.Is(err, c.want) || (err == nil) != (c.want == nil) {
@@ -76,13 +73,13 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 			}
 			defer free()
 			if c.want != nil {
-				if _, err = Lock(dir); !errors.Is(err, c.want) {
+				if _, err = Lock(dir); !errors.Is(err, ErrTrial) {
 					t.Errorf("Lock while the check runs: %v", err)
 				}
 			}
 		})
 	}
-	if ExitCode(ErrTrial) != ExitTrial || ExitCode(ErrUnreadable) != ExitTrial || ExitError(ExitTrial) != ErrTrial {
+	if ExitCode(ErrTrial) != ExitTrial || ExitError(ExitTrial) != ErrTrial {
 		t.Error("the trial's exit status does not lead back to it")
 	}
 }

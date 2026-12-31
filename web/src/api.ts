@@ -287,15 +287,9 @@ export class ApiClient {
   // onConnection hears whether each request got a response, for the shell's connection state.
   constructor(private csrfToken = '', private readonly onConnection?: (connected: boolean) => void) {}
 
-  // updateOnTrial says whether an update is on trial, during which the engine refuses every change; it refuses them too
-  // while it cannot read that itself ('unreadable').
-  async updateOnTrial(): Promise<boolean | 'unreadable'> {
-    try {
-      return (await this.request<{ onTrial?: boolean } | undefined>('/api/v1/session/update-trial'))?.onTrial === true;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'UPDATE_UNAVAILABLE') return 'unreadable';
-      throw error;
-    }
+  // updateOnTrial says whether an update is on trial, during which the engine refuses every change.
+  async updateOnTrial() {
+    return (await this.request<{ onTrial?: boolean } | undefined>('/api/v1/session/update-trial'))?.onTrial === true;
   }
 
   setCSRFToken(token: string) {

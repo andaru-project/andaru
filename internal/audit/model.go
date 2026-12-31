@@ -154,7 +154,7 @@ const (
 	ReasonFactoryResetBackupWritten = "factory_reset_backup_written"
 	ReasonFactoryResetBackupSkipped = "factory_reset_backup_skipped"
 	// The reasons a sign-in through the OpenID Connect provider is refused. ReasonProviderRefused is an error the
-	// provider answered with; ReasonStandbyAccount an account only the active node may create or change, ReasonTrialAccount one that no sign-in may while an update is on trial, or that cannot be told.
+	// provider answered with; ReasonStandbyAccount an account only the active node may create or change, ReasonTrialAccount one that no sign-in may while an update is on trial.
 	ReasonProviderUnreachable = "provider_unreachable"
 	ReasonProviderRefused     = "provider_refused"
 	ReasonTokenInvalid        = "token_invalid"

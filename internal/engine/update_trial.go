@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 // changesNothing are the operations that answer a request with a body and change nothing, which a trial leaves alone; not one
@@ -20,19 +21,15 @@ var changesNothing = map[string]bool{
 }
 
 // refusedInTrial answers a request that would change something while an update is on trial: the change would be lost, or a
-// removed account back, if the box went back to the image before it. onTrial says why, or nil.
-func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() *msg.Error) bool {
+// removed account back, if the box went back to the image before it.
+func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() bool) bool {
 	if onTrial == nil || !requestChangesState(r.Method) {
 		return false
 	}
-	if route, ok := routeForRequest(r.Method, r.URL.Path); ok && changesNothing[route.Path] {
+	if route, ok := routeForRequest(r.Method, r.URL.Path); ok && changesNothing[route.Path] || !onTrial() {
 		return false
 	}
-	refusal := onTrial()
-	if refusal == nil {
-		return false
-	}
-	writeMessage(w, r, http.StatusConflict, "UPDATE_TRIAL", refusal)
+	writeMessage(w, r, http.StatusConflict, "UPDATE_TRIAL", update.ErrTrial)
 	return true
 }
 

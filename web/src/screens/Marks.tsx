@@ -76,14 +76,6 @@ export function ShieldMark() {
   );
 }
 
-export function WarningMark() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M8 2 1.6 13.5h12.8ZM8 6.5v3.2M8 11.7v.1" />
-    </svg>
-  );
-}
-
 // Red dot on a tab with a refused save or field.
 export function ErrorDot() {
   return <><span className="addon-error-dot" aria-hidden="true" /><VisuallyHidden>{t('addons.form.tab.hasErrors')}</VisuallyHidden></>;

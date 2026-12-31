@@ -203,7 +203,7 @@ The sign-in page gives a general reason only. Sign in with a local account and l
   | `no_mapped_role` | None of the person's groups has a role here, or the provider's groups claim is missing or is not a list of names |
   | `account_disabled` | The account is disabled in Andaru |
   | `standby_account` | This node is the standby, and the account is new or its roles changed |
-  | `trial_account` | The account is new or its roles changed, and Andaru is checking an update, or cannot tell whether it is. In the first case, try again in a few minutes. In the second, the web interface shows a banner that says so |
+  | `trial_account` | Andaru is checking an update, and the account is new or its roles changed: try again in a few minutes |
   | `rate_limited` | Too many failed attempts from this address. Passwords are not affected |
 
 - **System › Logs**, source **Andaru**: the step that failed, and why a sign-out from the provider was refused.
