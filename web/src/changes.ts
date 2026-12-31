@@ -118,6 +118,8 @@ const objectTypes: Record<string, string> = {
   'vpn.ipsec': t('changes.object.vpn.ipsec'),
   'vpn.openvpn': t('changes.object.vpn.openvpn'),
   ddns: t('changes.object.ddns'),
+  'pfblockerng.dnsLists': t('changes.object.pfblockerng.dnsLists'),
+  'pfblockerng.dnsFeeds': t('changes.object.pfblockerng.dnsFeeds'),
   'pfblockerng.scripts': t('changes.object.pfblockerng.scripts'),
   'pfblockerng.hooks': t('changes.object.pfblockerng.hooks'),
   'pfblockerng.credentials': t('changes.object.pfblockerng.credentials'),
@@ -136,6 +138,7 @@ const orders: Record<string, string> = {
   'nat.portForwards': t('changes.order.nat.portForwards'),
   'nat.oneToOne': t('changes.order.nat.oneToOne'),
   'pfblockerng.ipLists': t('changes.order.pfblockerng.ipLists'),
+  'pfblockerng.dnsLists': t('changes.order.pfblockerng.dnsLists'),
   'pfblockerng.hooks': t('changes.order.pfblockerng.hooks'),
 };
 
@@ -298,6 +301,8 @@ const namedCollections = [
   'vpn.ipsec',
   'vpn.openvpn',
   'pfblockerng.ipFeeds',
+  'pfblockerng.dnsLists',
+  'pfblockerng.dnsFeeds',
   'pfblockerng.scripts',
   'pfblockerng.hooks',
   'pfblockerng.credentials',
@@ -365,6 +370,8 @@ const referencePaths: Record<string, Set<string>> = {
   'vpn.openvpn': new Set(['zone', 'allowListenSegments', 'caId', 'certId', 'tlsCryptKeyId']),
   'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'entries.ref']),
   'pfblockerng.ipFeeds': new Set(['catalogFeed', 'credential', 'script']),
+  'pfblockerng.dnsLists': new Set(['', 'entries.ref']),
+  'pfblockerng.dnsFeeds': new Set(['catalogFeed', 'credential', 'script']),
   'pfblockerng.hooks': new Set(['']),
   'pfblockerng.ipSettings': new Set(),
 };

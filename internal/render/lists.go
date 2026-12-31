@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	listsNamesUnblocked   msg.Key = "render.lists.namesUnblocked"
 	listsSecretUnresolved msg.Key = "render.lists.secretUnresolved"
 	listsUnchecked        msg.Key = "render.lists.unchecked"
 )
@@ -110,6 +111,9 @@ func (r *renderer) pfblockerng() error {
 		for _, p := range r.In.Lists.Problems {
 			r.find("error", "LISTS_REFUSED", p.Path, p.Message)
 		}
+	}
+	if i := slices.IndexFunc(s.DNSLists, func(l pfblockerng.DNSList) bool { return l.Enabled }); i >= 0 && r.pfbDNS() == pfblockerng.DNSOff {
+		r.find("warning", "DNS_LISTS_WITHOUT_DNS", fmt.Sprintf("/pfblockerng/dnsLists/%d", i), msg.New(listsNamesUnblocked))
 	}
 	refs := s.Refs()
 	for _, path := range slices.Sorted(maps.Keys(refs)) {

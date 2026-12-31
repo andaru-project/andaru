@@ -25,6 +25,7 @@ const (
 	pfblockerngCredentialNeedsTLS msg.Key = "config.pfblockerng.credentialNeedsTls"
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
 	pfblockerngDownloadFromNone   msg.Key = "config.pfblockerng.downloadFromNone"
+	pfblockerngDNSListEmpty       msg.Key = "config.pfblockerng.dnsListEmpty"
 	pfblockerngEntryTwice         msg.Key = "config.pfblockerng.entryTwice"
 	pfblockerngExemptRule         msg.Key = "config.pfblockerng.exemptRule"
 	pfblockerngExemptSetting      msg.Key = "config.pfblockerng.exemptSetting"
@@ -49,7 +50,11 @@ type pfbSettings struct {
 	IPFeeds []pfbFeed `json:"ipFeeds,omitempty"`
 	// IPLists are in order: Core keeps an address that several lists of a class hold in the first of them.
 	IPLists []pfbIPList `json:"ipLists,omitempty"`
-	Scripts []pfbScript `json:"scripts,omitempty"`
+	// DNSFeeds have no family.
+	DNSFeeds []pfbFeed `json:"dnsFeeds,omitempty"`
+	// DNSLists are in order: Core names the first list that blocks a name.
+	DNSLists []pfbDNSList `json:"dnsLists,omitempty"`
+	Scripts  []pfbScript  `json:"scripts,omitempty"`
 	// Hooks run in this order, each at the point in time its name says.
 	Hooks       []pfbHook        `json:"hooks,omitempty"`
 	Credentials []pfbCredentials `json:"credentials,omitempty"`
@@ -73,6 +78,22 @@ type pfbIPList struct {
 	CIDRLimit int `json:"cidrLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
 	KillStates *bool `json:"killStates,omitempty"`
+}
+
+// pfbDNSList is one list of what pfB-DNS blocks: domain names, regular expressions and TLDs.
+type pfbDNSList struct {
+	identity
+	Enabled bool          `json:"enabled"`
+	Entries []pfbDNSEntry `json:"entries,omitempty"`
+}
+
+// pfbDNSEntry is one feed of a DNS list, by its ID, and what is done with the names in it: deny, permit, which wins over deny,
+// or noAaaa, which hides their IPv6 addresses.
+type pfbDNSEntry struct {
+	Kind    string `json:"kind"`
+	Ref     string `json:"ref"`
+	Enabled bool   `json:"enabled"`
+	Action  string `json:"action"`
 }
 
 // pfbEntry is one source of a list's addresses: Ref is the ID of a feed, the two-letter code of a country or an AS number
@@ -105,11 +126,11 @@ type pfbSlot struct {
 	Minute  int `json:"minute"`
 }
 
-// pfbFeed is a feed, which any list of its family may refer to. A feed of Core's catalog has the catalog's ID, and Core takes
+// pfbFeed is a feed, which any list of its family, or any DNS list, may refer to. A feed of Core's catalog has the catalog's ID, and Core takes
 // its source and script from there. Any other has a random one, and a variant of a catalog feed names it in CatalogFeed.
 type pfbFeed struct {
 	identity
-	Family string `json:"family"`
+	Family string `json:"family,omitempty"`
 	// Kind is download, or custom: a Custom Source, whose content is Text.
 	Kind        string `json:"kind"`
 	CatalogFeed string `json:"catalogFeed,omitempty"`
@@ -133,8 +154,10 @@ type pfbFeed struct {
 	// Script reads the feed's format as it is downloaded. It is the ID of one of Scripts, or the file name of one that
 	// pfBlockerNG ships.
 	Script string `json:"script,omitempty"`
-	// Text is what a Custom Source holds: addresses, networks and domain names, one on each line.
-	Text string `json:"text,omitempty"`
+	// Text is what a Custom Source holds: addresses, networks and domain names, one on each line. That of a DNS list holds what
+	// Content says: domains, regex or tlds.
+	Text    string `json:"text,omitempty"`
+	Content string `json:"content,omitempty"`
 }
 
 type pfbHeader struct {
@@ -236,7 +259,16 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 
 // realized says whether Core has the section: a list is on. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
+	return p.ipListOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
+}
+
+func (p *pfbSettings) ipListOn() bool {
 	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
+}
+
+// pfbFeeds says whether c holds feeds, whose IDs their creator may give.
+func pfbFeeds(c Collection) bool {
+	return c == CollectionPfBlockerNGIPFeeds || c == CollectionPfBlockerNGDNSFeeds
 }
 
 // realizedSecrets are the secrets that Core's settings file holds.
@@ -252,7 +284,7 @@ func (p *pfbSettings) coreSecrets() []heldSecret {
 	var out []heldSecret
 	for i := range p.Credentials {
 		c := &p.Credentials[i]
-		if slices.ContainsFunc(p.IPFeeds, func(f pfbFeed) bool { return f.Credential == c.ID }) {
+		if slices.ContainsFunc(slices.Concat(p.IPFeeds, p.DNSFeeds), func(f pfbFeed) bool { return f.Credential == c.ID }) {
 			for _, s := range c.secrets() {
 				out = append(out, heldSecret{path: fmt.Sprintf("/pfblockerng/credentials/%d%s", i, s.path), ref: s.ref})
 			}
@@ -273,7 +305,7 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 			out[l.ID] = []int{l.family()}
 		}
 	}
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.ipListOn() {
 		for _, class := range p.IPSettings.Combined {
 			out["combined:"+class] = []int{4, 6}
 		}
@@ -290,7 +322,7 @@ func (p *pfbSettings) searchable(family string) []address {
 		}
 	}
 	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Alias Native.
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.ipListOn() {
 		for _, class := range p.IPSettings.Combined {
 			name := "pfBlockerNG " + class
 			if class == "native" {
@@ -340,7 +372,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 	for i, s := range s.Scripts {
 		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
 		scripts[s.ID], scripts[s.Name] = true, true
-		if strings.HasPrefix(strings.ToLower(s.Name), "ip_pre_pfb_") { // Core refuses to save it
+		if name := strings.ToLower(s.Name); strings.HasPrefix(name, "ip_pre_pfb_") || strings.HasPrefix(name, "dnsbl_pre_pfb_") { // Core refuses to save it
 			bad(fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(pfblockerngScriptReserved))
 		}
 	}
@@ -422,6 +454,32 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				}
 				bad(path, m)
 			})
+		}
+	}
+	clear(seen)
+	clear(feeds)
+	for i := range s.DNSFeeds {
+		f := &s.DNSFeeds[i]
+		p := fmt.Sprintf("/pfblockerng/dnsFeeds/%d", i)
+		unique(p, f.identity, f.Name)
+		feeds[f.ID] = f
+		validatePfbFeed(p, f, scripts, sets, bad)
+	}
+	clear(seen)
+	for i, l := range s.DNSLists {
+		p := fmt.Sprintf("/pfblockerng/dnsLists/%d", i)
+		unique(p, l.identity, l.Name)
+		if l.Enabled && !slices.ContainsFunc(l.Entries, func(e pfbDNSEntry) bool { return e.Enabled }) {
+			bad(p+"/entries", msg.New(pfblockerngDNSListEmpty).With(map[string]any{"list": l.Name}))
+		}
+		held := map[string]bool{}
+		for j, e := range l.Entries {
+			if held[e.Ref] {
+				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngEntryTwice))
+			} else if feeds[e.Ref] == nil {
+				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngFeedUnknown))
+			}
+			held[e.Ref] = true
 		}
 	}
 	if s.IPSettings != nil {
@@ -545,6 +603,12 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	if len(s.IPLists) == 0 {
 		s.IPLists = nil
 	}
+	if len(s.DNSFeeds) == 0 {
+		s.DNSFeeds = nil
+	}
+	if len(s.DNSLists) == 0 {
+		s.DNSLists = nil
+	}
 	if len(s.Credentials) == 0 {
 		s.Credentials = nil
 	}
@@ -554,10 +618,12 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	if len(s.Hooks) == 0 {
 		s.Hooks = nil
 	}
-	slices.SortFunc(s.IPFeeds, func(a, b pfbFeed) int { return strings.Compare(a.ID, b.ID) })
-	for i := range s.IPFeeds {
-		if a, err := netip.ParseAddr(s.IPFeeds[i].DownloadFrom); err == nil {
-			s.IPFeeds[i].DownloadFrom = a.String()
+	for _, feeds := range [][]pfbFeed{s.IPFeeds, s.DNSFeeds} {
+		slices.SortFunc(feeds, func(a, b pfbFeed) int { return strings.Compare(a.ID, b.ID) })
+		for i := range feeds {
+			if a, err := netip.ParseAddr(feeds[i].DownloadFrom); err == nil {
+				feeds[i].DownloadFrom = a.String()
+			}
 		}
 	}
 	slices.SortFunc(s.Scripts, func(a, b pfbScript) int { return strings.Compare(a.ID, b.ID) })

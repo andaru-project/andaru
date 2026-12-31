@@ -53,6 +53,10 @@ const (
 	twice                 msg.Key = "pfblockerng.check.twice"
 	typedAsNumber         msg.Key = "pfblockerng.check.typedAsNumber"
 	typedExemptSize       msg.Key = "pfblockerng.check.typedExemptSize"
+	typedDNSLine          msg.Key = "pfblockerng.check.typedDNSLine"
+	typedNoAAAA           msg.Key = "pfblockerng.check.typedNoAaaa"
+	typedNoAAAALine       msg.Key = "pfblockerng.check.typedNoAaaaLine"
+	typedRegex            msg.Key = "pfblockerng.check.typedRegex"
 	typedLine             msg.Key = "pfblockerng.check.typedLine"
 	typedOtherFamily      msg.Key = "pfblockerng.check.typedOtherFamily"
 	unknownCredentials    msg.Key = "pfblockerng.check.unknownCredentials"
@@ -73,6 +77,7 @@ var checks = map[string]*msg.Error{
 	"invalid_proxy_url":         msg.New(proxyURL),
 	"local_path":                msg.New(localSource),
 	"lookup_frequency":          msg.New(lookupFrequency),
+	"no_aaaa_source":            msg.New(typedNoAAAA),
 	"pattern_mismatch":          msg.New(characters),
 	"reserved_group_name":       msg.New(nameReserved),
 	"url_required":              msg.New(sourceRequired),
@@ -129,7 +134,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		return nil, err
 	}
 	countries := c.unknownCountries(ctx, s)
-	judged := len(s.IPFeeds)+len(s.IPLists) > 0 // by Core, which has nothing to say of the settings alone
+	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 // by Core, which has nothing to say of the settings alone
 	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
 		return nil, nil
 	}
@@ -238,6 +243,13 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 			m = msg.New(scriptMissing).With(map[string]any{"script": say(script, maxEcho)})
 		case e.Code == "unknown_credential_set" && unknown:
 			m = msg.New(unknownCredentials).With(map[string]any{"set": say(set, maxEcho)})
+		case e.Code == "typed_regex" && line > 0:
+			detail, _ := e.Params["detail"].(string)
+			m = msg.New(typedRegex).With(map[string]any{"line": int(line), "detail": say(detail, maxEcho)})
+		case e.Code == "no_aaaa_line" && line > 0:
+			m = msg.New(typedNoAAAALine).With(of)
+		case e.Code == "typed_line" && line > 0 && strings.HasPrefix(path, "/pfblockerng/dnsFeeds/"):
+			m = msg.New(typedDNSLine).With(of)
 		case e.Code == "typed_line" && line > 0:
 			m = msg.New(typedLine).With(of)
 		case e.Code == "typed_other_family" && line > 0:
@@ -517,9 +529,9 @@ func (c *capped) Write(p []byte) (int, error) {
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "entries": "/entries", "cidrLimit": "/cidrLimit",
 		"statesRemoval": "/killStates"}
-	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled"}
+	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled", "action": "/action"}
 	headerFields = map[string]string{"name": "/name", "value": "/value"}
-	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "skipCertificateCheck": "/skipCertificateCheck", "allowOldTls": "/allowOldTls", "text": "/text", "format": "/format", "url": "/source",
+	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "skipCertificateCheck": "/skipCertificateCheck", "allowOldTls": "/allowOldTls", "text": "/text", "content": "/content", "format": "/format", "url": "/source",
 		"credentials": "/credential", "credential": "/credential", "basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script",
 		"updateFrequency": "/update/every", "weekday": "/update/at/weekday", "hour": "/update/at/hour", "minute": "/update/at/minute", "bindAddress": "/downloadFrom"}
 	settingsFields = map[string]string{
@@ -532,7 +544,7 @@ var (
 		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
 		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
-	coreItem    = regexp.MustCompile(`^feeds/(ipv[46])\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
+	coreItem    = regexp.MustCompile(`^feeds/(ipv[46]|dnsbl)\.(feeds|groups)\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?)?`)
 	coreValue   = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
 	coreSetting = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
 )
@@ -543,13 +555,20 @@ func (s *Settings) path(field string) string {
 	if m := coreItem.FindStringSubmatch(field); m != nil {
 		// The document has the feeds and the lists of each family apart.
 		kind, families, fields, itemFields := "ipFeeds", []string{}, feedFields, headerFields
-		for _, f := range s.IPFeeds {
+		feeds := s.IPFeeds
+		if m[1] == familyDNS {
+			kind, feeds = "dnsFeeds", s.DNSFeeds
+		}
+		for _, f := range feeds {
 			families = append(families, f.Family)
 		}
 		if m[2] == "groups" {
 			kind, families, fields, itemFields = "ipLists", nil, groupFields, entryFields
 			for _, l := range s.IPLists {
 				families = append(families, l.Family)
+			}
+			if m[1] == familyDNS {
+				kind, families = "dnsLists", slices.Repeat([]string{familyDNS}, len(s.DNSLists))
 			}
 		}
 		left, err := strconv.Atoi(m[3])
@@ -595,19 +614,27 @@ func (s *Settings) path(field string) string {
 	return section
 }
 
+// credentialOf is the path of a feed's credentials.
+var credentialOf = regexp.MustCompile(`^(/pfblockerng/(ipFeeds|dnsFeeds)/(\d+))/credential$`)
+
 // headerToken is RFC 9110's token, which Core has the name of a header be.
 var headerToken = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 // header is where the feed whose credentials are at path has the header that Core refuses with code: Core says its name, except
 // of one that is no name, and gives the credentials as the place. path itself when the feed has no such header.
 func (s *Settings) header(path, code, name string) string {
-	var i int
-	if _, err := fmt.Sscanf(path, "/pfblockerng/ipFeeds/%d/credential", &i); err != nil {
+	m := credentialOf.FindStringSubmatch(path)
+	if m == nil {
 		return path
 	}
+	feeds := s.IPFeeds
+	if m[2] == "dnsFeeds" {
+		feeds = s.DNSFeeds
+	}
+	i, _ := strconv.Atoi(m[3])
 	seen := map[string]bool{}
-	for j, h := range s.IPFeeds[i].Headers {
-		at := fmt.Sprintf("/pfblockerng/ipFeeds/%d/headers/%d", i, j)
+	for j, h := range feeds[i].Headers {
+		at := fmt.Sprintf("%s/headers/%d", m[1], j)
 		same := strings.ToLower(h.Name)
 		switch {
 		case code == "invalid_header_name" && !headerToken.MatchString(h.Name), code == "reserved_header" && h.Name == name,

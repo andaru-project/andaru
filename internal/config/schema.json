@@ -1623,6 +1623,20 @@
               },
               "maxItems": 1000
             },
+            "dnsFeeds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDNSFeedStored"
+              },
+              "maxItems": 2000
+            },
+            "dnsLists": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDNSListStored"
+              },
+              "maxItems": 1000
+            },
             "scripts": {
               "type": "array",
               "items": {
@@ -1924,6 +1938,20 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/pfbListStored"
+              },
+              "maxItems": 1000
+            },
+            "dnsFeeds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDNSFeedStored"
+              },
+              "maxItems": 2000
+            },
+            "dnsLists": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDNSListStored"
               },
               "maxItems": 1000
             },
@@ -2871,6 +2899,118 @@
                   },
                   "collection": {
                     "enum": [
+                      "pfblockerng.dnsLists"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "before": {
+                    "$ref": "#/$defs/pfbDNSListID"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbDNSListWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsLists"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbDNSListWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsLists"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "order"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsLists"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/pfbDNSListID"
+                    },
+                    "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
                       "pfblockerng.hooks"
                     ]
                   },
@@ -3039,6 +3179,86 @@
                   "collection": {
                     "enum": [
                       "pfblockerng.ipFeeds"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsFeeds"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbDNSFeedWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsFeeds"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbDNSFeedWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.dnsFeeds"
                     ]
                   },
                   "id": {
@@ -9649,7 +9869,7 @@
     "pfbPreScriptRef": {
       "type": "string",
       "maxLength": 128,
-      "pattern": "^(ip_pre_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+      "pattern": "^((?:ip|dnsbl)_pre_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
     },
     "pfbScriptFields": {
       "allOf": [
@@ -9663,7 +9883,7 @@
               "$ref": "#/$defs/pfbScriptID"
             },
             "name": {
-              "pattern": "^ip_pre_[A-Za-z0-9_]{1,64}\\.star$"
+              "pattern": "^(ip|dnsbl)_pre_[A-Za-z0-9_]{1,64}\\.star$"
             },
             "content": {
               "type": "string",
@@ -9828,7 +10048,7 @@
       },
       "additionalProperties": false
     },
-    "pfbFeedFields": {
+    "pfbFeedCommon": {
       "allOf": [
         {
           "$ref": "#/$defs/identity"
@@ -9842,12 +10062,6 @@
             "name": {
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_]+$"
-            },
-            "family": {
-              "enum": [
-                "ipv4",
-                "ipv6"
-              ]
             },
             "kind": {
               "enum": [
@@ -9904,13 +10118,6 @@
               "type": "string",
               "maxLength": 2048
             },
-            "format": {
-              "enum": [
-                "auto",
-                "regex",
-                "rsync"
-              ]
-            },
             "credential": {
               "$ref": "#/$defs/pfbCredentialsRef"
             },
@@ -9956,7 +10163,6 @@
             }
           },
           "required": [
-            "family",
             "kind"
           ]
         },
@@ -10009,6 +10215,34 @@
         }
       ]
     },
+    "pfbFeedFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbFeedCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "family": {
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ]
+            },
+            "format": {
+              "enum": [
+                "auto",
+                "regex",
+                "rsync"
+              ]
+            }
+          },
+          "required": [
+            "family"
+          ]
+        }
+      ]
+    },
     "pfbFeedStored": {
       "allOf": [
         {
@@ -10027,6 +10261,75 @@
       "allOf": [
         {
           "$ref": "#/$defs/pfbFeedFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbDNSFeedFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbFeedCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "enum": [
+                "auto",
+                "rsync"
+              ]
+            },
+            "content": {
+              "enum": [
+                "domains",
+                "regex",
+                "tlds"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "custom"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "update": false
+            },
+            "required": [
+              "content"
+            ]
+          },
+          "else": {
+            "properties": {
+              "content": false
+            }
+          }
+        }
+      ]
+    },
+    "pfbDNSFeedStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSFeedFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbDNSFeedWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSFeedFields"
         }
       ],
       "unevaluatedProperties": false
@@ -10128,6 +10431,94 @@
       "allOf": [
         {
           "$ref": "#/$defs/pfbListFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbDNSListID": {
+      "type": "string",
+      "pattern": "^dnl_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbDNSEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "feed"
+          ]
+        },
+        "ref": {
+          "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "action": {
+          "enum": [
+            "deny",
+            "permit",
+            "noAaaa"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "ref",
+        "enabled",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "pfbDNSListFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbDNSListID"
+            },
+            "name": {
+              "pattern": "^[A-Za-z0-9_]{1,64}$"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbDNSEntry"
+              },
+              "maxItems": 1000
+            }
+          },
+          "required": [
+            "enabled"
+          ]
+        }
+      ]
+    },
+    "pfbDNSListStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSListFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbDNSListWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbDNSListFields"
         }
       ],
       "unevaluatedProperties": false
