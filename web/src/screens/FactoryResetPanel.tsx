@@ -63,16 +63,17 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const offerRequest = useRef(0);
   const [offerFailed, setOfferFailed] = useState(false);
   const loading = dhcp === undefined && !offerFailed;
-  // The form that replaces the loader takes the focus without scrolling, so a small screen still shows the warning above
-  // it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
-  const outdated = useRef(false);
+  // The form that replaces the loader takes the focus, on what it says or else on its first field, without scrolling, so
+  // a small screen still shows the warning above it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
   useEffect(() => {
-    if (!loading) (outdated.current && errorRef.current ? errorRef : currentRef).current?.focus({ preventScroll: true });
+    if (!loading) (errorRef.current ?? currentRef.current)?.focus({ preventScroll: true });
   }, [loading]);
 
-  // refusal is what the engine says of an offer that is out of date: the next one replaces it, and what is typed stays.
+  // refusal is what the engine says of an offer that is out of date: the next one replaces it, and the passwords stay. It
+  // is said again when that one arrives only at another try.
+  const outdated = useRef('');
   async function loadOffer(refusal = '') {
-    outdated.current = refusal !== '';
+    outdated.current = refusal;
     const request = ++offerRequest.current;
     setDhcp(undefined);
     setUrl('');
@@ -209,7 +210,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
               <Alert ref={errorRef} tabIndex={-1} color="red" role="alert">
                 <Stack gap="xs" align="flex-start">
                   {error}
-                  {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer()}>{t('backups.factoryReset.dhcp.retry')}</Button>}
+                  {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer(outdated.current)}>{t('backups.factoryReset.dhcp.retry')}</Button>}
                 </Stack>
               </Alert>
             )}

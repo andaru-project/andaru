@@ -487,16 +487,16 @@ System, Backups has a **Factory reset** action. Its dialog says what is lost and
 admin's new password, twice, and for the DHCP server on the management LAN, on or off and its range. It reads the offer
 from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the password:
 `{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …], "url": "https://192.168.1.1:8443", "lan": "5f1c…"}`,
-the range and the arguments `run` shows, where the web interface answers after the reset, and which LAN that is. `dhcp` is null with no
-kept LAN, when only the console can reset the box: the dialog then names the console's command instead of asking for
-anything, and there is no `url` and no `lan`. The dialog says that only the static IPv4 settings of the management interface are
-kept, names `url`, and says which access ends. `droppedKernelArguments` is null when they cannot be read; the dialog
-lists them, folded, when there are some.
+the range and the arguments `run` shows, where the web interface answers after the reset, and which LAN that is. `dhcp`
+is null with no kept LAN, when only the console can reset the box: the dialog then names the console's command instead
+of asking for anything, and there is no `url` and no `lan`. The dialog says that only the static IPv4 settings of the
+management interface are kept, names `url`, and says which access ends. `droppedKernelArguments` is null when they
+cannot be read; the dialog lists them, folded, when there are some.
 
-It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp", "lan"}`; a `dhcp` absent or off brings
-the LAN back with no DHCP server. `lan` is the offer's: once the kept LAN is another, because somebody changed the
-management network meanwhile, the reset is refused, and the dialog reads the offer again and says so. Without it, the
-reset takes the LAN as it is. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
+It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp", "lan"}`; a `dhcp` absent or off
+brings the LAN back with no DHCP server. `lan` is the offer's: once the kept LAN is another, because somebody changed
+the management network meanwhile, the reset is refused, and the dialog reads the offer again and says so. Without it,
+the reset takes the LAN as it is. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
 not take, a mistyped address included, with `422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, and the
 dialog says it beside the range. The caller is authorized as for a restore: an account session needs `backups.restore`,
 `backups.exportSecrets` and its password; an API token, an Administrator's token scoped to every capability; root over

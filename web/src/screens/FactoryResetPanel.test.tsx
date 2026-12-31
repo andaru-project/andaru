@@ -103,9 +103,17 @@ it('shows the new address and range when the LAN changed since the offer, and ke
     .mockResolvedValueOnce(undefined);
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  // The new offer fails at first, and arrives while the loader stands in the form's place.
+  let arrive = () => {};
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026', async () => {
-    vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: changed, droppedKernelArguments: [], url: elsewhere, lan: 'lan-2' });
+    vi.spyOn(api, 'factoryResetOffer')
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Not now.', []))
+      .mockReturnValue(new Promise((resolve) => { arrive = () => resolve({ dhcp: changed, droppedKernelArguments: [], url: elsewhere, lan: 'lan-2' }); }));
   });
+  await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Not now.'));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  await within(dialog).findByLabelText('Loading the factory reset options');
+  arrive();
   await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveFocus());
   expect(within(dialog).getByRole('alert')).toHaveTextContent('The management network has changed.');
   expect(within(dialog).getByText(/https:\/\/10\.9\.8\.1:8443/)).toBeInTheDocument();
