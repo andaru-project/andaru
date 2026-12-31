@@ -1160,6 +1160,27 @@ describe('the first read of the fleet', () => {
     expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
   });
 
+  it('calls no VLAN clean when a link does not say which VLANs it carries', () => {
+    const vlan = (id: number, state: 'carried' | 'unverified') => ({ id, name: '', gateways: [], devices: ['a', 'b'], reached: [], access_ports: [], ssids: [], clients: 0, hops: [{ edge_id: `e${id}`, from_id: 'a', to_id: 'b', kind: 'wireless_uplink', from_mode: 'unknown' as const, to_mode: 'unknown' as const, state, from_tagged: [], to_tagged: [] }] });
+    const show = (...vlans: ReturnType<typeof vlan>[]) => {
+      cleanup();
+      wrap(<VlanFlowScreen flow={{ ...emptyFlow, vlans }} state={emptyState} topology={emptyTopology} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
+    };
+    const sentence = /Some links do not say which VLANs they carry, a wireless uplink for example\./;
+    show(vlan(10, 'unverified'), vlan(20, 'carried'));
+    expect(screen.getByText('? No problems found')).toBeInTheDocument();
+    expect(screen.getByText('No problems found. Some links could not be checked.')).toBeInTheDocument();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
+    // Another VLAN is clean all the same.
+    show(vlan(10, 'carried'), vlan(20, 'unverified'));
+    expect(screen.getByText('✓ Clean end-to-end')).toBeInTheDocument();
+    expect(screen.getByText('No problems found. Some links could not be checked.')).toBeInTheDocument();
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    show(vlan(10, 'carried'));
+    expect(screen.getByText('All VLANs clean')).toBeInTheDocument();
+  });
+
   it('calls a VLAN clean once it was read', async () => {
     const read = mount('/network/vlans/flow');
     await screen.findByLabelText('Loading the network');

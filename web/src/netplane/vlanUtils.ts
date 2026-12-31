@@ -126,6 +126,11 @@ export function vlanLabel(vlansById: Map<number, VLANFlowVLAN>, vid: number, lon
 export type VlanHealth = 'leak' | 'dead_end' | 'mismatch' | 'failed' | 'reading' | 'unverified' | 'ok';
 
 /** What is known of a VLAN: a problem that was found always counts, and it is ok only once all of its devices were read. */
+// A link that does not say which VLANs it carries, a wireless uplink for example.
+export function isUnverified(vlan: VLANFlowVLAN): boolean {
+  return vlan.hops.some((h) => h.state === 'unverified');
+}
+
 export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[], unread: Unread[]): VlanHealth {
   const vf = findings.filter((f) => f.vlans.includes(vlan.id));
   if (vf.some((f) => f.kind === 'leak')) return 'leak';
@@ -133,7 +138,7 @@ export function vlanHealth(vlan: VLANFlowVLAN, findings: VLANFlowFinding[], unre
   if (vf.some((f) => f.kind === 'tag_mismatch')) return 'mismatch';
   const reading = readingOf(unreadOfVlan(unread, vlan));
   if (reading !== 'read') return reading;
-  if (vlan.hops.some((h) => h.state === 'unverified')) return 'unverified';
+  if (isUnverified(vlan)) return 'unverified';
   return 'ok';
 }
 
