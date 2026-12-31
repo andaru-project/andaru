@@ -315,11 +315,12 @@ func TestOneToOneMasqueradeAddress(t *testing.T) {
 		"another address of that subnet":     {second, "198.51.100.1", "198.51.100.6", false},
 		"an extra block":                     {[]any{"10.0.1.19/16", "198.51.100.5/29"}, "10.0.0.1", "198.51.100.5", false}, // only traffic to its own hosts leaves from it
 		"behind a link-local transit":        {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.5", true},
+		"no gateway":                         {[]any{"169.254.1.2/16", "198.51.100.5/24"}, "", "198.51.100.5", false},
 		"another one behind it":              {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.6", false},
 	} {
 		r := render(t, change(t, fixture(t, "nat-one-to-one"), func(d map[string]any) {
 			ipv4 := d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
-			ipv4["addresses"], ipv4["gateway"] = c.addresses, c.gateway
+			ipv4["addresses"], ipv4["gateway"] = c.addresses, c.gateway // "" is none
 			entry := d["nat"].(map[string]any)["oneToOne"].([]any)[1].(map[string]any)
 			entry["external"] = c.external
 			if strings.HasSuffix(c.external, "/30") {
