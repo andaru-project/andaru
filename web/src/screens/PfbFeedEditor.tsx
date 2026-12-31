@@ -271,10 +271,15 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
   );
   // The secrets of credentials go only to a server with a valid certificate and TLS 1.2.
   const signed = feed.credential !== '' && feed.signIn && signsIn(feed);
-  const weak = (['skipCertificateCheck', 'allowOldTls'] as const).map((k) => (
-    <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}
-      description={signed ? t('pfb.feed.tlsCredentials') : <>{t(`pfb.feed.${k}.help`)} <span className="warning-text">{t(`pfb.feed.${k}.warning`)}</span></>} />
-  ));
+  const weak = (
+    <>
+      {(['skipCertificateCheck', 'allowOldTls'] as const).map((k) => (
+        <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}
+          description={<>{t(`pfb.feed.${k}.help`)}{!signed && <> <span className="warning-text">{t(`pfb.feed.${k}.warning`)}</span></>}</>} />
+      ))}
+      {signed && <Text size="sm" c="dimmed">{t('pfb.feed.tlsCredentials')}</Text>}
+    </>
+  );
   if (locked) {
     return (
       <>

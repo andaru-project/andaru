@@ -265,8 +265,9 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                     </Table.Td>
                     <Table.Td data-label={t('pfb.feeds.column.updates')}>
                       <Text size="sm">{f.kind === 'custom' && !holdsNames(f.text ?? '') ? t('pfb.feeds.noLookups') : f.state === 'hold' ? t('pfb.feedState.hold') : everyLabel(f.update?.every) || '—'}</Text>
-                      {weakTls(f).skipCertificateCheck && <Badge size="xs" variant="light" color="orange">{t('pfb.feed.skipCertificateCheck.mark')}</Badge>}
-                      {weakTls(f).allowOldTls && <Badge size="xs" variant="light" color="orange">{t('pfb.feed.allowOldTls.mark')}</Badge>}
+                      <Group gap={4} wrap="wrap">
+                        {(['skipCertificateCheck', 'allowOldTls'] as const).map((k) => weakTls(f)[k] && <Badge key={k} size="xs" variant="light" color="orange">{t(`pfb.feed.${k}.mark`)}</Badge>)}
+                      </Group>
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">

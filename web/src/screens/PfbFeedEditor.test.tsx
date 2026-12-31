@@ -337,8 +337,8 @@ describe('PfbFeedEditor', () => {
     for (const s of [skip, old]) {
       expect(s).toBeDisabled();
       expect(s).not.toBeChecked();
-      expect(s).toHaveAccessibleName(/not available with credentials/);
     }
+    expect(editor.getByText(/not available with credentials/)).toBeVisible();
     fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
     expect(skip).toBeChecked();
     save(editor);
