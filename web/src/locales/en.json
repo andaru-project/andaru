@@ -3876,7 +3876,7 @@
   "interfaces.editor.choose": "Choose…",
   "interfaces.editor.dnsServers": "DNS servers",
   "interfaces.editor.dnsServers.description": "Resolvers for Andaru itself, on this segment. Empty uses those DHCP or router advertisements give, if any.",
-  "interfaces.editor.dnsService": "While the DNS service is enabled, this firewall uses it for its own lookups and ignores the DNS servers that this interface gets from DHCP or router advertisements. Set the resolver mode, upstreams and search domains on its page.",
+  "interfaces.editor.dnsService": "Once the DNS service is applied, this firewall uses it for its own lookups and ignores the DNS servers that this interface gets from DHCP or router advertisements. Set the resolver mode, upstreams and search domains on its page.",
   "interfaces.editor.dnsService.link": "Open Network › DNS in a new tab",
   "interfaces.editor.dropsSegment.body": "Its zone, IPv4 and IPv6 addresses, DNS and router advertisement settings go with it.",
   "interfaces.editor.dropsSegment.title": "Saving removes the segment {name}",
