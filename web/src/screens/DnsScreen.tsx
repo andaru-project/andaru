@@ -271,7 +271,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           <Group gap="xs" align="center">
             <Title order={2}>{t('dns.title')}</Title>
             {dns ? (
-              <Badge variant="light" color="blue">{t('dns.status.enabled')}</Badge>
+              <Badge variant="light" color="blue">{t('common.enabled')}</Badge>
             ) : enabling ? (
               <Badge variant="dot" color="blue">{t('dns.status.configuring')}</Badge>
             ) : (
