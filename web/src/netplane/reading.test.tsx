@@ -81,6 +81,54 @@ describe('the pages while not every device was read', () => {
     for (const title of ['Devices online', 'Active clients', 'Topology links']) expect(value(title).getByText('On the devices that were read')).toBeInTheDocument();
   });
 
+  it('says once at the numbers of the VLANs that they are of the devices that were read', async () => {
+    const note = 'On the devices that were read';
+    const health = () => screen.getByText('VLAN health').closest('button')!;
+    const old = { ...failed, device_ids: ['attic'] };
+    await open('/', { devices: [router], unread: [reading] });
+    expect(health()).toHaveTextContent(`2 VLANs traced${note}`);
+    await open('/network/vlans', { devices: [router], unread: [reading] });
+    expect(screen.getByText('Configured VLANs (2)').parentElement).toHaveTextContent(note);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    await open('/network/vlans/flow?vlan=10', { devices: [router], unread: [reading] });
+    expect(screen.getAllByText(note)).toHaveLength(1);
+
+    // Only at the VLANs that a failed device had when it was last read.
+    await open('/network/vlans/flow?vlan=20', { devices: [router, attic], unread: [old] });
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    await open('/network/vlans/flow?vlan=10', { devices: [router, attic], unread: [old] });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+
+    // The clients count on the pages of the VLANs, and not for how many VLANs there are.
+    const lacks = (part: 'clients' | 'segments' | 'vpns') => ({ devices: [router, attic], missing_parts: [{ target_id: 't-attic', parts: [part] }] });
+    for (const path of ['/network/vlans', '/network/vlans/flow?vlan=10']) {
+      for (const part of ['clients', 'segments'] as const) {
+        await open(path, lacks(part));
+        expect(screen.getAllByText(note)).toHaveLength(1);
+      }
+      await open(path, lacks('vpns'));
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    }
+    await open('/', lacks('clients'));
+    expect(health()).toHaveTextContent(/2 VLANs traced$/);
+
+    // Nothing can be read now.
+    const none = { devices: [router, attic], unread: [old, { ...failed, target_id: 't-router', device_ids: ['router'] }] };
+    await open('/', none);
+    expect(health()).not.toHaveTextContent('traced');
+    for (const path of ['/network/vlans', '/network/vlans/flow?vlan=10', '/network/vlans/flow?vlan=20']) {
+      await open(path, none);
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      expect(screen.queryByText('Could not be read')).not.toBeInTheDocument();
+    }
+    // All were read, and there is none.
+    await open('/', {});
+    expect(health()).toHaveTextContent('No VLAN flow report yet');
+    // The empty table says it itself.
+    await open('/network/vlans', { devices: [router], unread: [failed] }, { flow: emptyFlow });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it('gives a failed device more weight than one that is still being read, in amber', async () => {
     await open('/network/vlans', { devices: [router], unread: [reading] });
     expect(screen.getAllByText('Not checked yet').map((e) => badgeColor(e))).toEqual(['gray', 'gray']);

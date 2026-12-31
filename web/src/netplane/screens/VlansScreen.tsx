@@ -21,7 +21,7 @@ import {
   type VLANFlow,
 } from '../api';
 import { PartNotice } from '../components/Reading';
-import { anyRead, emptyText, unreadForVlans, unreadOf, unreadOfVlan, useUnread } from '../reading';
+import { anyRead, emptyText, unreadForVlans, unreadOf, unreadOfVlan, useUnread, vlanNumbersNote } from '../reading';
 import { VlanHealthBadge } from '../components/Badges';
 import { CardHeader } from '../components/ui';
 import { devicePath, vlanFlowPath } from '../routing';
@@ -57,7 +57,9 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
   const links = useMemo(() => state?.links ?? [], [state?.links]);
   const lagGroups = useMemo(() => state?.lag_groups ?? [], [state?.lag_groups]);
   const devices = state?.devices ?? [];
-  const unread = unreadForVlans(useUnread());
+  const allUnread = useUnread();
+  const unread = unreadForVlans(allUnread);
+  const numbersNote = vlanNumbersNote(allUnread, devices);
   const shownDevices = devices.filter((d) => deviceFilter === 'all' || d.id === deviceFilter);
   const unreadInMatrix = deviceFilter === 'all' ? unread : unreadOf(unread, [deviceFilter]);
   // Segments the API lists as a VLAN's gateway appear with that VLAN; every other one is listed here.
@@ -115,7 +117,10 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
       {/* Configured VLANs Table */}
       <Card withBorder radius="md" p={0}>
         <CardHeader>
-          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 && !anyRead(unread, devices) ? '—' : 0) })}</Title>
+          <div>
+            <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 && !anyRead(unread, devices) ? '—' : 0) })}</Title>
+            {vlans.length > 0 && numbersNote && <Text size="xs" c="dimmed">{numbersNote}</Text>}
+          </div>
           <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
         <PartNotice parts={['flow']} />

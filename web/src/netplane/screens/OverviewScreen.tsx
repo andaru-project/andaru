@@ -72,6 +72,7 @@ export function OverviewScreen({
   const vlanReading = readingOf(unreadForVlans(unread));
   const devicesNote = numberNote(unreadForDevices(unread), devices);
   const clientsNote = numberNote(unreadForClients(unread), devices);
+  const vlansNote = numberNote(unreadForVlans(unread), devices);
   const linksNote = numberNote(unreadForLinks(unread), devices);
   const some = anyRead(unread, devices);
 
@@ -161,10 +162,13 @@ export function OverviewScreen({
           <FindingCounts
             findings={findings}
             gap={4}
-            empty={flow && (flowLoaded || vlanReading === 'read') &&
-              <Text size="xs" c="dimmed">
-                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
-              </Text>
+            empty={flow && (flowLoaded ? some : vlanReading === 'read') &&
+              <div>
+                <Text size="xs" c="dimmed">
+                  {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
+                </Text>
+                {vlansNote && <Text size="xs" c="dimmed">{vlansNote}</Text>}
+              </div>
             }
           />
         </button>
