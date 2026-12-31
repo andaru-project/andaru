@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { ChangeState } from '../changes';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { apply, pointers, session } from '../test/fixtures';
 import { act, render, screen, waitFor, within } from '../test/render';
@@ -65,7 +66,7 @@ it('shows a fresh box what it still needs, each item from its settings and linke
   expect(within(region).getByRole('link', { name: 'Add an internet uplink: Interfaces' })).toHaveAttribute('href', '/network/interfaces');
   expect(within(region).getByText(/Off by default, so it does not clash/)).toBeInTheDocument();
   expect(within(region).getByRole('link', { name: 'DHCP server (optional): DHCP' })).toHaveAttribute('href', '/network/dhcp');
-  expect(within(region).getByText('On for lan.')).toBeInTheDocument();
+  expect(within(region).getByText('Enabled for lan.')).toBeInTheDocument();
   expect(within(region).getByRole('link', { name: 'DNS resolver: DNS' })).toHaveAttribute('href', '/network/dns');
   // The disabled rule is not counted.
   expect(within(region).getByText('2 allow rules are on. Automatic outbound NAT is on.')).toBeInTheDocument();
@@ -202,8 +203,9 @@ it('says how the resolver answers when it serves no network segment', async () =
   routes({ ...fresh, dns: { mode: 'recursive', segments: [], virtualAddresses: ['v1'] }, virtualAddresses: [{ id: 'v1', name: 'resolver', address: '10.0.0.53' }] });
   mount(confirmed);
   const region = await card();
-  expect(within(region).getByText('DNS resolver').parentElement).toHaveTextContent('On');
-  expect(within(region).getByText('On for the virtual addresses resolver.')).toBeInTheDocument();
+  // The saved settings say that it is enabled, not that it runs.
+  expect(badgeColor(within(region).getByText('Enabled'))).toBe('blue');
+  expect(within(region).getByText('Enabled for the virtual addresses resolver.')).toBeInTheDocument();
 });
 
 it('reads settings that are missing or point nowhere as off', async () => {
@@ -212,7 +214,7 @@ it('reads settings that are missing or point nowhere as off', async () => {
   mount(confirmed);
   const region = await card();
   expect(within(region).getByText('DHCP server (optional)').parentElement).toHaveTextContent('Off');
-  expect(within(region).getByText('On, but it serves no network yet.')).toBeInTheDocument();
+  expect(within(region).getByText('Enabled, but for no network yet.')).toBeInTheDocument();
   expect(within(region).getByText('No allow rule is on. Outbound NAT is off.')).toBeInTheDocument();
 });
 
@@ -228,7 +230,7 @@ it('names where DHCP serves, DHCPv6 included, and counts a single allow rule in 
   routes({ ...fresh, segments: [lan, { ...lan, id: 's_guest', name: 'guest' }], dhcp: [{ id: 'd1', name: 'lan', segment: 's_lan', ranges: [] }], dhcp6: [{ id: 'd2', name: 'guest', segment: 's_guest' }], rules: [rule('Only', true)], nat: undefined });
   mount(confirmed);
   const region = await card();
-  expect(within(region).getByText('On for lan, guest.')).toBeInTheDocument();
+  expect(within(region).getByText('Enabled for lan, guest.')).toBeInTheDocument();
   expect(within(region).getByText('1 allow rule is on. Outbound NAT is off.')).toBeInTheDocument();
 });
 

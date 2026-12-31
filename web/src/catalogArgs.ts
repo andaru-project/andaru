@@ -1312,7 +1312,6 @@ export interface CatalogArgs {
   "dashboard.gettingStarted.status.notApplied": Record<never, never>;
   "dashboard.gettingStarted.status.notYet": Record<never, never>;
   "dashboard.gettingStarted.status.off": Record<never, never>;
-  "dashboard.gettingStarted.status.on": Record<never, never>;
   "dashboard.gettingStarted.status.saved": Record<never, never>;
   "dashboard.gettingStarted.status.waiting": Record<never, never>;
   "dashboard.gettingStarted.title": Record<never, never>;

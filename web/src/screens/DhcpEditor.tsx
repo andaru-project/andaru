@@ -4,6 +4,7 @@ import { ApiError, saveFailure } from '../api';
 import {
   checkDhcp4, checkDhcp6, dhcp4Payload, dhcp6Payload, dhcpErrors, dhcpOptionTypes, draft4Of, draft6Of, formatLeaseTime, isDelegatedIpv6, newRowKey, optionPlaceholder, parseDecimalInt, pruneDhcp4Draft, pruneDhcp6Draft, raModeOf, servedIpv4, servedIpv6Static, type Dhcp4Draft, type Dhcp6Draft, type DhcpCommonDraft, type DhcpOptionDraft,
 } from '../dhcpEdit';
+import { servedDnsIpv6 } from '../dnsEdit';
 import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, DhcpOptionType, SavedObject, Segment, Snapshot } from '../types';
 
@@ -189,13 +190,14 @@ export function DhcpEditor({
   }, [errorFocusTick]);
   useEffect(() => { if (disabling) keepRef.current?.focus(); }, [disabling]);
 
-  const dnsServes = Boolean(snapshot.value.dns?.segments.includes(target.segment.id));
   const localDomain = snapshot.value.dns?.localDomain || 'home.arpa';
   const v4Info = isV4 ? servedIpv4(target.segment) : null;
   const v6Static = !isV4 ? servedIpv6Static(target.segment) : null;
+  // The address that a blank field hands out: DNS serves the segment, and the segment has a fixed address.
+  const dnsAddress = snapshot.value.dns?.segments.includes(target.segment.id) ? (isV4 ? v4Info?.own : servedDnsIpv6(target.segment)) : undefined;
   const raMode = !isV4 ? raModeOf(target.segment) : 'disabled';
   const showRaWarning = !isV4 && draft6.ranges.some((r) => r.first.trim() || r.last.trim()) && raMode !== 'managed' && raMode !== 'assisted';
-  const showNoDnsWarning = isV4 && !dnsServes && !draft4.dnsServers.trim();
+  const showNoDnsWarning = isV4 && !dnsAddress && !draft4.dnsServers.trim();
 
   function showValidationErrors(fields: Map<string, string>) {
     setErrors(fields);
@@ -401,10 +403,10 @@ export function DhcpEditor({
                   <TextInput
                     classNames={mono}
                     label={t('dhcp.editor.network.dns')}
-                    description={dnsServes
+                    description={dnsAddress
                       ? t('dhcp.editor.network.dnsHintServed')
                       : t('dhcp.editor.network.dnsHint')}
-                    placeholder={isV4 ? (dnsServes && v4Info ? v4Info.own : '192.168.1.1, 1.1.1.1') : (dnsServes && v6Static ? v6Static.own : example.dns6)}
+                    placeholder={dnsAddress || (isV4 ? '192.168.1.1, 1.1.1.1' : example.dns6)}
                     value={common.dnsServers}
                     error={errors.get('dnsServers')}
                     onChange={(e) => setCommon({ dnsServers: e.currentTarget.value })}

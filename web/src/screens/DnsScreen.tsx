@@ -5,12 +5,13 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { newRowKey } from '../dhcpEdit';
 import {
-  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, type DnsDraft,
+  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
 } from '../dnsEdit';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
+import { ReloadButton } from './ReloadButton';
 import { ZoneBadge } from './ZoneBadge';
 
 interface DnsScreenProps {
@@ -101,7 +102,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
 
   if (!resource.data) {
     return resource.error
-      ? <Stack><Title order={2}>{t('dns.title')}</Title><Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert></Stack>
+      ? <Stack><Title order={2}>{t('dns.title')}</Title><Alert color="red" role="alert" title={t('dns.requestFailed')}>{resource.error}</Alert><Group><ReloadButton resource={resource} /></Group></Stack>
       : <Loader aria-label={t('dns.loading')} />;
   }
 
@@ -458,7 +459,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                           const addrs = dnsListenAddresses(segment);
                           const linkLocalOnly = activeDraft.mode === 'recursive' && addrs[0]?.startsWith('169.254.');
                           const checked = selectedSegmentSet.has(segment.id);
-                          const hasDefaultDhcp = dhcp4Served.has(segment.id) || dhcp6Served.has(segment.id);
+                          const hasDefaultDhcp = checked && (dhcp4Served.has(segment.id) || (dhcp6Served.has(segment.id) && servedDnsIpv6(segment) !== null));
                           return (
                             <Group key={segment.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
                               <Checkbox

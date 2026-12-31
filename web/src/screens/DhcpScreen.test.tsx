@@ -312,6 +312,22 @@ describe('DhcpScreen', () => {
     ]);
   });
 
+  it('offers Andaru DNS to DHCPv6 clients only where the segment has a fixed IPv6 address', async () => {
+    const at = (addresses: string[]) => ({ ...sampleSnapshot, value: { ...sampleSnapshot.value,
+      dns: { mode: 'recursive', segments: ['seg_guest'] },
+      segments: sampleSnapshot.value.segments.map((s) => (s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv6: { ...s.addressing.ipv6, addresses } } } : s)) } });
+    const hint = async (addresses: string[]) => {
+      fetchRoutes({ '/api/v1/config': at(addresses), '/api/v1/status/leases': sampleLeases });
+      const { unmount } = renderDhcp(fullCaps);
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv6 on guest' }));
+      const offers = within(await screen.findByRole('dialog', { name: 'DHCPv6: guest' })).queryByText(/hand out Andaru DNS/) !== null;
+      unmount();
+      return offers;
+    };
+    expect(await hint([])).toBe(false);
+    expect(await hint(['fd00:20::1/64'])).toBe(true);
+  });
+
   it('enables DHCPv6 on a delegated segment with prefix delegation, SNTP, and custom option', async () => {
     let posted: Record<string, unknown> | undefined;
     fetchRoutes({
