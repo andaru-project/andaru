@@ -78,7 +78,7 @@ export function useFleetLookups(
 }
 
 // A request that never reached the server fails with the browser's own text (a TypeError), which is not translated.
-function pollFailure(reason: unknown): string {
+function failureText(reason: unknown): string {
   if (reason instanceof TypeError) return t('netplane.api.unreachable');
   return reason instanceof Error ? reason.message : String(reason);
 }
@@ -130,7 +130,7 @@ export function useFleetData({
         }
       } catch (e) {
         if (gen === refreshGen.current) {
-          setErrMsg(e instanceof Error ? e.message : String(e));
+          setErrMsg(failureText(e));
         }
       } finally {
         inFlight.current--;
@@ -225,7 +225,7 @@ export function useFleetData({
       const enabled = canPoll ? targets.filter((target) => target.enabled) : [];
       const results = await Promise.allSettled(enabled.map((target) => api.pollTarget(target.id)));
       const failed = results.flatMap((result, i) =>
-        result.status === 'rejected' ? [`${enabled[i].name || enabled[i].id} (${pollFailure(result.reason)})`] : [],
+        result.status === 'rejected' ? [`${enabled[i].name || enabled[i].id} (${failureText(result.reason)})`] : [],
       );
       // Refresh anyway so targets that did poll show their new state.
       await runRefresh(false);
