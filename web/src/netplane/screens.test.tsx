@@ -633,6 +633,9 @@ describe('TopologyView', () => {
     it('is not drawn so between neighbours', () => {
       draw([edge('e1', 'a', 'b')]);
       expect(link('e1').flat).toBeUndefined();
+      // And without lanes, a link to the next row bends right away.
+      const { bottom, middle } = box('b');
+      expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom} C`));
     });
 
     it('gets a deeper lane than each shorter one it overlaps, and shares a lane with one beside it', () => {
@@ -658,6 +661,8 @@ describe('TopologyView', () => {
       const starts = many.map((id) => link(id).x1);
       const ends = many.map((id) => link(id).x2);
       expect(new Set(starts).size).toBe(9);
+      // Beside three parallel links to the next row, of which the outer one is 17 from the middle.
+      expect(Math.min(...starts) - box('a').middle).toBeGreaterThan(25);
       expect(Math.min(...starts)).toBeGreaterThan(box('a').middle);
       expect(Math.max(...starts)).toBeLessThan(box('a').right);
       expect(Math.min(...ends)).toBeGreaterThan(box('c').x);
@@ -692,6 +697,9 @@ describe('TopologyView', () => {
       const { bottom, middle } = box('b');
       expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom + 66} C`));
       expect(document.querySelector(`path[d^="M ${middle} ${bottom} v 66 L"]`)).toBeInTheDocument();
+      // Under the links, as it can run over their labels.
+      const clientLine = document.querySelector('path[d*=" v 66 L"]')!;
+      expect(clientLine.compareDocumentPosition(screen.getAllByRole('button', { name: /^Inspect link/ })[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       // Past the label of the deepest lane.
       expect(bottom + 66).toBeGreaterThan(link('e2').label.middle + 10);
     });
