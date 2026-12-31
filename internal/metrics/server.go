@@ -27,8 +27,8 @@ const NodeExporter = "127.0.0.1:9199"
 // maxConnections is how many connections each address serves at once; the next ones wait to be accepted.
 const maxConnections = 128
 
-// requestLimit bounds a whole request, and its answer. Past it a request's context ends too, so it leaves room for the
-// slowest scrape: 40 s until its answer begins, of the engine's (EngineWait) and of proxyTransport's limits.
+// requestLimit bounds a whole request, and its answer. It leaves room for the slowest scrape: 40 s until its answer
+// begins, of the engine's (EngineWait) and of proxyTransport's limits.
 const requestLimit = time.Minute
 
 const realm = `realm="Andaru metrics"`
@@ -150,7 +150,12 @@ func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, e
 
 func newServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           handler,
+		// The timeouts below end no request that waits for its exporter.
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), requestLimit)
+			defer cancel()
+			handler.ServeHTTP(w, r.WithContext(ctx))
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       requestLimit,
 		WriteTimeout:      requestLimit,

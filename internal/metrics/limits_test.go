@@ -90,6 +90,19 @@ func TestAnAnswerNobodyReadsEnds(t *testing.T) {
 	})
 }
 
+// A scrape of an exporter that stops in the middle of its answer ends, though its client stays.
+func TestAStalledScrapeEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, _ := inBubble(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "start")
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done() // as the proxy waits for the exporter
+		})
+		c, from := l.ask(t, request+"\r\n")
+		gone(t, c, from)
+	})
+}
+
 // The limits leave the slowest scrape its time: the engine names the metric, the exporter takes the connection, and then
 // begins its answer, each at the end of its own limit.
 func TestASlowScrapeIsAnswered(t *testing.T) {
@@ -98,7 +111,7 @@ func TestASlowScrapeIsAnswered(t *testing.T) {
 			select {
 			case <-time.After(EngineWait + 5*time.Second + proxyTransport().ResponseHeaderTimeout):
 				_, _ = io.WriteString(w, "slow")
-			case <-r.Context().Done(): // the end of the time to read a request ends its context too
+			case <-r.Context().Done():
 			}
 		})
 		_, from := l.ask(t, request+"\r\n")
