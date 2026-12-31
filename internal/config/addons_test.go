@@ -98,7 +98,7 @@ func TestValidateAddonsNonRoot(t *testing.T) {
 }
 
 func TestValidateBackupDocumentsRejectsSecretWriteInAddonSettings(t *testing.T) {
-	raw := []byte(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"authKey":{"secret":"auth_key","set":"plaintext"}}}]}`)
+	raw := []byte(`{"schemaVersion":5,"links":[],"segments":[],"zones":[],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"authKey":{"secret":"auth_key","set":"plaintext"}}}]}`)
 	if err := ValidateBackupDocuments(RestoreDocuments{Configuration: raw}); err == nil {
 		t.Fatal("expected ValidateBackupDocuments to reject plaintext secret write in restored add-on settings")
 	}

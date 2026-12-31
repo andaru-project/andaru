@@ -74,11 +74,7 @@ type Slot struct {
 // FeedState is whether a feed is downloaded.
 type FeedState string
 
-const (
-	feedEnabled FeedState = "enabled"
-	// feedFlex is of a configuration saved before the settings SkipCertificateCheck and AllowOldTLS.
-	feedFlex FeedState = "flex"
-)
+const feedEnabled FeedState = "enabled"
 
 // Feed is a feed, which any list of its family may refer to. Core takes the source and the script of one whose ID its catalog
 // has from there.
@@ -90,8 +86,8 @@ type Feed struct {
 	CatalogFeed string    `json:"catalogFeed"` // the one that this is a variant of
 	State       FeedState `json:"state"`
 	// SkipCertificateCheck and AllowOldTLS are for a server that has no valid certificate, or no newer TLS.
-	SkipCertificateCheck *bool    `json:"skipCertificateCheck"`
-	AllowOldTLS          *bool    `json:"allowOldTls"`
+	SkipCertificateCheck bool     `json:"skipCertificateCheck"`
+	AllowOldTLS          bool     `json:"allowOldTls"`
 	Update               *Update  `json:"update"` // nil is never
 	DownloadFrom         string   `json:"downloadFrom"`
 	Source               string   `json:"source"`
@@ -580,20 +576,8 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	if update.At != nil {
 		slot = *update.At
 	}
-	// A configuration saved before Core had the two settings may hold flex, which did nothing for a feed with credentials.
-	// Beside it, a setting that is given stands.
-	flex := f.State == feedFlex
-	if flex {
-		f.State = feedEnabled
-	}
-	on := func(setting *bool) bool {
-		if setting == nil {
-			return flex && f.Credential == ""
-		}
-		return *setting
-	}
 	out := slot.fields()
-	maps.Copy(out, map[string]any{"skipCertificateCheck": on(f.SkipCertificateCheck), "allowOldTls": on(f.AllowOldTLS), "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, feedEnabled), "typed": f.Kind == "custom", "text": f.Text,
+	maps.Copy(out, map[string]any{"skipCertificateCheck": f.SkipCertificateCheck, "allowOldTls": f.AllowOldTLS, "id": f.ID, "catalogFeed": f.CatalogFeed, "name": f.Name, "state": cmp.Or(f.State, feedEnabled), "typed": f.Kind == "custom", "text": f.Text,
 		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
 		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
 		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})

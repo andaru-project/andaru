@@ -385,12 +385,6 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1.*No allowOldTls\./ })).toBeInTheDocument();
   });
 
-  it('reads Flex by the credentials that the feed was saved with, also when the catalog wants none now', async () => {
-    const feed: PfbFeed = { ...isc, state: 'flex', credential: 'fcr_1' };
-    const { editor } = await renderEditor({ feed, saved: item(feed) });
-    for (const name of [/^Skip certificate check/, /^Allow TLS 1.0 and 1.1/]) expect(editor.getByRole('switch', { name })).not.toBeChecked();
-  });
-
   it('chooses the script and the credentials that were added from it, and keeps the field names they have', async () => {
     const operations = saves(undefined, {
       'POST /api/v1/config/pfblockerng/scripts': () => jsonResponse(201, { value: { id: 'lsc_9', name: 'ip_pre_x.star', content: 'x' }, version: '1' }),

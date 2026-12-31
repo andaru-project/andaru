@@ -20,12 +20,12 @@ func TestRolesCanonicalAndCompatible(t *testing.T) {
 			t.Fatalf("form %d: read as %d: %v", stored, was, err)
 		}
 		got, err := canonical(d)
-		if want := "{\"links\":[],\"schemaVersion\":4,\"segments\":[],\"zones\":[]}\n"; err != nil || string(got) != want {
+		if want := "{\"links\":[],\"schemaVersion\":5,\"segments\":[],\"zones\":[]}\n"; err != nil || string(got) != want {
 			t.Fatalf("form %d reads now as %s (%v), want %s", stored, got, err, want)
 		}
 	}
 
-	raw := []byte(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"roles":[{"id":"rol_00000000-0000-4000-8000-000000000001","name":"Operator","capabilities":["status.read","configuration.read"]}]}`)
+	raw := []byte(`{"schemaVersion":5,"links":[],"segments":[],"zones":[],"roles":[{"id":"rol_00000000-0000-4000-8000-000000000001","name":"Operator","capabilities":["status.read","configuration.read"]}]}`)
 	d, err := decodeDeclaration(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestRoleRefusesBuiltInsAndUnknownCapabilities(t *testing.T) {
 		"backups":       `{"id":"rol_00000000-0000-4000-8000-000000000004","name":"Custom","capabilities":["backups.restore"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw := []byte(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"roles":[` + role + `]}`)
+			raw := []byte(`{"schemaVersion":5,"links":[],"segments":[],"zones":[],"roles":[` + role + `]}`)
 			if _, err := decodeDeclaration(raw); err == nil {
 				t.Fatal("accepted invalid role declaration")
 			}

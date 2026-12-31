@@ -41,7 +41,7 @@ func seededState(t *testing.T) savedState {
 	d.Segments[1].Addressing.IPv6 = ipv6{Mode: "none"} // lan can be management, which never reaches out
 	sec := emptySecrets()
 	sec.Scopes["core"]["WAN_PASSWORD"] = secretEntry{Kind: "password", Value: "TEST_ONLY_OLD_VALUE", UpdatedAt: fixedTime.Add(-time.Hour).Format(time.RFC3339Nano), Version: "7"}
-	return savedState{Version: "7", Config: d, Secrets: sec, Versions: v}
+	return savedState{Version: "7", stored: schemaVersion, Config: d, Secrets: sec, Versions: v}
 }
 func changedLink(t *testing.T, s savedState, id string, version Version, fields map[string]any) Changes {
 	t.Helper()

@@ -113,12 +113,11 @@ type pfbFeed struct {
 	// Kind is download, or custom: a Custom Source, whose content is Text.
 	Kind        string `json:"kind"`
 	CatalogFeed string `json:"catalogFeed,omitempty"`
-	// State is enabled or hold. A configuration saved before the two settings below holds flex, which stood for both.
+	// State is enabled or hold.
 	State string `json:"state,omitempty"`
 	// SkipCertificateCheck takes any certificate, and AllowOldTLS takes TLS 1.0 and 1.1 too. Neither goes with Credential.
-	// An explicit false is kept: it stands beside flex too.
-	SkipCertificateCheck *bool `json:"skipCertificateCheck,omitempty"`
-	AllowOldTLS          *bool `json:"allowOldTls,omitempty"`
+	SkipCertificateCheck bool `json:"skipCertificateCheck,omitempty"`
+	AllowOldTLS          bool `json:"allowOldTls,omitempty"`
 	// Update is how often it is downloaded, or how often the domain names in Text are looked up; nil is never.
 	Update *pfbUpdate `json:"update,omitempty"`
 	// DownloadFrom is the box's address that downloads leave from.
@@ -442,10 +441,10 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 	} else if a.IsValid() && a.Unmap().IsUnspecified() {
 		bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
 	}
-	if skip := f.SkipCertificateCheck; skip != nil && *skip && f.Credential != "" {
+	if f.SkipCertificateCheck && f.Credential != "" {
 		bad(p+"/skipCertificateCheck", msg.New(pfblockerngCredentialNeedsTLS))
 	}
-	if old := f.AllowOldTLS; old != nil && *old && f.Credential != "" {
+	if f.AllowOldTLS && f.Credential != "" {
 		bad(p+"/allowOldTls", msg.New(pfblockerngCredentialNeedsTLS))
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check

@@ -11,7 +11,7 @@ func TestDeclarationViewIsOfTheCurrentSchema(t *testing.T) {
 	for _, tc := range []struct {
 		version int
 		valid   bool
-	}{{3, false}, {4, true}, {5, false}} {
+	}{{4, false}, {5, true}, {6, false}} {
 		raw := json.RawMessage(fmt.Sprintf(`{"schemaVersion":%d,"links":[],"segments":[],"zones":[]}`, tc.version))
 		if validDeclarationView(raw) != tc.valid {
 			t.Fatalf("schema %d support mismatch", tc.version)

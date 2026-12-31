@@ -363,7 +363,7 @@ func TestKeptLANDHCP(t *testing.T) {
 	}
 	_, err = KeptDeclaration(body, ManagementDHCP{Enabled: true, First: "203.0.113.10", Last: "203.0.113.20"})
 	var f *Fault
-	if !errors.As(err, &f) || len(f.Details) != 1 || f.Details[0].Path != "/dhcp/0/ranges/0" || f.Details[0].Key != string(dhcpRangeOutsideSubnet) {
+	if !errors.As(err, &f) || len(f.Details) != 1 || f.Details[0].Path != "/dhcp/0/ranges/0" || f.Details[0].Key != string(dhcpOutsideServed) {
 		t.Fatalf("an outside range: %v %+v", err, f.Details)
 	}
 }

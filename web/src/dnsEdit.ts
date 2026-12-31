@@ -27,8 +27,7 @@ const words = (raw: string) => raw.split(/[\s,]+/).filter(Boolean);
 export function servedDnsIpv6(segment: Segment): string | null {
   const mode = segment.addressing.ipv6.mode;
   if (mode !== 'static' && mode !== 'delegated') return null;
-  const sorted = [...(segment.addressing.ipv6.addresses ?? [])].sort();
-  for (const raw of sorted) {
+  for (const raw of segment.addressing.ipv6.addresses ?? []) {
     const [addr, bitsRaw] = raw.split('/');
     if (!addr || !bitsRaw || addr.includes('%')) continue;
     const bits = parseDecimalInt(bitsRaw);

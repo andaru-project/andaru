@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -224,4 +225,111 @@ func TestLegacyEmptyNegatedSourceLoads(t *testing.T) {
 	if err != nil || len(d.NAT.PortForwards) != 1 || !d.NAT.PortForwards[0].FromNegated {
 		t.Fatalf("forwards %+v: %#v", d.NAT.PortForwards, err)
 	}
+}
+
+// sorted4 is the fixture as schema 4 saved it, its addresses in the order of their text.
+func sorted4(t *testing.T, edit func(d map[string]any)) []byte {
+	t.Helper()
+	d := servicesFixture(t)
+	if edit != nil {
+		edit(d)
+	}
+	current, err := decodeMap(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SchemaVersion = legacyTarget
+	raw, err := canonical(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// A document of schema 4 reads as it was, byte for byte but for the schema: its sorted order becomes the order kept.
+func TestSchema4ReadsAsItWas(t *testing.T) {
+	addresses := func(d map[string]any) []any {
+		return segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"].([]any)
+	}
+	raw := sorted4(t, func(d map[string]any) {
+		v4 := segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
+		v4["addresses"] = []any{"192.0.2.7/24", "9.0.0.1/24"}
+	})
+	// The engine of schema 4 took them in any order, from a file of settings sync for one, and sorted them.
+	var given map[string]any
+	if err := json.Unmarshal(raw, &given); err != nil {
+		t.Fatal(err)
+	}
+	if got := addresses(given); got[0] != "192.0.2.7/24" {
+		t.Fatalf("the fixture is not sorted: %v", got)
+	}
+	slices.Reverse(addresses(given))
+	reversed, _ := json.Marshal(given)
+	want := strings.Replace(string(raw), `"schemaVersion":4`, `"schemaVersion":5`, 1)
+	for name, saved := range map[string][]byte{"as saved": raw, "reversed": reversed} {
+		d, stored, origin, err := decodeSaved(saved)
+		if err != nil || stored != legacyTarget || origin != nil {
+			t.Fatalf("%s: stored %d, origin %v: %#v", name, stored, origin, err)
+		}
+		if got, _ := canonical(d); string(got) != want {
+			t.Errorf("%s reads as\n%s\nwant\n%s", name, got, want)
+		}
+	}
+}
+
+// Schema 5 keeps the addresses of a segment in the order given.
+func TestAddressesKeepTheirOrder(t *testing.T) {
+	for _, order := range [][]string{{"192.0.2.7/24", "9.0.0.1/24"}, {"192.0.2.7/24", "198.51.100.1/24"}} {
+		d := servicesFixture(t)
+		segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{order[0], order[1]}
+		read, err := decodeMap(t, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := canonical(read)
+		again, stored, _, err := decodeSaved(raw)
+		if err != nil || stored != schemaVersion || !slices.Equal(again.Segments[1].Addressing.IPv4.Addresses, order) {
+			t.Fatalf("%v came back as %v: %v", order, again.Segments[1].Addressing.IPv4.Addresses, err)
+		}
+	}
+}
+
+// A feed that schema 4 held in the state flex has the two settings flex stood for, or none with credentials.
+func TestSchema4FlexIsTwoSettings(t *testing.T) {
+	for name, c := range map[string]struct {
+		feed      map[string]any
+		state     string
+		skip, old bool
+	}{
+		"flex":                  {map[string]any{"state": "flex"}, "enabled", true, true},
+		"flex with credentials": {map[string]any{"state": "flex", "credential": "fcr_1"}, "enabled", false, false},
+		"flex without one":      {map[string]any{"state": "flex", "skipCertificateCheck": false}, "enabled", false, true},
+		"on hold":               {map[string]any{"state": "hold"}, "hold", false, false},
+		"one setting":           {map[string]any{"allowOldTls": true}, "", false, true},
+	} {
+		m := map[string]any{"pfblockerng": map[string]any{"ipFeeds": []any{c.feed}}}
+		upgradeSortedAddresses(m)
+		raw, _ := json.Marshal(c.feed)
+		var f pfbFeed
+		if err := json.Unmarshal(raw, &f); err != nil || f.State != c.state || f.SkipCertificateCheck != c.skip || f.AllowOldTLS != c.old {
+			t.Errorf("%s: %s, %v", name, raw, err)
+		}
+	}
+}
+
+// A change of the first address that leaves the DHCP server behind is refused in words that name the server.
+func TestOutsideServedNamesTheServer(t *testing.T) {
+	d := servicesFixture(t)
+	segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{"198.51.100.1/24", "192.0.2.7/24"}
+	_, err := decodeMap(t, d)
+	refused, _ := err.(validationError)
+	for _, f := range refused {
+		if f.Path == "/dhcp/0/ranges/0" {
+			if f.Key != string(dhcpOutsideServed) || f.Params["name"] == "" || f.Params["subnet"] != "198.51.100.0/24" {
+				t.Fatalf("%+v", f)
+			}
+			return
+		}
+	}
+	t.Fatalf("not refused: %#v", err)
 }

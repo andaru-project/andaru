@@ -66,7 +66,7 @@ describe('an account with no password, where one is asked for again', () => {
   it('downloading a backup with secrets, and restoring one', async () => {
     const manifest = {
       formatVersion: 1, backupId: 'b1', createdAt: '2026-11-26T12:00:00Z', andaruVersion: '0.5.0', savedVersion: '12', scopes: ['configuration'],
-      payloads: { 'config.json': { schemaVersion: 4, size: 1, sha256: 'aa' } }, network: { live: 3, pending: null, liveSavedVersion: '11' }, savedButUnappliedAreas: [],
+      payloads: { 'config.json': { schemaVersion: 5, size: 1, sha256: 'aa' } }, network: { live: 3, pending: null, liveSavedVersion: '11' }, savedButUnappliedAreas: [],
     };
     const counts = { created: 0, updated: 1, deleted: 0 };
     fetchRoutes({

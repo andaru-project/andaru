@@ -30,7 +30,7 @@ import (
 
 // standbyDeclaration manages the bench's NIC at two addresses, and names the second as the standby address, reaching
 // out through the first. What the standby configuration leaves out is config.TestStandbyDeclaration's.
-const standbyDeclaration = `{"schemaVersion":4,"links":[{"id":"lnk_00000001-0000-4000-8000-000000000001","name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"}],
+const standbyDeclaration = `{"schemaVersion":5,"links":[{"id":"lnk_00000001-0000-4000-8000-000000000001","name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"}],
 "segments":[{"id":"seg_00000001-0000-4000-8000-000000000001","name":"lan","link":"lnk_00000001-0000-4000-8000-000000000001","zone":"zon_00000001-0000-4000-8000-000000000001","addressing":{"ipv4":{"mode":"static","addresses":["10.0.1.19/20","10.0.1.20/20"]},"ipv6":{"mode":"none"}}}],
 "zones":[{"id":"zon_00000001-0000-4000-8000-000000000001","name":"lan"}],
 "management":{"segment":"seg_00000001-0000-4000-8000-000000000001","standby":{"address":"10.0.1.20/20","gateway":"10.0.1.19"}}}`

@@ -153,7 +153,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	cat := testAPIAddonCatalog(t)
 	runner := &fakeAddonRunner{}
 
-	savedJSON := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"admin.corp"},"busGrants":{"publish":{"notification/addon.sample":"granted"}}}]}`)
+	savedJSON := []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"admin.corp"},"busGrants":{"publish":{"notification/addon.sample":"granted"}}}]}`)
 	store := fakeSnapshotStore{raw: savedJSON}
 
 	// Seed staged state and live generation.
@@ -221,7 +221,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 
 	// 1c. Authority injection / alternate IPv4 WebUI hostname is suppressed.
 	for _, evilHost := range []string{"x@admin.corp", "0xc0a80101", "3232235777", "0177.0.0.1"} {
-		api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"` + evilHost + `"}}]}`)}
+		api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"` + evilHost + `"}}]}`)}
 		rec = httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample", nil), authz.AddonsRead))
 		var evilDetail addonDetailResponse
@@ -238,7 +238,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	}
 
 	// 2. With distinct WebUI hostname and configuration.read: saved IS included and WebUI URL is populated.
-	api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"sample.lan"}}]}`)}
+	api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"sample.lan"}}]}`)}
 	rec = httptest.NewRecorder()
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample", nil), authz.AddonsRead, authz.ConfigurationRead))
 	if rec.Code != http.StatusOK {
@@ -287,7 +287,7 @@ func TestAddonsAPICapabilityGatingWebUIOriginAndLogs(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ADDON_IMAGE_IN_USE") {
 		t.Fatalf("expected fail-closed 409 on ErrUpgradePending, got %d: %s", rec.Code, rec.Body.String())
 	}
-	api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"sample.lan"}}]}`)}
+	api.store = fakeSnapshotStore{raw: []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true,"settings":{"uiHost":"sample.lan"}}]}`)}
 	rec = httptest.NewRecorder()
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ADDON_IMAGE_IN_USE") {
@@ -376,7 +376,7 @@ func (b *blockingAddonRunner) Realize(_ context.Context, _ string, _ int, _ ...s
 func TestAddonsAPIAsyncStageAndConcurrentConflict(t *testing.T) {
 	cat := testAPIAddonCatalog(t)
 	runner := &blockingAddonRunner{started: make(chan struct{}), unblock: make(chan struct{})}
-	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`)}, t.TempDir(), t.TempDir(), nil, runner, nil)
 
 	rec := httptest.NewRecorder()
 	api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodPost, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
@@ -466,7 +466,7 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 	cat := testAPIAddonCatalog(t)
 	runner := &fakeAddonRunner{}
 	coord := &securityCoordinator{audits: audits}
-	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, stateDir, root, nil, runner, coord)
+	api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`)}, stateDir, root, nil, runner, coord)
 	api.readUnit = func(context.Context, string) (string, string, error) { return "active", "running", nil }
 
 	rec := httptest.NewRecorder()
@@ -501,7 +501,7 @@ func TestAddonsAPIBeginAndFinishAuditCommitsEvent(t *testing.T) {
 func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 	do := func(cat *addon.Catalog, method, path string) *httptest.ResponseRecorder {
 		t.Helper()
-		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(method, path, nil), authz.AddonsRead))
 		return rec
@@ -534,7 +534,7 @@ func TestAddonsAPIChangelogAndIcon(t *testing.T) {
 		t.Fatalf("icon = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
 	}
 	etag := rec.Header().Get("ETag")
-	api := newAddonsAPI(addon.NewCatalogSource(full), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
+	api := newAddonsAPI(addon.NewCatalogSource(full), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`)}, t.TempDir(), t.TempDir(), nil, &fakeAddonRunner{}, nil)
 	req := withActor(httptest.NewRequest(http.MethodGet, "/api/v1/addons/sample/icon.svg", nil), authz.AddonsRead)
 	req.Header.Set("If-None-Match", etag)
 	rec = httptest.NewRecorder()
@@ -562,7 +562,7 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 	newer := testAPIAddonCatalogImage(t, imageN(1), map[string]string{addon.ChangelogFile: "# 1.3.0\n"})
 	pm, _ := pinned.BySlug("sample")
 	nm, _ := newer.BySlug("sample")
-	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true}]}`)
+	saved := []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true}]}`)
 	runner := &fakeAddonRunner{}
 	get := func(api *addonsAPI, path string) addonDetailResponse {
 		t.Helper()
@@ -586,7 +586,7 @@ func TestAddonsAPIPinnedManifests(t *testing.T) {
 
 	// Not installed: the catalog's entry is shown, and no update offered.
 	composed := addon.ComposeCatalog(map[string]*addon.Manifest{pm.ID: pm}, nil, newer)
-	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`), pinned: composed}, t.TempDir(), t.TempDir(), nil, runner, nil)
+	api = newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`), pinned: composed}, t.TempDir(), t.TempDir(), nil, runner, nil)
 	if d := get(api, "/api/v1/addons/sample"); d.Update != nil || d.Runtime.UpdateAvailable {
 		t.Fatalf("update offered to an add-on not installed: %+v", d.Update)
 	}
@@ -661,7 +661,7 @@ func TestAddonsAPIUnstageReferenced(t *testing.T) {
 		want int
 	}{{exitError(addon.ExitImageReferenced), http.StatusConflict}, {exitError(1), http.StatusBadGateway}} {
 		runner := &fakeAddonRunner{err: tc.err}
-		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":4}`)}, "", t.TempDir(), nil, runner, nil)
+		api := newAddonsAPI(addon.NewCatalogSource(cat), fakeSnapshotStore{raw: []byte(`{"schemaVersion":5}`)}, "", t.TempDir(), nil, runner, nil)
 		rec := httptest.NewRecorder()
 		api.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodDelete, "/api/v1/addons/sample/stage", nil), authz.AddonsManage))
 		if rec.Code != tc.want || !slices.Equal(runner.calls, []string{"addon-unstage sample user " + testAPIAddonDigest}) {
@@ -674,7 +674,7 @@ func TestAddonsAPIUnstageReferenced(t *testing.T) {
 // image can be unstaged.
 func TestAddonsAPIKeptSettings(t *testing.T) {
 	newer := testAPIAddonCatalogImage(t, imageN(1), nil)
-	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":false,"installed":false,"settings":{"uiHost":"sample.lan"}}]}`)
+	saved := []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":false,"installed":false,"settings":{"uiHost":"sample.lan"}}]}`)
 	runner := &fakeAddonRunner{}
 	api := newAddonsAPI(addon.NewCatalogSource(newer), fakeSnapshotStore{raw: saved}, "", t.TempDir(), nil, runner, nil)
 	for _, path := range []string{"/api/v1/addons", "/api/v1/addons/sample"} {
@@ -805,7 +805,7 @@ func TestAddonsAPINotInCatalog(t *testing.T) {
 	}
 	other := as("org.andaru.other", "other")
 	composed := addon.ComposeCatalog(map[string]*addon.Manifest{m.ID: m}, nil, other)
-	saved := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.gone","enabled":false,"installed":false,"settings":{"host":"gone.lan"}},{"id":"org.andaru.broken","enabled":true}]}`)
+	saved := []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.gone","enabled":false,"installed":false,"settings":{"host":"gone.lan"}},{"id":"org.andaru.broken","enabled":true}]}`)
 	api := newAddonsAPI(addon.NewCatalogSource(other), fakeSnapshotStore{raw: saved, pinned: composed}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
 	list := func(caps ...authz.Capability) []addonSummary {
 		t.Helper()
@@ -849,7 +849,7 @@ func TestAddonsAPINotInCatalog(t *testing.T) {
 	// A kept add-on whose slug a pinned one holds lists by its ID, so its settings can be deleted, but is not marked:
 	// the catalog lists it.
 	renamed := as("org.andaru.renamed", "sample")
-	shadowed := []byte(`{"schemaVersion":4,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.renamed","enabled":false,"installed":false}]}`)
+	shadowed := []byte(`{"schemaVersion":5,"addons":[{"id":"org.andaru.sample","enabled":true},{"id":"org.andaru.renamed","enabled":false,"installed":false}]}`)
 	api = newAddonsAPI(addon.NewCatalogSource(renamed), fakeSnapshotStore{raw: shadowed, pinned: addon.ComposeCatalog(map[string]*addon.Manifest{m.ID: m}, nil, renamed)}, "", t.TempDir(), nil, &fakeAddonRunner{}, nil)
 	if items := list(authz.AddonsRead, authz.ConfigurationRead); len(items) != 2 || items[1].ID != "org.andaru.renamed" || !items[1].SettingsKept || items[1].NotInCatalog {
 		t.Fatalf("kept add-on behind a pinned one's slug: %+v", items)

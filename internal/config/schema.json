@@ -1498,7 +1498,7 @@
       "properties": {
         "schemaVersion": {
           "enum": [
-            4
+            5
           ]
         },
         "links": {
@@ -1802,7 +1802,7 @@
       "properties": {
         "schemaVersion": {
           "enum": [
-            4
+            5
           ]
         },
         "links": {
@@ -9856,8 +9856,7 @@
             "state": {
               "enum": [
                 "enabled",
-                "hold",
-                "flex"
+                "hold"
               ]
             },
             "skipCertificateCheck": {

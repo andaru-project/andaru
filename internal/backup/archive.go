@@ -159,7 +159,7 @@ func unapplied(source Source, scopes []Scope) []string {
 
 // MaximumConfigSchema is the newest form of the saved configuration a backup may hold. An engine that knows
 // only an older form refuses the archive as unsupported.
-const MaximumConfigSchema = 4
+const MaximumConfigSchema = 5
 
 func documentSchema(raw []byte, maximum int) (int, error) {
 	if len(raw) > MaxDocumentSize {

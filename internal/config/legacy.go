@@ -27,6 +27,10 @@ const legacySchemaURI = "https://andaru.invalid/private/config-schema-v3"
 // legacyTarget is the schema upgradeLegacy turns schemas 1 to 3 into.
 const legacyTarget = 4
 
+// legacyRecords says whether the version is of schema 1 to 3, whose object versions are recorded under the names in
+// legacyCollections.
+func (s *savedState) legacyRecords() bool { return s.stored < legacyTarget }
+
 // legacyCollections is where the store recorded a collection's object versions before schema 4.
 var legacyCollections = map[Collection][]string{CollectionAddressAliases: {"addresses"}, CollectionPortAliases: {"services"}, CollectionRules: {"policy.input", "policy.forward"}}
 
@@ -79,24 +83,39 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	if err != nil {
 		return d, 0, nil, nil, err
 	}
-	if err = s.legacy.Validate(instance); err != nil {
-		return d, 0, nil, nil, schemaErrors(err)
-	}
-	m := instance.(map[string]any)
-	for from := head.SchemaVersion; from < legacyTarget; from++ {
-		met, err := decide(m, from, answers)
-		if err != nil {
-			return d, 0, nil, nil, err
+	// A document of schema 4 has no schema of its own here: decodeDeclaration checks it once it is upgraded.
+	if head.SchemaVersion != legacyTarget {
+		if err = s.legacy.Validate(instance); err != nil {
+			return d, 0, nil, nil, schemaErrors(err)
 		}
+	}
+	m, ok := instance.(map[string]any)
+	if !ok {
+		return d, 0, nil, nil, errInvalidJSON
+	}
+	step := func(from int) error {
+		met, err := decide(m, from, answers)
 		questions = append(questions, met...)
+		return err
 	}
-	// The migration from schema 4 adds its step after this one, its decisions then its change, and gates the legacy
-	// validation and upgradeLegacy above on a document of schema 1 to 3.
-	origin = upgradeLegacy(m)
+	if head.SchemaVersion < legacyTarget {
+		for from := head.SchemaVersion; from < legacyTarget; from++ {
+			if err = step(from); err != nil {
+				return d, 0, nil, nil, err
+			}
+		}
+		origin = upgradeLegacy(m)
+		if len(origin) > 0 {
+			if err = dropNeverMatching(m, origin); err != nil {
+				return d, 0, nil, nil, err
+			}
+		}
+	}
+	if err = step(legacyTarget); err != nil {
+		return d, 0, nil, nil, err
+	}
+	upgradeSortedAddresses(m)
 	upgraded, err := json.Marshal(m)
-	if err == nil && len(origin) > 0 {
-		upgraded, err = dropNeverMatching(m, origin, upgraded)
-	}
 	if err != nil {
 		return d, 0, nil, nil, err
 	}
@@ -109,10 +128,14 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 // network" was a valid rule; its host half matches nothing, which a rule of the current form may not, and the
 // engine before rendered no line for it. The half that keeps the legacy rule's ID is never such a half: it is
 // the one with the zones.
-func dropNeverMatching(m map[string]any, origin map[string]string, upgraded []byte) ([]byte, error) {
+func dropNeverMatching(m map[string]any, origin map[string]string) error {
+	upgraded, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
 	var d declaration
-	if err := json.Unmarshal(upgraded, &d); err != nil {
-		return upgraded, nil // not a document decodeDeclaration accepts, which says why
+	if json.Unmarshal(upgraded, &d) != nil {
+		return nil // not a document decodeDeclaration accepts, which says why
 	}
 	drop := map[string]bool{}
 	for _, detail := range validatePolicy(&d, len(d.Rules)*2+100) {
@@ -126,11 +149,11 @@ func dropNeverMatching(m map[string]any, origin map[string]string, upgraded []by
 		}
 	}
 	if len(drop) == 0 {
-		return upgraded, nil
+		return nil
 	}
 	rules, _ := m["rules"].([]any)
 	m["rules"] = slices.DeleteFunc(rules, func(r any) bool { id, _ := r.(map[string]any)["id"].(string); return drop[id] })
-	return json.Marshal(m)
+	return nil
 }
 
 // upgradeLegacy turns a document of schema 1 to 3 into schema 4, keeping what it means:
@@ -180,6 +203,43 @@ func upgradeLegacy(m map[string]any) map[string]string {
 	return origin
 }
 
+// upgradeSortedAddresses turns a document of schema 4 into schema 5, keeping what it means:
+//   - a segment's addresses, which schema 4 held in the order of their text whatever order they came in, keep that
+//     order. The first is the primary one, and from schema 5 on the user chooses it;
+//   - a pfBlockerNG feed in the state flex is enabled, with the two settings flex stood for unless one is given. With
+//     credentials flex did nothing.
+func upgradeSortedAddresses(m map[string]any) {
+	list := func(v any, name string) []any {
+		o, _ := v.(map[string]any)
+		l, _ := o[name].([]any)
+		return l
+	}
+	for _, s := range list(m, "segments") {
+		segment, _ := s.(map[string]any)
+		addressing, _ := segment["addressing"].(map[string]any)
+		for _, family := range []string{"ipv4", "ipv6"} {
+			slices.SortFunc(list(addressing[family], "addresses"), func(a, b any) int {
+				x, _ := a.(string)
+				y, _ := b.(string)
+				return strings.Compare(x, y)
+			})
+		}
+	}
+	for _, f := range list(m["pfblockerng"], "ipFeeds") {
+		feed, _ := f.(map[string]any)
+		if feed["state"] != "flex" {
+			continue
+		}
+		feed["state"] = "enabled"
+		for _, setting := range []string{"skipCertificateCheck", "allowOldTls"} {
+			if _, given := feed[setting]; !given && feed["credential"] == nil {
+				feed[setting] = true
+			}
+		}
+	}
+	m["schemaVersion"] = schemaVersion
+}
+
 // legacySides splits a legacy side, a list of zones and addresses of which any matched, into sides of one kind.
 func legacySides(v any) []map[string]any {
 	zones, addresses := []any{}, []any{}
@@ -206,14 +266,15 @@ func derivedRuleID(id string, n int) string {
 	return fmt.Sprintf("rul_%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// carryLegacy makes the first version saved in the current form record every alias, every rule and the rule
+// carryLegacy makes the first version saved after one of schema 1 to 3 record every alias, every rule and the rule
 // list as changed. That version and those after it then find their object versions in firewall_changes alone,
 // and only the versions of the form before are read through legacyCollections.
 func carryLegacy(next *savedState, after map[objectKey]any, changes map[objectKey]objectChange) {
-	if !next.legacy {
+	recorded := next.legacyRecords()
+	next.stored, next.origin = schemaVersion, nil
+	if !recorded {
 		return
 	}
-	next.legacy, next.origin = false, nil
 	carry := func(key objectKey) {
 		if _, changed := changes[key]; !changed {
 			changes[key] = objectChange{Collection: key.Collection, ID: key.ID}
