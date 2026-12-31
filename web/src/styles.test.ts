@@ -184,7 +184,7 @@ it('writes light badges in a colour that reads on their tint', () => {
   }
 });
 
-// The blue of the focus ring is 1.8:1 on a dark yellow alert.
+// The blue of the focus ring is 2.2:1 on a dark yellow alert.
 it('draws the focus ring inside an alert in the colour of the text', () => {
   expect(read('src/styles.css')).toMatch(/\.mantine-Alert-root :focus-visible \{\s*outline-color: var\(--mantine-color-text\);/);
 });
