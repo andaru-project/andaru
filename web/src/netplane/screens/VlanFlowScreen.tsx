@@ -23,7 +23,7 @@ import {
 import { FindingBadge, VlanHealthBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts, PortButton, PortSide, Stat } from '../components/ui';
 import { VlanFlowCanvas } from '../components/VlanFlowCanvas';
-import { ReadingBadge } from '../components/Reading';
+import { PartNotice, ReadingBadge } from '../components/Reading';
 import { anyRead, emptyText, readingOf, unreadForVlans, unreadOfVlan, useUnread, vlanReadingText } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
@@ -178,6 +178,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
 
       {/* Full-width Flow Diagram */}
       <Card withBorder radius="md" p={0}>
+        <PartNotice parts={['flow', 'state', 'topology']} />
         <div className="np-svg-stage">
           <VlanFlowCanvas
             mode={mode}
@@ -358,7 +359,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             })}
             {findings.length === 0 && (
               <AlertRow>
-                <Text size="sm" c="dimmed">{reading === 'read' ? t('netplane.vlanFlow.findings.none') : anyRead(unread, devices) ? t('netplane.reading.noProblems') : emptyText(unread, devices, '')}</Text>
+                <Text size="sm" c="dimmed">{reading === 'read' ? t('netplane.vlanFlow.findings.none') : anyRead(unread, devices) ? t('netplane.reading.noProblems') : emptyText(unread, devices, t('netplane.vlanFlow.findings.none'))}</Text>
               </AlertRow>
             )}
           </div>

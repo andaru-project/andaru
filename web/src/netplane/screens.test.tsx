@@ -124,7 +124,7 @@ describe('DiagnosticsScreen', () => {
     const blank: DiagnosticResult = { ...run, id: 'r2', kind: 'ping', summary: { message: '   ' }, error: { message: 'x', key: 'common.detail', params: { detail: '  ' } } };
     const silent = { ...linkDown, id: 'e2', type: 'link.up', summary: { message: '  ' } };
     const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockResolvedValueOnce(run).mockResolvedValueOnce(blank).mockRejectedValueOnce(new Error('HTTP 502'));
-    wrap(<DiagnosticsScreen devices={[]} events={[linkDown, silent]} sseConnected />);
+    wrap(<DiagnosticsScreen devicesRead devices={[]} events={[linkDown, silent]} sseConnected />);
     fireEvent.change(screen.getByLabelText('Target (MAC, IP, or hostname)'), { target: { value: 'example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
     expect(await screen.findByText('example.com (192.0.2.1) not reached within 1 hop')).toBeInTheDocument();
@@ -149,7 +149,7 @@ describe('DiagnosticsScreen', () => {
     const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockRejectedValue(new Error('refused'));
     const screenOf = (version?: string) => (
       <MantineProvider>
-        <DiagnosticsScreen devices={version ? [{ ...device, capabilities: ['cap:diag_ping'], target_version: version }] : []} events={[]} sseConnected />
+        <DiagnosticsScreen devicesRead devices={version ? [{ ...device, capabilities: ['cap:diag_ping'], target_version: version }] : []} events={[]} sseConnected />
       </MantineProvider>
     );
     const choose = (label: string, option: string) => {
@@ -873,8 +873,9 @@ describe('the first read of the fleet', () => {
     expect(await screen.findByLabelText('Loading the network')).toBeInTheDocument();
     expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: heading, level: 2 })).not.toBeInTheDocument();
-    read.reject(new Error('The state could not be read.'));
-    expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toHaveTextContent('The state could not be read.');
+    for (const call of ['getTopology', 'getVLANFlow'] as const) vi.mocked(api[call]).mockRejectedValue(new Error('HTTP 500'));
+    read.reject(new Error('No answer.'));
+    expect(await screen.findByRole('alert', { name: 'The network could not be read' })).toHaveTextContent('No answer.');
     expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument();
     expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
@@ -886,9 +887,9 @@ describe('the first read of the fleet', () => {
     read.resolve(emptyState);
     const search = await screen.findByRole('textbox', { name: 'Search clients' });
     fireEvent.change(search, { target: { value: 'printer' } });
-    vi.spyOn(api, 'getState').mockRejectedValue(new Error('The state could not be read.'));
+    vi.spyOn(api, 'getState').mockRejectedValue(new Error('No answer.'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: /^The devices could not be read again\. What shows is from .+\.$/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Search clients' })).toBe(search);
     expect(search).toHaveValue('printer');
   });
@@ -924,6 +925,6 @@ describe('App poll all', () => {
     wrap(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Poll all' }));
     await waitFor(() => expect(screen.getByText('Poll failed for: Attic (HTTP 502: POLL_FAILED)')).toBeInTheDocument());
-    expect(screen.queryByText('Fleet API error')).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
   });
 });

@@ -20,6 +20,7 @@ import {
   type NetworkState,
   type VLANFlow,
 } from '../api';
+import { PartNotice } from '../components/Reading';
 import { anyRead, emptyText, unreadForVlans, unreadOf, unreadOfVlan, useUnread } from '../reading';
 import { VlanHealthBadge } from '../components/Badges';
 import { CardHeader } from '../components/ui';
@@ -117,6 +118,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
           <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 && !anyRead(unread, devices) ? '—' : 0) })}</Title>
           <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
+        <PartNotice parts={['flow']} />
         <Table.ScrollContainer minWidth={0} type="native">
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>
@@ -194,7 +196,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                     <Table.Td ff="monospace" fz="xs">
                       {v.gateways.length > 0 ? `${v.reached.length}/${v.devices.length}` : v.devices.length}
                     </Table.Td>
-                    <Table.Td ff="monospace" fz="xs">{uCount} {U} · {tCount} {T}</Table.Td>
+                    <Table.Td ff="monospace" fz="xs">{state ? <>{uCount} {U} · {tCount} {T}</> : '—'}</Table.Td>
                     <Table.Td>
                       {ssidNames.length > 0 ? (
                         <Group gap={4} wrap="wrap">
@@ -264,7 +266,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
           </Group>
         </CardHeader>
 
-        <Table.ScrollContainer minWidth={0} type="native">
+        <PartNotice parts={['state']} />
+        {state && <Table.ScrollContainer minWidth={0} type="native">
           <Table highlightOnHover className="np-data-table">
             <Table.Thead>
               <Table.Tr>
@@ -395,7 +398,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
               )}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
+        </Table.ScrollContainer>}
       </Card>
 
       {/* Non-VLAN L3 Segments (e.g. WAN, PPPoE, WireGuard, untagged routed links) */}

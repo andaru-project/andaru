@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../api';
 import { t } from '../i18n';
 import { useVisiblePoll } from '../useResource';
 import {
@@ -13,7 +14,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from './api';
-import { unreadDevices } from './reading';
+import { type FailedReads, type Part, unreadDevices, unreadParts } from './reading';
 import { pollSecondsRange } from './targets';
 import { buildVlanColorMap } from './vlanUtils';
 
@@ -44,6 +45,7 @@ export function useFleetLookups(
   state: NetworkState | null,
   flow: VLANFlow | null,
   targets: TargetConfig[],
+  failed: FailedReads,
 ) {
   const devices = useMemo(() => state?.devices ?? [], [state?.devices]);
   const clients = state?.clients ?? [];
@@ -61,7 +63,7 @@ export function useFleetLookups(
   const vlanColors = useMemo(() => buildVlanColorMap(vlans), [vlans]);
   const hasCrit = findings.some((f) => f.severity === 'crit');
   const enabledTargets = useMemo(() => targets.filter((target) => target.enabled), [targets]);
-  const unread = useMemo(() => unreadDevices(state, flow, targets), [state, flow, targets]);
+  const unread = useMemo(() => [...unreadParts(failed), ...unreadDevices(state, flow, targets)], [state, flow, targets, failed]);
 
   return {
     devices,
@@ -77,8 +79,10 @@ export function useFleetLookups(
   };
 }
 
+const noTargets: TargetConfig[] = [];
+
 // A request that never reached the server fails with the browser's own text (a TypeError), which is not translated.
-function pollFailure(reason: unknown): string {
+function failureText(reason: unknown): string {
   if (reason instanceof TypeError) return t('netplane.api.unreachable');
   return reason instanceof Error ? reason.message : String(reason);
 }
@@ -94,10 +98,15 @@ export function useFleetData({
   const [state, setState] = useState<NetworkState | null>(null);
   const [topology, setTopology] = useState<TopologyGraph | null>(null);
   const [flow, setFlow] = useState<VLANFlow | null>(null);
-  const [targets, setTargets] = useState<TargetConfig[]>([]);
+  const [targetList, setTargetList] = useState<TargetConfig[] | null>(null);
+  const targets = targetList ?? noTargets;
   const [events, setEvents] = useState<NetplaneEvent[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
-  const [errMsg, setErrMsg] = useState<string | null>(null);
+  // What the last refresh could not read; null before the first one ended. The list of the targets tells it on its own.
+  const [failedRest, setFailedRest] = useState<FailedReads | null>(null);
+  const [failedTargets, setFailedTargets] = useState<FailedReads['targets']>();
+  const failed = useMemo<FailedReads>(() => ({ ...failedRest, ...(failedTargets && { targets: failedTargets }) }), [failedRest, failedTargets]);
+  const readAt = useRef<Partial<Record<Part, string>>>({});
   const [pollErr, setPollErr] = useState<string | null>(null);
   const [pollBusy, setPollBusy] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -106,41 +115,57 @@ export function useFleetData({
   const inFlight = useRef(0);
   const pendingBackground = useRef(false);
 
-  const runRefresh = useCallback(async (initialBackground: boolean) => {
-    let background = initialBackground;
-    while (true) {
-      const gen = ++refreshGen.current;
-      const opts = background ? { background: true } : undefined;
-      inFlight.current++;
-      try {
-        // First: what it calls read is then in what is solved from the devices after it.
-        const st = await api.getState(opts);
-        const [topo, fl, tgts] = await Promise.all([
-          api.getTopology(opts),
-          api.getVLANFlow(opts),
-          canReadTargets ? api.listTargets(opts) : Promise.resolve<TargetConfig[]>([]),
-        ]);
-        if (gen === refreshGen.current) {
-          setState(st);
-          setTopology(topo);
-          setFlow(fl);
-          setTargets(tgts);
-          setRefreshNonce((n) => n + 1);
-          setErrMsg(null);
+  const runRefresh = useCallback(async function run(background: boolean) {
+    const gen = ++refreshGen.current;
+    const opts = background ? { background: true } : undefined;
+    inFlight.current++;
+    try {
+      const missing: FailedReads = {};
+      let signedOut = false;
+      // Reads one part, and answers with what shows it. What is there already stays when it fails.
+      const read = async <T,>(part: Part, request: Promise<T>, show: (value: T) => void) => {
+        try {
+          const value = await request;
+          const at = new Date().toISOString();
+          return () => {
+            readAt.current[part] = at;
+            show(value);
+          };
+        } catch (e) {
+          signedOut ||= e instanceof ApiError && e.status === 401;
+          missing[part] = { error: failureText(e), from: readAt.current[part] };
+          return () => {};
         }
-      } catch (e) {
-        if (gen === refreshGen.current) {
-          setErrMsg(e instanceof Error ? e.message : String(e));
-        }
-      } finally {
-        inFlight.current--;
+      };
+      // The list of the devices to connect to waits for nothing else.
+      const list = canReadTargets && read('targets', api.listTargets(opts), setTargetList).then((show) => {
+        if (signedOut || gen !== refreshGen.current) return;
+        show();
+        setFailedTargets(missing.targets);
+      });
+      // First: what it calls read is then in what is solved from the devices after it.
+      const showState = await read('state', api.getState(opts), setState);
+      // The page goes away, or another tab signed in and the next poll reads: what else it asks now would be refused too.
+      if (signedOut) return;
+      const [showTopology, showFlow] = await Promise.all([
+        read('topology', api.getTopology(opts), setTopology),
+        read('flow', api.getVLANFlow(opts), setFlow),
+      ]);
+      if (!signedOut && gen === refreshGen.current) {
+        showState();
+        showTopology();
+        showFlow();
+        setFailedRest({ state: missing.state, topology: missing.topology, flow: missing.flow });
+        setRefreshNonce((n) => n + 1);
       }
-      if (inFlight.current === 0 && pendingBackground.current) {
-        pendingBackground.current = false;
-        background = true;
-        continue;
-      }
-      return;
+      await list;
+    } finally {
+      inFlight.current--;
+    }
+    // Whoever asked for this refresh does not wait for the next one: with slow answers, another is always due.
+    if (inFlight.current === 0 && pendingBackground.current) {
+      pendingBackground.current = false;
+      void run(true);
     }
   }, [canReadTargets]);
 
@@ -160,7 +185,6 @@ export function useFleetData({
   }, [refreshBackground]);
 
   useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect -- initial fetch on mount
     void runRefresh(false);
   }, [runRefresh]);
 
@@ -225,7 +249,7 @@ export function useFleetData({
       const enabled = canPoll ? targets.filter((target) => target.enabled) : [];
       const results = await Promise.allSettled(enabled.map((target) => api.pollTarget(target.id)));
       const failed = results.flatMap((result, i) =>
-        result.status === 'rejected' ? [`${enabled[i].name || enabled[i].id} (${pollFailure(result.reason)})`] : [],
+        result.status === 'rejected' ? [`${enabled[i].name || enabled[i].id} (${failureText(result.reason)})`] : [],
       );
       // Refresh anyway so targets that did poll show their new state.
       await runRefresh(false);
@@ -235,16 +259,20 @@ export function useFleetData({
     }
   }, [canPoll, targets, runRefresh]);
 
-  const refresh = useCallback(() => void runRefresh(false), [runRefresh]);
+  const refresh = useCallback(() => runRefresh(false), [runRefresh]);
 
   return {
     state,
     topology,
     flow,
     targets,
+    targetsRead: targetList !== null,
     events,
     sseConnected,
-    errMsg,
+    refreshed: failedRest !== null,
+    failed,
+    // The list of the targets shows other things, and counts only for itself.
+    allFailed: Boolean(failed.state && failed.topology && failed.flow),
     pollErr,
     pollBusy,
     refreshNonce,

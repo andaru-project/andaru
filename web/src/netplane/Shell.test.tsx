@@ -2,7 +2,7 @@
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptyFleet, emptyState } from '../test/fleet';
+import { emptyFleet } from '../test/fleet';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen, within } from '../test/render';
 import { configureNetplaneApi } from './api';
@@ -82,7 +82,7 @@ it.each([
 
 it('says when the server stops answering, and when it answers again', async () => {
   let reachable = false;
-  mount('/', undefined, { ...emptyFleet, '/api/v1/state': () => (reachable ? jsonResponse(200, emptyState) : new TypeError('Failed to fetch')) });
+  mount('/', undefined, Object.fromEntries(Object.entries(emptyFleet).map(([path, body]) => [path, () => (reachable ? jsonResponse(200, body) : new TypeError('Failed to fetch'))])));
   expect(await screen.findByText('Connection lost')).toBeInTheDocument();
   reachable = true;
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
