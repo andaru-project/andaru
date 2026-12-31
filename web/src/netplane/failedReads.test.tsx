@@ -182,6 +182,16 @@ describe('the pages when every read failed', () => {
     expect(screen.getAllByText('net10').length).toBeGreaterThan(0);
   });
 
+  it('leave no line of the findings empty for a network without devices', async () => {
+    answer([]);
+    vi.mocked(api.getState).mockResolvedValue({ ...state, devices: [] });
+    mount('/network/vlans/flow');
+    await screen.findByText(/^No VLAN leaks/);
+    await refresh(['state']);
+    expect(again('state')).toBeInTheDocument();
+    expect(screen.getByText(/^No VLAN leaks/)).toBeInTheDocument();
+  });
+
   it('do not claim to show something for a list of the devices that was read before', async () => {
     await open('/network/topology', ['state', 'topology', 'flow']);
     await refresh(all);
@@ -232,6 +242,20 @@ describe('the list of the device connections', () => {
     vi.mocked(api.listTargets).mockReturnValue(new Promise(() => {}));
     mount('/');
     expect(await screen.findByRole('heading', { level: 2 })).toBeInTheDocument();
+  });
+
+  it('is part of a refresh: whoever asked for one is told only once the list is read, too', async () => {
+    answer([]);
+    let listed = () => {};
+    vi.mocked(api.listTargets).mockReturnValue(new Promise((resolve) => { listed = () => resolve([attic]); }));
+    const { result } = renderHook(() => useFleetData());
+    await waitFor(() => expect(result.current.refreshed).toBe(true));
+    const ended = vi.fn();
+    act(() => { void result.current.refresh().then(ended); });
+    await waitFor(() => expect(result.current.refreshNonce).toBe(2));
+    expect(ended).not.toHaveBeenCalled();
+    await act(async () => { listed(); });
+    expect(ended).toHaveBeenCalled();
   });
 
   it('says for itself that it could not be read again, also when all failed', async () => {
