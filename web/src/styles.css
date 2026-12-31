@@ -712,11 +712,13 @@ path.traffic-sent {
     align-self: center;
   }
 
-  .compact td:first-child:has(~ .row-actions) {
+  .compact td:first-child:has(~ .row-actions),
+  .compact td:first-child:has(~ .corner) {
     grid-column: 1;
   }
 
-  .compact td.row-actions {
+  .compact td.row-actions,
+  .compact td.corner {
     grid-column: 2;
     grid-row: 1;
   }
@@ -749,6 +751,11 @@ path.traffic-sent {
   .compact td.beside {
     align-self: center;
     grid-column: 2;
+  }
+
+  /* A cell without a value takes no line. */
+  .compact td.no-value {
+    display: none;
   }
 
   /* A link reaches over the lines around it, and lies above them, so that it adds no height. Two links that wrap keep

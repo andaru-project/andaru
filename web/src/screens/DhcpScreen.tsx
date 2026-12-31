@@ -497,7 +497,7 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                 </Alert>
               ) : (
                 <ScrollArea>
-                  <Table verticalSpacing="sm" withTableBorder className="data-table">
+                  <Table verticalSpacing="sm" withTableBorder className="data-table compact">
                     <Table.Thead>
                       <Table.Tr>
                         <Table.Th>{t('dhcp.column.client')}</Table.Th>
@@ -552,18 +552,18 @@ export function DhcpScreen({ api, session, onSaved, onSessionLost }: DhcpScreenP
                                 <Text size="sm" c="dimmed">{item.lease.segment || '—'}</Text>
                               )}
                             </Table.Td>
-                            <Table.Td data-label={t('dhcp.column.state')} data-column="state">
+                            <Table.Td data-label={t('dhcp.column.state')} data-column="state" className="beside">
                               <Badge variant="dot" color={leaseStateColor[item.lease.state]}>
                                 {leaseStateLabel[item.lease.state]}
                               </Badge>
                             </Table.Td>
-                            <Table.Td data-label={t('dhcp.column.expires')}>
+                            <Table.Td data-label={t('dhcp.column.expires')} className="labelled">
                               <Text size="sm" className="tabular">
                                 {item.lease.expiresAt ? formatTimestamp(item.lease.expiresAt, timeZone) : t('dhcp.never')}
                               </Text>
                             </Table.Td>
                             {editable && (
-                              <Table.Td>
+                              <Table.Td className="row-actions">
                                 {canPromote && seg && serverEntry && (
                                   <Button
                                     size="compact-xs"
