@@ -10,7 +10,7 @@ const url = 'https://192.168.1.1:8443';
 // newApi is a client whose engine offers the derived range, or offer when given.
 function newApi(offer: ManagementDhcp | null = offered) {
   const api = new ApiClient('csrf');
-  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offer, droppedKernelArguments: [], url, lan: 'lan-1' });
+  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offer, droppedKernelArguments: [], url });
   return api;
 }
 
@@ -38,7 +38,7 @@ it('says what is lost and sends both passwords, then ends the session where the 
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026');
-  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered, 'lan-1');
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered);
   expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url: elsewhere, certain: true });
 });
 
@@ -95,36 +95,6 @@ it('shows the engine refusal, keeps the form, and keeps the session', async () =
   expect(onStarted).not.toHaveBeenCalled();
 });
 
-it('shows the new address and range when the LAN changed since the offer, and keeps the passwords', async () => {
-  const api = newApi();
-  const changed = { enabled: true, first: '10.9.8.100', last: '10.9.8.199' };
-  const factoryReset = vi.spyOn(api, 'factoryReset')
-    .mockRejectedValueOnce(new ApiError(409, 'FACTORY_RESET_OUTDATED', 'The management network has changed.', []))
-    .mockResolvedValueOnce(undefined);
-  const onStarted = vi.fn();
-  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
-  // The new offer fails at first, and arrives while the loader stands in the form's place.
-  let arrive = () => {};
-  const dialog = await fill('my-password', 'violet-lemur-session-key-2026', async () => {
-    vi.spyOn(api, 'factoryResetOffer')
-      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Not now.', []))
-      .mockReturnValue(new Promise((resolve) => { arrive = () => resolve({ dhcp: changed, droppedKernelArguments: [], url: elsewhere, lan: 'lan-2' }); }));
-  });
-  await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Not now.'));
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
-  await within(dialog).findByLabelText('Loading the factory reset options');
-  arrive();
-  await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveFocus());
-  expect(within(dialog).getByRole('alert')).toHaveTextContent('The management network has changed.');
-  expect(within(dialog).getByText(/https:\/\/10\.9\.8\.1:8443/)).toBeInTheDocument();
-  expect(within(dialog).getByLabelText(/^DHCP range start/)).toHaveValue('10.9.8.100');
-  expect(onStarted).not.toHaveBeenCalled();
-
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Erase and reset' }));
-  expect(factoryReset).toHaveBeenLastCalledWith('my-password', 'violet-lemur-session-key-2026', changed, 'lan-2');
-  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url: elsewhere, certain: true });
-});
-
 it('asks for a wrong current password again, focused', async () => {
   const api = newApi();
   vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []));
@@ -166,7 +136,7 @@ it('offers the DHCP range the engine derives, and sends the one chosen', async (
     await userEvent.clear(last);
     await userEvent.type(last, ' 192.168.1.150 ');
   });
-  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { ...offered, last: '192.168.1.150' }, 'lan-1');
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { ...offered, last: '192.168.1.150' });
 });
 
 it('sends the DHCP server off when it is turned off', async () => {
@@ -177,7 +147,7 @@ it('sends the DHCP server off when it is turned off', async () => {
     await userEvent.click(within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ }));
     expect(within(dialog).queryByLabelText(/^DHCP range start/, { selector: 'input' })).not.toBeInTheDocument();
   });
-  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false }, 'lan-1');
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
 });
 
 it('says a range the kept LAN does not take beside it, focused', async () => {

@@ -486,17 +486,15 @@ starts next; one after the switch starts the new installation as the restart wou
 System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for the caller's password, for
 admin's new password, twice, and for the DHCP server on the management LAN, on or off and its range. It reads the offer
 from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the password:
-`{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …], "url": "https://192.168.1.1:8443", "lan": "5f1c…"}`,
-the range and the arguments `run` shows, where the web interface answers after the reset, and which LAN that is. `dhcp`
-is null with no kept LAN, when only the console can reset the box: the dialog then names the console's command instead
-of asking for anything, and there is no `url` and no `lan`. The dialog says that only the static IPv4 settings of the
-management interface are kept, names `url`, and says which access ends. `droppedKernelArguments` is null when they
-cannot be read; the dialog lists them, folded, when there are some.
+`{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …], "url": "https://192.168.1.1:8443"}`,
+the range and the arguments `run` shows, and where the web interface answers after the reset. `dhcp` is null with no
+kept LAN, when only the console can reset the box: the dialog then names the console's command instead of asking for
+anything, and there is no `url`. The dialog says that only the static IPv4 settings of the management interface are
+kept, names `url`, and says which access ends. `droppedKernelArguments` is null when they cannot be read; the dialog
+lists them, folded, when there are some.
 
-It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp", "lan"}`; a `dhcp` absent or off
-brings the LAN back with no DHCP server. `lan` is the offer's: once the kept LAN is another, because somebody changed
-the management network meanwhile, the reset is refused, and the dialog reads the offer again and says so. Without it,
-the reset takes the LAN as it is. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
+It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings
+the LAN back with no DHCP server. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
 not take, a mistyped address included, with `422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, and the
 dialog says it beside the range. The caller is authorized as for a restore: an account session needs `backups.restore`,
 `backups.exportSecrets` and its password; an API token, an Administrator's token scoped to every capability; root over
@@ -510,10 +508,9 @@ until then:
 
 | Answer | Meaning |
 | --- | --- |
-| `202` | The new installation is ready, and the box restarts. The answer is `{"state": "resetting", "url": "https://192.168.1.1:8443"}`: `url` is the address of the kept management LAN the reset used, absent when it has no IPv4 address. The UI shows the sign-in page, which says to wait, open the box at that `url` (the offer's when the answer's body did not arrive), accept its new certificate there, and sign in as admin with the new password. The page that stays open cannot reach the box again: a browser asks about a certificate only for a page that is opened. The link is to an address because a browser that remembers the box's name as HTTPS-only (HSTS) refuses a new certificate there. |
+| `202` | The new installation is ready, and the box restarts. The answer is `{"state": "resetting", "url": "https://192.168.1.1:8443"}`: `url` is the address of the kept management LAN the reset used, which can differ from the offer's when that LAN was kept anew in between, and is absent when it has no IPv4 address. The UI shows the sign-in page, which says to wait, open the box at that `url` (the offer's when the answer's body did not arrive), accept its new certificate there, and sign in as admin with the new password. The page that stays open cannot reach the box again: a browser asks about a certificate only for a page that is opened. The link is to an address because a browser that remembers the box's name as HTTPS-only (HSTS) refuses a new certificate there. |
 | No answer, or the web proxy's `502`; a `504` from a proxy in front | The connection was lost, most likely to the restart. The UI shows the same page with the offer's `url`, which adds that the box was not reset if the previous account and password still work. |
 | `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
-| `409 FACTORY_RESET_OUTDATED` | The kept LAN is no longer that of the offer (`lan`). |
 | `409 UPDATE_TRIAL` | An update is on trial. |
 | `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
 | `500 FACTORY_RESET_FAILED` | A step failed. The box still runs the old installation, and starts it too, unless only the restart failed: then the next restart completes the reset. |

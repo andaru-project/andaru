@@ -2370,7 +2370,6 @@
   "engine.api.factoryReset.busy": "A backup, a restore or another factory reset is running. Try again when it has ended.",
   "engine.api.factoryReset.forbidden": "A factory reset needs your password and permission to export secrets, or an API token of an administrator scoped to every permission.",
   "engine.api.factoryReset.noLAN": "This box has no kept management LAN, so a factory reset must ask for one. Start it on the box's console with: andaru ctl factory-reset run",
-  "engine.api.factoryReset.outdated": "The management network was changed while this was open, so nothing was reset. The address and the DHCP settings below are now the current ones. Check them, then try again.",
   "engine.api.fleet.addressDefaultRoute": "Andaru does not connect to {address}: only the default route leads there, as to any address on the internet. A device must be on one of your own networks or behind a VPN.",
   "engine.api.fleet.addressUnchecked": "Andaru does not connect to {address}: it cannot tell whether the address is on the internet ({detail}).",
   "engine.api.fleet.addressUplink": "Andaru does not connect to {address}: it is reached through the WAN interface {interface}. A device must be on one of your own networks or behind a VPN.",

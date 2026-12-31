@@ -247,7 +247,7 @@ func TestFactoryResetOffer(t *testing.T) {
 		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), actor))
 		return w
 	}
-	if w := offer(nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},"droppedKernelArguments":["quiet"],"url":"https://192.168.1.1:8443","lan":"`+lanVersion(factoryResetLAN(t))+`"}` {
+	if w := offer(nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},"droppedKernelArguments":["quiet"],"url":"https://192.168.1.1:8443"}` {
 		t.Fatalf("a kept LAN: %d %s", w.Code, w.Body)
 	}
 	// The offer is read as the reset is authorized, without the password: a token scoped narrower is refused.
@@ -282,35 +282,6 @@ func TestFactoryResetAnswersWhereTheBoxComesBack(t *testing.T) {
 	}
 	if len(box.taken) != 1 || config.KeptAddress(box.taken[0].LAN) != "10.9.8.1" {
 		t.Fatalf("seeds %+v", box.taken)
-	}
-}
-
-// TestFactoryResetRefusesAnOutdatedOffer: with the LAN of an offer, the reset starts only while that LAN is the kept one.
-func TestFactoryResetRefusesAnOutdatedOffer(t *testing.T) {
-	f, handler, _, box := factoryResetFixture(t)
-	body := `{"newPassword":"` + factoryResetNewPassword + `","dhcp":{"enabled":false},"lan":"` + lanVersion(factoryResetLAN(t)) + `"}`
-	box.keep(bytes.ReplaceAll(factoryResetLAN(t), []byte("192.168.1.1/24"), []byte("10.9.8.1/24")))
-	if w := factoryResetCall(handler, nil, body); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "FACTORY_RESET_OUTDATED") || len(box.taken) != 0 {
-		t.Fatalf("another LAN: %d %s, %d started", w.Code, w.Body, len(box.taken))
-	}
-	// It is said before a range that fits the offer's LAN only, and an empty lan is no LAN's.
-	for _, other := range []string{
-		strings.Replace(body, `{"enabled":false}`, `{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"}`, 1),
-		strings.Replace(body, lanVersion(factoryResetLAN(t)), "", 1),
-	} {
-		if w := factoryResetCall(handler, nil, other); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "FACTORY_RESET_OUTDATED") || len(box.taken) != 0 {
-			t.Fatalf("%s: %d %s, %d started", other, w.Code, w.Body, len(box.taken))
-		}
-	}
-	// Who does not know the password learns nothing of the LAN.
-	session, _ := restoreActors(f.admin.ID)
-	wrong := strings.Replace(body, `{`, `{"password":"not-the-admin-password",`, 1)
-	if w := factoryResetCall(handler, session(restoreCaps...), wrong); !strings.Contains(w.Body.String(), "PASSWORD_INCORRECT") {
-		t.Fatalf("a wrong password: %d %s", w.Code, w.Body)
-	}
-	box.keep(factoryResetLAN(t))
-	if w := factoryResetCall(handler, nil, body); w.Code != http.StatusAccepted || len(box.taken) != 1 {
-		t.Fatalf("the offer's LAN: %d %s, %d started", w.Code, w.Body, len(box.taken))
 	}
 }
 
