@@ -144,6 +144,17 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 
+  it('shows by itself when an Update that runs has ended', async () => {
+    let updating = true;
+    fetchRoutes({ '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, outpost: true, updating }) });
+    renderUpdate();
+    expect(await screen.findByText('An Update is running.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update now' })).toBeDisabled();
+    updating = false;
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled());
+  });
+
   it('says that an Update uses the running settings only while saved changes wait', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': status });
     const { change } = renderUpdate(allCaps, changeState('8', true));
