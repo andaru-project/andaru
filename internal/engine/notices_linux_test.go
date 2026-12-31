@@ -485,7 +485,7 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 			t.Fatalf("not said again: %v", said)
 		}
 		b.pfbSays = pfbRefused
-		if r := b.run(false)[pfbUpdateKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists cannot be updated" {
+		if r := b.run(false)[pfbUpdateKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's groups cannot be updated" {
 			t.Fatalf("refused: %v", r)
 		}
 		b.pfbDown, b.pfbSays = nil, pfbFine

@@ -396,7 +396,7 @@ describe('PfbFeedsScreen', () => {
     fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add group' }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('PRI1');
-    expect(within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent).toContain('Left out until their credential set is saved: QFeeds_Malware_IP.');
+    expect(within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent).toContain('Left out until their credential sets are saved: QFeeds_Malware_IP.');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
     await waitFor(() => expect(body.operations).toHaveLength(2));
     // The feed that is there is used as it is; only the other is made.
@@ -599,7 +599,7 @@ describe('PfbFeedsScreen', () => {
     expect(screen.getByText("The feeds of the IP groups, and pfBlockerNG's feeds catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
-    expect(screen.queryByText(/add its credentials/)).toBeNull();
+    expect(screen.queryByText(/add its credential set/)).toBeNull();
   });
 
   it('opens on the Credentials tab when a link asks for it', async () => {
@@ -610,9 +610,9 @@ describe('PfbFeedsScreen', () => {
   });
 
   it('keeps the lists and credentials when the catalog cannot be read', async () => {
-    routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The catalog of predefined feeds cannot be read. Lists can still be added by hand.' } }) });
+    routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The feeds catalog cannot be read. Feeds of your own can still be added.' } }) });
     renderFeeds();
-    expect(await screen.findByText(/The catalog of predefined feeds cannot be read/)).toBeInTheDocument();
+    expect(await screen.findByText(/The feeds catalog cannot be read/)).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Your feeds' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect(await screen.findByRole('button', { name: 'Add credential set' })).toBeInTheDocument();

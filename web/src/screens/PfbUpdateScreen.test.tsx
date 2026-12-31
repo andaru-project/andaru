@@ -58,7 +58,7 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('An Update is running.')).toBeNull();
-    expect(screen.getByText('The lists do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
+    expect(screen.getByText('The groups do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
     expect(screen.getByText(/Scheduled feed updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
@@ -361,7 +361,7 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByText('You can start an Update after the apply is confirmed or rolled back.')).toBeInTheDocument();
-    expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
+    expect(screen.getByText('An apply waits for its confirmation. If it changes groups, they are updated after that.')).toBeInTheDocument();
   });
 
   it('says no group is in effect, and shows a reader of the status no button', async () => {

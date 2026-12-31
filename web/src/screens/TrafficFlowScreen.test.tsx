@@ -172,7 +172,7 @@ describe('TrafficFlowScreen', () => {
     const list = { id: 'ipl_1', name: 'Drop', enabled: true, family: 'ipv4' as const, action: 'deny' as const, inbound: {} };
     fetchRoutes({ '/api/v1/config': { ...savedSnapshot, value: { ...savedSnapshot.value, pfblockerng: { ipLists: [list] } } }, '/api/v1/applies': { pointers, unapplied: false, items: [] }, '/api/v1/status/links': { items: [] } });
     renderSimulator();
-    expect(await screen.findByText(/does not know the addresses in pfBlockerNG's lists/)).toBeInTheDocument();
+    expect(await screen.findByText(/does not know the addresses in pfBlockerNG's groups/)).toBeInTheDocument();
     cleanup();
     fetchRoutes({ '/api/v1/config': { ...savedSnapshot, value: { ...savedSnapshot.value, pfblockerng: { ipLists: [{ ...list, enabled: false }] } } }, '/api/v1/applies': { pointers, unapplied: false, items: [] }, '/api/v1/status/links': { items: [] } });
     renderSimulator();
@@ -185,7 +185,7 @@ describe('TrafficFlowScreen', () => {
     fetchRoutes({ '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng: { ipLists: [list] } } }, '/api/v1/applies': { pointers, unapplied: true, items: [] } });
     renderSimulator(['configuration.read']);
     expect(await screen.findByText('No segments configured')).toBeInTheDocument();
-    expect(screen.getByText(/does not know the addresses in pfBlockerNG's lists/)).toBeInTheDocument();
+    expect(screen.getByText(/does not know the addresses in pfBlockerNG's groups/)).toBeInTheDocument();
   });
 
   it('simulates only the saved configuration while the standby configuration runs', async () => {

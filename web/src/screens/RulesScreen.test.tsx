@@ -628,7 +628,7 @@ it('keeps only the Match lists before the own rules when the own rules come firs
 it('shows no lists\' rules without lists that have one', async () => {
   show({ '/api/v1/config': config({ pfblockerng: { ipLists: [ruledLists[5], ruledLists[6]] } }) });
   await screen.findByText('LAN out, except the printers');
-  expect(screen.queryByRole('region', { name: /pfBlockerNG lists/ })).toBeNull();
+  expect(screen.queryByRole('region', { name: /pfBlockerNG groups/ })).toBeNull();
 });
 
 it('puts the port forwards after the lists placed before them, as the filter has them', async () => {
@@ -661,7 +661,7 @@ it('shows where a list\'s rule is narrowed in each direction, a dash for a list 
   expect(within(row).getAllByRole('cell')[3]).toHaveTextContent('—');
   expect(within(row).getByRole('link', { name: 'Narrow, IPv4' })).toBeInTheDocument();
   // A viewer is not sent to change the lists.
-  expect(before).not.toHaveTextContent('Change a list on');
+  expect(before).not.toHaveTextContent('Change a group on');
 });
 
 it('says an inbound Permit list only lets traffic through, and that the firewall\'s own connections meet the outbound groups first', async () => {

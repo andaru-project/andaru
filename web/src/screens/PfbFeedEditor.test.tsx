@@ -156,7 +156,7 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByText(/The feeds catalog is not read/)).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveAttribute('readonly');
     expect(editor.queryByRole('switch', { name: /Authentication/ })).toBeNull();
-    expect(editor.queryByRole('combobox', { name: /^(Format|Script|Credentials)/ })).toBeNull();
+    expect(editor.queryByRole('combobox', { name: /^(Format|Pre-process script|Credential set)/ })).toBeNull();
     expect(editor.queryByRole('button', { name: 'Make my own version' })).toBeNull();
     if (missing.error) {
       expect(editor.getByText(/No catalog\./)).toBeInTheDocument();
@@ -391,7 +391,7 @@ describe('PfbFeedEditor', () => {
       'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, token: key } }, version: '1' }),
     });
     const feed = { ...drop, credential: 'fcr_1', userField: 'user', passwordField: 'key' };
-    const { editor, onSaved, onAdded } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Old', secrets: { user: key, key } }), item({ id: 'fcr_2', name: 'Alias Native', secrets: { key } })] });
+    const { editor, onSaved, onAdded } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Old', secrets: { user: key, key } }), item({ id: 'fcr_2', name: 'Other', secrets: { key } })] });
     const fields = () => ['User name field', 'Password field'].map((name) => (editor.getByRole('combobox', { name }) as HTMLSelectElement).value);
     // Chosen credentials keep the field they have; back to the first, the one the feed came with is there again.
     fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'fcr_2' } });
