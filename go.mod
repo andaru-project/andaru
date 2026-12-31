@@ -10,10 +10,10 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/uuid v1.6.0
 	github.com/gosnmp/gosnmp v1.47.0
-	github.com/miekg/dns v1.1.74
-	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/miekg/dns v1.1.75
+	github.com/ncruces/go-sqlite3 v0.39.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	go.starlark.net v0.0.0-20261216210017-a2370b75088e
+	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
