@@ -1126,8 +1126,10 @@ export interface CatalogArgs {
   "changes.applying.text": { version: string | number };
   "changes.applying.title": Record<never, never>;
   "changes.awaiting.deadlineLeft": { deadline: string | number; remaining: string | number };
-  "changes.awaiting.live": { deadline: string | number; id: string | number; version: string | number };
+  "changes.awaiting.live": { deadline: string | number; version: string | number };
   "changes.awaiting.lost": { deadline: string | number };
+  "changes.awaiting.show": Record<never, never>;
+  "changes.awaiting.top": Record<never, never>;
   "changes.collectionOrder": { collection: string | number };
   "changes.column.field": Record<never, never>;
   "changes.column.live": Record<never, never>;
