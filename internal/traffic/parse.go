@@ -332,9 +332,9 @@ func parsePortSpan(s string) (fwsim.Ports, bool) {
 	if !isRange {
 		hiStr = loStr
 	}
-	lo, err1 := strconv.Atoi(loStr)
-	hi, err2 := strconv.Atoi(hiStr)
-	if err1 != nil || err2 != nil || lo < 1 || hi > 65535 || lo > hi {
+	lo, err1 := strconv.ParseUint(loStr, 10, 16)
+	hi, err2 := strconv.ParseUint(hiStr, 10, 16)
+	if err1 != nil || err2 != nil || lo < 1 || hi < 1 || lo > hi {
 		return fwsim.Ports{}, false
 	}
 	return fwsim.Ports{First: uint16(lo), Last: uint16(hi)}, true
