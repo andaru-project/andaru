@@ -152,7 +152,7 @@ describe('BackupScreen', () => {
     // An archive of standalone Netplane holds its devices alone.
     const manifest = { ...sampleManifest, scopes: ['netplane'], payloads: { 'netplane.json': { schemaVersion: 1, size: 10, sha256: 'aa' } }, savedButUnappliedAreas: [] };
     const none = { created: 0, updated: 0, deleted: 0 };
-    const optionsOf = (init?: RequestInit) => JSON.parse(String((init?.body as FormData).get('options'))) as Record<string, unknown>;
+    const optionsOf = (init?: RequestInit) => JSON.parse(String((init!.body as FormData).get('options'))) as Record<string, unknown>;
     fetchRoutes({
       '/api/v1/sync': syncStatus(),
       'POST /api/v1/backups': (init) => {

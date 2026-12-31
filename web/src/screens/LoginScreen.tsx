@@ -100,6 +100,7 @@ export function LoginScreen({ api, notice, noticeTone, noticeStays, onLogin }: L
       alternative={singleSignOn && <Button variant="default" disabled={busy} loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
       <TextInput
         autoComplete="username"
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- signing in is all this page is for
         autoFocus={!noticeStays}
         label={t('login.login')}
         maxLength={64}

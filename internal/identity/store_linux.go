@@ -804,7 +804,7 @@ func (s *store) VerifyPassword(ctx context.Context, id string, candidate []byte)
 	s.prompts.Lock()
 	defer s.prompts.Unlock()
 	bucket := s.bucketHash("prompt", []byte(id))
-	if err := s.beginPrompt(ctx, bucket, time.Now().Unix()); err != nil {
+	if err := s.beginPrompt(ctx, bucket, time.Now); err != nil {
 		return false, err
 	}
 	valid := false

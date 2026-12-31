@@ -12,7 +12,7 @@ it('has no way around the guard', () => {
   const text = (f) => readFileSync(resolve(web, 'src', f), 'utf8');
   expect(sources.filter((f) => text(f).includes('no-literal-text')), 'a disable comment of andaru/no-literal-text').toEqual([]);
   expect(sources.filter((f) => /(eslint|oxlint)-disable(-next-line|-line)?(?![-\w])(?![ \t]+[@a-z])/.test(text(f))), 'a disable comment of every rule').toEqual([]);
-  const config = readFileSync(resolve(web, '.oxlintrc.json'), 'utf8');
+  const config = readFileSync(resolve(web, '.oxlintrc.json'), 'utf8').replace(/^ *\/\/.*$/gm, '');
   expect(JSON.parse(config).ignorePatterns).toEqual(['/dist', '/dist-*']);
   expect(readdirSync(resolve(web, 'src'), { recursive: true }).filter((f) => /oxlint/.test(f))).toEqual([]);
   expect(existsSync(resolve(web, 'oxlint-suppressions.json'))).toBe(false);

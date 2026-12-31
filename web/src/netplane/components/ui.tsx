@@ -218,6 +218,7 @@ export function AlertRow({
 }) {
   const cls = ['np-alert-row', severity, selected ? 'selected' : ''].filter(Boolean).join(' ');
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- it has a role whenever it can be pressed
     <div
       className={cls}
       style={onClick ? { cursor: 'pointer', ...style } : style}

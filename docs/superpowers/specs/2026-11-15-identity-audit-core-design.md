@@ -254,6 +254,7 @@ Session IDs are random 256-bit values with selector+secret wire forms, and a ses
 
 - idle timeout: 30 minutes, server-enforced. A read the web UI sends with no user input (a pointer press, key press or wheel turn) since its previous request carries `X-Andaru-Background: 1` and does not count as activity, so polling does not keep an unattended screen signed in. A write always counts, and so does `GET /api/v1/session`, which the web UI sends when the page loads;
 - absolute lifetime: 12 hours, server-enforced;
+- a session last used more than a minute later than the clock now says is over, since the clock was set back and nothing tells how long the session went unused; the limits of failed sign-ins and password prompts from such a time end too ([#883](https://github.com/andaru-project/andaru/issues/883));
 - maximum five sessions per human user; successful sixth login revokes the oldest transactionally;
 - password or account-role assignment change revokes all sessions;
 - live role capability change/rollback invalidates affected sessions through the capability digest;
