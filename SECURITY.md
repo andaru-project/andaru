@@ -29,9 +29,10 @@ We publish the vulnerability once a release has the fix, and name you if you wan
 
 ## Supported versions
 
-Andaru has only alpha releases so far. A fix goes into the next alpha, and older alphas get none. To have every fix,
-move to the newest one as its [release notes](https://github.com/andaru-project/andaru/releases) say: some alphas need a new
-installation instead of an update. Nightly builds get a fix with the next build.
+Andaru has only prereleases so far, now alphas. A fix goes into the next alpha, and older ones get none. To have every
+fix, move to the newest alpha, but first read the [release notes](https://github.com/andaru-project/andaru/releases) of
+every alpha since yours: some need a new installation instead of an update. Nightly builds get a fix with the next
+build, and add-ons get theirs through the add-on catalog.
 
 ## Scope
 
@@ -40,7 +41,7 @@ In scope is what the Andaru project builds and publishes:
 - the Andaru image and its install ISO, with the way Andaru configures the software in them
 - the engine, the web interface, the API, the command line and the installer
 - Netplane, in the appliance and standalone
-- the [add-on catalog](https://github.com/andaru-project/addons), and the sandbox that add-ons run in
+- the [add-on catalog](https://github.com/andaru-project/addons) (report it here too), and the sandbox that add-ons run in
 - how releases are built, signed and updated
 
 Not in scope is a fault in software that Andaru only ships or runs; please report it to that project:
