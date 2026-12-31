@@ -24,11 +24,9 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
-	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/oidc"
 	"github.com/andaru-project/andaru/internal/oidctest"
 	"github.com/andaru-project/andaru/internal/relay"
-	"github.com/andaru-project/andaru/internal/update"
 )
 
 const (
@@ -635,28 +633,26 @@ func TestProviderSignInOnAStandby(t *testing.T) {
 
 // While an update is on trial, a sign-in writes no account either: it would be lost if the box went back.
 func TestProviderSignInDuringATrial(t *testing.T) {
-	for _, refusal := range []*msg.Error{update.ErrTrial, update.ErrUnreadable} {
-		f := newSignInFixture(t)
-		f.wantCode(t, "")
-		f.coordinator.onTrial = func() *msg.Error { return refusal }
-		revision := f.revision(t)
-		f.wantCode(t, "")
-		for _, tc := range []struct {
-			name, subject, code, reason string
-			groups                      []string
-		}{
-			{"changed roles", oidctest.Subject, signInTrial, audit.ReasonTrialAccount, []string{"g1"}},
-			{"no role left", oidctest.Subject, signInNoAccess, audit.ReasonNoMappedRole, nil},
-			{"a new person", "new", signInTrial, audit.ReasonTrialAccount, []string{"g0"}},
-		} {
-			f.groups(tc.groups...)
-			f.fake.Set(func(a *oidctest.Answers) { a.Claims["sub"] = tc.subject })
-			before := f.last(t)
-			f.wantCode(t, tc.code)
-			f.wantFailure(t, before, tc.reason, tc.subject)
-			if f.revision(t) != revision {
-				t.Fatalf("%s: an account was written: %v", tc.name, refusal)
-			}
+	f := newSignInFixture(t)
+	f.wantCode(t, "")
+	f.coordinator.onTrial = func() bool { return true }
+	revision := f.revision(t)
+	f.wantCode(t, "")
+	for _, tc := range []struct {
+		name, subject, code, reason string
+		groups                      []string
+	}{
+		{"changed roles", oidctest.Subject, signInTrial, audit.ReasonTrialAccount, []string{"g1"}},
+		{"no role left", oidctest.Subject, signInNoAccess, audit.ReasonNoMappedRole, nil},
+		{"a new person", "new", signInTrial, audit.ReasonTrialAccount, []string{"g0"}},
+	} {
+		f.groups(tc.groups...)
+		f.fake.Set(func(a *oidctest.Answers) { a.Claims["sub"] = tc.subject })
+		before := f.last(t)
+		f.wantCode(t, tc.code)
+		f.wantFailure(t, before, tc.reason, tc.subject)
+		if f.revision(t) != revision {
+			t.Fatalf("%s: an account was written", tc.name)
 		}
 	}
 }

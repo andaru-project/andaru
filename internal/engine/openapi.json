@@ -4,7 +4,7 @@
   "info": {
     "title": "Andaru local engine API",
     "version": "0.4.0-dev",
-    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the start or end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). The same holds while the record of the updates cannot be read, with a key of its own (engine.update.trialUnreadable), as an update may be on trial. A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
+    "description": "Experimental engine API over separate kernel-peer-gated Unix sockets. UID 0 retains the root-local API; the dedicated web UID receives only authenticated browser/token routes plus login and setup-required status. Network status is observed; configuration and restore writes create durable saved versions and never activate networking. While an update is on trial, every request that would change something, but the start or end of a session, is refused with 409 UPDATE_TRIAL (engine.update.trial). A request signed in with a session cookie, a read too, is refused, with 403 CSRF_FAILED if nothing else is wrong with it, when it carries an X-Andaru-CSRF that is not the token of that session. Contracts remain provisional until Andaru 1.0.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://github.com/andaru-project/andaru/blob/main/LICENSE"
@@ -75,14 +75,14 @@
     "/api/v1/session/update-trial": {
       "get": {
         "operationId": "getUpdateTrial",
-        "summary": "Whether an update is on trial, during which, or while that cannot be told, every change is refused with 409 UPDATE_TRIAL",
+        "summary": "Whether an update is on trial, during which every change is refused with 409 UPDATE_TRIAL",
         "x-andaru-web-auth-route": true,
         "responses": {
           "200": {"description": "Whether one is", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["onTrial"], "properties": {"onTrial": {"type": "boolean"}}}}}},
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
           "403": {"$ref": "#/components/responses/OtherSession"},
-          "503": {"description": "Identity or authorization is unavailable, or the update record cannot be read (UPDATE_UNAVAILABLE), in which case changes are refused too"}
+          "503": {"description": "Identity or authorization is unavailable"}
         }
       }
     },

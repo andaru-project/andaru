@@ -214,7 +214,7 @@ func (c *securityCoordinator) providerAccount(ctx context.Context, source string
 	if err != nil && !errors.Is(err, identity.ErrNotFound) {
 		return identity.Account{}, err
 	}
-	standby, trial := c.standby != nil && c.standby(), c.onTrial != nil && c.onTrial() != nil
+	standby, trial := c.standby != nil && c.standby(), c.onTrial != nil && c.onTrial()
 	switch {
 	case known && !account.Enabled:
 		return refuse(audit.ReasonAccountDisabled)

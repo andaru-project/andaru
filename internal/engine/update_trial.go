@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 // changesNothing are the operations that answer a request with a body and change nothing, which a trial leaves alone; not one
@@ -20,26 +20,22 @@ var changesNothing = map[string]bool{
 }
 
 // refusedInTrial answers a request that would change something while an update is on trial: the change would be lost, or a
-// removed account back, if the box went back to the image before it. onTrial says why, or nil.
-func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() *msg.Error) bool {
+// removed account back, if the box went back to the image before it.
+func refusedInTrial(w http.ResponseWriter, r *http.Request, onTrial func() bool) bool {
 	if onTrial == nil || !requestChangesState(r.Method) {
 		return false
 	}
-	if route, ok := routeForRequest(r.Method, r.URL.Path); ok && changesNothing[route.Path] {
+	if route, ok := routeForRequest(r.Method, r.URL.Path); ok && changesNothing[route.Path] || !onTrial() {
 		return false
 	}
-	refusal := onTrial()
-	if refusal == nil {
-		return false
-	}
-	writeMessage(w, r, http.StatusConflict, "UPDATE_TRIAL", refusal)
+	writeMessage(w, r, http.StatusConflict, "UPDATE_TRIAL", update.ErrTrial)
 	return true
 }
 
 // updateTrialPath is where the web UI asks whether an update is on trial.
 const updateTrialPath = "/api/v1/session/update-trial"
 
-// updateTrial says whether an update is on trial, to any signed-in human: no capability governs it. It is not in the session,
+// updateTrial says whether changes are refused, to any signed-in human: no capability governs it. It is not in the session,
 // as a read of that counts as activity, and the web UI asks this again and again.
 func (h *webAPI) updateTrial(w http.ResponseWriter, r *http.Request, source string) {
 	if r.Method != http.MethodGet {
@@ -52,16 +48,7 @@ func (h *webAPI) updateTrial(w http.ResponseWriter, r *http.Request, source stri
 	if _, _, _, _, _, ok := h.cookiePrincipal(w, r, source); !ok {
 		return
 	}
-	onTrial := false
-	if h.coordinator.readTrial != nil {
-		var err error
-		if onTrial, err = h.coordinator.readTrial(); err != nil {
-			slog.ErrorContext(r.Context(), "whether an update is on trial cannot be told", "error", err)
-			writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE", msg.New(updateStatusUnavailable))
-			return
-		}
-	}
-	writeJSON(w, r, http.StatusOK, map[string]bool{"onTrial": onTrial})
+	writeJSON(w, r, http.StatusOK, map[string]bool{"onTrial": h.coordinator.onTrial != nil && h.coordinator.onTrial()})
 }
 
 // noteFaults has PID 1 write down each minute what fails on the box, which a later update's trial leaves out: the engine's

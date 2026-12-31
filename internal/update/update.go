@@ -25,7 +25,7 @@ const (
 // ErrBusy is returned when the engine is applying configuration or realizing, so the box is not idle.
 var ErrBusy = errors.New("the system is busy")
 
-// The realize verb's exit statuses for ErrLocked, ErrBusy and ErrTrial (or ErrUnreadable), which systemd-run --wait passes on to the engine.
+// The realize verb's exit statuses for ErrLocked, ErrBusy and ErrTrial, which systemd-run --wait passes on to the engine.
 const (
 	ExitLocked = 75
 	ExitBusy   = 76
@@ -39,7 +39,7 @@ func ExitCode(err error) int {
 		return ExitLocked
 	case errors.Is(err, ErrBusy):
 		return ExitBusy
-	case errors.Is(err, ErrTrial), errors.Is(err, ErrUnreadable):
+	case errors.Is(err, ErrTrial):
 		return ExitTrial
 	}
 	return 1

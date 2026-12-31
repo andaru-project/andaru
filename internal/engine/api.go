@@ -149,8 +149,8 @@ type handlerDeps struct {
 	stateDir         string
 	// ruleNames are the names of the rules and port forwards by ID, for the firewall log.
 	ruleNames func(context.Context) (map[string]string, error)
-	// onTrial says why nothing may change (update.Refusal); nil is never.
-	onTrial func() *msg.Error
+	// onTrial says that an update is on trial; nil is never.
+	onTrial func() bool
 }
 
 func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI, hostnameAPI, notificationsAPI, aliasesAPI http.Handler) http.Handler {

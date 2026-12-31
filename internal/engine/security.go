@@ -548,10 +548,8 @@ type securityCoordinator struct {
 	stateDir   string
 	// standby says this node is a standby, which writes no provider account; nil on a node that is always active.
 	standby func() bool
-	// onTrial says why nothing may change (update.Refusal), when no sign-in writes a provider account either; nil is never.
-	onTrial func() *msg.Error
-	// readTrial says whether an update is on trial, for who shows it, or why that cannot be told; nil is never.
-	readTrial func() (bool, error)
+	// onTrial says that an update is on trial, during which no sign-in writes a provider account either; nil is never.
+	onTrial func() bool
 }
 
 type operationExecution struct {
