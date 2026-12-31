@@ -29,7 +29,8 @@ const (
 	oidcCallbackPath = oidcPath + "/callback"
 	// oidcLogoutPath is the back-channel logout URL, which the provider itself posts to.
 	oidcLogoutPath = oidcPath + "/logout"
-	maxLogoutBody  = 16 << 10
+	// MaxLogoutBody is the largest body that the engine reads before it knows who asks.
+	MaxLogoutBody = 16 << 10
 	// webAttemptCookie ties a sign-in in progress to the browser that began it. It is Lax, because the provider's site
 	// begins the navigation that brings the person back.
 	webAttemptCookie = "__Host-andaru_oidc"
@@ -318,7 +319,7 @@ func (h *webAPI) endProviderSessions(w http.ResponseWriter, r *http.Request, sou
 	if len(r.Header.Values("Origin")) != 0 {
 		return errors.New("the request has an Origin, so a browser sent it")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBody)
+	r.Body = http.MaxBytesReader(w, r.Body, MaxLogoutBody)
 	err := r.ParseForm()
 	tokens := r.PostForm["logout_token"]
 	if err != nil || len(tokens) != 1 {

@@ -82,9 +82,7 @@ func TestOneClientIsLimited(t *testing.T) {
 		{"192.0.2.2", 1, 1},
 		{"2001:db8::1", 5, 3},
 		{"2001:db8::ffff:2", 5, 3}, // its neighbour in the /64
-		{"2001:db8::3", 5, 3},
-		{"2001:db8::4", 5, 3},
-		{"2001:db8::5", 1, 0}, // the /64 has the share of four
+		{"2001:db8::3", 1, 0},      // the /64 has the share of two
 		{"2001:db8:0:1::1", 1, 1},
 	} {
 		if n := len(connect(t, l, step.address, step.tried)); n != step.accepted {
@@ -126,31 +124,52 @@ func TestAllClientsTogetherAreLimited(t *testing.T) {
 	}
 }
 
+// slowFlush is an answer whose client takes its data only once taken is closed.
+type slowFlush struct {
+	http.ResponseWriter
+	taken chan struct{}
+}
+
+func (w slowFlush) Flush() { <-w.taken }
+
 func TestRequestsAreLimited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l, end := newLimiter("requests", 2, 100), make(chan struct{})
-		h := l.Handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-end }), func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
-		ask := func(from string) *httptest.ResponseRecorder {
-			r := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.LocalAddrContextKey, at(box)), "GET", "/", nil)
-			r.RemoteAddr = at(from).String()
-			w := httptest.NewRecorder()
-			w.Code = 0 // not answered yet
-			go h.ServeHTTP(w, r)
+		l, end, taken := newLimiter("requests", 2, 100), make(chan struct{}), make(chan struct{})
+		h := l.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			<-end
+			if r.URL.Path == "/panic" {
+				panic("handler")
+			}
+		}))
+		// ask reports whether the request was cut off by now; one that waits or was answered was not.
+		ask := func(from, path string) bool {
+			r := httptest.NewRequestWithContext(context.WithValue(t.Context(), http.LocalAddrContextKey, at(box)), "GET", path, nil)
+			r.RemoteAddr, r.ProtoMajor = at(from).String(), 2
+			cut := false
+			go func() {
+				defer func() { cut = recover() == http.ErrAbortHandler }()
+				h.ServeHTTP(slowFlush{httptest.NewRecorder(), taken}, r)
+			}()
 			synctest.Wait()
-			return w
+			return cut
 		}
 		for _, step := range []struct {
-			from string
-			code int
-		}{{"192.0.2.1", 0}, {"192.0.2.1", 0}, {"192.0.2.1", http.StatusTooManyRequests}, {"192.0.2.2", 0}, {box, 0}, {box, 0}, {box, 0}} {
-			if w := ask(step.from); w.Code != step.code {
-				t.Fatalf("%s: %d, want %d", step.from, w.Code, step.code)
+			from, path string
+			cut        bool
+		}{{"192.0.2.1", "/", false}, {"192.0.2.1", "/", false}, {"192.0.2.1", "/", true}, {"192.0.2.2", "/panic", false}, {box, "/", false}, {box, "/", false}, {box, "/", false}} {
+			if cut := ask(step.from, step.path); cut != step.cut {
+				t.Fatalf("%s: cut off: %v, want %v", step.from, cut, step.cut)
 			}
 		}
 		close(end)
 		synctest.Wait()
-		if w := ask("192.0.2.1"); w.Code == http.StatusTooManyRequests || l.all != 0 {
-			t.Fatalf("after all have ended: %d, %d counted", w.Code, l.all)
+		if l.all != 2 || !ask("192.0.2.1", "/") {
+			t.Fatalf("%d counted, want the 2 whose clients have not taken the answer", l.all)
+		}
+		close(taken)
+		synctest.Wait()
+		if l.all != 0 || ask("192.0.2.1", "/") {
+			t.Fatalf("%d counted after all have ended", l.all)
 		}
 	})
 }
@@ -165,7 +184,7 @@ func TestRefusalsAreLoggedOnceAMinute(t *testing.T) {
 		connect(t, l, "192.0.2.1", 50)
 		time.Sleep(time.Minute)
 		connect(t, l, "192.0.2.1", 50)
-		if n := strings.Count(log.String(), "\n"); n != 2 || !strings.Contains(log.String(), "client=192.0.2.1/32") {
+		if n := strings.Count(log.String(), "\n"); n != 2 || !strings.Contains(log.String(), "limit_of=192.0.2.1/32 client=192.0.2.1") {
 			t.Fatalf("%d lines:\n%s", n, log.String())
 		}
 	})

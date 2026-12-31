@@ -196,8 +196,8 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 		WriteTimeout:      180 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		// What a connection may send before anything reads it; the default is 1 MiB.
-		HTTP2:    &http.HTTP2Config{MaxReceiveBufferPerConnection: 64 << 10},
+		// What one connection may ask at once, and send before anything reads it; the defaults are 250 and 1 MiB.
+		HTTP2:    &http.HTTP2Config{MaxConcurrentStreams: 100, MaxReceiveBufferPerConnection: 64 << 10},
 		ErrorLog: log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{
 			MinVersion:     tls.VersionTLS13,
@@ -333,10 +333,7 @@ func newHandler(backendSocket, assetsDirectory string, origins, hosts map[string
 		}
 		serveIndex(w, r, assetsDirectory)
 	})
-	limited := connlimit.Requests().Handler(validatePublicRequest(router, origins, hosts), func(w http.ResponseWriter, _ *http.Request) {
-		writePublicError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "Too many requests are open. Try again later.")
-	})
-	return securityHeaders(limited), nil
+	return connlimit.Requests().Handler(securityHeaders(validatePublicRequest(router, origins, hosts))), nil
 }
 
 // cspNoncePlaceholder is the nonce the build writes into index.html (vite.config.ts, html.cspNonce): each page

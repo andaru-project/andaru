@@ -19,8 +19,8 @@ import (
 const maxProxyBody = 17 << 20
 
 // bodyStart is how much of a request's body arrives before the request gets a connection to the engine, of which there
-// are few: more than any body that the engine reads before it knows who asks (maxLogoutBody, 16 KiB, is the largest).
-const bodyStart = 17 << 10
+// are few: more than any body that the engine reads before it knows who asks.
+const bodyStart = engine.MaxLogoutBody + 1
 
 type sourceKey struct{}
 
@@ -49,6 +49,7 @@ func newProxy(backendSocket string) http.Handler {
 			request.SetURL(&url.URL{Scheme: "http", Host: "unix"})
 			request.Out.Host = request.In.Host
 			stripUntrustedMetadata(request.Out.Header)
+			request.Out.Header.Del("Expect") // its body has begun to arrive
 			request.Out.Header.Set(engine.WebSourceHeader, request.In.Context().Value(sourceKey{}).(string))
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {

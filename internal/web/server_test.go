@@ -584,21 +584,24 @@ func TestOneClientsRequestsAreLimited(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ask := func() *httptest.ResponseRecorder {
-			r := httptest.NewRequest(http.MethodGet, "https://box/api/v1/session", nil)
-			w := httptest.NewRecorder()
-			w.Code = 0 // not answered yet
-			go h.ServeHTTP(w, r)
-			return w
+		cut := 0
+		ask := func() {
+			defer func() {
+				if recover() == http.ErrAbortHandler {
+					cut++
+				}
+			}()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://box/api/v1/session", nil))
 		}
 		for range 256 {
-			ask()
+			go ask()
 		}
 		synctest.Wait()
-		last := ask()
-		synctest.Wait()
-		if last.Code != http.StatusTooManyRequests || last.Header().Get("Strict-Transport-Security") == "" {
-			t.Fatalf("one request too many: %d %v", last.Code, last.Header())
+		if cut != 0 {
+			t.Fatalf("%d of 256 requests cut off", cut)
+		}
+		if ask(); cut != 1 {
+			t.Fatal("one request too many was not cut off")
 		}
 	})
 }
@@ -609,31 +612,32 @@ func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
 		engineListener := newMemListener()
 		previous := dialBackend
 		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
-		engine := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/v1/refused" {
 				_ = http.NewResponseController(w).EnableFullDuplex() // as the engine does
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 			body, err := io.ReadAll(r.Body)
-			_, _ = fmt.Fprintf(w, "%d bytes, %v", len(body), err)
+			_, _ = fmt.Fprintf(w, "%d bytes, %v%s", len(body), err, r.Header.Get("Expect"))
 		})}
-		go func() { _ = engine.Serve(engineListener) }()
+		go func() { _ = backend.Serve(engineListener) }()
 		end := make(chan struct{})
-		defer func() { close(end); synctest.Wait(); _ = engine.Close(); synctest.Wait(); dialBackend = previous }()
+		defer func() { close(end); synctest.Wait(); _ = backend.Close(); synctest.Wait(); dialBackend = previous }()
 		h := newProxy("/unused")
 		ask := func(path string, body io.Reader, length int64) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/"+path, body)
 			r.ContentLength = length
+			r.Header.Set("Expect", "100-continue") // answered here, and not once more by the engine
 			w := httptest.NewRecorder()
 			go h.ServeHTTP(w, r)
 			return w
 		}
 		for range 100 { // more than the connections to the engine
-			ask("session", io.MultiReader(strings.NewReader("{"), waitReader(end)), 1000)
-			ask("refused", io.MultiReader(strings.NewReader(strings.Repeat("x", 2*bodyStart)), waitReader(end)), 1<<20)
+			ask("session", io.MultiReader(strings.NewReader(strings.Repeat("x", engine.MaxLogoutBody-1)), waitReader(end)), engine.MaxLogoutBody)
+			ask("refused", io.MultiReader(strings.NewReader(strings.Repeat("x", 2*bodyStart)), waitReader(end)), 100_000)
 		}
-		time.Sleep(time.Second) // the transport gives up a connection whose request is unfinished after a moment
+		time.Sleep(time.Second) // on the bubble's clock: net/http closes a connection with an unfinished request after half of it
 		for _, size := range []int{0, 10, 100_000} {
 			w := ask("session", strings.NewReader(strings.Repeat("x", size)), int64(size))
 			synctest.Wait()
