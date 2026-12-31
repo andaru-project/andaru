@@ -496,6 +496,23 @@ it('confirms an apply whose own request never got an answer', async () => {
 
 describe('a late answer to Apply', () => {
   const rolledBack = apply({ id: '2', savedVersion: '5', state: 'rolled_back' });
+  it('leaves Roll back alone, and hides no later apply', async () => {
+    let answerApply: (response: Response) => void = () => {};
+    let answerRollback: (response: Response) => void = () => {};
+    routes({ 'POST /api/v1/applies': () => new Promise<Response>((resolve) => { answerApply = resolve; }), 'POST /api/v1/applies/2/rollback': () => new Promise<Response>((resolve) => { answerRollback = resolve; }) });
+    const { rerender } = show(unapplied);
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+    rerender(heardOf(waiting));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+    await act(async () => { answerApply(failure(503, 'REALIZE_UNAVAILABLE', 'The apply machinery is unavailable; inspect the engine journal.')()); });
+    expect(screen.getByRole('button', { name: 'Roll back' })).toBeDisabled();
+    await act(async () => { answerRollback(jsonResponse(200, rolledBack)); });
+    expect(await screen.findByText('Apply 2: Rolled back.')).toBeInTheDocument();
+    // Another session applies the same version.
+    rerender(heardOf(apply({ id: '3', savedVersion: '5', state: 'activating' }), rolledBack));
+    expect(screen.getByRole('status', { name: 'Activating' })).toBeInTheDocument();
+  });
+
   // The first Apply hangs; its apply 2 is rolled back, and Apply is pressed again.
   const applyTwice = async (second: () => Response | Promise<Response>) => {
     const answers: Array<(response: Response) => void> = [];
@@ -557,6 +574,24 @@ it('drops a refusal once its version is applied after all, and never hides the f
   expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   expect(screen.getByRole('status', { name: 'The last apply failed' })).toBeInTheDocument();
   rerender(heardOf(apply({ id: '3', savedVersion: '5', state: 'confirmed' }), failed));
+  expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+});
+
+it.each([['while it waited', true], ['at once', false]])('says that an apply of the refused version was rolled back, heard of %s', async (_, heardWaiting) => {
+  routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied.') });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  // Another session applies it after all.
+  if (heardWaiting) {
+    rerender(heardOf(waiting));
+    expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+    // Its way back takes a while.
+    rerender(heardOf({ ...waiting, state: 'activating', reason: { message: 'fallback', key: 'generation.requested' } }));
+    expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+  }
+  rerender({ ...unapplied, applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'rolled_back' }), apply({})] } });
+  expect(screen.getByRole('status', { name: 'The last apply was rolled back' })).toBeInTheDocument();
   expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
 });
 

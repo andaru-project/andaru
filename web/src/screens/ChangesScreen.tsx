@@ -276,8 +276,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const applyShown = detail && changes;
-  // An apply that came after says what became of a lost one, and one of the same version disproves the refusal.
-  const answered = refusal && [latest, ...state.applies.items].some((item) => item && newer(item.id, refusal.lastApply) && (refusal.lost || (refusal.waits && progress(item) === 2) || (item.savedVersion === refusal.version && (item.state === 'awaiting_confirmation' || item.state === 'confirmed'))));
+  // An apply that came after says what became of a lost one, and one of the same version that went live disproves the refusal,
+  // for good: it must not come back over the notice that this apply was rolled back.
+  const answered = refusal && [latest, ...state.applies.items].some((item) => item && newer(item.id, refusal.lastApply) && (refusal.lost || (refusal.waits && progress(item) === 2) || (item.savedVersion === refusal.version && ['awaiting_confirmation', 'confirmed', 'rolled_back'].includes(item.state))));
+  if (answered) setRefusal(null);
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
   const awaiting = latest?.state === 'awaiting_confirmation';
