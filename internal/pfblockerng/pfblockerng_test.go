@@ -1132,7 +1132,7 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
-	content, _ := s.File(secrets, DNSOff)
+	content, _ := s.File(secrets, DNSForward)
 	write := map[string]string{"settings": content}
 	for code, networks := range countries {
 		write["geoip/cc/"+code+"_v4.txt"] = networks

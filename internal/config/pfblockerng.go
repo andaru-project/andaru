@@ -126,8 +126,9 @@ type pfbSlot struct {
 	Minute  int `json:"minute"`
 }
 
-// pfbFeed is a feed, which any list of its family, or any DNS list, may refer to. A feed of Core's catalog has the catalog's ID, and Core takes
-// its source and script from there. Any other has a random one, and a variant of a catalog feed names it in CatalogFeed.
+// pfbFeed is a feed, which any list of its family, or any DNS list, may refer to. A feed of Core's catalog has the catalog's
+// ID, and Core takes its source and script from there. Any other has a random one, and a variant of a catalog feed names it in
+// CatalogFeed.
 type pfbFeed struct {
 	identity
 	Family string `json:"family,omitempty"`
@@ -259,11 +260,8 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 
 // realized says whether Core has the section: a list is on. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return p.ipListOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
-}
-
-func (p *pfbSettings) ipListOn() bool {
-	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
+	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
+		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
 }
 
 // pfbFeeds says whether c holds feeds, whose IDs their creator may give.
@@ -305,7 +303,7 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 			out[l.ID] = []int{l.family()}
 		}
 	}
-	if p.IPSettings != nil && p.ipListOn() {
+	if p.IPSettings != nil && p.realized() {
 		for _, class := range p.IPSettings.Combined {
 			out["combined:"+class] = []int{4, 6}
 		}
@@ -322,7 +320,7 @@ func (p *pfbSettings) searchable(family string) []address {
 		}
 	}
 	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Alias Native.
-	if p.IPSettings != nil && p.ipListOn() {
+	if p.IPSettings != nil && p.realized() {
 		for _, class := range p.IPSettings.Combined {
 			name := "pfBlockerNG " + class
 			if class == "native" {

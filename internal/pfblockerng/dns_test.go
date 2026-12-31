@@ -1,0 +1,195 @@
+package pfblockerng
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+func dnsEntry(n int, action DNSAction) string {
+	return `{"kind":"feed","ref":"` + feedID(n) + `","enabled":true,"action":"` + string(action) + `"}`
+}
+
+// namesDeclaration has only DNS lists on: each content of a Custom List, each action, a feed that no list has, and an IP list
+// that is off while a combined list is asked for.
+var namesDeclaration = `{"pfblockerng":{
+	"dnsFeeds":[
+		{"id":"` + feedID(1) + `","name":"Ads","kind":"custom","content":"domains","text":"ads.example\n"},
+		{"id":"` + feedID(2) + `","name":"Patterns","kind":"custom","content":"regex","text":"^track[0-9]+\\.\n"},
+		{"id":"` + feedID(3) + `","name":"Zones","kind":"custom","content":"tlds","text":"zip\n"},
+		{"id":"` + feedID(4) + `","name":"Allowed","kind":"custom","content":"domains","text":"good.ads.example\n"},
+		{"id":"` + feedID(5) + `","name":"Four","kind":"custom","content":"domains","text":"v4only.example\n"},
+		{"id":"` + feedID(6) + `","name":"Unused","kind":"download","source":"https://x.example/","format":"auto","state":"enabled"}],
+	"dnsLists":[
+		{"id":"dnl_1","name":"Ads","enabled":true,"entries":[` + dnsEntry(1, DNSDeny) + `,` + dnsEntry(2, DNSDeny) + `,` + dnsEntry(3, DNSDeny) + `,` + dnsEntry(4, DNSPermit) + `]},
+		{"id":"dnl_2","name":"IPv4_only","enabled":true,"entries":[` + dnsEntry(5, DNSNoAAAA) + `]},
+		{"id":"dnl_3","name":"Off","enabled":false,"entries":[]}],
+	"ipLists":[{"id":"ipl_1","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{},"entries":[]}],
+	"ipSettings":{"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`
+
+// The document has the DNS lists that are on and off, with the feeds apart, and turns blocking on while one is on.
+func TestDNSLists(t *testing.T) {
+	s, err := Read(json.RawMessage(namesDeclaration))
+	if err != nil || s == nil {
+		t.Fatal(s, err)
+	}
+	doc := s.document(func(string) string { return "" }, DNSOff)
+	feeds, groups := doc["feeds/dnsbl"]["feeds"].([]any), doc["feeds/dnsbl"]["groups"].([]any)
+	if len(feeds) != 6 || len(groups) != 3 || len(doc["feeds/ipv4"]["feeds"].([]any)) != 0 {
+		t.Fatalf("%v %v", feeds, groups)
+	}
+	for i, content := range []string{"domains", "regex", "tlds", "domains", "domains", "domains"} {
+		if f := feeds[i].(map[string]any); f["id"] != feedID(i+1) || f["content"] != content {
+			t.Errorf("feed %d: %v", i, f)
+		}
+	}
+	for i, action := range []string{"unbound", "unbound", "Disabled"} {
+		if g := groups[i].(map[string]any); g["action"] != action {
+			t.Errorf("group %d: %v", i, g)
+		}
+	}
+	if e := groups[1].(map[string]any)["entries"].([]any)[0]; !reflect.DeepEqual(e, map[string]any{"kind": "feed", "ref": feedID(5), "enabled": true, "action": "noaaaa"}) {
+		t.Errorf("%v", e)
+	}
+	policy := doc["policy/dnsbl"]
+	if policy["enabled"] != true || policy["logBlocks"] != false || len(policy["groups"].([]any)) != 3 {
+		t.Errorf("%v", policy)
+	}
+	for _, g := range policy["groups"].([]any) {
+		if g.(map[string]any)["logBlocks"] != false {
+			t.Errorf("logs each block: %v", g)
+		}
+	}
+	if policy := read(t).document(func(string) string { return "" }, DNSForward)["policy/dnsbl"]; policy["enabled"] != false {
+		t.Errorf("without a DNS list: %v", policy)
+	}
+}
+
+// Core makes the DNS lists only while it answers DNS, so an Update must follow once it does, and none when only the way it asks
+// changes.
+func TestDNSListsRevision(t *testing.T) {
+	revision := func(dns DNS, change func(*Settings)) uint64 {
+		t.Helper()
+		s, err := Read(json.RawMessage(namesDeclaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(s)
+		content, _ := s.File(nil, dns)
+		f, err := ReadFile([]byte(content))
+		if err != nil || !f.Lists {
+			t.Fatalf("%+v %v", f, err)
+		}
+		return f.Revision
+	}
+	same := func(*Settings) {}
+	was := revision(DNSForward, same)
+	if revision(DNSRecursive, same) != was || revision(DNSOff, same) == was {
+		t.Error("the revision does not follow whether Core answers DNS, and that alone")
+	}
+	for what, c := range map[string]struct {
+		change  func(*Settings)
+		follows bool
+	}{
+		"a feed that no list has": {func(s *Settings) { s.DNSFeeds[5].Source = "https://y.example/" }, false},
+		"a list that is off":      {func(s *Settings) { s.DNSLists[2].Name = "Other" }, false},
+		"a line":                  {func(s *Settings) { s.DNSFeeds[0].Text = "other.example" }, true},
+		"an action":               {func(s *Settings) { s.DNSLists[0].Entries[0].Action = DNSPermit }, true},
+		"an entry turned off":     {func(s *Settings) { s.DNSLists[0].Entries[1].Enabled = false }, true},
+		"the order":               {func(s *Settings) { slices.Reverse(s.DNSLists) }, true},
+	} {
+		if (revision(DNSForward, c.change) != was) != c.follows {
+			t.Errorf("%s: the revision follows it is %v", what, !c.follows)
+		}
+	}
+}
+
+func TestDNSPaths(t *testing.T) {
+	s, err := Read(json.RawMessage(namesDeclaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const p = "/pfblockerng"
+	for field, want := range map[string]string{
+		"feeds/dnsbl.groups[1].name":              p + "/dnsLists/1/name",
+		"feeds/dnsbl.groups[0].entries[2].action": p + "/dnsLists/0/entries/2/action",
+		"feeds/dnsbl.feeds[1].text":               p + "/dnsFeeds/1/text",
+		"feeds/dnsbl.feeds[1].content":            p + "/dnsFeeds/1/content",
+		"feeds/dnsbl.feeds[6].text":               p,
+		"feeds/dnsbl.groups[3].name":              p,
+	} {
+		if got := s.path(field); got != want {
+			t.Errorf("%s: %s, not %s", field, got, want)
+		}
+	}
+	s.DNSFeeds[5].Headers = []Header{{Name: "X-A"}, {Name: "Host"}}
+	if got := s.header(p+"/dnsFeeds/5/credential", "reserved_header", "Host"); got != p+"/dnsFeeds/5/headers/1/name" {
+		t.Errorf("a refused header: %s", got)
+	}
+}
+
+// Each thing that Core alone refuses of a DNS list, as Core says it.
+func TestCheckDNSCodes(t *testing.T) {
+	c, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/dnsbl.feeds[0].text","message":"x","code":"typed_line","params":{"line":2,"value":"no such"}},
+		{"field":"feeds/dnsbl.feeds[1].text","message":"x","code":"typed_regex","params":{"line":1,"detail":"missing )"}},
+		{"field":"feeds/dnsbl.groups[0].entries[1].action","message":"x","code":"no_aaaa_source"},
+		{"field":"feeds/dnsbl.feeds[4].text","message":"x","code":"no_aaaa_line","params":{"line":3,"value":"*.x.example"}}]}'; exit 1`)
+	r, err := c.Check(t.Context(), json.RawMessage(namesDeclaration), nil)
+	if err != nil || r == nil {
+		t.Fatal(r, err)
+	}
+	want := []Problem{
+		{"/pfblockerng/dnsFeeds/0/text", msg.New(typedDNSLine).With(map[string]any{"line": 2, "value": "no such"})},
+		{"/pfblockerng/dnsFeeds/1/text", msg.New(typedRegex).With(map[string]any{"line": 1, "detail": "missing )"})},
+		{"/pfblockerng/dnsLists/0/entries/1/action", msg.New(typedNoAAAA)},
+		{"/pfblockerng/dnsFeeds/4/text", msg.New(typedNoAAAALine).With(map[string]any{"line": 3, "value": "*.x.example"})},
+	}
+	if !reflect.DeepEqual(r.Problems, want) {
+		t.Errorf("%+v", r.Problems)
+	}
+}
+
+// The Core named by PFB_CORE takes the DNS lists, makes them in an Update, and refuses what the declaration's check leaves to it.
+func TestRealCoreDNSLists(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	c := Checker{Program: program, File: "/nowhere/settings.json"}
+	// Core makes a combined list also while no IP list is on.
+	r, err := c.Check(t.Context(), json.RawMessage(namesDeclaration), nil)
+	if err != nil || len(r.Problems) != 0 || !slices.Equal(r.Sets, []Set{{"pfB_Deny_Aggregated_v4", 4, "combined:deny"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	s, err := Read(json.RawMessage(namesDeclaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures, err := updatedCore(t, program, s, nil).Failures(t.Context()); err != nil || len(failures) != 0 {
+		t.Errorf("%+v %v", failures, err)
+	}
+	for _, wrong := range []struct {
+		from, to, path string
+		key            msg.Key
+	}{
+		{`ads.example\n"},`, `ads.example\nno such\n"},`, "/dnsFeeds/0/text", typedDNSLine},
+		{`"^track[0-9]+\\.\n"`, `"track("`, "/dnsFeeds/1/text", typedRegex},
+		{`v4only.example`, `||v4only.example^`, "/dnsFeeds/4/text", typedNoAAAALine},
+		{dnsEntry(2, DNSDeny), dnsEntry(2, DNSNoAAAA), "/dnsLists/0/entries/1/action", typedNoAAAA},
+		{`"name":"Ads","kind"`, `"name":"Ads","script":"dnsbl_pre_pfB_none.star","kind"`, "/dnsFeeds/0/script", scriptMissing},
+	} {
+		changed := strings.Replace(namesDeclaration, wrong.from, wrong.to, 1)
+		if changed == namesDeclaration {
+			t.Fatalf("%s is not there", wrong.from)
+		}
+		r, err := c.Check(t.Context(), json.RawMessage(changed), nil)
+		if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng"+wrong.path || r.Problems[0].Message.Key != wrong.key {
+			t.Errorf("%s: %+v %v", wrong.key, r, err)
+		}
+	}
+}

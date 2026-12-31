@@ -45,7 +45,7 @@ type applyReply struct {
 }
 
 // objectIDPattern is an object's ID. That of a feed of pfBlockerNG's is a UUID alone.
-var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|lsc|hok|fcr|ca|crt|tck|aca|aco)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|dnl|lsc|hok|fcr|ca|crt|tck|aca|aco)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.

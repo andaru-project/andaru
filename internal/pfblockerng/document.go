@@ -108,8 +108,8 @@ type FeedState string
 
 const feedEnabled FeedState = "enabled"
 
-// Feed is a feed, which any list of its family, or any DNS list, may refer to. Core takes the source and the script of one whose ID its catalog
-// has from there.
+// Feed is a feed, which any list of its family, or any DNS list, may refer to. Core takes the source and the script of one whose
+// ID its catalog has from there.
 type Feed struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`

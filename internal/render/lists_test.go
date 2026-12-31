@@ -288,6 +288,29 @@ func TestListsSettingsFile(t *testing.T) {
 }
 
 // A section with no list that is on renders what no section does.
+// A DNS list works only while pfB-DNS answers DNS. Without it the configuration still applies, with a warning.
+func TestDNSListsWithoutDNS(t *testing.T) {
+	for name, c := range map[string]struct {
+		fixture string
+		enabled bool
+		warns   bool
+	}{
+		"DNS off":              {"nat-port-forwards", true, true},
+		"DNS on":               {"services-recursive", true, false},
+		"DNS and the list off": {"nat-port-forwards", false, false},
+	} {
+		in := change(t, fixture(t, c.fixture), func(d map[string]any) {
+			d["pfblockerng"] = map[string]any{"dnsLists": []any{map[string]any{"id": "dnl_1", "name": "Off"}, map[string]any{"id": "dnl_2", "name": "Ads", "enabled": c.enabled}}}
+		})
+		in.Lists = ListsOf(in.Declaration, &pfblockerng.Report{}, nil)
+		got := render(t, in)
+		i := slices.IndexFunc(got.Findings, func(f Finding) bool { return f.Code == "DNS_LISTS_WITHOUT_DNS" })
+		if (i >= 0) != c.warns || c.warns && (got.Findings[i].Severity != "warning" || got.Findings[i].Path != "/pfblockerng/dnsLists/1") {
+			t.Errorf("%s: %+v", name, got.Findings)
+		}
+	}
+}
+
 func TestListsOff(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{}}]}`)
 	if in.Lists != nil || !reflect.DeepEqual(render(t, in), render(t, fixture(t, "filter-two-zones"))) {
