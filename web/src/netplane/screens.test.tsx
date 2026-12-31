@@ -496,6 +496,12 @@ describe('PortFaceplate', () => {
       expect(counts()).toEqual(['0 U · 3 T', '3 U · 0 T']);
     });
 
+    it('is listed with the VLANs of a group that has no problem', () => {
+      vlansPage([port(10), ...members, bond]);
+      expect(screen.getAllByText(/^:l/).map((name) => name.closest('tr')?.querySelector('td')?.textContent)).toEqual(expect.arrayContaining(['Switch:lan3lag2', 'Switch:lan4lag2']));
+      expect(screen.queryByTitle(/cannot reach/)).not.toBeInTheDocument();
+    });
+
     it('is marked when the untagged VLAN of the group does not reach its gateway', () => {
       vlansPage([port(10), ...members, bond, { ...bond, device_id: 'sw3' }], false);
       fireEvent.click(screen.getByRole('switch', { name: 'Anomalies only' }));
