@@ -3755,6 +3755,7 @@
   "engine.render.services.dhcpWithoutDns": "Clients get no DNS server: the DNS service does not serve this segment and none is listed.",
   "engine.render.services.dnsLinkLocal": "In recursive mode the DNS service cannot answer on the segment {segment}, whose IPv4 addresses are all link-local (169.254.x.x). Add an IPv4 address outside 169.254.x.x to the segment, uncheck the segment under Network › DNS, or choose Forward to upstreams there.",
   "engine.render.services.dnsNotApplied": "This firewall's /etc/resolv.conf is not managed by systemd-resolved, so the firewall itself does not use the DNS service; the LAN does.",
+  "engine.render.services.dnsUpstreamSelf": "The DNS service answers on {address} itself, so it cannot use this address as an upstream server. Choose another upstream server.",
   "engine.render.services.kea6Missing": "The DHCPv6 server is not installed; install the kea and kea-hooks packages.",
   "engine.render.services.keaMissing": "The DHCP server is not installed; install the kea and kea-hooks packages.",
   "engine.render.services.unboundMissing": "The DNS service is not installed; install the unbound package.",

@@ -26,6 +26,7 @@ const (
 	servicesDnsNotApplied                msg.Key = "render.services.dnsNotApplied"
 	servicesKea6Missing                  msg.Key = "render.services.kea6Missing"
 	servicesDnsLinkLocal                 msg.Key = "render.services.dnsLinkLocal"
+	servicesDnsUpstreamSelf              msg.Key = "render.services.dnsUpstreamSelf"
 	servicesKeaMissing                   msg.Key = "render.services.keaMissing"
 	servicesUnboundMissing               msg.Key = "render.services.unboundMissing"
 )
@@ -324,9 +325,13 @@ func (r *renderer) services() {
 			}
 		}
 		lines = append(lines, "forward-zone:", `	name: "."`)
-		for _, u := range d.DNS.Upstreams {
+		for i, u := range d.DNS.Upstreams {
 			upstream := pfblockerng.Upstream{Address: u.Address}
 			addr := u.Address
+			// A save refuses the segment's first address. The one served instead is refused here, as a saved configuration has to load.
+			if own := strings.TrimSuffix(addr, ":53"); !tls && slices.Contains(listeners, "\tinterface: "+own) {
+				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": own}))
+			}
 			if ap, err := netip.ParseAddrPort(u.Address); err == nil {
 				addr = fmt.Sprintf("%s@%d", ap.Addr(), ap.Port())
 			}
