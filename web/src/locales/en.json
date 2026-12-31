@@ -6379,7 +6379,7 @@
   "pfb.ipSettings.place.intro": "Where the rules of the groups stand among the other rules of the firewall. Rules that keep management access working always come first.",
   "pfb.ipSettings.place.permit": "A Permit group never opens the services of the firewall itself, such as SSH or a VPN. To open one to the addresses of a group, make it an Alias group and use it in a rule of your own on {place}.",
   "pfb.ipSettings.place.title": "Firewall 'Auto' rule order",
-  "pfb.ipSettings.place.warning": "Deny groups then do not filter forwarded ports. For traffic that arrives, they block nothing that your own rules did not allow anyway, as the firewall drops the rest. They still count it, and still block the firewall's own outgoing traffic.",
+  "pfb.ipSettings.place.warning": "Deny groups then do not filter forwarded ports. For traffic that arrives, they block nothing that your own rules allow, and the firewall drops the rest anyway. They still count the rest, and still block the firewall's own outgoing traffic.",
   "pfb.ipSettings.proxy.check": "Enter the address of the proxy.",
   "pfb.ipSettings.proxy.help": "Downloads go through a proxy server. rsync feeds do not use it.",
   "pfb.ipSettings.proxy.label": "Use a proxy",
