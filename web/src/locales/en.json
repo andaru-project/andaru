@@ -1763,7 +1763,7 @@
   "dns.local.domain": "Local domain",
   "dns.local.domainHelp": "Domain suffix for local hostnames and registered DHCP leases (defaults to home.arpa).",
   "dns.local.register": "Register DHCP leases in local DNS",
-  "dns.local.registerHelp": "Publishes the hostnames of active DHCPv4 and DHCPv6 leases under the local domain. Static leases with a hostname are always published.",
+  "dns.local.registerHelp": "Publishes the hostnames of active DHCPv4 and DHCPv6 leases under the local domain, on the segments that DNS serves. Static leases with a hostname and an address are published there even when this is off.",
   "dns.local.search": "Search domains",
   "dns.local.searchHelp": "Optional comma-separated DNS search list (up to 8 domains).",
   "dns.local.title": "Local names & DHCP leases",

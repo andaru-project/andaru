@@ -312,6 +312,23 @@ describe('DhcpScreen', () => {
     ]);
   });
 
+  it('warns that DHCPv4 clients get no DNS server only where DNS does not serve the segment', async () => {
+    const open = async (segments: string[]) => {
+      fetchRoutes({
+        '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns: { mode: 'recursive', segments } } },
+        '/api/v1/status/leases': sampleLeases,
+      });
+      const { unmount } = renderDhcp(fullCaps);
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv4 on guest' }));
+      const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: guest' }));
+      const seen = { warns: drawer.queryByText('No DNS server configured') !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
+      unmount();
+      return seen;
+    };
+    expect(await open(['seg_lan'])).toEqual({ warns: true, handsOut: '192.168.1.1, 1.1.1.1' });
+    expect(await open(['seg_guest'])).toEqual({ warns: false, handsOut: '192.168.20.1' });
+  });
+
   it('offers Andaru DNS to DHCPv6 clients only where the segment has a fixed IPv6 address', async () => {
     const at = (addresses: string[]) => ({ ...sampleSnapshot, value: { ...sampleSnapshot.value,
       dns: { mode: 'recursive', segments: ['seg_guest'] },

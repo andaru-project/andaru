@@ -104,6 +104,16 @@ describe('DnsScreen', () => {
     expect(screen.queryByText('DHCP default')).not.toBeInTheDocument();
   });
 
+  it('says DHCP default for a ticked segment that only DHCPv6 hands the address out on', async () => {
+    const dhcp6 = [{ id: 'd6', name: 'lan', segment: 'seg_lan', ranges: [] }] as unknown as Snapshot['value']['dhcp6'];
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dhcp: [], dhcp6 } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByText('DHCP default')).toBeInTheDocument();
+  });
+
   it('reads again when the first read failed', async () => {
     let fails = true;
     fetchRoutes({
