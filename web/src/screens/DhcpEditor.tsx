@@ -426,7 +426,7 @@ export function DhcpEditor({
                     label={t('dhcp.editor.network.search')}
                     description={isV4
                       ? t('dhcp.editor.network.searchHint4')
-                      : t('dhcp.editor.network.searchHint6', { domain: localDomain })}
+                      : snapshot.value.dns ? t('dhcp.editor.network.searchHint6Local', { domain: localDomain }) : t('dhcp.editor.network.searchHint6')}
                     placeholder={example.search}
                     value={common.domainSearch}
                     error={errors.get('domainSearch')}
