@@ -155,10 +155,12 @@ async function pinnedKey(pin) {
   return createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
 }
 
-const args = [ANDARU_FINGERPRINT ? `--ignore-certificate-errors-spki-list=${await pinnedKey(ANDARU_FINGERPRINT)}` : '--ignore-certificate-errors'];
+// An empty value is a pin that went missing on the way, and matches nothing.
+const pinned = ANDARU_FINGERPRINT !== undefined;
+const args = [pinned ? `--ignore-certificate-errors-spki-list=${await pinnedKey(ANDARU_FINGERPRINT)}` : '--ignore-certificate-errors'];
 if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
-const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: !ANDARU_FINGERPRINT });
+const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: !pinned });
 await context.route('**/*', serve);
 const page = await context.newPage();
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`); });
