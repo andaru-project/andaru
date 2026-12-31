@@ -32,6 +32,7 @@ import {
   findingsForDevice,
   getSfpAlerts,
   portLabel,
+  isUnverified,
 } from '../vlanUtils';
 
 const number = new Intl.NumberFormat(locale);
@@ -64,6 +65,7 @@ export function OverviewScreen({
   const findings = flow?.findings ?? [];
   // No report yet, or one over no devices as none was read so far: VLAN health is unknown, not clean.
   const flowLoaded = flow != null && devices.length > 0;
+  const unverified = flowLoaded && flow.vlans.some(isUnverified);
 
   const unread = useUnread();
   // These have no device in the state to show as offline.
@@ -151,13 +153,13 @@ export function OverviewScreen({
           <Text
             size="xl"
             fw={700}
-            c={leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : vlanReading === 'failed' ? undefined : vlanReading === 'reading' || !flowLoaded ? 'dimmed' : 'green'}
+            c={leakCount > 0 ? 'red' : findings.length > 0 ? 'orange' : vlanReading === 'failed' ? undefined : vlanReading === 'reading' || !flowLoaded || unverified ? 'dimmed' : 'green'}
           >
             {findings.length > 0
               ? t('netplane.overview.kpi.issues', { count: findings.length })
               : vlanReading !== 'read'
                 ? <><Text span inherit c={vlanReading === 'failed' ? 'orange' : undefined}><ReadingMark reading={vlanReading} /></Text> {readingText(vlanReading)}</>
-                : t(flowLoaded ? 'netplane.overview.kpi.clean' : 'netplane.overview.kpi.unavailable')}
+                : t(unverified ? 'netplane.vlanFlow.inspector.unverified' : flowLoaded ? 'netplane.overview.kpi.clean' : 'netplane.overview.kpi.unavailable')}
           </Text>
           <FindingCounts
             findings={findings}

@@ -1130,9 +1130,11 @@ export interface CatalogArgs {
   "changes.applying.title": Record<never, never>;
   "changes.awaiting.deadlineLeft": { deadline: string | number; remaining: string | number };
   "changes.awaiting.live": { deadline: string | number; version: string | number };
+  "changes.awaiting.live.standby": { deadline: string | number; version: string | number };
   "changes.awaiting.lost": { deadline: string | number };
   "changes.awaiting.show": Record<never, never>;
   "changes.awaiting.top": Record<never, never>;
+  "changes.awaiting.top.standby": Record<never, never>;
   "changes.collectionOrder": { collection: string | number };
   "changes.column.field": Record<never, never>;
   "changes.column.live": Record<never, never>;
@@ -3333,6 +3335,7 @@ export interface CatalogArgs {
   "netplane.unit.watts": { value: string | number };
   "netplane.vlanFlow.allClean": Record<never, never>;
   "netplane.vlanFlow.allLabel": Record<never, never>;
+  "netplane.vlanFlow.allUnverified": Record<never, never>;
   "netplane.vlanFlow.column.coreFabric": { column: string | number };
   "netplane.vlanFlow.column.distribution": { column: string | number };
   "netplane.vlanFlow.column.endpoints": { column: string | number };
@@ -3390,6 +3393,7 @@ export interface CatalogArgs {
   "netplane.vlanFlow.inspector.reached": Record<never, never>;
   "netplane.vlanFlow.inspector.select": Record<never, never>;
   "netplane.vlanFlow.inspector.title": Record<never, never>;
+  "netplane.vlanFlow.inspector.unverified": Record<never, never>;
   "netplane.vlanFlow.inspector.unverifiedHops": Record<never, never>;
   "netplane.vlanFlow.l2Only": Record<never, never>;
   "netplane.vlanFlow.legend.deadEnd": Record<never, never>;

@@ -32,6 +32,7 @@ import {
   findHopForFinding,
   findingKey,
   getVlanColor,
+  isUnverified,
   modeShort,
   portLabel,
   vlanLabel,
@@ -172,7 +173,9 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
           <FindingCounts
             findings={findings}
             empty={vlans.length === 0 ? undefined : reading === 'read'
-              ? <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge>
+              ? vlans.some(isUnverified)
+                ? <Badge size="xs" variant="outline" color="gray" h="auto" styles={{ label: { whiteSpace: 'normal' } }}>{t('netplane.vlanFlow.allUnverified')}</Badge>
+                : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge>
               : <ReadingBadge reading={reading} text={t('netplane.reading.noProblems')} />}
           />
         </Group>
@@ -224,7 +227,9 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             ) : activeVlan && (
               activeUnread.length > 0
                 ? <ReadingBadge reading={readingOf(activeUnread)} />
-                : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
+                : isUnverified(activeVlan)
+                  ? <Badge size="xs" variant="outline" color="gray">{t('netplane.vlanFlow.inspector.unverified')}</Badge>
+                  : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
             )}
           </CardHeader>
 
@@ -292,7 +297,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                 <Text fw={700} size="sm">{vlanLabel(vlansById, activeVlan.id, true)}</Text>
                 <Text size="sm" c="dimmed">
                   {activeUnread.length > 0 ? vlanReadingText(activeVlan.id, activeUnread) : t('netplane.vlanFlow.inspector.noFindings', { vlan: activeVlan.id })}
-                  {activeUnread.length === 0 && activeVlan.hops.some((h) => h.state === 'unverified')
+                  {activeUnread.length === 0 && isUnverified(activeVlan)
                     ? ` ${t('netplane.vlanFlow.inspector.unverifiedHops')}`
                     : ''}
                 </Text>

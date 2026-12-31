@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
@@ -19,6 +19,7 @@ import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey, lagGroupOf, withGroupVlans } from './vlanUtils';
+import { badgeColor } from '../test/badge';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -1158,6 +1159,32 @@ describe('the first read of the fleet', () => {
   it('calls nothing clean in a fleet without VLANs', () => {
     wrap(<VlanFlowScreen flow={emptyFlow} state={emptyState} topology={emptyTopology} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
     expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
+  });
+
+  it('calls a VLAN clean only when all its links say which VLANs they carry', () => {
+    const vlan = (id: number, state: 'carried' | 'unverified') => ({ id, name: '', gateways: [], devices: ['a', 'b'], reached: [], access_ports: [], ssids: [], clients: 0, hops: [{ edge_id: `e${id}`, from_id: 'a', to_id: 'b', kind: 'wireless_uplink', from_mode: 'unknown' as const, to_mode: 'unknown' as const, state, from_tagged: [], to_tagged: [] }] });
+    const show = (...vlans: ReturnType<typeof vlan>[]) => {
+      cleanup();
+      wrap(<VlanFlowScreen flow={{ ...emptyFlow, vlans }} state={emptyState} topology={emptyTopology} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
+    };
+    const sentence = /Some links do not say which VLANs they carry, a wireless uplink for example\./;
+    show(vlan(10, 'unverified'), vlan(20, 'carried'));
+    expect(badgeColor(screen.getByText('? No problems found'))).toBe('gray');
+    expect(badgeColor(screen.getByText('No problems found. Some links could not be checked.'))).toBe('gray');
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
+    wrap(<OverviewScreen state={{ ...emptyState, devices: [{ ...device, id: 'a' }] }} topology={emptyTopology} flow={{ ...emptyFlow, vlans: [vlan(10, 'unverified')] }} events={[]} sseConnected devicesById={new Map()} />);
+    const health = screen.getByRole('button', { name: /^VLAN health/ });
+    expect(within(health).getByText('? No problems found')).toBeInTheDocument();
+    expect(health.innerHTML).not.toContain('green');
+    expect(screen.queryByText('Clean')).not.toBeInTheDocument();
+    // Another VLAN is clean all the same.
+    show(vlan(10, 'carried'), vlan(20, 'unverified'));
+    expect(screen.getByText('✓ Clean end-to-end')).toBeInTheDocument();
+    expect(screen.getByText('No problems found. Some links could not be checked.')).toBeInTheDocument();
+    expect(screen.queryByText(sentence)).not.toBeInTheDocument();
+    show(vlan(10, 'carried'));
+    expect(screen.getByText('All VLANs clean')).toBeInTheDocument();
   });
 
   it('calls a VLAN clean once it was read', async () => {
