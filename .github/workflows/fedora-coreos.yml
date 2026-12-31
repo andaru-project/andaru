@@ -1,0 +1,38 @@
+name: Fedora CoreOS
+
+# Once a day, opens a pull request that moves the image to the newest stable release of Fedora CoreOS, for main and for the
+# newest release branch, so that a release which breaks Andaru shows there. Nothing merges it by itself.
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests".
+# GitHub starts the checks of such a pull request only after a person clicked "Approve workflows to run" on it.
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: fedora-coreos
+
+jobs:
+  move:
+    name: move the base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the branch and its commit
+      pull-requests: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # the release branches too
+          persist-credentials: false
+
+      - name: Open the pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          release=$(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/*' | sort -V | tail -n 1)
+          sh scripts/ci/move-fedora-coreos.sh main $release
