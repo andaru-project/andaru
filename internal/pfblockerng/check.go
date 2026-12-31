@@ -519,7 +519,7 @@ var (
 		"statesRemoval": "/killStates"}
 	entryFields  = map[string]string{"kind": "/kind", "ref": "/ref", "enabled": "/enabled"}
 	headerFields = map[string]string{"name": "/name", "value": "/value"}
-	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "text": "/text", "format": "/format", "url": "/source",
+	feedFields   = map[string]string{"catalogFeed": "/catalogFeed", "name": "/name", "state": "/state", "skipCertificateCheck": "/skipCertificateCheck", "allowOldTls": "/allowOldTls", "text": "/text", "format": "/format", "url": "/source",
 		"credentials": "/credential", "credential": "/credential", "basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers", "preScript": "/script",
 		"updateFrequency": "/update/every", "weekday": "/update/at/weekday", "hour": "/update/at/hour", "minute": "/update/at/minute", "bindAddress": "/downloadFrom"}
 	settingsFields = map[string]string{
