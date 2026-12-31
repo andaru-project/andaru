@@ -19,6 +19,7 @@ import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
 import { findingKey, lagGroupOf, withGroupVlans } from './vlanUtils';
+import { badgeColor } from '../test/badge';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -1160,7 +1161,7 @@ describe('the first read of the fleet', () => {
     expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
   });
 
-  it('calls no VLAN clean when a link does not say which VLANs it carries', () => {
+  it('calls a VLAN clean only when all its links say which VLANs they carry', () => {
     const vlan = (id: number, state: 'carried' | 'unverified') => ({ id, name: '', gateways: [], devices: ['a', 'b'], reached: [], access_ports: [], ssids: [], clients: 0, hops: [{ edge_id: `e${id}`, from_id: 'a', to_id: 'b', kind: 'wireless_uplink', from_mode: 'unknown' as const, to_mode: 'unknown' as const, state, from_tagged: [], to_tagged: [] }] });
     const show = (...vlans: ReturnType<typeof vlan>[]) => {
       cleanup();
@@ -1168,12 +1169,14 @@ describe('the first read of the fleet', () => {
     };
     const sentence = /Some links do not say which VLANs they carry, a wireless uplink for example\./;
     show(vlan(10, 'unverified'), vlan(20, 'carried'));
-    expect(screen.getByText('? No problems found')).toBeInTheDocument();
-    expect(screen.getByText('No problems found. Some links could not be checked.')).toBeInTheDocument();
+    expect(badgeColor(screen.getByText('? No problems found'))).toBe('gray');
+    expect(badgeColor(screen.getByText('No problems found. Some links could not be checked.'))).toBe('gray');
     expect(screen.getByText(sentence)).toBeInTheDocument();
     expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
     wrap(<OverviewScreen state={{ ...emptyState, devices: [{ ...device, id: 'a' }] }} topology={emptyTopology} flow={{ ...emptyFlow, vlans: [vlan(10, 'unverified')] }} events={[]} sseConnected devicesById={new Map()} />);
-    expect(within(screen.getByRole('button', { name: /^VLAN health/ })).getByText('? No problems found')).toBeInTheDocument();
+    const health = screen.getByRole('button', { name: /^VLAN health/ });
+    expect(within(health).getByText('? No problems found')).toBeInTheDocument();
+    expect(health.innerHTML).not.toContain('green');
     expect(screen.queryByText('Clean')).not.toBeInTheDocument();
     // Another VLAN is clean all the same.
     show(vlan(10, 'carried'), vlan(20, 'unverified'));
