@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -25,8 +26,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -138,6 +141,70 @@ func TestBearerAuth(t *testing.T) {
 			t.Fatalf("%v: %d %q", header, w.Code, w.Header())
 		}
 	}
+}
+
+// lineWriter has what a log writes, a line each.
+type lineWriter chan string
+
+func (w lineWriter) Write(line []byte) (int, error) { w <- string(line); return len(line), nil }
+
+// A wrong credential is logged with the client's address, and those of the minute after it are counted in one line. What
+// was sent is never logged.
+func TestWrongCredentialsAreLogged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lines := make(lineWriter, 10)
+		log := slog.New(slog.NewTextHandler(lines, nil))
+		h := Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, "", addonStub{}, log)
+		logged := func(when string, want ...string) {
+			t.Helper()
+			synctest.Wait()
+			var got []string
+			for len(lines) > 0 {
+				got = append(got, strings.TrimSpace(<-lines))
+			}
+			if len(got) != len(want) {
+				t.Fatalf("%s: logged %q, want %q", when, got, want)
+			}
+			for i := range want {
+				if !strings.Contains(got[i], "level=WARN") || !strings.HasSuffix(got[i], want[i]) {
+					t.Errorf("%s: logged %q, want %q", when, got[i], want[i])
+				}
+			}
+		}
+		one := `msg="andaru-metrics: refused a wrong credential" client=192.0.2.1`
+		more := `msg="andaru-metrics: refused more wrong credentials in the last minute" count=%d last_client=%s`
+
+		get(t, h, "GET", "/", nil) // a browser's first request
+		get(t, h, "GET", "/", basic("prom", "pw"))
+		logged("no wrong credential")
+		var asked sync.WaitGroup
+		for range 5 {
+			asked.Go(func() { get(t, h, "GET", "/", basic("typed-here", "guess")) })
+		}
+		asked.Wait()
+		logged("the first of 5", one)
+		time.Sleep(time.Minute - 1)
+		other := httptest.NewRequest("GET", "/", nil)
+		other.RemoteAddr = "[2001:db8::2]:50000"
+		other.Header.Set("Authorization", "Bearer guess")
+		h.ServeHTTP(httptest.NewRecorder(), other)
+		logged("within the minute")
+		time.Sleep(1)
+		logged("after the minute", fmt.Sprintf(more, 5, "2001:db8::2"))
+		get(t, h, "GET", "/", basic("prom", "guess"))
+		logged("within the next minute")
+		time.Sleep(time.Minute - 1)
+		logged("at the end of the next minute")
+		time.Sleep(1)
+		logged("after the next minute", fmt.Sprintf(more, 1, "192.0.2.1"))
+		time.Sleep(time.Minute)
+		logged("after a quiet minute")
+		get(t, h, "GET", "/", basic("prom", "guess"))
+		logged("another first", one)
+		get(t, h, "GET", "/", basic("prom", "guess"))
+		time.Sleep(time.Minute)
+		logged("the minute after it", fmt.Sprintf(more, 1, "192.0.2.1"))
+	})
 }
 
 const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n" +
