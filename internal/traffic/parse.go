@@ -192,6 +192,9 @@ func isBroadcastOrMulticast(a netip.Addr, prefixes []netip.Prefix) bool {
 }
 
 func parsePortNumber(s string) bool {
+	if s == "" || strings.Trim(s, "0123456789") != "" {
+		return false
+	}
 	n, err := strconv.Atoi(s)
 	return err == nil && n >= 1 && n <= 65535
 }

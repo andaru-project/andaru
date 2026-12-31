@@ -629,7 +629,8 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 	rMany := sim(t, baseConfig(), traffic.Request{
 		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "many.example", DstPort: intPtr(443), ResolveUpstream: true,
 	}, func(in *traffic.Input) { in.Core = coreMany })
-	if rMany.Verdict != traffic.VerdictUnknown || !hasWarning(rMany, "warning.targetsTruncated") {
+	if rMany.Verdict != traffic.VerdictUnknown || !hasWarning(rMany, "warning.targetsTruncated") ||
+		rMany.DecidedBy != nil || rMany.Steps[len(rMany.Steps)-1].Status != traffic.StatusUnknown {
 		t.Fatalf("truncated >16 accepted targets must yield unknown + warning.targetsTruncated: %+v", rMany)
 	}
 
@@ -691,7 +692,7 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 	}
 
 	// 15. Hostile destinations: control chars and out-of-range URL ports fail validation; URL userinfo is stripped.
-	for _, bad := range []string{"evil\x00.com", "evil\v.com", "evil\x7f.com", "https://example.com:999999999/", "https://example.com:0/"} {
+	for _, bad := range []string{"evil\x00.com", "evil\v.com", "evil\x7f.com", "https://example.com:999999999/", "https://example.com:0/", "https://example.com:+443/"} {
 		if _, err := traffic.Simulate(t.Context(), traffic.Input{Declaration: mustJSON(t, baseConfig())}, traffic.Request{
 			IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: bad, DstPort: intPtr(443),
 		}); err == nil {

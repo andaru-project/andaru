@@ -279,8 +279,19 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		(bestDelegated == nil || bestStatic.prefix.Bits() > bestDelegated.prefix.Bits()) &&
 		(bestUnreachable == nil || bestStatic.prefix.Bits() > bestUnreachable.prefix.Bits())
 	if staticWins {
-		if (isLinkLocalIPv6(src) || isLinkLocalIPv6(dst)) && bestStatic.segment.ID != sc.ingressSegment.ID {
-			return linkLocalCross(bestStatic.segment)
+		if isLinkLocalIPv6(src) || isLinkLocalIPv6(dst) {
+			if bestStatic.prefix.Bits() == 0 {
+				id := "route:link-local:default"
+				sc.meta[id] = ruleMeta{
+					code:        "routing.linkLocalDefault",
+					ref:         &ObjectRef{Collection: "routing"},
+					verdictCode: "verdict.linkLocal",
+				}
+				return []fwsim.Route{{ID: id, Kind: fwsim.RouteNone}}
+			}
+			if bestStatic.segment.ID != sc.ingressSegment.ID {
+				return linkLocalCross(bestStatic.segment)
+			}
 		}
 		id := "route:static:" + bestStatic.route.ID
 		ez, zName := sc.zoneBadge(bestStatic.segment.Zone)

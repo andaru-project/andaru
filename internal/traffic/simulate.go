@@ -236,18 +236,32 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 			Params: map[string]any{"target": resp.Target},
 			Ref:    resp.DecidedBy,
 		}
-		if n := len(resp.Steps); n > 0 && resp.Steps[n-1].Stage == StageVerdict {
-			resp.Steps[n-1] = dnsVerdict
-		} else {
-			resp.Steps = append(resp.Steps, dnsVerdict)
-		}
+		replaceVerdictStep(&resp, dnsVerdict)
 	case dnsUnknown || slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict == VerdictUnknown }):
 		resp.Verdict = VerdictUnknown
 		resp.VerdictCode = "label.unknown"
+		if primary.Verdict != VerdictUnknown {
+			resp.DecidedBy = nil
+			replaceVerdictStep(&resp, Step{
+				ID:     "verdict",
+				Stage:  StageVerdict,
+				Status: StatusUnknown,
+				Code:   "verdict.dnsUnknown",
+				Params: map[string]any{"target": resp.Target},
+			})
+		}
 	case len(traces) == 1:
 		if truncated && primary.Verdict == VerdictAccept {
 			resp.Verdict = VerdictUnknown
 			resp.VerdictCode = "label.unknown"
+			resp.DecidedBy = nil
+			replaceVerdictStep(&resp, Step{
+				ID:     "verdict",
+				Stage:  StageVerdict,
+				Status: StatusUnknown,
+				Code:   "verdict.targetsTruncated",
+				Params: map[string]any{"limit": maxDomainTargets},
+			})
 		} else {
 			resp.Verdict = primary.Verdict
 			resp.VerdictCode = primary.VerdictCode
@@ -260,6 +274,14 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		case allAccept && truncated:
 			resp.Verdict = VerdictUnknown
 			resp.VerdictCode = "label.unknown"
+			resp.DecidedBy = nil
+			replaceVerdictStep(&resp, Step{
+				ID:     "verdict",
+				Stage:  StageVerdict,
+				Status: StatusUnknown,
+				Code:   "verdict.targetsTruncated",
+				Params: map[string]any{"limit": maxDomainTargets},
+			})
 		case allAccept:
 			resp.Verdict = VerdictAccept
 			resp.VerdictCode = "label.allowed"
@@ -275,6 +297,14 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		}
 	}
 	return resp, nil
+}
+
+func replaceVerdictStep(resp *Response, step Step) {
+	if n := len(resp.Steps); n > 0 && resp.Steps[n-1].Stage == StageVerdict {
+		resp.Steps[n-1] = step
+		return
+	}
+	resp.Steps = append(resp.Steps, step)
 }
 
 func domainCoreUnavailable(mode Mode, target string) Response {
