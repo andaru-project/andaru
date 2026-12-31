@@ -193,11 +193,12 @@ export function DhcpEditor({
   const localDomain = snapshot.value.dns?.localDomain || 'home.arpa';
   const v4Info = isV4 ? servedIpv4(target.segment) : null;
   const v6Static = !isV4 ? servedIpv6Static(target.segment) : null;
-  // The address that a blank field hands out: DNS serves the segment, and the segment has a fixed address.
-  const dnsAddress = snapshot.value.dns?.segments.includes(target.segment.id) ? (isV4 ? v4Info?.own : servedDnsIpv6(target.segment)) : undefined;
+  const dnsServes = Boolean(snapshot.value.dns?.segments.includes(target.segment.id));
+  // The address that a blank field hands out: DNS serves the segment, and the segment has a fixed address here.
+  const dnsAddress = dnsServes ? (isV4 ? v4Info?.own : servedDnsIpv6(target.segment)) : undefined;
   const raMode = !isV4 ? raModeOf(target.segment) : 'disabled';
   const showRaWarning = !isV4 && draft6.ranges.some((r) => r.first.trim() || r.last.trim()) && raMode !== 'managed' && raMode !== 'assisted';
-  const showNoDnsWarning = isV4 && !dnsAddress && !draft4.dnsServers.trim();
+  const showNoDnsWarning = isV4 && !dnsServes && !draft4.dnsServers.trim();
 
   function showValidationErrors(fields: Map<string, string>) {
     setErrors(fields);

@@ -208,7 +208,7 @@ it('says how the resolver answers when it serves no network segment', async () =
   expect(within(region).getByText('Enabled for the virtual addresses resolver.')).toBeInTheDocument();
 });
 
-it('reads settings that are missing or point nowhere as off', async () => {
+it('reads settings that are missing or point nowhere as off, but a resolver as enabled', async () => {
   routes({ links: [], segments: [lan], zones: [], dhcp: [{ id: 'd1', name: 'gone', segment: 's_gone', ranges: [] }], dns: { mode: 'recursive', segments: ['s_gone'] }, rules: [rule('Off', false)], nat: { outbound: { mode: 'none' } } });
   // A resolver that points nowhere is still on.
   mount(confirmed);

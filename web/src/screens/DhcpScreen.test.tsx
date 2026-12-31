@@ -329,6 +329,20 @@ describe('DhcpScreen', () => {
     expect(await open(['seg_guest'])).toEqual({ warns: false, handsOut: '192.168.20.1' });
   });
 
+  it('does not say that DNS leaves out a segment that it serves but this node has no link for', async () => {
+    const { value } = sampleSnapshot;
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...value, segments: value.segments.map((s) => (s.id === 'seg_lan' ? { ...s, link: undefined, addressing: undefined } : s)), dhcp: [{ ...existingDhcp4, dnsServers: undefined }] } },
+      '/api/v1/config/dhcp/dhp_lan': { value: { ...existingDhcp4, dnsServers: undefined }, version: '1' },
+      '/api/v1/status/leases': sampleLeases,
+    });
+    renderDhcp(fullCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit DHCPv4 on lan' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: lan' }));
+    expect(drawer.getByLabelText('DNS servers')).toHaveValue('');
+    expect(drawer.queryByText('No DNS server configured')).not.toBeInTheDocument();
+  });
+
   it('offers Andaru DNS to DHCPv6 clients only where the segment has a fixed IPv6 address', async () => {
     const at = (addresses: string[]) => ({ ...sampleSnapshot, value: { ...sampleSnapshot.value,
       dns: { mode: 'recursive', segments: ['seg_guest'] },

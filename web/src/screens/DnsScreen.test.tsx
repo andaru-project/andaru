@@ -91,7 +91,7 @@ describe('DnsScreen', () => {
   });
 
   it('says DHCP default only for a ticked segment with an address that DHCP can hand out', async () => {
-    const dhcp6 = [{ id: 'd6', name: 'guest', segment: 'seg_guest', ranges: [] }] as unknown as Snapshot['value']['dhcp6'];
+    const dhcp6 = [{ id: 'd6', name: 'guest', segment: 'seg_guest', ranges: [] }];
     fetchRoutes({
       '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dhcp6 } },
       '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: { ...existingDns, segments: ['seg_lan', 'seg_guest'] } },
@@ -104,8 +104,19 @@ describe('DnsScreen', () => {
     expect(screen.queryByText('DHCP default')).not.toBeInTheDocument();
   });
 
+  it('does not say DHCP default for a segment that this node has no link for', async () => {
+    const segments = sampleSnapshot.value.segments.map((s) => (s.id === 'seg_lan' ? { ...s, link: undefined, addressing: undefined } : s));
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByRole('checkbox', { name: /lan/ })).toBeChecked();
+    expect(screen.queryByText('DHCP default')).not.toBeInTheDocument();
+  });
+
   it('says DHCP default for a ticked segment that only DHCPv6 hands the address out on', async () => {
-    const dhcp6 = [{ id: 'd6', name: 'lan', segment: 'seg_lan', ranges: [] }] as unknown as Snapshot['value']['dhcp6'];
+    const dhcp6 = [{ id: 'd6', name: 'lan', segment: 'seg_lan', ranges: [] }];
     fetchRoutes({
       '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dhcp: [], dhcp6 } },
       '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: existingDns },
