@@ -141,9 +141,13 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const end = ahead ? answer.end : state?.windowEnd;
   const awaitingId = useId();
   const [confirmWindow, setConfirmWindow] = useState('120');
-  const [busy, setBusy] = useState('');
-  // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
-  const [applying, setApplying] = useState('');
+  // sent is the request that runs: Apply of a saved version, when after was the newest apply this page knew, or an answer to
+  // one apply. It counts until its apply has ended: the request can hang for minutes on a connection the apply cut.
+  const [sent, setSent] = useState<{ action: 'apply'; version: string; after: string } | { action: 'confirmation' | 'rollback'; id: string } | null>(null);
+  const ended = sent && state?.applies.items.some((item) => ['confirmed', 'rolled_back', 'failed'].includes(item.state) && (sent.action === 'apply' ? item.savedVersion === sent.version && newer(item.id, sent.after) : item.id === sent.id));
+  const busy = sent && !ended ? sent.action : '';
+  // A reload meanwhile reviews another version than the one that is applied.
+  const applying = sent?.action === 'apply' && !ended ? sent.version : '';
   // message is about one apply, and goes with it.
   const [message, setMessage] = useState({ apply: '', text: '' });
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -203,13 +207,15 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     wasConnected.current = connected;
   }, [connected, reconnect]);
 
-  // press counts Apply, Confirm and Roll back: an answer to Apply that comes after a later one says nothing new.
+  // press counts Apply, Confirm and Roll back: an answer that comes after a later one says nothing new.
   const press = useRef(0);
 
   async function apply(reviewed: string) {
     const mine = ++press.current;
-    setBusy('apply');
-    setApplying(reviewed);
+    // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
+    const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
+    const last = newer(seen[1], seen[0]) ? seen[1] : seen[0];
+    setSent({ action: 'apply', version: reviewed, after: last });
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     try {
@@ -224,11 +230,9 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       if (mine !== press.current) return;
       const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
-      // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
-      const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
-      // But it can be the one that was in the way, which the shell has yet to see end.
+      // One that only the review knew can be the one that was in the way, which the shell has yet to see end.
       const waits = code === 'APPLY_IN_PROGRESS';
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: !waits && newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -238,29 +242,26 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         reportError(error, onSessionLost, refuse);
       }
     } finally {
-      if (mine === press.current) {
-        setBusy('');
-        setApplying('');
-      }
+      if (mine === press.current) setSent(null);
       onChanged();
     }
   }
 
   async function finish(id: string, action: 'confirmation' | 'rollback') {
-    press.current++;
-    setBusy(action);
-    setApplying('');
+    const mine = ++press.current;
+    setSent({ action, id });
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     try {
       const result = await api.finishApply(id, action);
       const text = describe(result);
+      if (mine !== press.current) return;
       setAnswer({ apply: result, end: windowEnd(result, performance.now()) });
       setMessage({ apply: id, text });
     } catch (error) {
-      reportError(error, onSessionLost, (text) => setMessage({ apply: id, text }));
+      if (mine === press.current) reportError(error, onSessionLost, (text) => setMessage({ apply: id, text }));
     } finally {
-      setBusy('');
+      if (mine === press.current) setSent(null);
       onChanged();
       void reloadReview();
     }
@@ -284,7 +285,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   if (answered) {
     setRefusal(null);
     // The apply whose answer was lost is this page's own: its wait takes the focus like one that was answered.
-    if (refusal.lost && answered.savedVersion === refusal.version) setAnswer({ apply: answered });
+    if (refusal.lost && answered.savedVersion === refusal.version && !answered.standby) setAnswer({ apply: answered });
   }
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -314,7 +315,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {/* Unless the refusal of the same version says it, below. */}
-      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && !(refusalAlert && refusal.version === latest.savedVersion) && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && !(refusalAlert && refusal.version === latest.savedVersion && !latest.standby) && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}

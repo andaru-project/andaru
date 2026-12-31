@@ -20,19 +20,20 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   const notice = state ? pendingNotice(state) : null;
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
-  const [busy, setBusy] = useState(false);
+  // busy is the apply that a request is out for: one that hangs says nothing about the next apply.
+  const [busyID, setBusyID] = useState('');
   // An error belongs to the apply it was about; another apply's notice does not show it.
   const [error, setError] = useState({ apply: '', message: '' });
 
   async function finish(id: string, action: 'confirmation' | 'rollback') {
-    setBusy(true);
+    setBusyID(id);
     setError({ apply: '', message: '' });
     try {
       await api.finishApply(id, action);
     } catch (requestError) {
       reportError(requestError, onSessionLost, (message) => setError({ apply: id, message }));
     } finally {
-      setBusy(false);
+      setBusyID((current) => current === id ? '' : current);
       onChanged();
     }
   }
@@ -54,6 +55,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
     return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
   }
   const { apply } = notice;
+  const busy = busyID === apply.id;
   return (
     <Alert color="orange" role="status" title={t('pending.awaiting', { time: apply.deadline ? clock(apply.deadline, timeZone) : t('pending.unknownTime') })}>
       <Group>
