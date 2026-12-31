@@ -1333,6 +1333,11 @@ export interface CatalogArgs {
   "dashboard.notSaved": Record<never, never>;
   "dashboard.notifications.more": Record<never, never>;
   "dashboard.notifications.title": Record<never, never>;
+  "dashboard.pfb.left": { time: string | number };
+  "dashboard.pfb.more": Record<never, never>;
+  "dashboard.pfb.started": { time: string | number };
+  "dashboard.pfb.title": Record<never, never>;
+  "dashboard.pfb.unlocked": { count: number };
   "dashboard.prefixes.delegated": Record<never, never>;
   "dashboard.prefixes.noPrefix": Record<never, never>;
   "dashboard.prefixes.noRoom": { names: string | number };

@@ -5,6 +5,7 @@ import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
 import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
+import { failed, partsDown, result, state } from '../pfbState';
 import { familyName, feedCheck, feedPath, pfbClasses, pfbDefaultSettings, pfbForced, slotLabel, type PfbClass, type PfbFailure, type PfbForced, type PfbSlot, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
@@ -68,23 +69,6 @@ function waitReason(s: PfbStatus, timeZone: string): string {
   return t('pfb.update.wait.due');
 }
 
-// result is how the last Update ended: one that succeeded while lists or feeds are still failing did not wholly. Core keeps
-// a failure's first time, so one older than the Update is still open after it.
-function result(s: PfbStatus): { key: 'success' | 'failed' | 'skipped' | 'partly' | 'unknown'; color: string } {
-  const r = s.update?.result;
-  if (r === 'success') return (s.failures ?? []).some(Boolean) ? { key: 'partly', color: 'orange' } : { key: 'success', color: 'green' };
-  if (r === 'failed') return { key: 'failed', color: 'red' };
-  if (r === 'skipped') return { key: 'skipped', color: 'gray' };
-  return { key: 'unknown', color: 'gray' };
-}
-
-// state is the sentence that the page opens with while both parts of pfBlockerNG run: what goes on, else how the last Update ended.
-function state(s: PfbStatus): string {
-  if (s.updating) return t('pfb.update.state.updating');
-  if (s.waiting) return t('pfb.update.state.waiting');
-  return s.update ? t(`pfb.update.state.${result(s).key}`) : t('pfb.update.last.none');
-}
-
 // scheduleText says what the saved settings schedule, and that they are only the saved ones unless they are known to be in effect: the
 // next check follows the running ones.
 function scheduleText(ip: { scheduledUpdates: boolean; updateAt: PfbSlot }, savedOnly: boolean): string {
@@ -92,9 +76,16 @@ function scheduleText(ip: { scheduledUpdates: boolean; updateAt: PfbSlot }, save
   return t(savedOnly ? 'pfb.update.schedule.savedOn' : 'pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) });
 }
 
-// failed says how much fails now: how many feeds, each of which can fail in two ways at once, when nothing else does.
-function failed(failures: PfbFailure[]): string {
-  return failures.every((f) => f.kind === 'feed') ? t('pfb.update.failedFeeds', { count: new Set(failures.map((f) => f.id)).size }) : t('pfb.update.failures', { count: failures.length });
+// LastUpdate says why and when the last Update started, and how it ended unless state says that already.
+export function LastUpdate({ status: s }: { status: PfbStatus }) {
+  const timeZone = useTimeZone();
+  if (!s.update) return null;
+  return (
+    <Group gap="xs">
+      <Text size="sm">{t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>
+      {!s.updating && (s.waiting || partsDown(s).length > 0) && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
+    </Group>
+  );
 }
 
 export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpdateScreenProps) {
@@ -158,7 +149,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
           {(s) => {
             if (!s) return null;
             const failures = s.failures ?? [];
-            const down = (['core', 'outpost'] as const).filter((part) => !s[part]);
+            const down = partsDown(s);
             const held = s.applyPending || s.updating;
             return (
             <Stack>
@@ -172,13 +163,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
                     {down.map((part) => <Text size="sm" key={part}>{t(`pfb.update.state.${part}OffText`)}</Text>)}
                     {s.waiting && <Text size="sm">{waitReason(s, timeZone)}</Text>}
                     {unapplied && <Text size="sm">{t('pfb.update.unapplied')}</Text>}
-                    {s.update && (
-                      <Group gap="xs">
-                        <Text size="sm">{t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })}</Text>
-                        {/* The heading says how it ended, unless it says something else. */}
-                        {!s.updating && (s.waiting || down.length > 0) && <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>}
-                      </Group>
-                    )}
+                    <LastUpdate status={s} />
                     {s.update?.result === 'skipped' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.skippedText')}</Text>}
                     {s.update?.result === 'failed' && !s.updating && <Text size="sm" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
                     {failures.length > 0 && <Group><Anchor href="#pfb-failures" size="sm">{failed(failures)}</Anchor></Group>}

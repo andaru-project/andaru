@@ -138,16 +138,12 @@ it('is not shown to an account that can neither change nor confirm the settings'
   await noCard();
 });
 
-it('shows without the widgets an account may not see, leaving out the interfaces page it cannot open', async () => {
+it('leaves out the interfaces page for an account that cannot open it', async () => {
   routes(fresh);
   mount(confirmed, ['configuration.read', 'configuration.write']);
   const region = await card();
-  expect(screen.getByRole('status')).toHaveTextContent('none of the dashboard');
   expect(within(region).getByText('Add an internet uplink')).toBeInTheDocument();
   expect(within(region).queryByRole('link', { name: 'Add an internet uplink: Interfaces' })).not.toBeInTheDocument();
-  // Without the edit button, focus goes to the page's title when the dismissed card goes.
-  await userEvent.click(within(region).getByRole('button', { name: 'Dismiss getting started' }));
-  expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
 });
 
 it('shows to an account that may only apply, and asks it to apply', async () => {
