@@ -188,10 +188,17 @@ it('names the country of a pfBlockerNG list where its entry changed', () => {
   expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Germany › enabled', 'on', 'off']]);
 });
 
+it('names the entries of a pfBlockerNG list that moved', () => {
+  const [feed, country] = [{ kind: 'feed', ref: 'fee_1' }, { kind: 'country', ref: 'DE' }];
+  const list = (...entries: object[]) => ({ pfblockerng: { ipFeeds: [{ id: 'fee_1', name: 'Drop', family: 'ipv4' }], ipLists: [{ id: 'ipl_1', name: 'Threats', family: 'ipv4', entries }] } });
+  show(list(feed, country), list(country, feed), ['pfblockerng.ipLists', 'ipl_1']);
+  expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries', 'Drop (pfBlockerNG IPv4 feed), Germany', 'Germany, Drop (pfBlockerNG IPv4 feed)']]);
+});
+
 it('shows a certificate that was revoked by its serial', () => {
-  const ca = (...serials: string[]) => ({ pki: { cas: [{ id: 'ca_1', name: 'Home', crl: { number: serials.length, revoked: serials.map((serial) => ({ serial, revokedAt: '2026-12-31T10:00:00Z' })) } }] } });
+  const ca = (...serials: string[]) => ({ pki: { cas: [{ id: 'ca_1', name: 'Home', crl: { nextUpdate: `2027-01-0${serials.length}`, revoked: serials.map((serial) => ({ serial, revokedAt: '2026-12-31T10:00:00Z' })) } }] } });
   show(ca('0a'), ca('0a', '0b'), ['pki.cas', 'ca_1']);
-  expect(within(screen.getByRole('group')).getAllByRole('row').slice(1).map(cells)).toEqual([['crl › number', '1', '2'], ['crl › revoked › 0b › serial', 'Not set', '0b'], ['crl › revoked › 0b › revokedAt', 'Not set', '2026-12-31T10:00:00Z']]);
+  expect(within(screen.getByRole('group')).getAllByRole('row').slice(1).map(cells)).toEqual([['crl › nextUpdate', '2027-01-01', '2027-01-02'], ['crl › revoked › 0b › serial', 'Not set', '0b'], ['crl › revoked › 0b › revokedAt', 'Not set', '2026-12-31T10:00:00Z']]);
 });
 
 it('shows where a new entry stands in a list whose order counts', () => {

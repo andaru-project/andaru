@@ -377,7 +377,11 @@ export function resolveReferences(value: unknown, names: Map<string, string>, co
   const allowed = referencePaths[collection];
   if (!allowed) return value;
   // Only an add-on's manifest says which of its settings refer to something, so there an ID that is known counts.
-  if (typeof value === 'string') return (allowed.has(path) || (collection === 'addons' && path.startsWith('settings.')) ? names.get(value) : undefined) ?? (countryPaths[collection] === path ? countryName(value) : value);
+  if (typeof value === 'string') {
+    // The order of a list's entries is that of what they refer to.
+    const at = path === 'entries' ? 'entries.ref' : path;
+    return (allowed.has(at) || (collection === 'addons' && at.startsWith('settings.')) ? names.get(value) : undefined) ?? (countryPaths[collection] === at ? countryName(value) : value);
+  }
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));
   }
