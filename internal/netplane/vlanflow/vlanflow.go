@@ -207,7 +207,8 @@ type analyzer struct {
 	names    map[string]string
 	// routers holds the devices that route: gateway capability or a router/gateway/firewall role.
 	routers map[string]bool
-	// peerOf maps each wired infrastructure port (LAG members included) to the far end of its link.
+	// peerOf maps each port with a wired link (LAG members included) to its far end, also when one device alone
+	// reports the link.
 	peerOf map[portKey]portKey
 	// adj is the infrastructure graph: each device's peers with the index of the edge into edges.
 	adj map[string][]peerEdge
@@ -696,7 +697,7 @@ func hopState(from, to Mode) HopState {
 }
 
 // leaks flags wired links whose two ends both report a PVID and disagree. It is a warning when one device alone
-// reports the link, as there may be none.
+// reports the link, as there may be none. Members of one LAG that disagree are critical all the same: that needs no link.
 func (a *analyzer) leaks() []Finding {
 	out := []Finding{}
 	pvidList := func(m membership) []int {

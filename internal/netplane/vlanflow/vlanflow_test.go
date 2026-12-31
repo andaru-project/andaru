@@ -184,9 +184,14 @@ func TestLinkOfOneReporter(t *testing.T) {
 	if !slices.Equal(ports(f), []string{"poe:port1"}) || leak(f) != SeverityWarn {
 		t.Errorf("only core reports it: access ports = %v, leak = %s", ports(f), leak(f))
 	}
-	// The port of the device that reports the link is still one.
+	// The port of the device that reports the link is no access port.
 	if p := vlan(t, f, 10).AccessPorts; len(p) != 1 || p[0].Link != "lan5" {
 		t.Errorf("access ports of VLAN 10 = %+v", p)
+	}
+	g.Edges[2].ReportedBy = "poe"
+	f = Analyze(state, g)
+	if p := vlan(t, f, 10).AccessPorts; len(ports(f)) != 0 || len(p) != 2 || p[0].Link != "lan2" {
+		t.Errorf("only poe reports it: access ports = %v and %+v", ports(f), p)
 	}
 	// Its trunk allows a VLAN that nobody behind it uses: no dead end.
 	state, g = chain([]model.Link{
