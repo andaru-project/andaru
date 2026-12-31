@@ -864,7 +864,7 @@ describe('PfbIPScreen', () => {
         return jsonResponse(200, now);
       },
       'PUT /api/v1/config/pfblockerng/ipSettings': () => {
-        now = { value: base, version: '5' };
+        now = { value: { ...base, place: 'ownBeforeDeny' }, version: '5' };
         return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
       },
     });
@@ -872,12 +872,12 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
-    await waitFor(() => expect(now.version).toBe('5'));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(await screen.findByText(/Click Reset to see what is saved/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
     release();
-    expect(await screen.findByText(/Click Reset to see what is saved/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('radio', { name: 'Your own rules before Deny lists' })).toBeChecked();
   });
 
   it('says on return to a tab that its save was refused meanwhile, and reads no unlocks while it is away', async () => {
