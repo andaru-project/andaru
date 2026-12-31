@@ -272,6 +272,8 @@ describe('VlanFlowScreen', () => {
   it('shows the finding when it belongs to the selected VLAN', () => {
     renderAt(20);
     expect(screen.getByText('Consequence')).toBeInTheDocument();
+    // Its row in the list says so in words, not only by its colour.
+    expect(screen.getByRole('button', { name: /↔/, pressed: true })).toBeInTheDocument();
   });
 });
 
