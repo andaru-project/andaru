@@ -376,29 +376,46 @@ func prefixOf(s string) netip.Prefix {
 	return p
 }
 
-// checkExternal reports a 1:1 external range holding an address the firewall's own traffic leaves from, and one on an uplink
+// masqueradeSource is the static address that the outbound masquerade leaves s from, as Linux picks it: the first whose
+// subnet holds the gateway, else the first, link-local ones left out. It is invalid without a gateway.
+func (s segment) masqueradeSource() (source netip.Addr) {
+	gateway, e := netip.ParseAddr(s.Addressing.IPv4.Gateway)
+	if e != nil {
+		return
+	}
+	for _, raw := range s.Addressing.IPv4.Addresses {
+		p, e := netip.ParsePrefix(raw)
+		if e != nil || p.Addr().IsLinkLocalUnicast() {
+			continue
+		}
+		if p.Contains(gateway) {
+			return p.Addr()
+		}
+		if !source.IsValid() {
+			source = p.Addr()
+		}
+	}
+	return
+}
+
+// checkExternal reports a 1:1 external range holding an address the firewall's traffic leaves from, and one on an uplink
 // subnet the firewall does not hold, which nothing would answer ARP for.
 func (f *filter) checkExternal(external netip.Prefix, path string) {
 	r := f.R
 	taken := func(a netip.Addr) {
 		r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": a.String()}))
 	}
-	// A save refuses a segment's first address only. The first of each further subnet, which the kernel holds as its
-	// primary there, is refused here, as a saved configuration has to load. A /32 is no other host's network.
 	declared := map[netip.Addr]bool{}
 	for _, s := range r.d.Segments {
-		subnets := map[netip.Prefix]bool{}
 		for _, raw := range s.Addressing.IPv4.Addresses {
-			p, e := netip.ParsePrefix(raw)
-			if e != nil {
-				continue
+			if p, e := netip.ParsePrefix(raw); e == nil {
+				declared[p.Addr()] = true
 			}
-			declared[p.Addr()] = true
-			if !p.IsSingleIP() && !subnets[p.Masked()] && external.Contains(p.Addr()) {
-				taken(p.Addr())
-				return
-			}
-			subnets[p.Masked()] = true
+		}
+		// A save refuses a segment's first address only. Another one is refused here, as a saved configuration has to load.
+		if source := s.masqueradeSource(); external.Contains(source) {
+			taken(source)
+			return
 		}
 	}
 	// One learned by DHCP or PPPoE is known only here.

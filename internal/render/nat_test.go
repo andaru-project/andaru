@@ -302,27 +302,32 @@ func TestOneToOneLearnedAddress(t *testing.T) {
 	}
 }
 
-// The kernel holds the first address of each subnet as its primary there, and the firewall's traffic to that subnet leaves
-// from it. A /32 is no other host's network.
-func TestOneToOneFirstAddressOfASubnet(t *testing.T) {
-	for external, refused := range map[string]bool{
-		"198.51.100.5":    true,
-		"198.51.100.4/30": true,
-		"198.51.100.6":    false,
-		"198.51.100.9":    false,
-		"10.0.1.29":       false,
+// The outbound masquerade leaves from the first address whose subnet holds the gateway, which 1:1 NAT may not take over.
+func TestOneToOneMasqueradeAddress(t *testing.T) {
+	second := []any{"10.0.1.19/16", "198.51.100.5/24", "198.51.100.6/24"}
+	for name, c := range map[string]struct {
+		addresses         []any
+		gateway, external string
+		refused           bool
+	}{
+		"the gateway's subnet is the second": {second, "198.51.100.1", "198.51.100.5", true},
+		"a range that holds it":              {second, "198.51.100.1", "198.51.100.4/30", true},
+		"another address of that subnet":     {second, "198.51.100.1", "198.51.100.6", false},
+		"an extra block":                     {[]any{"10.0.1.19/16", "198.51.100.5/29"}, "10.0.0.1", "198.51.100.5", false}, // only traffic to its own hosts leaves from it
+		"behind a link-local transit":        {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.5", true},
+		"another one behind it":              {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.6", false},
 	} {
 		r := render(t, change(t, fixture(t, "nat-one-to-one"), func(d map[string]any) {
 			ipv4 := d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
-			ipv4["addresses"] = append(ipv4["addresses"].([]any), "198.51.100.5/24", "198.51.100.6/24", "198.51.100.9/32")
+			ipv4["addresses"], ipv4["gateway"] = c.addresses, c.gateway
 			entry := d["nat"].(map[string]any)["oneToOne"].([]any)[1].(map[string]any)
-			entry["external"] = external
-			if strings.HasSuffix(external, "/30") {
+			entry["external"] = c.external
+			if strings.HasSuffix(c.external, "/30") {
 				entry["internal"] = "192.0.2.16/30"
 			}
 		}))
-		if findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/1/external") != refused || r.Realizable == refused {
-			t.Errorf("%s: refused %v, findings %+v", external, !refused, r.Findings)
+		if findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/1/external") != c.refused || r.Realizable == c.refused {
+			t.Errorf("%s: refused %v, findings %+v", name, !c.refused, r.Findings)
 		}
 	}
 }

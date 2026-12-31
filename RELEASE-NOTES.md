@@ -20,7 +20,7 @@ In recursive mode, no change can be applied either while a segment of the DNS se
 
 Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:1 NAT entry cannot take over the ports or addresses that the web interface and SSH use, and an OpenVPN server cannot use a port that another service of the firewall uses.
 
-No change can be applied while a 1:1 NAT entry has an external address that the firewall's own traffic uses: the first address that a segment has in each of its subnets. Give the entry another address of that subnet, or put another address of the subnet before it in the segment. The Changes page names the address.
+No change can be applied while a 1:1 NAT entry has the external address that outbound traffic leaves the firewall from. On a segment with several subnets, that is the first address in the gateway's subnet. Give the entry another address, or put another address of that subnet before it in the segment. The Changes page names the address.
 
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
