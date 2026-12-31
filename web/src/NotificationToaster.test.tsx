@@ -1,7 +1,7 @@
 import { Drawer } from '@mantine/core';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi, onTestFinished } from 'vitest';
 import { NotificationToaster } from './NotificationToaster';
 import {
   clearNotificationToasts,
@@ -214,6 +214,23 @@ it('keeps toasts for after an open side panel, with their whole time', async () 
   expect(document.querySelector('.notification-toast-stack')).toBeNull();
 });
 
+it('keeps toasts for after a phone\'s open navigation, which covers them', async () => {
+  const nav = document.body.appendChild(document.createElement('div'));
+  onTestFinished(() => { nav.remove(); vi.unstubAllGlobals(); });
+  nav.className = 'app-shell';
+  const wide = window.matchMedia('');
+  vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 56.24375em)' }));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  mountToaster({ items: [] });
+  act(() => { pushNotificationToast({ id: 30, severity: 'info', subject: 'Behind the navigation' }); });
+  await act(async () => { nav.dataset.navOpen = 'true'; });
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('Behind the navigation');
+  await act(async () => { delete nav.dataset.navOpen; });
+  act(() => { vi.advanceTimersByTime(6_000); });
+  expect(document.querySelector('.notification-toast-stack')).toBeNull();
+});
+
 it('drops the oldest minor toast before a critical one', () => {
   vi.useFakeTimers();
   mountToaster({ items: [] });
@@ -221,11 +238,11 @@ it('drops the oldest minor toast before a critical one', () => {
   const shown = () => [...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent);
   push('critical 1', 'critical');
   for (const id of ['info 1', 'info 2', 'info 3', 'info 4']) push(id, 'info');
-  expect(shown()).toEqual(['critical 1', 'info 2', 'info 3', 'info 4']);
+  expect(shown()).toEqual(['critical 1', 'info 4', 'info 3', 'info 2']);
   for (const id of ['critical 2', 'critical 3', 'critical 4', 'critical 5']) push(id, 'critical');
-  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+  expect(shown()).toEqual(['critical 5', 'critical 4', 'critical 3', 'critical 2']);
   push('info 5', 'info');
-  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+  expect(shown()).toEqual(['critical 5', 'critical 4', 'critical 3', 'critical 2']);
 });
 
 it('shows a critical notification of a burst before newer minor ones', () => {
@@ -235,7 +252,7 @@ it('shows a critical notification of a burst before newer minor ones', () => {
     ...[5, 4, 3, 2].map((id) => sample({ id, severity: 'info', subject: plain(`info ${id}`) })),
     sample({ id: 1, severity: 'critical', subject: plain('critical 1') }),
   ] });
-  expect([...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent)).toEqual(['critical 1', 'info 3', 'info 4', 'info 5']);
+  expect([...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent)).toEqual(['critical 1', 'info 5', 'info 4', 'info 3']);
 });
 
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {

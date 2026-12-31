@@ -102,13 +102,15 @@ it('keeps a side panel\'s actions over the layers that Mantine gives what scroll
 });
 
 // A toast over a side panel took the presses on Cancel and Save, and left the page.
-it('shows no toast over a side panel or a dialog', () => {
+it('shows no toast over a side panel, a dialog or a phone\'s navigation', () => {
+  expect(read('src/styles.css')).toMatch(/\.app-shell\[data-nav-open\] \.notification-toast-stack \{\s*display: none/);
   expect(/body:has\(\[aria-modal="true"\]\) \.notification-toast-stack \{\s*display: none/.test(read('src/styles.css'))).toBe(true);
 });
 
 // At the top right a toast would cover the open account menu, and a phone's navigation.
 it('shows a toast below the header, and under its menus and the navigation', () => {
-  const stack = /\.notification-toast-stack \{[^}]*\}/.exec(read('src/styles.css'))?.[0];
+  const stack = /\n\.notification-toast-stack \{[^}]*\}/.exec(read('src/styles.css'))?.[0];
+  expect(stack).toMatch(/margin-left: auto;\s*max-width: 24rem;/);
   expect(stack).toMatch(/top: calc\(var\(--app-shell-header-height\)/);
   const app = /--mantine-z-index-app: (\d+)/.exec(readFileSync('node_modules/@mantine/core/styles.css', 'utf8'))?.[1];
   expect(Number(/z-index: (\d+)/.exec(stack ?? '')?.[1])).toBeLessThan(Number(app));

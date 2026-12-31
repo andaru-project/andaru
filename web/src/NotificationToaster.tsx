@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router';
 import { t } from './i18n';
 import {
   clearNotificationToasts,
-  dialogOpen,
   diffNotifications,
   dismissNotificationToast,
   getBrowserNotificationSupport,
@@ -21,6 +20,7 @@ import {
   severityLabel,
   showBrowserNotification,
   syncBrowserNotificationSupport,
+  toastsCovered,
   useNotificationToasts,
   type ToastMessage,
 } from './notifications';
@@ -85,15 +85,15 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     };
   }, []);
 
-  // The style sheet hides the stack while a side panel or a dialog is open. Nothing tells of one but the document.
+  // The style sheet hides the stack while a side panel, a dialog or a phone's navigation is open. Only the document tells.
   const anyToast = toasts.length > 0;
   useEffect(() => {
     if (!anyToast) return;
     const observer = new MutationObserver(() => {
-      if (dialogOpen()) holdNotificationToasts();
+      if (toastsCovered()) holdNotificationToasts();
       else resumeHeldNotificationToasts();
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { attributeFilter: ['data-nav-open'], childList: true, subtree: true });
     return () => observer.disconnect();
   }, [anyToast]);
 
@@ -175,6 +175,8 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
 
   const politeToasts = toasts.filter((toast) => toast.severity !== 'critical');
   const assertiveToasts = toasts.filter((toast) => toast.severity === 'critical');
+  // The stack hangs from the header, so on a short screen its end is cut off: the critical ones and the newest come first.
+  const shownToasts = [...politeToasts, ...assertiveToasts].reverse();
 
   return (
     <>
@@ -187,7 +189,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
       </VisuallyHidden>
       {toasts.length > 0 && (
         <section className="notification-toast-stack" aria-label={t('notifications.toasts.label')}>
-          {toasts.map((toast) => (
+          {shownToasts.map((toast) => (
             <div
               key={toast.id}
               className="notification-toast"

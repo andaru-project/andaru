@@ -550,6 +550,11 @@ path.traffic-sent {
     padding-block: calc((2.75rem - 1lh) / 2);
   }
 
+  /* The open navigation covers the notifications: none is reached by keyboard behind it. */
+  .app-shell[data-nav-open] .notification-toast-stack {
+    display: none;
+  }
+
   /* At the end of a notification it reaches over the space below it. */
   .notification-toast-open {
     margin-bottom: calc(-1 * var(--mantine-spacing-xs));
@@ -1090,11 +1095,11 @@ main h2:focus-visible {
   position: fixed;
   right: var(--mantine-spacing-md);
   top: calc(var(--app-shell-header-height) + var(--mantine-spacing-xs));
-  /* Below the header, its menus and a phone's open navigation, which are at 100 and above. */
+  /* Below the header and its menus, which are at 100 and above. */
   z-index: 95;
 }
 
-/* Not over a side panel or a dialog, whose buttons it would cover: a press on Cancel would leave the page (andaru#954). */
+/* Not over a side panel or a dialog, whose buttons it would cover (andaru#954). */
 body:has([aria-modal="true"]) .notification-toast-stack {
   display: none;
 }

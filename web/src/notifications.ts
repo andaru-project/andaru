@@ -295,14 +295,15 @@ function notifyToasts() {
   for (const listener of toastListeners) listener();
 }
 
-// Nobody sees a toast that comes while the tab is hidden, and while a side panel or a dialog is open the stack is hidden, so
-// that it covers none of its buttons: the time of such a toast starts afterwards.
-export function dialogOpen() {
-  return document.querySelector('[aria-modal="true"]') !== null;
+// Nobody sees a toast that comes while the tab is hidden, and the style sheet hides the stack while a side panel, a dialog
+// or a phone's navigation is open: the time of such a toast starts afterwards.
+export function toastsCovered() {
+  return document.querySelector('[aria-modal="true"]') !== null ||
+    (document.querySelector('.app-shell[data-nav-open]') !== null && window.matchMedia('(max-width: 56.24375em)').matches);
 }
 
 function toastsHeld() {
-  return typeof document !== 'undefined' && (document.visibilityState === 'hidden' || dialogOpen());
+  return typeof document !== 'undefined' && (document.visibilityState === 'hidden' || toastsCovered());
 }
 
 function clearToastTimer(id: number | string) {
