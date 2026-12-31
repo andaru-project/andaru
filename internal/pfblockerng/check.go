@@ -135,7 +135,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		return nil, err
 	}
 	countries := c.unknownCountries(ctx, s)
-	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.DNSSettings.Blocks() // by Core, which has nothing to say of the other settings alone
+	judged := len(s.feeds())+len(s.IPLists)+len(s.DNSLists) > 0 || s.DNSSettings.Blocks() || s.CrowdSec() // by Core, which has nothing to say of the other settings alone
 	if !judged && len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
 		return nil, nil
 	}
