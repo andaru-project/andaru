@@ -100,6 +100,19 @@ it('gives a read a time limit, so a box that never answers cannot hold a page, a
   expect(fetchMock.mock.calls[1][1]?.signal).toBeUndefined();
 });
 
+it('gives up on a confirmation that never answers, well within the time to confirm', async () => {
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+  vi.stubGlobal('fetch', vi.fn((_path: string, init: RequestInit) => new Promise((_answer, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new DOMException('', 'TimeoutError')));
+  })));
+  const confirmation = new ApiClient('csrf').finishApply('1', 'confirmation');
+  expect(timeout).toHaveBeenCalledWith(10_000);
+  limit.abort();
+  await expect(confirmation).rejects.toMatchObject({ status: 0, code: 'DISCONNECTED' });
+  vi.restoreAllMocks();
+});
+
 it('reports a body that stops arriving at the time limit as a lost connection, not as an empty answer', async () => {
   vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
   const connection = vi.fn();

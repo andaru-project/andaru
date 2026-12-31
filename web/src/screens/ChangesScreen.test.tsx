@@ -494,6 +494,19 @@ it('confirms an apply whose own request never got an answer', async () => {
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
 });
 
+it.each(['confirmed', 'rolled_back', 'failed'] as const)('says no longer that it applies when the apply is %s and its request still hangs', async (state) => {
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const heard = (...items: Array<ReturnType<typeof apply>>) => rerender({ ...unapplied, applies: { ...live, items: [...items, apply({})] } });
+  // One of another version says nothing about this request.
+  heard(apply({ id: '2', savedVersion: '4', state }));
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  heard(apply({ id: '3', savedVersion: '5', state }), apply({ id: '2', savedVersion: '4', state }));
+  expect(screen.queryByRole('status', { name: 'Applying' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeEnabled();
+});
+
 it('gives the focus to the wait of an apply whose answer was lost', async () => {
   routes({ 'POST /api/v1/applies': () => Promise.reject(new TypeError('Failed to fetch')) });
   const { rerender } = show(unapplied);

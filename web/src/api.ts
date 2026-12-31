@@ -213,6 +213,10 @@ function operationID() {
 
 const readTimeoutMilliseconds = 30_000;
 
+// A confirmation answers within a second or so. The change it confirms may have cut its connection, which the browser can
+// take minutes to notice: longer than the time left to confirm. A second one is harmless.
+const confirmTimeoutMilliseconds = 10_000;
+
 function combineSignals(caller?: AbortSignal, timeout?: AbortSignal): { signal?: AbortSignal; cleanup(): void } {
   if (!caller) return { signal: timeout, cleanup: () => {} };
   if (!timeout) return { signal: caller, cleanup: () => {} };
@@ -287,6 +291,7 @@ export class ApiClient {
     init: RequestInit = {},
     csrf = false,
     accept = 'application/json',
+    limit?: number,
   ): Promise<{ response: Response; carried: boolean; callerSignal?: AbortSignal; signal?: AbortSignal; cleanup(): void }> {
     const headers = new Headers(init.headers);
     headers.set('Accept', accept);
@@ -299,10 +304,12 @@ export class ApiClient {
     if (read && !carried) headers.set('X-Andaru-Background', '1');
     input = false;
 
-    // A read that never answers would hold its page's polling for good; a write may take as long as it takes.
+    // A read that never answers would hold its page's polling for good; a write without a limit of its own may take as
+    // long as it takes.
     // Combine an optional caller AbortSignal so cancelling a superseded search never marks the session disconnected.
     const callerSignal = init.signal ?? undefined;
-    const timeoutSignal = read ? AbortSignal.timeout(readTimeoutMilliseconds) : undefined;
+    limit ??= read ? readTimeoutMilliseconds : undefined;
+    const timeoutSignal = limit === undefined ? undefined : AbortSignal.timeout(limit);
     const { signal, cleanup } = combineSignals(callerSignal, timeoutSignal);
     let response: Response;
     try {
@@ -322,8 +329,8 @@ export class ApiClient {
     return { response, carried, callerSignal, signal, cleanup };
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
-    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf);
+  private async request<T>(path: string, init: RequestInit = {}, csrf = false, limit?: number): Promise<T> {
+    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf, undefined, limit);
     let body: unknown;
     try {
       if (response.status === 204) return undefined as T;
@@ -994,7 +1001,7 @@ export class ApiClient {
   }
 
   finishApply(id: string, action: 'confirmation' | 'rollback') {
-    return this.request<Apply>(`/api/v1/applies/${encodeURIComponent(id)}/${action}`, { method: 'POST' }, true);
+    return this.request<Apply>(`/api/v1/applies/${encodeURIComponent(id)}/${action}`, { method: 'POST' }, true, action === 'confirmation' ? confirmTimeoutMilliseconds : undefined);
   }
 
   listTokens(accountId: string, cursor = '') {

@@ -144,6 +144,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const [busy, setBusy] = useState('');
   // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
   const [applying, setApplying] = useState('');
+  // before is the newest apply this page knew when it sent that request.
+  const [before, setBefore] = useState('0');
   // message is about one apply, and goes with it.
   const [message, setMessage] = useState({ apply: '', text: '' });
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -210,6 +212,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     const mine = ++press.current;
     setBusy('apply');
     setApplying(reviewed);
+    // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
+    const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
+    const last = newer(seen[1], seen[0]) ? seen[1] : seen[0];
+    setBefore(last);
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     try {
@@ -224,11 +230,9 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       if (mine !== press.current) return;
       const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
-      // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
-      const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
-      // But it can be the one that was in the way, which the shell has yet to see end.
+      // One that only the review knew can be the one that was in the way, which the shell has yet to see end.
       const waits = code === 'APPLY_IN_PROGRESS';
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: !waits && newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: waits ? seen[0] : last, message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY', waits });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
@@ -264,6 +268,12 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       onChanged();
       void reloadReview();
     }
+  }
+
+  // The apply can end while its request still hangs on the connection it cut.
+  if (busy === 'apply' && heard && heard.savedVersion === applying && newer(heard.id, before) && ['confirmed', 'rolled_back', 'failed'].includes(heard.state)) {
+    setBusy('');
+    setApplying('');
   }
 
   if (!state) return stateError ? <Stack><Title order={2}>{t('page.changes')}</Title><Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert></Stack> : <Loader aria-label={t('changes.loading')} />;
