@@ -2949,6 +2949,7 @@ export interface CatalogArgs {
   "netplane.fleet.awaitingFirstRead": Record<never, never>;
   "netplane.fleet.connecting": Record<never, never>;
   "netplane.fleet.live": Record<never, never>;
+  "netplane.fleet.loading": Record<never, never>;
   "netplane.fleet.missingParts": Record<never, never>;
   "netplane.fleet.missingPartsEffect": Record<never, never>;
   "netplane.fleet.missingPartsOf": { name: string | number; parts: string | number };
@@ -3313,7 +3314,6 @@ export interface CatalogArgs {
   "netplane.vlanFlow.legend.unverified": Record<never, never>;
   "netplane.vlanFlow.link.mesh": Record<never, never>;
   "netplane.vlanFlow.link.wired": Record<never, never>;
-  "netplane.vlanFlow.loading": Record<never, never>;
   "netplane.vlanFlow.mode.all": Record<never, never>;
   "netplane.vlanFlow.mode.label": Record<never, never>;
   "netplane.vlanFlow.mode.single": Record<never, never>;

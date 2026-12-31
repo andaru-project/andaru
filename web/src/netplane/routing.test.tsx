@@ -108,7 +108,7 @@ describe('Ingress base href routing', () => {
     expect(getRouterBasename()).toBe('/');
   });
 
-  it('routes screens and prefixes every navigation link under an Ingress base href', () => {
+  it('routes screens and prefixes every navigation link under an Ingress base href', async () => {
     mockFleet();
     const prefix = '/api/hassio_ingress/ha_token_99';
     setBaseHref(`${prefix}/`);
@@ -126,7 +126,7 @@ describe('Ingress base href routing', () => {
     );
 
     // Renders the VLAN Flow screen matched under the Ingress prefix.
-    expect(screen.getByRole('heading', { name: 'VLAN flow' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'VLAN flow' })).toBeInTheDocument();
 
     // Sidebar links stay scoped to the Ingress basename.
     const topoLink = screen.getByRole('link', { name: 'Topology' });
