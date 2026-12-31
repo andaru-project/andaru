@@ -6,6 +6,7 @@ import { newRowKey } from '../dhcpEdit';
 import {
   checkDns, defaultDnsSegments, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
 } from '../dnsEdit';
+import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
@@ -111,9 +112,15 @@ describe('DnsScreen', () => {
     expect(await screen.findByText('DNS service is off')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Enable DNS service' }));
 
+    // Nothing is saved yet.
+    expect(screen.getByText('Configuring')).toBeInTheDocument();
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
     // Eligible non-WAN segments are pre-selected with their listen addresses shown.
-    expect(screen.getByText('192.168.10.1, fd00:10::1')).toBeInTheDocument();
-    expect(screen.getByText('192.168.20.1')).toBeInTheDocument();
+    expect(screen.getByText('192.168.10.1, fd00:10::1').parentElement).toHaveTextContent('DNS address 192.168.10.1, fd00:10::1');
+    expect(screen.getByText('192.168.20.1').parentElement).toHaveTextContent('DNS address 192.168.20.1');
+    fireEvent.click(screen.getByRole('checkbox', { name: /guest/ }));
+    expect(screen.getByText('192.168.20.1').parentElement).not.toHaveTextContent('DNS address');
+    fireEvent.click(screen.getByRole('checkbox', { name: /guest/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /dns-vip/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable DNS' }));
 
@@ -175,6 +182,34 @@ describe('DnsScreen', () => {
       { address: '1.1.1.1', protocol: 'dot', tlsName: 'cloudflare-dns.com' },
       { address: '9.9.9.9', protocol: 'dot', tlsName: 'dns.quad9.net' },
     ]);
+  });
+
+  it('names pfB-DNS where it answers, in recursive mode', async () => {
+    const saved = (value: DnsService) => fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
+    });
+    saved({ ...existingDns, mode: 'recursive', upstreams: undefined });
+    const { unmount } = renderDns();
+    expect(await screen.findByText('Powered by pfB-DNS')).toBeInTheDocument();
+    unmount();
+    saved(existingDns);
+    renderDns();
+    expect(await screen.findByDisplayValue('1.1.1.1')).toBeInTheDocument();
+    expect(screen.queryByText('Powered by pfB-DNS')).not.toBeInTheDocument();
+  });
+
+  it('says in recursive mode that a segment with link-local IPv4 addresses only cannot be served', async () => {
+    const segment: Segment = { ...lanSeg, addressing: { ipv4: { mode: 'static', addresses: ['169.254.7.1/24'] }, ipv6: { mode: 'none' } } };
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [segment] } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByText('169.254.7.1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Recursive' }));
+    expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x in recursive mode')).toBeInTheDocument();
+    expect(screen.queryByText('169.254.7.1')).not.toBeInTheDocument();
   });
 
   it('disables DNS service with two-step confirmation and If-Match header', async () => {
@@ -519,7 +554,8 @@ describe('DnsScreen', () => {
 
     expect(await screen.findByText('Temporary read error.')).toBeInTheDocument();
     await waitFor(() => expect(configCalls).toBe(3));
-    expect(screen.getByText('Serving')).toBeInTheDocument();
+    // The page knows the saved settings, not whether DNS answers.
+    expect(badgeColor(screen.getByText('Enabled'))).toBe('blue');
     expect(screen.queryByText('DNS service is off')).not.toBeInTheDocument();
   });
 
@@ -559,7 +595,7 @@ describe('DnsScreen', () => {
     expect(await screen.findByText('Temporary read error.')).toBeInTheDocument();
     await waitFor(() => expect(configCalls).toBe(3));
     expect(screen.getByText('DNS service is off')).toBeInTheDocument();
-    expect(screen.queryByText('Serving')).not.toBeInTheDocument();
+    expect(screen.queryByText('Enabled')).not.toBeInTheDocument();
   });
 });
 
@@ -574,6 +610,9 @@ describe('dnsEdit helpers', () => {
   it('computes eligible segments and listen addresses strictly matching engine rules', () => {
     expect(isDnsEligibleSegment(wanSeg)).toBe(false);
     expect(dnsListenAddresses(lanSeg)).toEqual(['192.168.10.1', 'fd00:10::1']);
+    const linkLocal = (...addresses: string[]) => dnsListenAddresses({ ...lanSeg, addressing: { ipv4: { mode: 'static', addresses }, ipv6: { mode: 'none' } } });
+    expect(linkLocal('192.168.10.1/24', '169.254.7.1/24')).toEqual(['192.168.10.1']);
+    expect(linkLocal('169.254.7.1/24')).toEqual(['169.254.7.1']);
     const delegatedWithUla: Segment = {
       ...guestSeg,
       addressing: {

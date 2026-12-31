@@ -271,7 +271,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           <Group gap="xs" align="center">
             <Title order={2}>{t('dns.title')}</Title>
             {dns ? (
-              <Badge variant="dot" color="green">{t('dns.status.serving')}</Badge>
+              <Badge variant="light" color="blue">{t('common.enabled')}</Badge>
             ) : enabling ? (
               <Badge variant="dot" color="blue">{t('dns.status.configuring')}</Badge>
             ) : (
@@ -456,6 +456,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                       <Stack gap="xs">
                         {selectableSegments.map((segment) => {
                           const addrs = dnsListenAddresses(segment);
+                          const linkLocalOnly = activeDraft.mode === 'recursive' && addrs[0]?.startsWith('169.254.');
                           const checked = selectedSegmentSet.has(segment.id);
                           const hasDefaultDhcp = dhcp4Served.has(segment.id) || dhcp6Served.has(segment.id);
                           return (
@@ -471,8 +472,10 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 }
                               />
                               <Group gap="xs" wrap="wrap">
-                                {addrs.length > 0
-                                  ? <Text size="xs" c="dimmed" ff="monospace">{addrs.join(', ')}</Text>
+                                {linkLocalOnly
+                                  ? <Text size="xs" className="warning-text">{t('dns.segments.linkLocalOnly')}</Text>
+                                  : addrs.length > 0
+                                  ? <Text size="xs" c="dimmed">{checked && `${t('dns.segments.address')} `}<Text span inherit ff="monospace">{addrs.join(', ')}</Text></Text>
                                   : <Text size="xs" className="warning-text">{t('dns.segments.noListenAddress')}</Text>}
                                 {hasDefaultDhcp && (
                                   <Badge size="xs" variant="light" color="gray" className="plain-badge">{t('dns.segments.dhcpDefault')}</Badge>
@@ -620,6 +623,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           </Stack>
         </form>
       )}
+      {dns?.value.mode === 'recursive' && <Text component="footer" c="dimmed" size="xs" mt="sm">{t('dns.poweredBy')}</Text>}
     </Stack>
   );
 }

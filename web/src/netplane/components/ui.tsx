@@ -107,16 +107,17 @@ export function PortButton({
   onClick?: () => void;
 }) {
   const port = `${portLabel(devicesById, deviceId, link)}${suffix}`;
-  const text = `${format ? format(port) : port} →`;
+  // The space does not break, so that the arrow never stands alone on a line.
+  const text = `${format ? format(port) : port}\u00a0→`;
   if (onClick) {
     return (
-      <Button size="compact-xs" variant="default" onClick={onClick}>
+      <Button className="np-port-button" size="compact-xs" variant="default" onClick={onClick}>
         {text}
       </Button>
     );
   }
   return (
-    <Button size="compact-xs" variant="default" component={Link} to={devicePath(deviceId, link)}>
+    <Button className="np-port-button" size="compact-xs" variant="default" component={Link} to={devicePath(deviceId, link)}>
       {text}
     </Button>
   );
@@ -217,6 +218,7 @@ export function AlertRow({
 }) {
   const cls = ['np-alert-row', severity, selected ? 'selected' : ''].filter(Boolean).join(' ');
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- it has a role whenever it can be pressed
     <div
       className={cls}
       style={onClick ? { cursor: 'pointer', ...style } : style}

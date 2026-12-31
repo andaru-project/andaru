@@ -291,9 +291,9 @@ func validateServices(d *declaration) []FieldError {
 		}
 	}
 	switch {
-	case s.Mode == "forward" && len(s.Upstreams) == 0:
+	case s.Mode == render.DNSForward && len(s.Upstreams) == 0:
 		bad("/dns/upstreams", msg.New(dnsForwardingNeedsUpstream))
-	case s.Mode == "recursive" && len(s.Upstreams) > 0:
+	case s.Mode == render.DNSRecursive && len(s.Upstreams) > 0:
 		bad("/dns/upstreams", msg.New(dnsRecursiveNoUpstream))
 	}
 	for j, u := range s.Upstreams {

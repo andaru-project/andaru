@@ -5,6 +5,24 @@
 Once CI is green, request Leveret by posting a top-level comment containing only `@leveret-dev review`.
 Check the reviewed commit against the current head and triage findings like Codex findings.
 
+## Landing
+
+Every change reaches `main` through a pull request and GitHub's merge queue; nobody pushes to `main`. The queue tests
+the pull request on top of the current `main` and of those ahead of it (`All checks passed` in `ci.yml`), and squashes
+it when that is green. So a moved `main` needs no rebase; a conflict does.
+
+- **Before:** CI green, every review finding answered. The pull request's title becomes the commit's title (a
+  repository setting): the queue ignores `--subject` and `--body`.
+- **Add to the queue:** `gh pr merge N --squash --match-head-commit <reviewed SHA>`, without `--delete-branch`, which
+  `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. `gh` needs the repository
+  setting "Allow auto-merge" for this (cli/cli#13398).
+- **Out of the queue but still open:** a check failed or timed out on the merged result, or it conflicts. Read the
+  `merge_group` run or rebase, fix, and queue it again.
+- **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
+  `gh api graphql -f query='mutation{dequeuePullRequest(input:{id:"<node ID>"}){clientMutationId}}'`.
+  Checks still running, so not queued yet: `gh pr merge N --disable-auto`.
+- **Never pass `--admin`:** it lands past the queue. Only the owner does that, in an emergency.
+
 ## Localization
 
 Every text a person reads is translatable ([design](docs/superpowers/specs/2026-12-01-localization-design.md)).

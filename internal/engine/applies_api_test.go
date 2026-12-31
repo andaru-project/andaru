@@ -870,10 +870,14 @@ func TestSystemdRunnerUnitNamesAreDistinct(t *testing.T) {
 	}
 	runner.Disarm(t.Context(), 3)
 	units := map[string]bool{}
-	for _, call := range argv[:4] {
+	for i, call := range argv[:4] {
+		runtime := "RuntimeMaxSec=180"
+		if i == 0 || i == 3 { // the timer's rollback and the requested one, which may try two generations
+			runtime = "RuntimeMaxSec=200"
+		}
 		// Each verb, the timer's rollback too, tells the bus of the apply's new state.
 		bus := slices.Index(call, "--bus-socket")
-		if call[0] != "/usr/bin/systemd-run" || !slices.Contains(call, "--collect") || !slices.Contains(call, "RuntimeMaxSec=180") || !slices.Contains(call, "OOMPolicy=continue") || bus < 0 || call[bus+1] != "/run/andaru/bus.sock" {
+		if call[0] != "/usr/bin/systemd-run" || !slices.Contains(call, "--collect") || !slices.Contains(call, runtime) || !slices.Contains(call, "OOMPolicy=continue") || bus < 0 || call[bus+1] != "/run/andaru/bus.sock" {
 			t.Fatalf("argv = %q", call)
 		}
 		i := slices.IndexFunc(call, func(a string) bool { return strings.HasPrefix(a, "--unit=") })

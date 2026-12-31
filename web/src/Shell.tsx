@@ -311,41 +311,41 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     }
   }
 
-  const pages: Array<[string, ReactNode]> = [
-    ['/network/interfaces', <InterfacesScreen api={api} session={session} webCertificateSha256={system.data?.info.webCertificateSha256} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/network/dhcp', <DhcpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/network/dns', <DnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/network/virtual-ips', <VirtualIpsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/network/routes', <RoutesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/firewall/rules', <RulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/firewall/nat', <NatScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/firewall/aliases', <AliasesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/firewall/zones', <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/pfblockerng/general', <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/pfblockerng/ip', <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/pfblockerng/update', <PfbUpdateScreen api={api} session={session} changes={changes.data} onSessionLost={onSessionLost} />],
-    ['/pfblockerng/feeds', <PfbFeedsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/services/ddns', <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/services/upnp', <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/vpn/openvpn', <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/diagnostics/connections', <ConnectionsScreen api={api} onSessionLost={onSessionLost} />],
-    ['/diagnostics/traffic-flow', <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />],
-    ['/changes', <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/details', <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />],
-    ['/system/certificates', <CertificatesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/addons', <AddonsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/updates', <UpdatesScreen api={api} session={session} update={update} onSessionLost={onSessionLost} />],
-    ['/system/backups', <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onFactoryReset={onFactoryReset} onSessionLost={onSessionLost} />],
-    ['/system/metrics', <MetricsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/notifications', <NotificationsScreen api={api} session={session} notifications={notifications} hostname={hostname} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/users', <UsersScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/roles', <RolesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/tokens', <TokensScreen api={api} session={session} onSessionLost={onSessionLost} />],
-    ['/system/audit', <AuditScreen api={api} onSessionLost={onSessionLost} />],
-    ['/system/logs', <LogsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-  ];
+  const pages: Record<string, ReactNode> = {
+    '/network/interfaces': <InterfacesScreen api={api} session={session} webCertificateSha256={system.data?.info.webCertificateSha256} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/network/dhcp': <DhcpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/network/dns': <DnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/network/virtual-ips': <VirtualIpsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/network/routes': <RoutesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/rules': <RulesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/nat': <NatScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/aliases': <AliasesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/firewall/zones': <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/pfblockerng/general': <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/pfblockerng/ip': <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/pfblockerng/update': <PfbUpdateScreen api={api} session={session} changes={changes.data} onSessionLost={onSessionLost} />,
+    '/pfblockerng/feeds': <PfbFeedsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/vpn/wireguard': <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/vpn/ipsec': <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/services/ddns': <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/services/upnp': <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/vpn/openvpn': <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/diagnostics/connections': <ConnectionsScreen api={api} onSessionLost={onSessionLost} />,
+    '/diagnostics/traffic-flow': <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />,
+    '/changes': <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/details': <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />,
+    '/system/certificates': <CertificatesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/addons': <AddonsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/updates': <UpdatesScreen api={api} session={session} update={update} onSessionLost={onSessionLost} />,
+    '/system/backups': <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onFactoryReset={onFactoryReset} onSessionLost={onSessionLost} />,
+    '/system/metrics': <MetricsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/notifications': <NotificationsScreen api={api} session={session} notifications={notifications} hostname={hostname} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/users': <UsersScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/roles': <RolesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+    '/system/tokens': <TokensScreen api={api} session={session} onSessionLost={onSessionLost} />,
+    '/system/audit': <AuditScreen api={api} onSessionLost={onSessionLost} />,
+    '/system/logs': <LogsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
+  };
 
   return (
     <AppFrame
@@ -408,7 +408,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         <Routes>
           <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} changes={changes.data} onSessionLost={onSessionLost} />} />
           {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
-          {pages.filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
+          {Object.entries(pages).filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
           {capabilities.has('addons.read') && (
             <Route
               path="/system/addons/:slug"

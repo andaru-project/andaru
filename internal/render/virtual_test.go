@@ -16,7 +16,7 @@ func TestVirtualAddressesRendering(t *testing.T) {
 	lines(t, "\n"+fileContent(t, result, networkDir+"andaru-vip.netdev"), "[NetDev]", "Name=andaru-vip", "Kind=dummy")
 	lines(t, "\n"+fileContent(t, result, networkDir+"andaru-vip.network"), "[Match]", "Name=andaru-vip", "RequiredForOnline=no",
 		"LinkLocalAddressing=no", "Address=172.16.53.53/32", "Address=fd00:53:53:53:53:53:53:53/128")
-	unbound := fileContent(t, result, "/run/andaru-unbound/andaru.conf")
+	unbound := fileContent(t, render(t, change(t, fixture(t, "virtual"), forwards)), "/run/andaru-unbound/andaru.conf")
 	for _, want := range []string{"\tinterface: 172.16.53.53\n", "\tinterface-action: 172.16.53.53 allow\n", "\tinterface: fd00:53:53:53:53:53:53:53\n", "\tinterface-action: fd00:53:53:53:53:53:53:53 allow\n"} {
 		if !strings.Contains(unbound, want) {
 			t.Fatalf("missing %q in:\n%s", want, unbound)

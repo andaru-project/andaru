@@ -162,5 +162,5 @@ it('sends a row\'s stored secret back by name, and leaves out one removed', asyn
   await u.click(within(again).getByRole('button', { name: 'Done' }));
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(2));
-  expect((bodies[1].settings?.destinations as unknown[])[0]).toEqual({ name: 'a', ca: 'ca_root' });
+  expect((bodies[1].settings!.destinations as unknown[])[0]).toEqual({ name: 'a', ca: 'ca_root' });
 });

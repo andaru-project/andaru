@@ -53,7 +53,7 @@
         "summary": "Revoke the current browser session",
         "x-andaru-web-auth-route": true,
         "responses": {
-          "204": {"description": "Session revoked and cookie cleared"},
+          "204": {"description": "Session revoked and cookie cleared; or it was already over, and the cookie is left as it is"},
           "403": {"description": "Origin or CSRF validation failed"},
           "503": {"description": "Identity or audit is unavailable"}
         }
@@ -82,7 +82,7 @@
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
           "403": {"$ref": "#/components/responses/OtherSession"},
-          "503": {"description": "Identity or authorization is unavailable"}
+          "503": {"description": "Identity or authorization is unavailable, or the update record cannot be read (UPDATE_UNAVAILABLE), in which case changes are refused too"}
         }
       }
     },
@@ -15588,6 +15588,7 @@
               "APPLY_UNSUPPORTED",
               "WOULD_UNCONFIGURE",
               "NETDEV_CHANGE_UNSUPPORTED",
+              "DNS_PORT_TAKEN",
               "FOREIGN_FILTER",
               "MANAGEMENT_REQUIRED",
               "DHCP_WITHOUT_DNS",

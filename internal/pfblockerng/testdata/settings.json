@@ -27,7 +27,10 @@
     },
     "dns": {
       "values": {
-        "pfbDnsEnabled": false
+        "control": false,
+        "noAaaa": false,
+        "pfbDnsEnabled": false,
+        "replyLogging": false
       }
     },
     "extras": {
@@ -361,6 +364,19 @@
         "scheduledWorkDisabled": false
       }
     },
+    "pfbdns": {
+      "values": {
+        "ddr": false,
+        "doh": false,
+        "doq": false,
+        "dot": false,
+        "interfaces": "all",
+        "mode": "unbound",
+        "unboundFallback": false,
+        "vipOnly": false,
+        "ztaMode": "off"
+      }
+    },
     "policy/dnsbl": {
       "values": {
         "enabled": false
@@ -413,5 +429,5 @@
       }
     }
   },
-  "revision": 1644141268894573
+  "revision": 1833711036899104
 }

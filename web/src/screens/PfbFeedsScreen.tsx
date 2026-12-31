@@ -299,6 +299,9 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
   );
 }
 
+// The saved feeds that are there of a known one: its variants, and versions of one's own of them.
+const savedOf = (known: PfbCatalogGroup['feeds'][number], feeds: FeedsData['feeds']) => feeds.filter((x) => known.variants.some((v) => v.id === x.value.id || v.id === x.value.catalogFeed));
+
 function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredentials }: {
   catalog: PfbCatalog; family: PfbFamily; data: FeedsData; canWrite: boolean;
   onEdit(e: Editing): void; onProvide(id: string): void; onCredentials(): void;
@@ -337,7 +340,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
           notice: [t('pfb.list.added.group', { group: g.name }), ...(without.length > 0 ? [t('pfb.list.added.noCredentials', { feeds: names(without) })] : []), t('pfb.list.added.review')],
         } } });
         // A list of the group's name with one of its feeds is opened in its place.
-        const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name && i.value.entries?.some((e) => g.feeds.some((f) => f.variants.some((v) => v.id === e.ref))));
+        const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name && g.feeds.some((f) => savedOf(f, data.feeds).some((x) => inLists([i], x.value.id).length > 0)));
         const notes = g.info?.filter((i) => !i.warning) ?? [];
         const open = !g.discontinued || filtered || opened.includes(g.name);
         return (
@@ -401,8 +404,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   const f = group.feeds[feed];
   const lists = data.lists.items.map((i) => i.value);
   const feeds = data.feeds.map((f) => f.value);
-  // The feeds that are there of this one: its variants, and versions of one's own of them.
-  const there = data.feeds.filter((x) => f.variants.some((v) => v.id === x.value.id || v.id === x.value.catalogFeed));
+  const there = savedOf(f, data.feeds);
   const saved = there.some((x) => x.value.id === variant.id);
   const set = variant.credential ? catalog.credentials[variant.credential] : undefined;
   const provider = set?.label ?? '';
@@ -442,12 +444,13 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
       <Table.Td className={there.length === 0 ? 'beside labelled' : 'labelled'} data-label={t('pfb.feeds.column.lists')}>
         {there.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text> : (
           <Stack gap={2}>
-            {there.map((x) => (
-              <Stack key={x.value.id} gap={2}>
-                {(there.length > 1 || x.value.name !== variant.name) && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
-                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text>}
-              </Stack>
-            ))}
+            {there.map((x) => {
+              const named = there.length > 1 || x.value.name !== variant.name;
+              return <Stack key={x.value.id} gap={2}>
+                {named && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
+                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t(named ? 'pfb.feeds.unused' : 'pfb.feeds.inNone')}</Text>}
+              </Stack>;
+            })}
           </Stack>
         )}
       </Table.Td>

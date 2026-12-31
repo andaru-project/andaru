@@ -2,6 +2,7 @@ package pfblockerng
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -24,9 +25,10 @@ const (
 type Platform struct {
 	// Listen are the addresses it is served on, beside loopback, where Core always serves.
 	Listen []string
-	// Clients are the networks that may ask. Core refuses all others.
-	Clients []string
-	Domain  string
+	// Clients are the networks that may ask on every address. Core refuses all others, but on the addresses in Open, of Listen,
+	// where everyone may ask whom the filter lets through.
+	Clients, Open []string
+	Domain        string
 	// Upstreams are the servers to forward to; none is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
@@ -102,7 +104,8 @@ type document struct {
 		Overrides docSection `json:"overrides"`
 		ACLs      struct {
 			docSection
-			Rows []aclRow `json:"rows"`
+			Rows          []aclRow `json:"rows"`
+			OpenListeners []string `json:"openListeners"`
 		} `json:"acls"`
 		DHCP struct {
 			Static struct {
@@ -143,6 +146,7 @@ func (p Platform) Document() []byte {
 			dns.ACLs.Rows = append(dns.ACLs.Rows, row)
 		}
 	}
+	dns.ACLs.OpenListeners = append([]string{}, p.Open...)
 	dns.DHCP.Static.docSection = loaded
 	dns.DHCP.Static.Maps = append([]Name{}, p.Static...)
 	d.setLeases(nil)
@@ -151,14 +155,33 @@ func (p Platform) Document() []byte {
 	return d.encode()
 }
 
+// ListenAddresses are the addresses, beside loopback, that a platform document has DNS served on.
+func ListenAddresses(platform []byte) ([]netip.Addr, error) {
+	var d document
+	if json.Unmarshal(platform, &d) != nil {
+		return nil, errors.New("the platform document does not read")
+	}
+	var out []netip.Addr
+	for _, i := range d.DNS.Interfaces.Interfaces {
+		for _, raw := range i.Addresses {
+			a, err := netip.ParseAddr(raw)
+			if err != nil {
+				return nil, errors.New("an address in the platform document does not read")
+			}
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 func (d *document) encode() []byte {
 	raw, _ := json.MarshalIndent(d, "", "  ")
 	return append(raw, '\n')
 }
 
 // setLeases gives d the names of DHCP clients. They state no end: the lease sync takes an ended one out, as it does for
-// Unbound, and a renewal alone changes nothing. Core gives a lease no name that a static one has, so a client that had the name
-// before does not keep it.
+// Unbound. A renewal changes them only where it decides which of two clients with one name has it. Core gives a lease no
+// name that a static one has, so a client that had the name before does not keep it.
 func (d *document) setLeases(names []Name) {
 	dhcp := &d.DNS.DHCP
 	v4, v6 := &dhcp.Leases.V4, &dhcp.Leases.V6
