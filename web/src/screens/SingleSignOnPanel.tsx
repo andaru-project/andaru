@@ -180,6 +180,7 @@ function OidcForm({ api, initial, roles, canEdit, onSaved, onSessionLost }: Oidc
             <Paper component="section" withBorder p="md" aria-labelledby="oidc-provider">
               <Stack gap="sm">
                 <Title order={3} size="h5" id="oidc-provider">{t('oidc.provider.title')}</Title>
+                {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the form opens by a press on the button it replaces */}
                 <TextInput label={t('oidc.issuer')} description={t('oidc.issuer.help')} classNames={mono} autoFocus={settingUp} autoComplete="off" spellCheck={false} maxLength={512} required
                   value={draft.issuer} error={errors.get('issuer')} onChange={(event) => patch({ issuer: event.currentTarget.value })} />
                 <TextInput label={t('oidc.clientId')} classNames={mono} autoComplete="off" spellCheck={false} maxLength={255} required

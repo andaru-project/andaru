@@ -104,13 +104,13 @@ it('drops a static address and gateway when the mode becomes DHCP', () => {
   const fixed = { ...segment, value: { ...segment.value, addressing: { ...segment.value.addressing, ipv4: { mode: 'static', addresses: ['10.0.0.2/24'], gateway: '10.0.0.1' } } } } as SavedObject<Segment>;
   const operations = interfaceOperations({ ...draftOf(link.value, fixed.value, undefined), ipv4Mode: 'dhcp' }, link, fixed, undefined);
   expect(operations[0].value?.addressing).toMatchObject({ ipv4: { mode: 'dhcp' } });
-  expect((operations[0].value?.addressing as { ipv4: object }).ipv4).toEqual({ mode: 'dhcp' });
+  expect((operations[0].value!.addressing as { ipv4: object }).ipv4).toEqual({ mode: 'dhcp' });
 });
 
 it('turns router advertisements off without IPv6, and leaves their lifetimes behind for a delegated prefix', () => {
   const lan = { ...segment, value: { ...segment.value, addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'static', addresses: ['2001:db8::1/64'], ra: { mode: 'unmanaged', validLifetime: 3600, preferredLifetime: 1800 } } } } } as unknown as SavedObject<Segment>;
   const draft = draftOf(link.value, lan.value, undefined);
-  const ipv6 = (next: Partial<typeof draft>, saved = lan) => (interfaceOperations({ ...draft, ...next }, link, saved, undefined)[0].value?.addressing as { ipv6: object }).ipv6;
+  const ipv6 = (next: Partial<typeof draft>, saved = lan) => (interfaceOperations({ ...draft, ...next }, link, saved, undefined)[0].value!.addressing as { ipv6: object }).ipv6;
   expect(ipv6({ ipv6Mode: 'none' })).toEqual({ mode: 'none', ra: { mode: 'disabled', validLifetime: 3600, preferredLifetime: 1800 } });
   // The addresses stay, shown beside the delegated prefix.
   expect(ipv6({ ipv6Mode: 'delegated', ipv6From: 'seg_wan', ipv6SubnetId: '1' }))
@@ -538,7 +538,7 @@ it('serializes IPv6 router advertisements, preserves unchanged legacy RA, valida
     ipv6From: 'seg_wan',
     ipv6SubnetId: '1',
   };
-  const delIpv6 = (interfaceOperations(delegatedRaDraft, link, staticSeg, undefined)[0].value?.addressing as { ipv6: Record<string, unknown> }).ipv6;
+  const delIpv6 = (interfaceOperations(delegatedRaDraft, link, staticSeg, undefined)[0].value!.addressing as { ipv6: Record<string, unknown> }).ipv6;
   expect(delIpv6.ra).toEqual({
     mode: 'assisted',
     priority: 'high',
@@ -596,7 +596,7 @@ it('serializes IPv6 router advertisements, preserves unchanged legacy RA, valida
     raValidLifetime: '7200',
     raPreferredLifetime: '3600',
   };
-  expect((interfaceOperations(routerZeroDraft, link, staticSeg, undefined)[0].value?.addressing as { ipv6: Record<string, unknown> }).ipv6.ra).toEqual({
+  expect((interfaceOperations(routerZeroDraft, link, staticSeg, undefined)[0].value!.addressing as { ipv6: Record<string, unknown> }).ipv6.ra).toEqual({
     mode: 'router',
     routerLifetime: 0,
   });
@@ -637,7 +637,7 @@ it('serializes IPv6 router advertisements, preserves unchanged legacy RA, valida
       },
     },
   };
-  expect((interfaceOperations({ ...draftOf(link.value, activeStatic.value, undefined), ipv6Mode: 'dhcp6' }, link, activeStatic, undefined)[0].value?.addressing as { ipv6: Record<string, unknown> }).ipv6).toEqual({
+  expect((interfaceOperations({ ...draftOf(link.value, activeStatic.value, undefined), ipv6Mode: 'dhcp6' }, link, activeStatic, undefined)[0].value!.addressing as { ipv6: Record<string, unknown> }).ipv6).toEqual({
     mode: 'dhcp6',
     ra: { mode: 'disabled' },
   });
@@ -658,7 +658,7 @@ it('serializes IPv6 router advertisements, preserves unchanged legacy RA, valida
     ipv6Mode: 'delegated',
     ipv6From: 'seg_wan',
     ipv6SubnetId: '1',
-  }, link, disabledWithLifetimes, undefined)[0].value?.addressing as { ipv6: Record<string, unknown> }).ipv6).toEqual({
+  }, link, disabledWithLifetimes, undefined)[0].value!.addressing as { ipv6: Record<string, unknown> }).ipv6).toEqual({
     mode: 'delegated',
     from: 'seg_wan',
     subnetId: '1',
