@@ -100,6 +100,7 @@ export function DiagnosticsScreen({
               onChange={(v) => {
                 const kind = v ?? 'fdb_lookup';
                 setDiagKind(kind);
+                setDiagError(null);
                 if (!devices.find((d) => d.id === diagDeviceId)?.capabilities.includes(`cap:diag_${kind}`)) {
                   setDiagDeviceId('');
                 }
@@ -115,7 +116,10 @@ export function DiagnosticsScreen({
                 label={t('netplane.diagnostics.run.device')}
                 placeholder={capableDevices.length > 0 ? t('netplane.diagnostics.run.device.placeholder') : t('netplane.diagnostics.run.device.none', { kind: diagKind })}
                 value={diagDeviceId || null}
-                onChange={(v) => setDiagDeviceId(v ?? '')}
+                onChange={(v) => {
+                  setDiagDeviceId(v ?? '');
+                  setDiagError(null);
+                }}
                 data={capableDevices.map((d) => ({ value: d.id, label: `${d.name} (${d.driver})` }))}
               />
             )}

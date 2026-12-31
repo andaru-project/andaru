@@ -144,6 +144,37 @@ describe('DiagnosticsScreen', () => {
     expect(screen.queryByText('ping · example.com')).not.toBeInTheDocument();
     expect(runDiagnostic).toHaveBeenCalledTimes(3);
   });
+
+  it('runs on the chosen device, and drops an error once something else is chosen', async () => {
+    const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockRejectedValue(new Error('refused'));
+    const capabilities = ['cap:diag_ping'];
+    render(
+      <MantineProvider>
+        <DiagnosticsScreen devices={[{ ...device, capabilities }, { ...device, id: 'other', name: 'Other', capabilities }]} events={[]} sseConnected />
+      </MantineProvider>,
+    );
+    const choose = (label: string, option: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: label }));
+      fireEvent.click(screen.getByText(option)); // by text: a list that is opened again stays hidden in jsdom
+    };
+    const run = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      expect(await screen.findByText('refused')).toBeInTheDocument();
+    };
+    choose('Type', 'Device ping');
+    fireEvent.change(screen.getByLabelText('Target (IP or hostname)'), { target: { value: '192.0.2.1' } });
+    choose('Device', 'Switch (openwrt)');
+    await run();
+    expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ping', device_id: device.id }));
+
+    choose('Device', 'Other (openwrt)');
+    expect(screen.queryByText('refused')).not.toBeInTheDocument();
+    await run();
+    expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ device_id: 'other' }));
+
+    choose('Type', 'FDB / MAC / IP lookup (cross-vendor)');
+    expect(screen.queryByText('refused')).not.toBeInTheDocument();
+  });
 });
 
 describe('FindingCallout', () => {
