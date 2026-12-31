@@ -132,6 +132,8 @@ async function serve(route) {
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1440, height: 900 };
 
+const bare = (name) => name.replace(/^\[|\]$/g, '');
+
 // relay stands between the browser and the box, as the browser cannot pin a certificate: Chromium's list of accepted
 // keys also takes a server that only sends the box's certificate along with its own. It checks the certificate of the
 // box on every connection before it passes anything on, and returns its port.
@@ -139,7 +141,6 @@ async function relay(pin) {
   const wanted = pin.replace(/[:\s]/g, '').toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(wanted)) stop('ANDARU_FINGERPRINT must be a SHA-256 fingerprint: 64 hex digits, with or without colons.');
   const [, host, port = box.port || '443'] = /^(\[.+\]|[^:]+)(?::(\d+))?$/.exec(ANDARU_CONNECT || box.host) ?? stop('ANDARU_CONNECT must be host:port, with an IPv6 address in brackets.');
-  const bare = (name) => name.replace(/^\[|\]$/g, '');
   const reach = () => new Promise((done, fail) => {
     const socket = connect({ host: bare(host), port: Number(port), servername: isIP(bare(box.hostname)) ? '' : box.hostname, rejectUnauthorized: false, timeout: patience }, () => {
       socket.setTimeout(0);
@@ -154,8 +155,16 @@ async function relay(pin) {
   // The browser accepts any certificate, and reaches only this relay.
   const own = mkdtempSync(join(tmpdir(), 'andaru-relay-'));
   const [key, cert] = [join(own, 'key'), join(own, 'cert')];
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=andaru-walk', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-  const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (client) => {
+  let identity;
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=andaru-walk', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    identity = { key: readFileSync(key), cert: readFileSync(cert) };
+  } catch (e) {
+    problems.push(e.message);
+  }
+  rmSync(own, { recursive: true });
+  if (!identity) stop(`ANDARU_FINGERPRINT needs openssl: ${problems.join()}`);
+  const server = createServer(identity, (client) => {
     client.on('error', () => {});
     reach().then((socket) => {
       socket.on('close', () => client.destroy());
@@ -166,7 +175,6 @@ async function relay(pin) {
       client.destroy();
     });
   });
-  rmSync(own, { recursive: true });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   return server.address().port;
 }
@@ -177,11 +185,11 @@ function stop(message) {
 }
 
 const args = ['--ignore-certificate-errors'];
-// An empty value is a pin that went missing on the way: relay refuses it.
-const to = ANDARU_FINGERPRINT === undefined ? ANDARU_CONNECT : `127.0.0.1:${await relay(ANDARU_FINGERPRINT)}`;
-if (to) args.push(`--host-resolver-rules=MAP ${box.host} ${to}`);
-// A proxy would look up the box's address itself, past the relay.
-if (ANDARU_FINGERPRINT !== undefined) args.push('--no-proxy-server');
+// An empty value is a pin that went missing on the way: relay refuses it. Every address leads to the relay, and a proxy
+// would look them up itself.
+if (ANDARU_FINGERPRINT !== undefined) args.push(`--host-resolver-rules=MAP * 127.0.0.1:${await relay(ANDARU_FINGERPRINT)}`, '--no-proxy-server');
+// Without a port, Chromium knows an IPv6 address only without its brackets.
+else if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.port ? box.host : bare(box.hostname)} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
 const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: true });
 await context.route('**/*', serve);
