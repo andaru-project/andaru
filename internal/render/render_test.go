@@ -519,7 +519,7 @@ func TestDHCPWithoutDNS(t *testing.T) {
 }
 
 // DNS is served on a segment's first address that is not link-local, which DHCP hands out, to the clients of both networks. A
-// segment with link-local addresses only is refused in recursive mode, where pfB-DNS answers.
+// segment with link-local addresses only is refused.
 func TestDNSAvoidsLinkLocal(t *testing.T) {
 	const linkLocal, other = "169.254.7.1/24", "192.168.40.1/24"
 	for name, c := range map[string]struct {
@@ -531,7 +531,7 @@ func TestDNSAvoidsLinkLocal(t *testing.T) {
 		"beside another":             {[]any{linkLocal, other}, false, "192.168.40.1", false},
 		"beside another, forwarding": {[]any{linkLocal, other}, true, "192.168.40.1", false},
 		"alone":                      {[]any{linkLocal}, false, "169.254.7.1", true},
-		"alone, forwarding":          {[]any{linkLocal}, true, "169.254.7.1", false},
+		"alone, forwarding":          {[]any{linkLocal}, true, "169.254.7.1", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) {
@@ -546,10 +546,8 @@ func TestDNSAvoidsLinkLocal(t *testing.T) {
 			if err != nil || !slices.Equal(listen, []netip.Addr{netip.MustParseAddr(c.on)}) {
 				t.Errorf("listens on %v, %v", listen, err)
 			}
-			if !c.forward {
-				if s, err := pfblockerng.ReadFile([]byte(fileContent(t, got, pfblockerng.SettingsFile))); err != nil || !s.ServesDNS {
-					t.Errorf("pfB-DNS is not on: %+v %v", s, err)
-				}
+			if s, err := pfblockerng.ReadFile([]byte(fileContent(t, got, pfblockerng.SettingsFile))); err != nil || !s.ServesDNS {
+				t.Errorf("pfB-DNS is not on: %+v %v", s, err)
 			}
 			for _, address := range c.addresses {
 				if network := netip.MustParsePrefix(address.(string)).Masked().String(); !strings.Contains(string(platform), network) {
@@ -569,16 +567,26 @@ func TestDNSAvoidsLinkLocal(t *testing.T) {
 
 // The address served instead of a link-local one is no upstream of the DNS service that has it.
 func TestDNSUpstreamIsNotItself(t *testing.T) {
-	for upstream, refused := range map[string]bool{"192.168.40.1": true, "192.168.40.1:53": true, "192.168.40.1:5353": false, "192.168.40.2": false} {
+	for _, c := range []struct {
+		protocol, upstream string
+		refused            bool
+	}{
+		{"do53", "192.168.40.1", true},
+		{"do53", "192.168.40.1:53", true},
+		{"do53", "192.168.40.1:5353", false},
+		{"do53", "192.168.40.2", false},
+		{"dot", "192.168.40.1", false}, // on port 853, where pfB-DNS does not listen
+		{"dot", "192.168.40.1:53", true},
+	} {
 		got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) {
 			item(d, "segments", 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{"169.254.7.1/24", "192.168.40.1/24"}
 			delete(item(d, "dhcp", 0), "ranges")
 			forwards(d)
-			d["dns"].(map[string]any)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "do53"}, map[string]any{"address": upstream, "protocol": "do53"}}
+			d["dns"].(map[string]any)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": c.protocol, "tlsName": "dns.example"}, map[string]any{"address": c.upstream, "protocol": c.protocol, "tlsName": "dns.example"}}
 		}))
 		i := slices.IndexFunc(got.Findings, func(f Finding) bool { return f.Severity == "error" })
-		if (i >= 0) != refused || i >= 0 && got.Findings[i].Path != "/dns/upstreams/1/address" {
-			t.Errorf("%s: %+v", upstream, got.Findings)
+		if (i >= 0) != c.refused || i >= 0 && got.Findings[i].Path != "/dns/upstreams/1/address" {
+			t.Errorf("%s %s: %+v", c.protocol, c.upstream, got.Findings)
 		}
 	}
 }
@@ -608,14 +616,14 @@ func TestSubnetIDsStayDistinct(t *testing.T) {
 // A static lease's name is published only by a DNS service that serves its segment.
 func TestStaticLeaseNameNeedsTheDNSService(t *testing.T) {
 	in := fixture(t, "services-static-leases")
-	if got := fileEnding(t, render(t, in), unboundPath).Content; !strings.Contains(got, "nas.home.arpa.") {
+	if got := fileContent(t, render(t, in), pfblockerng.PlatformFile); !strings.Contains(got, `"hostname": "nas"`) {
 		t.Fatalf("served segment's name missing:\n%s", got)
 	}
 	var d map[string]any
 	_ = json.Unmarshal(in.Declaration, &d)
 	d["dns"].(map[string]any)["segments"] = []any{}
 	in.Declaration, _ = json.Marshal(d)
-	if got := fileEnding(t, render(t, in), unboundPath).Content; strings.Contains(got, "nas.home.arpa.") {
+	if got := fileContent(t, render(t, in), pfblockerng.PlatformFile); strings.Contains(got, `"hostname": "nas"`) {
 		t.Fatalf("a segment the DNS service does not serve published a name:\n%s", got)
 	}
 }
@@ -726,16 +734,41 @@ func fileContent(t *testing.T, result Result, path string) string {
 	return ""
 }
 
-// forwards has a declaration's DNS service forward, where Unbound answers the clients itself.
+// platform is what the platform document says of DNS.
+type platform struct {
+	Interfaces struct {
+		Interfaces map[string]struct{ Addresses []string }
+	}
+	System struct {
+		DomainLocal bool
+		Servers     []pfblockerng.Upstream
+	}
+	ACLs struct {
+		OpenListeners []string
+		Rows          []struct{ Netblock string }
+	}
+}
+
+func readPlatform(t *testing.T, result Result) platform {
+	t.Helper()
+	var d struct{ DNS platform }
+	if err := json.Unmarshal([]byte(fileContent(t, result, pfblockerng.PlatformFile)), &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.DNS
+}
+
+// forwards has a declaration's DNS service forward.
 func forwards(d map[string]any) {
 	dns := d["dns"].(map[string]any)
 	dns["mode"], dns["upstreams"] = "forward", []any{map[string]any{"address": "9.9.9.9", "protocol": "do53"}}
 }
 
 func TestDNSOverIPv6(t *testing.T) {
-	result := render(t, change(t, fixture(t, "ipv6-lan"), forwards))
-	lines(t, fileContent(t, result, "/run/andaru-unbound/andaru.conf"),
-		"\tinterface: fd00:a5d:1::1", "\tinterface-action: fd00:a5d:1::1 allow", "\tinterface: fd00:a5d:2::1", "\taccess-control: fd00:a5d:2::/64 allow")
+	result := render(t, fixture(t, "ipv6-lan"))
+	if got := readPlatform(t, result).Interfaces.Interfaces["all"].Addresses; !slices.Contains(got, "fd00:a5d:1::1") || !slices.Contains(got, "fd00:a5d:2::1") {
+		t.Errorf("DNS answers on %q", got)
+	}
 	lines(t, networkFile(t, result, "ens19"), "EmitDNS=yes", "DNS=fd00:a5d:1::1", "EmitDomains=yes", "Domains=home.arpa example.org")
 }
 
@@ -780,22 +813,12 @@ func TestDHCPv6WANSolicitsWithoutTheManagedFlag(t *testing.T) {
 
 // A static IPv6 prefix is known, so the DNS service answers only it, as for IPv4; only a delegated one is open.
 func TestStaticIPv6DNSAnswersItsSubnet(t *testing.T) {
-	conf := fileContent(t, render(t, change(t, fixture(t, "ipv6-lan"), forwards)), "/run/andaru-unbound/andaru.conf")
-	lines(t, conf, "\taccess-control: fd00:a5d:2::/64 allow", "\tinterface-action: fd00:a5d:1::1 allow")
-	if strings.Contains(conf, "interface-action: fd00:a5d:2::1") {
-		t.Fatalf("static listener open to every source:\n%s", conf)
-	}
-	// The same of pfB-DNS, by its platform document.
-	var platform struct {
-		DNS struct {
-			ACLs struct{ OpenListeners []string }
-		}
-	}
-	if err := json.Unmarshal([]byte(fileContent(t, render(t, fixture(t, "ipv6-lan")), pfblockerng.PlatformFile)), &platform); err != nil {
-		t.Fatal(err)
-	}
-	if got := platform.DNS.ACLs.OpenListeners; !slices.Equal(got, []string{"fd00:a5d:1::1"}) {
+	acls := readPlatform(t, render(t, fixture(t, "ipv6-lan"))).ACLs
+	if got := acls.OpenListeners; !slices.Equal(got, []string{"fd00:a5d:1::1"}) {
 		t.Errorf("pfB-DNS answers everyone on %q", got)
+	}
+	if !slices.ContainsFunc(acls.Rows, func(r struct{ Netblock string }) bool { return r.Netblock == "fd00:a5d:2::/64" }) {
+		t.Errorf("the static subnet may not ask: %+v", acls.Rows)
 	}
 }
 
@@ -803,26 +826,49 @@ func TestStaticIPv6DNSAnswersItsSubnet(t *testing.T) {
 func TestStaticIPv6DNSAnswersEverySubnet(t *testing.T) {
 	in := change(t, fixture(t, "ipv6-lan"), func(d map[string]any) {
 		item(d, "segments", 2)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"] = []any{"fd00:a5d:2::1/64", "fd00:a5d:3::1/64"}
-		forwards(d)
 	})
-	lines(t, fileContent(t, render(t, in), "/run/andaru-unbound/andaru.conf"), "\taccess-control: fd00:a5d:2::/64 allow", "\taccess-control: fd00:a5d:3::/64 allow")
+	contains(t, fileContent(t, render(t, in), pfblockerng.PlatformFile), "fd00:a5d:2::/64", "fd00:a5d:3::/64")
 }
 
-// Unbound refuses to query 127/8 and ::1 unless told otherwise: a loopback upstream needs the setting, any other none.
-func TestLoopbackUpstreamAllowsLocalhostQueries(t *testing.T) {
-	const line = "do-not-query-localhost: no"
-	for upstream, want := range map[string]bool{"192.0.2.53": false, "127.0.2.1:53": true, "::1:5353": false, "[::1]:5353": true, "::ffff:127.0.2.1": true, "2001:db8::53": false} {
-		in := fixture(t, "services-static-leases")
-		var d map[string]any
-		_ = json.Unmarshal(in.Declaration, &d)
-		d["dns"].(map[string]any)["upstreams"] = []any{map[string]any{"address": upstream, "protocol": "do53"}}
-		in.Declaration, _ = json.Marshal(d)
-		result, err := Network(in)
-		if err != nil {
-			continue // an address validation refuses is not rendered
-		}
-		if got := strings.Contains(fileEnding(t, result, unboundPath).Content, line); got != want {
-			t.Errorf("upstream %s: %q present = %v, want %v", upstream, line, got, want)
-		}
+// An upstream is written with its port, without which Core takes a server on the box for pfB-DNS itself and leaves it out. The
+// domain's unknown names stay on the box, and Unbound is not needed.
+func TestDNSForwards(t *testing.T) {
+	for name, c := range map[string]struct {
+		protocol, tlsName string
+		addresses         []string
+		transport         string
+		want              []pfblockerng.Upstream
+	}{
+		"plain": {"do53", "", []string{"192.0.2.53", "127.0.2.1:5335", "[::1]:5353", "::ffff:192.0.2.54", "2001:db8::53"}, "normal",
+			[]pfblockerng.Upstream{{Address: "192.0.2.53:53"}, {Address: "127.0.2.1:5335"}, {Address: "[::1]:5353"}, {Address: "192.0.2.54:53"}, {Address: "[2001:db8::53]:53"}}},
+		"over TLS": {"dot", "dns.example", []string{"192.0.2.53", "[2001:db8::53]:8853"}, "dot",
+			[]pfblockerng.Upstream{{Address: "192.0.2.53:853", Host: "dns.example"}, {Address: "[2001:db8::53]:8853", Host: "dns.example"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := change(t, fixture(t, "services-recursive"), func(d map[string]any) {
+				upstreams := []any{}
+				for _, a := range c.addresses {
+					u := map[string]any{"address": a, "protocol": c.protocol}
+					if c.tlsName != "" {
+						u["tlsName"] = c.tlsName
+					}
+					upstreams = append(upstreams, u)
+				}
+				dns := d["dns"].(map[string]any)
+				dns["mode"], dns["upstreams"] = "forward", upstreams
+			})
+			in.Facts.UnboundTool = false
+			got := render(t, in)
+			if !got.Realizable {
+				t.Errorf("findings %+v", got.Findings)
+			}
+			if hasFile(got, unboundPath) {
+				t.Error("Unbound is on")
+			}
+			if system := readPlatform(t, got).System; !slices.Equal(system.Servers, c.want) || !system.DomainLocal {
+				t.Errorf("%+v", system)
+			}
+			contains(t, fileContent(t, got, pfblockerng.SettingsFile), `"mode": "standalone"`, `"transport": "`+c.transport+`"`)
+		})
 	}
 }

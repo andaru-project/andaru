@@ -15,6 +15,8 @@ const PlatformFile = "/run/pfblockerng/dns_platform.json"
 const (
 	// DNSPort is the port that clients ask on.
 	DNSPort = 53
+	// DNSTLSPort is the port of a server that is asked over TLS.
+	DNSTLSPort = 853
 	// UnboundAddress and UnboundProxyPort are where pfB-DNS asks Unbound in recursive mode, with a PROXYv2 header that names
 	// the client.
 	UnboundAddress   = "127.0.0.1"
@@ -29,12 +31,13 @@ type Platform struct {
 	// where everyone may ask whom the filter lets through.
 	Clients, Open []string
 	Domain        string
-	// Upstreams are the servers to forward to; none is recursive mode, which asks Unbound.
+	// Upstreams are the servers to forward to, all over TLS or none; no server is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
 }
 
-// Upstream is a DNS server: its address, with a port or without, and the name in its TLS certificate, if it is asked over TLS.
+// Upstream is a DNS server: its address with the port, without which Core takes one of the box's own addresses for pfB-DNS itself
+// and leaves it out, and the name in its TLS certificate, if it is asked over TLS.
 type Upstream struct {
 	Address string `json:"address"`
 	Host    string `json:"host"`
@@ -98,8 +101,10 @@ type document struct {
 		} `json:"resolver"`
 		System struct {
 			docSection
-			Domain  string     `json:"domain"`
-			Servers []Upstream `json:"servers"`
+			Domain string `json:"domain"`
+			// DomainLocal has Core answer for the domain's unknown names itself: they must not reach an upstream server.
+			DomainLocal bool       `json:"domainLocal"`
+			Servers     []Upstream `json:"servers"`
 		} `json:"system"`
 		Overrides docSection `json:"overrides"`
 		ACLs      struct {
@@ -137,7 +142,7 @@ func (p Platform) Document() []byte {
 	dns.Resolver.Port, dns.Resolver.BackendPort, dns.Resolver.Loopback = strconv.Itoa(DNSPort), strconv.Itoa(UnboundProxyPort), UnboundAddress
 	// No name of the box: nothing answers for it today.
 	dns.System.docSection = loaded
-	dns.System.Domain, dns.System.Servers = p.Domain, append([]Upstream{}, p.Upstreams...)
+	dns.System.Domain, dns.System.DomainLocal, dns.System.Servers = p.Domain, true, append([]Upstream{}, p.Upstreams...)
 	dns.Overrides = absent // Andaru has none
 	dns.ACLs.docSection = loaded
 	dns.ACLs.Rows = []aclRow{}

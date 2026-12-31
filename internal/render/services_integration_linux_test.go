@@ -25,7 +25,7 @@ func TestServiceGoldensPassTheirTools(t *testing.T) {
 	if err := os.MkdirAll("/run/andaru-kea", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"services-recursive", "services-forward-dot", "services-static-leases"} {
+	for _, name := range []string{"services-recursive", "services-static-leases", "dhcp6"} {
 		dir := t.TempDir()
 		for _, f := range render(t, fixture(t, name)).Files {
 			switch f.Path {

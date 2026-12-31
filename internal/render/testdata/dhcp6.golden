@@ -130,6 +130,7 @@ ANDARU_WEB_TLS_KEY=/etc/andaru/tls/web.key
     "system": {
       "state": "loaded",
       "domain": "home.arpa",
+      "domainLocal": true,
       "servers": []
     },
     "overrides": {

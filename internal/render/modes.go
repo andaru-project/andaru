@@ -51,3 +51,11 @@ const (
 	DNSRecursive DNSMode = "recursive"
 	DNSForward   DNSMode = "forward"
 )
+
+// UpstreamProtocol is how the DNS service asks an upstream server.
+type UpstreamProtocol string
+
+const (
+	UpstreamDo53 UpstreamProtocol = "do53" // plain DNS
+	UpstreamDoT  UpstreamProtocol = "dot"  // DNS over TLS
+)

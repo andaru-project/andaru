@@ -57,7 +57,7 @@ func newHealthyBench(t *testing.T) *healthyBench {
 		}
 		return run(ctx, name, args...)
 	}
-	settings, _ := pfblockerng.ForDNS().File(nil, true)
+	settings, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSRecursive)
 	b.live(map[string]string{"50-andaru-eth0.network": uplinkStatic, "50-andaru-vl0.netdev": vlanDevice, "50-andaru-vl0.network": vlanNetwork,
 		unboundFile: "server:\n", nodeExporterEnv: "ARGS=a", pfblockerng.SettingsFile: settings, pfblockerng.PlatformFile: withDNS()[pfblockerng.PlatformFile],
 		webConf: "ANDARU_WEB_TLS_CERT=" + webTLSCertificate + "\n"})

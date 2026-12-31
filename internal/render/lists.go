@@ -92,14 +92,14 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 // run with it.
 func (r *renderer) pfblockerng() error {
 	s, err := pfblockerng.Read(r.In.Declaration)
-	if err != nil || s == nil && !r.pfbDNS() {
+	if err != nil || s == nil && r.pfbDNS() == pfblockerng.DNSOff {
 		return err
 	}
 	var sources []string
 	if s != nil {
 		sources = append(sources, "/pfblockerng")
 	}
-	if r.pfbDNS() {
+	if r.pfbDNS() != pfblockerng.DNSOff {
 		sources = append(sources, "/dns")
 	}
 	if s == nil {

@@ -21,7 +21,7 @@ const (
 	platformLimit = 2 * time.Second
 )
 
-// staticMark ends the record of a static lease in the file that the lease sync writes for Unbound, to which it is a comment.
+// staticMark ends the record of a static lease in the file that the lease sync writes, in Unbound's format, where it is a comment.
 const staticMark = " # static"
 
 // leaseNames are the names in conf, that file: those of static leases, and those that DHCP clients gave.
@@ -49,7 +49,7 @@ func leaseNames(conf string) (static, leases []pfblockerng.Name) {
 	return static, leases
 }
 
-// withLeaseNames is set with the names that no generation holds in its platform document, those that Unbound has: of the
+// withLeaseNames is set with the names that no generation holds in its platform document, those of the lease sync's file: of the
 // DHCP clients, and of static leases in a delegated prefix.
 func (r Realizer) withLeaseNames(set []placed) ([]placed, error) {
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == pfblockerng.PlatformFile })

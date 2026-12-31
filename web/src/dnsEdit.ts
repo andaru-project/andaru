@@ -59,11 +59,14 @@ export function isDnsEligibleSegment(segment: Segment): boolean {
   return dnsListenAddresses(segment).length > 0;
 }
 
+// pfB-DNS answers on no link-local IPv4 address, so an apply refuses a segment that has no other.
+export const linkLocalOnly = (segment: Segment) => dnsListenAddresses(segment)[0]?.startsWith('169.254.') ?? false;
+
 export function defaultDnsSegments(snapshot: Snapshot): string[] {
   // A segment that reaches out is an uplink, whatever its zone is called.
   const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
   return snapshot.value.segments
-    .filter((s) => isDnsEligibleSegment(s) && !isUplink(s, linksById) && !isIpv6Uplink(s))
+    .filter((s) => isDnsEligibleSegment(s) && !linkLocalOnly(s) && !isUplink(s, linksById) && !isIpv6Uplink(s))
     .slice(0, 64)
     .map((s) => s.id);
 }

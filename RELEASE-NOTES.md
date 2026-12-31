@@ -12,11 +12,11 @@ the release workflow publishes the section, up to the next line that starts with
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
 
-In recursive mode, pfBlockerNG's pfB-DNS now answers DNS, and Unbound resolves for it. DNS in this mode does not answer while pfblockerng-core.service is not running, and a notification says so. Forward mode still uses Unbound alone.
+pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for it. In forward mode, pfB-DNS asks the upstream servers and Unbound does not run. The firewall therefore no longer checks DNSSEC in forward mode. pfB-DNS does not check DNSSEC itself, relying on the upstream servers for that. In recursive mode, Unbound still checks it. In forward mode, a name without a dot, such as `intranet`, is no longer sent to the upstream servers. DNS does not answer while pfblockerng-core.service is not running, and a notification says so.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
 
-In recursive mode, no change can be applied either while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, uncheck it under Network > DNS, or choose "Forward to upstreams".
+No change can be applied while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, or uncheck it under Network > DNS.
 
 Changes are no longer applied while an enabled add-on listens on a port that Andaru keeps for a service of the firewall on the same addresses, such as SSH or WireGuard. The message names the service. Choose another port where one can be set, or disable the add-on.
 

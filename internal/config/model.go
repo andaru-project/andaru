@@ -408,9 +408,9 @@ type dnsService struct {
 	VirtualAddresses []string `json:"virtualAddresses,omitempty"`
 }
 type upstream struct {
-	Address  string `json:"address"`
-	Protocol string `json:"protocol"`
-	TLSName  string `json:"tlsName,omitempty"`
+	Address  string                  `json:"address"`
+	Protocol render.UpstreamProtocol `json:"protocol"`
+	TLSName  string                  `json:"tlsName,omitempty"`
 }
 
 // The filter sections are omitted while empty, so a declaration without a filter keeps its form.

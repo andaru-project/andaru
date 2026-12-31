@@ -188,6 +188,17 @@ func Read(declaration json.RawMessage) (*Settings, error) {
 	return s, nil
 }
 
+// DNS says whether pfB-DNS answers DNS, and whom it asks.
+type DNS string
+
+const (
+	DNSOff       DNS = ""
+	DNSRecursive DNS = "recursive" // asks Unbound
+	// The forward modes, by Core's names for how the upstream servers are asked: plain DNS, or DNS over TLS.
+	DNSForward    DNS = "normal"
+	DNSForwardTLS DNS = "dot"
+)
+
 // ForDNS are the settings of a box where Core only answers DNS: no list, and nothing for it to update.
 func ForDNS() *Settings {
 	s, _ := section(json.RawMessage("{}"))
@@ -284,7 +295,7 @@ func (s *Settings) uses(credential string) bool {
 }
 
 // File is the content of the file that Core reads its settings from, and the content as it may be shown.
-func (s *Settings) File(secrets map[string]secret.SecretValue, dns bool) (content, shown string) {
+func (s *Settings) File(secrets map[string]secret.SecretValue, dns DNS) (content, shown string) {
 	type projection struct {
 		Values map[string]any `json:"values"`
 	}
@@ -299,7 +310,7 @@ func (s *Settings) File(secrets map[string]secret.SecretValue, dns bool) (conten
 	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, false), used.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, DNSOff), used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -431,7 +442,11 @@ func (s Slot) fields() map[string]any {
 // document is Core's settings document: the fields of each of its projections. It states every field that Core reads for
 // IP lists, also one at Core's default, which could change, and that the other parts of Core are off, but for pfB-DNS with dns.
 // value gives a secret.
-func (s *Settings) document(value func(name string) string, dns bool) map[string]map[string]any {
+func (s *Settings) document(value func(name string) string, dns DNS) map[string]map[string]any {
+	mode, transport := "unbound", DNSForward
+	if dns == DNSForward || dns == DNSForwardTLS {
+		mode, transport = "standalone", dns
+	}
 	ip := s.IPSettings
 	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}}, map[string][]any{"ipv4": {}, "ipv6": {}}
 	for _, f := range s.IPFeeds {
@@ -503,10 +518,10 @@ func (s *Settings) document(value func(name string) string, dns bool) map[string
 		"extras": {"ipinfoToken": ipinfo, "maxmindAccount": account, "maxmindKey": licenseKey, "maxmindLocale": "en"},
 		"hooks":  {"rows": hooks},
 		// Core's default is to log each answer, which writes far too much to the disk (#841).
-		"dns": {"pfbDnsEnabled": dns, "replyLogging": false, "noAaaa": false, "control": false},
-		// It answers plain DNS, on the addresses in the platform document, and asks Unbound alone: Core's default is to ask public
-		// servers while Unbound does not answer, which recursive mode promises not to do.
-		"pfbdns": {"mode": "unbound", "unboundFallback": false, "interfaces": "all", "vipOnly": false, "dot": false, "doh": false, "doq": false,
+		"dns": {"pfbDnsEnabled": dns != DNSOff, "replyLogging": false, "noAaaa": false, "control": false},
+		// It answers plain DNS, on the addresses in the platform document, and asks Unbound or the servers in that document, and
+		// no other: Core's default is to ask public servers while Unbound does not answer.
+		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false, "dot": false, "doh": false, "doq": false,
 			"ddr": false, "ztaMode": "off"},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},
