@@ -30,8 +30,8 @@ A scrape of the firewall's metrics now ends after about a minute, even when the 
 
 A request to the firewall's metrics with a wrong username, password or token now leaves a warning in the log, with the address it came from. While more follow, one line a minute says how many.
 
+When the connection is lost before the firewall has answered, the web interface now says that your change may have been made and tells you what to check before you try again. It used to say that the change had failed.
+
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
 A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.
-
-When the connection is lost before the firewall has answered, the web interface now says that your change may have been made, and what to check before you try again. Before, it said that the change had failed.

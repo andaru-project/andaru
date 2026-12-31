@@ -301,7 +301,7 @@ it('says that the token may have been created when the answer was lost, and what
   const { dialog, submit } = await openDialog(['status.read']);
   await submit();
   const notice = await dialog.findByRole('alert', { name: 'The token may have been created' });
-  expect(notice).toHaveTextContent('look through all tokens of admin. If one named "automation" is there that was not in the list before, revoke it before you try again. Its secret cannot be shown again.');
+  expect(notice).toHaveTextContent('check all tokens for admin. If a new token named "automation" is there, revoke it before you try again. Its secret cannot be shown again.');
 
   // The next try starts without it, and a refusal is said as one.
   create.mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'That name is taken.', []));

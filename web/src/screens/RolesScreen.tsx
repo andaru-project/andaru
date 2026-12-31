@@ -72,6 +72,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
 
   async function deleteRole() {
     if (!deleting) return;
+    setError('');
     try {
       await api.deleteRole(deleting.value.id, deleting.version);
       setDeleting(null);

@@ -107,4 +107,10 @@ it('closes the question of a delete whose answer was lost, so that its notice is
   // The page is hidden from a screen reader while a dialog is open.
   expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // The next try starts without it.
+  vi.mocked(fetch).mockReturnValueOnce(new Promise(() => {}));
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Operator' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete role draft' })).getByRole('button', { name: /^Delete/ }));
+  await waitFor(() => expect(screen.queryByText('This may have been done')).not.toBeInTheDocument());
 });
