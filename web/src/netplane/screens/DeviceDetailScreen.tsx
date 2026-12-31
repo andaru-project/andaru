@@ -66,6 +66,7 @@ export function DeviceDetailScreen({
   refreshNonce,
 }: Props) {
   const { failed, all } = use(FailedReadsContext);
+  const network = all ? networkFrom(failed) : undefined;
   const timeZone = useTimeZone();
   const deviceId = deviceIdFromPath(useLocation().pathname);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -219,7 +220,7 @@ export function DeviceDetailScreen({
   return (
     <Stack gap="md">
       {/* When all failed, the notice of the network says it, unless this is older still. */}
-      {error && fetched.from && (!all || fetched.from < (networkFrom(failed) ?? '')) && <FailedRead first={false} error={error} text={t('netplane.device.again', { time: formatTimestamp(fetched.from, timeZone) })} />}
+      {error && fetched.from && !(network && network <= fetched.from) && <FailedRead first={false} error={error} text={t('netplane.device.again', { time: formatTimestamp(fetched.from, timeZone) })} />}
 
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>

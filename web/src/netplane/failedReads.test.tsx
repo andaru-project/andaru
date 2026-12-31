@@ -189,13 +189,13 @@ describe('the page of a device that could not be read', () => {
   const own = () => screen.queryByText(/^This device could not be read again/)?.textContent;
 
   it('gives the time of its last reading, also when the rest of the network is newer', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T12:00:00Z') });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T06:00:00Z') });
     onTestFinished(() => { vi.useRealTimers(); });
     const read = vi.spyOn(api, 'getDevice').mockResolvedValue(detail);
     await open('/network/devices/router', []);
     await screen.findByRole('heading', { level: 2, name: 'Router' });
     const at = async (day: number, device: 'read' | 'not read', failing: Name[] = []) => {
-      vi.setSystemTime(new Date(`2026-01-0${day}T12:00:00Z`));
+      vi.setSystemTime(new Date(`2026-01-0${day}T06:00:00Z`));
       if (device === 'read') read.mockResolvedValue(detail); else read.mockRejectedValue(new TypeError('Failed to fetch'));
       await refresh(failing);
     };
@@ -211,6 +211,17 @@ describe('the page of a device that could not be read', () => {
     await at(6, 'not read', all);
     expect(said()).toHaveLength(1);
     expect(own()).toBeUndefined();
+  });
+
+  it('says that it is old, also when nothing else was ever read', async () => {
+    const network: Name[] = ['state', 'topology', 'flow'];
+    const read = vi.spyOn(api, 'getDevice').mockResolvedValue(detail);
+    await open('/network/devices/router', network);
+    await screen.findByRole('heading', { level: 2, name: 'Router' });
+    read.mockRejectedValue(new Error('no device'));
+    await refresh(network);
+    await waitFor(() => expect(own()).toBeDefined());
+    expect(screen.getByText('The network could not be read')).toBeInTheDocument();
   });
 
   it('shows nothing of the one that was open before', async () => {
