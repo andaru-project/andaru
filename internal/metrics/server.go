@@ -290,23 +290,38 @@ func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 	})
 }
 
-// refusalLog logs wrong credentials, once a minute at most: whoever sends them must not fill the journal. It never logs
-// what was sent, as people type a password in the field for the username.
+// refusalLog logs wrong credentials: one at once, then the number of those that follow, once a minute until there are
+// none. Whoever sends them must not fill the journal. It never logs what was sent, as people type a password in the field
+// for the username.
 type refusalLog struct {
 	log *slog.Logger
 
-	mu    sync.Mutex
-	count int       // since the last line
-	told  time.Time // when that was
+	mu       sync.Mutex
+	counting bool // a minute runs
+	count    int  // refused in it
+	last     string
 }
 
 func (l *refusalLog) add(remote string) {
+	client, _, _ := net.SplitHostPort(remote)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.count++
-	if now := time.Now(); now.Sub(l.told) >= time.Minute {
-		client, _, _ := net.SplitHostPort(remote)
-		l.log.Warn("andaru-metrics: refused a wrong credential; the next minute of refusals is only counted", "client", client, "refused", l.count)
-		l.count, l.told = 0, now
+	if l.counting {
+		l.count++
+		l.last = client
+		return
+	}
+	l.counting = true
+	l.log.Warn("andaru-metrics: refused a wrong credential", "client", client)
+	time.AfterFunc(time.Minute, l.minuteEnds)
+}
+
+func (l *refusalLog) minuteEnds() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counting = l.count > 0; l.counting {
+		l.log.Warn("andaru-metrics: refused more wrong credentials in the last minute", "count", l.count, "last_client", l.last)
+		l.count = 0
+		time.AfterFunc(time.Minute, l.minuteEnds)
 	}
 }
