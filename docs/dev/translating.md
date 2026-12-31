@@ -77,7 +77,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Masquerade, NAT reflection | Masquerade, réflexion NAT | Masquerade, reflexão NAT | |
 | Anti-lockout | Anti-verrouillage | Anti-lockout | |
 | Mapping (UPnP, 1:1 NAT) | Mappage | Mapeamento | |
-| Fetch (a list) | Récupérer | Obter | |
+| Fetch (a list, a repository) | Récupérer | Obter | |
 | Traffic simulator | Simulateur de trafic | Simulador de tráfego | |
 
 ## Network
@@ -113,7 +113,6 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Prefix delegation, router advertisement | Délégation de préfixe, annonce de routeur | Delegação de prefixo, anúncio de roteador | |
 | Search domain | Domaine de recherche | Domínio de pesquisa | |
 | Dynamic DNS | DNS dynamique | DNS dinâmico | |
-| Mapping (UPnP) | Mappage | Mapeamento | |
 
 ## VPN and certificates
 

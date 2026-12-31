@@ -18,9 +18,10 @@ export function ZonePill({ name, color, children }: { name: string; color?: stri
 }
 
 // Selected zone pill for Mantine MultiSelects: coloured by saved zone colour or zone name; firewallZone and missing IDs stay plain.
+// A missing zone's label holds its ID, in every language.
 export function ZoneSelectionPill({ option, value, onRemove, disabled, colors }: ComboboxRenderPillInput & { colors?: Map<string, string> }) {
   const label = option?.label ?? String(value);
-  const coloured = option !== undefined && option.value !== firewallZone && !label.endsWith(' (missing)');
+  const coloured = option !== undefined && option.value !== firewallZone && !label.includes(String(option.value));
   const shade = coloured ? zoneColor(label, colors?.get(String(option.value))) : undefined;
   return (
     <Pill

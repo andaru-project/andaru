@@ -43,10 +43,9 @@ it('has no key the web UI does not use', () => {
     if (/\.tsx?$/.test(file) && file !== 'catalogArgs.ts' && !/\.test\.tsx?$/.test(file) && !file.startsWith('test/')) literals(resolve(import.meta.dirname, file), strings, patterns);
   }
   const used = (key: string) => strings.has(key) || patterns.some((pattern) => pattern.test(key));
-  const plural = /\.(zero|one|two|few|many|other)$/;
   // A family has both forms en always has; a lone x.other (a label "Other") is a key of its own.
-  const family = (key: string) => plural.test(key) && Object.hasOwn(en, key.replace(plural, '.one')) && Object.hasOwn(en, key.replace(plural, '.other'));
-  const unused = Object.keys(en).filter((key) => !key.startsWith('engine.') && !used(key) && !(family(key) && used(key.replace(plural, ''))));
+  const family = (key: string) => pluralForm.test(key) && Object.hasOwn(en, key.replace(pluralForm, '.one')) && Object.hasOwn(en, key.replace(pluralForm, '.other'));
+  const unused = Object.keys(en).filter((key) => !key.startsWith('engine.') && !used(key) && !(family(key) && used(key.replace(pluralForm, ''))));
   expect(unused).toEqual([]);
 });
 

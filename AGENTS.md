@@ -84,8 +84,9 @@ Every text a person reads is translatable ([design](docs/superpowers/specs/2026-
   and another fails on a key no code uses.
 - **Translations:** the other files in `web/src/locales` are translations ([#1062](https://github.com/andaru-project/andaru/issues/1062)).
   Write English only: the page shows the English of a key that a translation lacks. Whoever changes the meaning of an
-  English text, or removes a key, removes that key from every translation in the same change. A test refuses a
-  translated key that English lacks and other placeholders than the English has; no test sees a changed meaning.
+  English text, or removes a key, removes that key from every translation in the same change, and all forms of a
+  plural key: the page shows another form of the translation before the English. A test refuses a translated key that
+  English lacks and other placeholders than the English has; no test sees a changed meaning.
   The words to use are in [translating.md](docs/dev/translating.md).
 - **Add-ons:** manifest texts are `{"i18n": "key"}` and script messages are `messages.*` keys with arguments;
   `andaru-addon-lint` refuses English. The engine never resolves them: it ships each manifest's catalogs beside its
