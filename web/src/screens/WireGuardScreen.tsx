@@ -21,6 +21,7 @@ import {
   Textarea,
   TextInput,
   Title,
+  VisuallyHidden,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
@@ -67,6 +68,15 @@ const ifaceFieldPattern = /^\/?(name|description|ifname|zone|listenPort|allowLis
 // Examples typed as is in any language.
 const ifnamePlaceholder = 'wg0';
 const peerEndpointPlaceholder = 'peer.example.com:51820';
+
+/** What the firewall received from a peer and sent to it. A screen reader hears a word for each arrow. */
+function Transfer({ peer }: { peer: WireGuardStatusPeer }) {
+  return (
+    <Text size="xs" className="tabular" c="dimmed">
+      <span aria-hidden="true">↓</span><VisuallyHidden>{t('wireguard.live.received')}</VisuallyHidden> {bytes(peer.rxBytes)} · <span aria-hidden="true">↑</span><VisuallyHidden>{t('wireguard.live.sent')}</VisuallyHidden> {bytes(peer.txBytes)}
+    </Text>
+  );
+}
 
 function parseList(raw: string): string[] {
   return raw
@@ -504,9 +514,7 @@ export function WireGuardScreen({
                                                 {statusResource.error && (
                                                   <Badge size="xs" color="orange" variant="outline">{t('wireguard.live.stale')}</Badge>
                                                 )}
-                                                <Text size="xs" className="tabular" c="dimmed">
-                                                  ↓ {bytes(livePeer.rxBytes)} · ↑ {bytes(livePeer.txBytes)}
-                                                </Text>
+                                                <Transfer peer={livePeer} />
                                               </Group>
                                               <Text size="xs" c="dimmed">
                                                 {livePeer.latestHandshakeAt
@@ -638,9 +646,7 @@ export function WireGuardScreen({
                                           <Badge size="xs" color={peer.online ? 'green' : 'gray'} variant="light">
                                             {peer.online ? t('wireguard.live.online') : t('wireguard.live.idle')}
                                           </Badge>
-                                          <Text size="xs" className="tabular" c="dimmed">
-                                            ↓ {bytes(peer.rxBytes)} · ↑ {bytes(peer.txBytes)}
-                                          </Text>
+                                          <Transfer peer={peer} />
                                         </Group>
                                         <Text size="xs" c="dimmed">
                                           {peer.latestHandshakeAt
