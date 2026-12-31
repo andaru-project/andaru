@@ -144,7 +144,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // sent is the request that runs: Apply of a saved version, when after was the newest apply this page knew, or an answer to
   // one apply. It counts until its apply has ended: the request can hang for minutes on a connection the apply cut.
   const [sent, setSent] = useState<{ action: 'apply'; version: string; after: string } | { action: 'confirmation' | 'rollback'; id: string } | null>(null);
-  const ended = sent && state?.applies.items.some((item) => ['confirmed', 'rolled_back', 'failed'].includes(item.state) && (sent.action === 'apply' ? item.savedVersion === sent.version && newer(item.id, sent.after) : item.id === sent.id));
+  const ended = sent && state?.applies.items.some((item) => ['confirmed', 'rolled_back', 'failed'].includes(item.state) && (sent.action === 'apply' ? item.savedVersion === sent.version && !item.standby && newer(item.id, sent.after) : item.id === sent.id));
   const busy = sent && !ended ? sent.action : '';
   // A reload meanwhile reviews another version than the one that is applied.
   const applying = sent?.action === 'apply' && !ended ? sent.version : '';

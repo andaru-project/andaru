@@ -499,8 +499,10 @@ it.each(['confirmed', 'rolled_back', 'failed'] as const)('says no longer that it
   const { rerender } = show(unapplied);
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   const heard = (...items: Array<ReturnType<typeof apply>>) => rerender({ ...unapplied, applies: { ...live, items: [...items, apply({})] } });
-  // One of another version says nothing about this request.
+  // One of another version says nothing about this request, nor does the standby configuration of this one.
   heard(apply({ id: '2', savedVersion: '4', state }));
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  heard(apply({ id: '2', savedVersion: '5', state, standby: true }));
   expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
   heard(apply({ id: '3', savedVersion: '5', state }), apply({ id: '2', savedVersion: '4', state }));
   expect(screen.queryByRole('status', { name: 'Applying' })).not.toBeInTheDocument();

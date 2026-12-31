@@ -1,5 +1,5 @@
 import { Alert, Anchor, Button, Group, Text } from '@mantine/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from './api';
 import { t } from './i18n';
@@ -20,18 +20,20 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   const notice = state ? pendingNotice(state) : null;
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
-  // busy is the apply that a request is out for: one that hangs says nothing about the next apply.
+  // busyID is the apply that a request is out for: one that hangs says nothing about the next apply.
   const [busyID, setBusyID] = useState('');
+  const pressed = useRef('');
   // An error belongs to the apply it was about; another apply's notice does not show it.
   const [error, setError] = useState({ apply: '', message: '' });
 
   async function finish(id: string, action: 'confirmation' | 'rollback') {
+    pressed.current = id;
     setBusyID(id);
     setError({ apply: '', message: '' });
     try {
       await api.finishApply(id, action);
     } catch (requestError) {
-      reportError(requestError, onSessionLost, (message) => setError({ apply: id, message }));
+      reportError(requestError, onSessionLost, (message) => { if (pressed.current === id) setError({ apply: id, message }); });
     } finally {
       setBusyID((current) => current === id ? '' : current);
       onChanged();
