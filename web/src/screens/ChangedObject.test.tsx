@@ -47,12 +47,17 @@ it('shows each value that changed, now and after', async () => {
 it('shows two values as JSON that would read the same', () => {
   show({ dns: { port: '53', names: ['a, b'] } }, { dns: { port: 53, names: ['a', 'b'] } }, ['dns', 'dns']);
   expect(rows('DNS, changed')).toEqual([['port', '"53"', '53'], ['names', '["a, b"]', '["a","b"]']]);
+  // An alias may have an address as its name.
+  const rule = (address: string) => ({ aliases: { addresses: [{ id: 'adr_a', name: '192.0.2.10' }] }, rules: [{ id: 'rul_1', name: 'Web', to: { addresses: [address] } }] });
+  show(rule('adr_a'), rule('192.0.2.10'), ['rules', 'rul_1']);
+  expect(rows('Rule Web, changed')).toEqual([['to › addresses', '["adr_a"]', '["192.0.2.10"]']]);
 });
 
 it('shows a new order as numbered names', () => {
   const [a, b] = [{ id: 'rul_a', name: 'First' }, { id: 'rul_b', name: 'Second' }];
   show({ rules: [a, b] }, { rules: [b, a] }, ['rules', 'rules']);
   const order = within(screen.getByRole('group', { name: 'Order of the rules, changed' }));
+  expect(order.getAllByRole('list').map((list) => list.tagName)).toEqual(['OL', 'OL']);
   expect(order.getAllByRole('list').map((list) => within(list).getAllByRole('listitem').map((item) => item.textContent))).toEqual([['First', 'Second'], ['Second', 'First']]);
 });
 

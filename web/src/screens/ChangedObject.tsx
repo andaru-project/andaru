@@ -15,10 +15,12 @@ function words(value: unknown): string | undefined {
   return items.includes(undefined) || value.some(Array.isArray) ? undefined : items.join(', ');
 }
 
+const text = (value: unknown) => words(value) ?? JSON.stringify(value);
+
 function Value({ value, json, className }: { value: unknown; json: boolean; className: string }) {
   if (value === undefined || (empty(value) && !json)) return <Text c="dimmed" size="sm">{value === undefined ? t('changes.notSet') : t('changes.empty')}</Text>;
-  const text = json ? undefined : words(value);
-  return <Code className={className} style={wrap} ff={text === undefined ? undefined : 'inherit'}>{text ?? JSON.stringify(value)}</Code>;
+  const plain = !json && words(value) !== undefined;
+  return <Code className={className} style={wrap} ff={plain ? 'inherit' : undefined}>{plain ? text(value) : JSON.stringify(value)}</Code>;
 }
 
 const Order = ({ names }: { names: unknown }) => <List type="ordered" size="sm">{(names as string[]).map((name, index) => <List.Item key={index}>{name}</List.Item>)}</List>;
@@ -58,13 +60,15 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
           <Table.Thead><Table.Tr>{!order && <Table.Th>{t('changes.column.field')}</Table.Th>}<Table.Th>{t('changes.column.now')}</Table.Th><Table.Th>{t('changes.column.after')}</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>
             {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, place, before, after }) => {
-              const same = before !== undefined && after !== undefined && words(before) === words(after);
+              // Two values that read the same show as they are stored.
+              const [now, next] = [shown(before, field), shown(after, field)];
+              const same = now !== undefined && next !== undefined && text(now) === text(next);
               return (
                 <Table.Tr key={place.join('/')}>
                   <Table.Td><Text ff="monospace" size="sm" style={wrap}>{place.join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
                   {isSecret(before ?? after)
                     ? <Table.Td colSpan={2}><Text c="dimmed" size="sm">{secretChange(before, after)}</Text></Table.Td>
-                    : sides(<Value className="diff-old" json={same} value={shown(before, field)} />, <Value className="diff-new" json={same} value={shown(after, field)} />)}
+                    : sides(<Value className="diff-old" json={same} value={same ? before : now} />, <Value className="diff-new" json={same} value={same ? after : next} />)}
                 </Table.Tr>
               );
             })}

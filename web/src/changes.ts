@@ -221,7 +221,10 @@ const fieldsOf = (value: unknown) => (value && typeof value === 'object' && !Arr
 // entriesOf is a list whose entries can be told apart, by what tells them.
 function entriesOf(value: unknown) {
   if (!Array.isArray(value)) return undefined;
-  const entries = new Map(value.map((item) => [fieldsOf(item)?.id ?? fieldsOf(item)?.username, fieldsOf(item) ?? {}] as const));
+  const entries = new Map(value.map((item) => {
+    const fields = fieldsOf(item) ?? {};
+    return [fields.id ?? fields.username ?? fields.name, fields] as const;
+  }));
   return entries.size === value.length && !entries.has(undefined) ? entries : undefined;
 }
 

@@ -48,6 +48,12 @@ describe('fieldChanges', () => {
       { field: 'email.password', place: ['email', 'password'], before: undefined, after: secret },
     ]);
   });
+  it('goes into a list by the ID, username or name of its entries', () => {
+    const list = (key: string, on: boolean) => ({ list: [{ [key]: 'a', on: true }, { [key]: 'b', on }] });
+    for (const key of ['id', 'username', 'name']) expect(fieldChanges(list(key, true), list(key, false))).toEqual([{ field: 'list.on', place: ['list', 'b', 'on'], before: true, after: false }]);
+    const twice = { list: [{ name: 'a', on: true }, { name: 'a' }] };
+    expect(fieldChanges(twice, { list: [{ name: 'a' }] })).toEqual([{ field: 'list', place: ['list'], before: twice.list, after: [{ name: 'a' }] }]);
+  });
   it('shows two values whole when they differ only in key order', () => {
     expect(fieldChanges({ a: 1, b: 2 }, { b: 2, a: 1 })).toEqual([{ field: '', place: [], before: { a: 1, b: 2 }, after: { b: 2, a: 1 } }]);
   });
