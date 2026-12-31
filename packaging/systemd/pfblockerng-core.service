@@ -2,9 +2,9 @@
 Description=pfBlockerNG Core: answers DNS, decides what is blocked, downloads the lists and runs the Updates
 # andaru-network-boot places the confirmed generation's settings file; without one, Core does not start. systemd does not
 # look again when Restart= starts it: whoever removes the file stops both units first.
-After=andaru-network-boot.service pfblockerng-outpost.service systemd-journald@dns.socket
-# The journal of what pfB-DNS answers, whose socket systemd closes when no unit wants it.
-Wants=systemd-journald@dns.socket nss-lookup.target
+After=andaru-network-boot.service pfblockerng-outpost.service systemd-journald@dns.socket systemd-journald@firewall.socket
+# The journals of what pfB-DNS answers and of what the lists' rules log, whose sockets systemd closes when no unit wants them.
+Wants=systemd-journald@dns.socket systemd-journald@firewall.socket nss-lookup.target
 # pfB-DNS is the firewall's own DNS server too.
 Before=nss-lookup.target
 # DNS is gone while Core is: it is started again however often it ends.
@@ -21,7 +21,8 @@ SupplementaryGroups=pfb-api
 # Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
 # journal. --hook-dir: the administrator's Starlark hooks, which andaru realize places, root's and readable by this group.
 # Core runs each as this user, in this sandbox, around an Update. --dns-host: pfB-DNS, by the settings and by the platform
-# document that andaru realize places and keeps current while a DNS service is configured.
+# document that andaru realize places and keeps current while a DNS service is configured. --firewall-events: the packets
+# that the Outpost reads from the lists' rules (--log-group), with the feed behind each.
 ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
@@ -30,6 +31,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --db-dir /var/lib/andaru/pfblockerng/core/db --geoip-dir /var/lib/andaru/pfblockerng/core/geoip \
     --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
     --dns-host --dns-journal /run/systemd/journal.dns/socket --dns-platform-file /run/pfblockerng/dns_platform.json \
+    --firewall-events --firewall-journal /run/systemd/journal.firewall/socket \
     --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core

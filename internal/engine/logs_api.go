@@ -46,8 +46,7 @@ const (
 // logSources are journalctl's matches for each source; internal/render/syslog.go forwards the same entries, in
 // rsyslog's script.
 var logSources = map[string][]string{
-	// The packets that rules log are in a journal of their own (internal/firewalllog).
-	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
+	"firewall": firewallMatches,
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      dnsMatches(coredumpUIDs("/etc/passwd", "/usr/lib/passwd")...),
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), and systemd's
@@ -56,6 +55,18 @@ var logSources = map[string][]string{
 	// A field's values are alternatives, different fields must all match, and "+" joins such sets (journalctl(1)).
 	"andaru": andaruMatches(),
 }
+
+// The packets that rules log are in the journal firewall: those of Andaru's rules, which its reader writes
+// (internal/firewalllog), and those of pfBlockerNG's lists, which Core writes.
+const (
+	firewallJournal = "--namespace=firewall"
+	firewallReader  = "_SYSTEMD_UNIT=andaru-firewall-log.service"
+	firewallCore    = "_SYSTEMD_UNIT=pfblockerng-core.service"
+)
+
+var firewallMatches = []string{firewallJournal, firewallReader, firewallCore,
+	// journald's count of what its rate limit dropped.
+	"+", "_SYSTEMD_UNIT=systemd-journald@firewall.service", "OBJECT" + firewallReader, "OBJECT" + firewallCore}
 
 // dnsMatches are journalctl's matches for the DNS source: Unbound's entries in the main journal, by the filter that
 // --unit stands for in systemd 262, and what pfB-DNS answered, in the journal dns ("+" reads both). Core's own messages are in the main one, for the
@@ -117,14 +128,21 @@ type logEntry struct {
 	Firewall *firewallEntry `json:"firewall,omitempty"`
 }
 
-// firewallEntry is a packet as the firewall log's reader saw it (internal/firewalllog/entry.go), as far as it could read
-// it, or how many packets are missing at this place.
+// firewallEntry is a packet as the firewall log's reader (internal/firewalllog/entry.go) or pfBlockerNG's Core saw it, as
+// far as it could read it, or how many packets are missing at this place.
 type firewallEntry struct {
 	Action string `json:"action,omitempty"`
-	// Rule is the ID of what decided: a rule, a port forward or a chain's default policy ("policy:input").
+	// Rule is the ID of what decided: a rule, a port forward, one of pfBlockerNG's lists or a chain's default policy
+	// ("policy:input").
 	Rule string `json:"rule,omitempty"`
-	// RuleName is the name the rule or port forward has now, not when the packet came.
-	RuleName        string `json:"ruleName,omitempty"`
+	// RuleName is the name the rule, port forward or list has now, not when the packet came.
+	RuleName string `json:"ruleName,omitempty"`
+	// List is the name of a list's set, and Feed and Entry are what had put the address into it when the packet came.
+	List  string `json:"list,omitempty"`
+	Feed  string `json:"feed,omitempty"`
+	Entry string `json:"entry,omitempty"`
+	// Interface is the one Core names, which does not say of a list's packet whether it came in there or was to leave by it.
+	Interface       string `json:"interface,omitempty"`
 	Direction       string `json:"direction,omitempty"`
 	InterfaceIn     string `json:"interfaceIn,omitempty"`
 	InterfaceOut    string `json:"interfaceOut,omitempty"`
@@ -138,9 +156,20 @@ type firewallEntry struct {
 
 // firewallFields are the journal's fields of a firewallEntry, for journalctl's --output-fields.
 const firewallFields = ",ANDARU_ACTION,ANDARU_RULE,ANDARU_DIRECTION,ANDARU_DEVICE,ANDARU_DEVICE_OUT,ANDARU_SOURCE,ANDARU_DESTINATION," +
-	"ANDARU_PROTOCOL,ANDARU_SOURCE_PORT,ANDARU_DESTINATION_PORT,ANDARU_LOST"
+	"ANDARU_PROTOCOL,ANDARU_SOURCE_PORT,ANDARU_DESTINATION_PORT,ANDARU_LOST," +
+	"PFB_ACTION,PFB_RULE,PFB_LIST,PFB_FEED,PFB_ENTRY,PFB_DIRECTION,PFB_DEVICE,PFB_SOURCE,PFB_DESTINATION,PFB_PROTOCOL,PFB_SOURCE_PORT,PFB_DESTINATION_PORT"
 
-// firewallRulePattern is the ID of a rule, a port forward or a default policy.
+// firewallActions are an entry's actions, each with the matches for it in Andaru's entries and in Core's; nil is none. A
+// list's rule drops what arrives, whose source the list holds (in), and rejects what leaves (internal/render, listRules).
+var firewallActions = map[string]struct{ andaru, core []string }{
+	"accept":    {[]string{"ANDARU_ACTION=accept"}, []string{"PFB_ACTION=permit"}},
+	"drop":      {[]string{"ANDARU_ACTION=drop"}, []string{"PFB_ACTION=block", "PFB_DIRECTION=in"}},
+	"reject":    {[]string{"ANDARU_ACTION=reject"}, []string{"PFB_ACTION=block", "PFB_DIRECTION=out"}},
+	"translate": {[]string{"ANDARU_ACTION=translate"}, nil},
+	"match":     {nil, []string{"PFB_ACTION=match"}},
+}
+
+// firewallRulePattern is the ID of a rule, a port forward, a list or a default policy.
 var firewallRulePattern = regexp.MustCompile(`^[a-z]+[_:][a-z0-9_-]{1,64}$`)
 
 type logsPage struct {
@@ -217,6 +246,27 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 			DestinationPort: number("ANDARU_DESTINATION_PORT"),
 			Lost:            number("ANDARU_LOST"),
 		}
+		if action := field("PFB_ACTION"); action != "" {
+			for name, a := range firewallActions {
+				if a.core != nil && a.core[0] == "PFB_ACTION="+action && (len(a.core) == 1 || a.core[1] == "PFB_DIRECTION="+field("PFB_DIRECTION")) {
+					action = name
+					break
+				}
+			}
+			firewall = &firewallEntry{
+				Action:          action,
+				Rule:            field("PFB_RULE"),
+				List:            field("PFB_LIST"),
+				Feed:            field("PFB_FEED"),
+				Entry:           field("PFB_ENTRY"),
+				Interface:       field("PFB_DEVICE"),
+				Source:          field("PFB_SOURCE"),
+				Destination:     field("PFB_DESTINATION"),
+				Protocol:        field("PFB_PROTOCOL"),
+				SourcePort:      number("PFB_SOURCE_PORT"),
+				DestinationPort: number("PFB_DESTINATION_PORT"),
+			}
+		}
 		if *firewall == (firewallEntry{}) {
 			firewall = nil
 		}
@@ -289,10 +339,13 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		invalid()
 		return
 	}
-	filters, ok := firewallFilters(query)
+	filtered, ok := firewallFilters(query)
 	if !ok {
 		invalid()
 		return
+	}
+	if filtered != nil {
+		matches = filtered
 	}
 	limit := defaultLogsLimit
 	if raw := query.Get("limit"); raw != "" {
@@ -334,7 +387,7 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		// With --reverse, after the cursor is older than it.
 		args = append(args, "--after-cursor="+cursor)
 	}
-	args = append(append(args, matches...), filters...)
+	args = append(args, matches...)
 	ctx, cancel := context.WithTimeout(r.Context(), logsTimeout)
 	defer cancel()
 	entries, cursor, err := readJournal(ctx, args, limit)
@@ -374,46 +427,74 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 	writeJSON(w, r, http.StatusOK, page)
 }
 
-// firewallFilters are journalctl's matches for the filters of the firewall log, all of which must hold; false if a value
-// is not valid. The journal has an index of its fields, so a search of a full journal of 1 GiB takes about a second.
+// firewallFilters are journalctl's matches for the firewall log's entries for which all filters hold, nil without one;
+// false if a value is not valid. The journal has an index of its fields, so a search of a full journal of 1 GiB takes about
+// a second.
 func firewallFilters(query url.Values) ([]string, bool) {
-	var matches []string
+	andaru, core := []string{firewallReader}, []string{firewallCore}
 	if action := query.Get("action"); action != "" {
-		if !slices.Contains([]string{"accept", "drop", "reject", "translate"}, action) {
+		a, ok := firewallActions[action]
+		if !ok {
 			return nil, false
 		}
-		matches = append(matches, "ANDARU_ACTION="+action)
+		if andaru = append(andaru, a.andaru...); a.andaru == nil {
+			andaru = nil
+		}
+		if core = append(core, a.core...); a.core == nil {
+			core = nil
+		}
 	}
+	// Each writer's fields have the same names after its prefix.
+	var fields []string
 	if port := query.Get("port"); port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil || strconv.FormatUint(n, 10) != port {
 			return nil, false
 		}
-		matches = append(matches, "ANDARU_DESTINATION_PORT="+port)
+		fields = append(fields, "DESTINATION_PORT="+port)
 	}
 	if rule := query.Get("rule"); rule != "" {
 		if !firewallRulePattern.MatchString(rule) {
 			return nil, false
 		}
-		matches = append(matches, "ANDARU_RULE="+rule)
+		fields = append(fields, "RULE="+rule)
 	}
+	either := [][]string{fields}
 	if raw := query.Get("address"); raw != "" {
 		address, err := netip.ParseAddr(raw)
 		if err != nil || address.Zone() != "" {
 			return nil, false
 		}
-		// "+" separates alternatives, each with all of its matches.
-		source := append(slices.Clone(matches), "ANDARU_SOURCE="+address.String(), "+")
-		matches = append(append(source, matches...), "ANDARU_DESTINATION="+address.String())
+		either = [][]string{append(slices.Clone(fields), "SOURCE="+address.String()), append(fields, "DESTINATION="+address.String())}
 	}
-	return matches, true
+	if query.Get("action") == "" && len(either) == 1 && len(fields) == 0 {
+		return nil, true
+	}
+	var out []string
+	for _, w := range []struct {
+		prefix  string
+		matches []string
+	}{{"ANDARU_", andaru}, {"PFB_", core}} {
+		if w.matches == nil {
+			continue
+		}
+		for _, fields := range either {
+			// "+" separates alternatives, each with all of its matches.
+			out = append(append(out, "+"), w.matches...)
+			for _, f := range fields {
+				out = append(out, w.prefix+f)
+			}
+		}
+	}
+	out[0] = firewallJournal // in place of the first "+"
+	return out, true
 }
 
-// savedRuleNames are the names the saved configuration gives its rules and port forwards, by ID.
+// savedRuleNames are the names the saved configuration gives its rules, port forwards and IP lists, by ID.
 func savedRuleNames(store *config.Store) func(context.Context) (map[string]string, error) {
 	return func(ctx context.Context) (map[string]string, error) {
 		names := map[string]string{}
-		for _, collection := range []config.Collection{config.CollectionRules, config.CollectionPortForwards} {
+		for _, collection := range []config.Collection{config.CollectionRules, config.CollectionPortForwards, config.CollectionPfBlockerNGIPLists} {
 			list, err := store.List(ctx, collection)
 			if err != nil {
 				return nil, err
