@@ -80,7 +80,7 @@ EOF
   End
 
   It 'lists what has no rating, and nothing below high'
-    found fedora 45 "$(match rpm a /rpmdb Unknown CVE-1 FEDORA-1)" "$(match rpm b /rpmdb Medium CVE-2 FEDORA-2)"
+    found fedora 45 "$(match deb a /dpkg Unknown CVE-1 FEDORA-1)" "$(match rpm b /rpmdb Medium CVE-2 FEDORA-2)"
     When call scan
     The output should include 'FEDORA-1'
     The output should not include 'FEDORA-2'

@@ -31,7 +31,7 @@ EOF
   AfterEach 'cleanup'
 
   issue() { # $1=state
-    ISSUES="[{\"number\":8,\"title\":\"other\",\"state\":\"OPEN\"},{\"number\":7,\"title\":\"Known vulnerabilities with a fix in the newest release\",\"state\":\"$1\"}]"
+    ISSUES="[{\"number\":8,\"title\":\"other\",\"state\":\"OPEN\"},{\"number\":7,\"title\":\"Known vulnerabilities in the newest release that have a fix\",\"state\":\"$1\"}]"
   }
   update() { env PATH="$bin:$PATH" sh "$script" "$bin/$1"; }
 

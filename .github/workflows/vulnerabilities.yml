@@ -1,8 +1,8 @@
 name: Vulnerabilities
 
-# Looks once a day for known vulnerabilities: in the newest released images, listed in one issue, and in the Go code of
-# main. A failed images job means that it could not check, not that it found something. It releases nothing: a new release
-# on a newer base is what fixes an image.
+# Looks once a day for known vulnerabilities: in the newest released images, listed in one issue, and in main's Go code
+# and npm packages, which the images hold only as a bundle. A failed images job means that it could not check, not that
+# it found something. It releases nothing: a new release on a newer base is what fixes an image.
 on:
   schedule:
     - cron: '41 5 * * *'
@@ -55,6 +55,7 @@ jobs:
 
   issue:
     needs: images
+    if: github.ref == 'refs/heads/main' # a run by hand on a branch must not touch the issue
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -78,7 +79,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: sh scripts/ci/holes-issue.sh holes.md
 
-  go:
+  code:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -96,3 +97,8 @@ jobs:
       # ci.yml runs the same version: bump both together.
       - name: Look for known vulnerabilities that the Go code reaches
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      - name: Look for known vulnerabilities in the npm packages
+        if: always()
+        working-directory: web
+        run: sh ../scripts/ci/npm-audit.sh

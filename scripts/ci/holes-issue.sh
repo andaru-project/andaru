@@ -3,7 +3,7 @@
 #   holes-issue.sh LIST
 set -eu
 
-title='Known vulnerabilities with a fix in the newest release'
+title='Known vulnerabilities in the newest release that have a fix'
 list=$1
 [ -f "$list" ] || { echo "holes-issue.sh: no list $list" >&2; exit 1; }
 
@@ -15,7 +15,7 @@ number=${issue% *}
 state=${issue#* }
 
 if [ ! -s "$list" ]; then
-	[ "$state" != OPEN ] || gh issue close "$number" --comment 'The newest release has no known high, critical or unrated vulnerability with a fix any more.'
+	[ "$state" != OPEN ] || gh issue close "$number" --comment 'The daily check finds no high, critical or unrated vulnerability with a fix in the newest release any more.'
 	exit 0
 fi
 
@@ -23,8 +23,9 @@ body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 {
 	echo 'The newest released images have these known vulnerabilities, for which a fix exists. Only high and critical'
-	echo 'ones are listed, and those without a rating. Normally a new release fixes them, as it is built on the newest'
-	echo 'base; a package of Fedora CoreOS only once its stable stream has the fix. This check releases nothing.'
+	echo 'ones are listed, and those without a rating. This check releases nothing: a new release fixes them. It takes the'
+	echo 'newest Fedora CoreOS by itself, whose stable stream may still lack a fix. Go, its modules and the base of the'
+	echo 'Netplane images are pinned, so they need an update in the repository first.'
 	echo
 	cat "$list"
 	echo "Updated daily by \`.github/workflows/vulnerabilities.yml\`, last by [this run]($RUN_URL). Edits here are overwritten."
