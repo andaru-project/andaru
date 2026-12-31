@@ -113,9 +113,23 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Endpoint | Endpoint | Endpoint | |
 | Allowed IPs | IP autorisées | IPs permitidos | |
 | Preshared key | Clé prépartagée | Chave pré-compartilhada | |
+| Unresolved (key, secret) | Manquant | Faltando | A backup leaves it out, so it has to be entered again after a restore |
 | Initiate, terminate (IPsec) | Établir, couper | Iniciar, encerrar | |
+| Child SA | SA fille | SA filha | |
+| Rekey | Renouvellement des clés | Renovação das chaves | |
+| Responder | Répondeur | Respondente | |
+| Route-based, policy-based | Basé sur le routage, basé sur les politiques | Baseado em rotas, baseado em políticas | |
+| Road-warrior, handshake, keepalive | (as in English) | (the same) | |
+| Client override (OpenVPN) | Paramètres par client | Configurações por cliente | What applies to one client only |
+| Data ciphers | Chiffrements des données | Cifras de dados | |
 | Remote access | Accès distant | Acesso remoto | |
 | Certificate authority, CA | Autorité de certification, AC | Autoridade certificadora, CA | |
+| Root, intermediate, parent CA | AC racine, intermédiaire, parente | CA raiz, intermediária, pai | |
+| Issuing CA, signing CA | AC émettrice, AC de signature | CA emissora, CA assinante | |
+| Trusted CA, trust anchor | AC de confiance, ancre de confiance | CA confiável, âncora de confiança | |
+| Common name (CN) | Nom commun (CN) | Nome comum (CN) | |
+| Subject alternative names (SANs) | Noms alternatifs du sujet (SAN) | Nomes alternativos do assunto (SANs) | |
+| Secret store | Magasin de secrets | Armazenamento de segredos | |
 | Self-signed | Autosigné | Autoassinado | |
 | Subject | Sujet | Assunto | Of a certificate |
 | Revoke | Révoquer | Revogar | |
