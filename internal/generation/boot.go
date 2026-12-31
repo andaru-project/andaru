@@ -112,8 +112,14 @@ func (r Realizer) copyKeptFirst(ctx context.Context, id int, seed bool) {
 	}
 }
 
-// Boot puts the confirmed generation into /run before networkd starts. It renders nothing.
-func (r Realizer) Boot(ctx context.Context) (result error) {
+// Boot puts the confirmed generation into /run before networkd starts. It renders nothing. What it cannot read or write
+// beside the generations it reports, and goes on. A host on which it brings up neither a generation nor the kept LAN
+// gets the bare filter.
+func (r Realizer) Boot(ctx context.Context) error {
+	// Before anything that may hang until the unit's time is over, a read too: DHCPv4 uses packet sockets that bypass the
+	// filter, so only the catch-all keeps WAN from taking a lease from the factory network. A generation replaces it, and
+	// a box that proves never set up loses it.
+	down := r.place(nil, []placed{catchAll})
 	r.applySafeModeOnBoot()
 	// Before any .link file applies, what each Ethernet device runs is its driver's default. It runs before the lock,
 	// which the disaster path never takes; the record is written atomically.
@@ -122,63 +128,88 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	r.noteOffloadDefaults(note)
 	stop()
 	if _, statErr := os.Lstat(r.StateDir); os.IsNotExist(statErr) {
-		return r.disasterBoot(ctx)
+		return errors.Join(down, r.disasterBoot(ctx))
 	}
+	// Before the restore, as this helper may be ended at any step of it.
+	dropped := errors.Join(down, authz.DropPending(r.StateDir))
 	if _, statErr := os.Lstat(filepath.Join(r.dir(), "pointers.json")); os.IsNotExist(statErr) {
-		return r.disasterBoot(ctx)
-	} else if statErr != nil {
-		return statErr
+		return errors.Join(dropped, r.disasterBoot(ctx))
 	}
-	unlock, err := r.lock()
-	if err != nil {
-		return err
+	filtered, err := r.restore(ctx)
+	if !filtered {
+		// Here, not in restore: a restore that used up its time must not leave this none.
+		if r.setUp() {
+			err = errors.Join(err, r.place(nil, []placed{catchAll}), r.DenyAll(ctx)) // again: the first may have failed
+		} else {
+			err = errors.Join(err, r.factoryBoot(ctx))
+		}
 	}
-	defer unlock()
+	return errors.Join(dropped, err)
+}
+
+// restore puts the confirmed generation, or else the last-known-good one, into /run. It reports whether the host now
+// runs that generation's filter, or runs a generation that has none.
+func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
+	var noted []error
+	defer func() { result = errors.Join(append(noted, result)...) }()
+	// Nothing else runs this early, so a lock that cannot be used is no reason to stay without a network. On a disk
+	// mounted read-only, neither this one nor the authorization's can.
+	if unlock, err := r.lock(); err != nil {
+		noted = append(noted, err)
+	} else {
+		defer unlock()
+	}
 	authorization, err := r.authorization(ctx)
 	if err != nil {
-		return err
+		noted = append(noted, err)
 	}
 	if authorization != nil {
 		defer authorization.Close()
-		if pending, found, pendingErr := authorization.Pending(); pendingErr != nil {
-			return pendingErr
-		} else if found {
-			defer func() { result = errors.Join(result, authorization.ClearPending(pending.GenerationID, pending.Phase)) }()
-		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, restoreLimit)
 	defer cancel()
 	dir := r.dir()
 	p, err := readPointers(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := r.serviceDirs(); err != nil {
 		slog.Error("create the service directories", "error", err)
+	}
+	var undone func() // records the unconfirmed generation as rolled back, once the pointers no longer name it
+	writeLast := func() error {
+		err := r.writePointers("boot:pointers", p)
+		if err == nil && undone != nil {
+			undone()
+		}
+		return err
 	}
 	if p.Pending != nil {
 		// /run was emptied by the reboot, so an unconfirmed generation is already gone; only the record remains.
 		id := *p.Pending
 		g, err := read(dir, id, p)
-		p.Pending = nil
+		// Live as after any reboot: the engine takes the roles in force from it.
+		p.Pending, p.Live = nil, p.Confirmed
+		undone = func() {
+			if err == nil {
+				err = r.writeState("boot:state", id, State{State: RolledBack, Previous: g.Previous, Reason: msg.New(ReasonReboot)})
+			}
+			if err != nil {
+				slog.Error("record the unconfirmed generation as rolled back", "generation", id, "error", err)
+			}
+		}
 		if e := r.writePointers("boot:pointers-pending", p); e != nil {
-			return e
-		}
-		if err == nil {
-			err = r.writeState("boot:state", id, State{State: RolledBack, Previous: g.Previous, Reason: msg.New(ReasonReboot)})
-		}
-		if err != nil {
-			slog.Error("record the unconfirmed generation as rolled back", "generation", id, "error", err)
+			// They are written again below. While they still name the generation, its state must stay one that can be rolled
+			// back.
+			noted = append(noted, e)
+		} else {
+			undone()
+			undone = nil
 		}
 	}
 	if p.Confirmed == nil {
 		p.Live = nil
-		// Fenced first, so no failure below can leave the host without a filter; a failure still records the pointers.
-		fenced := r.fence(ctx)
-		if err = advanceAuthorization(authorization, ""); err != nil {
-			return errors.Join(fenced, err)
-		}
-		return errors.Join(fenced, r.writePointers("boot:pointers", p))
+		return false, errors.Join(advanceAuthorization(authorization, ""), writeLast())
 	}
 	var failures []error
 	var listsFailed error
@@ -200,7 +231,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		links := slices.DeleteFunc(slices.Clone(set), func(f placed) bool { return !strings.HasSuffix(f.path, ".link") })
 		if len(links) > 0 {
 			if err := r.place(nil, links); err != nil {
-				return err
+				return false, err
 			}
 			for _, args := range [][]string{{"control", "--reload"}, {"trigger", "--settle", "--action=add", "--subsystem-match=net"}} {
 				if _, err := r.Run(ctx, "/usr/bin/udevadm", args...); err != nil {
@@ -227,8 +258,8 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			continue
 		}
 		r.renameMetrics(ctx, g, set)
-		if err := r.place(nil, set); err != nil {
-			return err
+		if err := r.place([]placed{catchAll}, set); err != nil {
+			return ok, err // its filter stays, and the catch-all, for the ports whose files are missing
 		}
 		// udev set what the files declare; the rest as a verb would, LRO off included, before anything forwards.
 		r.applyOffloads(ctx, set)
@@ -255,20 +286,20 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			slog.Error("fill the DHCPv6 subnets of delegated segments", "error", err)
 		}
 		if err = advanceAuthorization(authorization, g.AuthorizationDigest); err != nil {
-			return err
+			noted = append(noted, err)
 		}
 		p.Live = id
+		if is(p.Confirmed, *id) {
+			r.copyKeptFirst(ctx, *id, g.Seed) // a confirmation killed after its pointers did not
+		}
 		if len(failures) > 0 {
 			slog.Error("boot fell back to an older generation", "generation", *id, "error", errors.Join(failures...))
 		}
-		return r.writePointers("boot:pointers", p)
+		return true, writeLast()
 	}
-	// No generation is usable: the host still gets its bare filter, and the catch-all once set up. No generation
-	// runs, so the pointers and the authorization say so.
+	// No generation runs, so the pointers and the authorization say so.
 	p.Live = nil
-	failures = append(failures, r.fence(ctx), errors.New("no generation is usable; the host has no managed interface"))
-	if err = advanceAuthorization(authorization, ""); err != nil {
-		return errors.Join(append(failures, err)...)
-	}
-	return errors.Join(append(failures, r.writePointers("boot:pointers", p))...)
+	failures = append(failures, errors.New("no generation is usable; the host has no managed interface"),
+		advanceAuthorization(authorization, ""), writeLast())
+	return false, errors.Join(failures...)
 }
