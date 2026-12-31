@@ -44,6 +44,7 @@ func testASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	}
 	signIn := func() LoginResult {
 		t.Helper()
+		time.Sleep(time.Second) // the order of the sessions follows their times
 		login, err := store.AuthenticatePassword(ctx, admin.Login, "unique-admin-password-41", "192.0.2.10", 7)
 		if err != nil {
 			t.Fatal(err)
