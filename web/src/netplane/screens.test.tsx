@@ -370,6 +370,14 @@ describe('PortFaceplate', () => {
     expect(screen.getByRole('button', { name: /^Attic:lag7/ })).toBeInTheDocument();
   });
 
+  it('marks each port of a group whose finding names the group, and no other', () => {
+    const dead: VLANFlowFinding = { kind: 'dead_end', severity: 'warn', vlans: [10], edge_id: 'e1', device_id: 'sw1', link: 'lag2', peer_id: 'sw2', peer_link: 'p2', message: 'VLAN 10 stops here', stranded: [] };
+    wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan4', flow: { ...emptyFlow, findings: [dead] } }));
+    expect(screen.getAllByRole('button').filter((button) => button.textContent?.includes('⚠')).map((button) => button.querySelector('.np-port-name')?.textContent)).toEqual(['lan3', 'lan4']);
+    // The port that is open says which.
+    expect(screen.getAllByText(/VLAN 10 stops here/)).not.toHaveLength(0);
+  });
+
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {
     const { rerender } = wrap(faceplate([port(20)]));
     fireEvent.click(screen.getByRole('button', { name: '20' }));
