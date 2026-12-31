@@ -78,11 +78,14 @@ function useAnswerFocus<T extends HTMLElement>(may = true) {
   return { ref, takes };
 }
 
+// byApply marks Apply, the wait and what answers them.
+const byApply = { 'data-by-apply': true };
+
 // RefusalAlert stands by the Apply button.
 function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeRole: boolean }) {
   const { ref } = useAnswerFocus<HTMLDivElement>();
   return (
-    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
+    <Alert {...byApply} ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
       <Stack gap="xs">
         {refusal.message && <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>}
         {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
@@ -92,12 +95,12 @@ function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeR
 }
 
 // EndAlert stands by the Apply button too, where the wait was: the apply that this page saw run was rolled back, or failed.
-// own says that this page answered or sent it. inWait says that the focus is in the wait, which goes as this comes.
-function EndAlert({ apply, own, inWait }: { apply: Apply; own: boolean; inWait(): boolean }) {
-  const [may] = useState(() => own || inWait());
+// wasHere says that the person was last at the wait or its answers (byApply), and not elsewhere on the page.
+function EndAlert({ apply, wasHere }: { apply: Apply; wasHere(): boolean }) {
+  const [may] = useState(wasHere);
   const { ref } = useAnswerFocus<HTMLDivElement>(may);
   const wanted = askedFor(apply);
-  return <Alert ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{t('changes.notLive', { id: apply.id, version: apply.savedVersion })}{apply.reason && ` ${engineText(apply.reason)}`}</Alert>;
+  return <Alert {...byApply} ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{t('changes.notLive', { id: apply.id, version: apply.savedVersion })}{apply.reason && ` ${engineText(apply.reason)}`}</Alert>;
 }
 
 const endTitle = (apply: Apply) => t(apply.state === 'failed' ? 'pending.failed' : 'pending.rolledBack');
@@ -107,7 +110,7 @@ const askedFor = (apply: Apply) => apply.state === 'rolled_back' && ['generation
 // MessageAlert is the answer to Confirm or Roll back.
 function MessageAlert({ message }: { message: string }) {
   const { ref } = useAnswerFocus<HTMLDivElement>();
-  return <Alert ref={ref} tabIndex={-1} color="blue" role="status">{message}</Alert>;
+  return <Alert {...byApply} ref={ref} tabIndex={-1} color="blue" role="status">{message}</Alert>;
 }
 
 // LateButton ignores presses in its first second: it can appear right under the second tap of a double tap on Apply.
@@ -122,7 +125,7 @@ function LateButton({ onPress, ...props }: ButtonProps & { onPress(): void }) {
 function AwaitingCard({ pressed, connected, id, children }: { pressed: boolean; connected: boolean; id: string; children: ReactNode }) {
   const { ref, takes } = useAnswerFocus<HTMLHeadingElement>(pressed);
   return (
-    <Alert color={connected ? 'orange' : 'red'} role="group" aria-label={t('changes.state.awaiting_confirmation')}>
+    <Alert {...byApply} color={connected ? 'orange' : 'red'} role="group" aria-label={t('changes.state.awaiting_confirmation')}>
       <Stack gap="xs">
         {/* A screen reader hears it once: with the focus, or as a status when the person is elsewhere. */}
         <div role={takes ? undefined : 'status'}><Title ref={ref} id={id} tabIndex={-1} order={3} size="h4" style={{ scrollMarginTop: '1rem' }}>{t('changes.state.awaiting_confirmation')}</Title></div>
@@ -167,8 +170,16 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // ran is the last apply that this page saw run, or sent: how it ends is said by the Apply button too.
   const [ran, setRan] = useState('');
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
-  const runs = inFlight ? latest.id : sent?.action === 'apply' && ended ? ended.id : '';
+  const runs = inFlight || (sent?.action === 'apply' && ended && ended.id === latest?.id) ? latest?.id : '';
   if (runs && runs !== ran) setRan(runs);
+  // here says that the focus, or a press, was last by the Apply button. A button that goes or is disabled drops the focus
+  // without a word, which changes nothing.
+  const here = useRef(false);
+  useEffect(() => {
+    const note = (event: Event) => { here.current = event.target instanceof Element && event.target.closest('[data-by-apply]') !== null; };
+    for (const type of ['focusin', 'pointerdown']) document.addEventListener(type, note);
+    return () => { for (const type of ['focusin', 'pointerdown']) document.removeEventListener(type, note); };
+  }, []);
   const remaining = useCountdown(end);
   const over = useSecondsLeft(end) === 0; // the engine confirms nothing after that
 
@@ -209,6 +220,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     setMessage({ apply: '', text: '' });
     setRefusal(null);
     setRan('');
+    // A request that still hangs although its apply has ended tells nothing new.
+    if (ended) setSent(null);
     onChanged();
     return reloadReview();
   } };
@@ -312,7 +325,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   }
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const unsuccessful = latest?.state === 'failed' || latest?.state === 'rolled_back';
-  const endAlert = unsuccessful && latest.id === ran && !refusalAlert && <EndAlert key={latest.id} apply={latest} own={answer?.apply.id === latest.id || (sent?.action === 'apply' && sent.version === latest.savedVersion)} inWait={() => document.getElementById(awaitingId)?.closest('[role="group"]')?.contains(document.activeElement) ?? false} />;
+  const endAlert = unsuccessful && latest.id === ran && !refusalAlert && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
   const awaiting = latest?.state === 'awaiting_confirmation';
   // Not while the request of Apply is out: the apply may have cut its connection, and must be confirmed all the same.
   const finishing = busy === 'confirmation' || busy === 'rollback';
@@ -406,7 +419,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
                   <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={t('changes.seconds', { count: Number(seconds) })} />)}</Group>
                 </Radio.Group>
-                <Button disabled={!changes.preview.realizable || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
+                <Button {...byApply} disabled={!changes.preview.realizable || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
               </Group>
             )}
           </Stack>
