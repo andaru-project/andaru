@@ -1,3 +1,4 @@
+import { cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { differences, referenceNames } from '../changes';
@@ -93,8 +94,12 @@ it('says what the first entry of a list has, and the last one had', () => {
   const secret = { secret: 'sec_1', isSet: true, version: '1' };
   const tunnel = (peers?: unknown) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', ...(peers ? { peers } : {}) }] } });
   // The engine leaves out an empty list.
-  show(tunnel(), tunnel([{ id: 'wgp_1', name: 'Phone', presharedKeyRef: secret }]), ['vpn.wireguard', 'wg_1']);
+  const one = tunnel([{ id: 'wgp_1', name: 'Phone', presharedKeyRef: secret }]);
+  show(tunnel(), one, ['vpn.wireguard', 'wg_1']);
   expect(rows('WireGuard interface Road, changed')).toEqual([['peers › Phone › name', 'Not set', 'Phone'], ['peers › Phone › presharedKeyRef', 'Set']]);
+  cleanup();
+  show(one, tunnel(), ['vpn.wireguard', 'wg_1']);
+  expect(rows('WireGuard interface Road, changed')).toEqual([['peers › Phone › name', 'Phone', 'Not set'], ['peers › Phone › presharedKeyRef', 'Removed']]);
 });
 
 it('shows an entry that took the place of another of its name', () => {
