@@ -251,6 +251,36 @@ describe('WireGuardScreen', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  it('says that a reload loses the client\'s private key when the answer to the save was lost', async () => {
+    const user = userEvent.setup();
+    // The lost save went through, so the second one is refused.
+    const answers = [jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }), jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed since it was read.' } })];
+    fetchRoutes({
+      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [{ version: '2', value: sampleIface }] },
+      '/api/v1/config/zones': { state: 'saved', savedVersion: '5', items: [sampleZone] },
+      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
+      '/api/v1/status/vpn/wireguard': { items: [] },
+      'POST /api/v1/vpn/wireguard/keypair': { publicKey: 'CLIENT_PUB_KEY_123456789012345678901234567=', privateKey: 'CLIENT_PRIV_KEY_SECRET_44_CHARS_1234567890=' },
+      [`PUT /api/v1/config/vpn/wireguard/${sampleIface.id}`]: () => answers.shift()!,
+    });
+    render(<WireGuardScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Add peer to Remote Access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add peer to wg0' });
+    fireEvent.change(within(dialog).getByLabelText(/^Peer name/), { target: { value: 'Phone' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Generate client keys' }));
+    const box = await within(dialog).findByRole('status', { name: /Client private key kept in browser memory/ });
+    expect(box).toHaveTextContent('open Config / QR');
+    fireEvent.change(within(dialog).getByLabelText(/^Allowed IPs/), { target: { value: '10.200.0.3/32' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Add peer' }));
+    await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' });
+    expect(box).toHaveTextContent('Reloading clears it');
+    expect(box).toHaveTextContent('generate new client keys');
+    await user.click(within(dialog).getByRole('button', { name: 'Add peer' }));
+    await waitFor(() => expect(answers).toHaveLength(0));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Add peer' })).toBeDisabled());
+    expect(box).toHaveTextContent('generate new client keys');
+  });
+
   it('keeps the listen segments when the listen port is turned off', async () => {
     const user = userEvent.setup();
     let body: Partial<WireGuardInterface> | undefined;

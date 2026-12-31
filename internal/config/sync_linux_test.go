@@ -251,7 +251,7 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 			return e
 		}(),
 		"schema versions": editDoc(t, tree, "nodes/fw1/manifest.json", func(d map[string]any) {
-			d["schemaVersions"].(map[string]any)["config.json"] = 5
+			d["schemaVersions"].(map[string]any)["config.json"] = 6
 		}),
 	} {
 		if _, err := JoinFromSync(edited, nil, "fw1"); err == nil {

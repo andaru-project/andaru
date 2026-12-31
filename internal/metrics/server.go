@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +34,9 @@ const requestLimit = time.Minute
 
 // connectLimit bounds the connection to an exporter, and then its TLS handshake.
 const connectLimit = 5 * time.Second
+
+// refusalInterval is how often the refused credentials are logged, after the first.
+const refusalInterval = time.Minute
 
 const realm = `realm="Andaru metrics"`
 
@@ -208,7 +212,7 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(index))
 	})
-	return authenticate(config.Auth, mux)
+	return authenticate(config.Auth, mux, log)
 }
 
 // nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters).
@@ -248,7 +252,7 @@ func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.L
 	}
 }
 
-func authenticate(auth Auth, next http.Handler) http.Handler {
+func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 	if auth.Method == "none" {
 		return next
 	}
@@ -259,6 +263,7 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 	if auth.Method == "bearer" {
 		challenge = "Bearer " + realm
 	}
+	refusals := refusalLog{log: log}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		if auth.Method == "basic" {
@@ -274,6 +279,9 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 			ok = given && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 		}
 		if !ok {
+			if r.Header.Get("Authorization") != "" { // without one, nothing was tried
+				refusals.add(r.RemoteAddr)
+			}
 			w.Header().Set("WWW-Authenticate", challenge)
 			// Else a client without the credential could keep one of maxConnections, also by a body it never sends.
 			w.Header().Set("Connection", "close")
@@ -283,4 +291,40 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// refusalLog logs wrong credentials: one at once, then the number of those that follow, once a minute until there are
+// none. Whoever sends them must not fill the journal. It never logs what was sent, as people type a password in the field
+// for the username.
+type refusalLog struct {
+	log *slog.Logger
+
+	mu       sync.Mutex
+	counting bool // a minute runs
+	count    int  // refused in it
+	last     string
+}
+
+func (l *refusalLog) add(remote string) {
+	client, _, _ := net.SplitHostPort(remote)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counting {
+		l.count++
+		l.last = client
+		return
+	}
+	l.counting = true
+	l.log.Warn("andaru-metrics: refused a wrong credential", "client", client)
+	time.AfterFunc(refusalInterval, l.minuteEnds)
+}
+
+func (l *refusalLog) minuteEnds() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.counting = l.count > 0; l.counting {
+		l.log.Warn("andaru-metrics: refused more wrong credentials in the last minute", "count", l.count, "last_client", l.last)
+		l.count = 0
+		time.AfterFunc(refusalInterval, l.minuteEnds)
+	}
 }

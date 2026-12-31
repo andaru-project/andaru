@@ -14,10 +14,11 @@ import { FindingCallout } from './components/ui';
 import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
 import { VlanFlowScreen } from './screens/VlanFlowScreen';
+import { VlansScreen } from './screens/VlansScreen';
 import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
-import { findingKey } from './vlanUtils';
+import { findingKey, lagGroupOf } from './vlanUtils';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -367,6 +368,32 @@ describe('PortFaceplate', () => {
     expect(screen.getAllByRole('button').filter((button) => button.textContent?.includes('⚠')).map((button) => button.querySelector('.np-port-name')?.textContent)).toEqual(['lan3', 'lan4']);
     // The port that is open says which.
     expect(screen.getAllByText(/VLAN 10 stops here/)).not.toHaveLength(0);
+    expect(screen.getByText('LAG: lag2')).toBeInTheDocument();
+  });
+
+  it('takes the group that the port names itself when the list of groups lacks it', () => {
+    expect(lagGroupOf(port(10, { lag_group_id: 'lag9' }), [lag2])).toBe('lag9');
+  });
+
+  it('lists the ports of a group with its finding in the table of ports, and none on a port of another device', () => {
+    const finding: VLANFlowFinding = { kind: 'dead_end', severity: 'warn', vlans: [10], edge_id: 'e1', device_id: 'sw1', link: 'lag2', peer_id: 'sw2', peer_link: 'p2', message: 'VLAN 10 stops here', stranded: [] };
+    const vlan = { gateways: [], devices: [], reached: [], hops: [], access_ports: [], ssids: [], clients: 0 };
+    // Another device has ports of the same names.
+    const links = [port(20, { device_id: 'sw3', if_name: 'lan3' }), port(20, { device_id: 'sw3', if_name: 'lag2' }), port(10), port(0, { if_name: 'lag2', pvid: 20, tagged_vlans: [10] }), ...['lan3', 'lan4'].map((if_name) => port(0, { if_name, pvid: undefined }))];
+    wrap(
+      <VlansScreen
+        flow={{ ...emptyFlow, vlans: [{ ...vlan, id: 10, name: 'Office' }, { ...vlan, id: 20, name: 'Guests' }], findings: [finding] }}
+        state={{ ...emptyState, links, lag_groups: [lag2] }}
+        devicesById={new Map([['sw1', device], ['sw3', { ...device, id: 'sw3', name: 'Attic' }]])}
+        vlanColors={new Map()}
+      />,
+    );
+    const rows = () => screen.getAllByRole('row').map((row) => row.textContent).filter((text) => text?.includes(':la'));
+    const marked = ['Switch:lag2upT ⊘U', 'Switch:lan3lag2upT ⊘U', 'Switch:lan4lag2upT ⊘U'];
+    expect(rows()).toEqual(['Attic:lan3up·U', 'Attic:lag2up·U', 'Switch:lan1upU·', ...marked]);
+    expect(screen.getAllByTitle('VLAN 10 stops here')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('switch', { name: 'Anomalies only' }));
+    expect(rows()).toEqual(marked);
   });
 
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {

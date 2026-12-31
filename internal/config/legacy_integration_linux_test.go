@@ -520,3 +520,57 @@ func TestRestoreDuringTheHold(t *testing.T) {
 		t.Fatalf("still pending after a restore: %+v %v", pending, err)
 	}
 }
+
+// On start, a head of schema 4 is saved in schema 5 with the same settings, and since schema 4 recorded its objects as
+// schema 5 does, no object counts as changed. The user can then put another address first.
+func TestMigrateHeadFromSchema4ChangesNoObject(t *testing.T) {
+	ctx := context.Background()
+	root := ownedDir(t)
+	s := openTestStore(t, root)
+	if _, err := s.Save(ctx, systemRootActor, networkInput(t)); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := s.Export(ctx, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(strings.Replace(string(exported.Configuration), `"schemaVersion":5`, `"schemaVersion":4`, 1))
+	hash := sha256.Sum256(body)
+	for _, q := range []struct {
+		text string
+		args []any
+	}{
+		{"INSERT INTO documents VALUES(?,?)", []any{hash[:], body}},
+		{"INSERT INTO versions SELECT 2,1,4,?,secrets_sha256,created_at,actor,1 FROM versions WHERE id=1", []any{hash[:]}},
+		{"UPDATE pointers SET version_id=2 WHERE name='saved'", nil},
+	} {
+		if _, err = s.configDB.ExecContext(ctx, q.text, q.args...); err != nil {
+			t.Fatal(q.text, err)
+		}
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = VerifyRecoveryState(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	s = openTestStore(t, root)
+	before, err := s.List(ctx, CollectionSegments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := s.MigrateHead(ctx); err != nil || saved != "3" {
+		t.Fatalf("migrate: %q %v", saved, err)
+	}
+	after, err := s.List(ctx, CollectionSegments)
+	if err != nil || len(after.Items) == 0 || !slices.EqualFunc(before.Items, after.Items, func(a, b ObjectView) bool { return a.Version == b.Version && string(a.Value) == string(b.Value) }) {
+		t.Fatalf("segments changed: %+v\n%+v %v", before, after, err)
+	}
+	var schema, changed int
+	if err = s.configDB.QueryRowContext(ctx, "SELECT schema_version,changed_object_count FROM versions WHERE id=3").Scan(&schema, &changed); err != nil || schema != schemaVersion || changed != 0 {
+		t.Fatalf("schema %d, %d objects changed: %v", schema, changed, err)
+	}
+	if moved, err := s.Export(ctx, "", false); err != nil || string(moved.Configuration) != string(exported.Configuration) {
+		t.Fatalf("the settings changed: %v\n%s\n%s", err, moved.Configuration, exported.Configuration)
+	}
+}

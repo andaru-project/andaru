@@ -43,8 +43,6 @@ func normalizeDeclaration(d *declaration) {
 		}
 	}
 	for i := range d.Segments {
-		slices.Sort(d.Segments[i].Addressing.IPv4.Addresses)
-		slices.Sort(d.Segments[i].Addressing.IPv6.Addresses)
 		d.Segments[i].Addressing.IPv6.DUID = strings.ToLower(d.Segments[i].Addressing.IPv6.DUID)
 	}
 	// Aliases are sets; the rules are ordered and keep their order.

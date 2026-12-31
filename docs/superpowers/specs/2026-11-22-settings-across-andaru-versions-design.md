@@ -38,8 +38,8 @@ pfBlockerNG is a core part of Andaru, not an add-on, so its settings are Andaru'
 
 ## What exists
 
-- The saved configuration names its form: `schemaVersion`, 4 since the firewall rule model ([firewall rule model](2026-11-22-firewall-rule-model-design.md)). Saved versions are immutable and hashed, and each names its parent ([saved configuration design](2026-11-10-saved-network-configuration-design.md)).
-- Versions of schemas 1 to 3 load through an automatic migration on read (`decodeSaved` in `internal/config/legacy.go`); `TestLegacyDocumentReadsAsTheCurrentForm` checks it for schema 1, and `TestLegacyFormsLoad` for schemas 2 and 3. The migration runs on each read, and the store keeps the old bytes until the next save.
+- The saved configuration names its form: `schemaVersion`, 4 since the firewall rule model ([firewall rule model](2026-11-22-firewall-rule-model-design.md)) and 5 since a segment's addresses keep the order the user gave them ([#891](https://github.com/andaru-project/andaru/issues/891)): the first is the primary address. Schema 4 held them in the order of their text, which the migration keeps, so no address changes its role at an update. Saved versions are immutable and hashed, and each names its parent ([saved configuration design](2026-11-10-saved-network-configuration-design.md)).
+- Versions of schemas 1 to 4 load through an automatic migration on read (`decodeSaved` in `internal/config/legacy.go`); `TestLegacyDocumentReadsAsTheCurrentForm` checks it for schema 1, `TestLegacyFormsLoad` for schemas 2 and 3, and `TestSchema4ReadsAsItWas` for schema 4. The migration runs on each read, and the store keeps the old bytes until the next save.
 - The account database and the audit log name their layout in SQLite's `user_version`; the configuration and account backups carry a `schemaVersion` of their own.
 - No user decisions exist yet, and Andaru does not drive upgrades: an image is upgraded with `bootc` directly.
 

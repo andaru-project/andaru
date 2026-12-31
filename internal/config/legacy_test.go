@@ -2,8 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/netip"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const legacyZone = "zon_00000001-0000-4000-8000-000000000001"
@@ -223,5 +228,168 @@ func TestLegacyEmptyNegatedSourceLoads(t *testing.T) {
 	d, _, _, err := decodeSaved(raw)
 	if err != nil || len(d.NAT.PortForwards) != 1 || !d.NAT.PortForwards[0].FromNegated {
 		t.Fatalf("forwards %+v: %#v", d.NAT.PortForwards, err)
+	}
+}
+
+// sorted4 is the fixture as schema 4 saved it, its addresses in the order of their text.
+func sorted4(t *testing.T, edit func(d map[string]any)) []byte {
+	t.Helper()
+	d := servicesFixture(t)
+	edit(d)
+	given, err := canonical(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := decodeDeclaration(given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.SchemaVersion = legacyTarget
+	raw, err := canonical(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// A document of schema 4 reads as it was, byte for byte but for the schema: its sorted order becomes the order kept.
+func TestSchema4ReadsAsItWas(t *testing.T) {
+	addresses := func(d map[string]any) []any {
+		return segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"].([]any)
+	}
+	raw := sorted4(t, func(d map[string]any) {
+		v4 := segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
+		v4["addresses"] = []any{"192.0.2.7/24", "9.0.0.1/24"}
+		segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"fd00:1::1/64", "fd00:9::1/64"}}
+	})
+	// The engine of schema 4 took them in any order, from a file of settings sync for one, and sorted them.
+	var given map[string]any
+	if err := json.Unmarshal(raw, &given); err != nil {
+		t.Fatal(err)
+	}
+	if got := addresses(given); got[0] != "192.0.2.7/24" {
+		t.Fatalf("the fixture is not sorted: %v", got)
+	}
+	slices.Reverse(addresses(given))
+	v6 := segmentsOf(given)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"].([]any)
+	slices.Reverse(v6)
+	reversed, _ := json.Marshal(given)
+	want := strings.Replace(string(raw), `"schemaVersion":4`, `"schemaVersion":5`, 1)
+	for name, saved := range map[string][]byte{"as saved": raw, "reversed": reversed} {
+		d, stored, origin, err := decodeSaved(saved)
+		if err != nil || stored != legacyTarget || origin != nil {
+			t.Fatalf("%s: stored %d, origin %v: %#v", name, stored, origin, err)
+		}
+		if got, _ := canonical(d); string(got) != want {
+			t.Errorf("%s reads as\n%s\nwant\n%s", name, got, want)
+		}
+	}
+}
+
+// Schema 5 keeps the addresses of a segment in the order given.
+func TestAddressesKeepTheirOrder(t *testing.T) {
+	for _, order := range [][]string{{"192.0.2.7/24", "10.0.0.1/24"}, {"192.0.2.7/24", "198.51.100.1/24"}} {
+		d := servicesFixture(t)
+		segmentsOf(d)[1].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{order[0], order[1]}
+		read, err := decodeMap(t, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := canonical(read)
+		again, stored, _, err := decodeSaved(raw)
+		if err != nil || stored != schemaVersion || !slices.Equal(again.Segments[1].Addressing.IPv4.Addresses, order) {
+			t.Fatalf("%v came back as %v: %v", order, again.Segments[1].Addressing.IPv4.Addresses, err)
+		}
+	}
+}
+
+// A feed that schema 4 held in the state flex has the two settings flex stood for, or none with credentials.
+func TestSchema4FlexIsTwoSettings(t *testing.T) {
+	for name, c := range map[string]struct {
+		feed      map[string]any
+		state     string
+		skip, old bool
+	}{
+		"flex":                  {map[string]any{"state": "flex"}, "enabled", true, true},
+		"flex with credentials": {map[string]any{"state": "flex", "credential": "fcr_1"}, "enabled", false, false},
+		"flex without one":      {map[string]any{"state": "flex", "skipCertificateCheck": false}, "enabled", false, true},
+		"on hold":               {map[string]any{"state": "hold"}, "hold", false, false},
+		"one setting":           {map[string]any{"allowOldTls": true}, "", false, true},
+	} {
+		m := map[string]any{"pfblockerng": map[string]any{"ipFeeds": []any{c.feed}}}
+		upgradeSortedAddresses(m)
+		raw, _ := json.Marshal(c.feed)
+		var f pfbFeed
+		if err := json.Unmarshal(raw, &f); err != nil || f.State != c.state || f.SkipCertificateCheck != c.skip || f.AllowOldTLS != c.old {
+			t.Errorf("%s: %s, %v", name, raw, err)
+		}
+	}
+}
+
+// A change of the first address that leaves a DHCP server behind is refused in words that name the server, for all it uses.
+func TestOutsideServedNamesTheServer(t *testing.T) {
+	d := servicesFixture(t)
+	lan := segmentsOf(d)[1].(map[string]any)
+	addressing := lan["addressing"].(map[string]any)
+	addressing["ipv4"].(map[string]any)["addresses"] = []any{"198.51.100.1/24", "192.0.2.7/24"}
+	addressing["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"fd00:9::1/64", "fd00:1::1/64"}, "ra": map[string]any{"mode": "managed"}}
+	d["dhcp"].([]any)[0].(map[string]any)["gateway"] = "192.0.2.1"
+	d["dhcp6"] = []any{map[string]any{"id": "dh6_00000001-0000-4000-8000-000000000001", "name": "lan6", "segment": lan["id"],
+		"ranges":       []any{map[string]any{"first": "fd00:1::100", "last": "fd00:1::1ff"}},
+		"staticLeases": []any{map[string]any{"duid": "00:03:00:01:02:00:00:00:00:10", "address": "fd00:1::10"}}}}
+	_, err := decodeMap(t, d)
+	refused, _ := err.(validationError)
+	for path, want := range map[string][3]string{
+		"/dhcp/0/ranges/0":                {"192.0.2.100–192.0.2.199", "lan", "198.51.100.0/24"},
+		"/dhcp/0/gateway":                 {"192.0.2.1", "lan", "198.51.100.0/24"},
+		"/dhcp/0/staticLeases/0/address":  {"192.0.2.10", "lan", "198.51.100.0/24"},
+		"/dhcp6/0/ranges/0":               {"fd00:1::100–fd00:1::1ff", "lan6", "fd00:9::/64"},
+		"/dhcp6/0/staticLeases/0/address": {"fd00:1::10", "lan6", "fd00:9::/64"},
+	} {
+		i := slices.IndexFunc(refused, func(f FieldError) bool { return f.Path == path })
+		if i < 0 {
+			t.Errorf("%s is not refused: %#v", path, err)
+			continue
+		}
+		f := refused[i]
+		if got := [3]any{f.Params["value"], f.Params["name"], f.Params["subnet"]}; f.Key != string(dhcpOutsideServed) || got != [3]any{want[0], want[1], want[2]} {
+			t.Errorf("%s: %s %v, want %v", path, f.Key, got, want)
+		}
+	}
+}
+
+// Whatever needs one address of a segment takes the first given, not the first by its text.
+func TestTheFirstAddressServes(t *testing.T) {
+	const seg = "seg_1"
+	d := &declaration{Segments: []segment{{ID: seg}}}
+	a := &d.Segments[0].Addressing
+	a.IPv4.Mode, a.IPv4.Addresses = render.IPv4Static, []string{"192.0.2.7/24", "10.0.0.1/24"}
+	a.IPv6.Mode, a.IPv6.Addresses = render.IPv6Static, []string{"fe80::1/64", "fd00:9::1/64", "fd00:1::1/64"}
+	for name, served := range map[string]func(*declaration, string) (netip.Prefix, bool){"192.0.2.7/24": servedPrefix, "fd00:9::1/64": servedV6} {
+		if p, ok := served(d, seg); !ok || p.String() != name {
+			t.Errorf("got %s, want %s", p, name)
+		}
+	}
+	if p, ok := servedV6Static(d, seg); !ok || p.String() != "fd00:9::1/64" {
+		t.Errorf("DHCPv6 serves %s", p)
+	}
+	kept := `{"management":{"segment":"seg_1"},"segments":[{"id":"seg_1","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.7/24","10.0.0.1/24"]}}}]}`
+	if got := KeptAddress([]byte(kept)); got != "192.0.2.7" {
+		t.Errorf("a kept copy comes back on %q", got)
+	}
+}
+
+// A document of schema 4 that fits the size limit still does once upgraded, however many characters JSON may escape it holds.
+func TestSchema4NearTheSizeLimitLoads(t *testing.T) {
+	raw := sorted4(t, func(d map[string]any) {
+		var scripts []any
+		for i := range 20 { // 1.2 MiB as saved, over 7 MiB with every & escaped
+			scripts = append(scripts, map[string]any{"id": fmt.Sprintf("lsc_%08d-0000-4000-8000-000000000001", i),
+				"name": fmt.Sprintf("ip_pre_big%d.star", i), "content": "# " + strings.Repeat("&", 60_000)})
+		}
+		d["pfblockerng"] = map[string]any{"scripts": scripts}
+	})
+	if _, stored, _, err := decodeSaved(raw); err != nil || stored != legacyTarget {
+		t.Fatalf("stored %d: %v", stored, err)
 	}
 }
