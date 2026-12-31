@@ -357,6 +357,13 @@ describe('PortFaceplate', () => {
     expect(screen.queryByText('laptop')).not.toBeInTheDocument();
   });
 
+  it('says that a port leads to an endpoint only once the topology is known', () => {
+    const { rerender } = wrap(faceplate(four));
+    expect(screen.queryByText('Access / endpoint')).not.toBeInTheDocument();
+    rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
+    expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
+  });
+
   it('finds the peer of a group\'s port, whose link names the group', () => {
     const trunk = { ...laptop, from_link: 'lag2', to_id: 'sw2', to_link: 'lag7', evidence: 'lldp' };
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan4', topology: { ...topology, edges: [trunk] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
@@ -832,6 +839,35 @@ describe('the first read of the fleet', () => {
     expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument();
     expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+  });
+
+  it('goes on loading while the engine still reads the first device, and lets the devices be repaired', async () => {
+    const read = mount('/network/vlans/flow');
+    await screen.findByLabelText('Loading the network');
+    read.resolve({ ...emptyState, awaiting_first_read: true });
+    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Devices' }));
+    expect(await screen.findByRole('heading', { name: 'Devices', level: 2 })).toBeInTheDocument();
+  });
+
+  it('keeps the page, and what was typed on it, when a later read fails', async () => {
+    const read = mount('/network/clients');
+    await screen.findByLabelText('Loading the network');
+    read.resolve(emptyState);
+    const search = await screen.findByRole('textbox', { name: 'Search clients' });
+    fireEvent.change(search, { target: { value: 'printer' } });
+    vi.spyOn(api, 'getState').mockRejectedValue(new Error('The state could not be read.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search clients' })).toBe(search);
+    expect(search).toHaveValue('printer');
+  });
+
+  it('calls nothing clean in a fleet without VLANs', () => {
+    wrap(<VlanFlowScreen flow={emptyFlow} state={emptyState} topology={emptyTopology} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
+    expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
   });
 
   it('calls a VLAN clean once it was read', async () => {

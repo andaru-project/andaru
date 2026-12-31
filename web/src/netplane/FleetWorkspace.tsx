@@ -86,9 +86,11 @@ export function FleetWorkspace({
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
   // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
-  const page = (title: string, show: (read: { state: NetworkState; topology: TopologyGraph; flow: VLANFlow }) => ReactElement) => {
+  // So it is while the engine still reads the first device; early is for the page where devices are added and repaired.
+  const page = (title: string, show: (read: { state: NetworkState; topology: TopologyGraph; flow: VLANFlow }) => ReactElement, early = false) => {
     const { state, topology, flow } = fleet;
-    if (state && topology && flow) return show({ state, topology, flow });
+    const known = early || !state?.awaiting_first_read || state.devices.length > 0;
+    if (state && topology && flow && known) return show({ state, topology, flow });
     // The alert above says what failed.
     return fleet.errMsg ? <Title order={2} size="h3">{title}</Title> : <Loader aria-label={t('netplane.fleet.loading')} />;
   };
@@ -233,7 +235,7 @@ export function FleetWorkspace({
             )}
             {!overview && canReadTargets && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
           </Stack>
-        ))} />
+        ), true)} />
         <Route
           path={`${base}devices/:id`}
           element={
