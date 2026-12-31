@@ -6,7 +6,7 @@ import { engineText, locale, t } from '../i18n';
 import {
   catalogVariant, feedOfCatalog, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
-import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus, weakTls } from '../pfblockerng';
+import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus, weakTls, weakTlsSettings } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -251,6 +251,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                 const k = kind(f);
                 const used = usedIn(f.id).length > 0;
                 const failed = failure(f.id);
+                const weak = weakTls(f), marks = weakTlsSettings.filter((k) => weak[k]);
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
@@ -265,9 +266,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                     </Table.Td>
                     <Table.Td data-label={t('pfb.feeds.column.updates')}>
                       <Text size="sm">{f.kind === 'custom' && !holdsNames(f.text ?? '') ? t('pfb.feeds.noLookups') : f.state === 'hold' ? t('pfb.feedState.hold') : everyLabel(f.update?.every) || '—'}</Text>
-                      <Group gap={4} wrap="wrap">
-                        {(['skipCertificateCheck', 'allowOldTls'] as const).map((k) => weakTls(f)[k] && <Badge key={k} size="xs" variant="light" color="orange">{t(`pfb.feed.${k}.mark`)}</Badge>)}
-                      </Group>
+                      {marks.length > 0 && <Group gap={4} wrap="wrap">{marks.map((k) => <Badge key={k} size="xs" variant="light" color="orange">{t(`pfb.feed.${k}.mark`)}</Badge>)}</Group>}
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">
@@ -280,7 +279,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                       )}
                       {checked && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>}
                     </Table.Td>
-                    <Table.Td className={used ? 'labelled' : failed ? undefined : 'beside'} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
+                    <Table.Td className={used ? 'labelled' : failed || marks.length > 0 ? undefined : 'beside'} data-label={t('pfb.feeds.column.lists')}>{used ? <Stack gap={2}><ListLinks id={f.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /></Stack> : <Text size="sm" c="dimmed">{t('pfb.feeds.unused')}</Text>}</Table.Td>
                     <Table.Td className="row-actions">
                       {canWrite ? (
                         <Group gap="xs" wrap="nowrap">

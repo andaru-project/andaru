@@ -296,6 +296,8 @@ describe('PfbFeedsScreen', () => {
     expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
     expect(rowOf(table, 'version').textContent).toContain('Own versionDailyTLS 1.0 and 1.1 allowed');
+    // What it says of the feed has the width of a phone, so its lists are not beside it.
+    expect(rowOf(table, 'version').querySelector('.beside')).toBeNull();
     expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');
     expect(rowOf(table, 'typed').textContent).toContain('typedCustom SourceNothing to update');
     // The known feed names its own version beside it, and each can be edited.

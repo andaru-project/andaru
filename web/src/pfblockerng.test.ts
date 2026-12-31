@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
 import {
-  asNumber, countryDataFailure, directions, hasCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  asNumber, countryDataFailure, directions, hasCountryAccess, pfbDefaultSettings, checkFeed, checkList, combinedEntries, dropRowErrors, feedCheck, feedDraftOf, feedErrors, feedPayload, holdsNames, latestCheck, listFailures, listFigures, listDraftOf, listErrors, listPayload, placeFeed, secretPayload, settingsErrors, settingsPayload, slotLabel, weakTls,
   type PfbEntry, type PfbFailure, type PfbFeed, type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -24,6 +24,8 @@ describe('pfblockerng', () => {
     const flex = { ...rest, state: 'flex' } as const;
     expect(feedPayload(feedDraftOf(flex, 'ipv4'))).toEqual({ ...rest, state: 'enabled', skipCertificateCheck: true, allowOldTls: true });
     expect(feedPayload(feedDraftOf({ ...flex, credential: 'fcr_1' }, 'ipv4'))).toEqual({ ...rest, state: 'enabled', credential: 'fcr_1' });
+    expect(weakTls({ ...flex, skipCertificateCheck: false })).toEqual({ skipCertificateCheck: false, allowOldTls: true });
+    expect(weakTls({ ...flex, allowOldTls: false })).toEqual({ skipCertificateCheck: true, allowOldTls: false });
   });
 
   afterEach(() => vi.unstubAllGlobals());

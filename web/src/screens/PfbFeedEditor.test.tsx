@@ -325,26 +325,43 @@ describe('PfbFeedEditor', () => {
     await waitFor(() => expect(editor.getByLabelText('Download from address')).toHaveFocus());
   });
 
-  it('saves each of the two settings for an old server alone, and neither with credentials', async () => {
+  it.each([
+    ['skipCertificateCheck', /^Skip certificate check/, 'allowOldTls'],
+    ['allowOldTls', /^Allow TLS 1.0 and 1.1/, 'skipCertificateCheck'],
+  ])('saves %s alone', async (setting, name, other) => {
     const operations = saves();
-    const { editor, onSaved } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
-    const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), old = editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ });
-    expect(skip).not.toBeChecked();
-    fireEvent.click(skip);
-    expect(old).not.toBeChecked();
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
-    for (const s of [skip, old]) {
-      expect(s).toBeDisabled();
-      expect(s).not.toBeChecked();
-    }
-    expect(editor.getByText(/not available with credentials/)).toBeVisible();
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    expect(skip).toBeChecked();
+    const { editor, onSaved } = await renderEditor();
+    fireEvent.click(editor.getByRole('switch', { name }));
     save(editor);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(operations[0].value).toMatchObject({ state: 'enabled', skipCertificateCheck: true });
+    expect(operations[0].value).toMatchObject({ state: 'enabled', [setting]: true });
+    expect(operations[0].value).not.toHaveProperty(other);
+  });
+
+  it('saves neither of the two settings with credentials, and says why', async () => {
+    const operations = saves();
+    const { editor, onSaved } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    const both = [/^Skip certificate check/, /^Allow TLS 1.0 and 1.1/].map((name) => editor.getByRole('switch', { name }));
+    both.forEach((s) => fireEvent.click(s));
+    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    for (const s of both) {
+      expect(s).toBeDisabled();
+      expect(s).not.toBeChecked();
+      expect(s).toHaveAccessibleName(/Not available with credentials/);
+    }
+    fireEvent.change(editor.getByRole('combobox', { name: 'Password field' }), { target: { value: 'key' } });
+    save(editor);
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(operations[0].value).toMatchObject({ credential: 'fcr_1' });
+    expect(operations[0].value).not.toHaveProperty('skipCertificateCheck');
     expect(operations[0].value).not.toHaveProperty('allowOldTls');
+  });
+
+  it('reads Flex by the credentials that the feed was saved with, also when the catalog wants none now', async () => {
+    const feed: PfbFeed = { ...isc, state: 'flex', credential: 'fcr_1' };
+    const { editor } = await renderEditor({ feed, saved: item(feed) });
+    for (const name of [/^Skip certificate check/, /^Allow TLS 1.0 and 1.1/]) expect(editor.getByRole('switch', { name })).not.toBeChecked();
   });
 
   it('chooses the script and the credentials that were added from it, and keeps the field names they have', async () => {

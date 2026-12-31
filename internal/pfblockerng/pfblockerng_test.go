@@ -159,10 +159,12 @@ func TestFlexIsTwoSettings(t *testing.T) {
 		state     string
 		skip, old bool
 	}{
-		"flex":                  {Feed{State: "flex"}, "enabled", true, true},
-		"flex with credentials": {Feed{State: "flex", Credential: "fcr_2"}, "enabled", false, false},
-		"one on hold":           {Feed{State: "hold", SkipCertificateCheck: true}, "hold", true, false},
-		"the other":             {Feed{AllowOldTLS: true}, "enabled", false, true},
+		"flex":                   {Feed{State: "flex"}, "enabled", true, true},
+		"flex with credentials":  {Feed{State: "flex", Credential: "fcr_2"}, "enabled", false, false},
+		"one on hold":            {Feed{State: "hold", SkipCertificateCheck: new(true)}, "hold", true, false},
+		"flex without one":       {Feed{State: "flex", SkipCertificateCheck: new(false)}, "enabled", false, true},
+		"flex without the other": {Feed{State: "flex", AllowOldTLS: new(false)}, "enabled", true, false},
+		"the other":              {Feed{AllowOldTLS: new(true)}, "enabled", false, true},
 	} {
 		got := s.feed(c.feed, func(string) string { return "" })
 		if got["state"] != c.state || got["skipCertificateCheck"] != c.skip || got["allowOldTls"] != c.old {

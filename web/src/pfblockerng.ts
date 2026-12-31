@@ -29,7 +29,7 @@ export interface PfbFeed {
   family: PfbFamily;
   kind: 'download' | 'custom';
   catalogFeed?: string;
-  // flex, of a configuration saved before the two settings below, stands for both.
+  // flex, of a configuration saved before the two settings below, stands for both but for one that is given.
   state?: PfbFeedState | 'flex';
   skipCertificateCheck?: boolean;
   allowOldTls?: boolean;
@@ -289,11 +289,13 @@ function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
   return every && every !== 'never' ? every : 'weekly';
 }
 
+export const weakTlsSettings = ['skipCertificateCheck', 'allowOldTls'] as const;
+
 // weakTls is which of the two settings for a server without a valid certificate, or without newer TLS, act on a feed. Neither
 // goes with credentials.
 export function weakTls(feed: PfbFeed | undefined) {
   const flex = feed?.state === 'flex' && !feed.credential;
-  return { skipCertificateCheck: flex || Boolean(feed?.skipCertificateCheck), allowOldTls: flex || Boolean(feed?.allowOldTls) };
+  return { skipCertificateCheck: feed?.skipCertificateCheck ?? flex, allowOldTls: feed?.allowOldTls ?? flex };
 }
 
 // feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.

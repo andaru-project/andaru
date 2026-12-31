@@ -817,3 +817,15 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 		t.Fatalf("control character: %s", faultText(err))
 	}
 }
+
+// Beside flex, a setting that is off is not the same as one that is not given, so a save keeps it.
+func TestPfBlockerNGKeepsASettingThatIsOff(t *testing.T) {
+	var f pfbFeed
+	if err := json.Unmarshal([]byte(`{"state":"flex","skipCertificateCheck":false}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(f)
+	if err != nil || !bytes.Contains(raw, []byte(`"skipCertificateCheck":false`)) || bytes.Contains(raw, []byte("allowOldTls")) {
+		t.Fatalf("%s, %v", raw, err)
+	}
+}
