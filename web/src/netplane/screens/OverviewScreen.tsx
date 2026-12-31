@@ -22,8 +22,8 @@ import {
 import { engineText, locale, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
-import { PartNotice, ReadingBadge, ReadingMark } from '../components/Reading';
-import { anyRead, deviceNames, emptyText, numberNote, readingOf, readingText, unreadForClients, unreadForDevices, unreadForLinks, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
+import { ReadingBadge, ReadingMark } from '../components/Reading';
+import { anyRead, deviceNames, emptyText, numberNote, readingOf, readingText, unreadForClients, unreadForLinks, unreadForVlans, unreadOf, unreadWhole, useUnread } from '../reading';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
 import { formatTime, formatTimestamp, useTimeZone } from '../../timezone';
 import {
@@ -70,9 +70,9 @@ export function OverviewScreen({
   const unread = useUnread();
   // These have no device in the state to show as offline.
   const neverRead = unreadWhole(unread).filter((u) => u.failed && u.deviceIds.length === 0);
-  const reading = readingOf(unread.filter((u) => u.part !== 'topology'));
+  const reading = readingOf(unread);
   const vlanReading = readingOf(unreadForVlans(unread));
-  const devicesNote = numberNote(unreadForDevices(unread), devices);
+  const devicesNote = numberNote(unreadWhole(unread), devices);
   const clientsNote = numberNote(unreadForClients(unread), devices);
   const vlansNote = numberNote(unreadForVlans(unread), devices);
   const linksNote = numberNote(unreadForLinks(unread), devices);
@@ -115,7 +115,7 @@ export function OverviewScreen({
         <div>
           <Title order={2} size="h3">{t('netplane.overview.title')}</Title>
           <Text size="sm" c="dimmed">
-            {devices.length > 0 ? t('netplane.overview.subtitle.devices', { count: devices.length }) : emptyText(unreadForDevices(unread), devices, t('netplane.overview.subtitle.devices', { count: 0 }))}
+            {devices.length > 0 ? t('netplane.overview.subtitle.devices', { count: devices.length }) : emptyText(unreadWhole(unread), devices, t('netplane.overview.subtitle.devices', { count: 0 }))}
             {drivers.length > 0 ? ` ${t('netplane.overview.subtitle.drivers', { count: drivers.length })}` : ''}
             {updatedAt ? ` · ${t('netplane.overview.subtitle.updated', { time: formatTimestamp(updatedAt, timeZone) })}` : ''}
           </Text>
@@ -136,7 +136,7 @@ export function OverviewScreen({
           <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.devicesOnline')}</Text>
           <Text size="xl" fw={700} ff="monospace">{deviceCount === 0 && devicesNote ? '—' : `${onlineDevices} / ${deviceCount}`}</Text>
           <Group gap={6} wrap="wrap">
-            {deviceCount > 0 && (offlineCount > 0 || unreadForDevices(unread).length === 0) && (
+            {deviceCount > 0 && (offlineCount > 0 || !devicesNote) && (
               <Badge size="xs" variant="dot" color={offlineCount === 0 ? 'green' : 'red'}>
                 {offlineCount === 0 ? t('netplane.overview.kpi.allOnline') : t('netplane.overview.kpi.offline', { count: offlineCount })}
               </Badge>
@@ -164,7 +164,7 @@ export function OverviewScreen({
           <FindingCounts
             findings={findings}
             gap={4}
-            empty={flow && (flowLoaded ? some : vlanReading === 'read') &&
+            empty={(flowLoaded ? some : vlanReading === 'read') &&
               <div>
                 <Text size="xs" c="dimmed">
                   {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
@@ -232,18 +232,16 @@ export function OverviewScreen({
         ) : (
           <button type="button" className="np-kpi-btn" onClick={() => void navigate(netplanePath('/topology'))}>
             <Text size="xs" fw={600} c="dimmed" tt="uppercase">{t('netplane.overview.kpi.topologyLinks')}</Text>
-            <Text size="xl" fw={700} ff="monospace">{topology && (some || !linksNote) ? topology.edges.length : '—'}</Text>
-            {topology && (some || !linksNote) && (
+            <Text size="xl" fw={700} ff="monospace">{some || !linksNote ? topology?.edges.length ?? 0 : '—'}</Text>
+            {(some || !linksNote) && (
               <Text size="xs" c="dimmed">
-                {t('netplane.overview.kpi.nodesMapped', { count: topology.nodes.filter((n) => n.kind === 'device').length })}
+                {t('netplane.overview.kpi.nodesMapped', { count: topology?.nodes.filter((n) => n.kind === 'device').length ?? 0 })}
               </Text>
             )}
             {linksNote && <Text size="xs" c="dimmed">{linksNote}</Text>}
           </button>
         )}
       </div>
-
-      {!hasWanOrPoe && <PartNotice parts={['topology']} />}
 
       {/* Attention Required */}
       <Card withBorder radius="md" p={0}>
@@ -269,7 +267,6 @@ export function OverviewScreen({
           <Text size="xs" c="dimmed">{t('netplane.overview.attention.source')}</Text>
         </CardHeader>
 
-        <PartNotice parts={['flow']} />
         <div>
           {offlineDevices.map((d) => (
             <AlertRow
@@ -360,7 +357,7 @@ export function OverviewScreen({
             <AlertRow>
               <Text size="sm" c="dimmed">
                 {reading !== 'read' && !some
-                  ? emptyText(unread, devices, t('netplane.reading.noProblems'))
+                  ? emptyText(unread, devices, '')
                   : t(reading !== 'read' ? 'netplane.reading.noProblems' : flowLoaded ? 'netplane.overview.attention.none' : 'netplane.overview.attention.noneWithoutFlow')}
               </Text>
             </AlertRow>
@@ -377,8 +374,7 @@ export function OverviewScreen({
               {t('netplane.overview.devices.viewAll')}
             </Button>
           </CardHeader>
-          <PartNotice parts={['state']} />
-          {state && <Table.ScrollContainer minWidth={0} type="native">
+          <Table.ScrollContainer minWidth={0} type="native">
             <Table highlightOnHover className="np-data-table">
               <Table.Thead>
                 <Table.Tr>
@@ -435,13 +431,13 @@ export function OverviewScreen({
                 {devices.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={6}>
-                      <Text size="sm" c="dimmed">{emptyText(unreadForDevices(unread), devices, t('netplane.overview.devices.none'))}</Text>
+                      <Text size="sm" c="dimmed">{emptyText(unreadWhole(unread), devices, t('netplane.overview.devices.none'))}</Text>
                     </Table.Td>
                   </Table.Tr>
                 )}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>}
+          </Table.ScrollContainer>
         </Card>
 
         <Stack gap="md">

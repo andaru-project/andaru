@@ -2996,7 +2996,6 @@ export interface CatalogArgs {
   "netplane.diagnostics.run.device": Record<never, never>;
   "netplane.diagnostics.run.device.changed": Record<never, never>;
   "netplane.diagnostics.run.device.none": { kind: string | number };
-  "netplane.diagnostics.run.device.notYet": Record<never, never>;
   "netplane.diagnostics.run.device.placeholder": Record<never, never>;
   "netplane.diagnostics.run.failed": Record<never, never>;
   "netplane.diagnostics.run.kind.fdbLookup": Record<never, never>;
@@ -3010,6 +3009,7 @@ export interface CatalogArgs {
   "netplane.diagnostics.run.title": Record<never, never>;
   "netplane.diagnostics.run.type": Record<never, never>;
   "netplane.diagnostics.title": Record<never, never>;
+  "netplane.fleet.apiError": Record<never, never>;
   "netplane.fleet.connecting": Record<never, never>;
   "netplane.fleet.live": Record<never, never>;
   "netplane.fleet.loading": Record<never, never>;
@@ -3192,17 +3192,6 @@ export interface CatalogArgs {
   "netplane.reading.vlanFailed": { names: string | number; vlan: string | number };
   "netplane.reading.vlanPartlyFailed": { names: string | number; vlan: string | number };
   "netplane.reading.vlanReading": { names: string | number; vlan: string | number };
-  "netplane.reads.all": Record<never, never>;
-  "netplane.reads.allAgain": { time: string | number };
-  "netplane.reads.flow": Record<never, never>;
-  "netplane.reads.flowAgain": { time: string | number };
-  "netplane.reads.retry": Record<never, never>;
-  "netplane.reads.state": Record<never, never>;
-  "netplane.reads.stateAgain": { time: string | number };
-  "netplane.reads.targets": Record<never, never>;
-  "netplane.reads.targetsAgain": { time: string | number };
-  "netplane.reads.topology": Record<never, never>;
-  "netplane.reads.topologyAgain": { time: string | number };
   "netplane.shell.account": Record<never, never>;
   "netplane.shell.overview": Record<never, never>;
   "netplane.shell.timeZoneNote": Record<never, never>;
@@ -3254,7 +3243,6 @@ export interface CatalogArgs {
   "netplane.targets.field.unifiSite": Record<never, never>;
   "netplane.targets.field.unifiSite.description": Record<never, never>;
   "netplane.targets.field.username": Record<never, never>;
-  "netplane.targets.loading": Record<never, never>;
   "netplane.targets.removeText": Record<never, never>;
   "netplane.targets.removeTitle": { name: string | number };
   "netplane.targets.replaceSecrets": Record<never, never>;

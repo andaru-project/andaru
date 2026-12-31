@@ -3,11 +3,6 @@ import { createContext, useContext } from 'react';
 import { type EngineMessage, locale, t } from '../i18n';
 import type { Device, NetworkState, Section, TargetConfig, VLANFlow, VLANFlowVLAN } from './api';
 
-/** What the pages read from the server, each on its own. */
-export type Part = 'state' | 'topology' | 'flow' | 'targets';
-/** The parts whose last read failed: why, and when what still shows was read. */
-export type FailedReads = Partial<Record<Part, { error: string; from?: string }>>;
-
 /** A device that was not read, or not all of it: what the pages say of it is from its last reading, or missing. */
 export interface Unread {
   id: string;
@@ -25,14 +20,7 @@ export interface Unread {
   incomplete?: boolean;
   /** It fails for more than a day, and can be turned off. */
   gone: boolean;
-  /** It is no device but a part that the pages could not read, or not again since from. The notice of the part says so. */
-  part?: Part;
-  from?: string;
 }
-
-/** The failed reads that a verdict can depend on. The state itself tells which devices were read, so the list of targets is none. */
-export const unreadParts = (failed: FailedReads): Unread[] =>
-  (['state', 'topology', 'flow'] as const).flatMap((part) => failed[part] ? [{ id: `part ${part}`, deviceIds: [], failed: true, gone: false, part, from: failed[part].from }] : []);
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -69,23 +57,19 @@ export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null,
 export const UnreadContext = createContext<Unread[]>([]);
 export const useUnread = () => useContext(UnreadContext);
 
-export const FailedReadsContext = createContext<{ failed: FailedReads; all: boolean; retry(): Promise<void> }>({ failed: {}, all: false, retry: async () => {} });
-
-// lacksOneOf says whether one of sections of it is missing, or all of it. Only its configuration tells its names, VLANs and
-// zones. A part of the pages counts when it is one of parts.
-const lacksOneOf = ({ lacks, part }: Unread, configuration: boolean, sections: Section[], ...parts: Part[]) =>
-  part ? parts.includes(part) : !lacks || (lacks === 'configuration' ? configuration : lacks.some((section) => sections.includes(section)));
+// lacks says whether one of parts of it is missing, or all of it. Only its configuration tells its names, VLANs and zones.
+const lacksOneOf = ({ lacks }: Unread, configuration: boolean, parts: Section[]) =>
+  !lacks || (lacks === 'configuration' ? configuration : lacks.some((part) => parts.includes(part)));
 
 // The parts of a reading that tell how the devices are linked, and what they are to a VLAN.
 const linkParts: Section[] = ['fdb', 'lag_groups', 'lldp', 'neighbors'];
 const vlanParts: Section[] = [...linkParts, 'radios', 'segments', 'zones'];
 
-export const unreadForLinks = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, false, [...linkParts, 'radios'], 'state', 'topology'));
-export const unreadForVlans = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, true, vlanParts, 'state', 'flow'));
-export const unreadForClients = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, false, ['clients', 'dhcp', 'fdb', 'neighbors', 'radios'], 'state'));
-export const unreadForDevices = (unread: Unread[]) => unread.filter((u) => u.part ? u.part === 'state' : !u.lacks);
-/** The devices of which nothing at all was read. */
-export const unreadWhole = (unread: Unread[]) => unread.filter((u) => !u.lacks && !u.part);
+export const unreadForLinks = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, false, [...linkParts, 'radios']));
+export const unreadForVlans = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, true, vlanParts));
+export const unreadForClients = (unread: Unread[]) => unread.filter((u) => lacksOneOf(u, false, ['clients', 'dhcp', 'fdb', 'neighbors', 'radios']));
+/** Those of which nothing at all was read. */
+export const unreadWhole = (unread: Unread[]) => unread.filter((u) => !u.lacks);
 
 /**
  * Those that a verdict on these devices depends on. One that was never read can belong to any of them, and so can one whose
@@ -119,22 +103,15 @@ export const anyRead = (unread: Unread[], devices: Device[]) => {
   return devices.some((device) => !lost.has(device.id));
 };
 
-// A part that was never read says no more than that. One that was read before shows as it was, and its notice says since when.
-const neverRead = (unread: Unread[]) => unread.some((u) => u.part && !u.from);
-
 /** Text for a list without entries: usual says that there are none, which only holds when all were read. */
-export function emptyText(all: Unread[], devices: Device[], usual: string): string {
-  if (neverRead(all)) return t('netplane.reading.notRead');
-  const unread = all.filter((u) => !u.part);
+export function emptyText(unread: Unread[], devices: Device[], usual: string): string {
   if (unread.length === 0) return usual;
   if (anyRead(unread, devices)) return t('netplane.reading.noneOnRead');
   return t(unread.some((u) => !u.failed) ? 'netplane.reading.stillReading' : 'netplane.reading.noneRead');
 }
 
 /** What stands below a number that not every device was read for; nothing below one that is whole. */
-export function numberNote(all: Unread[], devices: Device[]): string {
-  if (neverRead(all)) return t('netplane.reading.notRead');
-  const unread = all.filter((u) => !u.part);
+export function numberNote(unread: Unread[], devices: Device[]): string {
   if (unread.length === 0) return '';
   if (anyRead(unread, devices)) return t('netplane.reading.onRead');
   return t(unread.some((u) => !u.failed) ? 'netplane.reading.notKnownYet' : 'netplane.reading.notRead');
@@ -164,8 +141,7 @@ export function deviceNames(unread: Unread[]): string {
 
 /** Which devices keep a verdict on a VLAN open, as a sentence. Those that failed outweigh those still being read. */
 export function vlanReadingText(vlan: number, unread: Unread[]): string {
-  const failed = unread.filter((u) => u.failed && !u.part);
-  if (failed.length === 0 && unread.some((u) => u.part)) return readingText('failed');
+  const failed = unread.filter((u) => u.failed);
   if (failed.length === 0) return t('netplane.reading.vlanReading', { vlan, names: deviceNames(unread) });
   const whole = unreadWhole(failed);
   return whole.length > 0

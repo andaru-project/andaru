@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Alert, Anchor, Badge, type BadgeProps, Stack, Text } from '@mantine/core';
-import { type ReactNode, use, useState } from 'react';
+import { Alert, Anchor, Badge, type BadgeProps, Text } from '@mantine/core';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { t } from '../../i18n';
-import { ReloadButton } from '../../screens/ReloadButton';
-import { formatTimestamp, useTimeZone } from '../../timezone';
-import { deviceNames, FailedReadsContext, namedAtMost, type Part, type Reading, readingText, unreadWhole, useUnread } from '../reading';
+import { deviceNames, namedAtMost, type Reading, readingText, unreadWhole, useUnread } from '../reading';
 import { netplanePath } from '../routing';
 
 /** A clock for what is still being read, a warning sign for what could not be. */
@@ -23,40 +21,6 @@ export function ReadingBadge({ reading, text = readingText(reading), compact = f
       {compact ? <ReadingMark reading={reading} /> : text}
     </Badge>
   );
-}
-
-function FailedRead({ text, error, first }: { text: string; error: string; first: boolean }) {
-  const { retry } = use(FailedReadsContext);
-  const [loading, setLoading] = useState(false);
-  const reload = () => { setLoading(true); void retry().finally(() => setLoading(false)); };
-  return (
-    <Alert color={first ? 'red' : 'yellow'} role={first ? 'alert' : 'status'} title={text}>
-      <Stack gap="xs" align="flex-start">
-        <Text size="sm" style={{ overflowWrap: 'anywhere' }}>{error}</Text>
-        <ReloadButton resource={{ loading, reload }}>{t('netplane.reads.retry')}</ReloadButton>
-      </Stack>
-    </Alert>
-  );
-}
-
-/** Says, where the data of these parts shows, which of them could not be read. When all failed, AllFailedNotice says it, but
- * not of a list of the targets that still shows. */
-export function PartNotice({ parts }: { parts: Part[] }) {
-  const { failed, all } = use(FailedReadsContext);
-  const timeZone = useTimeZone();
-  return parts.map((part) => {
-    const read = failed[part];
-    if (all && !(part === 'targets' && read?.from)) return null;
-    return read && <FailedRead key={part} error={read.error} first={!read.from} text={read.from ? t(`netplane.reads.${part}Again`, { time: formatTimestamp(read.from, timeZone) }) : t(`netplane.reads.${part}`)} />;
-  });
-}
-
-export function AllFailedNotice() {
-  const { failed, all } = use(FailedReadsContext);
-  const timeZone = useTimeZone();
-  if (!all) return null;
-  const from = [failed.state, failed.topology, failed.flow].flatMap((read) => read?.from ?? []).sort()[0];
-  return <FailedRead error={failed.state?.error ?? ''} first={!from} text={from ? t('netplane.reads.allAgain', { time: formatTimestamp(from, timeZone) }) : t('netplane.reads.all')} />;
 }
 
 /** The one notice, on all pages, of the devices that were not read. Parts of a reading have their own. */

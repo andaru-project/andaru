@@ -627,7 +627,7 @@ async function fetchJSON<T>(
   // In Andaru a 403 with this code says that the browser holds another session than this page: its own is over.
   if ((resp.status === 401 || (resp.status === 403 && text.includes('"CSRF_FAILED"'))) && cfg?.onUnauthorized) {
     if (sentGen === signInGen && sentToken === storedToken()) cfg.onUnauthorized();
-    throw new ApiError(401, 'UNAUTHORIZED', t('netplane.api.authRequired'));
+    throw new Error(t('netplane.api.authRequired'));
   }
   if (!resp.ok) {
     throw new Error(formatErrorMessage(resp.status, text));

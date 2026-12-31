@@ -13,7 +13,7 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { use, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import {
   api,
@@ -31,8 +31,6 @@ import {
 import { locale, t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { PortFaceplate } from '../components/PortFaceplate';
-import { PartNotice } from '../components/Reading';
-import { FailedReadsContext } from '../reading';
 import { CardHeader, Stat } from '../components/ui';
 import { deviceIdFromPath, devicePath, netplanePath, vlanFlowPath } from '../routing';
 import {
@@ -65,7 +63,6 @@ export function DeviceDetailScreen({
   vlanColors,
   refreshNonce,
 }: Props) {
-  const { all } = use(FailedReadsContext);
   const deviceId = deviceIdFromPath(useLocation().pathname);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -144,7 +141,7 @@ export function DeviceDetailScreen({
       <Stack gap="sm">
         <Anchor component={Link} to={netplanePath('/devices')} size="sm">{t('netplane.device.back')}</Anchor>
         <Title order={2} size="h3">{t('frame.title.device')}</Title>
-        {!all && <Alert color="red" title={t('netplane.device.loadFailed')}>{error}</Alert>}
+        <Alert color="red" title={t('netplane.device.loadFailed')}>{error}</Alert>
       </Stack>
     );
   }
@@ -215,7 +212,7 @@ export function DeviceDetailScreen({
 
   return (
     <Stack gap="md">
-      {error && !all && <Alert color="orange" title={t('netplane.device.refreshFailed')}>{error}</Alert>}
+      {error && <Alert color="orange" title={t('netplane.device.refreshFailed')}>{error}</Alert>}
 
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
@@ -271,7 +268,6 @@ export function DeviceDetailScreen({
       )}
 
       {/* Hardware Port Faceplate */}
-      <PartNotice parts={['topology', 'flow', 'state']} />
       <PortFaceplate
         device={dev}
         links={detail.links}
