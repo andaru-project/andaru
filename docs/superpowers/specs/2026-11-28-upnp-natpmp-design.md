@@ -158,9 +158,9 @@ unrelated saves.
 - `externalStun` renders `ext_perform_stun=allow-filtered` and one server, all that miniupnpd takes; it must support
   RFC 5780. miniupnpd's test also asks for replies from another address and port, which Andaru's input filter drops:
   with `yes` it would then turn port mapping off. miniupnpd asks as it starts, and exits without an answer, so the unit
-  tries again 5 seconds later. With `upnp` on, it asks again when the uplink's address changes. Two limits of miniupnpd
-  2.3.10: once a later request fails, or the uplink loses its address for a moment, it maps nothing until it is
-  restarted (**Clear all mappings** does), and it does not notice a new public address on the router in front.
+  tries again 5 seconds later. It asks again when the uplink's address changes. Two limits of miniupnpd 2.3.10: once a
+  later request fails, it maps nothing until it is restarted (**Clear all mappings** does), and it does not notice a
+  new public address on the router in front.
 - An external segment whose static IPv4 addresses are all private, without `externalAddress` or `externalStun`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
   private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address. An
