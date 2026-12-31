@@ -307,7 +307,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
   onEdit(e: Editing): void; onProvide(id: string): void; onCredentials(): void;
 }) {
   const [filter, setFilter] = useState('');
-  // The variant chosen of each feed, by group and feed; one that is there is shown first.
+  // The variant chosen of each feed, by group and feed; one with a version of one's own is shown first, then one that is there.
   const [chosen, setChosen] = useState(new Map<string, number>());
   // The groups that the providers stopped are closed until asked for, or while the filter finds something in them.
   const [opened, setOpened] = useState<string[]>([]);
@@ -316,10 +316,11 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
   const saved = data.feeds.map((f) => f.value);
   const filtered = filter.trim() !== '';
   const matches = matcher(filter);
+  const ownOf = (v: PfbCatalogVariant) => saved.find((x) => x.family === family && x.catalogFeed === v.id);
   const variantOf = (g: PfbCatalogGroup, i: number) => {
     const f = g.feeds[i];
-    const at = chosen.get(`${g.name}/${i}`) ?? Math.max(0, f.variants.findIndex((v) => saved.some((x) => x.id === v.id)));
-    return f.variants[at] ?? f.variants[0];
+    const at = chosen.get(`${g.name}/${i}`);
+    return (at === undefined ? f.variants.find(ownOf) ?? f.variants.find((v) => saved.some((x) => x.id === v.id)) : f.variants[at]) ?? f.variants[0];
   };
   const shown = groups.flatMap((g) => {
     const feeds = g.feeds.map((f, i) => ({ f, i })).filter(({ f }) => matches(g.name, f.provider, ...f.variants.map((v) => v.name)));
@@ -332,12 +333,17 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
       <TextInput label={t('pfb.feeds.filter')} placeholder={t('pfb.feeds.filterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} maw={420} />
       {shown.length === 0 && <Text size="sm" c="dimmed">{t('pfb.feeds.noMatch')}</Text>}
       {shown.map(({ g, feeds }) => {
-        const picked = g.feeds.map((f, i) => ({ v: variantOf(g, i), held: heldBack(f, variantOf(g, i), data.credentials) }));
-        const free = picked.filter((p) => !p.held).map((p) => p.v);
+        // Whoever made a version of their own means that one. It is there, so nothing holds it back.
+        const picked = g.feeds.map((f, i) => {
+          const v = variantOf(g, i);
+          const mine = ownOf(v);
+          return { v, mine, held: mine ? undefined : heldBack(f, v, data.credentials) };
+        });
+        const free = picked.filter((p) => !p.held).map(({ v, mine }) => (mine ? { ...v, id: mine.id } : v));
         const without = picked.filter((p) => p.held && p.held.why !== 'discontinued').map((p) => p.v.name);
         const add = () => onEdit({ list: { family, initial: {
           ...groupDraft(g, family, free, lists, saved, data.credentials),
-          notice: [t('pfb.list.added.group', { group: g.name }), ...(without.length > 0 ? [t('pfb.list.added.noCredentials', { feeds: names(without) })] : []), t('pfb.list.added.review')],
+          notice: [t('pfb.list.added.group', { group: g.name }), ...picked.flatMap(({ v, mine }) => (mine ? [t('pfb.list.added.own', { own: mine.name, name: v.name })] : [])), ...(without.length > 0 ? [t('pfb.list.added.noCredentials', { feeds: names(without) })] : []), t('pfb.list.added.review')],
         } } });
         // A list of the group's name with one of its feeds is opened in its place.
         const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name && g.feeds.some((f) => savedOf(f, data.feeds).some((x) => inLists([i], x.value.id).length > 0)));

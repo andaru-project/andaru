@@ -489,6 +489,44 @@ describe('PfbFeedsScreen', () => {
     expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
   });
 
+  it('takes your own version of a feed into a group\'s new list, and says so', async () => {
+    let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
+    const mine: PfbFeed = { ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc' };
+    routes({
+      // The original is there too, and so are versions of a feed that cannot be added itself and of the other family.
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, mine, { ...mine, id: 'copy-q', name: 'My_q', catalogFeed: 'id-q' }, { ...mine, id: 'copy-6', name: 'My_six', family: 'ipv6', catalogFeed: 'id-cins' }),
+      'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); },
+    });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    const drawer = await screen.findByRole('dialog');
+    const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
+    expect(notice).toHaveTextContent('My_block is your own version of ISC_Block, so this list has it in place of the original.');
+    expect(notice).toHaveTextContent('My_q is your own version of QFeeds_Malware_IP');
+    expect(notice).not.toHaveTextContent(/Left out|My_six/);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(body.operations).toHaveLength(2));
+    expect(body.operations![0]).toMatchObject({ collection: 'pfblockerng.ipFeeds', value: { id: 'id-cins' } });
+    expect(body.operations![1]).toMatchObject({ collection: 'pfblockerng.ipLists', value: { name: 'PRI1', entries: has('copy', 'copy-q', 'id-cins') } });
+  });
+
+  it('shows the variant first that you have your own version of, also beside another that is there', async () => {
+    const variant = (id: string, name: string) => ({ id, name, source: `https://bambenek.example/${name}` });
+    routes({
+      '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('id-a', 'BBC_C2'), variant('id-b', 'BBC_C2_Agr')] }] }] },
+      '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'id-a', name: 'BBC_C2' }, { ...feed, id: 'copy', name: 'Mine_Agr', catalogFeed: 'id-b' }),
+    });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI3' });
+    const choice = screen.getByRole('combobox', { name: 'Feed of Bambenek' });
+    expect(choice).toHaveDisplayValue('BBC_C2_Agr');
+    // The one chosen is the one meant.
+    fireEvent.change(choice, { target: { value: '0' } });
+    fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add as list' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('status', { name: 'Not saved yet' })).not.toHaveTextContent('your own version');
+  });
+
   it('shows a viewer the catalog and the lists, and offers no change', async () => {
     routes();
     renderFeeds(['configuration.read']);

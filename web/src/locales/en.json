@@ -6257,6 +6257,7 @@
   "pfb.list.added.feedNew": "{name} is in this new list.",
   "pfb.list.added.group": "The feeds of {group} that can be added are in this list.",
   "pfb.list.added.noCredentials": "Left out until their credentials are saved: {feeds}.",
+  "pfb.list.added.own": "{own} is your own version of {name}, so this list has it in place of the original.",
   "pfb.list.added.review": "Review the list, then save.",
   "pfb.list.added.title": "Not saved yet",
   "pfb.list.addressesHelp": "None: every address on the other side.",
