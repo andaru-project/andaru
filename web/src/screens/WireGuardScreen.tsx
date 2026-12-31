@@ -1286,7 +1286,7 @@ function PeerEditor({
                 />
               {generatedPrivateKey && (
                 <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
-                  {t('wireguard.peer.browserKey.body')}
+                  {t(failure === t('api.saveLost.text') ? 'wireguard.peer.browserKey.lost' : 'wireguard.peer.browserKey.body')}
                 </Alert>
               )}
               <Textarea

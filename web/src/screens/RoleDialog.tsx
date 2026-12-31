@@ -1,6 +1,6 @@
 import { Button, Checkbox, Group, Modal, ScrollArea, Stack, Textarea, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
-import { apiErrorMessage, withoutAnswer } from '../api';
+import { saveFailure } from '../api';
 import { t } from '../i18n';
 import type { Role } from '../types';
 import { SaveAlert } from './SaveAlert';
@@ -36,7 +36,7 @@ export function RoleDialog({ role, capabilities, onClose, onSessionLost, onSave 
       onClose();
     } catch (requestError) {
       if (requestError instanceof Error && 'status' in requestError && requestError.status === 401) onSessionLost();
-      else setError(withoutAnswer(requestError) ? t('api.saveLost.text') : apiErrorMessage(requestError));
+      else setError(saveFailure(requestError, new Map(), t('roles.what.role')));
     } finally {
       setBusy(false);
     }

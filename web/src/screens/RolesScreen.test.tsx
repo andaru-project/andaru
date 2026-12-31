@@ -37,6 +37,20 @@ it('says that a role may have been saved when the answer was lost', async () => 
   expect(await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
 });
 
+it('says when an earlier save of yours may have changed the role, and shows what is saved behind the dialog', async () => {
+  fetchQueue(
+    jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities),
+    jsonResponse(412, { error: { code: 'CONFLICT', message: 'The object has changed.' } }),
+    jsonResponse(200, { ...saved, savedVersion: '9', items: [{ version: '9', value: { ...saved.items[0].value, name: 'Saved already' } }] }), jsonResponse(200, live), jsonResponse(200, capabilities),
+  );
+  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Operator' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save role draft' }));
+  expect(await within(dialog).findByText(/This role was changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
+  expect(await screen.findByText('Saved already')).toBeInTheDocument();
+});
+
 it('leaves applying to the Review and apply page', async () => {
   fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities));
   render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);

@@ -1,6 +1,6 @@
 import { Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
-import { apiErrorMessage, withoutAnswer } from '../api';
+import { ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import type { Role, User } from '../types';
 import { roleNames } from '../users';
@@ -41,7 +41,7 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
       onClose();
     } catch (requestError) {
       if (requestError instanceof Error && 'status' in requestError && requestError.status === 401) onSessionLost();
-      else setError(withoutAnswer(requestError) ? t('api.saveLost.text') : apiErrorMessage(requestError));
+      else setError(requestError instanceof ApiError && requestError.status === 412 ? t('users.dialog.changed') : saveFailure(requestError, new Map(), t('users.what.user')));
     } finally {
       setBusy(false);
     }
