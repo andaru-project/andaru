@@ -6,7 +6,7 @@ import type { SavedLink, Segment, UpnpRule, UpnpService } from './types';
 
 type Links = Pick<SavedLink, 'id' | 'kind'>[];
 
-export type UpnpAddressMode = 'interface' | 'override';
+export type UpnpAddressMode = 'interface' | 'stun' | 'override';
 
 export interface UpnpRuleDraft extends UpnpRule {
   key: number;
@@ -79,7 +79,7 @@ export function upnpDraftOf(value: UpnpService | null | undefined, segments: Seg
     upnp: value.upnp,
     natpmp: value.natpmp,
     secureMode: value.secureMode ?? true,
-    addressMode: value.externalAddress ? 'override' : 'interface',
+    addressMode: value.externalAddress ? 'override' : value.externalStun ? 'stun' : 'interface',
     externalAddress: value.externalAddress ?? '',
     downloadKbps: value.downloadKbps ? String(value.downloadKbps) : '',
     uploadKbps: value.uploadKbps ? String(value.uploadKbps) : '',
@@ -97,6 +97,7 @@ export function upnpPayload(draft: UpnpDraft): UpnpService {
     secureMode: draft.secureMode,
   };
   if (draft.addressMode === 'override') out.externalAddress = draft.externalAddress.trim();
+  if (draft.addressMode === 'stun') out.externalStun = true;
   if (draft.downloadKbps.trim()) out.downloadKbps = Number(draft.downloadKbps);
   if (draft.uploadKbps.trim()) out.uploadKbps = Number(draft.uploadKbps);
   if (draft.acl.length > 0) {

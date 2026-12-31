@@ -16,8 +16,8 @@ and which clients may map which ports; everything else is denied.
 Key user outcomes:
 
 1. **Settings (`upnp`):** one singleton at **Services → UPnP & NAT-PMP** (`/services/upnp`): enable, external uplink,
-   listen segments, UPnP IGD on/off, NAT-PMP/PCP on/off, secure mode (on by default), an external address override for an
-   uplink behind another NAT, the download and upload bitrates reported to clients, and an ordered
+   listen segments, UPnP IGD on/off, NAT-PMP/PCP on/off, secure mode (on by default), the public address of an
+   uplink behind another NAT, found by STUN or entered, the download and upload bitrates reported to clients, and an ordered
    allow/deny ACL by internal IPv4 network and internal port range.
 2. **Active mappings:** the same screen lists the live mappings (protocol, external port, internal client and port,
    the client's description, traffic counters), with **Clear all mappings**.
@@ -125,6 +125,7 @@ upnp: {
   natpmp,                     // bool, NAT-PMP and PCP
   secureMode?,                // bool, default true: a client maps only to its own address
   externalAddress?,           // public IPv4 reported and used instead of the uplink's own (double NAT)
+  externalStun?,              // bool: miniupnpd asks stun.nextcloud.com for the public address; not with externalAddress
   downloadKbps?, uploadKbps?, // bitrates reported to clients, 1..4294967 (a UPnP ui4 in bit/s)
   acl[]: { action ("allow"|"deny"), address (IPv4 CIDR), ports ("N" or "N-M"), description? }  // 0..64, in order
 }
@@ -147,10 +148,14 @@ unrelated saves.
 - When enabled: at least one listen segment, at least one of `upnp` and `natpmp`, and at least one `allow` line whose
   network overlaps a listen segment's subnet; without one, every request is refused.
 - `externalAddress` must be a public unicast IPv4 address: miniupnpd refuses a private one. It cannot be one an enabled
-  1:1 NAT entry on the uplink's zone maps, whose destination NAT runs ahead of miniupnpd's. There is no STUN setting:
-  miniupnpd's STUN test asks for replies from another address and port, which Andaru's input filter drops, and it then
-  turns port mapping off.
-- An external segment whose static IPv4 addresses are all private, without `externalAddress`, is
+  1:1 NAT entry on the uplink's zone maps, whose destination NAT runs ahead of miniupnpd's.
+- `externalStun` renders `ext_perform_stun=allow-filtered` and one server, all that miniupnpd takes; it must support
+  RFC 5780. miniupnpd's test also asks for replies from another address and port, which Andaru's input filter drops:
+  with `yes` it would then turn port mapping off. miniupnpd asks as it starts, and exits without an answer, so the unit
+  tries again 5 seconds later. With `upnp` on, it asks again when the uplink's address changes. Two limits of miniupnpd
+  2.3.10: once a later request fails, or the uplink loses its address for a moment, it maps nothing until it is
+  restarted (**Clear all mappings** does), and it does not notice a new public address on the router in front.
+- An external segment whose static IPv4 addresses are all private, without `externalAddress` or `externalStun`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
   private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address. An
   address an enabled 1:1 entry on the uplink's zone maps is skipped, and an uplink whose every public address such

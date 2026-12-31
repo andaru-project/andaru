@@ -29,6 +29,9 @@ const upnpMark = "0x08000000"
 // upnpHTTPPort is where the UPnP IGD answers SOAP: fixed, so the input rule can name it.
 const upnpHTTPPort = 2869
 
+// upnpSTUNHost is asked for the public address with externalStun. miniupnpd takes one server, which must support RFC 5780.
+const upnpSTUNHost = "stun.nextcloud.com"
+
 type upnpService struct {
 	Enabled         bool     `json:"enabled"`
 	ExternalSegment string   `json:"externalSegment"`
@@ -37,6 +40,7 @@ type upnpService struct {
 	NATPMP          bool     `json:"natpmp"`
 	SecureMode      *bool    `json:"secureMode"`
 	ExternalAddress string   `json:"externalAddress"`
+	ExternalSTUN    bool     `json:"externalStun"`
 	DownloadKbps    int      `json:"downloadKbps"`
 	UploadKbps      int      `json:"uploadKbps"`
 	ACL             []struct {
@@ -147,6 +151,10 @@ func (r *renderer) upnp() {
 	switch public := r.upnpPublicAddress(); {
 	case u.ExternalAddress != "":
 		lines = append(lines, "ext_ip="+u.ExternalAddress)
+	case u.ExternalSTUN:
+		// The server's replies from its other address and port never pass the input filter, or the router in front:
+		// with "yes" miniupnpd would map nothing.
+		lines = append(lines, "ext_perform_stun=allow-filtered", "ext_stun_host="+upnpSTUNHost, "ext_stun_port=3478")
 	case public != "":
 		// miniupnpd takes the interface's first address, which may be a private one beside it.
 		lines = append(lines, "ext_ip="+public)

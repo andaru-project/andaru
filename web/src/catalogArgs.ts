@@ -5259,6 +5259,8 @@ export interface CatalogArgs {
   "upnp.external.interface": Record<never, never>;
   "upnp.external.override": Record<never, never>;
   "upnp.external.public": Record<never, never>;
+  "upnp.external.stun": Record<never, never>;
+  "upnp.external.stunHelp": { server: string | number };
   "upnp.external.title": Record<never, never>;
   "upnp.external.upload": Record<never, never>;
   "upnp.interfaces.chooseUplink": Record<never, never>;

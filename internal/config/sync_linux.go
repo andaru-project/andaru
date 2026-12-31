@@ -256,7 +256,7 @@ func splitDeclaration(whole map[string]any, sides addonSides) (shared, own map[s
 		}
 	}
 	if upnp, ok := whole["upnp"].(map[string]any); ok {
-		if moved := moveFields(upnp, "externalAddress"); moved != nil {
+		if moved := moveFields(upnp, "externalAddress", "externalStun"); moved != nil {
 			own["upnp"] = moved
 		}
 	}

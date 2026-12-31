@@ -109,7 +109,7 @@ validated as a whole, as today.
 | each segment's `link` and `addressing` | each segment's `id`, `name`, `description`, `zone` |
 | `management` | `dhcp`, `dhcp6`, `dns`, `virtualAddresses`, `routes`, `ddns`, `acme`, `pki` |
 | IPsec connections' `localAddress` | the rest of `vpn` (WireGuard, IPsec, OpenVPN) |
-| `upnp.externalAddress` | the rest of `upnp` |
+| `upnp.externalAddress`, `upnp.externalStun` | the rest of `upnp` |
 | add-on ports with a literal listen address | other add-on ports, and each add-on's `id`, `enabled`, `interfaces`, `busGrants` |
 | each add-on's `installed` | |
 | add-on properties declared `node`, and undeclared ones | add-on properties declared `shared` |

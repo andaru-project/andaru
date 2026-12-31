@@ -16,6 +16,7 @@ const (
 	upnpAclPortsInvalid         msg.Key = "config.upnp.aclPortsInvalid"
 	upnpExternalAddressOneToOne msg.Key = "config.upnp.externalAddressOneToOne"
 	upnpExternalAddressPrivate  msg.Key = "config.upnp.externalAddressPrivate"
+	upnpExternalAddressTwice    msg.Key = "config.upnp.externalAddressTwice"
 	upnpExternalOneToOne        msg.Key = "config.upnp.externalOneToOne"
 	upnpExternalNotUplink       msg.Key = "config.upnp.externalNotUplink"
 	upnpExternalPrivate         msg.Key = "config.upnp.externalPrivate"
@@ -38,8 +39,10 @@ type upnpService struct {
 	NATPMP          bool     `json:"natpmp"`
 	SecureMode      *bool    `json:"secureMode,omitempty"`
 	ExternalAddress string   `json:"externalAddress,omitempty"`
-	DownloadKbps    int      `json:"downloadKbps,omitzero"`
-	UploadKbps      int      `json:"uploadKbps,omitzero"`
+	// ExternalSTUN has miniupnpd ask a STUN server for the public address.
+	ExternalSTUN bool `json:"externalStun,omitempty"`
+	DownloadKbps int  `json:"downloadKbps,omitzero"`
+	UploadKbps   int  `json:"uploadKbps,omitzero"`
 	// ACL is miniupnpd's permission list: first match wins, and anything unmatched is denied.
 	ACL []upnpRule `json:"acl,omitempty"`
 }
@@ -104,7 +107,9 @@ func validateUPnP(d *declaration) []FieldError {
 		switch {
 		case len(own) == 0:
 		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }):
-			bad("/upnp/externalSegment", msg.New(upnpExternalPrivate))
+			if !u.ExternalSTUN {
+				bad("/upnp/externalSegment", msg.New(upnpExternalPrivate))
+			}
 		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) && !mapped(p.Addr()) }):
 			bad("/upnp/externalSegment", msg.New(upnpExternalOneToOne))
 		}
@@ -138,6 +143,9 @@ func validateUPnP(d *declaration) []FieldError {
 				listen = append(listen, a.Masked())
 			}
 		}
+	}
+	if u.ExternalAddress != "" && u.ExternalSTUN {
+		bad("/upnp/externalStun", msg.New(upnpExternalAddressTwice))
 	}
 	if u.ExternalAddress != "" {
 		a, err := netip.ParseAddr(u.ExternalAddress)

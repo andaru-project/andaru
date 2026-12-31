@@ -34,6 +34,9 @@ func TestUPnPCanonicalForm(t *testing.T) {
 	if *got.UPnP.SecureMode || got.UPnP.ExternalAddress != "81.2.69.2" {
 		t.Fatalf("kept: %+v", got.UPnP)
 	}
+	if got = accepted(t, upnpFixture(t, map[string]any{"externalStun": true})); !got.UPnP.ExternalSTUN {
+		t.Fatalf("kept: %+v", got.UPnP)
+	}
 	// Disabled, nothing needs to be ready yet but references must hold.
 	accepted(t, upnpFixture(t, map[string]any{"enabled": false, "listenSegments": []any{}, "acl": nil, "upnp": false, "natpmp": false}))
 }
@@ -59,9 +62,9 @@ func TestUPnPValidation(t *testing.T) {
 		"acl port zero":          {map[string]any{"acl": []any{map[string]any{"action": "allow", "address": "192.0.2.0/24", "ports": "0"}}}, p + "/acl/0/ports"},
 		"acl port padded":        {map[string]any{"acl": []any{map[string]any{"action": "allow", "address": "192.0.2.0/24", "ports": "080"}}}, p + "/acl/0/ports"},
 		"private override":       {map[string]any{"externalAddress": "10.0.0.1"}, p + "/externalAddress"},
-		// miniupnpd's STUN test needs replies Andaru's input filter drops, after which it maps nothing.
-		"stun":           {map[string]any{"stun": map[string]any{"host": "stun.example.net"}}, p},
-		"cgnat override": {map[string]any{"externalAddress": "100.64.1.1"}, p + "/externalAddress"},
+		"address and stun":       {map[string]any{"externalAddress": "81.2.69.2", "externalStun": true}, p + "/externalStun"},
+		"stun type":              {map[string]any{"externalStun": "yes"}, p + "/externalStun"},
+		"cgnat override":         {map[string]any{"externalAddress": "100.64.1.1"}, p + "/externalAddress"},
 		// miniupnpd reports the bitrate in bit/s as a UPnP ui4.
 		"download over ui4":       {map[string]any{"downloadKbps": 4294968}, p + "/downloadKbps"},
 		"upload over ui4":         {map[string]any{"uploadKbps": 4294968}, p + "/uploadKbps"},
@@ -79,11 +82,14 @@ func TestUPnPPrivateUplink(t *testing.T) {
 	v4(d, 1)["gateway"] = "192.0.2.1"
 	d["upnp"].(map[string]any)["externalSegment"] = lanSeg
 	refusedWith(t, d, "/upnp/externalSegment", "private")
-	d["upnp"].(map[string]any)["externalAddress"] = "81.2.69.2"
-	if _, e := decodeMap(t, d); e == nil {
-		t.Fatal("the LAN cannot listen once it is the uplink")
-	} else if ve, _ := e.(validationError); len(ve) == 0 || ve[0].Path == "/upnp/externalSegment" {
-		t.Fatalf("the override satisfies the external check: %+v", ve)
+	for field, value := range map[string]any{"externalAddress": "81.2.69.2", "externalStun": true} {
+		d["upnp"].(map[string]any)[field] = value
+		if _, e := decodeMap(t, d); e == nil {
+			t.Fatal("the LAN cannot listen once it is the uplink")
+		} else if ve, _ := e.(validationError); len(ve) == 0 || ve[0].Path == "/upnp/externalSegment" {
+			t.Fatalf("%s satisfies the external check: %+v", field, ve)
+		}
+		delete(d["upnp"].(map[string]any), field)
 	}
 }
 

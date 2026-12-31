@@ -5916,6 +5916,9 @@
           "type": "string",
           "maxLength": 15
         },
+        "externalStun": {
+          "type": "boolean"
+        },
         "downloadKbps": {
           "type": "integer",
           "minimum": 1,

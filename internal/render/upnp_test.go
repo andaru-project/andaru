@@ -82,6 +82,18 @@ func TestUPnPPublicAddressOfAStaticUplink(t *testing.T) {
 	}
 }
 
+// The STUN server's answer names the address, so no ext_ip goes beside it: miniupnpd refuses both.
+func TestUPnPFindsThePublicAddress(t *testing.T) {
+	conf := upnpConf(t, render(t, change(t, fixture(t, "wireguard"), func(d map[string]any) {
+		withUPnP(d)
+		d["upnp"].(map[string]any)["externalStun"] = true
+		d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "static", "addresses": []any{"81.2.69.2/29"}, "gateway": "81.2.69.1"}
+	})))
+	if !strings.Contains(conf, "ext_perform_stun=allow-filtered\next_stun_host=stun.nextcloud.com\next_stun_port=3478\n") || strings.Contains(conf, "ext_ip=") {
+		t.Fatalf("no STUN, or an address beside it:\n%s", conf)
+	}
+}
+
 // A public address a 1:1 entry on the uplink's zone maps is never offered: its destination NAT runs ahead of
 // miniupnpd's chain, so a mapping there would never see its traffic (#595). One on another zone, or disabled, does
 // not take it.
