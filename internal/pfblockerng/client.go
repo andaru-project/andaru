@@ -271,7 +271,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true}
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true}
 
 // Metrics are the series of pfBlockerNG in the Prometheus text format.
 func (c Client) Metrics(ctx context.Context) ([]byte, error) {

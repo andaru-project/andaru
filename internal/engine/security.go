@@ -91,6 +91,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationRead, "/api/v1/versions/{id}", read...)
 	add(authz.ConfigurationRead, "/api/v1/versions/retention", read...)
 	add(authz.ConfigurationRead, "/api/v1/preview/network", read...)
+	add(authz.ConfigurationRead, trafficSimulatePath, http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/applies", read...)
 	add(authz.ConfigurationApply, "/api/v1/applies", http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/applies/{id}", read...)

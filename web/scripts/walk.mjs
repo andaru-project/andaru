@@ -96,7 +96,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg
 const problems = [];
 // What the walk sends besides reads: the sign-in and the sign-out, and the POSTs that change nothing
 // (changesNothing in internal/engine/update_trial.go), among them the question every page asks about an upgrade.
-const sentAlways = ['/api/v1/session', '/api/v1/config/upgrade/preview', '/api/v1/restores/preview', '/api/v1/vpn/wireguard/keypair'];
+const sentAlways = ['/api/v1/session', '/api/v1/config/upgrade/preview', '/api/v1/restores/preview', '/api/v1/traffic/simulate', '/api/v1/vpn/wireguard/keypair'];
 
 // serve answers every request but the API's from the build, as andaru-web does, and lets only reads, the sign-in and
 // the sign-out through to the box unless changes are allowed. Nothing goes to another address: the build under test

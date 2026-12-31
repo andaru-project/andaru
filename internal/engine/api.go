@@ -144,6 +144,7 @@ type handlerDeps struct {
 	openvpnAPI       http.Handler
 	ddnsAPI          http.Handler
 	pfbAPI           http.Handler
+	trafficAPI       http.Handler
 	syncAPI          http.Handler
 	retentionAPI     http.Handler
 	stateDir         string
@@ -247,6 +248,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath || r.URL.Path == pfbCatalogPath || r.URL.Path == pfbCountriesPath ||
 			r.URL.Path == pfbUnlocksPath || strings.HasPrefix(r.URL.Path, pfbUnlockPath)) && d.pfbAPI != nil {
 			d.pfbAPI.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == trafficSimulatePath && d.trafficAPI != nil {
+			d.trafficAPI.ServeHTTP(w, r)
 			return
 		}
 		if (r.URL.Path == ddnsStatusPath || strings.HasPrefix(r.URL.Path, ddnsAPIPrefix)) && d.ddnsAPI != nil {

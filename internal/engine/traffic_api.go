@@ -1,0 +1,227 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
+	trafficsim "github.com/andaru-project/andaru/internal/traffic"
+)
+
+const trafficSimulatePath = "/api/v1/traffic/simulate"
+
+// Message keys of the traffic simulator API.
+const (
+	trafficInvalidRequest   msg.Key = "api.traffic.invalidRequest"
+	trafficValidationFailed msg.Key = "api.traffic.validationFailed"
+	trafficNoLiveConfig     msg.Key = "api.traffic.noLiveConfig"
+	trafficUnavailable      msg.Key = "api.traffic.unavailable"
+
+	trafficFieldMode        msg.Key = "api.traffic.field.mode"
+	trafficFieldIngress     msg.Key = "api.traffic.field.ingress"
+	trafficFieldProtocol    msg.Key = "api.traffic.field.protocol"
+	trafficFieldSrcIP       msg.Key = "api.traffic.field.srcIp"
+	trafficFieldDestination msg.Key = "api.traffic.field.destination"
+	trafficFieldFamily      msg.Key = "api.traffic.field.family"
+	trafficFieldICMP        msg.Key = "api.traffic.field.icmp"
+	trafficFieldICMPv6      msg.Key = "api.traffic.field.icmpv6"
+	trafficFieldSrcPort     msg.Key = "api.traffic.field.srcPort"
+	trafficFieldDstPort     msg.Key = "api.traffic.field.dstPort"
+)
+
+const trafficMaxBodyBytes = 16 << 10
+
+type trafficStore interface {
+	Snapshot(context.Context) (config.SnapshotView, error)
+	Version(context.Context, config.Version) (config.VersionView, error)
+}
+
+type trafficAPI struct {
+	store     trafficStore
+	stateDir  string
+	readLinks func(context.Context) ([]host.LinkStatus, error)
+	core      trafficsim.CoreClient
+}
+
+func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !noQuery(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r, http.MethodPost)
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "" && !jsonContentType(ct) {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(trafficInvalidRequest))
+		return
+	}
+	raw, err := readRequestBody(w, r, trafficMaxBodyBytes)
+	if err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			writeMessage(w, r, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", msg.New(configRequestTooLarge))
+			return
+		}
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(trafficInvalidRequest))
+		return
+	}
+	var req trafficsim.Request
+	if !strictJSON(raw, &req, "mode", "ingressSegmentId", "protocol", "srcIp", "srcPort", "destination", "dstPort", "icmpType", "resolveUpstream") {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(trafficInvalidRequest))
+		return
+	}
+
+	mode := cmp.Or(req.Mode, trafficsim.ModeSaved)
+	if mode != trafficsim.ModeSaved && mode != trafficsim.ModeLive {
+		writeTrafficValidation(w, r, []trafficsim.ValidationIssue{{Field: "mode", Code: "mode"}})
+		return
+	}
+
+	saved, err := a.store.Snapshot(r.Context())
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return
+	}
+
+	liveVersion, liveDecl, err := a.readLiveDeclaration(r.Context())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "live configuration unavailable for traffic simulation", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+		return
+	}
+
+	var targetDecl json.RawMessage
+	switch mode {
+	case trafficsim.ModeLive:
+		if len(liveDecl) == 0 {
+			writeMessage(w, r, http.StatusConflict, "NO_LIVE_CONFIGURATION", msg.New(trafficNoLiveConfig))
+			return
+		}
+		targetDecl = liveDecl
+	default:
+		targetDecl = saved.Value
+	}
+
+	var links []host.LinkStatus
+	if a.readLinks != nil {
+		if l, err := a.readLinks(r.Context()); err == nil {
+			links = l
+		} else if r.Context().Err() == nil {
+			slog.WarnContext(r.Context(), "host links unavailable for traffic simulation", "error", err)
+		}
+	}
+
+	var leases6 []generation.Lease6View
+	leasesAvailable := false
+	if lv, err := generation.ReadLeaseView(leasesRoot, leasesNow()); err == nil {
+		leases6 = lv.V6
+		leasesAvailable = true
+	}
+
+	var prefixes *generation.PrefixView
+	if pv, err := generation.ReadPrefixView(prefixesRoot); err == nil {
+		prefixes = &pv
+	}
+
+	in := trafficsim.Input{
+		Declaration:          targetDecl,
+		LiveDeclaration:      liveDecl,
+		SavedDiffersFromLive: liveVersion == "" || liveVersion != saved.SavedVersion,
+		LiveLinks:            links,
+		LiveLeases6:          leases6,
+		Leases6Available:     leasesAvailable,
+		LivePrefixes:         prefixes,
+		Core:                 a.core,
+	}
+
+	res, err := trafficsim.Simulate(r.Context(), in, req)
+	if err != nil {
+		if ve, ok := errors.AsType[*trafficsim.ValidationError](err); ok {
+			writeTrafficValidation(w, r, ve.Issues)
+			return
+		}
+		slog.ErrorContext(r.Context(), "traffic simulation failed", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+		return
+	}
+	writeJSON(w, r, http.StatusOK, res)
+}
+
+func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (config.Version, json.RawMessage, error) {
+	if a.stateDir == "" {
+		return "", nil, nil
+	}
+	p, all, err := generation.List(generation.Dir(a.stateDir))
+	if err != nil {
+		return "", nil, err
+	}
+	if p.Live == nil {
+		return "", nil, nil
+	}
+	for _, g := range all {
+		if g.ID != *p.Live || g.SavedVersion == "" || g.Standby {
+			continue
+		}
+		v, err := a.store.Version(ctx, config.Version(g.SavedVersion))
+		if err != nil {
+			return "", nil, err
+		}
+		return config.Version(g.SavedVersion), v.Value, nil
+	}
+	return "", nil, nil
+}
+
+func writeTrafficValidation(w http.ResponseWriter, r *http.Request, issues []trafficsim.ValidationIssue) {
+	details := make([]errorDetail, 0, len(issues))
+	for _, is := range issues {
+		m := trafficFieldMessage(is)
+		details = append(details, errorDetail{
+			Path:    "/" + is.Field,
+			Message: m.Error(),
+			Key:     string(m.Key),
+			Params:  m.Params,
+		})
+	}
+	top := msg.New(trafficValidationFailed)
+	writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{
+		Error: errorBody{
+			Code:    "VALIDATION_FAILED",
+			Message: top.Error(),
+			Key:     string(top.Key),
+			Details: details,
+		},
+	})
+}
+
+func trafficFieldMessage(is trafficsim.ValidationIssue) *msg.Error {
+	switch is.Code {
+	case "mode":
+		return msg.New(trafficFieldMode)
+	case "ingress":
+		return msg.New(trafficFieldIngress)
+	case "protocol":
+		return msg.New(trafficFieldProtocol)
+	case "srcIp":
+		return msg.New(trafficFieldSrcIP)
+	case "destination":
+		return msg.New(trafficFieldDestination)
+	case "family":
+		return msg.New(trafficFieldFamily).With(map[string]any{"family": is.Params["family"]})
+	case "icmp":
+		return msg.New(trafficFieldICMP)
+	case "icmpv6":
+		return msg.New(trafficFieldICMPv6)
+	case "srcPort":
+		return msg.New(trafficFieldSrcPort)
+	case "dstPort":
+		return msg.New(trafficFieldDstPort)
+	default:
+		return msg.New(trafficInvalidRequest)
+	}
+}
