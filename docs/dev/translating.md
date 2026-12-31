@@ -101,6 +101,12 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Resolver | Résolveur | Resolvedor | |
 | Recursive mode, forward mode | Mode récursif, mode de transfert | Modo recursivo, modo de encaminhamento | |
 | Upstream server | Serveur en amont | Servidor upstream | The DNS server that is asked in forward mode |
+| Register (a lease in DNS) | Publier | Registrar | Never "enregistrer", which is to save |
+| Listener (metrics) | Service d'écoute | Serviço de escuta | |
+| Plain HTTP, plain DNS, cleartext | HTTP en clair, DNS en clair, en clair | HTTP sem criptografia, DNS sem criptografia, sem criptografia | |
+| Placeholder (in a request) | Variable | Variável | |
+| Prefix delegation, router advertisement | Délégation de préfixe, annonce de routeur | Delegação de prefixo, anúncio de roteador | |
+| ACME order, challenge, directory | Commande, défi, répertoire | Pedido, desafio, diretório | |
 | Search domain | Domaine de recherche | Domínio de pesquisa | |
 | Dynamic DNS | DNS dynamique | DNS dinâmico | |
 | Mapping (UPnP) | Mappage | Mapeamento | |
@@ -113,9 +119,24 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Endpoint | Endpoint | Endpoint | |
 | Allowed IPs | IP autorisées | IPs permitidos | |
 | Preshared key | Clé prépartagée | Chave pré-compartilhada | |
+| Unresolved (key, secret) | Manquant | Faltando | A backup leaves it out, so it has to be entered again after a restore |
+| Missing (a segment, zone or alias that is gone) | Manquant | Ausente | |
 | Initiate, terminate (IPsec) | Établir, couper | Iniciar, encerrar | |
+| Child SA | SA fille | SA filha | |
+| Rekey | Renouvellement des clés | Renovação das chaves | |
+| Responder | Répondeur | Respondente | |
+| Route-based, policy-based | Basé sur le routage, basé sur les politiques | Baseado em rotas, baseado em políticas | |
+| Road-warrior, handshake, keepalive | (as in English) | (the same) | |
+| Client override (OpenVPN) | Paramètres par client | Configurações por cliente | What applies to one client only |
+| Data ciphers | Chiffrements des données | Cifras de dados | |
 | Remote access | Accès distant | Acesso remoto | |
 | Certificate authority, CA | Autorité de certification, AC | Autoridade certificadora, CA | |
+| Root, intermediate, parent CA | AC racine, intermédiaire, parente | CA raiz, intermediária, pai | |
+| Issuing CA, signing CA | AC émettrice, AC de signature | CA emissora, CA assinante | |
+| Trusted CA, trust anchor | AC de confiance, ancre de confiance | CA confiável, âncora de confiança | |
+| Common name (CN) | Nom commun (CN) | Nome comum (CN) | |
+| Subject alternative names (SANs) | Noms alternatifs du sujet (SAN) | Nomes alternativos do assunto (SANs) | |
+| Secret store | Magasin de secrets | Armazenamento de segredos | |
 | Self-signed | Autosigné | Autoassinado | |
 | Subject | Sujet | Assunto | Of a certificate |
 | Revoke | Révoquer | Revogar | |
