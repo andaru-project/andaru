@@ -101,6 +101,12 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Resolver | Résolveur | Resolvedor | |
 | Recursive mode, forward mode | Mode récursif, mode de transfert | Modo recursivo, modo de encaminhamento | |
 | Upstream server | Serveur en amont | Servidor upstream | The DNS server that is asked in forward mode |
+| Register (a lease in DNS) | Publier | Registrar | Never "enregistrer", which is to save |
+| Listener (metrics) | Service d'écoute | Serviço de escuta | |
+| Plain HTTP, plain DNS, cleartext | HTTP en clair, DNS en clair, en clair | HTTP sem criptografia, DNS sem criptografia, sem criptografia | |
+| Placeholder (in a request) | Variable | Variável | |
+| Prefix delegation, router advertisement | Délégation de préfixe, annonce de routeur | Delegação de prefixo, anúncio de roteador | |
+| ACME order, challenge, directory | Commande, défi, répertoire | Pedido, desafio, diretório | |
 | Search domain | Domaine de recherche | Domínio de pesquisa | |
 | Dynamic DNS | DNS dynamique | DNS dinâmico | |
 | Mapping (UPnP) | Mappage | Mapeamento | |
@@ -114,6 +120,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Allowed IPs | IP autorisées | IPs permitidos | |
 | Preshared key | Clé prépartagée | Chave pré-compartilhada | |
 | Unresolved (key, secret) | Manquant | Faltando | A backup leaves it out, so it has to be entered again after a restore |
+| Missing (a segment, zone or alias that is gone) | Manquant | Ausente | |
 | Initiate, terminate (IPsec) | Établir, couper | Iniciar, encerrar | |
 | Child SA | SA fille | SA filha | |
 | Rekey | Renouvellement des clés | Renovação das chaves | |
