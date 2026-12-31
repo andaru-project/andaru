@@ -27,9 +27,12 @@ const NodeExporter = "127.0.0.1:9199"
 // maxConnections is how many connections each address serves at once; the next ones wait to be accepted.
 const maxConnections = 128
 
-// requestLimit bounds a whole request, and its answer. It leaves room for the slowest scrape: 40 s until its answer
+// requestLimit bounds a whole request, and its answer. It leaves room for the slowest scrape: 45 s until its answer
 // begins, of the engine's (EngineWait) and of proxyTransport's limits.
 const requestLimit = time.Minute
+
+// connectLimit bounds the connection to an exporter, and then its TLS handshake.
+const connectLimit = 5 * time.Second
 
 const realm = `realm="Andaru metrics"`
 
@@ -218,7 +221,8 @@ func nodeProxy(address string, log *slog.Logger) http.Handler {
 
 func proxyTransport() *http.Transport {
 	return &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: connectLimit}).DialContext,
+		TLSHandshakeTimeout:   connectLimit,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 }

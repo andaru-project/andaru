@@ -103,13 +103,13 @@ func TestAStalledScrapeEnds(t *testing.T) {
 	})
 }
 
-// The limits leave the slowest scrape its time: the engine names the metric, the exporter takes the connection, and then
-// begins its answer, each at the end of its own limit.
+// The limits leave the slowest scrape its time: the engine names the metric, the exporter takes the connection, ends
+// the TLS handshake, and begins its answer, each at the end of its own limit.
 func TestASlowScrapeIsAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, _ := inBubble(t, func(w http.ResponseWriter, r *http.Request) {
 			select {
-			case <-time.After(EngineWait + 5*time.Second + proxyTransport().ResponseHeaderTimeout):
+			case <-time.After(EngineWait + 2*connectLimit + proxyTransport().ResponseHeaderTimeout):
 				_, _ = io.WriteString(w, "slow")
 			case <-r.Context().Done():
 			}
