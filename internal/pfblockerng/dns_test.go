@@ -15,8 +15,8 @@ func dnsEntry(n int, action DNSAction) string {
 	return `{"kind":"feed","ref":"` + feedID(n) + `","enabled":true,"action":"` + string(action) + `"}`
 }
 
-// namesDeclaration has only DNS lists on: each content of a Custom List, each action, a feed that no list has, and an IP list
-// that is off while a combined list is asked for.
+// namesDeclaration has only DNS lists on: each content of a Custom List, each action, and a feed that no list has, while a
+// combined list is asked for.
 var namesDeclaration = `{"pfblockerng":{
 	"dnsFeeds":[
 		{"id":"` + feedID(1) + `","name":"Ads","kind":"custom","content":"domains","text":"ads.example\n"},
@@ -29,7 +29,6 @@ var namesDeclaration = `{"pfblockerng":{
 		{"id":"dnl_1","name":"Ads","enabled":true,"entries":[` + dnsEntry(1, DNSDeny) + `,` + dnsEntry(2, DNSDeny) + `,` + dnsEntry(3, DNSDeny) + `,` + dnsEntry(4, DNSPermit) + `]},
 		{"id":"dnl_2","name":"IPv4_only","enabled":true,"entries":[` + dnsEntry(5, DNSNoAAAA) + `]},
 		{"id":"dnl_3","name":"Off","enabled":false,"entries":[]}],
-	"ipLists":[{"id":"ipl_1","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{},"entries":[]}],
 	"ipSettings":{"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}}}}`
 
 // The document has the DNS lists that are on and off, with the feeds apart, and turns blocking on while one is on.
@@ -61,8 +60,8 @@ func TestDNSLists(t *testing.T) {
 		t.Errorf("%v", policy)
 	}
 	for _, g := range policy["groups"].([]any) {
-		if g.(map[string]any)["logBlocks"] != false {
-			t.Errorf("logs each block: %v", g)
+		if g := g.(map[string]any); g["logBlocks"] != false || g["blockResponse"] != "null" {
+			t.Errorf("logs each block, or does not answer with the null address: %v", g)
 		}
 	}
 	if policy := read(t).document(func(string) string { return "" }, DNSForward)["policy/dnsbl"]; policy["enabled"] != false {
@@ -230,7 +229,7 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 // No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
 func TestDNSFailuresAreNotShared(t *testing.T) {
 	why := msg.New(failedOther)
-	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
 		t.Errorf("%+v", failed)
 	}
 }

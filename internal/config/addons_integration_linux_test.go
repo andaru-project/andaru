@@ -357,23 +357,26 @@ func TestAddonWebUIRejectsManagementHost(t *testing.T) {
 
 // A feed of pfBlockerNG's catalog keeps the catalog's ID, so it can be added again after it was deleted.
 func TestPfBlockerNGFeedAddedAgain(t *testing.T) {
-	store := openAddonTestStore(t)
-	actor := authz.Actor{Kind: "system", ID: "root"}
-	create := Operation{Op: "create", Collection: "pfblockerng.ipFeeds", Value: json.RawMessage(`{"id":"00000000-0000-4000-8000-000000000004","name":"Example","family":"ipv4",
-		"kind":"download","source":"https://lists.example.com/a.txt","format":"auto","state":"enabled","update":{"every":"daily"}}`)}
-	added, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err == nil {
-		t.Fatal("one ID was added twice")
-	}
-	remove := Operation{Op: "delete", Collection: create.Collection, ID: "00000000-0000-4000-8000-000000000004", ExpectedVersion: &added.SavedVersion}
-	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{remove}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err != nil {
-		t.Fatalf("add it again: %v", err)
+	const id = "00000000-0000-4000-8000-000000000004"
+	for collection, family := range map[Collection]string{CollectionPfBlockerNGIPFeeds: `"family":"ipv4",`, CollectionPfBlockerNGDNSFeeds: ""} {
+		store := openAddonTestStore(t)
+		actor := authz.Actor{Kind: "system", ID: "root"}
+		create := Operation{Op: "create", Collection: collection, Value: json.RawMessage(`{"id":"` + id + `","name":"Example",` + family + `
+			"kind":"download","source":"https://lists.example.com/a.txt","format":"auto","state":"enabled","update":{"every":"daily"}}`)}
+		added, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}})
+		if err != nil {
+			t.Fatalf("%s: %v", collection, err)
+		}
+		if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err == nil {
+			t.Fatalf("%s: one ID was added twice", collection)
+		}
+		remove := Operation{Op: "delete", Collection: collection, ID: id, ExpectedVersion: &added.SavedVersion}
+		if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{remove}}); err != nil {
+			t.Fatalf("%s: %v", collection, err)
+		}
+		if _, err := store.Save(t.Context(), actor, Changes{Operations: []Operation{create}}); err != nil {
+			t.Fatalf("%s: add it again: %v", collection, err)
+		}
 	}
 }
 

@@ -255,7 +255,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	}
 	var out []ListFailure
 	for _, f := range failures {
-		if f.resource == "dnsbl/feeds" || f.resource == "dnsbl/snapshot" {
+		if strings.HasPrefix(f.resource, "dnsbl/") && f.resource != "dnsbl/ip-holes" { // these are the unlocked addresses
 			continue // of the DNS lists, which the status does not have yet
 		}
 		of, ok := lists[f.resource]
