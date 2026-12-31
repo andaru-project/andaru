@@ -278,7 +278,7 @@ describe('PfbFeedsScreen', () => {
     const status = { feeds: [{ id: 'id-isc', checkedAt: '2026-12-21T08:00:00Z' }], failures: [{ kind: 'feed', id: 'id-own', name: 'own', family: 'ipv4', since: '2026-12-20T08:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } }] } as unknown as PfbStatus;
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Off', enabled: false }, { ...isc, id: 'ipl_3', name: 'Without', entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }),
-      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold' }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', state: 'flex' },
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold', skipCertificateCheck: true }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', state: 'flex' },
         { id: 'id-names', name: 'names', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'weekly' } }, { id: 'id-typed', name: 'typed', family: 'ipv4', kind: 'custom', text: '192.0.2.1' }, { ...feed, id: 'id-six', name: 'six', family: 'ipv6' }),
       '/api/v1/pfblockerng/status': status,
     });
@@ -293,9 +293,11 @@ describe('PfbFeedsScreen', () => {
     // A list has any name, so it stands on a line of its own.
     expect(within(rowOf(table, 'isc')).getByRole('button', { name: 'Open list Mine' }).closest('td')).not.toHaveClass('beside');
     expect(within(rowOf(table, 'own')).getByText('In no list')).toBeInTheDocument();
-    expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedHoldFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
+    expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedHoldNo certificate checkFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
-    expect(rowOf(table, 'version').textContent).toContain('Own versionDailyFlex');
+    expect(rowOf(table, 'version').textContent).toContain('Own versionDailyNo certificate checkTLS 1.0 and 1.1 allowed');
+    // What it says of the feed has the width of a phone, so its lists are not beside it.
+    expect(rowOf(table, 'version').querySelector('.beside')).toBeNull();
     expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');
     expect(rowOf(table, 'typed').textContent).toContain('typedCustom SourceNothing to update');
     // The known feed names its own version beside it, and each can be edited.

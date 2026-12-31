@@ -96,10 +96,12 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	section["ipFeeds"] = append(section["ipFeeds"].([]any),
 		pfbFeedMap(map[string]any{"id": id(10), "name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token",
 			"update": map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9"}),
-		pfbFeedMap(map[string]any{"id": id(11), "name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
+		pfbFeedMap(map[string]any{"id": id(11), "name": "b", "credential": pfbCreds, "skipCertificateCheck": false, "allowOldTls": false, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
 		pfbFeedMap(map[string]any{"id": id(12), "name": "c", "catalogFeed": pfbFeed4, "state": "hold", "script": pfbPre}),
-		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
-		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync", "state": "flex"}),
+		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token", "state": "flex"}),
+		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync", "state": "flex"}), // as it was saved before the two settings
+		pfbFeedMap(map[string]any{"id": id(18), "name": "s", "skipCertificateCheck": true}),
+		pfbFeedMap(map[string]any{"id": id(19), "name": "t", "state": "hold", "allowOldTls": true}),
 		pfbFeedMap(map[string]any{"id": id(15), "name": "e", "source": "file:///var/lib/andaru/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
 		pfbCustomMap(map[string]any{"id": id(16), "name": "f"}),
 		pfbCustomMap(map[string]any{"id": id(17), "name": "g", "text": "host.example # mine\n", "update": map[string]any{"every": "1h"}, "script": pfbPre}))
@@ -188,6 +190,8 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"download from both":      {map[string]any{"downloadFrom": "::ffff:0.0.0.0"}, "/downloadFrom"},
 		"unknown credentials":     {map[string]any{"credential": "fcr_00000000-0000-4000-8000-0000000000ff"}, "/credential"},
 		"sign-in without any":     {map[string]any{"passwordField": "token"}, "/credential"},
+		"no check with a set":     {map[string]any{"credential": pfbCreds, "skipCertificateCheck": true}, "/skipCertificateCheck"},
+		"old TLS with a set":      {map[string]any{"credential": pfbCreds, "allowOldTls": true}, "/allowOldTls"},
 		"field not in the set":    {map[string]any{"credential": pfbCreds, "userField": "nobody"}, "/userField"},
 		"field in the source":     {map[string]any{"credential": pfbCreds, "source": "https://x.example/{token}/{key}"}, "/source"},
 		"field in a header":       {map[string]any{"credential": pfbCreds, "headers": []any{map[string]any{"name": "X", "value": "{key}"}}}, "/headers/0/value"},
@@ -208,7 +212,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 			refusedAt(t, d, "/pfblockerng/ipFeeds/0"+c.path)
 		})
 	}
-	for field, value := range map[string]any{"source": "https://x.example/a", "format": "auto", "state": "hold", "downloadFrom": "192.0.2.1", "credential": pfbCreds, "catalogFeed": pfbFeed6} {
+	for field, value := range map[string]any{"source": "https://x.example/a", "format": "auto", "state": "hold", "skipCertificateCheck": true, "allowOldTls": true, "downloadFrom": "192.0.2.1", "credential": pfbCreds, "catalogFeed": pfbFeed6} {
 		d := pfbFixture(t)
 		d["pfblockerng"].(map[string]any)["ipFeeds"] = []any{pfbCustomMap(map[string]any{field: value})}
 		refusedAt(t, d, "/pfblockerng/ipFeeds/0/"+field)
@@ -811,5 +815,19 @@ func TestPfBlockerNGMaxMind(t *testing.T) {
 	}
 	if _, err = run(t, &s, `{"operations":[`+settings(key("a\nb"))+`]}`); !strings.Contains(faultText(err), "/maxmind/licenseKey") {
 		t.Fatalf("control character: %s", faultText(err))
+	}
+}
+
+// Beside flex, a setting that is off is not the same as one that is not given, so a save keeps it.
+func TestPfBlockerNGKeepsASettingThatIsOff(t *testing.T) {
+	for given, other := range map[string]string{`"skipCertificateCheck":false`: "allowOldTls", `"allowOldTls":false`: "skipCertificateCheck"} {
+		var f pfbFeed
+		if err := json.Unmarshal([]byte(`{"state":"flex",`+given+`}`), &f); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(f)
+		if err != nil || !bytes.Contains(raw, []byte(given)) || bytes.Contains(raw, []byte(other)) {
+			t.Errorf("%s: %s, %v", given, raw, err)
+		}
 	}
 }
