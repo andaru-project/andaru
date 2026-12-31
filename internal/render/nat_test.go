@@ -302,6 +302,31 @@ func TestOneToOneLearnedAddress(t *testing.T) {
 	}
 }
 
+// The kernel holds the first address of each subnet as its primary there, and the firewall's traffic to that subnet leaves
+// from it. A /32 is no other host's network.
+func TestOneToOneFirstAddressOfASubnet(t *testing.T) {
+	for external, refused := range map[string]bool{
+		"198.51.100.5":    true,
+		"198.51.100.4/30": true,
+		"198.51.100.6":    false,
+		"198.51.100.9":    false,
+		"10.0.1.29":       false,
+	} {
+		r := render(t, change(t, fixture(t, "nat-one-to-one"), func(d map[string]any) {
+			ipv4 := d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
+			ipv4["addresses"] = append(ipv4["addresses"].([]any), "198.51.100.5/24", "198.51.100.6/24", "198.51.100.9/32")
+			entry := d["nat"].(map[string]any)["oneToOne"].([]any)[1].(map[string]any)
+			entry["external"] = external
+			if strings.HasSuffix(external, "/30") {
+				entry["internal"] = "192.0.2.16/30"
+			}
+		}))
+		if findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/1/external") != refused || r.Realizable == refused {
+			t.Errorf("%s: refused %v, findings %+v", external, !refused, r.Findings)
+		}
+	}
+}
+
 // A range kept on the same ports needs no port change: every port goes to itself, not to the first.
 func TestSelfRangeWithoutShift(t *testing.T) {
 	script := table(t, render(t, natChange(t, func(f []any) {

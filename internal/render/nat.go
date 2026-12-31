@@ -376,23 +376,36 @@ func prefixOf(s string) netip.Prefix {
 	return p
 }
 
-// checkExternal reports a 1:1 external range holding an address the firewall uses now, and one on an uplink
+// checkExternal reports a 1:1 external range holding an address the firewall's own traffic leaves from, and one on an uplink
 // subnet the firewall does not hold, which nothing would answer ARP for.
 func (f *filter) checkExternal(external netip.Prefix, path string) {
 	r := f.R
-	// Declared static addresses were judged when saved; only one learned since, by DHCP or PPPoE, is new here.
+	taken := func(a netip.Addr) {
+		r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": a.String()}))
+	}
+	// A save refuses a segment's first address only. The first of each further subnet, which the kernel holds as its
+	// primary there, is refused here, as a saved configuration has to load. A /32 is no other host's network.
 	declared := map[netip.Addr]bool{}
 	for _, s := range r.d.Segments {
+		subnets := map[netip.Prefix]bool{}
 		for _, raw := range s.Addressing.IPv4.Addresses {
-			if p, e := netip.ParsePrefix(raw); e == nil {
-				declared[p.Addr()] = true
+			p, e := netip.ParsePrefix(raw)
+			if e != nil {
+				continue
 			}
+			declared[p.Addr()] = true
+			if !p.IsSingleIP() && !subnets[p.Masked()] && external.Contains(p.Addr()) {
+				taken(p.Addr())
+				return
+			}
+			subnets[p.Masked()] = true
 		}
 	}
+	// One learned by DHCP or PPPoE is known only here.
 	for _, l := range r.In.Links {
 		for _, a := range l.Addresses {
 			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" && external.Contains(v) && !declared[v] {
-				r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": v.String()}))
+				taken(v)
 				return
 			}
 		}
