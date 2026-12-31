@@ -70,9 +70,17 @@ func TestServiceValidation(t *testing.T) {
 			dns(d)["mode"] = "forward"
 			dns(d)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "do53"}, map[string]any{"address": "192.0.2.54", "protocol": "dot", "tlsName": "dns.example"}}
 		}, "/dns/upstreams"},
-		"doh reserved": {func(d map[string]any) {
+		"doh without tlsName": {func(d map[string]any) {
 			dns(d)["mode"] = "forward"
 			dns(d)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "doh"}}
+		}, "/dns/upstreams/0/tlsName"},
+		"doq without tlsName": {func(d map[string]any) {
+			dns(d)["mode"] = "forward"
+			dns(d)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "doq"}}
+		}, "/dns/upstreams/0/tlsName"},
+		"unknown protocol": {func(d map[string]any) {
+			dns(d)["mode"] = "forward"
+			dns(d)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "dnscrypt"}}
 		}, "/dns/upstreams/0/protocol"},
 		"upstream not an address": {func(d map[string]any) {
 			dns(d)["mode"] = "forward"

@@ -1772,8 +1772,14 @@ export interface CatalogArgs {
   "dns.off.title": Record<never, never>;
   "dns.poweredBy": Record<never, never>;
   "dns.protocol.do53": Record<never, never>;
+  "dns.protocol.doh": Record<never, never>;
+  "dns.protocol.doq": Record<never, never>;
   "dns.protocol.dot": Record<never, never>;
   "dns.protocol.label": Record<never, never>;
+  "dns.protocolHelp.do53": Record<never, never>;
+  "dns.protocolHelp.doh": Record<never, never>;
+  "dns.protocolHelp.doq": Record<never, never>;
+  "dns.protocolHelp.dot": Record<never, never>;
   "dns.refresh": Record<never, never>;
   "dns.remoteChanged.body": Record<never, never>;
   "dns.remoteChanged.title": Record<never, never>;
@@ -1796,6 +1802,8 @@ export interface CatalogArgs {
   "dns.upstream.address": Record<never, never>;
   "dns.upstream.addressAria": { number: string | number };
   "dns.upstream.addressPlaceholder.do53": Record<never, never>;
+  "dns.upstream.addressPlaceholder.doh": Record<never, never>;
+  "dns.upstream.addressPlaceholder.doq": Record<never, never>;
   "dns.upstream.addressPlaceholder.dot": Record<never, never>;
   "dns.upstream.none": Record<never, never>;
   "dns.upstream.remove": Record<never, never>;

@@ -681,8 +681,11 @@ everything where they know it, and its documentation fits both. The look is Anda
 | Recursive | On port 53, asks Unbound | On loopback, with a PROXYv2 port |
 | Forward | On port 53, asks the upstream servers | Not started |
 
-- **An upstream keeps its settings:** DNS over TLS, its port and its TLS name are handed to Core, whose default is plain
-  UDP.
+- **An upstream keeps its settings:** its protocol (plain DNS, or DNS over TLS, HTTPS or QUIC), its port and its TLS name are
+  handed to Core, whose default is plain UDP. All upstreams have one protocol, as Core takes one for the system's servers.
+- **DNS over HTTPS** asks at the path `/dns-query`, over HTTP/3 and else HTTP/2. Core keeps the version that answers. A
+  server without HTTP/3 makes the first answers slow, by about five seconds: after a start, a change of the upstreams or a
+  failed query.
 - **An unknown name of the local domain stays on the box.** `domainLocal` in the platform document has pfB-DNS answer "no such
   name" itself ([pfBlockerNG#4357](https://github.com/pfBlockerNG/pfBlockerNG/issues/4357)).
 - **pfB-DNS does not check DNSSEC itself**, relying on the upstream servers for that. A server's verdict reaches the client. After a

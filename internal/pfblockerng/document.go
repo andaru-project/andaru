@@ -194,9 +194,11 @@ type DNS string
 const (
 	DNSOff       DNS = ""
 	DNSRecursive DNS = "recursive" // asks Unbound
-	// The forward modes, by Core's names for how the upstream servers are asked: plain DNS, or DNS over TLS.
-	DNSForward    DNS = "normal"
-	DNSForwardTLS DNS = "dot"
+	// The forward modes, by Core's names for how the upstream servers are asked: plain DNS, or DNS over TLS, HTTPS or QUIC.
+	DNSForward      DNS = "normal"
+	DNSForwardTLS   DNS = "dot"
+	DNSForwardHTTPS DNS = "doh"
+	DNSForwardQUIC  DNS = "doq"
 )
 
 // ForDNS are the settings of a box where Core only answers DNS: no list, and nothing for it to update.
@@ -444,7 +446,7 @@ func (s Slot) fields() map[string]any {
 // value gives a secret.
 func (s *Settings) document(value func(name string) string, dns DNS) map[string]map[string]any {
 	mode, transport := "unbound", DNSForward
-	if dns == DNSForward || dns == DNSForwardTLS {
+	if dns != DNSOff && dns != DNSRecursive {
 		mode, transport = "standalone", dns
 	}
 	ip := s.IPSettings

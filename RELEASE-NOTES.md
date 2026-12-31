@@ -14,6 +14,8 @@ the release workflow publishes the section, up to the next line that starts with
 
 pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for it. In forward mode, pfB-DNS asks the upstream servers and Unbound does not run. The firewall therefore no longer checks DNSSEC in forward mode. pfB-DNS does not check DNSSEC itself, relying on the upstream servers for that. In recursive mode, Unbound still checks it. In forward mode, a name without a dot, such as `intranet`, is no longer sent to the upstream servers. DNS does not answer while pfblockerng-core.service is not running, and a notification says so.
 
+In forward mode, pfB-DNS can now ask the upstream servers over HTTPS or QUIC, as well as over plain DNS or TLS. Choose the protocol under Network > DNS.
+
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
 
 No change can be applied while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, or uncheck it under Network > DNS.

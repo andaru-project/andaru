@@ -234,6 +234,36 @@ describe('DnsScreen', () => {
     ]);
   });
 
+  it.each([
+    ['HTTPS', 'doh', 'DNS over HTTPS. The server has to answer at the path /dns-query. The port is 443 unless the address has another.'],
+    ['QUIC', 'doq', 'DNS over QUIC. The port is UDP 853 unless the address has another.'],
+  ])('switches the upstreams to %s, which needs the TLS server name', async (label, protocol, help) => {
+    let putBody: Record<string, unknown> | undefined;
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns: existingDns } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+      'PUT /api/v1/config/dns': (init) => {
+        putBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '5', value: putBody });
+      },
+    });
+    const onSaved = vi.fn();
+    renderDns(rwCaps, onSaved);
+
+    const name = await screen.findByLabelText('Upstream 1 TLS server name');
+    fireEvent.click(screen.getByRole('radio', { name: label }));
+    expect(screen.getByRole('radiogroup', { name: 'Upstream protocol' })).toHaveAccessibleDescription(help);
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText("Enter the name on the server's certificate.")).toBeInTheDocument();
+    expect(putBody).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText('Upstream 1 TLS server name'), { target: { value: 'dns.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(putBody?.upstreams).toEqual([{ address: '1.1.1.1', protocol, tlsName: 'dns.example' }]);
+  });
+
   it('names pfB-DNS, which answers in both modes', async () => {
     const saved = (value: DnsService) => fetchRoutes({
       '/api/v1/config': sampleSnapshot,
@@ -701,6 +731,23 @@ describe('dnsEdit helpers', () => {
       searchDomains: ['home.arpa', 'lab.example'],
       registerLeases: false,
     });
+  });
+
+  it.each(['dot', 'doh', 'doq'] as const)('keeps a %s row that has only a TLS name, and asks for its address', (protocol) => {
+    const draft = {
+      mode: 'forward' as const,
+      protocol,
+      upstreams: [
+        { key: newRowKey(), address: '1.1.1.1', tlsName: 'dns.example' },
+        { key: newRowKey(), address: '', tlsName: 'dns.example' },
+      ],
+      segments: ['seg_lan'],
+      virtualAddresses: [],
+      localDomain: 'home.arpa',
+      searchDomains: '',
+      registerLeases: false,
+    };
+    expect([...checkDns(pruneDnsDraft(draft)).keys()]).toEqual(['upstreams/1/address']);
   });
 
   it('maps server DNS error pointers and falls back unrendered paths to top-level banner', () => {

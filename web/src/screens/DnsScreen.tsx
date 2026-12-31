@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper, SegmentedControl, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -24,7 +24,7 @@ interface DnsScreenProps {
 
 const mono = { input: 'mono-input' };
 // Example values, not prose.
-const tlsNamePlaceholder = 'cloudflare-dns.com';
+const tlsNamePlaceholders = { dot: 'cloudflare-dns.com', doh: 'cloudflare-dns.com', doq: 'dns.adguard-dns.com' };
 const localDomainPlaceholder = 'home.arpa';
 const searchDomainsPlaceholder = 'home.arpa, lab.example';
 
@@ -32,6 +32,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   const connected = useConnected();
   const canWrite = session.capabilities.includes('configuration.write');
 
+  const protocolHelp = useId();
   const readSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++readSeq.current;
@@ -355,18 +356,22 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                     {activeDraft.mode === 'forward' && (
                       <Stack gap="xs">
                         <Group justify="space-between" align="flex-end" wrap="wrap">
-                          <Stack gap={4}>
+                          <Stack gap={4} flex="1 1 20rem">
                             <Text size="sm" fw={600}>{t('dns.protocol.label')}</Text>
                             <SegmentedControl
                               size="xs"
                               aria-label={t('dns.protocol.label')}
+                              aria-describedby={protocolHelp}
                               value={activeDraft.protocol}
                               onChange={(value) => patchDraft({ protocol: value as DnsUpstreamProtocol })}
                               data={[
                                 { value: 'do53', label: t('dns.protocol.do53') },
                                 { value: 'dot', label: t('dns.protocol.dot') },
+                                { value: 'doh', label: t('dns.protocol.doh') },
+                                { value: 'doq', label: t('dns.protocol.doq') },
                               ]}
                             />
+                            <Text id={protocolHelp} size="xs" c="dimmed">{t(`dns.protocolHelp.${activeDraft.protocol}`)}</Text>
                           </Stack>
                           {canWrite && (
                             <Button
@@ -392,7 +397,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               classNames={mono}
                               label={i === 0 ? t('dns.upstream.address') : undefined}
                               aria-label={t('dns.upstream.addressAria', { number: i + 1 })}
-                              placeholder={activeDraft.protocol === 'dot' ? t('dns.upstream.addressPlaceholder.dot') : t('dns.upstream.addressPlaceholder.do53')}
+                              placeholder={t(`dns.upstream.addressPlaceholder.${activeDraft.protocol}`)}
                               required
                               value={upstream.address}
                               error={errors.get(`upstreams/${i}/address`)}
@@ -403,13 +408,13 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 });
                               }}
                             />
-                            {activeDraft.protocol === 'dot' && (
+                            {activeDraft.protocol !== 'do53' && (
                               <TextInput
                                 className="grow"
                                 classNames={mono}
                                 label={i === 0 ? t('dns.upstream.tlsName') : undefined}
                                 aria-label={t('dns.upstream.tlsNameAria', { number: i + 1 })}
-                                placeholder={tlsNamePlaceholder}
+                                placeholder={tlsNamePlaceholders[activeDraft.protocol]}
                                 required
                                 value={upstream.tlsName}
                                 error={errors.get(`upstreams/${i}/tlsName`)}

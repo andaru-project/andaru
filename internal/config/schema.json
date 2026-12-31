@@ -5991,7 +5991,9 @@
               "protocol": {
                 "enum": [
                   "do53",
-                  "dot"
+                  "dot",
+                  "doh",
+                  "doq"
                 ]
               },
               "tlsName": {
