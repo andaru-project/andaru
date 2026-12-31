@@ -4231,7 +4231,10 @@ export interface CatalogArgs {
   "pfb.list.add": { family: string | number };
   "pfb.list.added.feedNew": { name: string | number };
   "pfb.list.added.group": { group: string | number };
+  "pfb.list.added.instead": { name: string | number; own: string | number };
+  "pfb.list.added.manyOwn": { feeds: string | number };
   "pfb.list.added.noCredentials": { feeds: string | number };
+  "pfb.list.added.own": { count: number; feeds: string | number };
   "pfb.list.added.review": Record<never, never>;
   "pfb.list.added.title": Record<never, never>;
   "pfb.list.addressesHelp": Record<never, never>;
