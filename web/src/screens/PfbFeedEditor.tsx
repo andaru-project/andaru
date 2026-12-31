@@ -12,6 +12,7 @@ import type { SavedObject } from '../types';
 import type { Resource } from '../useResource';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
 import { SlotFields, Toggle } from './PfbSettingsForm';
+import { ReloadButton } from './ReloadButton';
 
 const mono = { input: 'mono-input' };
 // As many headers as the engine takes for a feed.
@@ -157,7 +158,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
               <Stack gap="xs" align="flex-start">
                 {t('pfb.feed.unsure.text')}
                 {catalog.error}
-                {catalog.error && <Button size="xs" variant="default" loading={catalog.loading} onClick={() => void catalog.reload()}>{t('pfb.countries.retry')}</Button>}
+                {catalog.error && <ReloadButton resource={catalog}>{t('pfb.countries.retry')}</ReloadButton>}
               </Stack>
             </Alert>
           )}

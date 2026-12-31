@@ -18,6 +18,7 @@ import { AliasMultiSelect } from './AliasPicker';
 import { CountryPicker } from './PfbCountries';
 import { PfbFeedEditor } from './PfbFeedEditor';
 import { Toggle } from './PfbSettingsForm';
+import { ReloadButton } from './ReloadButton';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -240,7 +241,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                         {catalog.error && (
                           <Group gap="xs">
                             <Text size="xs" className="error-text" role="alert">{t('pfb.feeds.catalogMissing')}</Text>
-                            <Button size="compact-xs" variant="default" loading={catalog.loading} onClick={() => void catalog.reload()}>{t('pfb.countries.retry')}</Button>
+                            <ReloadButton size="compact-xs" resource={catalog}>{t('pfb.countries.retry')}</ReloadButton>
                           </Group>
                         )}
                         <Group gap="xs">

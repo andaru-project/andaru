@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -67,6 +67,9 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
 
 const rowOf = (name: string) => screen.getByText(name, { selector: 'p' }).closest('tr')!;
 const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`[data-label="${label}"]`)!;
+
+// A browser takes the focus from a button that is disabled; jsdom does not.
+const press = (button: HTMLElement) => { act(() => button.focus()); fireEvent.click(button); act(() => button.blur()); };
 
 describe('PfbIPScreen', () => {
   beforeEach(() => setTimeZone('UTC'));
@@ -455,8 +458,9 @@ describe('PfbIPScreen', () => {
     const drawer = within(await screen.findByRole('dialog'));
     expect(await drawer.findByText('The catalog of known feeds is unavailable')).toBeInTheDocument();
     broken = false;
-    fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+    press(drawer.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(drawer.queryByText('The catalog of known feeds is unavailable')).toBeNull());
+    await waitFor(() => expect(drawer.getByRole('heading', { level: 2 })).toHaveFocus());
     fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
     expect(await screen.findByRole('option', { name: /ISC_Block/ })).toBeInTheDocument();
   });
@@ -1119,9 +1123,13 @@ describe('PfbIPScreen', () => {
     expect(drawer.getByText('No country chosen.')).toBeInTheDocument();
     // Nothing to search in.
     expect(drawer.queryByRole('searchbox', { name: 'Search countries' })).toBeNull();
+    press(drawer.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(drawer.getByRole('button', { name: 'Try again' })).toHaveFocus());
     broken = false;
-    fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+    press(drawer.getByRole('button', { name: 'Try again' }));
     expect(await drawer.findByRole('button', { name: 'Europe (0 of 1)' })).toBeInTheDocument();
+    // The button is gone with its message: the drawer's title, not that of the page behind it.
+    await waitFor(() => expect(drawer.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 
   it('completes a continent without a code twice, and neither saves on Enter nor closes on Escape in the search', async () => {

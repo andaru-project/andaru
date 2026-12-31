@@ -217,8 +217,9 @@ function ZoneEditor({
                           style={{
                             padding: 2,
                             borderRadius: 999,
-                            outline: selected ? `2px solid var(--mantine-color-${shade}-filled)` : 'none',
-                            outlineOffset: 2,
+                            // A shadow, as the outline is the focus's.
+                            boxShadow: selected ? `0 0 0 2px var(--mantine-color-${shade}-filled)` : undefined,
+                            outlineOffset: 3,
                           }}
                         >
                           <ColorSwatch color={`var(--mantine-color-${shade}-7)`} size={22}>
