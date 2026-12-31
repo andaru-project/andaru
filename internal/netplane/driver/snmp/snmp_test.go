@@ -4,6 +4,8 @@ package snmp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -207,23 +209,27 @@ func TestSNMPCounter32FromIfTable(t *testing.T) {
 	}
 }
 
+// A walk gives the subtypes of all neighbours before their port IDs. The fourth one here has no subtype.
 func TestSNMPLLDPRemotePortID(t *testing.T) {
-	for _, tc := range []struct {
-		subtype int
-		id      []byte
-		want    string
-	}{
-		{3, []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x02}, "00:11:22:33:44:02"},
-		{5, []byte("port12"), "port12"},
-		{3, []byte("cut"), ""},
-	} {
-		snap := pollFixture(t, map[string][]gosnmp.SnmpPDU{oidLldpRem: {
-			{Name: oidLldpRem + ".6.0.1.1", Type: gosnmp.Integer, Value: tc.subtype},
-			{Name: oidLldpRem + ".7.0.1.1", Type: gosnmp.OctetString, Value: tc.id},
-		}})
-		if len(snap.LLDP) != 1 || snap.LLDP[0].RemotePort != tc.want {
-			t.Errorf("subtype %d, port ID %q: LLDP = %+v, want port %q", tc.subtype, tc.id, snap.LLDP, tc.want)
-		}
+	const portIDInterfaceName, portIDLocal = 5, 7
+	oid := func(column, port int) string { return fmt.Sprintf("%s.%d.0.%d.1", oidLldpRem, column, port) }
+	snap := pollFixture(t, map[string][]gosnmp.SnmpPDU{oidLldpRem: {
+		{Name: oid(colLldpRemPortIdSubtype, 1), Type: gosnmp.Integer, Value: lldpPortIDMAC},
+		{Name: oid(colLldpRemPortIdSubtype, 2), Type: gosnmp.Integer, Value: lldpPortIDMAC},
+		{Name: oid(colLldpRemPortIdSubtype, 3), Type: gosnmp.Integer, Value: portIDInterfaceName},
+		{Name: oid(colLldpRemPortIdSubtype, 5), Type: gosnmp.Integer, Value: portIDLocal},
+		{Name: oid(colLldpRemPortId, 1), Type: gosnmp.OctetString, Value: []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x02}},
+		{Name: oid(colLldpRemPortId, 2), Type: gosnmp.OctetString, Value: []byte("cut")},
+		{Name: oid(colLldpRemPortId, 3), Type: gosnmp.OctetString, Value: []byte("port12")},
+		{Name: oid(colLldpRemPortId, 4), Type: gosnmp.OctetString, Value: []byte("port34")},
+		{Name: oid(colLldpRemPortId, 5), Type: gosnmp.OctetString, Value: []byte("port56")},
+	}})
+	got := map[string]string{}
+	for _, n := range snap.LLDP {
+		got[n.LocalLink] = n.RemotePort
+	}
+	if want := map[string]string{"if1": "00:11:22:33:44:02", "if2": "", "if3": "port12", "if4": "port34", "if5": "port56"}; !maps.Equal(got, want) {
+		t.Errorf("remote ports %q, want %q", got, want)
 	}
 }
 

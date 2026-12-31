@@ -60,10 +60,10 @@ const (
 	colIfAlias          = 18
 
 	// lldpRemTable
-	colLldpRemChassisId = 5
-	colLldpRemPortIdSub = 6
-	colLldpRemPortId    = 7
-	colLldpRemSysName   = 9
+	colLldpRemChassisId     = 5
+	colLldpRemPortIdSubtype = 6
+	colLldpRemPortId        = 7
+	colLldpRemSysName       = 9
 
 	// lldpLocPortTable
 	colLldpLocPortId   = 3
@@ -72,6 +72,8 @@ const (
 	// pethPsePortTable
 	colPethPsePortAdminEnable     = 3
 	colPethPsePortDetectionStatus = 6
+
+	lldpPortIDMAC = 3 // LldpPortIdSubtype macAddress
 )
 
 // Values the MIBs give those columns.
@@ -602,8 +604,8 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			} else {
 				n.ChassisID = pduString(p)
 			}
-		case colLldpRemPortIdSub:
-			portIDIsMAC[k] = pduUint64(p) == 3 // macAddress; "port12" has six bytes, too
+		case colLldpRemPortIdSubtype:
+			portIDIsMAC[k] = pduUint64(p) == lldpPortIDMAC // "port12" has six bytes, too
 		case colLldpRemPortId:
 			if portIDIsMAC[k] {
 				n.RemotePort = pduMAC(p)
