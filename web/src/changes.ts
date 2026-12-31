@@ -55,6 +55,9 @@ export function pendingNotice({ applies, head }: ChangeState): Notice {
   return null;
 }
 
+// askedFor says that somebody pressed Roll back: that the apply is gone is then no failure.
+export const askedFor = (apply: Apply) => apply.state === 'rolled_back' && ['generation.requested', 'generation.requestedLastKnownGood'].includes(apply.reason?.key ?? '');
+
 export const stateLabels: Record<Apply['state'], string> = {
   activating: t('changes.state.activating'),
   awaiting_confirmation: t('changes.state.awaiting_confirmation'),
