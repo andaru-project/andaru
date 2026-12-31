@@ -33,6 +33,24 @@ To check an image by hand: `cosign verify --key image/cosign.pub ghcr.io/andaru-
 
 Images are signed with cosign 3 in its older format, a signature in a `.sig` tag, because the tools on the box cannot check the newer Sigstore bundles ([#1080](https://github.com/andaru-project/andaru/issues/1080)). The signature of a release's `SHA256SUMS` is such a bundle.
 
+**SBOM and provenance.** For each release image, Andaru's, Netplane's and that of Netplane for Home Assistant, the release workflow attests two things before it moves a tag: a software bill of materials per architecture (CycloneDX: the distribution's packages, the Go modules, and the npm packages of the web interface from its lock file), and the commit and workflow that built the image. GitHub signs them with the workflow's own identity, not with Andaru's key, and keeps them by digest, so they hold for the copy on Quay too. The box does not check them. To check them by hand, with `gh` signed in, and `skopeo` and `jq` for the SBOM:
+
+```sh
+version=1.2.3
+image=ghcr.io/andaru-project/andaru
+set -- --repo andaru-project/andaru --signer-workflow andaru-project/andaru/.github/workflows/release.yml \
+  --source-ref "refs/tags/v$version" --format json
+
+# The commit and the workflow. "image" must be the one you asked for: a digest alone does not say which image it is.
+gh attestation verify "oci://$image:$version" "$@" --jq '.[0].verificationResult |
+  {image: .statement.subject[0].name, commit: .signature.certificate.sourceRepositoryDigest, workflow: .signature.certificate.buildSignerURI}'
+
+# The SBOM of one architecture.
+digest=$(skopeo inspect --raw "docker://$image:$version" | jq -r '.manifests[] | select(.platform.architecture == "amd64").digest')
+gh attestation verify "oci://$image@$digest" "$@" --predicate-type https://cyclonedx.org/bom \
+  --jq '.[0].verificationResult.statement.predicate' >sbom.json
+```
+
 **An update is on trial** after its restart, until the box has worked with it for a minute ([design](../superpowers/specs/2026-12-29-update-rollback-design.md)). `andaru-update-state.service` takes a snapshot of `/var/lib/andaru` before anything of Andaru starts, and `andaru-update-trial.service` checks the box for up to 10 minutes: the engine and the web interface answer, the confirmed configuration runs, its network is up, its services answer and the blocklists are not empty. What already failed before the update does not count. When the check fails, the box restarts by itself into the image before it, with the state from before the update; the same happens after three starts without a result. A kernel that does not get that far is counted by the boot loader (`/boot/grub2/custom.cfg`, Andaru's own file, written at the shutdown into an update), which starts the image before it after three attempts. Until the check has a result, every request that would change something is refused with `409 UPDATE_TRIAL`, and so are `andaru ctl`'s, the update, rollback and restart helpers and a factory reset; the settings repository waits, and a sign-in through the provider that would change an account is refused. Reading and signing in and out go on, and so do the previews of a restore and of a finished upgrade. `/var/lib/andaru-update/record.json` says which images passed, what is on trial, and which update failed last, when and why; the header of [`andaru-update-state`](../../image/files/usr/libexec/andaru-update-state) describes it. The first image on a box has nothing to go back to, so its check only notes the result; it is also what lets `andaru-install-cleanup.service` delete what the installer left.
 
 **What the web interface knows of it.** `GET /api/v1/session/update-trial` answers `{"onTrial": bool}` to every signed-in person, whatever their role; the web interface shows its banner from it, and polls only while a trial runs or the answer cannot be read. The engine reads the last failed update from `record.json`, never from logs, and tells of it once:
