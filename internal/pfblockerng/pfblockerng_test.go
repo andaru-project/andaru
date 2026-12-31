@@ -1299,3 +1299,58 @@ func TestDocument(t *testing.T) {
 		t.Errorf("the feeds' sets: %v", got)
 	}
 }
+
+// CrowdSec's settings reach Core, its key from the secret store and hidden where the file is shown. Core runs with CrowdSec
+// alone, and a change of CrowdSec's settings is no reason for an Update: Core follows it at once.
+func TestCrowdSec(t *testing.T) {
+	const alone = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","crowdsec":{"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck","version":"2"}}}}}`
+	s, err := Read(json.RawMessage(alone))
+	if err != nil || s == nil {
+		t.Fatalf("CrowdSec alone: %v %v", s, err)
+	}
+	if off, err := Read(json.RawMessage(strings.Replace(alone, `"enabled":true`, `"enabled":false`, 1))); off != nil || err != nil {
+		t.Fatalf("CrowdSec off and no list: %v %v", off, err)
+	}
+	if refs := s.Refs(); !reflect.DeepEqual(refs, map[string]Secret{"/pfblockerng/ipSettings/crowdsec/key": {Secret: "ck", Version: "2"}}) {
+		t.Fatalf("refs %v", refs)
+	}
+	type file struct {
+		Revision    uint64
+		Projections map[string]struct{ Values map[string]any }
+	}
+	parse := func(text string) (out file) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	content, shown := s.File(map[string]secret.SecretValue{"ck": "bouncer-key"}, DNSOff)
+	want := map[string]any{"enabled": true, "lapiUrl": "http://crowdsec.example:8080", "apiKey": "bouncer-key", "logLevel": "info", "spoa": false}
+	if got := parse(content).Projections["crowdsec"].Values; !reflect.DeepEqual(got, want) {
+		t.Errorf("Core is given %v, not %v", got, want)
+	}
+	if strings.Contains(shown, "bouncer-key") || parse(shown).Projections["crowdsec"].Values["apiKey"] != "<redacted>" {
+		t.Errorf("the key is shown: %s", shown)
+	}
+	for field, path := range map[string]string{"crowdsec.lapiUrl": "/pfblockerng/ipSettings/crowdsec/url", "crowdsec.apiKey": "/pfblockerng/ipSettings/crowdsec/key",
+		"crowdsec.enabled": "/pfblockerng/ipSettings/crowdsec/enabled"} {
+		if got := s.path(field); got != path {
+			t.Errorf("%s: %s, not %s", field, got, path)
+		}
+	}
+	// With a list: off is said too, and the revision, which is the token of an Update, does not follow CrowdSec.
+	lists := read(t)
+	plain, _ := lists.File(secrets, DNSOff)
+	if got := parse(plain).Projections["crowdsec"].Values; !reflect.DeepEqual(got, map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}) {
+		t.Errorf("without CrowdSec Core is given %v", got)
+	}
+	both, err := Read(json.RawMessage(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"crowdsec":{"enabled":true,"url":"http://c.example","key":{"secret":"ck"}},`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, _ := both.File(secrets, DNSOff)
+	if parse(with).Revision != parse(plain).Revision {
+		t.Error("the revision follows CrowdSec's settings")
+	}
+}

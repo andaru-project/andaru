@@ -227,6 +227,12 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
+	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets CrowdSecSets; nil is none.
+	CrowdSec *struct {
+		Enabled bool   `json:"enabled"`
+		URL     string `json:"url"`
+		Key     Secret `json:"key"`
+	} `json:"crowdsec"`
 }
 
 // DNSSettings are the settings of all DNS lists, and what pfB-DNS blocks or changes by itself. internal/config says what each is.
@@ -267,7 +273,8 @@ func (s *DNSSettings) Blocks() bool {
 	return s.TLDAllow || s.IDN != "off" || s.SafeSearch || s.YouTube != "off" || s.BlockDoH
 }
 
-// Read is the section of a declaration, or nil when no list in it is on and no setting blocks by itself. Core may still run then, to answer DNS (ForDNS).
+// Read is the section of a declaration, or nil when no list in it and no CrowdSec is on and no setting blocks by itself. Core may
+// still run then, to answer DNS (ForDNS).
 func Read(declaration json.RawMessage) (*Settings, error) {
 	s, err := section(declaration)
 	if err != nil || !s.on() {
@@ -297,7 +304,12 @@ func ForDNS() *Settings {
 }
 
 func (s *Settings) on() bool {
-	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames()
+	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames() || s.CrowdSec()
+}
+
+// CrowdSec says whether Core's CrowdSec bouncer is on.
+func (s *Settings) CrowdSec() bool {
+	return s.IPSettings != nil && s.IPSettings.CrowdSec != nil && s.IPSettings.CrowdSec.Enabled
 }
 
 // blocksNames says that a DNS list is on, or a setting that blocks by itself. Both work only while pfB-DNS answers DNS.
@@ -340,6 +352,10 @@ func section(declaration json.RawMessage) (*Settings, error) {
 func (s *Settings) inUse() *Settings {
 	used := *s
 	used.IPLists, used.IPFeeds, used.DNSLists, used.DNSFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil, nil, nil
+	// Core follows CrowdSec's settings at once, without an Update.
+	ip := *s.IPSettings
+	ip.CrowdSec = nil
+	used.IPSettings = &ip
 	refs := map[string]bool{}
 	for _, l := range s.IPLists {
 		if !l.Enabled {
@@ -403,6 +419,9 @@ func (s *Settings) Refs() map[string]Secret {
 	}
 	if m := s.IPSettings.MaxMind; m != nil {
 		out["/pfblockerng/ipSettings/maxmind/licenseKey"] = m.LicenseKey
+	}
+	if c := s.IPSettings.CrowdSec; c != nil {
+		out["/pfblockerng/ipSettings/crowdsec/key"] = c.Key
 	}
 	return out
 }
@@ -624,6 +643,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
+	// The bouncer answers HAProxy with spoa, which Andaru does not use yet; its other settings are read only with that.
+	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
+	if c := ip.CrowdSec; c != nil {
+		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = c.Enabled, c.URL, value(c.Key.Secret)
+	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
@@ -691,7 +715,7 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", doh)},
 		// The parts of Core that Andaru does not use yet.
-		"crowdsec": {"enabled": false},
+		"crowdsec": crowdsec,
 		"spoa":     {"enabled": false},
 	}
 }
