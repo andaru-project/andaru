@@ -59,7 +59,7 @@ Important details:
 
 - **Backups & Settings Sync:** All pfBlockerNG configuration, Custom Lists, Starlark scripts, and hooks are included. Downloaded list files are excluded and re-downloaded automatically after a restore.
 - **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/andaru/pfblockerng` state cleanly with the old stateroot.
-- **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your lists accordingly on memory-constrained hardware.
+- **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your groups accordingly on memory-constrained hardware.
 
 ## What is included
 

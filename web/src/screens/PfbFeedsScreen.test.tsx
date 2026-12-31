@@ -414,7 +414,7 @@ describe('PfbFeedsScreen', () => {
     expect(within(drawer).getByText('A predefined feed')).toBeInTheDocument();
     expect(within(drawer).getByRole('textbox', { name: 'Pre-process script' })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
     await waitFor(() => expect(within(drawer).getByRole('textbox', { name: /^Name/ })).toHaveFocus());
-    fireEvent.click(within(drawer).getByRole('combobox', { name: 'In groups' }));
+    fireEvent.click(within(drawer).getByRole('combobox', { name: 'Used by groups' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Mine' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save feed' }));
     await waitFor(() => expect(body.operations).toHaveLength(2));

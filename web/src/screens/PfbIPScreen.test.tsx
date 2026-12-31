@@ -459,7 +459,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'View group 1, Drop' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'View isc' }));
     expect(await screen.findByText('A predefined feed')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Source' })).toHaveValue('https://isc.sans.edu/block.txt');
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://isc.sans.edu/block.txt');
   });
 
   it('says in a list that the catalog cannot be read, and reads it again', async () => {
