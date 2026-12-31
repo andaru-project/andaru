@@ -81,9 +81,9 @@ export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { 
     return (
       <Table.Tr key={u.address}>
         <Table.Td data-label={t('pfb.unlocks.column.address')}><Text size="sm" ff="monospace">{u.address}</Text></Table.Td>
-        <Table.Td data-label={t('pfb.unlocks.column.lists')}><Text size="sm">{names.length > 0 ? someNames(names, 5) : t('pfb.unlocks.unknownList')}</Text></Table.Td>
-        <Table.Td data-label={t('pfb.unlocks.column.left')}><TimeLeft end={sent + (Number(u.remainingSeconds) || 0) * 1000} /></Table.Td>
-        {canChange && <Table.Td><Button size="compact-xs" variant="default" loading={busy === u.address} disabled={busy !== ''} aria-label={t('pfb.unlocks.endOne', { address: u.address })} onClick={() => void change(u.address, () => api.pfbBlockAgain(u.address))}>{t('pfb.unlocks.end')}</Button></Table.Td>}
+        <Table.Td className="labelled" data-label={t('pfb.unlocks.column.lists')}><Text size="sm">{names.length > 0 ? someNames(names, 5) : t('pfb.unlocks.unknownList')}</Text></Table.Td>
+        <Table.Td className="labelled" data-label={t('pfb.unlocks.column.left')}><TimeLeft end={sent + (Number(u.remainingSeconds) || 0) * 1000} /></Table.Td>
+        {canChange && <Table.Td className="row-actions"><Button size="compact-xs" variant="default" loading={busy === u.address} disabled={busy !== ''} aria-label={t('pfb.unlocks.endOne', { address: u.address })} onClick={() => void change(u.address, () => api.pfbBlockAgain(u.address))}>{t('pfb.unlocks.end')}</Button></Table.Td>}
       </Table.Tr>
     );
   };
@@ -113,7 +113,7 @@ export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { 
                 {data.queued && <Alert color="yellow" role="status" title={t('pfb.unlocks.queued.title')}>{t('pfb.unlocks.queued.text')}</Alert>}
                 {unlocks.length === 0 ? !resource.error && <Text size="sm" c="dimmed">{t('pfb.unlocks.none')}</Text> : (
                   <ScrollArea>
-                    <Table className="data-table" verticalSpacing="xs" aria-labelledby="pfb-unlocks">
+                    <Table className="data-table compact" verticalSpacing="xs" aria-labelledby="pfb-unlocks">
                       <Table.Thead><Table.Tr><Table.Th>{t('pfb.unlocks.column.address')}</Table.Th><Table.Th>{t('pfb.unlocks.column.lists')}</Table.Th><Table.Th>{t('pfb.unlocks.column.left')}</Table.Th>{canChange && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                       <Table.Tbody>{(all ? unlocks : unlocks.slice(0, firstRows)).map((u) => row(u, data.sent))}</Table.Tbody>
                     </Table>
