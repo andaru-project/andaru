@@ -9,7 +9,13 @@ binary in the release, in `netplane-<version>-linux-<architecture>-licenses.tar.
 
 ## Run
 
-In a directory of its own, outside any repository: it holds the token.
+In a directory of its own, outside any repository: it holds the token. For `<version>`, take the newest of the
+[releases](https://github.com/andaru-project/andaru/releases), without its `v`; a prerelease only while there is no other.
+
+This page is about versions after 0.5.0-a.6. That one and earlier ones keep a database in `/data`, read the devices all
+the time, and have no `backup` and `restore`: follow the page of their tag, such as
+[v0.5.0-a.6](https://github.com/andaru-project/andaru/blob/v0.5.0-a.6/packaging/netplane/README.md), with the version in
+place of `latest`.
 
 ```sh
 mkdir -p ~/netplane && cd ~/netplane
@@ -23,7 +29,7 @@ echo 'PFSENSE_API_KEY=...' >>secrets.env   # one line per ${NAME} in netplane.ya
 docker run -d --name netplane -p 8099:8099 \
   -v "$PWD/netplane.yaml:/config/netplane.yaml:ro" \
   --env-file secrets.env \
-  ghcr.io/andaru-project/netplane:latest
+  ghcr.io/andaru-project/netplane:<version>
 ```
 
 Then open `http://<host>:8099/` and sign in with the token from `secrets.env`. `podman` takes the same arguments; on a
@@ -66,11 +72,11 @@ reads an Andaru backup that includes the Netplane devices.
 # From the directory of the steps above. The passphrase is typed, and read from the environment.
 read -rs NETPLANE_BACKUP_PASSPHRASE && export NETPLANE_BACKUP_PASSPHRASE
 docker run --rm --user "$(id -u):$(id -g)" --env-file secrets.env -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:<version> \
   backup --config /work/netplane.yaml --output /work/netplane.age
 
 docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:<version> \
   restore --input /work/netplane.age --config /work/restored.yaml --env-file /work/restored.env
 ```
 
