@@ -143,7 +143,7 @@ export class ApiError extends Error {
     public readonly findings: Finding[] = [],
     // collection is that of the object that somebody else changed meanwhile (412).
     public readonly collection?: string,
-    // read says that the request asked for something and changed nothing.
+    // read says that the request changed nothing, or does no harm when it is sent again.
     public readonly read = false,
   ) {
     super(message);
@@ -228,8 +228,9 @@ const pfbListOperation = (list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIP
   return saved ? { op: 'replace', collection: 'pfblockerng.ipLists', id: saved.value.id, expectedVersion: saved.version, value } : { op: 'create', collection: 'pfblockerng.ipLists', value };
 };
 
-// onlyAsks says that a request changes nothing: a GET, or a POST that has an answer worked out.
-const onlyAsks = (path: string, init: RequestInit) => !init.method || /\/(?:preview|keypair)$/.test(path);
+// onlyAsks says that a request can be sent again without a look at what the first one did: a GET, or a POST that has an
+// answer worked out. So can Confirm and Roll back, where a look first would also cost the time left to confirm.
+const onlyAsks = (path: string, init: RequestInit) => !init.method || /\/(?:preview|keypair|applies\/[^/]+\/(?:confirmation|rollback))$/.test(path);
 
 function operationID() {
   return crypto.randomUUID();
@@ -1032,7 +1033,7 @@ export class ApiClient {
     if (action === 'rollback') return answer;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ApiError(0, 'DISCONNECTED', t('api.disconnected'))), 10_000);
+      timer = setTimeout(() => reject(new ApiError(0, 'DISCONNECTED', t('api.disconnected'), [], [], undefined, true)), 10_000);
     });
     return Promise.race([answer, limit]).finally(() => clearTimeout(timer));
   }
