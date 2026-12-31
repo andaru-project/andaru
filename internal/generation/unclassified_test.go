@@ -130,6 +130,15 @@ func TestDisasterBootNeverSetUp(t *testing.T) {
 	b.wantBare(false)
 }
 
+// Without its filter, the factory network must not run.
+func TestFactoryNetworkWaitsForItsFilter(t *testing.T) {
+	b := newBench(t)
+	b.net.fail = "nft"
+	if err := b.r.Boot(t.Context()); err == nil || !b.exists(catchAllPath[1:]) {
+		t.Fatalf("boot = %v, catch-all %v", err, b.exists(catchAllPath[1:]))
+	}
+}
+
 func TestDisasterBootSetUp(t *testing.T) {
 	b := newBench(t)
 	b.r.StateDir = filepath.Join(t.TempDir(), "missing")

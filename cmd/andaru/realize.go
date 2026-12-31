@@ -292,11 +292,12 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "confirm":
 		err = verbs.Confirm(ctx, id)
 	case "boot":
-		err = verbs.Boot(ctx)
-		// After the network, which must not wait for the disk; the engine starts later still. A failed move never fails boot.
+		// Past the privilege check; a failed move never fails boot. First, as a boot cut short must not leave the engine
+		// without its administrator: on a box that was set up, this is one lookup.
 		if err := moveSeed(*stateDir); err != nil {
 			fmt.Fprintln(stderr, "install seed not moved:", err)
 		}
+		err = verbs.Boot(ctx)
 	case "leases":
 		err = verbs.SyncLeases(ctx)
 	case "prefixes":

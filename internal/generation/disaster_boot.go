@@ -14,7 +14,10 @@ var ErrRenderCleanup = errors.New("disaster render cleanup failed")
 
 // factoryBoot leaves the ports of a box never set up to the factory network, behind the factory filter.
 func (r Realizer) factoryBoot(ctx context.Context) error {
-	return errors.Join(r.factoryFilter(ctx), r.place([]placed{catchAll}, nil))
+	if err := r.factoryFilter(ctx); err != nil {
+		return err
+	}
+	return r.place([]placed{catchAll}, nil)
 }
 
 func (r Realizer) disasterBoot(ctx context.Context) (result error) {
