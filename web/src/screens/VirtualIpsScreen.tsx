@@ -22,6 +22,7 @@ import {
 } from '../virtualIps';
 import { Address } from './Address';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 
 interface VirtualIpsScreenProps {
   api: ApiClient;
@@ -255,7 +256,7 @@ function VirtualIpEditor({
     >
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} tabIndex={-1} color="red" role="alert" title={t('virtualIps.editor.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} tabIndex={-1} title={t('virtualIps.editor.notSaved')}>{failure}</SaveAlert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput

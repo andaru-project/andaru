@@ -315,7 +315,7 @@ describe('OpenVPNScreen', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Import OpenVPN client profile' });
     fireEvent.change(within(dialog).getByLabelText('Or paste the profile'), { target: { value: 'client\n' } });
     await user.click(within(dialog).getByRole('button', { name: 'Review' }));
-    expect(await within(dialog).findByRole('alert')).not.toHaveTextContent('may have been saved');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Unavailable.');
   });
 
   it('keeps what was typed across Back, reviews once at a time, and names the instance after a new file', async () => {

@@ -150,7 +150,7 @@ it('keeps what was typed when someone else changed the settings, and loads their
   await userEvent.type(await issuer(), '/mine');
   now = object({ ...stored, issuer: 'https://theirs.example.net' }, '9');
   await save();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed these settings while they were open here. Choose Reset to load what is saved.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else, or an earlier save of yours, changed these settings while they were open here. Choose Reset to load what is saved.');
   expect(await issuer()).toHaveValue('https://auth.example.net/mine');
   expect(onSaved).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -188,12 +188,21 @@ it('keeps what was typed when a refused save changed nothing', async () => {
   expect(onSaved).not.toHaveBeenCalled();
 });
 
+it('does not say that anything may have been saved when Reset got no answer, as Reset only reads', async () => {
+  let now = object(stored);
+  panel({ '/api/v1/config/oidc': () => now() });
+  await userEvent.type(await issuer(), '/mine');
+  now = () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^Unavailable\.$/);
+});
+
 it('says the settings changed when someone else turned single sign-on off first', async () => {
   panel({ '/api/v1/config/oidc': object(stored), 'DELETE /api/v1/config/oidc': () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } }) });
   await issuer();
   await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Turn off single sign-on' }));
-  expect(await screen.findByText('Someone else changed these settings while they were open here. Choose Reset to load what is saved.')).toBeInTheDocument();
+  expect(await screen.findByText('Someone else, or an earlier save of yours, changed these settings while they were open here. Choose Reset to load what is saved.')).toBeInTheDocument();
 });
 
 it('is turned off once confirmed', async () => {

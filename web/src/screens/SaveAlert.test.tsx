@@ -16,6 +16,7 @@ describe('SaveAlert', () => {
     expect(alert).toHaveAccessibleName('Your changes may have been saved');
     expect(alert).toHaveTextContent('reload this page in the browser to see what is saved before you try again');
     expect(alert).not.toHaveTextContent('The zone was not saved');
+    expect(alert.style.getPropertyValue('--alert-color')).toContain('yellow');
   });
 
   it('says that a refused save was not saved, and why', () => {
