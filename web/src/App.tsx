@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
 import { safeExternalHttpUrl } from './addons';
-import { ApiClient, ApiError, apiErrorMessage, withoutAnswer } from './api';
+import { ApiClient, ApiError, apiErrorMessage } from './api';
 import { chooseLocale, t } from './i18n';
 import { openReturnPath } from './pages';
 import type { FactoryResetStarted } from './screens/FactoryResetPanel';
@@ -52,14 +52,10 @@ export function App() {
   // sign in.
   const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
-  // Why the page does not know whether the person is signed in: it could not ask when it started, or no answer came to a
-  // sign-out.
+  // Why the page does not know whether the person is signed in: it could not ask.
   const [unreachable, setUnreachable] = useState<{ title: string; text: string; retry: () => void; label: string } | null>(null);
   // Another tab signed in anew: the session the browser holds now, which is not the one this page had.
   const [replaced, setReplaced] = useState<Session | null>(null);
-  // The session whose sign-out waits for its answer, and whether the button shows that.
-  const signingOut = useRef<Session | null>(null);
-  const [waiting, setWaiting] = useState(false);
 
   // The account's language, when its user picked one, wins over this browser's. It is read before the shell shows,
   // so that the reload into it never interrupts work; when it cannot be read, the browser's stands.
@@ -89,7 +85,6 @@ export function App() {
     setUnreachable(null);
     setReplaced(null);
     setSession(null);
-    setWaiting(false);
     return client;
   }, []);
 
@@ -161,33 +156,19 @@ export function App() {
     return current;
   }
 
-  // A refused sign-out leaves the session open, here too: the shell says so. Without an answer it may have worked, so
-  // nothing of the session stays in view, and a later refusal does not tell either.
-  // One request at a time. A late failure says nothing about the next session; a late success ends that too, as it deletes
-  // the browser's cookie.
-  async function logout(again = false) {
-    if (signingOut.current === session) return;
-    signingOut.current = session;
-    setWaiting(true);
+  // A sign-out that fails leaves the session open, here too: the shell says so. A late failure says nothing about the next
+  // session; a late success ends that too, as it deletes the browser's cookie.
+  async function logout() {
     try {
       await api.logout();
       endSession(t('app.signedOut'), 'info');
     } catch (error) {
-      if (latest.current !== api) return;
-      if (!again && !withoutAnswer(error)) throw error;
-      if (error instanceof ApiError && error.status === 401) sessionLost();
-      else setUnreachable({ title: t('app.signOutUnknown'), text: apiErrorMessage(error), retry: () => void logout(true), label: t('app.unavailable.retry') });
-    } finally {
-      if (signingOut.current === session) {
-        signingOut.current = null;
-        setWaiting(false);
-      }
+      if (latest.current === api) throw error;
     }
   }
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
-  // Not disabled while it waits, which would take the focus from it.
-  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button aria-busy={waiting} leftSection={waiting && <Loader size="xs" color="white" />} onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
+  if (unreachable) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={unreachable.title}><Stack><Text>{unreachable.text}</Text><Button onClick={unreachable.retry}>{unreachable.label}</Button></Stack></Alert></Container>;
   if (replaced) {
     const { login } = replaced.account;
     return <Container size="sm" py="xl"><Alert color="yellow" role="group" title={<span ref={focusTitle} tabIndex={-1}>{t('app.replaced.title')}</span>}><Stack><Text>{t('app.replaced.text', { login })}</Text><Button onClick={() => void connect()}>{t('app.replaced.open', { login })}</Button></Stack></Alert></Container>;
