@@ -358,6 +358,28 @@ describe('PfbFeedEditor', () => {
     expect(operations[0].value).not.toHaveProperty('allowOldTls');
   });
 
+  it('gives the two settings back once Sign in is off, and warns in color only for one that is on', async () => {
+    const { editor } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
+    const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), warning = () => editor.getByText(/could change the list/);
+    expect(warning()).not.toHaveClass('warning-text');
+    fireEvent.click(skip);
+    expect(warning()).toHaveClass('warning-text');
+    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    expect(skip).toBeDisabled();
+    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    expect(skip).toBeEnabled();
+    expect(skip).toBeChecked();
+  });
+
+  it('shows a refusal of either of the two settings at its switch', async () => {
+    saves(() => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: ['skipCertificateCheck', 'allowOldTls'].map((f) => ({ path: `/operations/0/value/${f}`, message: `No ${f}.` })) } }));
+    const { editor } = await renderEditor();
+    save(editor);
+    expect(await editor.findByRole('switch', { name: /^Skip certificate check.*No skipCertificateCheck\./ })).toBeInTheDocument();
+    expect(editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1.*No allowOldTls\./ })).toBeInTheDocument();
+  });
+
   it('reads Flex by the credentials that the feed was saved with, also when the catalog wants none now', async () => {
     const feed: PfbFeed = { ...isc, state: 'flex', credential: 'fcr_1' };
     const { editor } = await renderEditor({ feed, saved: item(feed) });

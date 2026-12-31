@@ -96,7 +96,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	section["ipFeeds"] = append(section["ipFeeds"].([]any),
 		pfbFeedMap(map[string]any{"id": id(10), "name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token",
 			"update": map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9"}),
-		pfbFeedMap(map[string]any{"id": id(11), "name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
+		pfbFeedMap(map[string]any{"id": id(11), "name": "b", "credential": pfbCreds, "skipCertificateCheck": false, "allowOldTls": false, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
 		pfbFeedMap(map[string]any{"id": id(12), "name": "c", "catalogFeed": pfbFeed4, "state": "hold", "script": pfbPre}),
 		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
 		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync", "state": "flex"}), // as it was saved before the two settings

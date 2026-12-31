@@ -442,10 +442,11 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 	} else if a.IsValid() && a.Unmap().IsUnspecified() {
 		bad(p+"/downloadFrom", msg.New(pfblockerngDownloadFromNone))
 	}
-	for path, on := range map[string]*bool{"/skipCertificateCheck": f.SkipCertificateCheck, "/allowOldTls": f.AllowOldTLS} {
-		if on != nil && *on && f.Credential != "" {
-			bad(p+path, msg.New(pfblockerngCredentialNeedsTLS))
-		}
+	if skip := f.SkipCertificateCheck; skip != nil && *skip && f.Credential != "" {
+		bad(p+"/skipCertificateCheck", msg.New(pfblockerngCredentialNeedsTLS))
+	}
+	if old := f.AllowOldTLS; old != nil && *old && f.Credential != "" {
+		bad(p+"/allowOldTls", msg.New(pfblockerngCredentialNeedsTLS))
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
 	case own && scripts[f.Script]:

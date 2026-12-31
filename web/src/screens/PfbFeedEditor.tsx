@@ -4,7 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogVariant, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTls, weakTlsSettings,
+  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTls, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -271,7 +271,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
       description={feed.state === 'enabled' ? undefined : t(`pfb.feedState.${feed.state}.help`)} inputWrapperOrder={below} onChange={(e) => onChange({ state: e.currentTarget.value as PfbFeedState })} />
   );
   // The secrets of credentials go only to a server with a valid certificate and TLS 1.2.
-  const signed = feed.credential !== '' && feed.signIn && signsIn(feed);
+  const signed = hasCredentials(feed);
   const weak = weakTlsSettings.map((k) => (
     <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}
       description={signed ? t(`pfb.feed.${k}.credentials`) : <>{t(`pfb.feed.${k}.help`)} <span className={feed[k] ? 'warning-text' : undefined}>{t(`pfb.feed.${k}.warning`)}</span></>} />

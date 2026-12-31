@@ -251,7 +251,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                 const k = kind(f);
                 const used = usedIn(f.id).length > 0;
                 const failed = failure(f.id);
-                const weak = weakTls(f), marks = weakTlsSettings.filter((k) => weak[k]);
+                const marks = weakTlsSettings.filter((s) => weakTls(f)[s]);
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (
@@ -266,7 +266,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                     </Table.Td>
                     <Table.Td data-label={t('pfb.feeds.column.updates')}>
                       <Text size="sm">{f.kind === 'custom' && !holdsNames(f.text ?? '') ? t('pfb.feeds.noLookups') : f.state === 'hold' ? t('pfb.feedState.hold') : everyLabel(f.update?.every) || '—'}</Text>
-                      {marks.length > 0 && <Group gap={4} wrap="wrap">{marks.map((k) => <Badge key={k} size="xs" variant="light" color="orange">{t(`pfb.feed.${k}.mark`)}</Badge>)}</Group>}
+                      {marks.length > 0 && <Group gap={4} wrap="wrap">{marks.map((s) => <Badge key={s} size="xs" variant="light" color="orange">{t(`pfb.feed.${s}.mark`)}</Badge>)}</Group>}
                       {failed && (
                         <Stack gap={0}>
                           <Group gap={4} wrap="wrap">

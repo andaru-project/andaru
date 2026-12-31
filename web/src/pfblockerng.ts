@@ -175,6 +175,9 @@ export const localFeeds = 'file:///var/lib/andaru/pfblockerng/feeds/';
 // A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
 
+// hasCredentials says whether the feed of a form is saved with credentials.
+export const hasCredentials = (d: PfbFeedDraft) => signsIn(d) && d.signIn && d.credential !== '';
+
 // latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
 export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): string {
   const refs = (list.entries ?? []).filter((e) => e.enabled).map((e) => e.ref);
@@ -372,7 +375,7 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const update = { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) };
   const script = d.script ? { script: d.script } : {};
   if (d.kind === 'custom') return { ...base, ...(holdsNames(d.text) ? { update } : {}), ...script, text: d.text };
-  const signs = signsIn(d) && d.signIn && d.credential !== '';
+  const signs = hasCredentials(d);
   const headers = d.headers.filter(isSentHeader);
   return {
     ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state,
