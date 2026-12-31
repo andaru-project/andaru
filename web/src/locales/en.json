@@ -6725,7 +6725,7 @@
   "routes.field.target.segment": "Target segment",
   "routes.field.target.wireguard": "Target WireGuard interface",
   "routes.field.targetKind": "Target kind",
-  "routes.field.targetMissing": "{id} (missing {kind})",
+  "routes.field.targetMissing": "{id} (missing)",
   "routes.gateway.direct": "Direct / interface",
   "routes.kind.segment": "Segment",
   "routes.metric.default": "Default",

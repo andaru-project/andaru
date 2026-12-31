@@ -4685,7 +4685,7 @@ export interface CatalogArgs {
   "routes.field.target.segment": Record<never, never>;
   "routes.field.target.wireguard": Record<never, never>;
   "routes.field.targetKind": Record<never, never>;
-  "routes.field.targetMissing": { id: string | number; kind: string | number };
+  "routes.field.targetMissing": { id: string | number };
   "routes.gateway.direct": Record<never, never>;
   "routes.kind.segment": Record<never, never>;
   "routes.metric.default": Record<never, never>;

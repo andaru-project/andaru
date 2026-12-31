@@ -56,7 +56,7 @@ const pluralForm = /\.(zero|one|two|few|many|other)$/;
 
 // faults are what a translation may not have: a key English lacks, an empty text, and placeholders that are not its English's.
 // A plural form may have those of the same form or of x.other, as the languages differ in their forms and what each counts.
-// A key the translation lacks is no fault: the page shows its English.
+// A key the translation lacks is no fault: the page shows its English, or for a missing plural form the translation's x.other.
 function faults(translation: Record<string, string>, english: Record<string, string>): string[] {
   return Object.entries(translation).flatMap(([key, text]) => {
     const sources = [key, ...(pluralForm.test(key) ? [key.replace(pluralForm, '.other')] : [])].filter((k) => Object.hasOwn(english, k));

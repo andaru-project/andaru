@@ -17,7 +17,8 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
   "Réseau › DNS" and "Rede › DNS".
 - Only the first word of a label has a capital, besides names.
 - Names of products and protocols stay: Andaru, Netplane, pfBlockerNG, pfB-DNS, Unbound, WireGuard, Proxy ARP, VLAN, MTU.
-- French and Brazilian Portuguese count 0 as singular, so the text of a `.one` key keeps its `{count}`.
+- French and Brazilian Portuguese count 0 as singular, so the text of a `.one` key keeps its `{count}` where the English
+  has one, and never says "one" where the count can be 0.
 
 | | French | Brazilian Portuguese |
 | --- | --- | --- |
@@ -141,8 +142,10 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 
 | English | French | Brazilian Portuguese | Meaning, where it is not obvious |
 | --- | --- | --- | --- |
+| Box, this device | Appareil | Dispositivo | The machine that Andaru runs on. Not a device that Netplane asks |
 | Dashboard | Tableau de bord | Painel | |
 | Update | Mise à jour | Atualização | |
+| Upgrade | Mise à niveau | Atualização | Answering the questions that a new version has about the saved settings |
 | Stage an update | Préparer une mise à jour | Preparar uma atualização | It is downloaded, and starts with the next reboot |
 | Deployment | Image système | Imagem do sistema | One of the system versions that the box can start |
 | Reboot | Redémarrer | Reiniciar | |
