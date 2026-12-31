@@ -20,6 +20,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"golang.org/x/net/http2"
+
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -461,6 +463,34 @@ func TestServerOffersHTTP2(t *testing.T) {
 			t.Errorf("served %s, want %s", body, want)
 		}
 	}
+
+	// net/http answers this one itself, past the limit on open requests, unless told not to.
+	peer, err := tls.Dial("tcp", listener.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	_, _ = io.WriteString(peer, "OPTIONS * HTTP/1.1\r\nHost: box\r\nConnection: close\r\n\r\n")
+	if answer, _ := io.ReadAll(peer); !strings.HasSuffix(string(answer), "HTTP/1.1") {
+		t.Errorf("OPTIONS * did not reach the handler: %q", answer)
+	}
+
+	// Requests that HTTP/2 itself refuses never reach that limit: only this one bounds them.
+	peer, err = tls.Dial("tcp", listener.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	_, _ = io.WriteString(peer, http2.ClientPreface)
+	frames := http2.NewFramer(peer, peer)
+	_ = frames.WriteSettings()
+	frame, err := frames.ReadFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := frame.(*http2.SettingsFrame).Value(http2.SettingMaxConcurrentStreams); n != 100 {
+		t.Errorf("%d requests at once on a connection, want 100", n)
+	}
 }
 
 func writePair(t *testing.T, dir, name, cn string) (certPath, keyPath string) {
@@ -634,7 +664,7 @@ func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
 			return w
 		}
 		for range 100 { // more than the connections to the engine
-			ask("session", io.MultiReader(strings.NewReader(strings.Repeat("x", engine.MaxLogoutBody-1)), waitReader(end)), engine.MaxLogoutBody)
+			ask("session", io.MultiReader(strings.NewReader(strings.Repeat("x", engine.MaxLogoutBody)), waitReader(end)), engine.MaxLogoutBody+1)
 			ask("refused", io.MultiReader(strings.NewReader(strings.Repeat("x", 2*bodyStart)), waitReader(end)), 100_000)
 		}
 		time.Sleep(time.Second) // on the bubble's clock: net/http closes a connection with an unfinished request after half of it

@@ -196,9 +196,12 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 		WriteTimeout:      180 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		// What one connection may ask at once, and send before anything reads it; the defaults are 250 and 1 MiB.
-		HTTP2:    &http.HTTP2Config{MaxConcurrentStreams: 100, MaxReceiveBufferPerConnection: 64 << 10},
-		ErrorLog: log.New(io.Discard, "", 0),
+		// What one connection may ask at once, and send before anything reads it; the defaults are 250 and 1 MiB. The
+		// first also bounds the requests that HTTP/2 itself refuses, which the limit on open requests does not see.
+		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: 100, MaxReceiveBufferPerConnection: 64 << 10},
+		// handler sees every other request, so that the limit counts it.
+		DisableGeneralOptionsHandler: true,
+		ErrorLog:                     log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{
 			MinVersion:     tls.VersionTLS13,
 			GetCertificate: getCertificate,

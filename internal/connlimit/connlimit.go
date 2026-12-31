@@ -32,7 +32,8 @@ const networkShare = 2
 // brings those of all its users.
 func Connections() *Limiter { return newLimiter("connections", 128, 1024) }
 
-// Requests limits the requests that are open: one HTTP/2 connection carries many.
+// Requests limits the requests that are open: one HTTP/2 connection carries many. It counts those that reach the
+// handler, not those that net/http answers itself, such as one with an invalid header.
 func Requests() *Limiter { return newLimiter("requests", 256, 2048) }
 
 func newLimiter(what string, perClient, total int) *Limiter {
