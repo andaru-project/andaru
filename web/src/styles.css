@@ -959,6 +959,12 @@ main h2:focus-visible {
   outline-offset: 2px;
 }
 
+/* An alert that takes the focus, such as one that says why what was pressed did not work. */
+.mantine-Alert-root:focus-visible {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 2px;
+}
+
 /* Where that link leads: the whole page needs no ring. */
 #main:focus {
   outline: none;

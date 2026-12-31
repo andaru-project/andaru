@@ -1,7 +1,7 @@
 import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, reportError } from '../api';
+import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
 import { engineText, t } from '../i18n';
 import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -30,7 +30,39 @@ function pretty(value: unknown) {
 }
 
 function FindingsList({ findings }: { findings: Finding[] }) {
-  return <List>{findings.map((finding, index) => <List.Item key={index}>{finding.message}{finding.path && <> <Code>{finding.path}</Code></>}</List.Item>)}</List>;
+  return <List size="sm">{findings.map((finding, index) => <List.Item key={index}>{finding.message}{finding.path && <> <Code>{finding.path}</Code></>}</List.Item>)}</List>;
+}
+
+// Refusal is why the last press of Apply applied nothing, as far as this page knows.
+interface Refusal {
+  version: string;
+  // lost says that no answer came, or none that can be read: an apply newer than lastApply then answers in its place.
+  lost: boolean;
+  lastApply: string;
+  // message is empty when the findings say it all.
+  message: string;
+  findings: Finding[];
+  // standby says the engine refused because this node is a standby: the message links to its role.
+  standby: boolean;
+}
+
+// RefusalAlert stands by the Apply button: the page is long, and its top is out of sight there. It takes the focus,
+// which the button lost while it was disabled, unless the person took it elsewhere meanwhile.
+function RefusalAlert({ refusal, canChangeRole, button }: { refusal: Refusal; canChangeRole: boolean; button: RefObject<HTMLButtonElement | null> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement !== document.body && document.activeElement !== button.current) return;
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+    ref.current?.focus();
+  }, [button]);
+  return (
+    <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
+      <Stack gap="xs">
+        {refusal.message && <Text size="sm">{refusal.message}{refusal.standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups" inherit>{t('changes.standby.openRole')}</Anchor></>}</Text>}
+        {refusal.findings.length > 0 && <FindingsList findings={refusal.findings} />}
+      </Stack>
+    </Alert>
+  );
 }
 
 export function ChangesScreen({ api, session, state, stateError, connected, onChanged, onSessionLost }: ChangesScreenProps) {
@@ -46,9 +78,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
   const [applying, setApplying] = useState('');
   const [message, setMessage] = useState('');
-  const [refused, setRefused] = useState<Finding[]>([]);
-  // standby says the engine refused the apply because this node is a standby: the message links to its role.
-  const [standby, setStandby] = useState(false);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
 
@@ -87,14 +118,14 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // A reload the user asks for starts over: old answers no longer describe the review.
   const asked = { loading: review.loading, reload: () => {
     setMessage('');
-    setRefused([]);
+    setRefusal(null);
     onChanged();
     return reloadReview();
   } };
 
   const reconnect = useCallback(() => {
     setMessage('');
-    setRefused([]);
+    setRefusal(null);
     refreshReview();
   }, [refreshReview]);
 
@@ -108,23 +139,23 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     setBusy('apply');
     setApplying(reviewed);
     setMessage('');
-    setRefused([]);
-    setStandby(false);
+    setRefusal(null);
     try {
       setMessage(describe(await api.apply(reviewed, Number(confirmWindow))));
       void reloadReview();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412 && error.code === 'PRECONDITION_FAILED') {
-        setMessage(t('changes.reviewOutdated'));
+      const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
+      const lost = !(error instanceof ApiError) || withoutAnswer(error);
+      // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
+      const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
+      if (status === 412 && code === 'PRECONDITION_FAILED') {
+        refuse(t('changes.reviewOutdated'));
         void reloadReview();
-      } else if (error instanceof ApiError && error.status === 0) {
-        setMessage(t('changes.applyConnectionLost'));
+      } else if (lost) {
+        refuse(t('changes.applyLost.text'));
       } else {
-        reportError(error, onSessionLost, setMessage);
-        if (error instanceof ApiError) {
-          setRefused(error.findings);
-          setStandby(error.status === 409 && error.code === 'STANDBY');
-        }
+        reportError(error, onSessionLost, refuse);
       }
     } finally {
       setBusy('');
@@ -136,8 +167,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   async function finish(id: string, action: 'confirmation' | 'rollback') {
     setBusy(action);
     setMessage('');
-    setRefused([]);
-    setStandby(false);
+    setRefusal(null);
     try {
       setMessage(describe(await api.finishApply(id, action)));
     } catch (error) {
@@ -160,6 +190,9 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : liveMoved ? t('changes.stale.live') : '';
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
+  const applyShown = detail && changes;
+  const answered = refusal?.lost && newer(latest?.id ?? '0', refusal.lastApply);
+  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} button={applyButton} />;
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -179,8 +212,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Stack>
         </Alert>
       )}
-      {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
-      {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
+      {message && <Alert color="blue" role="status">{message}</Alert>}
+      {!applyShown && refusalAlert}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {busy === 'apply' && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: applying })}</Text></Group></Alert>}
@@ -236,19 +269,20 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         </Paper>
       )}
 
-      {detail && changes && (
+      {applyShown && (
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.preview.title')}</Title>
-            {changes.preview.findings.length === 0 && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
+            {changes.preview.findings.length === 0 && !(refusalAlert && refusal.version === detail.reviewed) && <Text>{t('changes.preview.clean', { version: detail.reviewed })}</Text>}
             {errors.length > 0 && <Alert color="red" role="alert" title={t('changes.preview.errors')}><FindingsList findings={errors} /></Alert>}
             {warnings.length > 0 && <Alert color="yellow" title={t('changes.preview.warnings')}><FindingsList findings={warnings} /></Alert>}
+            {refusalAlert}
             {canApply && (
               <Group align="flex-end">
                 <Radio.Group label={t('changes.confirmWindow')} value={confirmWindow} onChange={setConfirmWindow}>
                   <Group mt="xs">{['60', '120', '300'].map((seconds) => <Radio key={seconds} value={seconds} label={t('changes.seconds', { count: Number(seconds) })} />)}</Group>
                 </Radio.Group>
-                <Button disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
+                <Button ref={applyButton} disabled={!changes.preview.realizable || inFlight || Boolean(busy) || review.loading || Boolean(stale) || Boolean(review.error)} onClick={() => void apply(detail.reviewed)}>{t('changes.apply', { version: detail.reviewed })}</Button>
               </Group>
             )}
           </Stack>

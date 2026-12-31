@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { clock, type ChangeState } from '../changes';
 import { badgeColor } from '../test/badge';
@@ -145,6 +145,33 @@ it('reloads the review when the server says the saved head moved', async () => {
   expect(versionLists(fetchMock)).toHaveLength(2);
 });
 
+it('says which version was refused while it shows the newer one to check', async () => {
+  let head = '5';
+  routes({
+    '/api/v1/versions?': () => jsonResponse(200, head === '5' ? history('5', '4', '3') : history('6', '5', '4', '3')),
+    'POST /api/v1/applies': () => { head = '6'; return failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')(); },
+  });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  rerender({ ...unapplied, head: '6' });
+  expect(await screen.findByRole('button', { name: 'Apply saved version 6' })).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(screen.getByText('The network preview of saved version 6 found nothing to report.')).toBeInTheDocument();
+});
+
+it('takes the focus for a refusal when the browser took it from the disabled button', async () => {
+  let refuse: (response: Response) => void = () => {};
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }) });
+  show(unapplied);
+  const button = await screen.findByRole('button', { name: 'Apply saved version 5' });
+  await userEvent.click(button);
+  // jsdom leaves it there.
+  act(() => button.blur());
+  await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
+  expect(await screen.findByRole('alert')).toHaveFocus();
+});
+
 it('reports any other refusal as the server words it, without a reload', async () => {
   const fetchMock = routes({ 'POST /api/v1/applies': failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.') });
   show(unapplied);
@@ -176,12 +203,85 @@ it('lists the findings of a refused apply', async () => {
     findings: [{ severity: 'error', code: 'WOULD_UNCONFIGURE', path: 'enp1s0', message: 'Applying would unconfigure enp1s0.' }],
   }) });
   show(unapplied);
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByText('This configuration cannot be applied to this firewall as it stands.')).toBeInTheDocument();
-  const refused = screen.getByRole('alert', { name: 'The engine refused the apply' });
+  const refused = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
   expect(refused).toHaveTextContent('Applying would unconfigure enp1s0.');
+  // The title and the findings say it, and the preview's "nothing to report" would contradict them.
+  expect(refused).not.toHaveTextContent('as it stands');
+  expect(screen.queryByText(/found nothing to report/)).not.toBeInTheDocument();
   expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
+  // By the button, as the top of a long page is out of sight there, and with the focus the button lost.
+  expect(refused).toHaveFocus();
+  expect(scrolled.mock.contexts).toEqual([refused]);
+  expect(refused.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
+});
+
+it('shows a refusal without taking the focus from whoever went elsewhere, also when its notice moves', async () => {
+  let refuse: (response: Response) => void = () => {};
+  let applied = false;
+  routes({
+    '/api/v1/applies': () => jsonResponse(200, applied ? { ...live, unapplied: false } : live),
+    'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }),
+  });
+  show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const elsewhere = screen.getByRole('radio', { name: '300 seconds' });
+  act(() => elsewhere.focus());
+  await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(elsewhere).toHaveFocus();
+
+  // The card with the button goes, as the review it reloads has nothing left to apply.
+  await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
+  const link = document.body.appendChild(document.createElement('button'));
+  onTestFinished(() => link.remove());
+  link.focus();
+  applied = true;
+  await act(async () => { refuse(failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')()); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  expect(link).toHaveFocus();
+});
+
+it.each([
+  ['the connection is lost', () => new TypeError('Failed to fetch')],
+  ['a proxy gives up waiting for the engine', () => new Response('<html>', { status: 504 })],
+  ['the answer breaks off', () => new Response('{"id":', { status: 200 })],
+])('says that the state is unknown when %s during the apply', async (_, answer) => {
+  routes({ 'POST /api/v1/applies': answer });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Connection lost during the apply' })).toHaveTextContent('Its state is unknown.');
+  // Until an apply newer than those of before shows what became of it.
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' }), apply({})] }, head: '5' });
+  expect(screen.queryByText('Connection lost during the apply')).not.toBeInTheDocument();
+});
+
+it('keeps the refusal on the page when the review it reloads has nothing left to apply', async () => {
+  let applied = false;
+  routes({
+    '/api/v1/applies': () => jsonResponse(200, applied ? { ...live, unapplied: false } : live),
+    'POST /api/v1/applies': () => { applied = true; return failure(412, 'PRECONDITION_FAILED', 'Only the saved head can be applied.')(); },
+  });
+  show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument());
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toHaveTextContent('The saved configuration changed since this review.');
+});
+
+it('drops the refusal of an apply when the review is reloaded', async () => {
+  routes({ 'POST /api/v1/applies': failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.') });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  rerender({ ...unapplied, head: '6' });
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('keeps Apply disabled when a reload of the review fails', async () => {
@@ -291,6 +391,19 @@ it('rolls back an apply awaiting confirmation', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/rollback', expect.objectContaining({ method: 'POST' }));
   expect(await screen.findByText('Apply 2: Rolled back. The apply was rolled back on request.')).toBeInTheDocument();
+});
+
+it('keeps the notice of a lost apply when the shell hears of an older one that the review knew', async () => {
+  const reapplied = { pointers: { ...pointers, confirmed: '2', live: '2' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4' }), apply({})] };
+  routes({ '/api/v1/applies': reapplied, 'POST /api/v1/applies': () => { throw new TypeError('Failed to fetch'); } });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Connection lost during the apply' })).toBeInTheDocument();
+
+  rerender({ applies: reapplied, head: '5' });
+  expect(screen.getByRole('alert', { name: 'Connection lost during the apply' })).toBeInTheDocument();
+  rerender({ applies: { ...reapplied, items: [apply({ id: '3', savedVersion: '5' }), ...reapplied.items] }, head: '5' });
+  expect(screen.queryByRole('alert', { name: 'Connection lost during the apply' })).not.toBeInTheDocument();
 });
 
 it('says the state is unknown when the connection is lost while awaiting confirmation, and still offers the actions', async () => {
