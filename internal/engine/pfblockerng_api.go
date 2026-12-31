@@ -24,6 +24,7 @@ const (
 	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
 	pfbCountriesUnread    msg.Key = "api.pfblockerng.countriesUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
+	pfbUpdateUncertain    msg.Key = "api.pfblockerng.updateUncertain"
 	pfbUpdateInvalid      msg.Key = "api.pfblockerng.updateInvalid"
 )
 
@@ -301,13 +302,21 @@ func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	if err = a.updates.updateNow(r.Context(), asked.ForceParse, asked.ForceDownload); err == nil {
+	// A client that leaves does not end the request, which Core may have by then.
+	if err = a.updates.updateNow(context.WithoutCancel(r.Context()), asked.ForceParse, asked.ForceDownload); err == nil {
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})
 		return
 	}
-	finish(audit.ResultFailure)
+	result := audit.ResultFailure
+	if errors.Is(err, pfblockerng.ErrUncertain) {
+		result = audit.ResultUnavailable // whether Core started it is not known
+	}
+	finish(result)
 	switch {
+	case errors.Is(err, pfblockerng.ErrUncertain):
+		slog.ErrorContext(r.Context(), "ask for pfBlockerNG's Update", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "UPDATE_UNCERTAIN", msg.New(pfbUpdateUncertain))
 	case errors.Is(err, errPfbOff):
 		writeMessage(w, r, http.StatusConflict, "PFBLOCKERNG_OFF", msg.New(pfbOff))
 	case errors.Is(err, errPfbPending):
