@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"testing"
+	"testing/synctest"
 )
 
 func TestSessionOver(t *testing.T) {
@@ -29,7 +30,9 @@ func TestSessionOver(t *testing.T) {
 }
 
 // A clock that is set back ends the sessions used just before, wherever a session is looked at.
-func TestASessionLastUsedInTheFutureIsOver(t *testing.T) {
+func TestASessionLastUsedInTheFutureIsOver(t *testing.T) { synctest.Test(t, testASessionLastUsedInTheFutureIsOver) }
+
+func testASessionLastUsedInTheFutureIsOver(t *testing.T) {
 	ctx := t.Context()
 	store, _ := openTestStore(t)
 	admin, _, err := store.BootstrapAdmin(ctx, "rootadmin", "Administrator", []byte("unique-admin-password-41"))
