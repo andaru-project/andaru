@@ -227,7 +227,7 @@ func defaultRules(lan, name string) []rule {
 // clients under home.arpa once the administrator turns DHCP on.
 func defaultDNS(segment string) *dnsService {
 	register := true
-	return &dnsService{Mode: "recursive", Segments: []string{segment}, LocalDomain: "home.arpa", RegisterLeases: &register}
+	return &dnsService{Mode: render.DNSRecursive, Segments: []string{segment}, LocalDomain: "home.arpa", RegisterLeases: &register}
 }
 
 // Batch is a seed with Management as one /api/v1/config/changes batch on an empty configuration: the management port and its

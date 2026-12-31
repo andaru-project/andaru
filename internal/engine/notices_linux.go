@@ -87,7 +87,7 @@ type notices struct {
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	// openvpnDown are the units of the placed OpenVPN servers that do not run.
 	openvpnDown func(context.Context) ([]string, error)
-	// pfbDown are pfBlockerNG's units that do not run though a list is on, and pfbTold what its Updates have to
+	// pfbDown are pfBlockerNG's units that do not run though they should, and pfbTold what its Updates have to
 	// tell, if that is known yet.
 	pfbDown func(context.Context) ([]string, error)
 	pfbTold func() (int32, error)
@@ -160,7 +160,7 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	return out, ended(ctx, err)
 }
 
-// pfbUnitsDown are pfBlockerNG's units that do not run though a list is on.
+// pfbUnitsDown are pfBlockerNG's units that do not run though a list is on or pfB-DNS answers DNS.
 func pfbUnitsDown(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, systemdWait)
 	defer cancel()
@@ -312,7 +312,7 @@ func (n *notices) state(ctx context.Context) {
 			}
 			want[pfbUnitsKey] = notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning,
 				Subject: msg.New(noticePfbUnitsSubject), Detail: msg.New(noticePfbUnitsDetail), Lines: lines,
-				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
+				Link: "/system/logs", Requires: string(authz.ConfigurationRead)}
 		}
 	}
 	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) {

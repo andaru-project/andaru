@@ -41,3 +41,26 @@ func TestWithLeases(t *testing.T) {
 		t.Error("half a document was taken")
 	}
 }
+
+// The addresses where everyone may ask are named one by one, and a list without one is there and empty.
+func TestOpenListeners(t *testing.T) {
+	for want, p := range map[string]Platform{
+		`["2001:db8::1"]`: {Listen: []string{"192.0.2.1", "2001:db8::1"}, Open: []string{"2001:db8::1"}, Domain: "lan"},
+		`[]`:              {Listen: []string{"192.0.2.1"}, Domain: "lan"},
+	} {
+		var d struct {
+			DNS struct {
+				ACLs struct {
+					State         string
+					OpenListeners json.RawMessage
+				}
+			}
+		}
+		if err := json.Unmarshal(p.Document(), &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(strings.Fields(string(d.DNS.ACLs.OpenListeners)), ""); got != want || d.DNS.ACLs.State != "loaded" {
+			t.Errorf("%s %s, not %s", d.DNS.ACLs.State, got, want)
+		}
+	}
+}
