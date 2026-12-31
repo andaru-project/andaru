@@ -201,6 +201,9 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 		logged("after a quiet minute")
 		get(t, h, "GET", "/", basic("prom", "guess"))
 		logged("another first", one)
+		get(t, h, "GET", "/", basic("prom", "guess"))
+		time.Sleep(time.Minute)
+		logged("the minute after it", fmt.Sprintf(more, 1, "192.0.2.1"))
 	})
 }
 

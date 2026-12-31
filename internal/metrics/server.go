@@ -35,6 +35,9 @@ const requestLimit = time.Minute
 // connectLimit bounds the connection to an exporter, and then its TLS handshake.
 const connectLimit = 5 * time.Second
 
+// refusalInterval is how often the refused credentials are logged, after the first.
+const refusalInterval = time.Minute
+
 const realm = `realm="Andaru metrics"`
 
 // followInterval is how often Run looks for addresses that came or went, as of a DHCP lease or of a virtual address
@@ -276,7 +279,7 @@ func authenticate(auth Auth, next http.Handler, log *slog.Logger) http.Handler {
 			ok = given && strings.EqualFold(scheme, "Bearer") && subtle.ConstantTimeCompare(got[:], digest[:]) == 1
 		}
 		if !ok {
-			if r.Header.Get("Authorization") != "" { // without one, a browser is about to ask for it
+			if r.Header.Get("Authorization") != "" { // without one, nothing was tried
 				refusals.add(r.RemoteAddr)
 			}
 			w.Header().Set("WWW-Authenticate", challenge)
@@ -313,7 +316,7 @@ func (l *refusalLog) add(remote string) {
 	}
 	l.counting = true
 	l.log.Warn("andaru-metrics: refused a wrong credential", "client", client)
-	time.AfterFunc(time.Minute, l.minuteEnds)
+	time.AfterFunc(refusalInterval, l.minuteEnds)
 }
 
 func (l *refusalLog) minuteEnds() {
@@ -322,6 +325,6 @@ func (l *refusalLog) minuteEnds() {
 	if l.counting = l.count > 0; l.counting {
 		l.log.Warn("andaru-metrics: refused more wrong credentials in the last minute", "count", l.count, "last_client", l.last)
 		l.count = 0
-		time.AfterFunc(time.Minute, l.minuteEnds)
+		time.AfterFunc(refusalInterval, l.minuteEnds)
 	}
 }
