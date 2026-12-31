@@ -3097,6 +3097,7 @@
   "engine.config.pfblockerng.credentialNotTaken": "A feed of this format takes no credential set. Remove it, or choose another format.",
   "engine.config.pfblockerng.credentialRequired": "Choose the credential set that the authentication or the headers use.",
   "engine.config.pfblockerng.credentialUnknown": "Expected an existing pfBlockerNG credential set.",
+  "engine.config.pfblockerng.crowdsecURL": "Expected an HTTP or HTTPS URL with a host, a valid port if any, and no username, password, query (?), fragment (#) or spaces.",
   "engine.config.pfblockerng.directionRequired": "Choose a direction: inbound, outbound or both.",
   "engine.config.pfblockerng.dnsListEmpty": "The group {list} is on and needs at least one entry that is on. Add a feed, or turn off the group.",
   "engine.config.pfblockerng.downloadFromNone": "0.0.0.0 and :: are not addresses of this firewall. Enter one of its addresses, or leave the field empty.",

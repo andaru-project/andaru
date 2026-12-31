@@ -733,6 +733,9 @@ func realized(value json.RawMessage) []byte {
 		delete(d, "pfblockerng")
 		// With no list and no CrowdSec on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
 		crowdsec, _ := p.IPSettings["crowdsec"].(map[string]any)
+		if crowdsec["enabled"] != true {
+			delete(p.IPSettings, "crowdsec") // Core is given nothing of one that is off
+		}
 		if p.DNSSettings.blocks() || slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) || crowdsec["enabled"] == true {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")

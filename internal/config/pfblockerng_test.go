@@ -307,9 +307,13 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"CrowdSec without a URL":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
 		"CrowdSec without a switch": {map[string]any{"crowdsec": map[string]any{"url": "http://c.example:8080", "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
 		"a CrowdSec URL with a login": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://u:p@c.example:8080", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", policyURLInvalid},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with a query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?x=1", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with a fragment": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/#a", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 		"a CrowdSec URL of no web server": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "ftp://c.example", "key": map[string]any{"secret": "ck"}}},
-			settings + "/crowdsec/url", policyURLInvalid},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
@@ -870,6 +874,20 @@ func TestPfBlockerNGCrowdSec(t *testing.T) {
 	}
 	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 0 {
 		t.Fatalf("realized with CrowdSec off and no list %+v", refs)
+	}
+	// Nor does one that is off wait for its key, or for an apply, while a list has Core run.
+	listed := s.Config.PfBlockerNG
+	listed.IPLists = []pfbIPList{{Enabled: true}}
+	if refs := listed.realizedSecrets(); len(refs) != 0 {
+		t.Errorf("Core is given the key of a CrowdSec that is off: %+v", refs)
+	}
+	moved := *listed.IPSettings
+	moved.CrowdSec = &pfbCrowdSec{URL: "https://other.example", Key: listed.IPSettings.CrowdSec.Key}
+	was, _ := json.Marshal(map[string]any{"pfblockerng": listed})
+	listed.IPSettings = &moved
+	now, _ := json.Marshal(map[string]any{"pfblockerng": listed})
+	if !bytes.Equal(realized(was), realized(now)) {
+		t.Error("a change of a CrowdSec that is off waits for an apply")
 	}
 	mustRun(t, &s, `{"operations":[`+settings(nil)+`]}`)
 	if s.Config.PfBlockerNG.IPSettings.CrowdSec != nil || s.Secrets.Scopes["core"]["ck"].Value != "" {

@@ -566,6 +566,9 @@ func (l *IPList) narrowed() bool {
 	})
 }
 
+// listOff is Core's word for the action of a list that is off.
+const listOff = "Disabled"
+
 // action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
 // list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
 // So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
@@ -573,7 +576,7 @@ func (l *IPList) narrowed() bool {
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
-		return "Disabled"
+		return listOff
 	case l.Action == "exempt":
 		return "Exempt"
 	case l.Action == "alias" || l.Action == "deny" && l.narrowed():

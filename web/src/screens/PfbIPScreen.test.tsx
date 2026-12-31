@@ -1287,7 +1287,8 @@ describe('PfbIPScreen', () => {
     save();
     expect(await screen.findByText('Enter the bouncer key, or clear the server\'s address.')).toBeInTheDocument();
     expect(bodies).toEqual([]);
-    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: 'hunter2' } });
+    // A key has no spaces, so those that came with a paste are left out.
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: ' hunter2\n' } });
     save();
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ ...base, crowdsec: { enabled: true, url: 'http://192.0.2.10:8080', key: { secret: expect.stringMatching(/^pfb_crowdsec_/), set: 'hunter2', expectedVersion: '0' } } });

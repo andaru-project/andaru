@@ -386,6 +386,8 @@ func TestCrowdSecSets(t *testing.T) {
 		`set crowdsec_v4 { type ipv4_addr; flags interval; auto-merge; comment "crowdsec"; }`,
 		`set crowdsec_v6 { type ipv6_addr; flags interval; auto-merge; comment "crowdsec"; }`,
 		`iifname @uplinks ip saddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`,
+		`oifname @uplinks ip daddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_reject comment "list:crowdsec"`,
+		`iifname @uplinks ip6 saddr @crowdsec_v6 counter name "crowdsec_v6" counter goto block_drop comment "list:crowdsec"`,
 		`oifname @uplinks ip6 daddr @crowdsec_v6 counter name "crowdsec_v6" counter goto block_reject comment "list:crowdsec"`,
 	} {
 		if !strings.Contains(f.Content, line) {

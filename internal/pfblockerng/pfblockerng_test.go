@@ -1400,6 +1400,15 @@ func TestCrowdSec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// With CrowdSec on and every list off, the file has no list that is on.
+	idle, err := Read(json.RawMessage(strings.ReplaceAll(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"crowdsec":{"enabled":true,"url":"http://c.example","key":{"secret":"ck"}},`, 1), `"enabled":true,"family"`, `"enabled":false,"family"`)))
+	if err != nil || idle == nil {
+		t.Fatalf("%v %v", idle, err)
+	}
+	listless, _ := idle.File(secrets, DNSOff)
+	if state, err := ReadFile([]byte(listless)); err != nil || !state.CrowdSec || state.Lists {
+		t.Errorf("the file's state with every list off: %+v %v", state, err)
+	}
 	kept, _ := off.File(map[string]secret.SecretValue{"ck": "bouncer-key"}, DNSOff)
 	if _, waits := off.Refs()["/pfblockerng/ipSettings/crowdsec/key"]; waits || strings.Contains(kept, "bouncer-key") || strings.Contains(kept, "c.example") {
 		t.Errorf("CrowdSec is off, and Core is given %v", parse(kept).Projections["crowdsec"].Values)

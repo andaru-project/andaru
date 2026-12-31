@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,6 +35,7 @@ const (
 	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
+	pfblockerngCrowdSecURL        msg.Key = "config.pfblockerng.crowdsecURL"
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
@@ -250,6 +252,9 @@ type pfbMaxMind struct {
 	LicenseKey *secretReference `json:"licenseKey"`
 }
 
+// crowdSecKeyPath is where the bouncer's key is in the settings.
+const crowdSecKeyPath = "/crowdsec/key"
+
 // pfbCrowdSec is the access to a CrowdSec server, whose decisions Core's bouncer keeps in two sets of their own.
 type pfbCrowdSec struct {
 	Enabled bool             `json:"enabled"`
@@ -320,7 +325,7 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 		out = append(out, channelSecret{"/proxy/password", s.Proxy.Password})
 	}
 	if s != nil && s.CrowdSec != nil && s.CrowdSec.Key != nil {
-		out = append(out, channelSecret{"/crowdsec/key", s.CrowdSec.Key})
+		out = append(out, channelSecret{crowdSecKeyPath, s.CrowdSec.Key})
 	}
 	return out
 }
@@ -357,6 +362,9 @@ func (p *pfbSettings) coreSecrets() []heldSecret {
 		}
 	}
 	for _, s := range p.IPSettings.secrets() {
+		if s.path == crowdSecKeyPath && !p.IPSettings.CrowdSec.Enabled {
+			continue // Core is given no key of a CrowdSec that is off
+		}
 		out = append(out, heldSecret{path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
 	}
 	return out
@@ -565,8 +573,11 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
 			}
 		}
-		if c := s.IPSettings.CrowdSec; c != nil && !aliasURL(c.URL) {
-			bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(policyURLInvalid))
+		// Core's bouncer takes no address with a query or a fragment, and Core's check does not look at it.
+		if c := s.IPSettings.CrowdSec; c != nil {
+			if u, err := url.Parse(c.URL); err != nil || !aliasURL(c.URL) || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+				bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(pfblockerngCrowdSecURL))
+			}
 		}
 	}
 }
