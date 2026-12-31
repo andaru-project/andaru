@@ -147,6 +147,8 @@ type handlerDeps struct {
 	syncAPI          http.Handler
 	retentionAPI     http.Handler
 	stateDir         string
+	// ruleNames are the names of the rules and port forwards by ID, for the firewall log.
+	ruleNames func(context.Context) (map[string]string, error)
 	// onTrial says why nothing may change (update.Refusal); nil is never.
 	onTrial func() *msg.Error
 }
@@ -276,7 +278,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			return
 		}
 		if r.URL.Path == logsPath {
-			serveLogs(w, r)
+			serveLogs(w, r, d.ruleNames)
 			return
 		}
 		if r.URL.Path == "/api/v1/openapi.json" {

@@ -488,8 +488,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			disconnect: func(ctx context.Context, ifname, cid string) error {
 				return runner.Realize(ctx, "openvpn-ctl", 0, "disconnect", ifname, cid)
 			}},
-		stateDir: stateDir,
-		onTrial:  onTrial,
+		stateDir:  stateDir,
+		ruleNames: savedRuleNames(store),
+		onTrial:   onTrial,
 	})
 	// The installer's seed: finished if its apply was confirmed while the engine was down, else saved and applied on a
 	// fresh box. Its save comes before the API serves anyone, so none of their saves precedes it.

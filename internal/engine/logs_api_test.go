@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -141,6 +142,93 @@ func TestParseJournalJSON(t *testing.T) {
 	}
 	if _, _, err := parseJournalJSON(strings.NewReader("{\"__REALTIME_TIMESTAMP\":\"x\"}\n"), 10); err == nil {
 		t.Error("a bad time passed")
+	}
+}
+
+// What the firewall log's fields say goes beside the entry's text, as far as the entry has them.
+func TestLogsFirewallFields(t *testing.T) {
+	const line = `{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"6","SYSLOG_IDENTIFIER":"andaru-firewall","MESSAGE":"m"`
+	for name, c := range map[string]struct{ fields, want string }{
+		"tcp": {`,"ANDARU_ACTION":"drop","ANDARU_RULE":"rul_1","ANDARU_DIRECTION":"input","ANDARU_DEVICE":"ens18","ANDARU_SOURCE":"198.51.100.7","ANDARU_DESTINATION":"203.0.113.9","ANDARU_PROTOCOL":"TCP","ANDARU_SOURCE_PORT":"40000","ANDARU_DESTINATION_PORT":"22"`,
+			`{"action":"drop","rule":"rul_1","direction":"input","interfaceIn":"ens18","source":"198.51.100.7","destination":"203.0.113.9","protocol":"TCP","sourcePort":40000,"destinationPort":22}`},
+		"IPv6 between networks, without ports": {`,"ANDARU_ACTION":"accept","ANDARU_RULE":"rul_1","ANDARU_DIRECTION":"forward","ANDARU_DEVICE":"ens18","ANDARU_DEVICE_OUT":"ens19","ANDARU_SOURCE":"2001:db8::7","ANDARU_DESTINATION":"2001:db8:1::9","ANDARU_PROTOCOL":"ICMPv6"`,
+			`{"action":"accept","rule":"rul_1","direction":"forward","interfaceIn":"ens18","interfaceOut":"ens19","source":"2001:db8::7","destination":"2001:db8:1::9","protocol":"ICMPv6"}`},
+		"port 0": {`,"ANDARU_ACTION":"drop","ANDARU_RULE":"policy:input","ANDARU_DIRECTION":"input","ANDARU_PROTOCOL":"UDP","ANDARU_SOURCE_PORT":"0","ANDARU_DESTINATION_PORT":"0"`,
+			`{"action":"drop","rule":"policy:input","direction":"input","protocol":"UDP","sourcePort":0,"destinationPort":0}`},
+		"a packet cut short": {`,"ANDARU_ACTION":"drop","ANDARU_RULE":"policy:input","ANDARU_DIRECTION":"input","ANDARU_DEVICE":"ens18"`,
+			`{"action":"drop","rule":"policy:input","direction":"input","interfaceIn":"ens18"}`},
+		"lost packets": {`,"ANDARU_LOST":"12"`, `{"lost":12}`},
+		"no fields":    {``, ``},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entries, _, err := parseJournalJSON(strings.NewReader(line+c.fields+"}\n"), 1)
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("%+v %v", entries, err)
+			}
+			got := ""
+			if entries[0].Firewall != nil {
+				raw, err := json.Marshal(entries[0].Firewall)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = string(raw)
+			}
+			if got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		})
+	}
+}
+
+// An entry holds a rule's ID. Its name is the one the rule has when the log is read, and only for who may read the
+// configuration.
+func TestLogsRuleNames(t *testing.T) {
+	orig := readJournal
+	t.Cleanup(func() { readJournal = orig })
+	var args []string
+	readJournal = func(_ context.Context, a []string, _ int) ([]logEntry, string, error) {
+		args = a
+		entry := func(id string) logEntry { return logEntry{Firewall: &firewallEntry{Action: "drop", Rule: id}} }
+		return []logEntry{entry("rul_1"), entry("pfw_1"), entry("rul_deleted"), entry("policy:input"), {Firewall: &firewallEntry{Lost: 3}}, {Message: "plain"}}, "", nil
+	}
+	saved, failure := map[string]string{"rul_1": "Allow LAN out", "pfw_1": "Web server"}, error(nil)
+	h := newHandlerWithDeps(handlerDeps{ruleNames: func(context.Context) (map[string]string, error) { return saved, failure }})
+	names := func(source string, caps ...authz.Capability) (names []string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/logs?source="+source, nil), caps...))
+		var page logsPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || len(page.Items) != 6 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		for _, e := range page.Items[:4] {
+			names = append(names, e.Firewall.RuleName)
+		}
+		return names
+	}
+	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); !slices.Equal(got, []string{"Allow LAN out", "Web server", "", ""}) {
+		t.Errorf("names %q", got)
+	}
+	if !slices.ContainsFunc(args, func(a string) bool {
+		return strings.HasPrefix(a, "--output-fields=") && strings.Contains(a, ",ANDARU_ACTION,") && strings.Contains(a, ",ANDARU_RULE,")
+	}) {
+		t.Errorf("args %q ask for no firewall fields", args)
+	}
+	saved = map[string]string{"rul_1": "LAN to anywhere"}
+	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); got[0] != "LAN to anywhere" {
+		t.Errorf("a renamed rule: %q", got)
+	}
+	if got := names("firewall", authz.LogsRead); !slices.Equal(got, make([]string, 4)) {
+		t.Errorf("names without configuration.read: %q", got)
+	}
+	// The log is readable while the configuration is not.
+	saved, failure = nil, errors.New("no store")
+	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); !slices.Equal(got, make([]string, 4)) {
+		t.Errorf("names without a store: %q", got)
+	}
+	// Any program may put such fields into the main journal, so they are the firewall log's alone.
+	if names("andaru", authz.LogsRead); slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "ANDARU_") }) {
+		t.Errorf("args %q ask another source for the firewall's fields", args)
 	}
 }
 
