@@ -121,6 +121,9 @@ describe('the pages while not every device was read', () => {
       expect(screen.queryByText(note)).not.toBeInTheDocument();
       expect(screen.queryByText('Could not be read')).not.toBeInTheDocument();
     }
+    // All were read, and there is none.
+    await open('/', {});
+    expect(health()).toHaveTextContent('No VLAN flow report yet');
     // The empty table says it itself.
     await open('/network/vlans', { devices: [router], unread: [failed] }, { flow: emptyFlow });
     expect(screen.queryByText(note)).not.toBeInTheDocument();
