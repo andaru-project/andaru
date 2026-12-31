@@ -29,7 +29,7 @@ func TestThePrimaryAddressIsTheFirstGiven(t *testing.T) {
 		for file, want := range map[string][]string{
 			"kea-dhcp4.conf": {`"subnet": "` + first.v4 + `.0/24"`, `"data": "` + first.v4 + `.1"`},
 			"kea-dhcp6.conf": {`"subnet": "` + first.v6 + `/64"`, `"data": "` + first.v6 + `1"`},
-			"lan.network":    {"DNS=" + first.v6 + "1\n"},
+			"lan.network":    {"DNS=" + first.v6 + "1\n", "Address=" + first.v4 + ".1/24\nAddress=" + second.v4 + ".1/24\nAddress=fe80::1/64\nAddress=" + first.v6 + "1/64\nAddress=" + second.v6 + "1/64\n"},
 		} {
 			content := ""
 			for _, f := range result.Files {
@@ -58,5 +58,18 @@ func TestMergeAddresses(t *testing.T) {
 		if got := strings.Join(mergeAddresses(strings.Fields(families[0]), strings.Fields(families[1])), " "); got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
+	}
+}
+
+// In recovery the web interface listens on a recovery segment's first address.
+func TestStaticAddressIsTheFirstGiven(t *testing.T) {
+	var s segment
+	s.Addressing.IPv6.Addresses = []string{"fe80::1/64", "fd00:9::1/64", "fd00:1::1/64"}
+	if got := staticAddress(s); got != "fd00:9::1" {
+		t.Errorf("IPv6 only: %s", got)
+	}
+	s.Addressing.IPv4.Addresses = []string{"192.0.2.7/24", "10.0.0.1/24"}
+	if got := staticAddress(s); got != "192.0.2.7" {
+		t.Errorf("both families: %s", got)
 	}
 }

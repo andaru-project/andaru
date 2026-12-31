@@ -76,14 +76,13 @@ func offered(useDNS string) []string {
 // address. The two are merged by their text, as they were when every address was sorted, so that addresses in that order
 // give the file they gave then.
 func mergeAddresses(v4, v6 []string) (out []string) {
-	for len(v4) > 0 && len(v6) > 0 {
-		if v4[0] < v6[0] {
-			out, v4 = append(out, v4[0]), v4[1:]
-		} else {
+	for _, a := range v4 {
+		for len(v6) > 0 && v6[0] < a {
 			out, v6 = append(out, v6[0]), v6[1:]
 		}
+		out = append(out, a)
 	}
-	return slices.Concat(out, v4, v6)
+	return append(out, v6...)
 }
 
 // addressing renders one link's segment. ppp marks a pppd-owned interface:

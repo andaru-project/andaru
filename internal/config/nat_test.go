@@ -232,9 +232,13 @@ func TestOneToOneTakesManagementAddress(t *testing.T) {
 		setup  func(d map[string]any) // more settings
 		key    msg.Key                // empty: accepted
 	}{
-		"secondary address":    {fields: map[string]any{"external": "192.0.2.8"}, key: natRangeHoldsManagement},
-		"range over it":        {fields: map[string]any{"external": "192.0.2.8/31", "internal": "198.18.0.30/31"}, key: natRangeHoldsManagement},
-		"primary address":      {fields: map[string]any{"external": "192.0.2.7"}, key: natRangeHoldsGateway},
+		"secondary address": {fields: map[string]any{"external": "192.0.2.8"}, key: natRangeHoldsManagement},
+		"range over it":     {fields: map[string]any{"external": "192.0.2.8/31", "internal": "198.18.0.30/31"}, key: natRangeHoldsManagement},
+		"primary address":   {fields: map[string]any{"external": "192.0.2.7"}, key: natRangeHoldsGateway},
+		"primary by its place, not its text": {fields: map[string]any{"external": "192.0.2.8"}, key: natRangeHoldsGateway,
+			setup: func(d map[string]any) { v4(d, 1)["addresses"] = []any{"192.0.2.8/24", "192.0.2.7/24"} }},
+		"secondary by its place, not its text": {fields: map[string]any{"external": "192.0.2.7"}, key: natRangeHoldsManagement,
+			setup: func(d map[string]any) { v4(d, 1)["addresses"] = []any{"192.0.2.8/24", "192.0.2.7/24"} }},
 		"reflected":            {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: natRangeHoldsManagement},
 		"not management zone":  {fields: map[string]any{"external": "192.0.2.8", "zone": "wan"}},
 		"disabled":             {fields: map[string]any{"external": "192.0.2.8", "enabled": false}},

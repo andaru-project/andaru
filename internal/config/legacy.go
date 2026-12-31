@@ -89,33 +89,24 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 			return d, 0, nil, nil, schemaErrors(err)
 		}
 	}
-	m, ok := instance.(map[string]any)
-	if !ok {
-		return d, 0, nil, nil, errInvalidJSON
-	}
-	step := func(from int) error {
+	m := instance.(map[string]any) // an object: it unmarshalled into head, and null has no schema version
+	for from := head.SchemaVersion; from < schemaVersion; from++ {
 		met, err := decide(m, from, answers)
-		questions = append(questions, met...)
-		return err
-	}
-	if head.SchemaVersion < legacyTarget {
-		for from := head.SchemaVersion; from < legacyTarget; from++ {
-			if err = step(from); err != nil {
-				return d, 0, nil, nil, err
-			}
+		if err != nil {
+			return d, 0, nil, nil, err
 		}
-		origin = upgradeLegacy(m)
-		if len(origin) > 0 {
+		questions = append(questions, met...)
+		if from != legacyTarget-1 {
+			continue
+		}
+		if origin = upgradeLegacy(m); len(origin) > 0 {
 			if err = dropNeverMatching(m, origin); err != nil {
 				return d, 0, nil, nil, err
 			}
 		}
 	}
-	if err = step(legacyTarget); err != nil {
-		return d, 0, nil, nil, err
-	}
 	upgradeSortedAddresses(m)
-	upgraded, err := json.Marshal(m)
+	upgraded, err := canonical(m) // as documents are saved: json.Marshal escapes <, > and &, which could take one past its limit
 	if err != nil {
 		return d, 0, nil, nil, err
 	}
@@ -129,7 +120,7 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 // engine before rendered no line for it. The half that keeps the legacy rule's ID is never such a half: it is
 // the one with the zones.
 func dropNeverMatching(m map[string]any, origin map[string]string) error {
-	upgraded, err := json.Marshal(m)
+	upgraded, err := canonical(m)
 	if err != nil {
 		return err
 	}
@@ -218,11 +209,7 @@ func upgradeSortedAddresses(m map[string]any) {
 		segment, _ := s.(map[string]any)
 		addressing, _ := segment["addressing"].(map[string]any)
 		for _, family := range []string{"ipv4", "ipv6"} {
-			slices.SortFunc(list(addressing[family], "addresses"), func(a, b any) int {
-				x, _ := a.(string)
-				y, _ := b.(string)
-				return strings.Compare(x, y)
-			})
+			slices.SortFunc(list(addressing[family], "addresses"), func(a, b any) int { return strings.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
 		}
 	}
 	for _, f := range list(m["pfblockerng"], "ipFeeds") {

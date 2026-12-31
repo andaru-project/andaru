@@ -516,7 +516,7 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
                       <NativeSelect label={t('interfaces.editor.ipv4Method')} description={managed ? t('interfaces.editor.ipv4Managed') : undefined} data={draft.ipv4Mode ? modes4 : [placeholderOption, ...modes4]} value={draft.ipv4Mode} error={errors.get('ipv4')} onChange={(event) => set({ ipv4Mode: event.currentTarget.value })} />
                       {draft.ipv4Mode === 'static' && (
                         <>
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv4Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder="192.168.2.1/24" value={draft.ipv4Addresses} error={errors.get('ipv4Addresses')} onChange={(event) => set({ ipv4Addresses: event.currentTarget.value })} />
+                          <TextInput classNames={mono} label={t('interfaces.editor.ipv4Addresses')} description={t('interfaces.editor.ipv4Addresses.description')} required placeholder="192.168.2.1/24" value={draft.ipv4Addresses} error={errors.get('ipv4Addresses')} onChange={(event) => set({ ipv4Addresses: event.currentTarget.value })} />
                           {/* Management has no gateway: the field shows there only to clear one it opened with, and stays while it is cleared. */}
                           {(!managed || Boolean(segment?.value.addressing.ipv4.gateway?.trim())) && <TextInput classNames={mono} label={t('interfaces.editor.ipv4Gateway')} description={managed ? t('interfaces.editor.gateway.managed') : t('interfaces.editor.gateway.description')} placeholder={managed ? undefined : '203.0.113.1'} value={draft.ipv4Gateway} error={errors.get('ipv4Gateway')} onChange={(event) => set({ ipv4Gateway: event.currentTarget.value })} />}
                         </>
@@ -528,7 +528,7 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
                       <NativeSelect label={t('interfaces.editor.ipv6Method')} description={managed ? t('interfaces.editor.ipv6Managed') : undefined} data={draft.ipv6Mode ? modes6 : [placeholderOption, ...modes6]} value={draft.ipv6Mode} error={errors.get('ipv6')} onChange={(event) => set({ ipv6Mode: event.currentTarget.value })} />
                       {draft.ipv6Mode === 'static' && (
                         <>
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />
+                          <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.ipv6Addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />
                           {(!managed || Boolean(segment?.value.addressing.ipv6.gateway?.trim())) && <TextInput classNames={mono} label={t('interfaces.editor.ipv6Gateway')} description={managed ? t('interfaces.editor.gateway.managed') : t('interfaces.editor.gateway.description')} placeholder={managed ? undefined : examples.ipv6Gateway} value={draft.ipv6Gateway} error={errors.get('ipv6Gateway')} onChange={(event) => set({ ipv6Gateway: event.currentTarget.value })} />}
                         </>
                       )}
