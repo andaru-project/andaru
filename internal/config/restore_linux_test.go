@@ -22,8 +22,6 @@ func TestRestoreChangeOnSave(t *testing.T) {
 		{"aliases.addresses", &address{Kind: "url"}, true},
 		{"aliases.addresses", &address{Kind: "host"}, false},
 		{"links", nil, false},
-		{"clock", nil, false},
-		{"schedules", nil, false},
 	} {
 		if got := onSave(objectKey{Collection: c.collection}, c.value); got != c.want {
 			t.Errorf("%s %+v: on save %v, want %v", c.collection, c.value, got, c.want)

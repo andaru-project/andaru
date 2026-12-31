@@ -1694,6 +1694,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			return x.Name
 		case *route:
 			return x.Name
+		case *schedule:
+			return x.Name
 		case *wireguardInterface:
 			return x.Name
 		case *ipsecConnection:

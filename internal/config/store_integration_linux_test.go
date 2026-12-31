@@ -1142,3 +1142,43 @@ func TestLogSettingsPersist(t *testing.T) {
 		t.Fatalf("deleted logs remain: %s %v", snap.Value, e)
 	}
 }
+
+// A Schedule and the time zone are saved, replaced and deleted, and the history names each change.
+func TestSchedulesPersist(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	zero := Version("0")
+	saved, e := s.Save(ctx, systemRootActor, Changes{Operations: []Operation{
+		{Op: "create", Collection: "schedules", LocalID: "night", Value: json.RawMessage(`{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`)},
+		{Op: "replace", Collection: "clock", ExpectedVersion: &zero, Value: json.RawMessage(`{"timeZone":"Europe/Amsterdam"}`)},
+	}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := saved.Created["night"]
+	night, _, e := s.Get(ctx, "schedules", id)
+	if e != nil || !strings.Contains(string(night.Value), `"22:00"`) {
+		t.Fatalf("schedule %s %v", night.Value, e)
+	}
+	clock, _, e := s.Get(ctx, "clock", "clock")
+	if e != nil || string(clock.Value) != `{"timeZone":"Europe/Amsterdam"}` {
+		t.Fatalf("clock %s %v", clock.Value, e)
+	}
+	saved, e = s.Save(ctx, systemRootActor, Changes{Operations: []Operation{
+		{Op: "replace", Collection: "schedules", ID: id, ExpectedVersion: &night.Version, Value: json.RawMessage(`{"name":"Late","ranges":[{"weekdays":[1],"start":"23:00","end":"06:00"}]}`)},
+		{Op: "replace", Collection: "clock", ExpectedVersion: &clock.Version, Value: json.RawMessage(`{"timeZone":"UTC"}`)},
+	}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Save(ctx, systemRootActor, Changes{Operations: []Operation{
+		{Op: "delete", Collection: "schedules", ID: id, ExpectedVersion: &saved.SavedVersion},
+		{Op: "delete", Collection: "clock", ExpectedVersion: &saved.SavedVersion},
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	snap, e := s.Snapshot(ctx)
+	if e != nil || strings.Contains(string(snap.Value), `"schedules"`) || strings.Contains(string(snap.Value), `"clock"`) {
+		t.Fatalf("deleted objects remain: %s %v", snap.Value, e)
+	}
+}

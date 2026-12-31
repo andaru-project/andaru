@@ -832,7 +832,7 @@ printf '%s\n' '{"name":"School nights","ranges":[{"weekdays":[1,2,3,4,7],"start"
 ```
 
 - **Fields:** `ranges` holds 1 to 64 ranges. Each has its `weekdays`, from 1 for Monday to 7 for Sunday, and the times `start` and `end`, both `HH:MM` from `00:00` to `23:59`. A range starts on each of its weekdays. An `end` that is not after `start` is on the next day, so a range from `00:00` to `00:00` is the whole day.
-- **Time zone:** `timeZone` is an IANA name such as `Europe/Amsterdam`; without the singleton it is UTC. The operating system and its logs always stay in UTC, and the web interface shows times in the zone each person chose.
+- **Time zone:** `timeZone` is `UTC` or an IANA name of the form Area/Location, such as `Europe/Amsterdam`; without the singleton it is UTC. The operating system and its logs always stay in UTC, and the web interface shows times in the zone each person chose.
 - **Not used yet:** no setting names a Schedule yet, so saving one, or the time zone, needs no apply.
 
 ### Saved version history

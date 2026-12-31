@@ -568,16 +568,16 @@ func TestConfigOrder(t *testing.T) {
 
 func TestConfigFilterCollections(t *testing.T) {
 	for args, want := range map[string]ctlRequest{
-		"config list rules":               {method: "GET", path: "/api/v1/config/rules", kind: "collection"},
-		"config create aliases/addresses": {method: "POST", path: "/api/v1/config/aliases/addresses", kind: "object"},
-		"config get management":           {method: "GET", path: "/api/v1/config/management", kind: "singleton"},
-		"config list schedules":           {method: "GET", path: "/api/v1/config/schedules", kind: "collection"},
-		"config get schedules sch_00000001-0000-4000-8000-000000000001": {method: "GET", path: "/api/v1/config/schedules/sch_00000001-0000-4000-8000-000000000001", kind: "object"},
-		"config get clock":               {method: "GET", path: "/api/v1/config/clock", kind: "singleton"},
-		"config get system":              {method: "GET", path: "/api/v1/config/system", kind: "singleton"},
-		"config replace --version 0 dns": {method: "PUT", path: "/api/v1/config/dns", kind: "singleton", tag: `"dns.0"`},
-		"config create dhcp":             {method: "POST", path: "/api/v1/config/dhcp", kind: "object"},
+		"config list rules":                                                 {method: "GET", path: "/api/v1/config/rules", kind: "collection"},
+		"config create aliases/addresses":                                   {method: "POST", path: "/api/v1/config/aliases/addresses", kind: "object"},
+		"config get management":                                             {method: "GET", path: "/api/v1/config/management", kind: "singleton"},
+		"config list schedules":                                             {method: "GET", path: "/api/v1/config/schedules", kind: "collection"},
+		"config get clock":                                                  {method: "GET", path: "/api/v1/config/clock", kind: "singleton"},
+		"config get system":                                                 {method: "GET", path: "/api/v1/config/system", kind: "singleton"},
+		"config replace --version 0 dns":                                    {method: "PUT", path: "/api/v1/config/dns", kind: "singleton", tag: `"dns.0"`},
+		"config create dhcp":                                                {method: "POST", path: "/api/v1/config/dhcp", kind: "object"},
 		"config get dhcp dhp_00000001-0000-4000-8000-000000000001":          {method: "GET", path: "/api/v1/config/dhcp/dhp_00000001-0000-4000-8000-000000000001", kind: "object"},
+		"config get schedules sch_00000001-0000-4000-8000-000000000001":     {method: "GET", path: "/api/v1/config/schedules/sch_00000001-0000-4000-8000-000000000001", kind: "object"},
 		"config replace --version 0 nat/outbound":                           {method: "PUT", path: "/api/v1/config/nat/outbound", kind: "singleton", tag: `"nat.outbound.0"`},
 		"config get aliases/ports svc_00000001-0000-4000-8000-000000000001": {method: "GET", path: "/api/v1/config/aliases/ports/svc_00000001-0000-4000-8000-000000000001", kind: "object"},
 	} {

@@ -12,14 +12,10 @@ const (
 	schB = "sch_00000002-0000-4000-8000-000000000002"
 )
 
-func scheduleFixture(t *testing.T, schedules ...map[string]any) map[string]any {
+func scheduleFixture(t *testing.T, schedules ...any) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
-	list := []any{}
-	for _, s := range schedules {
-		list = append(list, s)
-	}
-	d["schedules"] = list
+	d["schedules"] = append([]any{}, schedules...)
 	return d
 }
 
@@ -94,6 +90,22 @@ func TestScheduleCollection(t *testing.T) {
 	}
 }
 
+// A rename to a taken name is refused at the name the change gives, whichever of the two Schedules comes first.
+func TestScheduleRenamedToATakenName(t *testing.T) {
+	s := seededState(t)
+	value := func(name string) string {
+		return `{"name":"` + name + `","ranges":[{"weekdays":[1],"start":"09:00","end":"17:00"}]}`
+	}
+	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"schedules","localId":"a","value":`+value("A")+`},{"op":"create","collection":"schedules","localId":"b","value":`+value("B")+`}]}`)
+	for local, taken := range map[string]string{"a": "B", "b": "A"} {
+		_, err := run(t, &s, `{"operations":[{"op":"replace","collection":"schedules","id":"`+p.Created[local]+`","expectedVersion":"`+string(s.Version)+`","value":`+value(taken)+`}]}`)
+		f := requireFault(t, err, "VALIDATION_FAILED")
+		if len(f.Details) != 1 || f.Details[0].Path != "/operations/0/value/name" || f.Details[0].Key != string(objectNameExists) {
+			t.Errorf("%s renamed %s: %+v", local, taken, f.Details)
+		}
+	}
+}
+
 func TestClock(t *testing.T) {
 	s := seededState(t)
 	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"clock","expectedVersion":"0","value":{"timeZone":"Europe/Amsterdam"}}]}`)
@@ -104,8 +116,14 @@ func TestClock(t *testing.T) {
 	if s.Config.Clock != nil {
 		t.Fatalf("clock left: %+v", s.Config.Clock)
 	}
+	for _, zone := range []string{"UTC", "America/Argentina/Buenos_Aires", "Etc/GMT+5"} {
+		d := fixtureMap(t)
+		d["clock"] = map[string]any{"timeZone": zone}
+		accepted(t, d)
+	}
 	// Go takes the empty name for UTC and Local for the host's own zone: neither names one.
-	for _, zone := range []string{"", "Local", "Europe/Atlantis", "../etc/passwd", "Europe/Amsterdam\n"} {
+	// Nor does a file that only the host's own zone database holds, and a path that is no name.
+	for _, zone := range []string{"", "Local", "localtime", "posixrules", "Factory", "./UTC", "Europe//Amsterdam", "Europe/Atlantis", "../etc/passwd", "Europe/Amsterdam\n"} {
 		d := fixtureMap(t)
 		d["clock"] = map[string]any{"timeZone": zone}
 		refusedAt(t, d, "/clock/timeZone")

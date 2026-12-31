@@ -2,14 +2,19 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"time"
-	_ "time/tzdata" // the zones do not depend on the image's package
+	_ "time/tzdata" // the zones, where the image has none
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // clockZoneUnknown is the message key of a time zone that does not exist.
 const clockZoneUnknown msg.Key = "config.clock.zoneUnknown"
+
+// zoneName is the form of an IANA zone's name, Area/Location, or UTC. The host's zone database holds other files that Go would
+// load too, such as localtime.
+var zoneName = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z]+(/[A-Z][A-Za-z0-9_+-]*)+)$`)
 
 // clockSettings are the box's time zone, by its IANA name, which Schedules follow; UTC without them. The operating system and
 // its logs stay in UTC.
@@ -49,8 +54,7 @@ func validateSchedules(d *declaration) []FieldError {
 		seen[s.ID], seen["name:"+s.Name] = true, true
 	}
 	if d.Clock != nil {
-		// Go reads Local as the host's own zone.
-		if _, err := time.LoadLocation(d.Clock.TimeZone); err != nil || d.Clock.TimeZone == "Local" {
+		if _, err := time.LoadLocation(d.Clock.TimeZone); err != nil || !zoneName.MatchString(d.Clock.TimeZone) {
 			out = append(out, fieldError("/clock/timeZone", msg.New(clockZoneUnknown)))
 		}
 	}

@@ -193,7 +193,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/status/vpn/wireguard": {"get", "head"}, "/api/v1/vpn/wireguard/keypair": {"post"}, "/api/v1/vpn/wireguard/{id}/peers/{peerId}/config": {"post"},
 		"/api/v1/config/vpn/ipsec": {"get", "head", "post"}, "/api/v1/config/vpn/ipsec/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/status/vpn/ipsec": {"get", "head"}, "/api/v1/vpn/ipsec/{id}/initiate": {"post"}, "/api/v1/vpn/ipsec/{id}/terminate": {"post"},
-		"/api/v1/config/upnp": {"get", "head", "put", "delete"}, "/api/v1/config/metrics": {"get", "head", "put", "delete"}, "/api/v1/config/logs": {"get", "head", "put", "delete"}, "/api/v1/config/system": {"get", "head", "put", "delete"}, "/api/v1/config/oidc": {"get", "head", "put", "delete"}, "/api/v1/logs": {"get", "head"}, "/api/v1/status/upnp": {"get", "head"}, "/api/v1/upnp/mappings/clear": {"post"},
+		"/api/v1/config/upnp": {"get", "head", "put", "delete"}, "/api/v1/config/metrics": {"get", "head", "put", "delete"}, "/api/v1/config/logs": {"get", "head", "put", "delete"}, "/api/v1/config/system": {"get", "head", "put", "delete"}, "/api/v1/config/oidc": {"get", "head", "put", "delete"}, "/api/v1/config/clock": {"get", "head", "put", "delete"}, "/api/v1/logs": {"get", "head"}, "/api/v1/status/upnp": {"get", "head"}, "/api/v1/upnp/mappings/clear": {"post"},
 		"/api/v1/config/vpn/openvpn": {"get", "head", "post"}, "/api/v1/config/vpn/openvpn/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/status/vpn/openvpn": {"get", "head"}, "/api/v1/vpn/openvpn/{id}/client-profile": {"post"}, "/api/v1/vpn/openvpn/import-profile": {"post"}, "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"post"},
 		"/api/v1/config/ddns": {"get", "head", "post"}, "/api/v1/config/ddns/{id}": {"get", "head", "put", "delete"},
@@ -658,12 +658,14 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	rule := `{"name":"a","enabled":true,"action":"accept","from":{"zones":[],"addresses":[]},"to":{"zones":[],"addresses":[]},"ports":[],"log":false}`
 	for _, body := range []string{rule, `{"name":"nas","kind":"host","address":"192.0.2.10"}`, `{"name":"dns","protocol":"udp","ports":["53"]}`,
-		`{"segment":"seg_00000001-0000-4000-8000-000000000001"}`, `{"mode":"automatic"}`} {
+		`{"segment":"seg_00000001-0000-4000-8000-000000000001"}`, `{"mode":"automatic"}`,
+		`{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`, `{"timeZone":"Europe/Amsterdam"}`} {
 		conforms("objectWrite", body)
 	}
 	for path, body := range map[string]string{
 		"/api/v1/config/rules": rule, "/api/v1/config/aliases/addresses": `{"name":"nas","kind":"host","address":"192.0.2.10"}`,
 		"/api/v1/config/aliases/ports":       `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/schedules":           `{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`,
 		"/api/v1/config/pfblockerng/hooks":   `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
 		"/api/v1/config/pfblockerng/scripts": `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
 	} {

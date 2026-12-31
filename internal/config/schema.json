@@ -1426,6 +1426,12 @@
         },
         {
           "$ref": "#/$defs/routeWrite"
+        },
+        {
+          "$ref": "#/$defs/scheduleWrite"
+        },
+        {
+          "$ref": "#/$defs/clockSettings"
         }
       ]
     },
