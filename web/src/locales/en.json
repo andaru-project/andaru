@@ -1141,6 +1141,8 @@
   "changes.awaiting.deadlineLeft": "{deadline} ({remaining} left)",
   "changes.awaiting.live": "Apply {id} of saved version {version} is live. The firewall rolls back at {deadline} unless it is confirmed.",
   "changes.awaiting.lost": "Connection lost: the firewall will roll back at {deadline} unless this apply is confirmed. Its state is unknown until the firewall answers again.",
+  "changes.awaiting.show": "Go to it",
+  "changes.awaiting.top": "An apply waits for confirmation.",
   "changes.collectionOrder": "{collection} order",
   "changes.column.field": "Field",
   "changes.column.live": "Live",

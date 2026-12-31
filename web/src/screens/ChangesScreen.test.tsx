@@ -85,7 +85,11 @@ it('applies the reviewed version with the chosen confirmation window', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
   expect(JSON.parse(String(post?.[1]?.body))).toEqual({ savedVersion: '5', confirmTimeoutSeconds: 300 });
-  expect(await screen.findByText('Apply 2: Awaiting confirmation.')).toBeInTheDocument();
+  // Where the button was, before the shell has read of the apply, and with the focus: a second Enter confirms nothing.
+  expect(await screen.findByRole('heading', { name: 'Awaiting confirmation' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument();
+  await userEvent.tab();
+  expect(screen.getByRole('button', { name: 'Confirm' })).toHaveFocus();
   expect(onChanged).toHaveBeenCalled();
 });
 
@@ -160,14 +164,11 @@ it('says which version was refused while it shows the newer one to check', async
   expect(screen.getByText('The network preview of saved version 6 found nothing to report.')).toBeInTheDocument();
 });
 
-it('takes the focus for a refusal when the browser took it from the disabled button', async () => {
+it('takes the focus for a refusal, which went with the button', async () => {
   let refuse: (response: Response) => void = () => {};
   routes({ 'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }) });
   show(unapplied);
-  const button = await screen.findByRole('button', { name: 'Apply saved version 5' });
-  await userEvent.click(button);
-  // jsdom leaves it there.
-  act(() => button.blur());
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
   expect(await screen.findByRole('alert')).toHaveFocus();
 });
@@ -225,9 +226,9 @@ it('shows a refusal without taking the focus from whoever went elsewhere, also w
     '/api/v1/applies': () => jsonResponse(200, applied ? { ...live, unapplied: false } : live),
     'POST /api/v1/applies': () => new Promise<Response>((resolve) => { refuse = resolve; }),
   });
-  show(unapplied);
+  show(unapplied, { who: session(['configuration.read', 'configuration.write', 'configuration.apply', 'configuration.confirm']) });
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  const elsewhere = screen.getByRole('radio', { name: '300 seconds' });
+  const elsewhere = await screen.findByRole('textbox');
   act(() => elsewhere.focus());
   await act(async () => { refuse(failure(409, 'APPLY_IN_PROGRESS', 'Apply 7 is awaiting confirmation; confirm it or roll it back first.')()); });
   expect(await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
@@ -306,12 +307,12 @@ it('shows only the error when the review cannot load', async () => {
   expect(screen.queryByRole('button', { name: /Apply saved version/ })).not.toBeInTheDocument();
 });
 
-it('disables Apply while the apply runs', async () => {
+it('shows the apply that runs in place of Apply', async () => {
   routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
   const { rerender } = show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /^Apply saved version/ })).not.toBeInTheDocument();
   expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
   // The shell hears of the apply while its checks run: the tab that applies keeps one status, its own.
   rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '5' });
@@ -331,7 +332,7 @@ it('names the version it sent while the apply runs, after a reload reviews a new
   head = '6';
   rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '6' });
   await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
-  expect(await screen.findByRole('button', { name: 'Apply saved version 6' })).toBeDisabled();
+  expect(await screen.findByText('Saved version 6 by admin', { exact: false })).toBeInTheDocument();
   expect(screen.getByRole('status', { name: 'Applying' })).toHaveTextContent('Applying saved version 5.');
   expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
@@ -352,6 +353,39 @@ it('blocks the apply on a preview error and lists its path', async () => {
 
 const awaitingApplies = { pointers: { ...pointers, confirmed: '1', live: '2', pending: '2' }, unapplied: false, items: [apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation', deadline: '2026-11-21T12:05:00Z' }), apply({})] };
 const awaiting: ChangeState = { applies: awaitingApplies, head: '5' };
+
+it('leaves the focus elsewhere when the apply is accepted, and says it as a status then', async () => {
+  let accept: (response: Response) => void = () => {};
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>((resolve) => { accept = resolve; }) });
+  show(unapplied, { who: session(['configuration.read', 'configuration.write', 'configuration.apply', 'configuration.confirm']) });
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const elsewhere = await screen.findByRole('textbox');
+  act(() => elsewhere.focus());
+  await act(async () => { accept(jsonResponse(200, apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' }))); });
+  const heading = await screen.findByRole('heading', { name: 'Awaiting confirmation' });
+  expect(elsewhere).toHaveFocus();
+  expect(heading.closest('[role=status]')).toHaveTextContent(/^Awaiting confirmation$/);
+});
+
+it('says at the top of a page opened during the wait that an apply waits, and leads to it', async () => {
+  routes({ '/api/v1/applies': awaitingApplies });
+  show(awaiting);
+  const heading = await screen.findByRole('heading', { name: 'Awaiting confirmation' });
+  expect(heading).not.toHaveFocus();
+  // The countdown ticks outside of every status, or a screen reader would hear each second.
+  expect(screen.getByText(/The firewall rolls back at/).closest('[role=status], [role=alert]')).toBeNull();
+  await userEvent.click(within(screen.getByRole('note')).getByRole('button', { name: 'Go to it' }));
+  expect(heading).toHaveFocus();
+});
+
+it('shows an apply that failed beside the Apply button', async () => {
+  routes({ 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
+  show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const failed = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  expect(failed).toHaveTextContent('Apply 2: Rolled back.');
+  expect(failed).toHaveFocus();
+});
 
 it('confirms an apply awaiting confirmation and reports the server answer', async () => {
   const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/confirmation': apply({ id: '2', savedVersion: '5', state: 'confirmed' }) });
