@@ -45,7 +45,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if skopeo inspect --raw "docker://$REF" >/dev/null 2>&1; then
+          if skopeo inspect --retry-times 3 --raw "docker://$REF" >/dev/null 2>&1; then
             echo "::notice::$REF exists"
             exit 0
           fi
@@ -53,6 +53,7 @@ jobs:
             echo "::error::$REF does not exist and a fork cannot publish it: a maintainer must push this .github/ci change from a branch of this repository first"
             exit 1
           fi
+          sh scripts/ci/pull.sh .github/ci/Containerfile
           podman build -f .github/ci/Containerfile -t "$REF" .github/ci
           podman push "$REF"
 
@@ -78,6 +79,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sh scripts/ci/pull.sh "$REF"
           c=$(podman create "$REF" none)
           podman cp "$c:/tools" "$RUNNER_TEMP/tools"
           podman rm "$c"
@@ -225,6 +227,7 @@ jobs:
           # The PPPoE session test needs the kernel's PPP, the IPsec one its ESP, the
           # firewall log's its netlink group; a container cannot load modules.
           sudo modprobe -a ppp_generic pppoe esp4 xfrm_user nfnetlink_log
+          sudo sh scripts/ci/pull.sh registry.fedoraproject.org/fedora:44
           sudo podman run --rm --privileged --network host -v "$art:$art" -v "$PWD/scripts/ci:/ci:ro" \
             registry.fedoraproject.org/fedora:44 sh /ci/root-tests.sh "$art"
 
@@ -250,6 +253,7 @@ jobs:
           VERSION: 0.0.0-pr${{ github.event.pull_request.number || '0' }}
         run: |
           set -eu
+          sh scripts/ci/pull.sh image/Containerfile
           podman build -f image/Containerfile --build-arg VERSION="$VERSION" -t andaru:ci .
           sh scripts/ci/rechunk.sh andaru:ci
           sh scripts/ci/image-smoke.sh andaru:ci "$VERSION"
@@ -277,6 +281,7 @@ jobs:
           HASS_ARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || matrix.arch }}
         run: |
           set -eu
+          sh scripts/ci/pull.sh packaging/netplane/Containerfile
           podman build -f packaging/netplane/Containerfile --build-arg VERSION="$VERSION" -t netplane:ci .
           podman build -f packaging/netplane/Containerfile --target ha --build-arg VERSION="$VERSION" --build-arg HASS_ARCH="$HASS_ARCH" -t netplane-ha:ci .
           sh scripts/ci/netplane-smoke.sh netplane:ci "$VERSION" netplane-ha:ci
