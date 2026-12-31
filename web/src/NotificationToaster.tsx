@@ -181,7 +181,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
 
   const politeToasts = toasts.filter((toast) => toast.severity !== 'critical');
   const assertiveToasts = toasts.filter((toast) => toast.severity === 'critical');
-  // The stack hangs from the header, so on a short screen its end is cut off: the critical ones and the newest come first.
+  // The stack hangs from the top, so on a short screen its end is cut off: the critical ones and the newest come first.
   const shownToasts = [...politeToasts, ...assertiveToasts].reverse();
 
   return (

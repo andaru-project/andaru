@@ -1084,8 +1084,10 @@ main h2:focus-visible {
 }
 
 /* Live notification toast stack: strict-CSP safe, severity accent along the left edge. It has no height and
-   takes no gap in the page, and stays below the header when the page is scrolled. */
+   takes no gap in the page. It stays below the header when the page is scrolled, and starts at the middle of the
+   screen at the latest, however many notices are above it. */
 .notification-toasts {
+  bottom: 50%;
   height: 0;
   margin-bottom: calc(-1 * var(--mantine-spacing-md));
   position: sticky;

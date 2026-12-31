@@ -118,7 +118,7 @@ it('shows a toast below the header, and under its menus and the navigation', () 
   expect(read('src/styles.css')).toMatch(/\n@media \(max-width: 37\.4375em\) \{\s*\.notification-toast-stack \{\s*max-width: none;/);
   // Beside the link, a press does nothing.
   expect(rule('notification-toast-open')).toMatch(/align-self: flex-start;/);
-  expect(place).toMatch(/\n  height: 0;[^}]*\n  position: sticky;\n  top: calc\(var\(--app-shell-header-height\)/);
+  expect(place).toMatch(/\n  bottom: 50%;\n  height: 0;\n  margin-bottom: calc\(-1 \* var\(--mantine-spacing-md\)\);\n  position: sticky;\n  top: calc\(var\(--app-shell-header-height\)/);
   const app = /--mantine-z-index-app: (\d+)/.exec(readFileSync('node_modules/@mantine/core/styles.css', 'utf8'))?.[1];
   expect(Number(/z-index: (\d+)/.exec(place ?? '')?.[1])).toBeLessThan(Number(app));
 });
