@@ -9,12 +9,21 @@ Please report a vulnerability in private, not in a public issue or pull request:
 
 Only you and the maintainers can read the report, and it is the place where we answer.
 
+If you cannot use GitHub, email [security@andaru.io](mailto:security@andaru.io).
+
 Please include:
 
 - what an attacker can do, and what they need for it: a place on the LAN or the WAN, an account, an add-on
 - the steps to reproduce it
 - the Andaru version, and whether it is the appliance or standalone Netplane
 - your configuration as far as it matters, **without passwords, keys or tokens**
+
+### Response timeline
+
+- We will acknowledge receipt of your report **within 48 hours**.
+- We aim to provide an initial assessment **within 7 days**.
+- We will work with you to understand and resolve the issue as quickly as possible.
+- Once a fix is ready, we will coordinate a disclosure timeline with you.
 
 We publish the vulnerability once a release has the fix, and name you if you want that.
 
