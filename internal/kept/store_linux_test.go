@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -112,6 +113,31 @@ func TestKeptModes(t *testing.T) {
 	if err = s.Put(ctx, "first", []byte("again"), false); err == nil {
 		t.Fatal("second first write succeeded")
 	}
+}
+
+// Two saves can end at the same moment: neither may fail, nor leave the copy empty or missing.
+func TestPutsAtTheSameTime(t *testing.T) {
+	s, err := OpenIn(filepath.Join(t.TempDir(), "kept"), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Put(context.Background(), "last-lan", []byte("body"), true); err != nil {
+		t.Fatal(err)
+	}
+	var writers sync.WaitGroup
+	for range 8 {
+		writers.Go(func() {
+			for range 50 {
+				if err := s.Put(context.Background(), "last-lan", []byte("body"), true); err != nil {
+					t.Error(err)
+				}
+				if got, err := s.Read("last-lan"); err != nil || string(got) != "body" {
+					t.Errorf("read %q %v", got, err)
+				}
+			}
+		})
+	}
+	writers.Wait()
 }
 
 func assertPrivate(t *testing.T, path string, mode os.FileMode) {

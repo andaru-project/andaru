@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/andaru-project/andaru/internal/securefs"
@@ -51,6 +52,9 @@ func openAt(root, stateDir string, production bool) (*Store, error) {
 	return &Store{root: root}, nil
 }
 
+// writing lets one Put at a time write: they share the name of the temporary file.
+var writing sync.Mutex
+
 func (s *Store) Put(ctx context.Context, name Name, body []byte, replace bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -58,6 +62,8 @@ func (s *Store) Put(ctx context.Context, name Name, body []byte, replace bool) e
 	if !validName(name) {
 		return errors.New("unknown kept copy")
 	}
+	writing.Lock()
+	defer writing.Unlock()
 	dir := filepath.Join(s.root, string(name))
 	final := filepath.Join(dir, string(name)+".json")
 	info, statErr := os.Lstat(final)
