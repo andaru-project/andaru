@@ -222,7 +222,7 @@ func TestLogsFirewallFilters(t *testing.T) {
 	}
 	for _, query := range []string{"source=firewall&action=block", "source=firewall&action=--help", "source=firewall&address=--file=/etc/shadow",
 		"source=firewall&address=192.0.2.0/24", "source=firewall&address=fe80::1%25eth0", "source=firewall&address=phone", "source=firewall&port=-1",
-		"source=firewall&port=022", "source=firewall&port=65536", "source=firewall&port=ssh", "source=firewall&rule=--all", "source=firewall&rule=a%0Ab",
+		"source=firewall&port=022", "source=firewall&port=65536", "source=firewall&port=ssh", "source=firewall&rule=--all", "source=firewall&rule=rul_1%0Ab",
 		"source=firewall&rule=%2B", "source=firewall&rule=", "source=firewall&port=1&port=2", "source=dns&action=drop", "source=andaru&address=192.0.2.1"} {
 		if rec := get(query); rec.Code != http.StatusBadRequest || args != nil {
 			t.Errorf("%s: %d %s, args %q", query, rec.Code, rec.Body, args)

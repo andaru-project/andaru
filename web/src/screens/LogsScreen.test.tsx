@@ -171,6 +171,12 @@ it('filters the firewall log in the engine and keeps the filters in the address'
   await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '198.51.100.7', port: '22', rule: 'rul_1' }));
   expect(where()).toBe('?source=firewall&period=week&action=drop&address=198.51.100.7&port=22&rule=rul_1');
 
+  // Another period keeps them.
+  await choose('Period', 'All kept');
+  await waitFor(() => expect(where()).toContain('period=all'));
+  expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '198.51.100.7', port: '22', rule: 'rul_1' });
+  await choose('Period', 'Last 7 days');
+
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   await waitFor(() => expect(asked()).toEqual({ source: 'firewall' }));
   expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
