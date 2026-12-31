@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -735,7 +736,9 @@ func TestLargestRestoreReachesTheEngine(t *testing.T) {
 		engineListener := newMemListener()
 		previous := dialBackend
 		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		var asked atomic.Int32
 		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
 			n, err := io.Copy(io.Discard, r.Body)
 			_, _ = fmt.Fprintf(w, "%d %v", n, err)
 		})}
@@ -749,7 +752,8 @@ func TestLargestRestoreReachesTheEngine(t *testing.T) {
 		for _, declared := range []bool{true, false} {
 			ask := func(size int64) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/restores/preview", io.LimitReader(endless{}, size))
-				if r.ContentLength = -1; declared {
+				r.ContentLength = -1
+				if declared {
 					r.ContentLength = size
 				}
 				w := httptest.NewRecorder()
@@ -761,6 +765,9 @@ func TestLargestRestoreReachesTheEngine(t *testing.T) {
 			}
 			if w := ask(engine.MaxRestoreBody + 1); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "REQUEST_TOO_LARGE") {
 				t.Errorf("one byte more, length declared %v: %d %s", declared, w.Code, w.Body)
+			}
+			if declared && asked.Load() != 1 {
+				t.Error("a request whose length says that it is too large reached the engine")
 			}
 		}
 	})

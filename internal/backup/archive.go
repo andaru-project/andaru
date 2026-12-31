@@ -21,11 +21,11 @@ import (
 
 const (
 	// MaxArchiveSize leaves room for the encryption. The page's upload limit in web/src/backup.ts is the same.
-	MaxArchiveSize = 22 << 20
-	// MaxZIPSize holds every part (parts) at its largest, with 1 MiB for the manifest and the ZIP itself.
-	MaxZIPSize        = MaxExpandedSize
-	MaxManifestSize   = 64 << 10
-	MaxDocumentSize   = 4 << 20
+	MaxArchiveSize  = 22 << 20
+	MaxZIPSize      = MaxExpandedSize
+	MaxManifestSize = 64 << 10
+	MaxDocumentSize = 4 << 20
+	// MaxExpandedSize holds every part (parts) at its largest, with 1 MiB for the manifest and the ZIP itself.
 	MaxExpandedSize   = (MaxMembers-1)*MaxDocumentSize + 1<<20
 	MaxMembers        = 6 // the manifest and the parts
 	MaxExpansionRatio = 100

@@ -1067,3 +1067,10 @@ func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
 		t.Fatalf("replay with the restored identity file: %d %s", w.Code, w.Body)
 	}
 }
+
+// The settings repository has room for the documents of the largest backup, as they grow there.
+func TestSyncLimitFollowsTheArchives(t *testing.T) {
+	if gitsync.DocumentsMax != 4*backup.MaxExpandedSize+16<<20 {
+		t.Fatalf("gitsync.DocumentsMax %d, backup.MaxExpandedSize %d", gitsync.DocumentsMax, backup.MaxExpandedSize)
+	}
+}
