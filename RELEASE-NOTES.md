@@ -12,11 +12,11 @@ the release workflow publishes the section, up to the next line that starts with
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
 
-In recursive mode, pfBlockerNG's pfB-DNS now answers DNS, and Unbound resolves for it. DNS in this mode does not answer while pfblockerng-core.service is not running, and a notification says so. Forward mode still uses Unbound alone.
+pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for it. In forward mode, pfB-DNS asks the upstream servers and Unbound does not run. pfB-DNS does not check DNSSEC itself, relying on the upstream servers for that. DNS does not answer while pfblockerng-core.service is not running, and a notification says so.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
 
-In recursive mode, no change can be applied either while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, uncheck it under Network > DNS, or choose "Forward to upstreams".
+No change can be applied while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, or uncheck it under Network > DNS.
 
 Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:1 NAT entry cannot take over the ports or addresses that the web interface and SSH use, and an OpenVPN server cannot use a port that another service of the firewall uses.
 

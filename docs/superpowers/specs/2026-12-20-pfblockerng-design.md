@@ -683,6 +683,9 @@ everything where they know it, and its documentation fits both. The look is Anda
 
 - **An upstream keeps its settings:** DNS over TLS, its port and its TLS name are handed to Core, whose default is plain
   UDP.
+- **An unknown name of the local domain stays on the box.** `domainLocal` in the platform document has pfB-DNS answer "no such
+  name" itself ([pfBlockerNG#4357](https://github.com/pfBlockerNG/pfBlockerNG/issues/4357)).
+- **pfB-DNS does not check DNSSEC itself**, relying on the upstream servers for that. A server's verdict reaches the client.
 - **Recursive mode never asks a public server.** Core falls back to Quad9, Cloudflare and Google when Unbound does not
   answer. Andaru's recursive mode promises that no outside resolver is used, so this has to be off.
 
@@ -799,7 +802,6 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
-| In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
 | [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 9 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 11 |

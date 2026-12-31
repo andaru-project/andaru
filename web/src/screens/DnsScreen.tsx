@@ -458,7 +458,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                       <Stack gap="xs">
                         {selectableSegments.map((segment) => {
                           const addrs = dnsListenAddresses(segment);
-                          const linkLocalOnly = activeDraft.mode === 'recursive' && addrs[0]?.startsWith('169.254.');
+                          const linkLocalOnly = addrs[0]?.startsWith('169.254.');
                           const checked = selectedSegmentSet.has(segment.id);
                           const hasDefaultDhcp = checked && ((dhcp4Served.has(segment.id) && servedIpv4(segment) !== null) || (dhcp6Served.has(segment.id) && servedDnsIpv6(segment) !== null));
                           return (

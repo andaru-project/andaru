@@ -234,7 +234,7 @@ describe('DnsScreen', () => {
     ]);
   });
 
-  it('names pfB-DNS where it answers, in recursive mode', async () => {
+  it('names pfB-DNS, which answers in both modes', async () => {
     const saved = (value: DnsService) => fetchRoutes({
       '/api/v1/config': sampleSnapshot,
       '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
@@ -246,19 +246,19 @@ describe('DnsScreen', () => {
     saved(existingDns);
     renderDns();
     expect(await screen.findByDisplayValue('1.1.1.1')).toBeInTheDocument();
-    expect(screen.queryByText('Powered by pfB-DNS')).not.toBeInTheDocument();
+    expect(screen.getByText('Powered by pfB-DNS')).toBeInTheDocument();
   });
 
-  it('says in recursive mode that a segment with link-local IPv4 addresses only cannot be served', async () => {
+  it('says in both modes that a segment with link-local IPv4 addresses only cannot be served', async () => {
     const segment: Segment = { ...lanSeg, addressing: { ipv4: { mode: 'static', addresses: ['169.254.7.1/24'] }, ipv6: { mode: 'none' } } };
     fetchRoutes({
       '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [segment] } },
       '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
     });
     renderDns();
-    expect(await screen.findByText('169.254.7.1')).toBeInTheDocument();
+    expect(await screen.findByText('Needs an IPv4 address outside 169.254.x.x')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Recursive' }));
-    expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x in recursive mode')).toBeInTheDocument();
+    expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x')).toBeInTheDocument();
     expect(screen.queryByText('169.254.7.1')).not.toBeInTheDocument();
   });
 

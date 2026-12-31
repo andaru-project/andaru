@@ -99,7 +99,7 @@ flowchart LR
 
 | Area | Highlights |
 | --- | --- |
-| **Networking & routing** | Physical links (matched by MAC), VLANs, bonds, bridges, PPPoE, IPv4/IPv6, DHCPv6-PD, static routes, virtual IPs (Proxy ARP/NDP), Kea DHCPv4/v6, Unbound DNS, DDNS, UPnP/NAT-PMP |
+| **Networking & routing** | Physical links (matched by MAC), VLANs, bonds, bridges, PPPoE, IPv4/IPv6, DHCPv6-PD, static routes, virtual IPs (Proxy ARP/NDP), Kea DHCPv4/v6, DNS (pfBlockerNG's pfB-DNS, Unbound), DDNS, UPnP/NAT-PMP |
 | **Firewall & NAT** | Zone-based `nftables` rules with live counters, port forwarding (with reflection), outbound & 1:1 NAT, static & dynamic aliases, traffic simulator, live connections |
 | **Built-in pfBlockerNG** | IPv4/IPv6 lists, curated Feeds catalog, Custom Sources, GeoIP, Reputation, Kill States, Temporary Unlocks, sandboxed Starlark scripts & hooks |
 | **VPNs & PKI** | WireGuard, IPsec (strongSwan), OpenVPN, internal CA/certificates, ACME (Let's Encrypt) |

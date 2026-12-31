@@ -37,23 +37,31 @@ const (
 	coreStranger6 = "2001:db8::9"
 )
 
-// TestRealCoreServesThePlatformDocument has the Core named by PFB_CORE serve DNS by the settings and a platform
-// document that Andaru rendered. It has a network of its own, where it is root, as DNS is served on port 53.
-func TestRealCoreServesThePlatformDocument(t *testing.T) {
-	program := os.Getenv("PFB_CORE")
-	if program == "" {
+// coreBox is a box in a network of its own, where it is root, as DNS is served on port 53, with the Core named by PFB_CORE.
+type coreBox struct {
+	*bench
+	t *testing.T
+	// document and settings are what Andaru rendered for Core.
+	document, settings string
+	each               func() // done before each question
+}
+
+// newCoreBox has the platform document of a golden file and no Core running yet.
+func newCoreBox(t *testing.T, golden string, mode pfblockerng.DNS) *coreBox {
+	t.Helper()
+	if os.Getenv("PFB_CORE") == "" {
 		t.Skip("PFB_CORE names no Core")
 	}
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for a network of its own")
 	}
-	golden, err := os.ReadFile("../render/testdata/dhcp6.golden") // recursive, with a static lease
+	rendered, err := os.ReadFile("../render/testdata/" + golden + ".golden")
 	if errors.Is(err, fs.ErrNotExist) {
 		t.Skip("runs without the source tree")
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	_, document, ok := strings.Cut(string(golden), "### "+pfblockerng.PlatformFile+" ")
+	_, document, ok := strings.Cut(string(rendered), "### "+pfblockerng.PlatformFile+" ")
 	if ok {
 		_, document, _ = strings.Cut(document, "\n")
 		document, _, ok = strings.Cut(document, "\n### ")
@@ -66,24 +74,26 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
 		t.Fatal(err)
 	}
-	ip := func(args ...string) {
-		t.Helper()
-		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
-			t.Fatalf("ip %v: %v %s", args, err, out)
-		}
-	}
-	ip("link", "set", "lo", "up")
-	ip("link", "add", "lan", "type", "dummy")
-	ip("link", "set", "lan", "up")
-	ip("address", "add", coreClient+"/24", "dev", "lan")
-	ip("address", "add", coreStranger+"/32", "dev", "lan")
-	ip("address", "add", coreStranger6+"/128", "dev", "lan", "nodad")
-	asked, silence := standInUnbound(t)
+	settings, _ := pfblockerng.ForDNS().File(nil, mode)
+	b := &coreBox{bench: newBench(t), t: t, document: document, settings: settings, each: func() {}}
+	b.ip("link", "set", "lo", "up")
+	b.ip("link", "add", "lan", "type", "dummy")
+	b.ip("link", "set", "lan", "up")
+	return b
+}
 
-	b := newBench(t)
-	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
-	settings, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSRecursive)
-	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: document, pfblockerng.SettingsFile: settings})
+func (b *coreBox) ip(args ...string) {
+	b.t.Helper()
+	if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
+		b.t.Fatalf("ip %v: %v %s", args, err, out)
+	}
+}
+
+// start has Core run on the box's generation.
+func (b *coreBox) start() {
+	b.t.Helper()
+	writeFile(b.t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, pfblockerng.PlatformFile: b.document, pfblockerng.SettingsFile: b.settings})
 	run := b.r.Run
 	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		if slices.Equal(args, []string{"-d", "-j", "address", "show"}) {
@@ -92,41 +102,53 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 		return run(ctx, name, args...)
 	}
 	var log bytes.Buffer
-	stop := startCore(t, program, b.net.root, &log)
-	t.Cleanup(func() {
+	stop := startCore(b.t, os.Getenv("PFB_CORE"), b.net.root, &log)
+	b.t.Cleanup(func() {
 		stop() // it writes to log until it ended
-		if t.Failed() {
-			t.Logf("Core:\n%s", log.String())
+		if b.t.Failed() {
+			b.t.Logf("Core:\n%s", log.String())
 		}
 	})
+}
 
-	ask := func(from, server, name string, kind uint16) (*dns.Msg, error) {
-		m := new(dns.Msg).SetQuestion(name, kind)
-		d := &net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(from)}, Timeout: 10 * time.Second}
-		answer, _, err := (&dns.Client{Dialer: d, Timeout: 10 * time.Second}).Exchange(m, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)))
-		return answer, err
-	}
-	each := func() {} // done before each question
-	// Core answers PlatformChanged before it serves the change.
-	until := func(what, from, server, name string, kind uint16, want string) {
-		t.Helper()
-		var got string
-		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-			each()
-			answer, err := ask(from, server, name, kind)
-			if err != nil {
-				got = err.Error()
-				continue
-			}
-			if got = dns.RcodeToString[answer.Rcode]; answer.Rcode == dns.RcodeSuccess && len(answer.Answer) == 1 {
-				got = strings.TrimSuffix(dns.Field(answer.Answer[0], 1), ".")
-			}
-			if got == want {
-				return
-			}
+func (b *coreBox) ask(from, server, name string, kind uint16) (*dns.Msg, error) {
+	m := new(dns.Msg).SetQuestion(name, kind)
+	m.AuthenticatedData = true // the client wants to know whether the answer was checked
+	d := &net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(from)}, Timeout: 10 * time.Second}
+	answer, _, err := (&dns.Client{Dialer: d, Timeout: 10 * time.Second}).Exchange(m, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)))
+	return answer, err
+}
+
+// until asks again until the answer is want, as Core answers PlatformChanged before it serves the change.
+func (b *coreBox) until(what, from, server, name string, kind uint16, want string) {
+	b.t.Helper()
+	var got string
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		b.each()
+		answer, err := b.ask(from, server, name, kind)
+		if err != nil {
+			got = err.Error()
+			continue
 		}
-		t.Fatalf("%s: %s, not %s", what, got, want)
+		if got = dns.RcodeToString[answer.Rcode]; answer.Rcode == dns.RcodeSuccess && len(answer.Answer) == 1 {
+			got = strings.TrimSuffix(dns.Field(answer.Answer[0], 1), ".")
+		}
+		if got == want {
+			return
+		}
 	}
+	b.t.Fatalf("%s: %s, not %s", what, got, want)
+}
+
+// TestRealCoreServesThePlatformDocument has a real Core serve DNS by the settings and a platform document that Andaru rendered.
+func TestRealCoreServesThePlatformDocument(t *testing.T) {
+	b := newCoreBox(t, "dhcp6", pfblockerng.DNSRecursive) // with a static lease
+	document, settings, ip, until := b.document, b.settings, b.ip, b.until
+	ip("address", "add", coreClient+"/24", "dev", "lan")
+	ip("address", "add", coreStranger+"/32", "dev", "lan")
+	ip("address", "add", coreStranger6+"/128", "dev", "lan", "nodad")
+	asked, silence := standInUnbound(t)
+	b.start()
 
 	until("a static lease", "127.0.0.1", "127.0.0.1", "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
 	until("its address", "127.0.0.1", "127.0.0.1", mustReverse(t, "fd00:1::10"), dns.TypePTR, "nas.home.arpa")
@@ -135,14 +157,14 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	// once no other host has it.
 	ip("address", "add", coreListener4+"/24", "dev", "lan")
 	ip("address", "add", coreListener6+"/64", "dev", "lan")
-	each = func() {
+	b.each = func() {
 		if err := b.r.SyncPrefixes(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	until("the IPv4 listener", coreClient, coreListener4, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
 	until("the IPv6 listener", coreListener6, coreListener6, "nas.home.arpa.", dns.TypeAAAA, "fd00:1::10")
-	each = func() {}
+	b.each = func() {}
 
 	// Unbound answers what the document does not name, and learns who asked.
 	until("an unknown local name", coreClient, coreListener4, "laptop.home.arpa.", dns.TypeA, "NXDOMAIN")
@@ -221,6 +243,46 @@ func TestRealCoreServesThePlatformDocument(t *testing.T) {
 	}
 	writeFile(t, b.net.root+pfblockerng.SettingsFile, settings)
 	ready(tell())
+}
+
+// TestRealCoreForwards has a real Core forward by the settings and a platform document that Andaru rendered. What the upstream
+// server says of DNSSEC reaches the client, as pfB-DNS does not check that itself, and local names do not leave the box.
+func TestRealCoreForwards(t *testing.T) {
+	const listener, client, server, local = "192.168.40.1", "192.168.40.50", "192.0.2.53:53", "127.0.2.1:5335"
+	b := newCoreBox(t, "services-static-leases", pfblockerng.DNSForward)
+	b.document = strings.ReplaceAll(b.document, "home.arpa", "lan.example") // no name that Core keeps to itself in any case
+	b.ip("address", "add", listener+"/24", "dev", "lan")
+	b.ip("address", "add", client+"/24", "dev", "lan")
+	b.ip("address", "add", "192.0.2.53/32", "dev", "lan")
+	asked := standInUpstream(t, server, "192.0.2.80")
+	standInUpstream(t, local, "192.0.2.81")
+	b.start()
+
+	b.until("a static lease", client, listener, "nas.lan.example.", dns.TypeA, "192.168.40.10")
+	b.until("a name", client, listener, "checked.example.", dns.TypeA, "192.0.2.80")
+	for name, checked := range map[string]bool{"checked.example.": true, "plain.example.": false} {
+		if answer, err := b.ask(client, listener, name, dns.TypeA); err != nil || answer.Rcode != dns.RcodeSuccess || answer.AuthenticatedData != checked {
+			t.Errorf("%s: %v %v, not checked %v", name, err, answer, checked)
+		}
+	}
+	b.until("a name that fails the upstream server's check", client, listener, "bogus.example.", dns.TypeA, "SERVFAIL")
+
+	b.until("an unknown local name", client, listener, "laptop.lan.example.", dns.TypeA, "NXDOMAIN")
+	b.until("an unknown local address", client, listener, mustReverse(t, "192.168.40.77"), dns.TypePTR, "NXDOMAIN")
+	if got := asked(); !slices.Contains(got, "checked.example.") || slices.ContainsFunc(got, func(name string) bool { return strings.HasSuffix(name, ".lan.example.") || strings.HasSuffix(name, ".arpa.") }) {
+		t.Errorf("the upstream server was asked %q", got)
+	}
+
+	// A server on the box itself, on another port.
+	next := strings.Replace(b.document, server, local, 1)
+	if next == b.document {
+		t.Fatal("the document does not name the upstream server")
+	}
+	writeFile(t, b.net.root+pfblockerng.PlatformFile, next)
+	if err := (pfblockerng.Client{Socket: b.net.root + pfblockerng.CoreSocket}).PlatformChanged(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.until("a server on the box", client, listener, "plain.example.", dns.TypeA, "192.0.2.81")
 }
 
 func mustReverse(t *testing.T, address string) string {
@@ -311,4 +373,39 @@ func standInUnbound(t *testing.T) (asked func() []string, silence func()) {
 		questions = nil
 		return since
 	}, func() { silent.Store(true) }
+}
+
+// standInUpstream is an upstream server at address, where every name has the address answer: it checked checked.example, and
+// bogus.example fails its check. asked gives the names it was asked since the last call.
+func standInUpstream(t *testing.T, address, answer string) (asked func() []string) {
+	t.Helper()
+	conn, err := net.ListenPacket("udp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var names []string
+	server := &dns.Server{PacketConn: conn, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		name := q.Question[0].Name
+		mu.Lock()
+		names = append(names, name)
+		mu.Unlock()
+		m := new(dns.Msg).SetReply(q)
+		m.RecursionAvailable, m.AuthenticatedData = true, name == "checked.example."
+		if name == "bogus.example." {
+			m.Rcode = dns.RcodeServerFailure
+		} else if q.Question[0].Qtype == dns.TypeA {
+			m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(answer)}}
+		}
+		_ = w.WriteMsg(m)
+	})}
+	go func() { _ = server.ActivateAndServe() }()
+	t.Cleanup(func() { conn.Close() })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		since := names
+		names = nil
+		return since
+	}
 }
