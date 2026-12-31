@@ -370,6 +370,20 @@ describe('DhcpScreen', () => {
     expect(await hint(['fd00:20::1/64'])).toEqual({ offers: true, handsOut: 'fd00:20::1' });
   });
 
+  it('says that a blank DHCPv6 search list takes the DNS service\'s domains only while there is a DNS service', async () => {
+    const hint = async (dns: unknown) => {
+      fetchRoutes({ '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns } }, '/api/v1/status/leases': sampleLeases });
+      const { unmount } = renderDhcp(fullCaps);
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv6 on guest' }));
+      const told = within(await screen.findByRole('dialog', { name: 'DHCPv6: guest' })).getByLabelText('Search domains');
+      const text = document.getElementById(told.getAttribute('aria-describedby')!.split(' ')[0])!.textContent;
+      unmount();
+      return text;
+    };
+    expect(await hint({ mode: 'recursive', segments: [], localDomain: 'office.test' })).toContain('Leave blank to use office.test');
+    expect(await hint(undefined)).toBe('Optional DHCPv6 option 24 DNS search list, comma-separated.');
+  });
+
   it('enables DHCPv6 on a delegated segment with prefix delegation, SNTP, and custom option', async () => {
     let posted: Record<string, unknown> | undefined;
     fetchRoutes({
