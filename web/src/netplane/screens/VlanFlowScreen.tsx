@@ -174,7 +174,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             findings={findings}
             empty={vlans.length === 0 ? undefined : reading === 'read'
               ? vlans.some(isUnverified)
-                ? <Badge size="xs" variant="outline" color="gray">{t('netplane.vlanFlow.allUnverified')}</Badge>
+                ? <Badge size="xs" variant="outline" color="gray" h="auto" styles={{ label: { whiteSpace: 'normal' } }}>{t('netplane.vlanFlow.allUnverified')}</Badge>
                 : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.allClean')}</Badge>
               : <ReadingBadge reading={reading} text={t('netplane.reading.noProblems')} />}
           />
@@ -227,7 +227,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             ) : activeVlan && (
               activeUnread.length > 0
                 ? <ReadingBadge reading={readingOf(activeUnread)} />
-                : activeVlan && isUnverified(activeVlan)
+                : isUnverified(activeVlan)
                   ? <Badge size="xs" variant="outline" color="gray">{t('netplane.vlanFlow.inspector.unverified')}</Badge>
                   : <Badge size="xs" variant="light" color="green">{t('netplane.vlanFlow.inspector.clean')}</Badge>
             )}

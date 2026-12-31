@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
@@ -1172,6 +1172,9 @@ describe('the first read of the fleet', () => {
     expect(screen.getByText('No problems found. Some links could not be checked.')).toBeInTheDocument();
     expect(screen.getByText(sentence)).toBeInTheDocument();
     expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
+    wrap(<OverviewScreen state={{ ...emptyState, devices: [{ ...device, id: 'a' }] }} topology={emptyTopology} flow={{ ...emptyFlow, vlans: [vlan(10, 'unverified')] }} events={[]} sseConnected devicesById={new Map()} />);
+    expect(within(screen.getByRole('button', { name: /^VLAN health/ })).getByText('? No problems found')).toBeInTheDocument();
+    expect(screen.queryByText('Clean')).not.toBeInTheDocument();
     // Another VLAN is clean all the same.
     show(vlan(10, 'carried'), vlan(20, 'unverified'));
     expect(screen.getByText('✓ Clean end-to-end')).toBeInTheDocument();

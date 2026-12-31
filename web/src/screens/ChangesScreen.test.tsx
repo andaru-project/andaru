@@ -649,7 +649,7 @@ it('drops a refusal when the apply that the review knew before the shell ends', 
 it('says that the standby configuration runs, not the saved version, while it waits', async () => {
   routes({});
   const { rerender } = show(heardOf(apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation', standby: true })));
-  expect(await screen.findByText('The standby configuration made from your changes is running and waits for you to confirm it.')).toBeInTheDocument();
+  expect(await screen.findByText('The standby configuration is running and waits for you to confirm it.')).toBeInTheDocument();
   expect(screen.getByText(/^The standby configuration made from saved version 5 is running\. Confirm to keep it\. Otherwise the firewall goes back/)).toBeInTheDocument();
   expect(screen.queryByText(/changes are live|Saved version 5 is live/)).not.toBeInTheDocument();
   rerender(heardOf(apply({ id: '3', savedVersion: '5', state: 'awaiting_confirmation' })));

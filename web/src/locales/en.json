@@ -1149,7 +1149,7 @@
   "changes.awaiting.live": "Saved version {version} is live. Confirm to keep it. Otherwise the firewall goes back to its previous settings at {deadline}.",
   "changes.awaiting.lost": "Connection lost: the firewall will roll back at {deadline} unless this apply is confirmed. Its state is unknown until the firewall answers again.",
   "changes.awaiting.show": "Go to confirmation",
-  "changes.awaiting.top.standby": "The standby configuration made from your changes is running and waits for you to confirm it.",
+  "changes.awaiting.top.standby": "The standby configuration is running and waits for you to confirm it.",
   "changes.awaiting.top": "Your changes are live and wait for you to confirm them.",
   "changes.collectionOrder": "{collection} order",
   "changes.column.field": "Field",
