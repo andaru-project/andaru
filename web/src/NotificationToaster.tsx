@@ -43,6 +43,16 @@ function isHovered(element: HTMLElement): boolean {
   }
 }
 
+// A held Enter presses whatever has the focus again and again: what gets the focus next must not be pressed with it.
+function ignoreHeldEnter() {
+  const ignore = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter') return;
+    if (event.type === 'keydown' && event.repeat) event.preventDefault();
+    else for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, ignore, true);
+  };
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, ignore, true);
+}
+
 function toastName(toast: ToastMessage): string {
   return toast.subject.trim() || severityLabel(toast.severity);
 }
@@ -182,7 +192,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     }
   }, [notifications, hostname]);
 
-  // The button that closes a notification goes with it, and a keyboard's focus would be lost: it goes to the next
+  // The button that closes a notification goes with it, and a keyboard's focus would be lost: it goes to another
   // notification, or back to where it was. Not after a click with a pointer: the focus would keep the next one open.
   const dismiss = (id: ToastMessage['id'], event: MouseEvent<HTMLElement>) => {
     const toast = event.currentTarget.closest('.notification-toast');
@@ -191,6 +201,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     if (event.detail === 0) {
       if (other) other.focus();
       else if (back) focusOn(back);
+      ignoreHeldEnter();
     }
     dismissNotificationToast(id);
   };
@@ -224,7 +235,8 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
               }}
               onFocus={(event) => {
                 pauseNotificationToast(toast.id);
-                if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget as HTMLElement | null;
+                // A window that gets the focus back gives it to the same button again, from nowhere.
+                if (event.relatedTarget && !event.currentTarget.parentElement?.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget as HTMLElement;
               }}
               onBlur={(event) => {
                 if (

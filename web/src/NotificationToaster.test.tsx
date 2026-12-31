@@ -189,6 +189,7 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
 });
 
 it('hands the focus on when one is closed, or opens the page that is open', async () => {
+  visibility = 'hidden'; // so that none goes by itself
   const user = userEvent.setup();
   render(
     <MemoryRouter initialEntries={['/system/details']}>
@@ -210,12 +211,19 @@ it('hands the focus on when one is closed, or opens the page that is open', asyn
   expect(close(1)).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(close(3)).toHaveFocus();
-  await user.keyboard('{Enter}');
+  // An Enter that is still held presses nothing there, a new one does.
+  await user.keyboard('{Enter>}');
   expect(name).toHaveFocus();
+  expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(name, { key: 'ArrowDown', repeat: true })).toBe(true);
+  await user.keyboard('{/Enter}');
+  expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true })).toBe(true);
 
   show(4);
   await user.tab();
   expect(screen.getByRole('link', { name: /Notice 4/ })).toHaveFocus();
+  // The window loses the focus and gets it back.
+  fireEvent.focusIn(screen.getByRole('link', { name: /Notice 4/ }));
   await user.keyboard('{Enter}');
   expect(name).toHaveFocus();
 
@@ -223,6 +231,9 @@ it('hands the focus on when one is closed, or opens the page that is open', asyn
   show(5, 6);
   await user.click(close(6));
   expect(document.body).toHaveFocus();
+  await user.click(close(5));
+  expect(document.body).toHaveFocus();
+  show(5);
 
   // What had the focus before is gone.
   name.focus();
