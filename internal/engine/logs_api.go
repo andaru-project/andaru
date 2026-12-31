@@ -141,6 +141,8 @@ type firewallEntry struct {
 	List  string `json:"list,omitempty"`
 	Feed  string `json:"feed,omitempty"`
 	Entry string `json:"entry,omitempty"`
+	// Client is the name that the other address had then.
+	Client string `json:"client,omitempty"`
 	// Interface is the one Core names, which does not say of a list's packet whether it came in there or was to leave by it.
 	Interface       string `json:"interface,omitempty"`
 	Direction       string `json:"direction,omitempty"`
@@ -157,7 +159,7 @@ type firewallEntry struct {
 // firewallFields are the journal's fields of a firewallEntry, for journalctl's --output-fields.
 const firewallFields = ",ANDARU_ACTION,ANDARU_RULE,ANDARU_DIRECTION,ANDARU_DEVICE,ANDARU_DEVICE_OUT,ANDARU_SOURCE,ANDARU_DESTINATION," +
 	"ANDARU_PROTOCOL,ANDARU_SOURCE_PORT,ANDARU_DESTINATION_PORT,ANDARU_LOST," +
-	"PFB_ACTION,PFB_RULE,PFB_LIST,PFB_FEED,PFB_ENTRY,PFB_DIRECTION,PFB_DEVICE,PFB_SOURCE,PFB_DESTINATION,PFB_PROTOCOL,PFB_SOURCE_PORT,PFB_DESTINATION_PORT"
+	"PFB_ACTION,PFB_RULE,PFB_LIST,PFB_FEED,PFB_ENTRY,PFB_CLIENT_NAME,PFB_DIRECTION,PFB_DEVICE,PFB_SOURCE,PFB_DESTINATION,PFB_PROTOCOL,PFB_SOURCE_PORT,PFB_DESTINATION_PORT"
 
 // firewallActions are an entry's actions, each with the matches for it in Andaru's entries and in Core's; nil is none. A
 // list's rule drops what arrives, whose source the list holds (in), and rejects what leaves (internal/render, listRules).
@@ -259,6 +261,7 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 				List:            field("PFB_LIST"),
 				Feed:            field("PFB_FEED"),
 				Entry:           field("PFB_ENTRY"),
+				Client:          field("PFB_CLIENT_NAME"),
 				Interface:       field("PFB_DEVICE"),
 				Source:          field("PFB_SOURCE"),
 				Destination:     field("PFB_DESTINATION"),

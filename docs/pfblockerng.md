@@ -43,7 +43,7 @@ Important details:
 
 - **Anti-lockout and ACME always come first:** Established connections, management access (web UI, SSH, recovery segments), and active ACME HTTP-01 challenges are always permitted ahead of pfBlockerNG groups.
 - **Inbound Permit groups apply to forwarded traffic only:** To avoid accidentally exposing services running on the firewall itself, inbound Permit groups are placed in the `forward` chain only. To open a firewall-hosted service to a group, use an **Alias** group and reference it in your own firewall rule.
-- **Match groups** only count packets (and log once logging for groups lands) and always evaluate ahead of Permit/Deny rules.
+- **Match groups** only count packets, and log them when that is on, and always evaluate ahead of Permit/Deny rules.
 - **Firewall › Rules** displays the rules of active pfBlockerNG groups read-only in their actual evaluation position with live hit counters.
 
 ## Feeds, Custom Lists, scripts, and hooks

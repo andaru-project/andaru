@@ -81,7 +81,8 @@ server:
     }
   },
   "firewall": {
-    "state": "absent"
+    "state": "loaded",
+    "clients": {}
   },
   "aliases": {
     "state": "absent"
