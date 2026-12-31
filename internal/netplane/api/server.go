@@ -276,7 +276,7 @@ type unreadTarget struct {
 	TargetID string `json:"target_id"`
 	// DeviceIDs are the devices that it had when it was last read; none if it never was.
 	DeviceIDs []string `json:"device_ids"`
-	// Failed says that reading it keeps failing; else it is still being read for the first time.
+	// Failed says that reading it keeps failing, or that it lacks its configuration now; else it is still being read for the first time.
 	Failed bool `json:"failed"`
 	// Partial says that the target itself was read, and only its configuration could not be.
 	Partial bool `json:"partial,omitempty"`
@@ -323,11 +323,13 @@ func (s *Server) unread() []unreadTarget {
 	out := []unreadTarget{}
 	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
 		status := statuses[id]
-		if !s.targets[id].Enabled || status.ReadOrGivenUp() && !status.KeepsFailing() {
+		// Networks and VLANs from the configuration are gone with the first reading that lacks it, so one failure counts.
+		lacksConfiguration := status.Partial && status.ReadOrGivenUp()
+		if !s.targets[id].Enabled || status.ReadOrGivenUp() && !status.KeepsFailing() && !lacksConfiguration {
 			continue
 		}
 		u := unreadTarget{TargetID: id, DeviceIDs: []string{}}
-		if status.KeepsFailing() {
+		if status.KeepsFailing() || lacksConfiguration {
 			u.Failed, u.Partial, u.FailingSince = true, status.Partial, &status.FailingSince
 		}
 		for _, d := range s.opts.Store.TargetDevices(id) {

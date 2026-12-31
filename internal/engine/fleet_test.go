@@ -525,11 +525,11 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 				t.Fatal(err)
 			}
 			fleet.local, mtu = broken, 9000
-			for _, old := range []bool{false, true} {
+			for range 2 { // what the configuration says is missing from the first time on
 				if err := fleet.refreshLocal(t.Context()); err == nil {
 					t.Error("refreshLocal says nothing of the configuration")
 				}
-				check("configuration unreadable", old, old)
+				check("configuration unreadable", true, true)
 			}
 			if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, `"mtu":9000`) {
 				t.Errorf("the ports are not current: %s", got)
@@ -549,6 +549,35 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 			}
 			check("readable again", false, false)
 		})
+	}
+}
+
+// Until the saved devices were read once, this host alone is not the whole network.
+func TestFleetIsNotCompleteBeforeTheSavedDevicesWereRead(t *testing.T) {
+	devices := &memoryDevices{readErr: errors.New("the store is busy")}
+	fleet := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }}, nil)
+	defer fleet.Close()
+	unread := func() string {
+		_ = fleet.refreshLocal(t.Context())
+		_, rest, _ := strings.Cut(callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(), `"unread":`)
+		return rest
+	}
+	if got := unread(); !strings.HasPrefix(got, `[{"target_id":"local","device_ids":["andaru:local"],"failed":false`) {
+		t.Errorf("before the saved devices were read once: unread = %s", got)
+	}
+	if got := unread(); !strings.HasPrefix(got, `[{"target_id":"local","device_ids":["andaru:local"],"failed":true,"partial":true`) {
+		t.Errorf("when they could not be read again: unread = %s", got)
+	}
+	devices.readErr = nil
+	fleet.catchUp(t.Context())
+	if got := unread(); !strings.HasPrefix(got, "[]") {
+		t.Errorf("after they were read: unread = %s", got)
+	}
+	// Later, those of before stay.
+	devices.readErr = errors.New("the store is busy")
+	fleet.catchUp(t.Context())
+	if got := unread(); !strings.HasPrefix(got, "[]") {
+		t.Errorf("when they could not be read later: unread = %s", got)
 	}
 }
 
