@@ -21,7 +21,7 @@ var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/sy
 	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/systemd/journald@dns.conf.d", "/run/containers/systemd", "/run/pfblockerng"}
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
-// digest, and its content for swanctl.conf and the CRLs. A rootless add-on's user owns its runtime directory, so that
+// digest, and its content for swanctl.conf, the CRLs and the links' addresses. A rootless add-on's user owns its runtime directory, so that
 // is never walked: of it, held reads only the files a generation of sets names.
 func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 	dirs, err := filepath.Glob(r.Root + "/run/andaru-*")
@@ -59,8 +59,8 @@ func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 				return nil
 			}
 			// IPsec tells changed connections apart by swanctl.conf's and the CRLs' content, and syslog keeps the queue
-			// rsyslog's configurations name; nothing else needs it.
-			f, err := heldFile(root, rel, name == ipsecConf || isSyslogConf(name) || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
+			// rsyslog's configurations name. A link's addresses are put in order only when its file changes them.
+			f, err := heldFile(root, rel, name == ipsecConf || strings.HasSuffix(name, ".network") || isSyslogConf(name) || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			} else if err != nil {
@@ -193,6 +193,7 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err != nil {
 		return err
 	}
+	reordered := changedIPv4(held, target) // before a recovery forgets what the files held
 	if chain != nil {
 		t, inTarget := find(target, engineWebConf)
 		engine := false
@@ -245,5 +246,5 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err := r.place(held, named); err != nil {
 		return err
 	}
-	return r.settle(ctx, held, target, recreateWG)
+	return r.settle(ctx, held, target, recreateWG, reordered)
 }

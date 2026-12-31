@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// After a reload, a link has its IPv4 addresses in the order they came in. An apply gives each subnet the primary address
-// its file puts first, and touches nothing else.
+// After a reload, a link has its IPv4 addresses in the order they came in. An apply that changes them gives each subnet the
+// primary address its file puts first, and touches nothing else.
 func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 	const path = "/run/systemd/network/50-andaru-eth1.network"
 	live := func(addresses ...string) string {
@@ -30,14 +30,24 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 		live string
 		want []string
 	}{
-		"in order":           {"203.0.113.5/24 203.0.113.9/24", live("203.0.113.5/24", "+203.0.113.9/24"), nil},
-		"another one first":  {"203.0.113.9/24 203.0.113.5/24 203.0.113.7/24", live("203.0.113.5/24", "+203.0.113.7/24", "+203.0.113.9/24"), []string{"203.0.113.5/24", "203.0.113.7/24"}},
-		"a new one first":    {"203.0.113.3/24 203.0.113.5/24", live("203.0.113.5/24"), []string{"203.0.113.5/24"}},
-		"two subnets":        {"192.0.2.1/24 203.0.113.9/24", live("203.0.113.9/24", "192.0.2.1/24"), nil},
-		"one of two subnets": {"192.0.2.1/24 203.0.113.9/24 203.0.113.5/24", live("203.0.113.5/24", "192.0.2.1/24", "+203.0.113.9/24"), []string{"203.0.113.5/24"}},
-		"a lease beside it":  {"203.0.113.9/24", live("198.51.100.20/24", "203.0.113.9/24"), nil},
+		"in order": {"203.0.113.5/24 203.0.113.9/24", live("203.0.113.5/24", "+203.0.113.9/24"), nil},
+		"another one first": {"203.0.113.9/24 203.0.113.5/24 203.0.113.7/24", live("203.0.113.7/24", "+203.0.113.5/24", "+203.0.113.9/24"),
+			[]string{"del 203.0.113.5/24", "del 203.0.113.7/24", "replace 203.0.113.5/24", "replace 203.0.113.7/24"}},
+		// The subnet always has an address, or its routes would go.
+		"a new one first": {"203.0.113.3/24 203.0.113.5/24", live("203.0.113.5/24"),
+			[]string{"replace 203.0.113.3/24", "del 203.0.113.5/24", "replace 203.0.113.5/24"}},
+		"a new one last": {"203.0.113.9/24 203.0.113.5/24 203.0.113.3/24", live("203.0.113.5/24", "+203.0.113.9/24"),
+			[]string{"del 203.0.113.5/24", "replace 203.0.113.5/24"}},
+		"two subnets": {"192.0.2.1/24 203.0.113.9/24", live("203.0.113.9/24", "192.0.2.1/24"), nil},
+		"one of two subnets": {"192.0.2.1/24 203.0.113.9/24 203.0.113.5/24", live("203.0.113.5/24", "192.0.2.1/24", "+203.0.113.9/24"),
+			[]string{"del 203.0.113.5/24", "replace 203.0.113.5/24"}},
+		// The kernel holds a primary address for each length of prefix.
+		"one subnet in another": {"203.0.113.9/24 203.0.113.5/25", live("203.0.113.5/25", "203.0.113.9/24"), nil},
+		"no broadcast address":  {"203.0.113.9/31 203.0.113.8/31", live("203.0.113.8/31", "+203.0.113.9/31"), []string{"del 203.0.113.8/31", "replace 203.0.113.8/31"}},
+		"a lease beside it":     {"203.0.113.9/24", live("198.51.100.20/24", "203.0.113.9/24"), nil},
 		// networkd removes the one the file dropped by itself.
-		"the old first is gone from the file": {"203.0.113.9/24 203.0.113.7/24", live("203.0.113.5/24", "+203.0.113.7/24", "+203.0.113.9/24"), []string{"203.0.113.7/24"}},
+		"the old first is gone from the file": {"203.0.113.9/24 203.0.113.7/24", live("203.0.113.5/24", "+203.0.113.7/24", "+203.0.113.9/24"),
+			[]string{"del 203.0.113.7/24", "replace 203.0.113.7/24"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
@@ -56,10 +66,10 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 			r.orderIPv4(t.Context(), []placed{{path: path, data: []byte(file)}})
 			var want []string
 			for _, a := range c.want {
-				want = append(want, "ip -4 address del "+a+" dev eth1")
-			}
-			if want != nil {
-				want = append(want, "networkctl reconfigure eth1") // networkd adds them again, in the file's order
+				if strings.HasPrefix(a, "replace") && strings.HasSuffix(a, "/24") {
+					a += " broadcast +"
+				}
+				want = append(want, "ip -4 address "+a+" dev eth1")
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("ran %q, want %q", got, want)
@@ -68,21 +78,42 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 	}
 }
 
-// An apply orders the addresses once networkd has read the files.
-func TestAnApplyOrdersTheAddresses(t *testing.T) {
+// An apply that changes a link's IPv4 addresses, and the rollback of one, orders them once networkd has read the files and
+// before a service starts on them. An apply of anything else leaves them: a box whose primary address is not its file's
+// first, as a reload left it before, would send from another address for no reason the user gave.
+func TestAnApplyOrdersChangedAddresses(t *testing.T) {
+	const network = "50-andaru-eth0.network"
+	const service = "systemctl restart kea-dhcp4.service"
+	swapped := strings.Replace(uplinkStatic, "Address=192.0.2.1/24\n", "Address=192.0.2.9/24\nAddress=192.0.2.1/24\n", 1)
 	b := newBench(t)
-	if err := b.r.Activate(t.Context(), b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})); err != nil {
-		t.Fatal(err)
-	}
-	reload, order := -1, -1
-	for i, command := range b.net.argv {
-		if strings.HasSuffix(command, "networkctl reload") {
-			reload = i
-		} else if strings.HasSuffix(command, "ip -j -4 address show") {
-			order = i
+	b.live(map[string]string{network: uplinkStatic, keaFile: `{"Dhcp4":{}}`})
+	// steps are the commands of interest that do ran, in order.
+	steps := func(do func() error) string {
+		t.Helper()
+		b.net.argv = nil
+		if err := do(); err != nil {
+			t.Fatal(err)
 		}
+		var out []string
+		for _, command := range b.net.argv {
+			for _, step := range []string{"networkctl reload", "ip -j -4 address show", service} {
+				if strings.HasSuffix(command, step) {
+					out = append(out, step)
+				}
+			}
+		}
+		return strings.Join(out, ", ")
 	}
-	if reload < 0 || order < reload {
-		t.Fatalf("reload at %d, addresses read at %d: %q", reload, order, b.net.argv)
+	for _, c := range []struct{ name, file, want string }{
+		{"other settings", uplinkStatic + "DNS=192.0.2.53\nAddress=2001:db8::1/64\n", "networkctl reload, " + service},
+		{"the addresses", swapped, "networkctl reload, ip -j -4 address show, " + service},
+	} {
+		id := b.gen(map[string]string{network: c.file, keaFile: `{"Dhcp4":{"valid-lifetime":600}}`})
+		if got := steps(func() error { return b.r.Activate(t.Context(), id) }); got != c.want {
+			t.Errorf("an apply of %s ran %q, want %q", c.name, got, c.want)
+		}
+		if got := steps(func() error { return b.r.Rollback(t.Context(), id, "requested") }); got != c.want {
+			t.Errorf("the rollback of %s ran %q, want %q", c.name, got, c.want)
+		}
 	}
 }

@@ -519,8 +519,8 @@ func (r Realizer) changedWireGuard(from, to []placed) []string {
 }
 
 // settle removes the devices only from holds (plus changed WireGuard devices) and makes networkd read the files. from is
-// what the box held before place, never an assumed generation.
-func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string) error {
+// what the box held before place, never an assumed generation. reordered are the files of to whose IPv4 addresses changed.
+func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string, reordered []placed) error {
 	// networkctl reload keeps an existing WireGuard netdev's stale peers/keys; delete it so reload recreates it.
 	gone := slices.Clone(recreateWG)
 	for _, f := range from {
@@ -549,7 +549,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	}
 	r.applyOffloads(ctx, to)
 	r.dropStaleIPv6(ctx, to)
-	r.orderIPv4(ctx, to)
+	r.orderIPv4(ctx, reordered)
 	if err := r.sessions(ctx, from, to); err != nil {
 		return err
 	}
@@ -624,37 +624,76 @@ func (r Realizer) dropStaleIPv6(ctx context.Context, to []placed) {
 	}
 }
 
-// orderIPv4 makes the first address a file declares in a subnet the one that the kernel holds as its primary there, which
-// the firewall's own traffic and the masquerade leave from. A reload leaves the addresses a link has in the order they
-// were added, so a new order would hold only from the next boot. The others of the subnet go, which makes the first one the
-// primary, and networkd adds them again behind it. A failure is only logged: the addresses work, in their old order.
-func (r Realizer) orderIPv4(ctx context.Context, to []placed) {
-	links, err := r.addressed(ctx, to, "-4", "address", "show")
+// changedIPv4 lists the .network files of to that declare other IPv4 addresses, or another order of them, than from has.
+func changedIPv4(from, to []placed) []placed {
+	declared := func(f placed) []netip.Prefix {
+		all, _ := declaredPrefixes(f.data)
+		return slices.DeleteFunc(all, func(p netip.Prefix) bool { return !p.Addr().Is4() })
+	}
+	var out []placed
+	for _, f := range to {
+		if !strings.HasSuffix(f.path, ".network") {
+			continue
+		}
+		before, _ := find(from, f.path)
+		if !slices.Equal(declared(before), declared(f)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// orderIPv4 makes the first address each of files declares in a subnet the one that the kernel holds as its primary there,
+// which the firewall's own traffic and the masquerade leave from. A reload leaves the addresses a link has in the order
+// they were added, so a new order would hold only from the next boot. files are those whose addresses changed: on another
+// link the primary may differ from its file's until that boot, and an apply of something else is no reason to move it. The
+// others of the subnet go, which makes the first one the primary, and come back behind it. networkd takes them for its
+// own; its reconfigure would do the same, but drops the link's DHCPv6 lease and IPv6 default route for it. A failure is only
+// logged: the verification of an apply finds an address that is missing.
+func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
+	if len(files) == 0 {
+		return
+	}
+	links, err := r.addressed(ctx, files, "-4", "address", "show")
 	if err != nil {
 		slog.Warn("find the order of IPv4 addresses", "error", err)
 		return
 	}
+	ctx = context.WithoutCancel(ctx) // an address taken away comes back, even when time is up
 	for _, l := range links {
-		declared, _ := declaredPrefixes(l.file)
-		moved := false
-		for _, live := range l.addresses {
-			first := slices.IndexFunc(declared, func(p netip.Prefix) bool { return p.Masked() == live.Masked() })
-			if live.secondary || first < 0 || declared[first] == live.Prefix {
-				continue
+		holds := func(p netip.Prefix) bool {
+			return slices.ContainsFunc(l.addresses, func(a liveAddress) bool { return a.Prefix == p })
+		}
+		address := func(action string, p netip.Prefix) {
+			argv := []string{"-4", "address", action, p.String()}
+			if action == "replace" && p.Bits() <= 30 { // a smaller subnet has no broadcast address
+				argv = append(argv, "broadcast", "+")
 			}
-			for _, a := range l.addresses {
-				if a.Prefix == declared[first] || a.Masked() != live.Masked() || !slices.Contains(declared, a.Prefix) {
-					continue
-				}
-				if _, err := r.Run(ctx, "/usr/bin/ip", "-4", "address", "del", a.String(), "dev", l.name); err != nil {
-					slog.Warn("order IPv4 addresses", "interface", l.name, "address", a.Prefix, "error", err)
-				}
-				moved = true
+			if _, err := r.Run(ctx, "/usr/bin/ip", append(argv, "dev", l.name)...); err != nil {
+				slog.Warn("order IPv4 addresses", "interface", l.name, "address", p, "error", err)
 			}
 		}
-		if moved {
-			if _, err := r.Run(ctx, "/usr/bin/networkctl", "reconfigure", l.name); err != nil {
-				slog.Warn("order IPv4 addresses", "interface", l.name, "error", err)
+		declared, _ := declaredPrefixes(l.file)
+		for _, live := range l.addresses {
+			var subnet []netip.Prefix // the declared addresses of the same subnet, in the file's order
+			for _, p := range declared {
+				if p.Masked() == live.Masked() {
+					subnet = append(subnet, p)
+				}
+			}
+			if live.secondary || len(subnet) == 0 || subnet[0] == live.Prefix {
+				continue
+			}
+			// networkd may not have added a new first address yet, and a subnet without any address loses its routes.
+			if !holds(subnet[0]) {
+				address("replace", subnet[0])
+			}
+			behind := slices.DeleteFunc(subnet[1:], func(p netip.Prefix) bool { return !holds(p) })
+			for _, p := range behind {
+				address("del", p)
+			}
+			for _, p := range behind {
+				address("replace", p)
 			}
 		}
 	}
