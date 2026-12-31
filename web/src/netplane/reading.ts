@@ -123,11 +123,11 @@ export const readingText = (reading: Reading) => t(reading === 'failed' ? 'netpl
 export const namedAtMost = 3;
 
 /** Names in one text: all of them up to three, else three and how many more. Those without a name are only counted. */
-export function deviceNames(unread: Unread[], most = namedAtMost): string {
+export function deviceNames(unread: Unread[]): string {
   const names = unread.flatMap(({ name }) => name ? [name] : []);
   if (names.length === 0) return t('netplane.reading.unnamed', { count: unread.length });
-  if (names.length === unread.length && names.length <= most) return new Intl.ListFormat(locale).format(names);
-  const first = names.slice(0, most);
+  if (names.length === unread.length && names.length <= namedAtMost) return new Intl.ListFormat(locale).format(names);
+  const first = names.slice(0, namedAtMost);
   return t('netplane.reading.more', { names: new Intl.ListFormat(locale, { type: 'unit' }).format(first), count: unread.length - first.length });
 }
 

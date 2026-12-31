@@ -90,8 +90,8 @@ export function FleetWorkspace({
 
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
-  // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
   const flow = useMemo(() => flowAsRead(fleet.flow, unread), [fleet.flow, unread]);
+  // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
   const page = (title: string, show: (read: { state: NetworkState; topology: TopologyGraph; flow: VLANFlow }) => ReactElement) => {
     const { state, topology } = fleet;
     if (state && topology && flow) return show({ state, topology, flow });

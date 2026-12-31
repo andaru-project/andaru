@@ -69,8 +69,16 @@ func (t TargetStatus) ReadOrGivenUp() bool {
 	return !t.LastSuccess.IsZero() || t.KeepsFailing()
 }
 
-// Incomplete says that what was last read of the target lacks something that it had before.
-func (t TargetStatus) Incomplete() bool { return t.lacksRest || len(t.MissingParts()) > 0 }
+// Incomplete says that what was last read of the target lacked its configuration, or a part that a reading before had. One
+// reading without it is enough: when the target then fails, no other one gives the part.
+func (t TargetStatus) Incomplete() bool {
+	for _, n := range t.missed {
+		if n != neverRead {
+			return true
+		}
+	}
+	return t.lacksRest
+}
 
 // KeepsFailing says that the target failed often enough in a row to count as down.
 func (t TargetStatus) KeepsFailing() bool { return t.ConsecutiveFailures >= offlineAfterFailures }
