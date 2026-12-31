@@ -140,6 +140,9 @@ describe('the pages while not every device was read', () => {
     const notice = screen.getAllByRole('status').find((e) => /Attic/.test(e.textContent))!;
     expect(notice.querySelectorAll('circle')).toHaveLength(unread.failed ? 0 : 1);
     expect(notice.getAttribute('style')).toContain(`--mantine-color-${color}-light`);
+    await open('/network/vlans/flow?vlan=20', { devices: [router], unread: [unread] });
+    expect(screen.getAllByText(words, { selector: 'text' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('L2 transit')).not.toBeInTheDocument();
     await open('/', { devices: [router], unread: [unread] });
     const health = screen.getByText('VLAN health').closest('button')!;
     expect(health).toHaveTextContent(words);
