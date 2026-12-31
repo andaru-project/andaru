@@ -3070,6 +3070,7 @@ export interface CatalogArgs {
   "netplane.port.endpoint": Record<never, never>;
   "netplane.port.fc": Record<never, never>;
   "netplane.port.fiber": Record<never, never>;
+  "netplane.port.groupShown": { group: string | number; members: string | number; port: string | number };
   "netplane.port.highlight": Record<never, never>;
   "netplane.port.highlightNone": Record<never, never>;
   "netplane.port.hint": Record<never, never>;
@@ -3086,6 +3087,7 @@ export interface CatalogArgs {
   "netplane.port.hw.txPause": { value: string | number };
   "netplane.port.lag": { id: string | number };
   "netplane.port.lagBracket": { mode: string | number; name: string | number; speed: string | number };
+  "netplane.port.missing": { device: string | number; port: string | number };
   "netplane.port.mtu": { mtu: string | number };
   "netplane.port.noLinks": Record<never, never>;
   "netplane.port.noPvid": Record<never, never>;

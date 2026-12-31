@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { api } from './api';
@@ -290,7 +290,7 @@ describe('PortFaceplate', () => {
     tagged_vlans: [],
     ...extra,
   });
-  const faceplate = (links: Link[]) => (
+  const faceplate = (links: Link[], extra: Partial<ComponentProps<typeof PortFaceplate>> = {}) => (
     <PortFaceplate
       device={device}
       links={links}
@@ -305,8 +305,44 @@ describe('PortFaceplate', () => {
       onSelectPort={() => {}}
       onOpenDevice={() => {}}
       onOpenVlanFlow={() => {}}
+      {...extra}
     />
   );
+
+  const four = [1, 2, 3, 4].map((index) => port(10, { index, if_name: `lan${index}` }));
+  const lag2 = { device_id: 'sw1', id: 'lag2', name: 'lag2', mode: 'lacp', member_links: ['lan3', 'lan4'], link_up: true, speed_mbps: 2000 };
+  const pressed = () => screen.queryAllByRole('button', { pressed: true, name: /^lan/ }).map((tile) => tile.querySelector('.np-port-name')?.textContent);
+
+  it('shows a port of the group that was asked for, and says so', () => {
+    wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lag2' }));
+    expect(pressed()).toEqual(['lan3']);
+    expect(screen.getByRole('status')).toHaveTextContent('lag2 is a group of the ports lan3, lan4. This is lan3.');
+  });
+
+  it('shows no other port for one that the device does not have', () => {
+    wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan9' }));
+    expect(pressed()).toEqual([]);
+    expect(screen.queryByText('Connected peer')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(`${device.name} has no port with the name lan9. Choose a port above.`);
+  });
+
+  it.each([[null, 'lan1'], ['lan2', 'lan2']])('says nothing about the port when %s is asked for', (selectedPort, shown) => {
+    wrap(faceplate(four, { lagGroups: [lag2], selectedPort }));
+    expect(pressed()).toEqual([shown]);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('names a connected client, which has no page to open', () => {
+    const topology = {
+      generated_at: '2026-01-01T00:00:00Z',
+      root_ids: ['sw1'],
+      nodes: [{ id: 'client:02:00:00:00:00:01', kind: 'client' as const, label: 'laptop', online: true }],
+      edges: [{ id: 'e', from_id: 'sw1', from_link: 'lan1', to_id: 'client:02:00:00:00:00:01', kind: 'wired', evidence: 'fdb_unique', confidence: 0.9, member_links: [] }],
+    };
+    wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
+    expect(screen.getByText('laptop (FDB_UNIQUE)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
+  });
 
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {
     const { rerender } = wrap(faceplate([port(20)]));
