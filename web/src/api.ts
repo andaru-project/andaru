@@ -961,8 +961,8 @@ export class ApiClient {
     return this.request('/api/v1/config/oidc', { method: 'DELETE', headers: { 'If-Match': `"oidc.${version}"` } }, true);
   }
 
-  logs(source: LogSource, since?: string, cursor = '') {
-    const query = new URLSearchParams({ source });
+  logs(source: LogSource, since?: string, cursor = '', filters = '') {
+    const query = new URLSearchParams([['source', source], ...new URLSearchParams(filters)]);
     if (since) query.set('since', since);
     if (cursor) query.set('cursor', cursor);
     return this.request<Page<LogEntry>>(`/api/v1/logs?${query}`);

@@ -38,6 +38,8 @@ When the connection is lost before the firewall has answered, the web interface 
 
 The firewall log now says in words what happened to each packet, with the names its rule and interfaces have now. A row takes a few lines on a phone, and the line as it was logged opens under it.
 
+The firewall log can be filtered by action, address, port and the rule that decided, over the whole period, and a link to the page keeps the filters.
+
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
 No change can be applied while a 1:1 NAT entry has the external address that outbound traffic leaves the firewall from. On a segment with several subnets, that is the first address in the gateway's subnet. Give the entry another address, or enter another address of that subnet before it. When the gateway has a 169.254.x.x address, it is the first address that has not; give the entry another address then. Changes › Review and apply names the address.

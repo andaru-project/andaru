@@ -1,14 +1,17 @@
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { answered, fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
 import type { FirewallLogEntry, LogEntry, Session } from '../types';
+import { setTimeZone } from '../timezone';
 import { LogsScreen } from './LogsScreen';
+
+afterEach(() => setTimeZone('local'));
 
 const session = (capabilities: string[]): Session => ({
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
@@ -20,7 +23,7 @@ it('reads a source newest first and pages to older entries by the server cursor'
     '/api/v1/logs?source=andaru': () => jsonResponse(200, { items: [{ time: '2026-12-03T17:44:19Z', priority: 3, identifier: 'andaru-engine', message: 'apply failed' }], nextCursor: 's=1' }),
     '/api/v1/logs?source=firewall': { items: [{ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'andaru-firewall', message: 'andaru drop rul_1 IN=ens18 SRC=192.0.2.1' }] },
   });
-  render(<LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
 
   expect(await screen.findByText('apply failed')).toBeInTheDocument();
   expect(screen.getByText('Error')).toBeInTheDocument();
@@ -47,7 +50,7 @@ async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'con
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },
     '/api/v1/logs?source=firewall': { items },
-    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [{ id: 'lnk_1', name: 'WAN', kind: 'ethernet', enabled: true }, { id: 'lnk_2', name: 'LAN', kind: 'ethernet', enabled: true }], segments: [], zones: [] } },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [{ id: 'lnk_1', name: 'WAN', kind: 'ethernet', enabled: true }, { id: 'lnk_2', name: 'LAN', kind: 'ethernet', enabled: true }], segments: [], zones: [], vpn: { wireguard: [{ id: 'wg_1', name: 'Phones', ifname: 'wg0' }] } } },
     '/api/v1/config/pki/cas': { items: [] },
     '/api/v1/preview/network': { resolved: [{ link: 'lnk_1', interface: 'ens18' }, { link: 'lnk_2', interface: 'ens19' }], findings: [] },
   });
@@ -67,16 +70,18 @@ it('says in words what the firewall did with a packet', async () => {
     packet({ ...tcp, action: 'translate', rule: 'pfw_1', ruleName: 'Web server', direction: 'prerouting', destinationPort: 443 }),
     packet({ ...tcp, rule: 'policy:input', ruleName: undefined, destinationPort: 0 }),
     packet({ action: 'drop', rule: 'policy:forward', direction: 'forward', interfaceIn: 'ens18', interfaceOut: 'ens19' }),
+    packet({ action: 'drop', rule: 'policy:forward', direction: 'forward', interfaceIn: 'wg0', interfaceOut: 'v0' }),
   ]);
   const cells = rows.map((row) => within(row).getAllByRole('cell')[1]);
   expect(cells[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · WAN to this firewall · rule Block SSH');
   expect(cells[1]).toHaveTextContent('Rejected2001:db8::7 to 2001:db8:1::9 · ICMPv6 · LAN to WAN · rule Block SSH');
-  // An interface that no link of the configuration has keeps the kernel's name.
-  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 203.0.113.9 · protocol 47 · wg0 to this firewall · rule Block SSH');
+  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 203.0.113.9 · protocol 47 · Phones to this firewall · rule Block SSH');
   expect(cells[3]).toHaveTextContent('Redirected198.51.100.7 to 203.0.113.9 · TCP 443 · from WAN · port forward Web server');
   expect(cells[4]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 0 · WAN to this firewall · default policy');
   // A packet cut short has no addresses.
   expect(cells[5]).toHaveTextContent(/^BlockedWAN to LAN · default policy$/);
+  // An interface that is not in the configuration keeps the kernel's name.
+  expect(cells[6]).toHaveTextContent(/^BlockedPhones to v0 · default policy$/);
   expect(within(rows[0]).getByRole('link', { name: 'Block SSH' })).toHaveAttribute('href', '/firewall/rules');
   expect(within(rows[3]).getByRole('link', { name: 'Web server' })).toHaveAttribute('href', '/firewall/nat');
   expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
@@ -85,6 +90,7 @@ it('says in words what the firewall did with a packet', async () => {
 });
 
 it('opens the raw line of one firewall entry under what it says', async () => {
+  setTimeZone('UTC');
   const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);
   expect(screen.queryByText('andaru drop rul_1 IN=ens18')).not.toBeInTheDocument();
   const button = within(rows[0]).getByRole('button', { name: /^Raw line, .*17:00/ });
@@ -120,6 +126,170 @@ it('shows IDs and the kernel\'s interface names to an account that may only read
   expect(rows[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · ens18 to this firewall · rule rul_1');
   expect(rows[0]).not.toHaveTextContent('deleted');
   expect(screen.queryByText(/are shown by the names they have now/)).not.toBeInTheDocument();
+});
+
+// The firewall log at an address, with what the page asked the engine and where it is now.
+function filteredLog(address: string, { capabilities = ['logs.read', 'configuration.read'], items = [packet(tcp)] as LogEntry[] } = {}) {
+  const fetchMock = fetchRoutes({
+    '/api/v1/logs': { items },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: {
+      links: [], segments: [], zones: [], rules: [{ id: 'rul_1', name: 'Block SSH' }, { id: 'rul_2', name: 'Allow web' }], nat: { portForwards: [{ id: 'pfw_1', name: 'Web server' }] },
+    } },
+    '/api/v1/config/pki/cas': { items: [] },
+    '/api/v1/preview/network': { resolved: [], findings: [] },
+  });
+  const Where = () => <div data-testid="address">{useLocation().search}</div>;
+  render(<MemoryRouter initialEntries={[address]}><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /><Where /></MemoryRouter>);
+  const asked = () => {
+    const query = new URLSearchParams(String(fetchMock.mock.calls.findLast(([url]) => String(url).startsWith('/api/v1/logs?'))![0]).split('?')[1]);
+    query.delete('since');
+    return Object.fromEntries(query);
+  };
+  return { fetchMock, asked, where: () => screen.getByTestId('address').textContent };
+}
+const choose = async (label: string, option: string) => {
+  await userEvent.click(screen.getByLabelText(label, { selector: 'input' }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+};
+
+it('filters the firewall log in the engine and keeps the filters in the address', async () => {
+  const { fetchMock, asked, where } = filteredLog('/system/logs?source=firewall&period=week');
+  await screen.findByRole('table');
+  await answered();
+  expect(asked()).toEqual({ source: 'firewall' });
+  expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+  await choose('Action', 'Blocked');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), ' 198.51.100.7 {Enter}');
+  // A field that takes effect keeps the focus.
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveFocus();
+  const before = fetchMock.mock.calls.length;
+  await userEvent.type(screen.getByRole('textbox', { name: 'Port' }), '22');
+  expect(fetchMock.mock.calls).toHaveLength(before);
+  await userEvent.tab();
+  await choose('Decided by', 'Block SSH');
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '198.51.100.7', port: '22', rule: 'rul_1' }));
+  expect(where()).toBe('?source=firewall&period=week&action=drop&address=198.51.100.7&port=22&rule=rul_1');
+
+  // Another period keeps them.
+  await choose('Period', 'All kept');
+  await waitFor(() => expect(where()).toContain('period=all'));
+  expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '198.51.100.7', port: '22', rule: 'rul_1' });
+  await choose('Period', 'Last 7 days');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall' }));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+  expect(screen.getByLabelText('Action', { selector: 'input' })).toHaveFocus();
+  expect(where()).toBe('?source=firewall&period=week');
+});
+
+it('opens a link with its filters, and drops them with the source', async () => {
+  const { asked, where } = filteredLog('/system/logs?source=firewall&action=reject&port=0&rule=policy:input', { items: [] });
+  expect(await screen.findByText('No entry in this period matches the filters.')).toBeInTheDocument();
+  expect(asked()).toEqual({ source: 'firewall', action: 'reject', port: '0', rule: 'policy:input' });
+  expect(screen.getByLabelText('Action', { selector: 'input' })).toHaveValue('Rejected');
+  expect(screen.getByRole('textbox', { name: 'Port' })).toHaveValue('0');
+  expect(screen.getByLabelText('Decided by', { selector: 'input' })).toHaveValue('Default policy, to this firewall');
+
+  await choose('Source', 'DHCP');
+  await waitFor(() => expect(asked()).toEqual({ source: 'dhcp' }));
+  expect(where()).toBe('?source=dhcp');
+  expect(screen.queryByLabelText('Decided by', { selector: 'input' })).not.toBeInTheDocument();
+  await choose('Source', 'Andaru');
+  expect(where()).toBe('');
+});
+
+it('does not ask for an address or a port that is none', async () => {
+  const { fetchMock } = filteredLog('/system/logs?source=firewall');
+  await screen.findByRole('table');
+  await answered();
+  const before = fetchMock.mock.calls.length;
+  const address = screen.getByRole('textbox', { name: 'Address' });
+  await userEvent.type(address, '192.0.2.0/24{Enter}');
+  expect(address).toHaveAccessibleDescription('Enter one IP address.');
+  const port = screen.getByRole('textbox', { name: 'Port' });
+  await userEvent.type(port, '65536{Enter}');
+  expect(port).toHaveAccessibleDescription('Enter a port from 0 to 65535.');
+  expect(fetchMock.mock.calls).toHaveLength(before);
+  await userEvent.type(port, '{Backspace}');
+  expect(port).not.toHaveAccessibleDescription();
+});
+
+it('offers what can have decided, with deleted rules by their IDs', async () => {
+  filteredLog('/system/logs?source=firewall&rule=pfw_9', { items: [packet({ ...tcp, rule: 'rul_9', ruleName: undefined }), packet({ ...tcp, rule: 'policy:input', ruleName: undefined })] });
+  await screen.findByRole('table');
+  await answered();
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
+  await userEvent.clear(screen.getByLabelText('Decided by', { selector: 'input' }));
+  const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+  expect(names).toEqual(['Block SSH', 'Allow web', 'Deleted rule rul_9', 'Web server', 'Deleted port forward pfw_9', 'Default policy, to this firewall', 'Default policy, between networks']);
+});
+
+it('offers the IDs it has seen to an account that may only read logs', async () => {
+  filteredLog('/system/logs?source=firewall', { capabilities: ['logs.read'] });
+  await screen.findByRole('table');
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['rul_1', 'Default policy, to this firewall', 'Default policy, between networks']);
+});
+
+const phoneMedia = () => {
+  const wide = window.matchMedia('');
+  return (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 36em)' });
+};
+
+it('folds the filters behind a button on a phone and shows those that are on', async () => {
+  vi.stubGlobal('matchMedia', phoneMedia());
+  const { asked } = filteredLog('/system/logs?source=firewall&action=drop&port=22');
+  await screen.findByRole('table');
+  const toggle = screen.getByRole('button', { name: 'Filters (2)' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('textbox', { name: 'Port' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the filter Port 22' }));
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'drop' }));
+  expect(screen.getByRole('button', { name: 'Filters (1)' })).toHaveFocus();
+  await userEvent.click(screen.getByRole('button', { name: 'Filters (1)' }));
+  expect(screen.getByRole('textbox', { name: 'Port' })).toHaveValue('');
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
+});
+
+it('keeps an address that is typed when a tap elsewhere takes another filter off', async () => {
+  vi.stubGlobal('matchMedia', phoneMedia());
+  const { asked } = filteredLog('/system/logs?source=firewall&action=drop&port=22');
+  await screen.findByRole('table');
+  await userEvent.click(screen.getByRole('button', { name: 'Filters (2)' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.7');
+  // A tap leaves the field and presses the button before the page is drawn again.
+  const chip = screen.getByRole('button', { name: 'Remove the filter Port 22' });
+  act(() => { fireEvent.blur(screen.getByRole('textbox', { name: 'Address' })); fireEvent.click(chip); });
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '192.0.2.7' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '0');
+  act(() => { fireEvent.blur(screen.getByRole('textbox', { name: 'Address' })); fireEvent.click(screen.getByRole('button', { name: 'Clear filters' })); });
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall' }));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+});
+
+it('clears a wrong address with the filters', async () => {
+  filteredLog('/system/logs?source=firewall&action=drop');
+  await screen.findByRole('table');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.0/24{Enter}');
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter one IP address.');
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('calls no rule deleted that was made while the page is open', async () => {
+  filteredLog('/system/logs?source=firewall', { items: [packet({ ...tcp, rule: 'rul_new', ruleName: 'Brand new' })] });
+  await screen.findByRole('table');
+  await answered();
+  const decided = screen.getByLabelText('Decided by', { selector: 'input' });
+  await userEvent.type(decided, 'new');
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Brand new']);
+  await userEvent.type(decided, 'zzz');
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  expect(screen.getByText('No matches')).toBeInTheDocument();
 });
 
 const region = (name: string) => within(screen.getByRole('region', { name }));
@@ -253,7 +423,7 @@ it('shows what the default policy dropped like any entry of the firewall log', a
     '/api/v1/logs?source=andaru': { items: [] },
     '/api/v1/logs?source=firewall': { items: ['input', 'forward'].map((chain) => ({ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'andaru-firewall', message: `andaru drop policy:${chain} IN=ens18 SRC=192.0.2.1` })) },
   });
-  render(<LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
   await userEvent.click(await screen.findByLabelText('Source', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
   expect(await screen.findByText('andaru drop policy:input IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();

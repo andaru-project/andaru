@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/redact"
@@ -177,6 +179,74 @@ func TestLogsFirewallFields(t *testing.T) {
 				t.Errorf("got  %s\nwant %s", got, c.want)
 			}
 		})
+	}
+}
+
+// The firewall log's filters are matches on its journal's fields, all of which must hold; an address matches as source or
+// as destination.
+func TestLogsFirewallFilters(t *testing.T) {
+	orig := readJournal
+	t.Cleanup(func() { readJournal = orig })
+	var args []string
+	var failure error
+	readJournal = func(ctx context.Context, a []string, _ int) ([]logEntry, string, error) {
+		args = a
+		return []logEntry{}, "", failure
+	}
+	h := newHandler(nil, nil)
+	get := func(query string) *httptest.ResponseRecorder {
+		args = nil
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/logs?"+query, nil), authz.LogsRead))
+		return rec
+	}
+	unit := "--unit=andaru-firewall-log.service"
+	for query, want := range map[string][]string{
+		"action=drop":           {"ANDARU_ACTION=drop"},
+		"port=22":               {"ANDARU_DESTINATION_PORT=22"},
+		"port=0":                {"ANDARU_DESTINATION_PORT=0"},
+		"rule=policy:input":     {"ANDARU_RULE=policy:input"},
+		"rule=rul_1a-2b":        {"ANDARU_RULE=rul_1a-2b"},
+		"address=198.51.100.7":  {"ANDARU_SOURCE=198.51.100.7", "+", "ANDARU_DESTINATION=198.51.100.7"},
+		"address=2001:DB8:0::7": {"ANDARU_SOURCE=2001:db8::7", "+", "ANDARU_DESTINATION=2001:db8::7"}, // as the log writes it
+		"action=accept&address=192.0.2.1&port=443&rule=rul_1&limit=5&cursor=s%3D9": {
+			"ANDARU_ACTION=accept", "ANDARU_DESTINATION_PORT=443", "ANDARU_RULE=rul_1", "ANDARU_SOURCE=192.0.2.1", "+",
+			"ANDARU_ACTION=accept", "ANDARU_DESTINATION_PORT=443", "ANDARU_RULE=rul_1", "ANDARU_DESTINATION=192.0.2.1"},
+	} {
+		if rec := get("source=firewall&" + query); rec.Code != http.StatusOK || rec.Body.String() != "{\"items\":[]}\n" {
+			t.Errorf("%s: %d %s", query, rec.Code, rec.Body)
+		}
+		if i := slices.Index(args, unit); i < 0 || !slices.Equal(args[i+1:], want) {
+			t.Errorf("%s: args %q, want %q after the unit", query, args, want)
+		}
+	}
+	for _, query := range []string{"source=firewall&action=block", "source=firewall&action=--help", "source=firewall&address=--file=/etc/shadow",
+		"source=firewall&address=192.0.2.0/24", "source=firewall&address=fe80::1%25eth0", "source=firewall&address=phone", "source=firewall&port=-1",
+		"source=firewall&port=022", "source=firewall&port=65536", "source=firewall&port=ssh", "source=firewall&rule=--all", "source=firewall&rule=rul_1%0Ab",
+		"source=firewall&rule=%2B", "source=firewall&rule=", "source=firewall&port=1&port=2", "source=dns&action=drop", "source=andaru&address=192.0.2.1"} {
+		if rec := get(query); rec.Code != http.StatusBadRequest || args != nil {
+			t.Errorf("%s: %d %s, args %q", query, rec.Code, rec.Body, args)
+		}
+	}
+	// A search that the time limit ended has not seen the whole period, and says so.
+	failure = fmt.Errorf("journalctl: %w", context.DeadlineExceeded)
+	if rec := get("source=firewall&action=drop"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), string(logsTooSlow)) {
+		t.Errorf("a slow search: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// journalctl killed at the time limit is told from one that failed.
+func TestReadJournalTimeLimit(t *testing.T) {
+	orig := journalctl
+	t.Cleanup(func() { journalctl = orig })
+	journalctl = filepath.Join(t.TempDir(), "slow")
+	if err := os.WriteFile(journalctl, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if _, _, err := readJournal(ctx, nil, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error %v", err)
 	}
 }
 

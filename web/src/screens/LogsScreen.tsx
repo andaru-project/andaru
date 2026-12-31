@@ -1,6 +1,8 @@
 import { Alert, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { logFilterNames, type LogFilters } from '../firewallLog';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { parseIp } from '../trafficFlow';
@@ -10,6 +12,7 @@ import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransp
 import { useResource } from '../useResource';
 import { trustableCertificates } from '../x509';
 import { namesByInterface } from '../zones';
+import { FirewallLogFilters } from './FirewallLogFilters';
 import { FirewallLogRow } from './FirewallLogRow';
 import { SaveAlert } from './SaveAlert';
 
@@ -55,20 +58,31 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
 }
 
 const noNames = new Map<string, string>();
-// The names the user gave the interfaces, by the kernel's. Until they are read, and if they cannot be, there are none.
-function useInterfaceNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
+// The names the user gave the interfaces, by the kernel's, and those of the rules and port forwards, by ID. Until they are
+// read, and if they cannot be, there are none.
+function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
   const load = useCallback(async () => {
-    if (!wanted) return noNames;
+    if (!wanted) return undefined;
     const snapshot = await api.config();
-    return namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion));
+    const { rules = [], nat } = snapshot.value;
+    return {
+      interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
+      rules: new Map([...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name])),
+    };
   }, [api, wanted]);
-  return useResource(load, onSessionLost).data ?? noNames;
+  return useResource(load, onSessionLost).data;
 }
 
 function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }) {
   const timeZone = useTimeZone();
-  const [source, setSource] = useState<LogSource>('andaru');
-  const [period, setPeriod] = useState<Period>('day');
+  // What to read is in the page's address, so that a reload and a link keep it.
+  const [search, setSearch] = useSearchParams();
+  const source = sources.find((value) => value === search.get('source')) ?? 'andaru';
+  const period = (Object.keys(periods) as Period[]).find((value) => value === search.get('period')) ?? 'day';
+  const filters: LogFilters = source === 'firewall' ? Object.fromEntries(logFilterNames.flatMap((name) => (search.get(name) ? [[name, search.get(name)]] : []))) : {};
+  const filterText = new URLSearchParams(filters).toString();
+  const show = (next: { source: LogSource; period: Period } & LogFilters) => setSearch(
+    Object.entries({ ...next, source: next.source === 'andaru' ? '' : next.source, period: next.period === 'day' ? '' : next.period }).filter(([, value]) => value), { replace: true });
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [nextCursor, setNextCursor] = useState('');
   const [since, setSince] = useState<string>();
@@ -76,14 +90,14 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
   const [error, setError] = useState('');
   const requestId = useRef(0);
   useEffect(() => () => { requestId.current += 1; }, []);
-  const interfaces = useInterfaceNames(api, source === 'firewall' && canReadConfig, onSessionLost);
+  const names = useSavedNames(api, source === 'firewall' && canReadConfig, onSessionLost);
 
   const read = useCallback(async (cursor: string, from: string | undefined) => {
     const id = ++requestId.current;
     setLoading(true);
     setError('');
     try {
-      const page = await api.logs(source, from, cursor);
+      const page = await api.logs(source, from, cursor, filterText);
       if (id !== requestId.current) return;
       setEntries((current) => (cursor ? [...current, ...page.items] : page.items));
       setNextCursor(page.nextCursor ?? '');
@@ -98,7 +112,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [api, onSessionLost, source]);
+  }, [api, filterText, onSessionLost, source]);
 
   // A refresh reads the period up to now; older pages keep the start it was read with.
   const load = useCallback(() => {
@@ -114,18 +128,19 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
   return (
     <Stack>
       <Group align="flex-end" wrap="wrap">
-        <Select label={t('logs.source.label')} allowDeselect={false} value={source} data={sources.map((value) => ({ value, label: sourceLabel(value) }))} onChange={(value) => value && setSource(value as LogSource)} />
-        <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && setPeriod(value as Period)} />
+        <Select label={t('logs.source.label')} allowDeselect={false} value={source} data={sources.map((value) => ({ value, label: sourceLabel(value) }))} onChange={(value) => value && show({ source: value as LogSource, period })} />
+        <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && show({ source, period: value as Period, ...filters })} />
         <Button variant="default" loading={loading && entries.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
       </Group>
+      {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
       {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}{canReadConfig && ` ${t('logs.source.firewallNames')}`}</Text>}
       {error && <Alert color="red" role="alert" title={t('logs.failed')}>{error}</Alert>}
-      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{t('logs.empty')}</Alert>) : source === 'firewall' ? (
+      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{filterText ? t('logs.filter.none') : t('logs.empty')}</Alert>) : source === 'firewall' ? (
         <ScrollArea>
           <Table className="data-table compact" striped>
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={interfaces} canReadConfig={canReadConfig} />)}
+              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} canReadConfig={canReadConfig} />)}
             </Table.Tbody>
           </Table>
         </ScrollArea>
