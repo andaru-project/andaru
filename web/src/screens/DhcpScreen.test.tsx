@@ -312,6 +312,64 @@ describe('DhcpScreen', () => {
     ]);
   });
 
+  it('warns that DHCPv4 clients get no DNS server only where DNS does not serve the segment', async () => {
+    const open = async (segments: string[]) => {
+      fetchRoutes({
+        '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns: { mode: 'recursive', segments } } },
+        '/api/v1/status/leases': sampleLeases,
+      });
+      const { unmount } = renderDhcp(fullCaps);
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv4 on guest' }));
+      const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: guest' }));
+      const seen = { warns: drawer.queryByText('No DNS server configured') !== null, offers: drawer.queryByText(/hand out Andaru DNS/) !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
+      unmount();
+      return seen;
+    };
+    expect(await open(['seg_lan'])).toEqual({ warns: true, offers: false, handsOut: '192.168.1.1, 1.1.1.1' });
+    expect(await open(['seg_guest'])).toEqual({ warns: false, offers: true, handsOut: '192.168.20.1' });
+  });
+
+  it('shows the address that DNS answers on, not a link-local one before it', async () => {
+    const { value } = sampleSnapshot;
+    const segments = value.segments.map((s) => (s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv4: { mode: 'static', addresses: ['169.254.7.1/16', '192.168.20.1/24'] } } } : s));
+    fetchRoutes({ '/api/v1/config': { ...sampleSnapshot, value: { ...value, segments, dns: { mode: 'recursive', segments: ['seg_guest'] } } }, '/api/v1/status/leases': sampleLeases });
+    renderDhcp(fullCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv4 on guest' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: guest' }));
+    expect(drawer.getByLabelText('DNS servers')).toHaveAttribute('placeholder', '192.168.20.1');
+  });
+
+  it('does not say that DNS leaves out a segment that it serves but this node has no link for', async () => {
+    const { value } = sampleSnapshot;
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...value, segments: value.segments.map((s) => (s.id === 'seg_lan' ? { ...s, link: undefined, addressing: undefined } : s)), dhcp: [{ ...existingDhcp4, dnsServers: undefined }] } },
+      '/api/v1/config/dhcp/dhp_lan': { value: { ...existingDhcp4, dnsServers: undefined }, version: '1' },
+      '/api/v1/status/leases': sampleLeases,
+    });
+    renderDhcp(fullCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit DHCPv4 on lan' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: lan' }));
+    expect(drawer.getByLabelText('DNS servers')).toHaveValue('');
+    expect(drawer.queryByText('No DNS server configured')).not.toBeInTheDocument();
+  });
+
+  it('offers Andaru DNS to DHCPv6 clients only where the segment has a fixed IPv6 address', async () => {
+    const at = (addresses: string[]) => ({ ...sampleSnapshot, value: { ...sampleSnapshot.value,
+      dns: { mode: 'recursive', segments: ['seg_guest'] },
+      segments: sampleSnapshot.value.segments.map((s) => (s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv6: { ...s.addressing.ipv6, addresses } } } : s)) } });
+    const hint = async (addresses: string[]) => {
+      fetchRoutes({ '/api/v1/config': at(addresses), '/api/v1/status/leases': sampleLeases });
+      const { unmount } = renderDhcp(fullCaps);
+      fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv6 on guest' }));
+      const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv6: guest' }));
+      const seen = { offers: drawer.queryByText(/hand out Andaru DNS/) !== null, handsOut: drawer.getByLabelText('DNS servers').getAttribute('placeholder') };
+      unmount();
+      return seen;
+    };
+    expect(await hint([])).toEqual({ offers: false, handsOut: 'fd00:1::1' });
+    expect(await hint(['fd00:20::1/64'])).toEqual({ offers: true, handsOut: 'fd00:20::1' });
+  });
+
   it('enables DHCPv6 on a delegated segment with prefix delegation, SNTP, and custom option', async () => {
     let posted: Record<string, unknown> | undefined;
     fetchRoutes({

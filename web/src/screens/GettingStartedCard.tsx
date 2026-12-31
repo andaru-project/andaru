@@ -77,7 +77,7 @@ function State({ color, label }: { color: string; label: string }) {
 }
 
 function OnOff({ on }: { on: boolean }) {
-  return on ? <State color="green" label={t('dashboard.gettingStarted.status.on')} /> : <State color="gray" label={t('dashboard.gettingStarted.status.off')} />;
+  return on ? <State color="blue" label={t('common.enabled')} /> : <State color="gray" label={t('dashboard.gettingStarted.status.off')} />;
 }
 
 // What and why on the left, where to do it on the right; the links wrap below on a narrow screen.

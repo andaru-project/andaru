@@ -4,6 +4,7 @@ import { ApiError, saveFailure } from '../api';
 import {
   checkDhcp4, checkDhcp6, dhcp4Payload, dhcp6Payload, dhcpErrors, dhcpOptionTypes, draft4Of, draft6Of, formatLeaseTime, isDelegatedIpv6, newRowKey, optionPlaceholder, parseDecimalInt, pruneDhcp4Draft, pruneDhcp6Draft, raModeOf, servedIpv4, servedIpv6Static, type Dhcp4Draft, type Dhcp6Draft, type DhcpCommonDraft, type DhcpOptionDraft,
 } from '../dhcpEdit';
+import { dnsListenAddresses } from '../dnsEdit';
 import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, DhcpOptionType, SavedObject, Segment, Snapshot } from '../types';
 
@@ -189,10 +190,12 @@ export function DhcpEditor({
   }, [errorFocusTick]);
   useEffect(() => { if (disabling) keepRef.current?.focus(); }, [disabling]);
 
-  const dnsServes = Boolean(snapshot.value.dns?.segments.includes(target.segment.id));
   const localDomain = snapshot.value.dns?.localDomain || 'home.arpa';
   const v4Info = isV4 ? servedIpv4(target.segment) : null;
   const v6Static = !isV4 ? servedIpv6Static(target.segment) : null;
+  const dnsServes = Boolean(snapshot.value.dns?.segments.includes(target.segment.id));
+  // The address that a blank field hands out: the one that DNS answers on in this segment, if any.
+  const dnsAddress = dnsServes ? dnsListenAddresses(target.segment).find((a) => a.includes(':') !== isV4) : undefined;
   const raMode = !isV4 ? raModeOf(target.segment) : 'disabled';
   const showRaWarning = !isV4 && draft6.ranges.some((r) => r.first.trim() || r.last.trim()) && raMode !== 'managed' && raMode !== 'assisted';
   const showNoDnsWarning = isV4 && !dnsServes && !draft4.dnsServers.trim();
@@ -401,10 +404,10 @@ export function DhcpEditor({
                   <TextInput
                     classNames={mono}
                     label={t('dhcp.editor.network.dns')}
-                    description={dnsServes
+                    description={dnsAddress
                       ? t('dhcp.editor.network.dnsHintServed')
                       : t('dhcp.editor.network.dnsHint')}
-                    placeholder={isV4 ? (dnsServes && v4Info ? v4Info.own : '192.168.1.1, 1.1.1.1') : (dnsServes && v6Static ? v6Static.own : example.dns6)}
+                    placeholder={dnsAddress || (isV4 ? '192.168.1.1, 1.1.1.1' : example.dns6)}
                     value={common.dnsServers}
                     error={errors.get('dnsServers')}
                     onChange={(e) => setCommon({ dnsServers: e.currentTarget.value })}
