@@ -167,6 +167,16 @@ export function lagGroupOf(link: Link, groups: LagGroup[]): string | undefined {
   return groups.find((g) => g.device_id === link.device_id && g.member_links.includes(link.if_name))?.name ?? link.lag_group_id;
 }
 
+// Device drivers may report the VLANs of a group on the group alone. Its ports get them here, unless it reports none: then
+// they keep their own, as in the engine's VLAN flow.
+export function withGroupVlans(links: Link[], groups: LagGroup[]): Link[] {
+  return links.map((link) => {
+    const name = lagGroupOf(link, groups);
+    const group = name && links.find((l) => l.device_id === link.device_id && l.if_name === name);
+    return group && (group.pvid != null || group.tagged_vlans.length > 0) ? { ...link, pvid: group.pvid, tagged_vlans: group.tagged_vlans } : link;
+  });
+}
+
 export function findingsForPort(
   findings: VLANFlowFinding[],
   deviceId: string,

@@ -36,6 +36,7 @@ import {
   getVlanColor,
   isStpBlocked,
   lagGroupOf,
+  withGroupVlans,
   modeShort,
   type PortPeer,
 } from '../vlanUtils';
@@ -132,7 +133,7 @@ export function PortFaceplate({
   onOpenVlanFlow,
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
-  const sortedLinks = useMemo(() => [...links].sort((a, b) => a.index - b.index), [links]);
+  const sortedLinks = useMemo(() => withGroupVlans(links, lagGroups).sort((a, b) => a.index - b.index), [links, lagGroups]);
   const unread = useUnread();
   const farEndRead = unreadOf(unreadForLinks(unread), [device.id]).length === 0;
   const [hlVlan, setHlVlan] = useState<number | null>(null);

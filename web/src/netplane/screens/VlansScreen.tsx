@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   type Device,
+  type Link as Port,
   type NetworkState,
   type VLANFlow,
 } from '../api';
@@ -32,6 +33,7 @@ import {
   findingsForPort,
   getVlanColor,
   lagGroupOf,
+  withGroupVlans,
   modeShort,
 } from '../vlanUtils';
 import { t } from '../../i18n';
@@ -54,8 +56,13 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
 
   const vlans = useMemo(() => flow?.vlans ?? [], [flow?.vlans]);
   const findings = useMemo(() => flow?.findings ?? [], [flow?.findings]);
-  const links = useMemo(() => state?.links ?? [], [state?.links]);
   const lagGroups = useMemo(() => state?.lag_groups ?? [], [state?.lag_groups]);
+  const links = useMemo(() => withGroupVlans(state?.links ?? [], lagGroups), [state?.links, lagGroups]);
+  // A group is no port. It only counts when none of its ports are listed.
+  const ports = useMemo(() => {
+    const groups = new Set(links.map((l) => `${l.device_id}|${lagGroupOf(l, lagGroups)}`));
+    return links.filter((l) => !groups.has(`${l.device_id}|${l.if_name}`));
+  }, [links, lagGroups]);
   const devices = state?.devices ?? [];
   const allUnread = useUnread();
   const unread = unreadForVlans(allUnread);
@@ -68,26 +75,26 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
     (s) => !vlanGateways.has(`${s.device_id}\u0000${s.id}`),
   );
 
-  // Build lookup of unreachable access ports reported by /api/v1/vlans/flow.
-  const unreachableAccess = useMemo(() => {
-    const map = new Map<string, number>();
+  // Whether the VLAN flow lists the port, or its group, as an access port that does not reach the gateway of a VLAN.
+  const isStranded = useMemo(() => {
+    const unreachable = new Set<string>();
     for (const v of vlans) {
       if (v.gateways.length === 0) continue;
       for (const ap of v.access_ports) {
         if (!ap.reachable) {
-          map.set(`${ap.device_id}|${ap.link}|${v.id}`, v.id);
+          unreachable.add(`${ap.device_id}|${ap.link}|${v.id}`);
         }
       }
     }
-    return map;
-  }, [vlans]);
+    return (l: Port, vlan: number) => [l.if_name, lagGroupOf(l, lagGroups)].some((name) => unreachable.has(`${l.device_id}|${name}|${vlan}`));
+  }, [vlans, lagGroups]);
 
   const matrixPorts = useMemo(() => {
     return links
       .filter((l) => {
         if (deviceFilter !== 'all' && l.device_id !== deviceFilter) return false;
         const portFindings = findingsForPort(findings, l.device_id, l.if_name, lagGroupOf(l, lagGroups));
-        const hasStrandedAccess = l.pvid != null && unreachableAccess.has(`${l.device_id}|${l.if_name}|${l.pvid}`);
+        const hasStrandedAccess = l.pvid != null && isStranded(l, l.pvid);
         if (anomaliesOnly) {
           return portFindings.length > 0 || hasStrandedAccess;
         }
@@ -98,7 +105,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
         if (devCmp !== 0) return devCmp;
         return a.index - b.index;
       });
-  }, [links, lagGroups, deviceFilter, anomaliesOnly, findings, unreachableAccess, devicesById]);
+  }, [links, lagGroups, deviceFilter, anomaliesOnly, findings, isStranded, devicesById]);
 
   return (
     <Stack gap="md">
@@ -141,8 +148,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
             </Table.Thead>
             <Table.Tbody>
               {vlans.map((v) => {
-                const uCount = links.filter((l) => l.pvid === v.id).length;
-                const tCount = links.filter((l) => l.tagged_vlans.includes(v.id)).length;
+                const uCount = ports.filter((l) => l.pvid === v.id).length;
+                const tCount = ports.filter((l) => l.tagged_vlans.includes(v.id)).length;
                 const zones = Array.from(
                   new Set(v.gateways.map((g) => g.zone_name || g.zone_id).filter((x): x is string => Boolean(x))),
                 );
@@ -301,8 +308,6 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 const devName = deviceName(devicesById, l.device_id);
                 const lagGroup = lagGroupOf(l, lagGroups);
                 const portAnoms = findingsForPort(findings, l.device_id, l.if_name, lagGroup);
-                // A group that is listed itself has the VLANs of its ports, which may not report them.
-                const carrier = links.find((g) => g.device_id === l.device_id && g.if_name === lagGroup) ?? l;
 
                 return (
                   <Table.Tr key={`${l.device_id}|${l.if_name}`}>
@@ -326,12 +331,12 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                       <Text size="xs" c="dimmed">{l.label || l.oper_state}</Text>
                     </Table.Td>
                     {vlans.map((v) => {
-                      const isU = carrier.pvid === v.id;
-                      const isT = carrier.tagged_vlans.includes(v.id);
+                      const isU = l.pvid === v.id;
+                      const isT = l.tagged_vlans.includes(v.id);
                       const leakHere = portAnoms.find((f) => f.kind === 'leak' && f.vlans.includes(v.id));
                       const deadHere = portAnoms.find((f) => f.kind === 'dead_end' && f.vlans.includes(v.id));
                       const misHere = portAnoms.find((f) => f.kind === 'tag_mismatch' && f.vlans.includes(v.id));
-                      const isStrandedAccess = isU && unreachableAccess.has(`${l.device_id}|${l.if_name}|${v.id}`);
+                      const isStrandedAccess = isU && isStranded(l, v.id);
 
                       let cell: { cls: string; label: string; title?: string; to?: string } | null = null;
                       if (leakHere) {
