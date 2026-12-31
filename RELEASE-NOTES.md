@@ -52,4 +52,4 @@ On an uplink with DHCP, UPnP and NAT-PMP map ports again after it lost its addre
 
 Check a download with a current cosign, at least 3.1.3, or 2.6.5 of version 2. Older ones can accept a `SHA256SUMS` signed with another key, and those before 2.4.2 refuse the signature even when the download is intact.
 
-Prometheus can now read pfBlockerNG's metrics from the firewall's metrics address, at `/pfblockerng/metrics`. Add that path to Prometheus as a scrape target of its own. System > Metrics shows the URL.
+The firewall's metrics at `/metrics` now include pfBlockerNG's. With node metrics off, `/metrics` now answers with pfBlockerNG's alone.

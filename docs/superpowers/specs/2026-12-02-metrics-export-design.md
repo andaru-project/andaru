@@ -142,12 +142,11 @@ Only `GET` and `HEAD`; anything else is `405`. Unknown paths are `404`.
 
 | Path | Answer |
 | --- | --- |
-| `/` | A short plain-text index of the paths below, so a scraper can be configured by reading it: `/metrics` while node metrics are on, and the add-on paths as a pattern. |
-| `/metrics` | node_exporter, proxied to `127.0.0.1:9199`; `404` when node metrics are off, `502` when it does not answer. |
+| `/` | A short plain-text index of the paths below, so a scraper can be configured by reading it: `/metrics`, and the add-on paths as a pattern. |
+| `/metrics` | With node metrics on, node_exporter, proxied to `127.0.0.1:9199`; `502` when it does not answer. After it, pfBlockerNG's metrics ([design](2026-12-20-pfblockerng-design.md)). |
 | `/addons/metrics` | The add-on resource metrics below. |
 | `/addons/<slug>/metrics` | The add-on's default metric, proxied (below); `404` when it declares none. |
 | `/addons/<slug>/metrics/<name>` | The add-on's declared metric `<name>`, proxied (below). |
-| `/pfblockerng/metrics` | pfBlockerNG's metrics, which the engine asks its Core for ([design](2026-12-20-pfblockerng-design.md)); `502` when it does not answer. |
 
 Proxying uses `httputil.ReverseProxy`, streaming, with a 30-second response timeout. Hop-by-hop and credential headers
 (`Authorization`, `Cookie`) are not forwarded.

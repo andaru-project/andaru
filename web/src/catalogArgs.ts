@@ -2704,8 +2704,6 @@ export interface CatalogArgs {
   "metrics.urls.dynamic": { count: number };
   "metrics.urls.help": Record<never, never>;
   "metrics.urls.none": Record<never, never>;
-  "metrics.urls.nothing": Record<never, never>;
-  "metrics.urls.pfblockerng": Record<never, never>;
   "metrics.urls.title": Record<never, never>;
   "metrics.vips.blockCannotListen": Record<never, never>;
   "metrics.vips.cannotListen": { kind: string | number };

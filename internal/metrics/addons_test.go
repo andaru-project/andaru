@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"testing"
 )
 
@@ -110,23 +110,58 @@ func TestAddonResources(t *testing.T) {
 	}
 }
 
-// /pfblockerng/metrics passes Core's text through, behind the credential. Without Core it alone answers 502.
+// /metrics has pfBlockerNG's metrics, after node_exporter's with node metrics on, all in uncompressed text. Without pfBlockerNG
+// node_exporter's are served alone, and with nothing to serve the answer is 502.
 func TestPfBlockerNG(t *testing.T) {
-	const series = "pfblockerng_metrics_source_up{source=\"pfctl\"} 1\n"
-	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{pfb: series}, quiet)
-	if w := get(t, h, "GET", "/pfblockerng/metrics", http.Header{"Authorization": {"Bearer tok"}}); w.Code != 200 || w.Body.String() != series || w.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" {
-		t.Fatalf("served: %d %q %q", w.Code, w.Header(), w.Body)
-	}
-	if w := get(t, h, "GET", "/pfblockerng/metrics", nil); w.Code != 401 || strings.Contains(w.Body.String(), "pfblockerng") {
-		t.Fatalf("without the credential: %d %q", w.Code, w.Body)
-	}
-	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "node_load1 0.5\n") }))
-	defer node.Close()
-	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, node.Listener.Addr().String(), addonStub{resources: "up 1\n", pfbErr: errors.New("engine answered 502")}, quiet)
-	for path, want := range map[string]int{"/pfblockerng/metrics": 502, "/metrics": 200, "/addons/metrics": 200} {
-		if w := get(t, h, "GET", path, nil); w.Code != want {
-			t.Errorf("without Core, %s: %d", path, w.Code)
+	const (
+		series = "pfblockerng_metrics_source_up{source=\"pfctl\"} 1\n"
+		load   = "node_load1 0.5\n"
+	)
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != textFormat || r.Header.Get("Accept-Encoding") != "identity" {
+			t.Errorf("node_exporter was asked for %q", r.Header)
 		}
+		w.Header().Set("Content-Type", textFormat)
+		w.Header().Set("Content-Length", strconv.Itoa(len(load)))
+		_, _ = io.WriteString(w, load)
+	}))
+	defer node.Close()
+	runs, down := addonStub{pfb: series}, addonStub{pfbErr: errors.New("engine answered 502")}
+	for _, c := range []struct {
+		node   bool
+		engine addonStub
+		code   int
+		want   string
+	}{
+		{true, runs, 200, load + series},
+		{true, down, 200, load},
+		{false, runs, 200, series},
+		{false, down, 502, "pfBlockerNG did not answer\n"},
+	} {
+		// Over a connection: a length that does not fit the answer cuts it there.
+		server := httptest.NewServer(Handler(Config{NodeExporter: c.node, Auth: Auth{Method: "bearer", Digest: digest("tok")}}, node.Listener.Addr().String(), c.engine, quiet))
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/metrics", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header = http.Header{"Authorization": {"Bearer tok"}, "Accept": {"application/openmetrics-text"}, "Accept-Encoding": {"gzip"}}
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != c.code || string(body) != c.want || c.code == 200 && response.Header.Get("Content-Type") != textFormat {
+			t.Errorf("node metrics %v, %+v: %d %q %q %v", c.node, c.engine, response.StatusCode, response.Header, body, err)
+		}
+		if response, err = server.Client().Get(server.URL + "/metrics"); err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != 401 {
+			t.Errorf("without the credential: %d", response.StatusCode)
+		}
+		server.Close()
 	}
 }
 

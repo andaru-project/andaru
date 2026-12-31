@@ -2492,7 +2492,6 @@
   "metrics.saved": "Enregistré. Appliquez les modifications pour utiliser ces paramètres de métriques.",
   "metrics.service.enable": "Activer",
   "metrics.service.node": "Métriques du nœud",
-  "metrics.service.nodeHelp": "Métriques CPU, mémoire, disque, réseau et services de node_exporter, sur /metrics.",
   "metrics.service.title": "Service d'écoute",
   "metrics.state.configuring": "En cours de configuration",
   "metrics.state.disabled": "Désactivée",

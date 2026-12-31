@@ -2492,7 +2492,6 @@
   "metrics.saved": "Salvo. Aplique as alterações para usar estas configurações de métricas.",
   "metrics.service.enable": "Habilitar",
   "metrics.service.node": "Métricas do nó",
-  "metrics.service.nodeHelp": "Métricas de CPU, memória, disco, rede e serviços do node_exporter, em /metrics.",
   "metrics.service.title": "Serviço de escuta",
   "metrics.state.configuring": "Em configuração",
   "metrics.state.disabled": "Desabilitada",

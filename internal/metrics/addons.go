@@ -40,14 +40,18 @@ type Engine interface {
 	PfBlockerNG(ctx context.Context) ([]byte, error)
 }
 
+// textFormat is the content type of the Prometheus text format.
+const textFormat = "text/plain; version=0.0.4; charset=utf-8"
+
 // EngineClient asks the engine over its Unix socket.
 type EngineClient struct{ client *http.Client }
 
 // EngineWait is how long the listener waits for the engine's answer.
 const EngineWait = 5 * time.Second
 
-// pfBlockerNGWait is EngineWait for pfBlockerNG's metrics, which its Core answers within 10 s.
-const pfBlockerNGWait = 15 * time.Second
+// pfBlockerNGWait is EngineWait for pfBlockerNG's metrics. Its Core gives each of its sources 5 s, and the whole scrape has to
+// end within the 10 s that Prometheus waits by default.
+const pfBlockerNGWait = 8 * time.Second
 
 // NewEngineClient dials socket for each lookup.
 func NewEngineClient(socket string) EngineClient {
@@ -122,7 +126,7 @@ func figures(ask func(context.Context) ([]byte, error), who string, log *slog.Lo
 			http.Error(w, who+" did not answer", http.StatusBadGateway)
 			return
 		}
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.Header().Set("Content-Type", textFormat)
 		_, _ = w.Write(body)
 	})
 }
