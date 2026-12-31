@@ -582,20 +582,23 @@ func TestOneClientsConnectionsAreLimited(t *testing.T) {
 		server := newServer(http.NotFoundHandler(), nil)
 		done := serveAll(server, []net.Listener{first, second})
 		defer func() { _ = server.Close(); <-done; <-done }()
+		deadline := time.Now().Add(time.Second) // an accepted one waits 5 s for its handshake
 		open := func(l *memListener) net.Conn {
 			client, server := net.Pipe()
+			_ = client.SetReadDeadline(deadline)
 			l.conns <- remoteConn{server}
 			return client
 		}
+		var clients []net.Conn
 		for range 128 {
-			defer open(first).Close()
+			clients = append(clients, open(first))
 		}
 		synctest.Wait() // the first listener has counted them all
-		last := open(second)
-		defer last.Close()
-		_ = last.SetReadDeadline(time.Now().Add(time.Second)) // an accepted one waits 5 s for its handshake
-		if _, err := last.Read(make([]byte, 1)); err != io.EOF {
-			t.Fatalf("one connection too many: %v, want it closed", err)
+		for i, client := range append(clients, open(second)) {
+			defer client.Close()
+			if _, err := client.Read(make([]byte, 1)); (err == io.EOF) != (i == 128) {
+				t.Fatalf("connection %d: %v, want only the last closed", i, err)
+			}
 		}
 	})
 }

@@ -24,4 +24,4 @@ A scrape of the firewall's metrics now ends after about a minute, even when the 
 
 The web interface now accepts 128 open connections and 256 open requests from one client address, twice that from one IPv6 network (/64), and 1,024 and 2,048 in all. It ends what is over these limits and writes a line about it to its log. A reverse proxy in front of the web interface counts as one client. The standalone Netplane has the same limits on connections, and there Home Assistant's ingress counts as one client.
 
-Requests that one address sends slowly or never completely no longer keep others from using the web interface.
+Without signing in, one address can no longer keep others from using the web interface with requests that it sends slowly or never completely.

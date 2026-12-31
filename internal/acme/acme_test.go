@@ -514,16 +514,19 @@ func TestResponderLimitsOneClientsConnections(t *testing.T) {
 		l := make(pipes)
 		r := serveResponder(l)
 		defer r.close()
-		var last net.Conn
+		deadline := time.Now().Add(time.Second) // an accepted one waits 5 s for its request
+		var clients []net.Conn
 		for range 128 + 1 {
 			client, server := net.Pipe()
 			defer client.Close()
+			_ = client.SetReadDeadline(deadline)
 			l <- server
-			last = client
+			clients = append(clients, client)
 		}
-		_ = last.SetReadDeadline(time.Now().Add(time.Second)) // an accepted one waits 5 s for its request
-		if _, err := last.Read(make([]byte, 1)); err != io.EOF {
-			t.Fatalf("one connection too many: %v, want it closed", err)
+		for i, client := range clients {
+			if _, err := client.Read(make([]byte, 1)); (err == io.EOF) != (i == 128) {
+				t.Fatalf("connection %d: %v, want only the last closed", i, err)
+			}
 		}
 	})
 }
