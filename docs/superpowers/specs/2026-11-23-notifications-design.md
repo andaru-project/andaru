@@ -12,7 +12,7 @@ Some things an administrator must hear about without looking for them: an apply 
 - **The notification layer is the only subscriber.** Nothing else can be granted a subscription to notification events. The layer receives every notification whole and filters per user when it shows them: a user sees at most what their permissions allow.
 - **Everything that raises a notification is also logged.** The log is the record; the notification is the nudge.
 - **A notification clears when its cause does, or when it is dismissed.**
-- **The web UI shows them:** a count in the header, a list, and a dashboard widget.
+- **The web UI shows them:** a count in the header, a list, and a block at the top of the dashboard.
 - **Channels are system-wide.** Delivery channels are configured once for the box; there are no per-user channels.
 - **Each channel filters what it sends:** by severity, and by event type and source.
 - **The channels are e-mail (SMTP), Telegram, Pushover, ntfy and a generic webhook.** The webhook is an HTTP POST of the notification's JSON, which also covers Slack, Discord, Matrix and Gotify.
@@ -59,7 +59,7 @@ The layer runs in the engine, as the bus's first durable consumer: `Consume("not
 
 - **The header** shows the number of active notifications the account may see. The count is coloured by the highest severity among them.
 - **The Notifications page** lists them: subject, severity, source, when, the detail, and the link. Accounts with `notifications.manage` can dismiss one; a dismissed notification comes back if its source raises it again.
-- **A dashboard widget** shows the newest few.
+- **The dashboard** opens with the five most severe.
 - **Live updates.** After each change to its list, the layer publishes a non-durable `notifications/changed` event with no content. The engine adds that topic to the event stream (`GET /api/v1/events`) for accounts with `notifications.read`, and the page reads the list again at each event, as the shell does for the change state. The stream never carries a notification, so only the layer subscribes to `notification/#`, and the list the page reads is filtered per account by the API.
 
 ## Delivery

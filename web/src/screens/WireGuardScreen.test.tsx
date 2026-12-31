@@ -196,7 +196,8 @@ describe('WireGuardScreen', () => {
     expect(screen.getByText('Workstation')).toBeInTheDocument();
     expect(screen.getByText('Online')).toBeInTheDocument();
     expect(screen.getByText('1/1 peers online')).toBeInTheDocument();
-    expect(screen.getByText(/2\.0 KiB/)).toBeInTheDocument();
+    // An arrow is no word: a screen reader hears which figure is which.
+    expect(screen.getByText(/2\.0 KiB/)).toHaveTextContent('↓Received 2.0 KiB · ↑Sent 4.0 KiB');
 
     // Create new interface with inline keypair generation.
     await user.click(screen.getByRole('button', { name: 'Add interface' }));

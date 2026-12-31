@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { answered, fetchRoutes, jsonResponse } from '../test/fetch';
 import { plain, session } from '../test/fixtures';
-import { act, render, screen, waitFor, within } from '../test/render';
+import { act, cleanup, render, screen, waitFor, within } from '../test/render';
+import type { NotificationList } from '../types';
 import { DashboardScreen } from './DashboardScreen';
 
 const link = (name: string, operState: string, addresses: Array<[string, number, string]>) => ({
@@ -12,7 +13,7 @@ const link = (name: string, operState: string, addresses: Array<[string, number,
   addresses: addresses.map(([address, prefixLength, scope]) => ({ family: 'ipv4', address, prefixLength, scope })),
 });
 
-// The System and Notifications widgets have their own tests; here they are other widgets, still loading.
+// The System widget has its own tests; here it is another widget, still loading.
 const noSystem = { error: '', loading: true, reload: vi.fn(), refresh: vi.fn() };
 const noNotifications = { error: '', loading: true, reload: vi.fn(), refresh: vi.fn() };
 
@@ -62,8 +63,19 @@ it('shows what the firewall blocked and allowed in total', async () => {
 it('says so when the account can see no widget', async () => {
   fetchRoutes({});
   // What is pending is the shell's notice to give, on every page: the dashboard has no widget for it.
-  await mount(['configuration.read']);
+  await mount(['logs.read']);
   expect(screen.getByRole('status')).toHaveTextContent('none of the dashboard');
+});
+
+it.each([
+  ['its state', ['status.read'], 'No list is on in the running configuration, so no list blocks an address.'],
+  ['the unlocks', ['configuration.read'], 'No address is unlocked.'],
+])('shows of pfBlockerNG what the account may read: %s', async (_, capabilities, text) => {
+  fetchRoutes({ '/api/v1/pfblockerng/status': { enabled: false, core: false, outpost: false }, '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] } });
+  await mount(capabilities);
+  const widget = within(screen.getByRole('region', { name: 'pfBlockerNG' }));
+  expect(await widget.findByText(text)).toBeInTheDocument();
+  expect(widget.getByRole('link', { name: 'pfBlockerNG: Update' })).toHaveAttribute('href', '/pfblockerng/update');
 });
 
 it('lists a delegated prefix and where it went, each line the same: the interface by the name the user gave it, its zone, the prefix', async () => {
@@ -154,20 +166,20 @@ it('applies the stored layout: its order, its hidden widgets, and a widget new s
   // "gone" and "changes" are widgets of other versions. "interfaces" is not named, so it joins at the end.
   layoutRoutes({ dashboard: { order: ['prefixes', 'gone', 'changes'], hidden: ['changes'] } });
   await mount(everything);
-  await waitFor(() => expect(titles()).toEqual(['IPv6 prefixes', 'System', 'Interfaces', 'Resources', 'Network activity', 'Firewall']));
+  await waitFor(() => expect(titles()).toEqual(['IPv6 prefixes', 'System', 'Interfaces', 'Resources', 'Network activity', 'Firewall', 'pfBlockerNG']));
 });
 
 it('applies an arrangement made by hand at this column count over the order', async () => {
   // jsdom lays nothing out, so the dashboard has one column: an arrangement for one column applies, one for three does not.
   layoutRoutes({ dashboard: { order: ['system', 'resources', 'interfaces', 'traffic', 'prefixes'], columns: { 1: [['traffic', 'system', 'prefixes', 'interfaces', 'resources']], 3: [['system'], ['resources'], ['interfaces', 'traffic', 'prefixes']] } } });
   await mount(everything);
-  await waitFor(() => expect(titles()).toEqual(['Network activity', 'System', 'IPv6 prefixes', 'Interfaces', 'Resources', 'Firewall']));
+  await waitFor(() => expect(titles()).toEqual(['Network activity', 'System', 'IPv6 prefixes', 'Interfaces', 'Resources', 'Firewall', 'pfBlockerNG']));
 });
 
 it('stays locked until asked: nothing moves or hides by accident', async () => {
   layoutRoutes({ dashboard: { hidden: ['interfaces'] } });
   await mount(everything);
-  await waitFor(() => expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']));
+  await waitFor(() => expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']));
   expect(screen.queryByRole('button', { name: /^(Move|Hide|Show) / })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Reset layout' })).not.toBeInTheDocument();
 
@@ -182,11 +194,11 @@ it('hides and shows a widget, saving the whole preferences and keeping what it d
   await unlock();
 
   await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
-  expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'Hidden widgets']);
+  expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG', 'Hidden widgets']);
   await userEvent.click(screen.getByRole('button', { name: 'Show Interfaces' }));
-  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']);
+  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
 
-  const order = ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'activity', 'notifications'];
+  const order = ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'pfblockerng', 'activity'];
   expect(saves(fetchMock)).toEqual([
     { another: { version: 'keeps this' }, dashboard: { order, hidden: ['interfaces'] } },
     { another: { version: 'keeps this' }, dashboard: { order, hidden: [] } },
@@ -198,12 +210,12 @@ it('resets to the default layout', async () => {
   await mount(everything);
   await unlock();
   await userEvent.click(screen.getByRole('button', { name: 'Reset layout' }));
-  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']);
+  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
   expect(saves(fetchMock)).toEqual([{ dashboard: {} }]);
 });
 
 it('says so when every widget is hidden, and how to get them back while locked', async () => {
-  layoutRoutes({ dashboard: { hidden: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall'] } });
+  layoutRoutes({ dashboard: { hidden: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'pfblockerng'] } });
   await mount(everything);
   expect(screen.getByText(/Every widget is hidden/)).toHaveTextContent('Every widget is hidden. Edit the layout to show them again.');
   await unlock();
@@ -221,7 +233,7 @@ it('reads the layout before any widget shows, so a hidden widget never asks the 
   expect(screen.getByLabelText('Loading the layout')).toBeInTheDocument();
   expect(screen.queryByRole('region')).not.toBeInTheDocument();
   await act(async () => { answer(jsonResponse(200, { dashboard: { hidden: ['interfaces'] } })); await Promise.resolve(); });
-  await waitFor(() => expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']));
+  await waitFor(() => expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']));
   expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/v1/status/links');
 });
 
@@ -239,9 +251,9 @@ it('moves a widget by its grip with the keyboard, and saves the new order', asyn
   await userEvent.keyboard('{Enter}');
   await userEvent.keyboard('{ArrowRight}');
   await userEvent.keyboard('{Enter}');
-  await waitFor(() => expect(titles()).toEqual(['System', 'Interfaces', 'Network activity', 'Resources', 'IPv6 prefixes', 'Firewall']));
-  await waitFor(() => expect(saves(fetchMock)).toEqual([{ dashboard: { order: ['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'activity', 'notifications'], hidden: [], columns: { 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'activity', 'notifications']] } } }]));
-  expect(screen.getByRole('status', { hidden: true })).toHaveTextContent('Dropped Resources at position 4 of 6.');
+  await waitFor(() => expect(titles()).toEqual(['System', 'Interfaces', 'Network activity', 'Resources', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']));
+  await waitFor(() => expect(saves(fetchMock)).toEqual([{ dashboard: { order: ['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'pfblockerng', 'activity'], hidden: [], columns: { 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'pfblockerng', 'activity']] } } }]));
+  expect(screen.getByRole('status', { hidden: true })).toHaveTextContent('Dropped Resources at position 4 of 7.');
   rect.mockRestore();
 });
 
@@ -258,7 +270,7 @@ it('keeps a hidden widget in its place in the arrangement when another moves', a
   await userEvent.keyboard('{ArrowRight}');
   await userEvent.keyboard('{Enter}');
   await waitFor(() => expect(titles().slice(0, 4)).toEqual(['System', 'Network activity', 'Resources', 'IPv6 prefixes']));
-  await waitFor(() => expect((saves(fetchMock).at(-1) as { dashboard?: { columns?: unknown } } | undefined)?.dashboard?.columns).toEqual({ 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'activity', 'notifications']] }));
+  await waitFor(() => expect((saves(fetchMock).at(-1) as { dashboard?: { columns?: unknown } } | undefined)?.dashboard?.columns).toEqual({ 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'pfblockerng', 'activity']] }));
   rect.mockRestore();
 });
 
@@ -274,7 +286,7 @@ it('keeps a hidden widget in its place in the first arrangement made at a column
   await userEvent.keyboard('{Enter}');
   await userEvent.keyboard('{ArrowRight}');
   await userEvent.keyboard('{Enter}');
-  await waitFor(() => expect((saves(fetchMock).at(-1) as { dashboard?: { columns?: unknown } } | undefined)?.dashboard?.columns).toEqual({ 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'activity', 'notifications']] }));
+  await waitFor(() => expect((saves(fetchMock).at(-1) as { dashboard?: { columns?: unknown } } | undefined)?.dashboard?.columns).toEqual({ 1: [['system', 'interfaces', 'traffic', 'resources', 'prefixes', 'firewall', 'pfblockerng', 'activity']] }));
   rect.mockRestore();
 });
 
@@ -296,7 +308,7 @@ it('sends saves one at a time, each on what the box holds by then, and skips one
   stored = { other: 'kept', dashboard: { hidden: ['resources'] } };
   await act(async () => { held[0](jsonResponse(200, {})); await Promise.resolve(); });
   await waitFor(() => expect(saves(fetchMock)).toHaveLength(2));
-  expect(saves(fetchMock)[1]).toEqual({ other: 'kept', dashboard: { order: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'activity', 'notifications'], hidden: ['interfaces', 'resources', 'prefixes'] } });
+  expect(saves(fetchMock)[1]).toEqual({ other: 'kept', dashboard: { order: ['system', 'interfaces', 'resources', 'traffic', 'prefixes', 'firewall', 'pfblockerng', 'activity'], hidden: ['interfaces', 'resources', 'prefixes'] } });
   act(() => { held[1](jsonResponse(200, {})); });
   await answered();
   expect(saves(fetchMock)).toHaveLength(2);
@@ -325,7 +337,7 @@ it('tries again when the layout could not be read, and unlocks once it can', asy
   up = true;
   act(() => { vi.advanceTimersByTime(10_000); });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit layout' })).toBeEnabled());
-  expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']);
+  expect(titles()).toEqual(['System', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
   expect(screen.queryByText(/The layout cannot be changed now/)).not.toBeInTheDocument();
 });
 
@@ -334,7 +346,7 @@ it('keeps the layout locked when the preferences cannot be read: a save would re
   await mount(everything);
   expect(await screen.findByText(/The layout cannot be changed now: Preferences are temporarily unavailable\./)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Edit layout' })).toBeDisabled();
-  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall']);
+  expect(titles()).toEqual(['System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
   expect(saves(fetchMock)).toEqual([]);
 });
 
@@ -380,21 +392,76 @@ it('shows the system description it is handed, or why it has none', async () => 
   expect(within(screen.getByRole('region', { name: 'System' })).getByRole('alert')).toHaveTextContent('The system description is unavailable.');
 });
 
-it('shows the Notifications widget only with notifications.read, listing the newest five with a link to the page', async () => {
-  fetchRoutes({});
-  const items = Array.from({ length: 6 }, (_, index) => ({
-    id: index + 1,
-    source: 'disk',
-    key: `disk/${index + 1}`,
-    severity: index === 0 ? 'critical' as const : 'warning' as const,
-    subject: plain(`Notice ${index + 1}`),
-    raised: '2026-11-23T10:00:00Z',
-    updated: `2026-11-23T10:0${index}:00Z`,
-  }));
-  await mount(['notifications.read'], { data: { items }, error: '', loading: false, reload: vi.fn(), refresh: vi.fn() });
+type Notice = NotificationList['items'][number];
+const notice = (id: number, severity: Notice['severity'], more: Partial<Notice> = {}): Notice => ({ id, source: 'disk', key: `disk/${id}`, severity, subject: plain(`Notice ${id}`), raised: '2026-11-23T10:00:00Z', updated: `2026-11-23T10:0${id}:00Z`, ...more });
+const active = (...items: Notice[]) => ({ data: { items }, error: '', loading: false, reload: vi.fn(), refresh: vi.fn() });
+const rows = () => within(screen.getByRole('region', { name: 'Needs attention' })).getAllByRole('listitem').map((row) => /Notice \d/.exec(row.textContent)?.[0]);
 
-  const widget = screen.getByRole('region', { name: 'Notifications' });
-  expect(screen.getByRole('link', { name: 'Notifications: All notifications' })).toHaveAttribute('href', '/system/notifications');
-  for (let i = 1; i <= 5; i++) expect(within(widget).getByText(`Notice ${i}`)).toBeInTheDocument();
-  expect(within(widget).queryByText('Notice 6')).not.toBeInTheDocument();
+it('opens with what needs attention: subject, detail and link, above the widgets', async () => {
+  layoutRoutes({});
+  await mount([...everything, 'notifications.read'], active(notice(1, 'warning', { detail: plain('The disk is almost full.'), lines: [plain('/var: 95%')], link: '/system/details' })));
+  expect(titles()[0]).toBe('Needs attention');
+  const block = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1 →The disk is almost full. /var: 95%');
+  expect(block.getByText(/almost full/).textContent).toBe('The disk is almost full.\n/var: 95%');
+  expect(block.getByText(/almost full/)).toHaveClass('notification-detail'); // which keeps the lines apart
+  expect(block.getByRole('link', { name: 'Notice 1' })).toHaveAttribute('href', '/system/details');
+  expect(block.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
+});
+
+it.each([['none', undefined], ['one out of the application', '//evil.example/path']])('has no link where a notification has %s', async (_, link) => {
+  layoutRoutes({});
+  await mount(['notifications.read'], active(notice(1, 'info', { link })));
+  expect(rows()).toEqual(['Notice 1']);
+  expect(within(screen.getByRole('region', { name: 'Needs attention' })).queryByRole('link')).not.toBeInTheDocument();
+});
+
+it('shows five of them, the most severe first and the newest first among equals, and leads to the rest', async () => {
+  layoutRoutes({});
+  const five = [notice(5, 'info'), notice(4, 'warning'), notice(3, 'critical'), notice(2, 'warning'), notice(1, 'info')];
+  await mount(['notifications.read'], active(...five));
+  expect(rows()).toEqual(['Notice 3', 'Notice 4', 'Notice 2', 'Notice 5', 'Notice 1']);
+  expect(screen.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
+  cleanup();
+
+  await mount(['notifications.read'], active(notice(6, 'critical'), ...five));
+  expect(rows()).toEqual(['Notice 6', 'Notice 3', 'Notice 4', 'Notice 2', 'Notice 5']);
+  expect(screen.getByRole('link', { name: 'Show all (1 more)' })).toHaveAttribute('href', '/system/notifications');
+  cleanup();
+
+  await mount(['notifications.read'], active(notice(7, 'info'), notice(6, 'critical'), ...five));
+  expect(screen.getByRole('link', { name: 'Show all (2 more)' })).toBeInTheDocument();
+});
+
+it.each([
+  ['there is no notification', ['notifications.read'], active()],
+  ['the account may not read them', ['status.read'], { ...active(), data: undefined }],
+])('has no such block when %s', async (_, capabilities, notifications) => {
+  layoutRoutes({});
+  await mount(capabilities, notifications);
+  expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument();
+  expect(screen.queryByText('No active notifications.')).not.toBeInTheDocument();
+});
+
+it('says that the notifications could not be read: no block would look like no notification', async () => {
+  layoutRoutes({});
+  await mount(['notifications.read'], { ...active(), data: undefined, error: 'Notifications are temporarily unavailable.' });
+  expect(screen.getByRole('alert')).toHaveTextContent('The notifications could not be readNotifications are temporarily unavailable.');
+  cleanup();
+
+  // Those read before stay beside the notice.
+  await mount(['notifications.read'], { ...active(notice(1, 'info')), error: 'Notifications are temporarily unavailable.' });
+  expect(screen.getByRole('alert')).toHaveTextContent('The notifications could not be read');
+  expect(rows()).toEqual(['Notice 1']);
+});
+
+it.each([['shown', []], ['hidden', ['notifications']]])('is there, once, for an arrangement that holds the old widget %s, and cannot be moved or hidden', async (_, hidden) => {
+  const fetchMock = layoutRoutes({ dashboard: { order: ['notifications', 'system'], hidden, columns: { 1: [['notifications', 'system']] } } });
+  await mount([...everything, 'notifications.read'], active(notice(1, 'critical')));
+  await unlock();
+  expect(titles()).toEqual(['Needs attention', 'System', 'Interfaces', 'Resources', 'Network activity', 'IPv6 prefixes', 'Firewall', 'pfBlockerNG']);
+  expect(screen.queryByRole('button', { name: /attention|Notifications/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
+  expect(saves(fetchMock)).toHaveLength(1);
+  expect(JSON.stringify(saves(fetchMock))).not.toContain('notifications');
 });

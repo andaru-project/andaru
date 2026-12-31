@@ -1,11 +1,11 @@
 import { Alert, Button, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
 import { useCountdown } from '../changes';
 import { t } from '../i18n';
 import { someNames } from '../pfbCountries';
+import { endOf, useUnlocks } from '../pfbState';
 import { pfbUnlockDefault, pfbUnlockDurations, type PfbUnlock, type PfbUnlockDuration } from '../pfblockerng';
-import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 
 const firstRows = 20;
@@ -21,12 +21,8 @@ function TimeLeft({ end }: { end: number }) {
 // settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh. While it is not
 // shown it does not poll, and keeps its height for when it is again: what is below then stays where it was scrolled to.
 export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { api: ApiClient; shown: boolean; canChange: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
-  const resource = useResource(useCallback(async () => {
-    const sent = performance.now(); // counted from here, a slow answer shows too little time left, never too much
-    return { ...await api.pfbUnlocks(), sent };
-  }, [api]), onSessionLost);
-  const { reload, refresh } = resource;
-  useVisiblePoll(refresh, 10_000, shown);
+  const resource = useUnlocks(api, onSessionLost, shown);
+  const { reload } = resource;
   const wasShown = useRef(shown);
   useEffect(() => {
     if (shown && !wasShown.current) void reload(); // not refresh: a read still out may be from before
@@ -82,7 +78,7 @@ export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { 
       <Table.Tr key={u.address}>
         <Table.Td data-label={t('pfb.unlocks.column.address')}><Text size="sm" ff="monospace">{u.address}</Text></Table.Td>
         <Table.Td className="labelled" data-label={t('pfb.unlocks.column.lists')}><Text size="sm">{names.length > 0 ? someNames(names, 5) : t('pfb.unlocks.unknownList')}</Text></Table.Td>
-        <Table.Td className="labelled" data-label={t('pfb.unlocks.column.left')}><TimeLeft end={sent + (Number(u.remainingSeconds) || 0) * 1000} /></Table.Td>
+        <Table.Td className="labelled" data-label={t('pfb.unlocks.column.left')}><TimeLeft end={endOf(u, sent)} /></Table.Td>
         {canChange && <Table.Td className="row-actions"><Button size="compact-xs" variant="default" loading={busy === u.address} disabled={busy !== ''} aria-label={t('pfb.unlocks.endOne', { address: u.address })} onClick={() => void change(u.address, () => api.pfbBlockAgain(u.address))}>{t('pfb.unlocks.end')}</Button></Table.Td>}
       </Table.Tr>
     );

@@ -81,6 +81,23 @@ type pfbUpdates struct {
 	mended   int
 	// failing is the last look's error, logged once.
 	failing string
+	// An open page repeats these reads, any number of them at once. Their errors are logged once too.
+	noStatus, noSchedule, noUnlocks lastError
+}
+
+// lastError is how a read that is repeated failed last, so that the same error is not logged each time.
+type lastError struct{ text atomic.Value }
+
+// news says whether err is an error and not the one before. That the page was closed meanwhile is none.
+func (e *lastError) news(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	text := ""
+	if err != nil {
+		text = err.Error()
+	}
+	return e.text.Swap(text) != text && err != nil
 }
 
 func newPfbUpdates(stateDir string, store *config.Store, follow func(ctx context.Context, id int) error) *pfbUpdates {

@@ -1273,6 +1273,8 @@ export interface CatalogArgs {
   "dashboard.activity.what": Record<never, never>;
   "dashboard.allHidden": Record<never, never>;
   "dashboard.allHiddenLocked": Record<never, never>;
+  "dashboard.attention.all": { count: number };
+  "dashboard.attention.title": Record<never, never>;
   "dashboard.drag.cancel": { name: string | number; place: string | number };
   "dashboard.drag.columnEnd": { column: string | number };
   "dashboard.drag.drop": { name: string | number; place: string | number };
@@ -1331,8 +1333,11 @@ export interface CatalogArgs {
   "dashboard.layout.unavailable": { error: string | number };
   "dashboard.noWidgets": Record<never, never>;
   "dashboard.notSaved": Record<never, never>;
-  "dashboard.notifications.more": Record<never, never>;
-  "dashboard.notifications.title": Record<never, never>;
+  "dashboard.pfb.left": { time: string | number };
+  "dashboard.pfb.more": Record<never, never>;
+  "dashboard.pfb.started": { time: string | number };
+  "dashboard.pfb.title": Record<never, never>;
+  "dashboard.pfb.unlocked": { count: number };
   "dashboard.prefixes.delegated": Record<never, never>;
   "dashboard.prefixes.noPrefix": Record<never, never>;
   "dashboard.prefixes.noRoom": { names: string | number };
@@ -3628,7 +3633,6 @@ export interface CatalogArgs {
   "notifications.dismissFailed": Record<never, never>;
   "notifications.dismissLabel": { subject: string | number };
   "notifications.loading": Record<never, never>;
-  "notifications.more": { count: number };
   "notifications.none": Record<never, never>;
   "notifications.open": Record<never, never>;
   "notifications.openLabel": { subject: string | number };
@@ -3648,7 +3652,6 @@ export interface CatalogArgs {
   "notifications.test.subject": Record<never, never>;
   "notifications.toasts.close": { subject: string | number };
   "notifications.toasts.label": Record<never, never>;
-  "notifications.what": Record<never, never>;
   "oidc.advanced": Record<never, never>;
   "oidc.caCertificate": Record<never, never>;
   "oidc.caCertificate.help": Record<never, never>;
@@ -4011,6 +4014,11 @@ export interface CatalogArgs {
   "pfb.feed.addCustomFamily": { family: string | number };
   "pfb.feed.addFamily": { family: string | number };
   "pfb.feed.addHeader": Record<never, never>;
+  "pfb.feed.allowOldTls": Record<never, never>;
+  "pfb.feed.allowOldTls.credentials": Record<never, never>;
+  "pfb.feed.allowOldTls.help": Record<never, never>;
+  "pfb.feed.allowOldTls.mark": Record<never, never>;
+  "pfb.feed.allowOldTls.warning": Record<never, never>;
   "pfb.feed.alsoIn": { lists: string | number };
   "pfb.feed.catalog.text": Record<never, never>;
   "pfb.feed.catalog.title": Record<never, never>;
@@ -4061,6 +4069,11 @@ export interface CatalogArgs {
   "pfb.feed.scriptHelp": Record<never, never>;
   "pfb.feed.signIn": Record<never, never>;
   "pfb.feed.signInHelp": Record<never, never>;
+  "pfb.feed.skipCertificateCheck": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.credentials": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.help": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.mark": Record<never, never>;
+  "pfb.feed.skipCertificateCheck.warning": Record<never, never>;
   "pfb.feed.source": Record<never, never>;
   "pfb.feed.source.auto": { folder: string | number };
   "pfb.feed.source.regex": Record<never, never>;
@@ -4075,8 +4088,6 @@ export interface CatalogArgs {
   "pfb.feed.what": Record<never, never>;
   "pfb.feed.when": Record<never, never>;
   "pfb.feedState.enabled": Record<never, never>;
-  "pfb.feedState.flex": Record<never, never>;
-  "pfb.feedState.flex.help": Record<never, never>;
   "pfb.feedState.hold": Record<never, never>;
   "pfb.feedState.hold.help": Record<never, never>;
   "pfb.feeds.add": Record<never, never>;
@@ -5509,6 +5520,8 @@ export interface CatalogArgs {
   "wireguard.live.noHandshake": Record<never, never>;
   "wireguard.live.notApplied": Record<never, never>;
   "wireguard.live.online": Record<never, never>;
+  "wireguard.live.received": Record<never, never>;
+  "wireguard.live.sent": Record<never, never>;
   "wireguard.live.stale": Record<never, never>;
   "wireguard.live.unavailable": Record<never, never>;
   "wireguard.manualRoutes": Record<never, never>;

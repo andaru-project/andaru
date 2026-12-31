@@ -20,8 +20,10 @@ In recursive mode, no change can be applied either while a segment of the DNS se
 
 Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:1 NAT entry cannot take over the ports or addresses that the web interface and SSH use, and an OpenVPN server cannot use a port that another service of the firewall uses.
 
-A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
-
 The web interface now accepts 128 open connections and 256 open requests from one client address, twice that from one IPv6 network (/64), and 1,024 and 2,048 in all. It ends what is over these limits and writes a line about it to its log. A reverse proxy on another machine counts as one client, and what comes from the firewall itself, such as from a reverse proxy that runs on it, is not limited. The standalone Netplane has the same limits on connections. There Home Assistant's ingress counts as one client, and so does everyone behind a container's port forwarding that hides their addresses. An answer from it that nobody reads now ends after three minutes.
 
 Without signing in, one address can no longer keep others from using the web interface with requests that it sends slowly or never completely.
+
+A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
+
+The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.

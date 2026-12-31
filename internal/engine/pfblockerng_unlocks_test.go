@@ -292,3 +292,45 @@ func TestPfbUnlockOutlastsItsClient(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// An open page repeats these reads, so an error is logged when it begins, and again after a read that worked.
+func TestPfbReadsLogAnErrorOnce(t *testing.T) {
+	b, _ := unlockBench(t)
+	var broken error
+	a := &pfbAPI{updates: b.pfbUpdates, down: func(context.Context) ([]string, error) { return nil, broken }}
+	logs := journal(t)
+	read := func(path string) {
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodGet, path, nil), authz.ConfigurationApply))
+	}
+	logged := func(path, line string, fail, mend func()) {
+		t.Helper()
+		for range 2 {
+			fail()
+			for range 3 {
+				read(path)
+			}
+			mend()
+			read(path)
+		}
+		if n := strings.Count(logs.String(), line); n != 2 {
+			t.Errorf("%q logged %d times, want once for each time that it began:\n%s", line, n, logs.String())
+		}
+		logs.Reset()
+	}
+	refuse := func(method string) (fail, mend func()) {
+		return func() { b.core.Refuse[method] = "unavailable" }, func() { delete(b.core.Refuse, method) }
+	}
+	fail, mend := refuse("GetTemporaryIPUnlocks")
+	logged(pfbUnlocksPath, "pfBlockerNG's unlocks unavailable", fail, mend)
+	fail, mend = refuse("GetSchedule")
+	logged(pfbStatusPath, "pfBlockerNG's schedule", fail, mend)
+	logged(pfbStatusPath, "pfBlockerNG's status unavailable", func() { broken = errors.New("no systemd") }, func() { broken = nil })
+
+	// Another error is news. A page that was closed meanwhile is none, and the same error after it is still known.
+	for _, broken = range []error{errors.New("one"), context.Canceled, errors.New("one"), errors.New("two")} {
+		read(pfbStatusPath)
+	}
+	if out := logs.String(); strings.Count(out, "status unavailable") != 2 || !strings.Contains(out, "error=one") || !strings.Contains(out, "error=two") {
+		t.Errorf("logged, want one and two, once each:\n%s", out)
+	}
+}
