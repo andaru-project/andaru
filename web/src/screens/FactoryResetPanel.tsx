@@ -171,6 +171,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
           <Stack>
             <Loader size="sm" aria-label={t('backups.factoryReset.loading')} />
             <Group justify="flex-end">
+              {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog goes on to another step, and the button that had the focus is gone */}
               <Button variant="default" onClick={close} autoFocus data-autofocus>{t('common.cancel')}</Button>
             </Group>
           </Stack>
@@ -184,6 +185,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
               </Stack>
             </Alert>
             <Group justify="flex-end">
+              {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog goes on to another step, and the button that had the focus is gone */}
               <Button variant="default" onClick={close} autoFocus data-autofocus>{t('common.close')}</Button>
             </Group>
           </Stack>

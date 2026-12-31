@@ -111,6 +111,7 @@ function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entr
         <Group gap="xs"><InterfaceName device={entry.name} names={names} /><ZoneBadge name={zone} color={color} /></Group>
         <Text c="dimmed" size="xs" className="tabular">0 – {bitrate(top)}</Text>
       </Group>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions -- the arrow keys read the graph point by point */}
       <div className="traffic-frame" tabIndex={0} role="group" aria-label={t('dashboard.traffic.graph', { name })} onPointerMove={nearest} onPointerDown={nearest} onPointerCancel={() => setMarked(undefined)} onPointerLeave={(event) => { if (event.pointerType !== 'touch') setMarked(undefined); }} onKeyDown={step} onBlur={() => setMarked(undefined)}>
         <svg className="traffic-graph" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
           <line className="traffic-mid" x1="0" y1={height / 2} x2={width} y2={height / 2} />
