@@ -46,7 +46,7 @@ Andaru models networking in three clean layers:
 ## Firewall rules, NAT, and aliases
 
 - **Rules (`Firewall › Rules`):** Ordered `nftables` rules evaluated per zone/direction
-  with live packet and byte counters. When pfBlockerNG IP lists are enabled, their
+  with live packet and byte counters. When pfBlockerNG IP groups are enabled, their
   automatic rules appear read-only in their actual evaluation position alongside your own
   rules.
 - **NAT (`Firewall › NAT`):** Inbound port forwards (with reflection/hairpin support),
@@ -67,7 +67,7 @@ Andaru models networking in three clean layers:
 - **OpenVPN (`VPN › OpenVPN`):** Server and client tunnels integrated with Andaru's PKI.
 - **Certificates & ACME (`System › Certificates`):** Built-in certificate authority,
   imported certificates, and automated ACME (Let's Encrypt) issuance. Active ACME HTTP-01
-  challenges are automatically permitted ahead of pfBlockerNG lists only while a challenge
+  challenges are automatically permitted ahead of pfBlockerNG groups only while a challenge
   runs.
 
 ## Network topology and Netplane

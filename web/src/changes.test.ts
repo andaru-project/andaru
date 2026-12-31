@@ -130,6 +130,6 @@ it('names pfBlockerNG lists and credentials, and what a list refers to', () => {
     .toEqual({ inbound: { zones: ['WAN'], addresses: ['Web'], ports: ['HTTPS'] }, entries: [{ kind: 'feed', ref: 'drop (pfBlockerNG IPv4 feed)' }, { kind: 'feed', ref: 'drop (pfBlockerNG IPv6 feed)' }] });
   expect(shown({ name: 'fcr_a', script: 'lsc_a', credential: 'fcr_a', catalogFeed: 'id-a' }, 'pfblockerng.ipFeeds')).toEqual({ name: 'fcr_a', script: 'ip_pre_a.star', credential: 'renamed', catalogFeed: 'drop (pfBlockerNG IPv4 feed)' });
   expect(shown(['hok_b', 'hok_a'], 'pfblockerng.hooks')).toEqual(['hook_post_b.star', 'hook_pre_a.star']);
-  expect(shown(['ipl_4', 'ipl_6'], 'pfblockerng.ipLists')).toEqual(['Abuse (pfBlockerNG IPv4 list)', 'Abuse (pfBlockerNG IPv6 list)']);
-  expect(shown(['ipl_6', 'combined:deny'], 'rules', 'from.addresses')).toEqual(['Abuse (pfBlockerNG IPv6 list)', 'All pfBlockerNG deny lists']);
+  expect(shown(['ipl_4', 'ipl_6'], 'pfblockerng.ipLists')).toEqual(['Abuse (pfBlockerNG IPv4 group)', 'Abuse (pfBlockerNG IPv6 group)']);
+  expect(shown(['ipl_6', 'combined:deny'], 'rules', 'from.addresses')).toEqual(['Abuse (pfBlockerNG IPv6 group)', 'All Deny groups of pfBlockerNG']);
 });

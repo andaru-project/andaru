@@ -116,11 +116,11 @@ func TestPfbUnlockRefused(t *testing.T) {
 	// An own entry holds it: Core refuses, and the message names the list, not the combined one.
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "CUSTOM_SOURCE", "in a network: Own.")
-	// Ads holds it and has no Custom Source, and neither has a list that is on with the combined one's: Core is changing them.
+	// Ads holds it and has no Custom List, and neither has a list that is on with the combined one's: Core is changing them.
 	refused(`{"address":"198.51.100.4","duration":"5m"}`, 409, "LISTS_CHANGE", "198.51.100.4")
 	b.run.settings.IPLists[1].Enabled = false
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
-	// Ads has a Custom Source too, but the one that holds the address may be that of the list that is off.
+	// Ads has a Custom List too, but the one that holds the address may be that of the list that is off.
 	ads := b.core.Resources["ip-set/Ads/ipv4"]
 	b.core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.9\n", Kept: []string{"Ads source"}}
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")

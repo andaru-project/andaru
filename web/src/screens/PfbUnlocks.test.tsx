@@ -33,7 +33,7 @@ describe('UnlocksSection', () => {
     });
     show();
     expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
-    expect(screen.getByText(/create or edit a list with the action Exempt/)).toBeInTheDocument();
+    expect(screen.getByText(/create or edit a group with the action Exempt/)).toBeInTheDocument();
     expect(screen.getByLabelText('For')).toHaveDisplayValue('5 minutes');
     fireEvent.change(screen.getByLabelText('Blocked address'), { target: { value: ' 192.0.2.1 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
@@ -46,17 +46,17 @@ describe('UnlocksSection', () => {
     expect(within(row).getByText('4:57')).toBeInTheDocument();
   });
 
-  it('counts hours too, cuts long names short, and says when no list is known', async () => {
+  it('counts hours too, cuts long names short, and says when no group is known', async () => {
     fetchRoutes({ [path]: view([{ ...one, remainingSeconds: 86399, lists: [1, 2, 3, 4, 5, 6, 7].map(list) }, { address: '2001:db8::1', lists: null } as unknown as PfbUnlock]) });
     show();
     expect(await screen.findByText('23:59:59')).toBeInTheDocument();
     expect(screen.getByText('List1, List2, List3, List4, List5 and 2 more')).toBeInTheDocument();
-    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
+    expect(within(screen.getByText('2001:db8::1').closest('tr')!).getByText('A group that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getByText('0:00')).toBeInTheDocument();
   });
 
   it('shows a refusal of the address at its field, keeps what was typed, and any other failure above the table', async () => {
-    let answer = failure(409, 'CUSTOM_SOURCE', 'It is in a Custom Source of: List2.');
+    let answer = failure(409, 'CUSTOM_SOURCE', 'It is in a Custom List of: List2.');
     const fetch = fetchRoutes({ [path]: view([]), [`POST ${path}`]: () => answer() });
     show();
     const field = await screen.findByLabelText('Blocked address');
@@ -68,11 +68,11 @@ describe('UnlocksSection', () => {
     fireEvent.change(screen.getByLabelText('For'), { target: { value: '24h' } });
     expect(screen.queryByText('Enter the address to unlock.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
-    expect(await screen.findByText('It is in a Custom Source of: List2.')).toBeInTheDocument();
-    expect(field).toHaveAccessibleDescription('It is in a Custom Source of: List2.');
+    expect(await screen.findByText('It is in a Custom List of: List2.')).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription('It is in a Custom List of: List2.');
     expect(field).toHaveValue('192.0.2.9');
     expect(screen.getByLabelText('For')).toHaveDisplayValue('24 hours');
-    expect(screen.getByRole('alert')).toHaveTextContent(/^It is in a Custom Source of: List2\.$/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/^It is in a Custom List of: List2\.$/);
     answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
@@ -112,10 +112,10 @@ describe('UnlocksSection', () => {
     await waitFor(() => expect(screen.queryByText('The last change is not finished')).toBeNull());
   });
 
-  it('offers nothing while no list is on, and to a viewer only the table', async () => {
+  it('offers nothing while no group is on, and to a viewer only the table', async () => {
     fetchRoutes({ [path]: view([], { enabled: false }) });
     const { unmount } = show();
-    expect(await screen.findByText(/No list is on in the running configuration/)).toBeInTheDocument();
+    expect(await screen.findByText(/No group is on in the running configuration/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
     unmount();
     fetchRoutes({ [path]: view([one]) });
@@ -240,7 +240,7 @@ describe('UnlocksSection', () => {
     unmount();
     answer = () => jsonResponse(200, { enabled: true, queued: false, unlocks: [null, { expiresAt: '' }, { ...one, lists: [{ id: 'ipl_1' }, null] }] });
     show();
-    expect(await screen.findByText('A list that is off, gone or now Exempt')).toBeInTheDocument();
+    expect(await screen.findByText('A group that is off, gone or now Exempt')).toBeInTheDocument();
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 

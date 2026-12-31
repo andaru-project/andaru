@@ -101,7 +101,7 @@ flowchart LR
 | --- | --- |
 | **Networking & routing** | Physical links (matched by MAC), VLANs, bonds, bridges, PPPoE, IPv4/IPv6, DHCPv6-PD, static routes, virtual IPs (Proxy ARP/NDP), Kea DHCPv4/v6, DNS (pfBlockerNG's pfB-DNS, Unbound), DDNS, UPnP/NAT-PMP |
 | **Firewall & NAT** | Zone-based `nftables` rules with live counters, port forwarding (with reflection), outbound & 1:1 NAT, static & dynamic aliases, traffic simulator, live connections |
-| **Built-in pfBlockerNG** | IPv4/IPv6 lists, curated Feeds catalog, Custom Sources, GeoIP, Reputation, Kill States, Temporary Unlocks, sandboxed Starlark scripts & hooks |
+| **Built-in pfBlockerNG** | IPv4/IPv6 groups, curated feeds catalog, Custom Lists, GeoIP, Reputation, Kill States, Temporary Unlocks, sandboxed Starlark scripts & hooks |
 | **VPNs & PKI** | WireGuard, IPsec (strongSwan), OpenVPN, internal CA/certificates, ACME (Let's Encrypt) |
 | **Operations & identity** | Web UI & CLI with man pages, RBAC, API tokens, OpenID Connect SSO, audit log, encrypted backups, Git active/standby sync, Prometheus metrics, journald/rsyslog, notifications |
 | **Topology & Netplane** | Built-in topology map, VLAN flow, devices, and clients, covering Andaru and other vendors' devices (OpenWrt, OPNsense, pfSense, UniFi, SNMP, and more) — also shipped standalone as `ghcr.io/andaru-project/netplane` for networks without an Andaru firewall |

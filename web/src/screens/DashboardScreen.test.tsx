@@ -68,7 +68,7 @@ it('says so when the account can see no widget', async () => {
 });
 
 it.each([
-  ['its state', ['status.read'], 'No list is on in the running configuration, so no list blocks an address.'],
+  ['its state', ['status.read'], 'No group is on in the running configuration, so no group blocks an address.'],
   ['the unlocks', ['configuration.read'], 'No address is unlocked.'],
 ])('shows of pfBlockerNG what the account may read: %s', async (_, capabilities, text) => {
   fetchRoutes({ '/api/v1/pfblockerng/status': { enabled: false, core: false, outpost: false }, '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] } });

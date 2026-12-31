@@ -58,13 +58,13 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
     expect(screen.queryByText(/Core is/)).toBeNull();
     expect(screen.queryByText('An Update is running.')).toBeNull();
-    expect(screen.getByText('The lists do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
+    expect(screen.getByText('The groups do not use the applied settings yet. The next Update starts at 2026-12-21 08:15:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
-    expect(screen.getByText(/Scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
+    expect(screen.getByText(/Scheduled feed updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
     expect(rows[0].textContent).toContain('Feed drop (IPv4)');
     expect(rows[0].textContent).toContain('The name of the server did not resolve.');
-    expect(rows[1].textContent).toContain('Data that all lists use');
+    expect(rows[1].textContent).toContain('Data that all groups use');
     expect(rows[1].textContent).toContain('No reason is known.');
     // Only a feed is checked.
     expect(within(rows[1]).getAllByRole('cell')[2].textContent).toBe('—');
@@ -107,7 +107,7 @@ describe('PfbUpdateScreen', () => {
 
   it('calls the schedule a saved one, beside the next check, until it is known to be in effect', async () => {
     const off = { '/api/v1/config/pfblockerng/ipSettings': { value: { scheduledUpdates: false, updateAt: { weekday: 0, hour: 0, minute: 0 } }, version: '3' } };
-    const saved = /In the saved settings, scheduled Updates are off\. The next check for feeds that are due is at/;
+    const saved = /In the saved settings, scheduled feed updates are off\. The next check for feeds that are due is at/;
     fetchRoutes({ '/api/v1/pfblockerng/status': status, ...off });
     const view = renderUpdate();
     view.change(undefined);
@@ -119,11 +119,11 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByText(saved)).toBeNull();
   });
 
-  it('starts a plain Update with Update now, and each other kind from More options', async () => {
+  it('starts a plain Update with Run now, and each other kind from More options', async () => {
     const post = updates();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true }, ...post });
     renderUpdate();
-    fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run now' }));
     expect(await screen.findByText('Update requested')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).toBeNull();
     const more = screen.getByRole('button', { name: 'More options' });
@@ -149,10 +149,10 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, outpost: true, updating }) });
     renderUpdate();
     expect(await screen.findByText('An Update is running.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     updating = false;
     fireEvent(document, new Event('visibilitychange'));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled());
   });
 
   it('says that an Update uses the running settings only while saved changes wait', async () => {
@@ -160,7 +160,7 @@ describe('PfbUpdateScreen', () => {
     const { change } = renderUpdate(allCaps, changeState('8', true));
     expect(await screen.findByText('An Update uses the settings in effect, not the changes that wait to be applied.')).toBeInTheDocument();
     // The schedule that the page read is the saved one, and the next check follows the running one.
-    expect(await screen.findByText(/In the saved settings, scheduled Updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
+    expect(await screen.findByText(/In the saved settings, scheduled feed updates are on, counted from Sunday at 00:00\./)).toBeInTheDocument();
     change(changeState('8'));
     expect(screen.queryByText(/not the changes that wait/)).toBeNull();
     expect(screen.queryByText(/In the saved settings/)).toBeNull();
@@ -169,7 +169,7 @@ describe('PfbUpdateScreen', () => {
   it('says when the next check is while the saved schedule is off but not applied yet', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': status, '/api/v1/config/pfblockerng/ipSettings': { state: 'saved', savedVersion: '8', version: '1', value: { scheduledUpdates: false, updateAt: { weekday: 1, hour: 3, minute: 15 } } } });
     renderUpdate(allCaps, changeState('8', true));
-    expect(await screen.findByText(/In the saved settings, scheduled Updates are off\./)).toBeInTheDocument();
+    expect(await screen.findByText(/In the saved settings, scheduled feed updates are off\./)).toBeInTheDocument();
     expect(await screen.findByText(/The next check for feeds that are due is at 2026-12-22 00:00:00 \+00:00\./)).toBeInTheDocument();
   });
 
@@ -188,10 +188,10 @@ describe('PfbUpdateScreen', () => {
     let scheduledUpdates = true;
     fetchRoutes({ '/api/v1/pfblockerng/status': status, '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { state: 'saved', savedVersion: '8', version: '1', value: { scheduledUpdates, updateAt: { weekday: 1, hour: 3, minute: 15 } } }) });
     const { change } = renderUpdate();
-    expect(await screen.findByText(/Scheduled Updates are on, counted from Monday at 03:15\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Scheduled feed updates are on, counted from Monday at 03:15\./)).toBeInTheDocument();
     scheduledUpdates = false;
     change(changeState('9'));
-    expect(await screen.findByText(/Scheduled Updates are off\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Scheduled feed updates are off\./)).toBeInTheDocument();
     expect(screen.queryByText(/The next check for feeds that are due/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
@@ -249,32 +249,32 @@ describe('PfbUpdateScreen', () => {
     const { unmount } = renderUpdate();
     expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
     // Core may only not have told its schedule, and still take an Update.
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled();
-    expect(screen.queryByText('No list or feed failed in the last Update that tried it.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(screen.queryByText('No group or feed failed in the last Update that tried it.')).toBeNull();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [] } });
     renderUpdate();
-    expect(await screen.findByText('No list or feed failed in the last Update that tried it.')).toBeInTheDocument();
+    expect(await screen.findByText('No group or feed failed in the last Update that tried it.')).toBeInTheDocument();
   });
 
-  it('names the combined list of a failure by its class', async () => {
+  it('names the aggregated alias of a failure by its class', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'combined', id: '', name: 'deny' }] } });
     renderUpdate();
     const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
-    expect(rows[0].textContent).toContain('All pfBlockerNG deny lists (IPv4)');
+    expect(rows[0].textContent).toContain('All Deny groups of pfBlockerNG (IPv4)');
   });
 
-  it('offers Update now only to whom may change, and not while an Update runs', async () => {
+  it('offers Run now only to whom may change, and not while an Update runs', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': status });
     const { unmount } = renderUpdate(['configuration.read', 'status.read']);
     expect(await screen.findByText('Last Update: requested, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     // What failed is for everybody who may read the status.
     expect(screen.getByRole('link', { name: '2 failures' })).toBeInTheDocument();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, updating: true, update: { ...status.update!, finishedAt: null, result: undefined } } });
     renderUpdate();
-    expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByText('Not while an Update runs.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'More options' }));
     expect(await screen.findByRole('button', { name: 'Start Update' })).toBeDisabled();
@@ -319,10 +319,10 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByText('Last Update: other, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
     expect(screen.getByText('Result unknown')).toBeInTheDocument();
-    expect(screen.getByText('No list or feed failed in the last Update that tried it.')).toBeInTheDocument();
+    expect(screen.getByText('No group or feed failed in the last Update that tried it.')).toBeInTheDocument();
   });
 
-  it('keeps Update now busy until the state is read again', async () => {
+  it('keeps Run now busy until the state is read again', async () => {
     let release = () => {};
     let reads = 0;
     fetchRoutes({
@@ -330,24 +330,24 @@ describe('PfbUpdateScreen', () => {
       'POST /api/v1/pfblockerng/update': jsonResponse(200, { ok: true }),
     });
     renderUpdate();
-    fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run now' }));
     expect(await screen.findByText('Update requested')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update now' })).toHaveAttribute('data-loading', 'true');
+    expect(screen.getByRole('button', { name: 'Run now' })).toHaveAttribute('data-loading', 'true');
     release();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Update now' })).not.toHaveAttribute('data-loading'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).not.toHaveAttribute('data-loading'));
   });
 
   it.each([
     ['UPDATE_RUNS', 'api.pfblockerng.runs', 'An Update is running already.'],
     ['APPLY_PENDING', 'api.pfblockerng.pending', /^An apply is in progress or waiting for confirmation\./],
-    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No list is in effect. Add or enable a list and apply it first.'],
+    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect. Add or enable a group and apply it first.'],
   ])('explains a refused Update: %s', async (code, key, text) => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,
       'POST /api/v1/pfblockerng/update': () => jsonResponse(409, { error: { code, message: 'fallback', key } }),
     });
     renderUpdate();
-    fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Run now' }));
     expect(await screen.findByText(text)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
     expect(screen.queryByText(text)).toBeNull();
@@ -356,29 +356,29 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  it('holds Update now while an apply awaits its confirmation, and says why', async () => {
+  it('holds Run now while an apply awaits its confirmation, and says why', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, applyPending: true, nextUpdate: null } });
     renderUpdate();
-    expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByText('You can start an Update after the apply is confirmed or rolled back.')).toBeInTheDocument();
-    expect(screen.getByText('An apply waits for its confirmation. If it changes lists, they are updated after that.')).toBeInTheDocument();
+    expect(screen.getByText('An apply waits for its confirmation. If it changes groups, they are updated after that.')).toBeInTheDocument();
   });
 
-  it('says no list is in effect, and shows a reader of the status no button', async () => {
+  it('says no group is in effect, and shows a reader of the status no button', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate(['status.read']);
-    expect(await screen.findByText('No list is in effect')).toBeInTheDocument();
-    expect(screen.getByText('Updates run only while a list is on in the running configuration.')).toBeInTheDocument();
+    expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
+    expect(screen.getByText('Updates run only while a group is on in the running configuration.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
-    expect(screen.queryByText(/scheduled Updates/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+    expect(screen.queryByText(/scheduled feed updates/i)).toBeNull();
   });
 
   it('links to the lists while none is in effect, and offers no Update', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate();
-    expect(await screen.findByRole('link', { name: 'Open the IP lists.' })).toHaveAttribute('href', '/pfblockerng/ip');
-    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+    expect(await screen.findByRole('link', { name: 'Open the IP groups.' })).toHaveAttribute('href', '/pfblockerng/ip');
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
   });
 });
 
@@ -473,12 +473,12 @@ describe('PfbGeneralScreen', () => {
   it('says a refusal of a setting that IP › General shows in the alert, with its text', async () => {
     fetchRoutes({
       '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
-      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/combined', message: 'Combined lists need a list.' }] } }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/combined', message: 'Aggregated aliases need a list.' }] } }),
     });
     renderGeneral(allCaps);
     fireEvent.change(await screen.findByRole('textbox', { name: /^Proxy address/ }), { target: { value: 'http://other:3128' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Combined lists need a list.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Aggregated aliases need a list.');
   });
 
   it('focuses a refused password', async () => {
@@ -575,7 +575,7 @@ describe('PfbGeneralScreen', () => {
     renderGeneral(['configuration.read']);
     expect(await screen.findByText('You can see these settings but not change them.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.getByText('Scheduled Updates: on')).toBeInTheDocument();
+    expect(screen.getByText('Scheduled feed updates: on')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
   });
 });

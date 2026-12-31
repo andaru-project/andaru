@@ -275,10 +275,10 @@ describe('AliasPicker', () => {
     const { rerender } = render(<MultiHarness api={api} lists />);
     const input = screen.getByLabelText('Addresses', { selector: 'input' });
     await user.type(input, 'abuse');
-    expect(await screen.findByRole('option', { hidden: true })).toHaveTextContent('abusepfBlockerNG IPv4 list');
+    expect(await screen.findByRole('option', { hidden: true })).toHaveTextContent('abusepfBlockerNG IPv4 group');
     rerender(<MultiHarness api={api} />);
     expect(input).toHaveValue('');
-    expect(screen.queryByText('pfBlockerNG IPv4 list')).not.toBeInTheDocument();
+    expect(screen.queryByText('pfBlockerNG IPv4 group')).not.toBeInTheDocument();
   });
 
   it('accepts literal addresses and ports directly by click, Enter, or blur without creating aliases', async () => {
