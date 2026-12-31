@@ -45,19 +45,21 @@ const (
 var hostnameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}$`)
 
 // DiagnosticHost returns the request's target as a ping or traceroute host: an IP address
-// or a DNS name, nothing a device tool could read as an option or a second argument.
+// or a DNS name, nothing a device tool could read as an option or a second argument. Its error does not repeat the
+// target: the text is scrubbed of the device's credentials, so a caller could test guesses at them (redact.Text).
 func DiagnosticHost(req model.DiagnosticRequest) (string, error) {
 	host := strings.TrimSpace(req.Target)
 	if addr, err := netip.ParseAddr(host); err == nil && addr.Zone() == "" {
 		return addr.String(), nil
 	}
 	if !hostnameRE.MatchString(host) {
-		return "", fmt.Errorf("%w: target %q is not an IP address or hostname", ErrDiagnosticRequest, host)
+		return "", fmt.Errorf("%w: the target is not an IP address or hostname", ErrDiagnosticRequest)
 	}
 	return host, nil
 }
 
-// DiagnosticCount returns params["count"], the number of probes: 1 to 10, default 3.
+// DiagnosticCount returns params["count"], the number of probes: 1 to 10, default 3. Its error does not repeat
+// the value either.
 func DiagnosticCount(req model.DiagnosticRequest) (int, error) {
 	s, ok := req.Params["count"]
 	if !ok {
@@ -65,7 +67,7 @@ func DiagnosticCount(req model.DiagnosticRequest) (int, error) {
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 1 || n > 10 {
-		return 0, fmt.Errorf("%w: count must be 1 to 10, got %q", ErrDiagnosticRequest, s)
+		return 0, fmt.Errorf("%w: count must be 1 to 10", ErrDiagnosticRequest)
 	}
 	return n, nil
 }

@@ -36,7 +36,8 @@ func TestDiagnosticHost(t *testing.T) {
 	} {
 		got, err := DiagnosticHost(model.DiagnosticRequest{Target: in})
 		if want == "" {
-			if !errors.Is(err, ErrDiagnosticRequest) {
+			// The same text for each: a caller must not see what became of the target in it.
+			if !errors.Is(err, ErrDiagnosticRequest) || err.Error() != "invalid diagnostic request: the target is not an IP address or hostname" {
 				t.Errorf("DiagnosticHost(%q) = %q, %v; want ErrDiagnosticRequest", in, got, err)
 			}
 			continue
@@ -56,6 +57,9 @@ func TestDiagnosticCount(t *testing.T) {
 		got, err := DiagnosticCount(req)
 		if (want == 0) != errors.Is(err, ErrDiagnosticRequest) || got != want {
 			t.Errorf("DiagnosticCount(%q) = %d, %v; want %d", in, got, err, want)
+		}
+		if err != nil && err.Error() != "invalid diagnostic request: count must be 1 to 10" {
+			t.Errorf("DiagnosticCount(%q): %v", in, err)
 		}
 	}
 }
