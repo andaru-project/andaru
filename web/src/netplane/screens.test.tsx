@@ -805,15 +805,14 @@ describe('App with a device that could not be read', () => {
 describe('the first read of the fleet', () => {
   const nothingKnown = /clean|No topology nodes|No VLAN|none|0 \/ 0|No .* yet/i;
   const mount = (path: string) => {
-    let answer = (_: NetworkState) => {};
-    let fail = (_: Error) => {};
-    vi.spyOn(api, 'getState').mockReturnValue(new Promise((resolve, reject) => { answer = resolve; fail = reject; }));
+    const read = {} as { resolve: (state: NetworkState) => void; reject: (error: Error) => void };
+    vi.spyOn(api, 'getState').mockReturnValue(new Promise((resolve, reject) => Object.assign(read, { resolve, reject })));
     vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
     vi.spyOn(api, 'getVLANFlow').mockResolvedValue({ ...emptyFlow, vlans: [{ id: 10, name: 'LAN', devices: [], reached: [], gateways: [], access_ports: [], ssids: [], hops: [], clients: 0 }] });
     vi.spyOn(api, 'listTargets').mockResolvedValue([]);
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
     wrap(<App />, path);
-    return { answer: (state: NetworkState) => answer(state), fail: (error: Error) => fail(error) };
+    return read;
   };
 
   it.each([
@@ -828,7 +827,7 @@ describe('the first read of the fleet', () => {
     expect(await screen.findByLabelText('Loading the network')).toBeInTheDocument();
     expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: heading, level: 2 })).not.toBeInTheDocument();
-    read.fail(new Error('The state could not be read.'));
+    read.reject(new Error('The state could not be read.'));
     expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toHaveTextContent('The state could not be read.');
     expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
     expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument();
@@ -838,7 +837,7 @@ describe('the first read of the fleet', () => {
   it('calls a VLAN clean once it was read', async () => {
     const read = mount('/network/vlans/flow');
     await screen.findByLabelText('Loading the network');
-    read.answer(emptyState);
+    read.resolve(emptyState);
     expect(await screen.findByText('✓ Clean end-to-end')).toBeInTheDocument();
   });
 });
