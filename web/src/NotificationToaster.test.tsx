@@ -1,7 +1,7 @@
 import { Drawer } from '@mantine/core';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi, onTestFinished } from 'vitest';
 import { NotificationToaster } from './NotificationToaster';
 import {
   clearNotificationToasts,
@@ -105,7 +105,7 @@ afterEach(() => {
   Object.defineProperty(window, 'Notification', { configurable: true, writable: true, value: originalNotification });
 });
 
-it('seeds existing notifications silently, keeps pre-mounted live regions outside CloseButton, and renders valid button HTML', async () => {
+it('seeds existing notifications silently, keeps pre-mounted live regions outside CloseButton, and leaves the page only by the link', async () => {
   const user = userEvent.setup();
   const initial = sample({ id: 1, subject: plain('Existing alert') });
   const view = mountToaster(undefined);
@@ -126,19 +126,18 @@ it('seeds existing notifications silently, keeps pre-mounted live regions outsid
   expect(document.querySelector('[aria-live="assertive"]')).toHaveTextContent('critical: Apply 9 rolled back');
   expect(document.querySelector('[aria-live="assertive"]')?.querySelector('.notification-toast-close')).toBeNull();
 
-  // Toast body button contains only phrasing elements (no <div> or <p> inside <button>).
-  const bodyButton = within(region).getByRole('button', { name: /^critical Apply 9 rolled back/ });
-  expect(bodyButton.querySelector('div, p')).toBeNull();
-
-  // Clicking the toast navigates to its safe in-app link and dismisses it.
-  await user.click(bodyButton);
+  // A press on the text does nothing; the link opens the safe in-app link and dismisses the toast.
+  await user.click(within(region).getByText('Apply 9 rolled back'));
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
+  expect(region).toBeInTheDocument();
+  await user.click(within(region).getByRole('link', { name: 'Open Apply 9 rolled back' }));
   expect(screen.getByTestId('location')).toHaveTextContent('/changes');
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
   // Updating an existing notification's timestamp announces politely; unsafe links fall back to /system/notifications.
   view.update({ items: [critical, sample({ id: 1, subject: plain('Existing alert escalated'), link: '//evil.example', updated: '2026-11-27T08:05:00Z' })] });
   expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('warning: Existing alert escalated');
-  await user.click(screen.getByRole('button', { name: /^warning Existing alert escalated/ }));
+  await user.click(screen.getByRole('link', { name: 'Open Existing alert escalated' }));
   expect(screen.getByTestId('location')).toHaveTextContent('/system/notifications');
 });
 
@@ -157,14 +156,14 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(screen.getByRole('region', { name: 'Live notifications' })).toBeInTheDocument();
 
   // Focus inside toast prevents mouseLeave from resuming the timer prematurely.
-  const bodyButton = screen.getByRole('button', { name: /^info Update ready/ });
-  bodyButton.focus();
+  const openLink = screen.getByRole('link', { name: 'Open Update ready' });
+  openLink.focus();
   fireEvent.mouseLeave(toastCard);
   act(() => { vi.advanceTimersByTime(10_000); });
   expect(screen.getByRole('region', { name: 'Live notifications' })).toBeInTheDocument();
 
   // Blurring outside resumes timeout and removes the toast after 6s.
-  fireEvent.blur(bodyButton, { relatedTarget: document.body });
+  fireEvent.blur(openLink, { relatedTarget: document.body });
   act(() => { vi.advanceTimersByTime(6_000); });
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 
@@ -178,12 +177,13 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   act(() => { pushNotificationToast({ id: 'test-1', severity: 'info', subject: 'Manual close test', link: '/changes' }); });
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: Manual close test' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
-  expect(screen.getByTestId('location')).toHaveTextContent('/');
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
 
   // A blank subject names the toast by its severity.
   act(() => { pushNotificationToast({ id: 'test-2', severity: 'warning', subject: ' \n ', detail: '  ' }); });
   expect(document.querySelector('.notification-toast-subject')).toBeNull();
   expect(document.querySelector('.notification-toast-detail')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open warning' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: warning' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
@@ -214,6 +214,40 @@ it('keeps toasts for after an open side panel, with their whole time', async () 
   expect(document.querySelector('.notification-toast-stack')).toBeNull();
 });
 
+it('keeps toasts for after a phone\'s open navigation, which covers them', async () => {
+  const nav = document.body.appendChild(document.createElement('div'));
+  onTestFinished(() => { nav.remove(); });
+  nav.className = 'app-shell';
+  const wide = window.matchMedia('');
+  let phone = true;
+  vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: phone && query === '(max-width: 56.24375em)' }));
+  const turn = (toPhone: boolean) => act(() => {
+    phone = toPhone;
+    window.dispatchEvent(new Event('resize'));
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  mountToaster({ items: [] });
+  act(() => { pushNotificationToast({ id: 30, severity: 'info', subject: 'Behind the navigation' }); });
+  await act(async () => { nav.dataset.navOpen = 'true'; });
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('Behind the navigation');
+  await act(async () => { delete nav.dataset.navOpen; });
+  act(() => { vi.advanceTimersByTime(6_000); });
+  expect(document.querySelector('.notification-toast-stack')).toBeNull();
+  // A turned tablet keeps the mark of the open navigation, which covers nothing on a wide screen.
+  await act(async () => { nav.dataset.navOpen = 'true'; });
+  act(() => { pushNotificationToast({ id: 31, severity: 'info', subject: 'On a tablet' }); });
+  act(() => { vi.advanceTimersByTime(60_000); });
+  turn(false);
+  act(() => { vi.advanceTimersByTime(5_000); });
+  turn(true);
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(document.querySelector('.notification-toast-stack')).toHaveTextContent('On a tablet');
+  turn(false);
+  act(() => { vi.advanceTimersByTime(6_000); });
+  expect(document.querySelector('.notification-toast-stack')).toBeNull();
+});
+
 it('drops the oldest minor toast before a critical one', () => {
   vi.useFakeTimers();
   mountToaster({ items: [] });
@@ -221,11 +255,11 @@ it('drops the oldest minor toast before a critical one', () => {
   const shown = () => [...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent);
   push('critical 1', 'critical');
   for (const id of ['info 1', 'info 2', 'info 3', 'info 4']) push(id, 'info');
-  expect(shown()).toEqual(['critical 1', 'info 2', 'info 3', 'info 4']);
+  expect(shown()).toEqual(['critical 1', 'info 4', 'info 3', 'info 2']);
   for (const id of ['critical 2', 'critical 3', 'critical 4', 'critical 5']) push(id, 'critical');
-  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+  expect(shown()).toEqual(['critical 5', 'critical 4', 'critical 3', 'critical 2']);
   push('info 5', 'info');
-  expect(shown()).toEqual(['critical 2', 'critical 3', 'critical 4', 'critical 5']);
+  expect(shown()).toEqual(['critical 5', 'critical 4', 'critical 3', 'critical 2']);
 });
 
 it('shows a critical notification of a burst before newer minor ones', () => {
@@ -235,7 +269,7 @@ it('shows a critical notification of a burst before newer minor ones', () => {
     ...[5, 4, 3, 2].map((id) => sample({ id, severity: 'info', subject: plain(`info ${id}`) })),
     sample({ id: 1, severity: 'critical', subject: plain('critical 1') }),
   ] });
-  expect([...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent)).toEqual(['critical 1', 'info 3', 'info 4', 'info 5']);
+  expect([...document.querySelectorAll('.notification-toast-subject')].map((item) => item.textContent)).toEqual(['critical 1', 'info 5', 'info 4', 'info 3']);
 });
 
 it('caps bursts to 4 visible toasts and stays silent when in-page toasts are disabled', () => {

@@ -407,6 +407,8 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
           );
         })()}
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
+        {/* Here, so that a toast covers neither the notice nor its button. */}
+        {canReadNotifications && <NotificationToaster notifications={notifications.data} hostname={hostname} />}
         <Routes>
           <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} changes={changes.data} onSessionLost={onSessionLost} />} />
           {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
@@ -434,7 +436,6 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Stack>
-      {canReadNotifications && <NotificationToaster notifications={notifications.data} hostname={hostname} />}
       {passwordUser && <PasswordDialog api={api} user={passwordUser} selfAccountId={session.account.id} onClose={() => setPasswordUser(null)} onSessionLost={onSessionLost} onSave={async (currentPassword, newPassword) => { await api.changePassword(passwordUser.id, { currentPassword, newPassword, expectedRevision: passwordUser.revision }); }} />}
     </AppFrame>
   );

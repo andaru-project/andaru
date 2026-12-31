@@ -102,8 +102,25 @@ it('keeps a side panel\'s actions over the layers that Mantine gives what scroll
 });
 
 // A toast over a side panel took the presses on Cancel and Save, and left the page.
-it('shows no toast over a side panel or a dialog', () => {
+it('shows no toast over a side panel, a dialog or a phone\'s navigation', () => {
+  const phone = [...read('src/styles.css').matchAll(/\n@media \(max-width: 56\.24375em\) \{[\s\S]*?\n\}/g)].join('');
+  expect(phone).toMatch(/\n  \.app-shell\[data-nav-open\] \.notification-toast-stack \{\s*display: none/);
   expect(/body:has\(\[aria-modal="true"\]\) \.notification-toast-stack \{\s*display: none/.test(read('src/styles.css'))).toBe(true);
+});
+
+// At the top right a toast would cover the open account menu, and a phone's navigation.
+it('shows a toast below the header, and under its menus and the navigation', () => {
+  const rule = (name: string) => new RegExp(String.raw`\n\.${name} \{[^}]*\}`).exec(read('src/styles.css'))?.[0];
+  const stack = rule('notification-toast-stack');
+  const place = rule('notification-toasts');
+  expect(stack).toMatch(/margin-left: auto;\s*max-width: 24rem;/);
+  expect(stack).toMatch(/\n  left: 0;[^}]*\n  position: absolute;\n  right: 0;/);
+  expect(read('src/styles.css')).toMatch(/\n@media \(max-width: 37\.4375em\) \{\s*\.notification-toast-stack \{\s*max-width: none;/);
+  // Beside the link, a press does nothing.
+  expect(rule('notification-toast-open')).toMatch(/align-self: flex-start;/);
+  expect(place).toMatch(/\n  bottom: 50%;\n  height: 0;\n  margin-bottom: calc\(-1 \* var\(--mantine-spacing-md\)\);\n  position: sticky;\n  top: calc\(var\(--app-shell-header-height\)/);
+  const app = /--mantine-z-index-app: (\d+)/.exec(readFileSync('node_modules/@mantine/core/styles.css', 'utf8'))?.[1];
+  expect(Number(/z-index: (\d+)/.exec(place ?? '')?.[1])).toBeLessThan(Number(app));
 });
 
 // Mantine gives the scrollbar of a table the layer 1001, above a panel's header and its Cancel and Save.
@@ -127,7 +144,7 @@ it('makes tabs, checkboxes, radio buttons and links that stand alone 44px high o
     expect(renderToStaticMarkup(createElement(MantineProvider, null, control))).toMatch(new RegExp(`<input[^>]*${name}`));
   }
   expect(phone).toMatch(/\.facts \.mantine-Anchor-root \{\s*margin-block: /);
-  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
+  expect(phone).toMatch(new RegExp(String.raw`:is\(\.mantine-Group-root, \.mantine-Stack-root, td, \.fixed-rules > li\) > \.mantine-Anchor-root,\s*\.notification-toast-open,\s*\.login-source \{\s*display: inline-block;\s*${height}`));
 });
 
 // tabRow.ts scrolls the row and says at which side it goes on; without these rules that shows nowhere.
