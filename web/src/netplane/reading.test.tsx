@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { MantineProvider } from '@mantine/core';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { badgeColor } from '../test/badge';
@@ -111,6 +112,7 @@ describe('the pages while not every device was read', () => {
   it.each([
     ['its configuration', { unread: [{ ...failed, device_ids: ['attic'], partial: true }] }],
     ['its radios', { missing_parts: [{ target_id: 't-attic', parts: ['radios' as const] }] }],
+    ['something in its last reading, and does not answer any more', { unread: [{ ...failed, device_ids: ['attic'], incomplete: true }] }],
     ['its networks', { missing_parts: [{ target_id: 't-attic', parts: ['segments' as const] }] }],
   ])('calls no VLAN clean, nor without a gateway, when a device lacks %s', async (_, lacking) => {
     const state = { devices: [router, attic], ...lacking };
@@ -119,6 +121,10 @@ describe('the pages while not every device was read', () => {
     expect(screen.queryByText('L2 only')).not.toBeInTheDocument();
     await open('/network/vlans/flow?vlan=10', state);
     expect(screen.queryByText(/clean|L2 only/i)).not.toBeInTheDocument();
+    await open('/network/vlans/flow?mode=all', state);
+    expect(screen.queryByText(/✓/)).not.toBeInTheDocument();
+    await open('/', state);
+    expect(screen.queryByText('Healthy')).not.toBeInTheDocument();
     await open('/network/vlans', { devices: [router, attic] });
     expect(screen.getAllByText('L2 only')).toHaveLength(2);
   });
@@ -167,8 +173,20 @@ describe('the pages while not every device was read', () => {
     expect(screen.getByText('None found on the devices that were read.')).toBeInTheDocument();
     await open('/', lacks('vpns'));
     expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Healthy')).toHaveLength(1); // the other device
     await open('/network/devices', lacks('vpns'));
     expect(screen.getAllByText('None')).toHaveLength(2);
+  });
+
+  it('says of the ports of one device whether that one was read', async () => {
+    await open('/network/vlans', { devices: [router, attic], unread: [{ ...failed, device_ids: ['attic'] }] });
+    const shows = async (name: string, text: string) => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'Filter matrix by device' }));
+      fireEvent.click(await screen.findByText(name, { selector: '[role=option] span' }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    };
+    await shows('Attic', 'No device could be read.');
+    await shows('Router', 'No ports with VLAN memberships reported.');
   });
 
   // Solved from the devices as they were, they may lack one that the state already calls read.

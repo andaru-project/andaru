@@ -848,6 +848,66 @@ func TestStateNamesATargetReadMeanwhile(t *testing.T) {
 	}
 }
 
+// What a reading lacked while the state was loaded may be missing in it, although a poll has given it since.
+func TestStateNamesAPartReadMeanwhile(t *testing.T) {
+	st := store.New()
+	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
+	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true, Targets: []driver.TargetConfig{{ID: "sw", Driver: "missing", Enabled: true}}})
+	ingest := func(missing ...driver.Section) {
+		if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: "sw", Unavailable: missing}, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	ingest()
+	ingest(driver.SectionFDB)
+	ingest(driver.SectionFDB)
+	asked := 0
+	srv.pollStatus = func() map[string]poller.TargetStatus {
+		if asked++; asked == 3 {
+			ingest()
+		}
+		return sched.Status()
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+	if want := `"missing_parts":[{"target_id":"sw","parts":["fdb"]}]`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("state = %s, want %s", rec.Body, want)
+	}
+}
+
+// The configuration that a reading lacked is still missing when the target then gives no answer at all.
+func TestStateNamesAnIncompleteLastReading(t *testing.T) {
+	st := store.New()
+	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
+	local := driver.TargetConfig{ID: "local", Driver: "missing", Enabled: true}
+	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true, Targets: []driver.TargetConfig{local}})
+	refused := errors.New("refused")
+	for _, step := range []struct {
+		do   func()
+		want string
+	}{
+		{func() {
+			for range 2 {
+				_ = sched.IngestSnapshot(&driver.Snapshot{TargetID: "local"}, refused)
+			}
+		}, `"failed":true,"partial":true,"failing_since"`},
+		{func() { sched.RecordFailure(local, refused) }, `"failed":true,"incomplete":true,`},
+		{func() {
+			_ = sched.IngestSnapshot(&driver.Snapshot{TargetID: "local"}, nil)
+			for range 2 {
+				sched.RecordFailure(local, refused)
+			}
+		}, `"failed":true,"failing_since"`},
+	} {
+		step.do()
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
+		if !strings.Contains(rec.Body.String(), step.want) {
+			t.Errorf("state = %s, want %s", rec.Body, step.want)
+		}
+	}
+}
+
 // A save can drop the status of a poll that has just stored its reading, and a poll of the new configuration can leave
 // its own. The answer is then not an empty status, nor the other's.
 func TestManualPollOfATargetChangedJustAfter(t *testing.T) {
@@ -954,7 +1014,7 @@ func TestStateNamesMissingParts(t *testing.T) {
 	target := driver.TargetConfig{ID: "sw", Name: "office-switch", Driver: "parts", Enabled: true}
 	srv := New(Options{Store: st, Poller: sched, Registry: reg, Targets: []driver.TargetConfig{target}, SkipBrowserGuards: true})
 	const none = `"missing_parts":[]`
-	for n, want := range []string{none, none, `"missing_parts":[{"target_id":"sw","parts":["fdb"]}]`, `"parts":["fdb"]`, none} {
+	for n, want := range []string{none, none, `"missing_parts":[{"target_id":"sw","parts":["fdb"]}]`, `"parts":["fdb"]`, `"failed":true,"incomplete":true`} {
 		if n == 3 {
 			drv.err = errors.New("timeout")
 		}

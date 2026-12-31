@@ -348,6 +348,7 @@ describe('PortFaceplate', () => {
     ['another device was never read', { deviceIds: [] }, 'Far end not known'],
     ['its own neighbours could not be read', { deviceIds: ['sw1'], lacks: ['lldp' as const] }, 'Far end not known'],
     ['its own VPNs could not be read', { deviceIds: ['sw1'], lacks: ['vpns' as const] }, 'Access / endpoint'],
+    ['the neighbours of another device could not be read', { deviceIds: ['sw2'], lacks: ['lldp' as const] }, 'Far end not known'],
     ['another device fails, which was read before', { deviceIds: ['sw2'] }, 'Access / endpoint'],
   ])('knows the far end of a port or says that it does not: %s', (_, unread, text) => {
     wrap(<UnreadContext value={[{ id: 't2', failed: true, gone: false, ...unread }]}>{faceplate(four, { topology: emptyTopology })}</UnreadContext>);

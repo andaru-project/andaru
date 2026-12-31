@@ -16,6 +16,8 @@ export interface Unread {
   failed: boolean;
   /** What could not be read, when it is not the whole device. */
   lacks?: 'configuration' | Section[];
+  /** Already its last reading lacked something. */
+  incomplete?: boolean;
   /** It fails for more than a day, and can be turned off. */
   gone: boolean;
 }
@@ -37,6 +39,7 @@ export function unreadDevices(state: NetworkState | null, flow: VLANFlow | null,
         deviceIds: unread.device_ids,
         failed: unread.failed,
         lacks: unread.partial ? 'configuration' : undefined,
+        incomplete: unread.incomplete,
         // Only a saved device has a version: this firewall itself, and those of a configuration file, cannot be turned off here.
         gone: !unread.partial && Boolean(target?.version) && now - Date.parse(unread.failing_since ?? '') >= day,
       };
@@ -68,15 +71,13 @@ export const unreadForClients = (unread: Unread[]) => unread.filter((u) => lacks
 /** Those of which nothing at all was read. */
 export const unreadWhole = (unread: Unread[]) => unread.filter((u) => !u.lacks);
 
-/** Those that a verdict on these devices depends on: one that was never read can belong to any of them. */
+/**
+ * Those that a verdict on these devices depends on. One that was never read can belong to any of them, and so can one whose
+ * reading lacks a part: just that part may be what tells.
+ */
 export const unreadOf = (unread: Unread[], deviceIds: string[]) =>
-  unread.filter((u) => u.deviceIds.length === 0 || u.deviceIds.some((id) => deviceIds.includes(id)));
-/** The same for a VLAN. A device whose reading lacks a part may be missing from the VLAN just for that, so it counts for all. */
-export const unreadOfVlan = (unread: Unread[], vlan: VLANFlowVLAN) => {
-  const those = unreadForVlans(unread);
-  const its = unreadOf(those, vlan.devices);
-  return those.filter((u) => u.lacks || its.includes(u));
-};
+  unread.filter((u) => u.lacks || u.incomplete || u.deviceIds.length === 0 || u.deviceIds.some((id) => deviceIds.includes(id)));
+export const unreadOfVlan = (unread: Unread[], vlan: VLANFlowVLAN) => unreadOf(unreadForVlans(unread), vlan.devices);
 
 export type Reading = 'read' | 'reading' | 'failed';
 /** How far the devices were read that something depends on. Failed outweighs reading. */

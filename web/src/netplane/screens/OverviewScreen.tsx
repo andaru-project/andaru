@@ -385,7 +385,7 @@ export function OverviewScreen({
                   const devLinks = links.filter((l) => l.device_id === dev.id);
                   const up = devLinks.filter((l) => l.link_up).length;
                   const devFindings = findingsForDevice(findings, dev.id);
-                  const devReading = readingOf(unreadOf(unreadForVlans(unread), [dev.id]));
+                  const devReading = readingOf([...unreadOf(unreadForVlans(unread), [dev.id]), ...unread.filter((u) => u.deviceIds.includes(dev.id))]);
                   const hasLeak = devFindings.some((f) => f.kind === 'leak');
                   const hasWarn = devFindings.some((f) => f.kind !== 'leak') || getSfpAlerts(devLinks).length > 0;
 

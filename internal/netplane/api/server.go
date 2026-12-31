@@ -279,22 +279,29 @@ type unreadTarget struct {
 	// Failed says that reading it keeps failing; else it is still being read for the first time.
 	Failed bool `json:"failed"`
 	// Partial says that the target itself was read, and only its configuration could not be.
-	Partial      bool       `json:"partial,omitempty"`
+	Partial bool `json:"partial,omitempty"`
+	// Incomplete says that already its last reading lacked something, so that DeviceIDs may lack devices, and they VLANs.
+	Incomplete   bool       `json:"incomplete,omitempty"`
 	FailingSince *time.Time `json:"failing_since,omitempty"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	// Asked before and after, as in loadState: whatever was unread at either moment may lack in the state.
-	before := s.unread()
+	unreadBefore, missingBefore := s.unread(), s.missingParts()
 	state := s.opts.Store.LoadState()
-	unread := s.unread()
-	for _, u := range before {
+	unread, missing := s.unread(), s.missingParts()
+	for _, u := range unreadBefore {
 		if !slices.ContainsFunc(unread, func(o unreadTarget) bool { return o.TargetID == u.TargetID }) {
 			unread = append(unread, u)
 		}
 	}
+	for _, m := range missingBefore {
+		if !slices.ContainsFunc(missing, func(o missingParts) bool { return o.TargetID == m.TargetID }) {
+			missing = append(missing, m)
+		}
+	}
 	awaiting := slices.ContainsFunc(unread, func(u unreadTarget) bool { return !u.Failed })
-	writeJSON(w, http.StatusOK, stateView{state, awaiting, unread, s.missingParts()})
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, unread, missing})
 }
 
 // loadState also says whether what the state lacks may only not have been read yet.
@@ -322,6 +329,7 @@ func (s *Server) unread() []unreadTarget {
 		u := unreadTarget{TargetID: id, DeviceIDs: []string{}}
 		if status.KeepsFailing() {
 			u.Failed, u.Partial, u.FailingSince = true, status.Partial, &status.FailingSince
+			u.Incomplete = !status.Partial && status.Incomplete()
 		}
 		for _, d := range s.opts.Store.TargetDevices(id) {
 			u.DeviceIDs = append(u.DeviceIDs, d.ID)

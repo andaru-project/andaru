@@ -55,6 +55,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
   const links = useMemo(() => state?.links ?? [], [state?.links]);
   const devices = state?.devices ?? [];
   const unread = unreadForVlans(useUnread());
+  const shownDevices = devices.filter((d) => deviceFilter === 'all' || d.id === deviceFilter);
   const unreadInMatrix = deviceFilter === 'all' ? unread : unreadOf(unread, [deviceFilter]);
   // Segments the API lists as a VLAN's gateway appear with that VLAN; every other one is listed here.
   const vlanGateways = new Set(vlans.flatMap((v) => v.gateways.map((g) => `${g.device_id}\u0000${g.segment_id}`)));
@@ -380,9 +381,9 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={Math.max(2, vlans.length + 2)}>
                     <Text size="sm" c="dimmed">
-                      {anomaliesOnly && (unread.length === 0 || anyRead(unread, devices))
+                      {anomaliesOnly && (unreadInMatrix.length === 0 || anyRead(unreadInMatrix, shownDevices))
                         ? t(unreadInMatrix.length > 0 ? 'netplane.reading.noProblems' : 'netplane.vlans.matrix.noAnomalies')
-                        : emptyText(unreadInMatrix, devices, t('netplane.vlans.matrix.noPorts'))}
+                        : emptyText(unreadInMatrix, shownDevices, t('netplane.vlans.matrix.noPorts'))}
                     </Text>
                   </Table.Td>
                 </Table.Tr>

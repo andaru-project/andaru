@@ -272,9 +272,10 @@ export type Section = 'clients' | 'dhcp' | 'fdb' | 'firewalls' | 'gateways' | 'l
 export interface NetworkState {
   /**
    * Targets that were not read: still being read for the first time, or, with failed, not any more. device_ids are the
-   * devices of the last reading. One with partial was read, except for its configuration.
+   * devices of the last reading. One with partial was read, except for its configuration. The last
+   * reading of one with incomplete already lacked something.
    */
-  unread?: { target_id: string; device_ids: string[]; failed: boolean; partial?: boolean; failing_since?: string }[];
+  unread?: { target_id: string; device_ids: string[]; failed: boolean; partial?: boolean; incomplete?: boolean; failing_since?: string }[];
   /** Targets that answer, but whose last two readings lack parts that one before had. */
   missing_parts?: { target_id: string; parts: Section[] }[];
   devices: Device[];

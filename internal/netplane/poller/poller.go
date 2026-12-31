@@ -32,6 +32,8 @@ type TargetStatus struct {
 	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
 	Partial bool `json:"partial,omitempty"`
 
+	// lacksRest says that the last reading was a partial one.
+	lacksRest bool
 	// missed counts the readings in a row without a part; neverRead if none had it since the status began (the start, or
 	// the target's last change). Never edited once set.
 	missed map[driver.Section]int
@@ -66,6 +68,9 @@ const (
 func (t TargetStatus) ReadOrGivenUp() bool {
 	return !t.LastSuccess.IsZero() || t.KeepsFailing()
 }
+
+// Incomplete says that what was last read of the target lacks something that it had before.
+func (t TargetStatus) Incomplete() bool { return t.lacksRest || len(t.MissingParts()) > 0 }
 
 // KeepsFailing says that the target failed often enough in a row to count as down.
 func (t TargetStatus) KeepsFailing() bool { return t.ConsecutiveFailures >= offlineAfterFailures }
@@ -481,6 +486,7 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	}
 	st.ConsecutiveFailures++
 	st.Partial = partial
+	st.lacksRest = st.lacksRest || partial // until a whole reading
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures
 }
