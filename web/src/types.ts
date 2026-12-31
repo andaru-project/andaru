@@ -476,6 +476,8 @@ export interface UpnpService {
   natpmp: boolean;
   secureMode?: boolean;
   externalAddress?: string;
+  /** miniupnpd asks a STUN server for the public address. */
+  externalStun?: boolean;
   downloadKbps?: number;
   uploadKbps?: number;
   acl?: UpnpRule[];

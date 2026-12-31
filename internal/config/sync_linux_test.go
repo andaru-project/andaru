@@ -52,7 +52,7 @@ const (
 		"ipsec": [{"id": "ips_1", "name": "s2s", "localAddress": "198.51.100.1", "auth": {"pskRef": {"secret": "IPSEC_PSK"}}},
 			{"id": "ips_2", "name": "roam"}],
 		"openvpn": [{"id": "ovp_1", "name": "office"}]},
-	"upnp": {"enabled": true, "externalSegment": "seg_00000000-0000-4000-8000-000000000001", "listenSegments": ["` + syncLAN + `"], "upnp": true, "natpmp": false, "externalAddress": "198.51.100.2"},
+	"upnp": {"enabled": true, "externalSegment": "seg_00000000-0000-4000-8000-000000000001", "listenSegments": ["` + syncLAN + `"], "upnp": true, "natpmp": false, "externalAddress": "198.51.100.2", "externalStun": false},
 	"ddns": [{"id": "ddn_1", "name": "home", "secrets": {"token": {"secret": "DDNS_TOKEN"}}}],
 	"metrics": {"enabled": true, "segments": ["` + syncLAN + `"], "auth": {"method": "bearer", "token": {"secret": "METRICS_TOKEN"}}},
 	"oidc": {"issuer": "https://auth.example.net", "clientId": "andaru", "clientSecret": {"secret": "OIDC_CLIENT"}, "roles": [{"group": "admins", "role": "administrator"}]}
@@ -133,7 +133,7 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 		t.Fatalf("paths %v", got)
 	}
 	shared, own := string(tree["shared/config.json"]), string(tree["nodes/fw1/config.json"])
-	for _, s := range []string{`"links"`, `"management"`, `"addressing"`, `"link"`, `"localAddress"`, `"externalAddress"`, `"apiKey"`, `"mode"`, `"admin"`} {
+	for _, s := range []string{`"links"`, `"management"`, `"addressing"`, `"link"`, `"localAddress"`, `"externalAddress"`, `"externalStun"`, `"apiKey"`, `"mode"`, `"admin"`} {
 		if strings.Contains(shared, s) || !strings.Contains(own, s) {
 			t.Errorf("%s is not the node's", s)
 		}

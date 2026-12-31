@@ -335,11 +335,13 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                       onChange={(value) => patch({ addressMode: value as UpnpAddressMode })}
                       data={[
                         { value: 'interface', label: t('upnp.external.interface') },
+                        { value: 'stun', label: t('upnp.external.stun') },
                         { value: 'override', label: t('upnp.external.override') },
                       ]}
                     />
                     <Text size="xs" c="dimmed">{t('upnp.external.help')}</Text>
                     {errors.get('externalAddress') && active.addressMode !== 'override' && <Text size="xs" className="error-text" role="alert">{errors.get('externalAddress')}</Text>}
+                    {active.addressMode === 'stun' && <Text size="xs" c="dimmed">{t('upnp.external.stunHelp', { server: 'stun.nextcloud.com' })}</Text>}
                     {active.addressMode === 'override' && (
                       <TextInput label={t('upnp.external.public')} classNames={mono} placeholder={examples.publicAddress} value={active.externalAddress}
                         error={errors.get('externalAddress')} onChange={(e) => patch({ externalAddress: e.currentTarget.value })} />

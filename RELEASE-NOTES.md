@@ -41,3 +41,5 @@ The dashboard now opens with what needs attention, above the widgets. This takes
 No change can be applied while a 1:1 NAT entry has the external address that outbound traffic leaves the firewall from. On a segment with several subnets, that is the first address in the gateway's subnet. Give the entry another address, or enter another address of that subnet before it. When the gateway has a 169.254.x.x address, it is the first address that has not; give the entry another address then. Changes › Review and apply names the address.
 
 A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.
+
+Behind another router, UPnP can now find the public address by itself: choose "Find it" under Services > UPnP & NAT-PMP. The firewall then asks stun.nextcloud.com for it.

@@ -69,6 +69,8 @@ describe('upnpEdit', () => {
     expect(listener(['81.2.69.1/29'])).toBe(false);
     const links = snapshot.value.links;
     expect(upnpPayload(upnpDraftOf(existing, snapshot.value.segments, links))).toEqual(existing);
+    const found: UpnpService = { ...existing, externalAddress: undefined, externalStun: true };
+    expect(upnpPayload(upnpDraftOf(found, snapshot.value.segments, links))).toEqual(found);
     const fresh = upnpPayload(upnpDraftOf(null, snapshot.value.segments, links));
     expect(fresh).toEqual({
       enabled: true, externalSegment: 'seg_wan', listenSegments: ['seg_lan'], upnp: true, natpmp: true, secureMode: true,
