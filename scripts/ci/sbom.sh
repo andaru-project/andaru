@@ -4,6 +4,7 @@
 # bundle. Those come from the lock file: run it from the repository root, at the image's commit.
 #   sbom.sh IMAGE@DIGEST OUTPUT
 set -eu
+image=$1
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -11,14 +12,17 @@ trap 'rm -rf "$work"' EXIT
 # An attestation takes 16 MB. With the digest of every file and each of the kernel's modules, which its packages cover,
 # Andaru's image would come near or over that.
 export SYFT_FILE_METADATA_SELECTION=none
-syft "registry:$1" --select-catalogers=-linux-kernel-cataloger -o "cyclonedx-json=$work/image"
+syft "registry:$image" --select-catalogers=-linux-kernel-cataloger -o "cyclonedx-json=$work/image"
 syft file:web/package-lock.json -o "cyclonedx-json=$work/web"
+
+# Syft also succeeds when it finds nothing, and then writes no components.
+has() { # FILE KIND
+	jq -e --arg kind "^pkg:$2/" 'any(.components[]?; .purl // "" | test($kind))' "$work/$1" >/dev/null ||
+		{ echo "sbom.sh: $1 of $image: no $2 packages" >&2; exit 1; }
+}
+has image '(rpm|deb)'
+has image golang
+has web npm
 jq --slurpfile web "$work/web" \
 	'.components += [$web[0].components[] | select(.purl // "" | startswith("pkg:npm/"))]' "$work/image" >"$work/sbom"
-
-# Syft also succeeds when it finds nothing.
-for kind in '(rpm|deb)' golang npm; do
-	jq -e --arg kind "^pkg:$kind/" 'any(.components[]; .purl // "" | test($kind))' "$work/sbom" >/dev/null ||
-		{ echo "sbom.sh: $1: no $kind packages" >&2; exit 1; }
-done
 mv "$work/sbom" "$2"

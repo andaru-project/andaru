@@ -245,13 +245,13 @@ jobs:
       matrix:
         include:
           - image: andaru
-            digests: digest
+            digests: digests/digest
             index: ${{ needs.sign.outputs.digest }}
           - image: netplane
-            digests: netplane-digest
+            digests: digests/netplane-digest
             index: ${{ needs.netplane-sign.outputs.netplane }}
           - image: netplane-ha
-            digests: netplane-ha-digest
+            digests: digests/netplane-ha-digest
             index: ${{ needs.netplane-sign.outputs.netplane-ha }}
     env:
       NAME: ghcr.io/andaru-project/${{ matrix.image }}
@@ -266,6 +266,7 @@ jobs:
         with:
           pattern: '*digest-*'
           merge-multiple: true
+          path: digests # apart from the checkout, so that no artifact replaces the script that runs below
 
       - name: Install Syft
         run: |

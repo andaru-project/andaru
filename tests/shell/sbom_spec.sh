@@ -57,8 +57,9 @@ pkg:npm/react@1'
     The stderr should include 'no golang packages'
   End
 
-  It 'fails without npm packages'
-    WEB='{"components":[]}'
+  It 'fails without npm packages in the lock file, even when the image has some'
+    IMAGE='{"components":[{"purl":"pkg:rpm/fedora/runc@1"},{"purl":"pkg:golang/stdlib@1"},{"purl":"pkg:npm/other@1"}]}'
+    WEB='{"bomFormat":"CycloneDX"}' # as Syft writes it when it finds nothing
     When run sbom image@sha256:1
     The status should equal 1
     The stderr should include 'no npm packages'
