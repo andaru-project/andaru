@@ -128,7 +128,7 @@ function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entr
         {mark && mark.rx !== null && <span className="traffic-dot traffic-received" style={place(mark.rx)} />}
       </div>
       {/* One line under the graph: the span while nothing is marked, the marked point's time and rates when one is. */}
-      <Group justify="space-between" wrap="nowrap" aria-live="polite">
+      <Group justify="space-between" wrap="nowrap" aria-live="polite" aria-atomic="true">
         {mark
           ? <Text size="xs" className="tabular">{formatTime(mark.at, timeZone)} · <span aria-hidden="true">↓</span><VisuallyHidden>{t('dashboard.traffic.download')}</VisuallyHidden> {shown(mark.rx)} · <span aria-hidden="true">↑</span><VisuallyHidden>{t('dashboard.traffic.upload')}</VisuallyHidden> {shown(mark.tx)}</Text>
           : <><Text c="dimmed" size="xs">{t('dashboard.traffic.hourAgo')}</Text><Text c="dimmed" size="xs">{t('dashboard.traffic.now')}</Text></>}

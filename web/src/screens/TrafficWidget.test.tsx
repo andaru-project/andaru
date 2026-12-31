@@ -132,13 +132,15 @@ it('keeps the marked point when the oldest readings go, and lets go of it when i
 });
 
 it('keeps the marked point when readings are drawn as one, at both ends of the graph', () => {
-  // 180 rates are drawn one by one; from 181 on, two at a time.
+  // 180 rates are drawn one by one; up to 360, two at a time.
   const samples = Array.from({ length: 183 }, (_, index) => sample(5 * (index + 1), index * megabit, 0));
   const view = (count: number) => <TrafficView traffic={{ ...pair, interfaces: [{ name: 'ens18', samples: samples.slice(0, count) }] }} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />;
   const { rerender } = render(view(181));
   const frame = within(graph('ens18')).getByRole('group');
   frame.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 500, height: 200 });
   const readout = () => graph('ens18').querySelector('[aria-live]')!.textContent;
+  // A screen reader hears the whole line again, and not only the numbers that changed.
+  expect(graph('ens18').querySelector('[aria-live]')).toHaveAttribute('aria-atomic', 'true');
   fireEvent.pointerDown(frame, { clientX: 0, pointerType: 'touch' });
   expect(readout()).toMatch(/:10 · ↓Download 1\.0 Mbps/);
   rerender(view(182));
