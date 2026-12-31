@@ -30,7 +30,7 @@ Problems and warnings on Review and apply now link to the page of their setting.
 
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
-A request to the firewall's metrics with a wrong username, password or token now leaves a warning in the log, with the address it came from. While more follow, one line a minute says how many.
+A request to the firewall's metrics with a wrong username, password or token now leaves a warning in the log, with the address it came from. There is at most one such line a minute, which also says how many came unlogged since the line before.
 
 When the connection is lost before the firewall has answered, the web interface now says that your change may have been made and tells you what to check before you try again. It used to say that the change had failed.
 
