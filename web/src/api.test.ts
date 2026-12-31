@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient } from './api';
+import { ApiClient, changeLost, withoutAnswer } from './api';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
 
 const session = {
@@ -257,4 +257,24 @@ it.each<[string, (api: ApiClient) => Promise<unknown>]>([
   const asked = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost');
   expect(asked.pathname).toBe(path);
   expect(Number(asked.searchParams.get('limit'))).toBeLessThanOrEqual(maximum ?? 0);
+});
+
+it('asks to try again, not to check first, when Confirm or Roll back got no answer', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }, { status: 502 })));
+    for (const action of ['confirmation', 'rollback'] as const) {
+      const error = await new ApiClient('csrf').finishApply('2', action).catch((e: unknown) => e);
+      expect(withoutAnswer(error) && !changeLost(error)).toBe(true);
+    }
+    // The rollback of a system update is another matter.
+    expect(changeLost(await new ApiClient('csrf').rollbackUpdate().catch((e: unknown) => e))).toBe(true);
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const limit = new ApiClient('csrf').finishApply('2', 'confirmation').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(changeLost(await limit)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
