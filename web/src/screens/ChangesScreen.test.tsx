@@ -393,6 +393,19 @@ it('rolls back an apply awaiting confirmation', async () => {
   expect(await screen.findByText('Apply 2: Rolled back. The apply was rolled back on request.')).toBeInTheDocument();
 });
 
+it('keeps the notice of a lost apply when the shell hears of an older one that the review knew', async () => {
+  const reapplied = { pointers: { ...pointers, confirmed: '2', live: '2' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4' }), apply({})] };
+  routes({ '/api/v1/applies': reapplied, 'POST /api/v1/applies': () => { throw new TypeError('Failed to fetch'); } });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByRole('alert', { name: 'Connection lost during the apply' })).toBeInTheDocument();
+
+  rerender({ applies: reapplied, head: '5' });
+  expect(screen.getByRole('alert', { name: 'Connection lost during the apply' })).toBeInTheDocument();
+  rerender({ applies: { ...reapplied, items: [apply({ id: '3', savedVersion: '5' }), ...reapplied.items] }, head: '5' });
+  expect(screen.queryByRole('alert', { name: 'Connection lost during the apply' })).not.toBeInTheDocument();
+});
+
 it('says the state is unknown when the connection is lost while awaiting confirmation, and still offers the actions', async () => {
   routes({ '/api/v1/applies': awaitingApplies });
   show(awaiting, { connected: false });

@@ -146,7 +146,9 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     } catch (error) {
       const { status = 0, code = '', findings = [] } = error instanceof ApiError ? error : {};
       const lost = !(error instanceof ApiError) || withoutAnswer(error);
-      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: latest?.id ?? '0', message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
+      // The review may know an apply that the shell has not heard of yet; that one says nothing about this press.
+      const seen = [latest?.id ?? '0', review.data?.lastApply ?? '0'];
+      const refuse = (message: string) => setRefusal({ version: reviewed, lost, lastApply: newer(seen[1], seen[0]) ? seen[1] : seen[0], message: findings.length > 0 ? '' : message, findings, standby: status === 409 && code === 'STANDBY' });
       if (status === 412 && code === 'PRECONDITION_FAILED') {
         refuse(t('changes.reviewOutdated'));
         void reloadReview();
