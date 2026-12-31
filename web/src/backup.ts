@@ -1,10 +1,9 @@
 import { t } from './i18n';
 import type { BackupStore, RestorePreviewResponse } from './types';
 
-// Leaves 80 KiB (backupOptionsMax + multipart framing) below internal/web/proxy.go's 17 MiB maxProxyBody.
-export const maxBackupUploadBytes = 17 * 1024 * 1024 - 80 * 1024;
-// Floored display label so the stated limit never exceeds the enforced byte cap.
-export const maxBackupUploadLabel = `${(Math.floor((maxBackupUploadBytes / (1024 * 1024)) * 10) / 10).toFixed(1)} MiB`;
+const maxBackupUploadMebibytes = 22; // the engine's: MaxArchiveSize in internal/backup/archive.go
+export const maxBackupUploadBytes = maxBackupUploadMebibytes * 1024 * 1024;
+export const maxBackupUploadLabel = `${maxBackupUploadMebibytes} MiB`;
 export const maxPassphraseBytes = 1024;
 // The fewest characters a new archive's or identity file's passphrase has, as the engine checks it.
 export const minPassphraseChars = 12;

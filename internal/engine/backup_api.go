@@ -70,7 +70,9 @@ const (
 	restorePreviewPath = "/api/v1/restores/preview"
 	restorePath        = "/api/v1/restores"
 	backupOptionsMax   = 64 << 10
-	restoreBodyMax     = backup.MaxArchiveSize + backupOptionsMax + 16<<10
+	// MaxRestoreBody is the largest body the engine takes: a restore's, the archive with its options and the form around
+	// them.
+	MaxRestoreBody = backup.MaxArchiveSize + backupOptionsMax + 16<<10
 )
 
 var buildVersion = "development"
@@ -363,7 +365,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(backupContentTypeMultipart))
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, restoreBodyMax)
+	r.Body = http.MaxBytesReader(w, r.Body, MaxRestoreBody)
 	archiveBytes, optionsBytes, err := readRestoreParts(multipart.NewReader(r.Body, params["boundary"]))
 	if err != nil {
 		var tooLarge *http.MaxBytesError

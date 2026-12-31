@@ -729,6 +729,47 @@ func TestRequestsLeaveTheirEngineConnectionClean(t *testing.T) {
 	})
 }
 
+// The largest restore that the engine takes arrives whole, and one byte more is refused as too large.
+func TestLargestRestoreReachesTheEngine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engineListener := newMemListener()
+		previous := dialBackend
+		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n, err := io.Copy(io.Discard, r.Body)
+			_, _ = fmt.Fprintf(w, "%d %v", n, err)
+		})}
+		go func() { _ = backend.Serve(engineListener) }()
+		defer func() {
+			_ = backend.Close()
+			time.Sleep(time.Second) // on the bubble's clock: net/http waits half of it before it closes a connection
+			dialBackend = previous
+		}()
+		h := newProxy("/unused")
+		for _, declared := range []bool{true, false} {
+			ask := func(size int64) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/restores/preview", io.LimitReader(endless{}, size))
+				if r.ContentLength = -1; declared {
+					r.ContentLength = size
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				return w
+			}
+			if w := ask(engine.MaxRestoreBody); w.Code != http.StatusOK || w.Body.String() != fmt.Sprintf("%d <nil>", engine.MaxRestoreBody) {
+				t.Errorf("the largest, length declared %v: %d %s", declared, w.Code, w.Body)
+			}
+			if w := ask(engine.MaxRestoreBody + 1); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "REQUEST_TOO_LARGE") {
+				t.Errorf("one byte more, length declared %v: %d %s", declared, w.Code, w.Body)
+			}
+		}
+	})
+}
+
+type endless struct{}
+
+func (endless) Read(p []byte) (int, error) { return len(p), nil }
+
 // waitReader has nothing to read until it is closed, and then fails.
 type waitReader chan struct{}
 

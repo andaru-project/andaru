@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -15,8 +16,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/engine"
 )
-
-const maxProxyBody = 17 << 20
 
 // bodyStart is how much of a request's body arrives before the request gets a connection to the engine, of which there
 // are few: more than any body that the engine reads before it knows who asks.
@@ -53,7 +52,11 @@ func newProxy(backendSocket string) http.Handler {
 			request.Out.Trailer = nil        // the engine reads none, and would take the rest of a long one for a request
 			request.Out.Header.Set(engine.WebSourceHeader, request.In.Context().Value(sourceKey{}).(string))
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+				writeTooLarge(w)
+				return
+			}
 			writePublicError(w, http.StatusBadGateway, "BACKEND_UNAVAILABLE", "The management API is temporarily unavailable.")
 		},
 	}
@@ -63,7 +66,11 @@ func newProxy(backendSocket string) http.Handler {
 			writePublicError(w, http.StatusBadRequest, "INVALID_SOURCE", "The client address is invalid.")
 			return
 		}
-		body := http.MaxBytesReader(w, r.Body, maxProxyBody)
+		if r.ContentLength > engine.MaxRestoreBody {
+			writeTooLarge(w)
+			return
+		}
+		body := http.MaxBytesReader(w, r.Body, engine.MaxRestoreBody)
 		start, err := io.ReadAll(io.LimitReader(body, bodyStart))
 		if err != nil {
 			writePublicError(w, http.StatusBadRequest, "INVALID_REQUEST", "The request did not arrive completely.")
@@ -75,6 +82,10 @@ func newProxy(backendSocket string) http.Handler {
 		}{io.MultiReader(bytes.NewReader(start), body), body}
 		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sourceKey{}, source)))
 	})
+}
+
+func writeTooLarge(w http.ResponseWriter) {
+	writePublicError(w, http.StatusRequestEntityTooLarge, "REQUEST_TOO_LARGE", fmt.Sprintf("The request is larger than %d bytes, the most that the management API takes.", engine.MaxRestoreBody))
 }
 
 func clientAddress(remote string) (string, error) {

@@ -292,7 +292,7 @@ configuration declaration but no secret values. `--include-secrets` requires a
 passphrase entered twice on the controlling terminal and produces a
 passphrase-encrypted age file; the passphrase has no flag or environment-variable
 form. Inspecting an encrypted file prompts once. The archive input limit is
-16 MiB; decrypted ZIP data is limited to 12 MiB, its manifest to 64 KiB and
+22 MiB; decrypted ZIP data is limited to 21 MiB, its manifest to 64 KiB and
 each document to 4 MiB. Passphrases are at most 1024 bytes. Archives contain
 format/source metadata, payload sizes and SHA-256 digests, the saved version and
 the observed live/pending generation relationship. The `andaruVersion` source

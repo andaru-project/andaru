@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"hash/crc32"
+	"reflect"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -106,6 +108,25 @@ func TestDecryptedZIPSizeBound(t *testing.T) {
 	var archiveError *Error
 	if !errors.As(err, &archiveError) || archiveError.Code != "ARCHIVE_LIMIT" || decoded.Documents.Configuration != nil {
 		t.Fatal("decrypted bytes were not bounded before interpretation", err)
+	}
+}
+
+// A box whose documents each have their largest size can make its backup and read it again.
+func TestArchiveHoldsEveryDocumentAtItsLargest(t *testing.T) {
+	full := func(document string) json.RawMessage {
+		return json.RawMessage(document + strings.Repeat(" ", MaxDocumentSize-len(document)))
+	}
+	var docs Documents
+	for _, part := range parts {
+		*part.document(&docs) = full(`{"schemaVersion":1}`)
+	}
+	raw, err := Encode(context.Background(), sourceFixture(), docs, "TEST_ONLY_STRENGTH")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := Decode(context.Background(), raw, "TEST_ONLY_STRENGTH")
+	if err != nil || !reflect.DeepEqual(archive.Documents, docs) {
+		t.Fatalf("a backup of %d bytes did not come back as it was: %v", len(raw), err)
 	}
 }
 

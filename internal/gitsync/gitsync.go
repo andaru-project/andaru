@@ -41,7 +41,7 @@ const (
 	// DocumentsMax bounds a node's documents together, the shared folder's and its own: four times the archive's
 	// expanded limit (backup.MaxExpandedSize), as indenting and encrypting grow its documents, and the 16 MiB more
 	// that DocumentMax allows user-credentials.json for its sealed password hashes.
-	DocumentsMax     = 4*(17<<20) + 16<<20
+	DocumentsMax     = 4*(21<<20) + 16<<20
 	StatePushed      = "pushed"
 	StateUnreachable = "unreachable"
 	StateRejected    = "rejected"

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { backupFilename, restoreBlockers, validateBackupPassphrase, validateNewBackupPassphrase } from './backup';
+import { backupFilename, maxBackupUploadBytes, maxBackupUploadLabel, restoreBlockers, validateBackupPassphrase, validateNewBackupPassphrase } from './backup';
 import type { RestorePreviewResponse } from './types';
 
 it('validates backup passphrases against empty, null byte, and 1024-byte UTF-8 limits', () => {
@@ -18,6 +20,13 @@ it('requires twelve characters of a new passphrase, counted as code points', () 
   expect(validateNewBackupPassphrase('twelve chars')).toBeUndefined();
   expect(validateNewBackupPassphrase('😀'.repeat(11))).toBe('Passphrase must have at least 12 characters.');
   expect(validateNewBackupPassphrase('😀'.repeat(12))).toBeUndefined();
+});
+
+it('takes an archive as large as the engine does', () => {
+  const archive = readFileSync(resolve(import.meta.dirname, '../../internal/backup/archive.go'), 'utf8');
+  const mebibytes = /MaxArchiveSize\s*=\s*(\d+) << 20/.exec(archive)?.[1];
+  expect(maxBackupUploadBytes).toBe(Number(mebibytes) * 1024 * 1024);
+  expect(maxBackupUploadLabel).toBe(`${mebibytes} MiB`);
 });
 
 it('builds sanitized backup filenames with .zip or .age extensions', () => {
