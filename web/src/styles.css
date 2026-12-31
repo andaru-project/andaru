@@ -38,8 +38,8 @@
   --andaru-diff-old: #4a2326;
   --andaru-diff-new: #1f3d27;
   --mantine-color-dimmed: #9a9a9a;
-  /* Mantine's orange ground is nearly its red one, and its yellow one a loud brown. The text's colour tells the two
-     apart on a small badge too. */
+  /* Mantine's orange ground is nearly its red one, and its yellow one a loud brown. The text's colour tells orange
+     from yellow on a small badge too. */
   --mantine-color-orange-light: #5a3208;
   --mantine-color-orange-light-hover: #75420c;
   --mantine-color-orange-light-color: #ffc078;
