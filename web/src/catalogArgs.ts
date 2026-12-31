@@ -1880,6 +1880,7 @@ export interface CatalogArgs {
   "interfaces.editor.bondMode": Record<never, never>;
   "interfaces.editor.cancel": Record<never, never>;
   "interfaces.editor.choose": Record<never, never>;
+  "interfaces.editor.dhcpOutside": Record<never, never>;
   "interfaces.editor.dnsServers": Record<never, never>;
   "interfaces.editor.dnsServers.description": Record<never, never>;
   "interfaces.editor.dnsService": Record<never, never>;

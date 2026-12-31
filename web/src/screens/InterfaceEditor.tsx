@@ -329,7 +329,9 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
       if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('interfaces.noun')));
       const fields = foldHiddenRaErrors(interfaceErrors(error, operations), draft);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, t('interfaces.noun')));
+      // The engine names the DHCP server left behind, on another page; what to do about it is said here.
+      const behind = error instanceof ApiError && error.details.some((d) => d.key === 'config.dhcp.outsideServed');
+      setFailure([saveFailure(error, fields, t('interfaces.noun')), behind && t('interfaces.editor.dhcpOutside')].filter(Boolean).join(' '));
     } finally {
       setBusy(false);
     }

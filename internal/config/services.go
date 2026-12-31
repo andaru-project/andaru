@@ -119,8 +119,8 @@ func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 	return netip.Prefix{}, false
 }
 
-// outsideServed refuses value, an address or a range of the DHCP server called name, as outside the network it serves. It
-// names both, for a user who changed the segment's first address and not the server.
+// outsideServed refuses value, an address or a range of the DHCP server called name, as outside the network it serves: that
+// of the segment's first address DHCP can serve. It names both, for a user who changed that address and not the server.
 func outsideServed(value, name string, subnet netip.Prefix) *msg.Error {
 	return msg.New(dhcpOutsideServed).With(map[string]any{"value": value, "name": name, "subnet": subnet.String()})
 }
