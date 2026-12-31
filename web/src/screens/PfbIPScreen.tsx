@@ -563,10 +563,10 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
               <Title order={3} size="h5" id="pfb-crowdsec-state">{t('pfb.crowdsec.state.title')}</Title>
               {state === null && <Text size="sm">{t('pfb.crowdsec.state.notApplied')}</Text>}
               {state?.running === null && <Alert color="orange" role="status">{t('pfb.crowdsec.state.unknown')}</Alert>}
-              {state?.running === false && <Alert color="orange" role="status">{t('pfb.crowdsec.state.stopped')}</Alert>}
+              {state?.running === false && <Alert color="orange" role="status"><Linked text={(place) => t('pfb.crowdsec.state.stopped', { place })} to="/system/logs" place={t('pfb.page.logs')} /></Alert>}
               {state?.running && (
                 <>
-                  {failing && <Alert color="orange" role="status" title={t('pfb.crowdsec.state.failed', { time: formatTimestamp(failing, timeZone) })}>{t('pfb.crowdsec.state.failedHelp')}</Alert>}
+                  {failing && <Alert color="orange" role="status" title={t('pfb.crowdsec.state.failed', { time: formatTimestamp(failing, timeZone) })}><Linked text={(place) => t('pfb.crowdsec.state.failedHelp', { place })} to="/system/logs" place={t('pfb.page.logs')} /></Alert>}
                   <Text size="sm" className="tabular">{state.pulledAt ? t('pfb.crowdsec.state.pulled', { time: formatTimestamp(state.pulledAt, timeZone) }) : t('pfb.crowdsec.state.neverPulled')}</Text>
                   {state.pulledAt && <Text size="sm" className="tabular">{t('pfb.crowdsec.state.banned', { v4: number.format(state.bannedV4), v6: number.format(state.bannedV6) })}</Text>}
                 </>

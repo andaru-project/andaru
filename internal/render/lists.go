@@ -81,7 +81,8 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	if len(report.Problems) > 0 {
 		return out
 	}
-	// Core's check does not name CrowdSec's sets. They are blocked in both directions, ahead of the groups.
+	// Core's check does not name CrowdSec's sets. They are blocked in both directions, ahead of the Deny groups: Match and
+	// Permit lines come before every Deny line.
 	if s.CrowdSec() {
 		for _, family := range []int{4, 6} {
 			out.Sets = append(out.Sets, List{Name: fmt.Sprintf("crowdsec_v%d", family), Family: family, Action: ListDeny,

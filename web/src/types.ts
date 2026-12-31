@@ -1450,7 +1450,7 @@ export interface Snapshot {
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
       dnsSettings?: { tldAllow?: boolean; idn?: string; safeSearch?: boolean; youtube?: string; blockDoh?: boolean };
-      ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };
+      ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView }; crowdsec?: { enabled: boolean } };
     };
   };
 }

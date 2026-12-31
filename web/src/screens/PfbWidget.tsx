@@ -10,6 +10,7 @@ import type { Session } from '../types';
 import { usePolledResource } from '../useResource';
 import { Address } from './Address';
 import { Loaded } from './Loaded';
+import { CrowdSecOn } from './PfbSettingsForm';
 import { LastUpdate } from './PfbUpdateScreen';
 
 interface WidgetProps { api: ApiClient; onSessionLost(): void }
@@ -32,7 +33,7 @@ function LastState({ api, onSessionLost }: WidgetProps) {
   return (
     <Loaded resource={status} what={t('pfb.update.what')}>
       {(s) => {
-        if (!s.enabled) return <Text size="sm">{t('pfb.update.off.title')}</Text>;
+        if (!s.enabled) return <Stack gap={4}><Text size="sm">{t('pfb.update.off.title')}</Text>{s.crowdsec && <Text size="sm"><CrowdSecOn link /></Text>}</Stack>;
         const down = partsDown(s);
         const failures = s.failures ?? [];
         return (

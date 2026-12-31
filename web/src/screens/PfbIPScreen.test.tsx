@@ -1301,7 +1301,8 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('pfBlockerNG does not answer, so the state of CrowdSec is not known.')).toBeInTheDocument();
     crowdsec = { running: false, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
     refresh();
-    expect(await screen.findByText(/^The connection to the CrowdSec server does not run\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^pfBlockerNG is not connected to the CrowdSec server\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System › Logs' })).toHaveAttribute('href', '/system/logs');
     crowdsec = { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
     refresh();
     expect(await screen.findByText('Nothing was read from the server yet.')).toBeInTheDocument();
@@ -1313,6 +1314,7 @@ describe('PfbIPScreen', () => {
     crowdsec = { ...crowdsec, failedAt: '2026-12-21T09:30:00Z' };
     refresh();
     expect(await screen.findByText(/^The last read from the server failed at 2026-12-21 09:30/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System › Logs' })).toHaveAttribute('href', '/system/logs');
     // The key stays as it is when it is turned off, and goes only with the address.
     fireEvent.click(screen.getByRole('switch', { name: 'Block the addresses that CrowdSec bans' }));
     save();

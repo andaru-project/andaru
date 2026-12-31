@@ -4147,14 +4147,15 @@ export interface CatalogArgs {
   "pfb.crowdsec.intro": Record<never, never>;
   "pfb.crowdsec.key": Record<never, never>;
   "pfb.crowdsec.on": Record<never, never>;
+  "pfb.crowdsec.onAlone": { place: string | number };
   "pfb.crowdsec.save": Record<never, never>;
   "pfb.crowdsec.state.banned": { v4: string | number; v6: string | number };
   "pfb.crowdsec.state.failed": { time: string | number };
-  "pfb.crowdsec.state.failedHelp": Record<never, never>;
+  "pfb.crowdsec.state.failedHelp": { place: string | number };
   "pfb.crowdsec.state.neverPulled": Record<never, never>;
   "pfb.crowdsec.state.notApplied": Record<never, never>;
   "pfb.crowdsec.state.pulled": { time: string | number };
-  "pfb.crowdsec.state.stopped": Record<never, never>;
+  "pfb.crowdsec.state.stopped": { place: string | number };
   "pfb.crowdsec.state.title": Record<never, never>;
   "pfb.crowdsec.state.unknown": Record<never, never>;
   "pfb.crowdsec.title": Record<never, never>;
@@ -4575,6 +4576,7 @@ export interface CatalogArgs {
   "pfb.lists.state.waits": Record<never, never>;
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
+  "pfb.page.crowdsec": Record<never, never>;
   "pfb.page.feedsCredentials": Record<never, never>;
   "pfb.page.geoip": Record<never, never>;
   "pfb.page.ipGeneral": Record<never, never>;
@@ -4901,6 +4903,7 @@ export interface CatalogArgs {
   "rules.lists.after": Record<never, never>;
   "rules.lists.anyUplink": Record<never, never>;
   "rules.lists.before": Record<never, never>;
+  "rules.lists.bothFamilies": Record<never, never>;
   "rules.lists.change.after": Record<never, never>;
   "rules.lists.change.before": Record<never, never>;
   "rules.lists.change.link": Record<never, never>;
