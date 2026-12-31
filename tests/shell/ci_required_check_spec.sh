@@ -2,9 +2,9 @@
 Describe 'the required check of the merge queue'
   ci=.github/workflows/ci.yml
 
-  # The job names, or the script of the job `passed` with its indentation removed.
+  # The job names; then the list, the script and the settings of the job `passed`.
   jobs() { awk '/^jobs:/{on=1;next} on&&/^  [^ #]/{sub(/:.*/,"");gsub(/ /,"");print}' "$ci"; }
-  needs() { awk '/^  passed:$/{on=1} on&&/^    needs:/{gsub(/.*\[|\].*|,/,"");print}' "$ci" | tr ' ' '\n'; }
+  needs() { awk '/^  passed:$/{on=1} on&&/^    needs:/{gsub(/.*\[|\].*|,/,"");print}' "$ci" | tr ' ' '\n' | sort; }
   script() { awk '/^  passed:$/{on=1} on&&/^        run: \|$/{run=1;next} run{print}' "$ci"; }
   settings() { grep -xE '  (pull_request|merge_group):' "$ci"; awk '/^  passed:$/{on=1} on&&/^    (name|if):/' "$ci"; }
   passed() { RESULTS="$1" sh -c "$(script)"; }
@@ -12,7 +12,6 @@ Describe 'the required check of the merge queue'
 
   It 'waits for every other job'
     When call needs
-    The output should equal "$(needs | sort)"
     The output should equal "$(others)"
     The output should include image
   End

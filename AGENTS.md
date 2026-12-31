@@ -16,8 +16,8 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
 - **Add to the queue:** `gh pr merge N --squash --match-head-commit <reviewed SHA>`, without `--delete-branch`, which
   `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. `gh` needs the repository
   setting "Allow auto-merge" for this (cli/cli#13398).
-- **Out of the queue but still open:** a check failed on the merged result, or it conflicts. Read the `merge_group`
-  run or rebase, fix, and queue it again.
+- **Out of the queue but still open:** a check failed or timed out on the merged result, or it conflicts. Read the
+  `merge_group` run or rebase, fix, and queue it again.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
   `gh api graphql -f query='mutation{dequeuePullRequest(input:{id:"<node ID>"}){clientMutationId}}'`.
   Checks still running, so not queued yet: `gh pr merge N --disable-auto`.
