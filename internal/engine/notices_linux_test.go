@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
-	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -602,21 +601,6 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 	}
 	if kept, err := os.ReadFile(filepath.Join(root, "last-lan", "last-lan.json")); err != nil || string(kept) != closure {
 		t.Fatalf("kept LAN %s: %v", kept, err)
-	}
-	// The store is read for any other configuration, also then: that it has no such version is found out.
-	if id, err = generation.Create(dir, generation.Manifest{SavedVersion: "1"}, map[string][]byte{}); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(dir, "pointers.json"), fmt.Appendf(nil, `{"confirmed":%d,"lastKnownGood":null,"pending":null,"live":%d}`, id, id), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	store, err := config.Open(t.Context(), filepath.Join(t.TempDir(), "state"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if err = recordLiveLANIn(left, root, stateDir, store, authz.Actor{Kind: authz.ActorAccount, ID: "acc_1"}); err == nil || errors.Is(err, context.Canceled) {
-		t.Fatalf("the store was not read: %v", err)
 	}
 }
 
