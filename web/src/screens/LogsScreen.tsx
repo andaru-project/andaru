@@ -7,7 +7,10 @@ import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
 import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
+import { useResource } from '../useResource';
 import { trustableCertificates } from '../x509';
+import { namesByInterface } from '../zones';
+import { FirewallLogRow } from './FirewallLogRow';
 import { SaveAlert } from './SaveAlert';
 
 // The image keeps 30 days while no setting says otherwise.
@@ -30,7 +33,7 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
   const canRead = session.capabilities.includes('logs.read');
   const canReadSettings = session.capabilities.includes('configuration.read');
   const [tab, setTab] = useState<'logs' | 'settings'>('logs');
-  const viewer = canRead && <LogViewer api={api} onSessionLost={onSessionLost} />;
+  const viewer = canRead && <LogViewer api={api} canReadConfig={canReadSettings} onSessionLost={onSessionLost} />;
   const settings = canReadSettings && <LogSettingsPanels api={api} canWrite={session.capabilities.includes('configuration.write')} canManageCertificates={session.capabilities.includes('certificates.manage')} onSaved={onSaved} onSessionLost={onSessionLost} />;
   return (
     <Stack>
@@ -51,7 +54,18 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
   );
 }
 
-function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): void }) {
+const noNames = new Map<string, string>();
+// The names the user gave the interfaces, by the kernel's. Until they are read, and if they cannot be, there are none.
+function useInterfaceNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
+  const load = useCallback(async () => {
+    if (!wanted) return noNames;
+    const snapshot = await api.config();
+    return namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion));
+  }, [api, wanted]);
+  return useResource(load, onSessionLost).data ?? noNames;
+}
+
+function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }) {
   const timeZone = useTimeZone();
   const [source, setSource] = useState<LogSource>('andaru');
   const [period, setPeriod] = useState<Period>('day');
@@ -62,6 +76,7 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
   const [error, setError] = useState('');
   const requestId = useRef(0);
   useEffect(() => () => { requestId.current += 1; }, []);
+  const interfaces = useInterfaceNames(api, source === 'firewall' && canReadConfig, onSessionLost);
 
   const read = useCallback(async (cursor: string, from: string | undefined) => {
     const id = ++requestId.current;
@@ -103,9 +118,18 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
         <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && setPeriod(value as Period)} />
         <Button variant="default" loading={loading && entries.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
       </Group>
-      {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}</Text>}
+      {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}{canReadConfig && ` ${t('logs.source.firewallNames')}`}</Text>}
       {error && <Alert color="red" role="alert" title={t('logs.failed')}>{error}</Alert>}
-      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{t('logs.empty')}</Alert>) : (
+      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{t('logs.empty')}</Alert>) : source === 'firewall' ? (
+        <ScrollArea>
+          <Table className="data-table compact" striped>
+            <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={interfaces} canReadConfig={canReadConfig} />)}
+            </Table.Tbody>
+          </Table>
+        </ScrollArea>
+      ) : (
         <ScrollArea>
           <Table className="data-table" striped>
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.priority')}</Table.Th><Table.Th>{t('logs.column.program')}</Table.Th><Table.Th>{t('logs.column.message')}</Table.Th></Table.Tr></Table.Thead>
