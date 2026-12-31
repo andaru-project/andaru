@@ -412,7 +412,7 @@ describe('PfbFeedEditor', () => {
     fireEvent.click(editor.getByRole('button', { name: 'Add script' }));
     const script = within(await screen.findByRole('dialog', { name: 'Add script' }));
     fireEvent.change(script.getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
-    fireEvent.change(script.getByRole('textbox', { name: /^Pre-process script/ }), { target: { value: 'x' } });
+    fireEvent.change(script.getByRole('textbox', { name: /^Script/ }), { target: { value: 'x' } });
     fireEvent.click(script.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(editor.getByRole('combobox', { name: /^Pre-process script/ })).toHaveValue('lsc_9'));
     expect(onAdded).toHaveBeenCalledTimes(2);

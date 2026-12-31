@@ -564,7 +564,7 @@ func TestPfbFailures(t *testing.T) {
 	b.clock = b.clock.Add(time.Second)
 	b.starts("retry")
 	b.after(time.Minute, "")
-	if !strings.Contains(b.shown(), "all lists use") {
+	if !strings.Contains(b.shown(), "all groups use") {
 		t.Fatalf("not read while an Update runs: %q", b.shown())
 	}
 	b.core.Failures = fails("curl_incomplete")
