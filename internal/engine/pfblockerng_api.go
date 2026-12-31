@@ -39,7 +39,8 @@ const (
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
 type pfbStatus struct {
-	// Enabled says that the running configuration has a list that is on; Core that Core answers, Outpost that it runs.
+	// Enabled says that the running configuration has a list that is on; Core that Core answers, Outpost that it runs. Without
+	// such a list both are false whether they run or not.
 	Enabled bool `json:"enabled"`
 	Core    bool `json:"core"`
 	Outpost bool `json:"outpost"`

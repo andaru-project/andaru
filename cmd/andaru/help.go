@@ -292,7 +292,8 @@ Commands:
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
 last successful check and that of the country data, and the lists, feeds,
-countries and AS numbers that failed, with why and since when.
+countries and AS numbers that failed, with why and since when. Without a
+list that is on, core and outpost are false whether they run or not.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
 due. A feed whose source or script changed keeps its entries until its next

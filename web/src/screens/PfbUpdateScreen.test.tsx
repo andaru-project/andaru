@@ -399,9 +399,16 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, enabled: false, update: null, failures: [] } });
     renderUpdate(['status.read']);
     expect(await screen.findByText('No list is in effect')).toBeInTheDocument();
-    expect(screen.queryByText(/not running/)).toBeNull();
+    expect(screen.getByText('Updates run only while a list is on in the running configuration.')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
     expect(screen.queryByText(/scheduled Updates/i)).toBeNull();
+  });
+
+  it('links to the lists while none is in effect', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, enabled: false, update: null, failures: [] } });
+    renderUpdate(['configuration.read', 'status.read']);
+    expect(await screen.findByRole('link', { name: 'Open the IP lists.' })).toHaveAttribute('href', '/pfblockerng/ip');
   });
 });
 
