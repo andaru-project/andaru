@@ -4,7 +4,7 @@ import { ApiError, saveFailure } from '../api';
 import {
   checkDhcp4, checkDhcp6, dhcp4Payload, dhcp6Payload, dhcpErrors, dhcpOptionTypes, draft4Of, draft6Of, formatLeaseTime, isDelegatedIpv6, newRowKey, optionPlaceholder, parseDecimalInt, pruneDhcp4Draft, pruneDhcp6Draft, raModeOf, servedIpv4, servedIpv6Static, type Dhcp4Draft, type Dhcp6Draft, type DhcpCommonDraft, type DhcpOptionDraft,
 } from '../dhcpEdit';
-import { servedDnsIpv6 } from '../dnsEdit';
+import { dnsListenAddresses } from '../dnsEdit';
 import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, DhcpOptionType, SavedObject, Segment, Snapshot } from '../types';
 
@@ -194,8 +194,8 @@ export function DhcpEditor({
   const v4Info = isV4 ? servedIpv4(target.segment) : null;
   const v6Static = !isV4 ? servedIpv6Static(target.segment) : null;
   const dnsServes = Boolean(snapshot.value.dns?.segments.includes(target.segment.id));
-  // The address that a blank field hands out: DNS serves the segment, and the segment has a fixed address here.
-  const dnsAddress = dnsServes ? (isV4 ? v4Info?.own : servedDnsIpv6(target.segment)) : undefined;
+  // The address that a blank field hands out: the one that DNS answers on in this segment, if any.
+  const dnsAddress = dnsServes ? dnsListenAddresses(target.segment).find((a) => a.includes(':') !== isV4) : undefined;
   const raMode = !isV4 ? raModeOf(target.segment) : 'disabled';
   const showRaWarning = !isV4 && draft6.ranges.some((r) => r.first.trim() || r.last.trim()) && raMode !== 'managed' && raMode !== 'assisted';
   const showNoDnsWarning = isV4 && !dnsServes && !draft4.dnsServers.trim();

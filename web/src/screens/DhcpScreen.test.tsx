@@ -329,6 +329,16 @@ describe('DhcpScreen', () => {
     expect(await open(['seg_guest'])).toEqual({ warns: false, handsOut: '192.168.20.1' });
   });
 
+  it('shows the address that DNS answers on, not a link-local one before it', async () => {
+    const { value } = sampleSnapshot;
+    const segments = value.segments.map((s) => (s.id === 'seg_guest' ? { ...s, addressing: { ...s.addressing, ipv4: { mode: 'static', addresses: ['169.254.7.1/16', '192.168.20.1/24'] } } } : s));
+    fetchRoutes({ '/api/v1/config': { ...sampleSnapshot, value: { ...value, segments, dns: { mode: 'recursive', segments: ['seg_guest'] } } }, '/api/v1/status/leases': sampleLeases });
+    renderDhcp(fullCaps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable DHCPv4 on guest' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'DHCPv4: guest' }));
+    expect(drawer.getByLabelText('DNS servers')).toHaveAttribute('placeholder', '192.168.20.1');
+  });
+
   it('does not say that DNS leaves out a segment that it serves but this node has no link for', async () => {
     const { value } = sampleSnapshot;
     fetchRoutes({
