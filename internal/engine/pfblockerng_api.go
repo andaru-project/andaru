@@ -61,7 +61,7 @@ type pfbStatus struct {
 	Feeds []pfbFeedView `json:"feeds"`
 	// Failures are the lists, feeds and countries that failed in the last Update that tried them, and what the lists share.
 	Failures []pfbFailureView `json:"failures"`
-	// CrowdSec is what Core's CrowdSec bouncer does, absent while the settings have it off.
+	// CrowdSec is what Core's CrowdSec bouncer does, absent while the running configuration has it off.
 	CrowdSec *pfbCrowdSecView `json:"crowdsec,omitempty"`
 }
 

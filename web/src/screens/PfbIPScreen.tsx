@@ -536,8 +536,9 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
     if (!url && (key || draft.enabled)) found.set('crowdsec/url', t('pfb.crowdsec.check.url'));
     return found;
   };
-  // What runs follows what is applied, not what is saved.
-  const state = status && saved?.crowdsec?.enabled ? status.crowdsec ?? null : undefined;
+  // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and not applied
+  // yet, and undefined, with no State section, when there is nothing to say.
+  const state = status?.crowdsec ?? (status && saved?.crowdsec?.enabled ? null : undefined);
   const failing = state?.failedAt && (!state.pulledAt || state.failedAt > state.pulledAt) ? state.failedAt : undefined;
   return (
     <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key } : undefined }))}>

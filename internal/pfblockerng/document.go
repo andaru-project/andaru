@@ -307,7 +307,7 @@ func (s *Settings) on() bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames() || s.CrowdSec()
 }
 
-// CrowdSecID is what CrowdSec's two sets and their rules are named by, where a group has its ID.
+// CrowdSecID is what the rules of CrowdSec's two sets and their counters are known by, where a group has its ID.
 const CrowdSecID = "crowdsec"
 
 // CrowdSec says whether Core's CrowdSec bouncer is on.
@@ -423,8 +423,8 @@ func (s *Settings) Refs() map[string]Secret {
 	if m := s.IPSettings.MaxMind; m != nil {
 		out["/pfblockerng/ipSettings/maxmind/licenseKey"] = m.LicenseKey
 	}
-	if c := s.IPSettings.CrowdSec; c != nil {
-		out["/pfblockerng/ipSettings/crowdsec/key"] = c.Key
+	if s.CrowdSec() { // one that is off gives Core no key
+		out["/pfblockerng/ipSettings/crowdsec/key"] = s.IPSettings.CrowdSec.Key
 	}
 	return out
 }
@@ -654,8 +654,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	}
 	// The bouncer answers HAProxy with spoa, which Andaru does not use yet; its other settings are read only with that.
 	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
-	if c := ip.CrowdSec; c != nil {
-		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = c.Enabled, c.URL, value(c.Key.Secret)
+	if c := ip.CrowdSec; c != nil && c.Enabled {
+		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = true, c.URL, value(c.Key.Secret)
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
@@ -723,9 +723,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"tldExclusions": items("domain", names.WildcardExclusions), "tldAllow": names.TLDAllow, "tldAllowGtld": items("tld", tlds),
 			"top1m": names.Top1M, "top1mCount": names.Top1MCount, "top1mInclusions": items("tld", names.Top1MTLDs),
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", doh)},
-		// The parts of Core that Andaru does not use yet.
 		"crowdsec": crowdsec,
-		"spoa":     {"enabled": false},
+		// The parts of Core that Andaru does not use yet.
+		"spoa": {"enabled": false},
 	}
 }
 

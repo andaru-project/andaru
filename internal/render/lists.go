@@ -98,7 +98,7 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	return out
 }
 
-// pfblockerng renders the settings file of pfBlockerNG's Core while a list is on or Core answers DNS, and says why Core cannot
+// pfblockerng renders the settings file of pfBlockerNG's Core while a list or CrowdSec is on or Core answers DNS, and says why Core cannot
 // run with it.
 func (r *renderer) pfblockerng() error {
 	s, err := pfblockerng.Read(r.In.Declaration)

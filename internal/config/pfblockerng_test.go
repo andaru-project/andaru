@@ -860,6 +860,10 @@ func TestPfBlockerNGCrowdSec(t *testing.T) {
 	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 1 || refs[0].ref.Secret != "ck" || refs[0].path != "/pfblockerng/ipSettings/crowdsec/key" || s.Secrets.Scopes["core"]["ck"].Kind != "pfblockerng" {
 		t.Fatalf("realized with CrowdSec alone %+v", refs)
 	}
+	// It runs for CrowdSec alone, so the change waits for an apply.
+	if raw, err := json.Marshal(map[string]any{"pfblockerng": s.Config.PfBlockerNG}); err != nil || bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))) {
+		t.Errorf("CrowdSec alone waits for no apply: %v", err)
+	}
 	mustRun(t, &s, `{"operations":[`+settings(crowdsec(false, map[string]any{}))+`]}`)
 	if c := s.Config.PfBlockerNG.IPSettings.CrowdSec; c.Enabled || s.Secrets.Scopes["core"]["ck"].Value != "hunter2" {
 		t.Fatalf("turned off, the key is kept: %+v", c)

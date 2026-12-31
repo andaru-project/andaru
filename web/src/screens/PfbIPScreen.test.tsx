@@ -1317,6 +1317,11 @@ describe('PfbIPScreen', () => {
     save();
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ crowdsec: { enabled: false, url: 'http://192.0.2.10:8080', key: {} } });
+    // Saved off, it runs on until the change is applied, and the page goes on saying so.
+    await waitFor(() => expect(screen.getByLabelText('Bouncer key')).toHaveAttribute('placeholder', 'Stored. Leave blank to keep it.'));
+    expect(screen.getByRole('heading', { name: 'State' })).toBeInTheDocument();
+    crowdsec = undefined;
+    refresh();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'State' })).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     save();

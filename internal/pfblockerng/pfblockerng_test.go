@@ -1300,8 +1300,6 @@ func TestDocument(t *testing.T) {
 	}
 }
 
-// CrowdSec's settings reach Core, its key from the secret store and hidden where the file is shown. Core runs with CrowdSec
-// alone, and a change of CrowdSec's settings is no reason for an Update: Core follows it at once.
 // TestRealCoreCrowdSec has the Core named by PFB_CORE judge CrowdSec's settings, with and without a list.
 func TestRealCoreCrowdSec(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
@@ -1326,6 +1324,8 @@ func TestRealCoreCrowdSec(t *testing.T) {
 	}
 }
 
+// CrowdSec's settings reach Core, its key from the secret store and hidden where the file is shown. Core runs with CrowdSec
+// alone, and a change of CrowdSec's settings is no reason for an Update: Core follows it at once.
 func TestCrowdSec(t *testing.T) {
 	const alone = `{"pfblockerng":{"ipSettings":{"place":"listsFirst","crowdsec":{"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"ck","version":"2"}}}}}`
 	s, err := Read(json.RawMessage(alone))
@@ -1367,10 +1367,13 @@ func TestCrowdSec(t *testing.T) {
 		}
 	}
 	// Core judges CrowdSec's settings when there is nothing else, and its refusal is the field's.
-	c, dir := fake(t, `echo '{"fieldErrors":[{"field":"crowdsec.apiKey","message":"hunter2","code":"invalid"}],"faults":[],"sets":[]}'; exit 1`)
+	c, dir := fake(t, `echo '{"fieldErrors":[{"field":"crowdsec.apiKey","message":"bad bouncer-key","code":"invalid"}],"faults":[],"sets":[]}'; exit 1`)
 	r, err := c.Check(t.Context(), json.RawMessage(alone), map[string]secret.SecretValue{"ck": "bouncer-key"})
 	if err != nil || r == nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipSettings/crowdsec/key" {
 		t.Fatalf("CrowdSec alone is not judged: %+v %v", r, err)
+	}
+	if text := fmt.Sprint(r.Problems[0].Message, r.Problems[0].Message.Params); strings.Contains(text, "bouncer-key") {
+		t.Errorf("the problem shows the key: %s", text)
 	}
 	if given, _ := os.ReadFile(filepath.Join(dir, "document")); !strings.Contains(string(given), `"apiKey": "bouncer-key"`) {
 		t.Errorf("Core judged %s", given)
@@ -1391,5 +1394,14 @@ func TestCrowdSec(t *testing.T) {
 	with, _ := both.File(secrets, DNSOff)
 	if parse(with).Revision != parse(plain).Revision {
 		t.Error("the revision follows CrowdSec's settings")
+	}
+	// One that is saved and off gives Core neither its address nor its key, and waits for no secret.
+	off, err := Read(json.RawMessage(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"crowdsec":{"enabled":false,"url":"http://c.example","key":{"secret":"ck"}},`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := off.File(map[string]secret.SecretValue{"ck": "bouncer-key"}, DNSOff)
+	if _, waits := off.Refs()["/pfblockerng/ipSettings/crowdsec/key"]; waits || strings.Contains(kept, "bouncer-key") || strings.Contains(kept, "c.example") {
+		t.Errorf("CrowdSec is off, and Core is given %v", parse(kept).Projections["crowdsec"].Values)
 	}
 }
