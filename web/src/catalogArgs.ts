@@ -527,6 +527,8 @@ export interface CatalogArgs {
   "aliases.usedBy.count": { count: number };
   "aliases.usedBy.nothing": Record<never, never>;
   "aliases.what": Record<never, never>;
+  "api.actionLost": Record<never, never>;
+  "api.actionLost.text": Record<never, never>;
   "api.changedElsewhere": { what: string | number };
   "api.deletedElsewhere": { what: string | number };
   "api.disconnected": Record<never, never>;
