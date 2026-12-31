@@ -4447,7 +4447,7 @@
   "logs.retention.saved": "Saved. Apply the changes to use the new retention.",
   "logs.retention.title": "Retention",
   "logs.retention.what": "log retention",
-  "logs.settings.changedBody": "Someone else, or an earlier save of yours, changed the log settings while this page was open. Your changes were not saved. Click Reload to see what is saved, then make the change again.",
+  "logs.settings.changedBody": "Someone else, or an earlier save of yours, changed the log settings while this page was open, so this save was refused. Click Reload to see what is saved, then make the change again.",
   "logs.settings.changedTitle": "Changed elsewhere",
   "logs.settings.readFailed": "Log settings request failed",
   "logs.source.andaru": "Andaru",
