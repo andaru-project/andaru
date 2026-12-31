@@ -1,13 +1,14 @@
-import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title, type ButtonProps } from '@mantine/core';
+import { Alert, Anchor, Button, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title, type ButtonProps } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
 import { findingPlace } from '../findingPlace';
 import { engineText, t } from '../i18n';
-import { askedFor, clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, useSecondsLeft, type ChangeState, windowEnd } from '../changes';
+import { askedFor, clock, describe, differences, liveApply, newer, referenceNames, stateLabels, useCountdown, useSecondsLeft, type ChangeState, windowEnd } from '../changes';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Apply, Finding, Session, VersionInfo } from '../types';
 import { useResource } from '../useResource';
+import { ChangedObject } from './ChangedObject';
 import { HistoryRetentionPanel } from './HistoryRetentionPanel';
 import { ReloadButton } from './ReloadButton';
 
@@ -19,15 +20,6 @@ interface ChangesScreenProps {
   connected: boolean;
   onChanged(): void;
   onSessionLost(): void;
-}
-
-// compact shows one field's value on a line, as JSON: an empty string and the text "5" stay tellable from nothing and 5.
-function compact(value: unknown) {
-  return JSON.stringify(value);
-}
-
-function pretty(value: unknown) {
-  return value === undefined ? '' : JSON.stringify(value, null, 2);
 }
 
 // declaration is the version that was checked, whose objects the findings count.
@@ -391,22 +383,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
             {!detail ? <Loader aria-label={t('changes.review.loading')} /> : !changes ? (!(review.error && connected) && <Text role="status">{t('changes.review.nothing')}</Text>) : !changes.baseline ? <Text role="status">{t('changes.review.standby', { version: detail.reviewed })}</Text> : (
               <>
                 <Stack gap="xs">{changes.versions.map((version) => <div key={version.id}><Text fw={600} className="tabular">{t('changes.review.version', { version: version.id, actor: version.actor, time: formatTimestamp(version.createdAt, timeZone) })}</Text><Text size="sm" c="dimmed">{t('changes.review.objects', { count: version.changes.length })}</Text></div>)}</Stack>
-                {changed.length === 0 ? <Text role="status">{t('changes.review.noDifference')}</Text> : changed.map((item) => (
-                  <div key={`${item.collection} ${item.id}`} aria-label={t(`changes.kind.label.${item.kind}`, { label: item.label })}>
-                    <Group gap="xs"><Badge variant="light" color="gray">{t(`changes.kind.${item.kind}`)}</Badge><Text fw={600}>{item.label}</Text><Text size="sm" c="dimmed">{item.collection}</Text></Group>
-                    {item.kind === 'changed' ? (
-                      <ScrollArea><Table withTableBorder className="data-table"><Table.Thead><Table.Tr><Table.Th>{t('changes.column.field')}</Table.Th><Table.Th>{t('changes.column.live')}</Table.Th><Table.Th>{t('changes.column.saved')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>
-                        {fieldChanges(item.before, item.after).map((change) => (
-                          <Table.Tr key={change.field}>
-                            <Table.Td data-label={t('changes.column.field')}><Text ff="monospace" size="sm">{change.field || t('changes.wholeValue')}</Text></Table.Td>
-                            <Table.Td data-label={t('changes.column.live')}>{change.before === undefined ? <Text c="dimmed" size="sm">{t('changes.notSet')}</Text> : <Code className="diff-old">{compact(resolveReferences(change.before, names, item.collection, change.field))}</Code>}</Table.Td>
-                            <Table.Td data-label={t('changes.column.saved')}>{change.after === undefined ? <Text c="dimmed" size="sm">{t('changes.notSet')}</Text> : <Code className="diff-new">{compact(resolveReferences(change.after, names, item.collection, change.field))}</Code>}</Table.Td>
-                          </Table.Tr>
-                        ))}
-                      </Table.Tbody></Table></ScrollArea>
-                    ) : <Code block className={item.kind === 'created' ? 'diff-new' : 'diff-old'}>{pretty(resolveReferences(item.kind === 'created' ? item.after : item.before, names, item.collection))}</Code>}
-                  </div>
-                ))}
+                {changed.length === 0 ? <Text role="status">{t('changes.review.noDifference')}</Text> : changed.map((item) => <ChangedObject key={`${item.collection} ${item.id}`} item={item} names={names} />)}
               </>
             )}
           </Stack>

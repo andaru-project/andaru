@@ -45,21 +45,21 @@ function show(state: ChangeState, options: { connected?: boolean; who?: Session 
 
 const versionLists = (fetchMock: ReturnType<typeof fetchRoutes>) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/versions?'));
 
-it('shows each changed object with its live and saved value', async () => {
+it('shows each changed object with its values now and after', async () => {
   routes();
   show(unapplied);
   // Before the review loads, too: the shell already knows a newer version is saved.
   expect(screen.queryByRole('status', { name: 'Confirmed' })).not.toBeInTheDocument();
 
-  const created = await screen.findByLabelText('DMZ created');
-  expect(created).toHaveTextContent('"name": "DMZ"');
+  const created = await screen.findByLabelText('Zone DMZ, new');
+  expect(created).toHaveTextContent(/^NewDMZZoneDetails$/);
   // A changed object lists only the fields that differ, old beside new.
-  const changed = screen.getByLabelText('Inside changed');
-  expect(within(changed).getByRole('row', { name: 'name "LAN" "Inside"' })).toBeInTheDocument();
+  const changed = screen.getByLabelText('Zone Inside, changed');
+  expect(within(changed).getByRole('row', { name: 'name LAN Inside' })).toBeInTheDocument();
   expect(changed).not.toHaveTextContent('"id"');
-  expect(within(changed).getByRole('row', { name: 'description Not set "Home"' })).toBeInTheDocument();
-  const deleted = screen.getByLabelText('Guest deleted');
-  expect(deleted).toHaveTextContent('"name": "Guest"');
+  expect(within(changed).getByRole('row', { name: 'description Not set Home' })).toBeInTheDocument();
+  const deleted = screen.getByLabelText('Zone Guest, deleted');
+  expect(deleted).toHaveTextContent(/^DeletedGuestZoneDetails$/);
   expect(screen.getByText('Saved version 5 by admin', { exact: false })).toBeInTheDocument();
   expect(screen.queryByText('Saved version 3 by admin', { exact: false })).not.toBeInTheDocument();
   expect(screen.getByText('Apply 1, saved version 3: Confirmed.')).toBeInTheDocument();
@@ -73,8 +73,8 @@ it('shows each changed object with its live and saved value', async () => {
 it('gives no kind of change the color of a state', async () => {
   routes();
   show(unapplied);
-  await screen.findByLabelText('DMZ created');
-  expect(['created', 'changed', 'deleted'].map((kind) => badgeColor(screen.getByText(kind)))).toEqual(['gray', 'gray', 'gray']);
+  await screen.findByLabelText('Zone DMZ, new');
+  expect(['New', 'Changed', 'Deleted'].map((kind) => badgeColor(screen.getByText(kind)))).toEqual(['gray', 'gray', 'gray']);
 });
 
 it('applies the reviewed version with the chosen confirmation window', async () => {
@@ -1134,7 +1134,7 @@ it('shows the review read-only without the apply and confirm capabilities', asyn
   routes();
   show(unapplied, { who: session(['configuration.read']) });
 
-  expect(await screen.findByLabelText('DMZ created')).toBeInTheDocument();
+  expect(await screen.findByLabelText('Zone DMZ, new')).toBeInTheDocument();
   expect(screen.getByText('Your account can review changes but not apply them.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Apply saved version/ })).not.toBeInTheDocument();
 });
@@ -1171,7 +1171,7 @@ it('is not stale when the review saw a newer apply than the shell last polled', 
 
   expect(await screen.findByRole('button', { name: 'Apply saved version 5' })).toBeEnabled();
   expect(screen.queryByText(/since this review/)).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('DMZ created')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Zone DMZ, new')).not.toBeInTheDocument();
 });
 
 it('is stale when the shell saw a newer apply that moved live, and Reload refreshes the shell too', async () => {

@@ -16,7 +16,7 @@ it('shows a reorder as the order before and after', () => {
   const live = { rules: [rule('rul_a', 'A'), rule('rul_b', 'B')] };
   const head = { rules: [rule('rul_b', 'B'), rule('rul_a', 'A')] };
   expect(differences(live, head, [{ collection: 'rules', id: 'rules' }])).toEqual([
-    { collection: 'rules', id: 'rules', label: 'rules order', kind: 'changed', before: ['rul_a', 'rul_b'], after: ['rul_b', 'rul_a'] },
+    { collection: 'rules', id: 'rules', label: 'Order of the rules', type: '', kind: 'changed', before: ['rul_a', 'rul_b'], after: ['rul_b', 'rul_a'] },
   ]);
 });
 
@@ -37,6 +37,15 @@ describe('fieldChanges', () => {
     expect(fieldChanges({ id: 'z', name: 'lan', tags: ['a'] }, { id: 'z', name: 'home', tags: ['a'], description: 'x' })).toEqual([
       { field: 'name', before: 'lan', after: 'home' },
       { field: 'description', before: undefined, after: 'x' },
+    ]);
+  });
+  it('goes into a field that comes or goes, but not into a secret or a list', () => {
+    const secret = { secret: 'sec_1', isSet: true, version: '1' };
+    expect(fieldChanges({ from: { zones: ['a'] }, entries: [{ ref: 'a' }] }, { email: { host: 'a', password: secret }, entries: [{ ref: 'b' }] })).toEqual([
+      { field: 'from.zones', before: ['a'], after: undefined },
+      { field: 'entries', before: [{ ref: 'a' }], after: [{ ref: 'b' }] },
+      { field: 'email.host', before: undefined, after: 'a' },
+      { field: 'email.password', before: undefined, after: secret },
     ]);
   });
   it('shows two values whole when they differ only in key order', () => {
