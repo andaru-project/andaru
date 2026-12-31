@@ -2,7 +2,7 @@
 
 The ISO's installer asks for the management port and its static IPv4 address, whether to run a DHCP server on the
 management LAN and its range, and for the password of `admin`, and writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the `/var` of the installation. On the first Andaru
-boot, `andaru realize boot` gives the console account `admin` the seed's console password hash (`chpasswd --encrypted`,
+boot, once it has placed the files of the network, `andaru realize boot` gives the console account `admin` the seed's console password hash (`chpasswd --encrypted`,
 the hash on standard input), then moves the seed to `/var/lib/andaru/engine/install-seed.json`, and the engine applies it once as the
 first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): at its start,
 before the API serves anyone, it renames the seed to `install-seed.applied.json` and saves it, then replaces that

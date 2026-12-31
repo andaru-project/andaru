@@ -28,7 +28,8 @@ func (r Realizer) disasterBoot(ctx context.Context) (result error) {
 			result = errors.Join(result, r.DenyAll(ctx))
 		}
 	}()
-	// The kept LAN names no WAN: the catch-all keeps it from the factory network's DHCP, which no filter stops.
+	// The kept LAN names no WAN: the catch-all keeps it from the factory network's DHCP, which no filter stops. Boot placed
+	// it already: this fails if it cannot be.
 	if err := r.place(nil, []placed{catchAll}); err != nil {
 		return err
 	}

@@ -233,7 +233,7 @@ func TestBootKeepsThePortsDownFirst(t *testing.T) {
 	check("the end")
 }
 
-// The first read of the state disk may hang as well: that of the pointers, which tells whether the box was set up.
+// A read may hang as well, such as that of the pointers, which tells whether the box was set up.
 func TestBootKeepsThePortsDownBeforeItReads(t *testing.T) {
 	b := newBench(t)
 	pipe := filepath.Join(b.dir, "pointers.json")
@@ -269,8 +269,8 @@ func TestBootPlacesTheCatchAllOnceItCan(t *testing.T) {
 	}
 	b.net.fail = "nft -f " + b.dir
 	b.net.onRun = func(string) { _ = os.Remove(inTheWay) }
-	if err := b.r.Boot(t.Context()); err == nil {
-		t.Error("boot says nothing of what failed")
+	if err := b.r.Boot(t.Context()); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("boot says nothing of the first placement: %v", err)
 	}
 	b.wantBare(true)
 }

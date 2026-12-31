@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,6 +78,30 @@ func TestBootGivesTheConsoleItsPassword(t *testing.T) {
 	realizeWith(t, filepath.Join(t.TempDir(), "andaru"), "boot")
 	if len(*got) != 1 {
 		t.Fatalf("console passwords %q", *got)
+	}
+}
+
+type bootsFirst struct {
+	fakeVerbs
+	boot func()
+}
+
+func (b *bootsFirst) Boot(context.Context) error { b.boot(); return errors.New("nothing usable") }
+
+// The network comes first: a disk that hangs the move must not keep the ports open to the factory network. A boot that
+// fails moves the seed all the same.
+func TestBootMovesTheSeedAfterTheNetwork(t *testing.T) {
+	consolePasswords(t)
+	staged := seedBench(t, string(installerFixture))
+	stateDir := filepath.Join(t.TempDir(), "andaru")
+	verbs := &bootsFirst{boot: func() {
+		if _, err := os.Lstat(staged); err != nil {
+			t.Errorf("the seed was moved before the network's files were placed: %v", err)
+		}
+	}}
+	realizeCommand(t.Context(), []string{"--state-dir", stateDir, "boot"}, nil, io.Discard, func(string, string) (realizeVerbs, error) { return verbs, nil })
+	if _, err := os.Stat(filepath.Join(stateDir, "install-seed.json")); err != nil {
+		t.Errorf("the seed was not moved: %v", err)
 	}
 }
 
