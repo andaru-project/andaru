@@ -279,7 +279,6 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
             )}
           </Group>
           <Text c="dimmed">{t('dns.description')}</Text>
-          {dns?.value.mode === 'recursive' && <Text c="dimmed" size="sm">{t('dns.poweredBy')}</Text>}
         </div>
         <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('dns.refresh')}</Button>
       </Group>
@@ -624,6 +623,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
           </Stack>
         </form>
       )}
+      {dns?.value.mode === 'recursive' && <Text component="footer" c="dimmed" size="xs">{t('dns.poweredBy')}</Text>}
     </Stack>
   );
 }
