@@ -157,7 +157,8 @@ func validateAddonPortShapes(d *declaration, i int, bad func(string, *msg.Error)
 	}
 }
 
-// hostListener is a port the firewall's own services listen on: on addrs, or on every address when addrs is nil.
+// hostListener is a port the firewall's own services listen on: on addrs, or, when addrs is nil, on every address unless
+// offLoopback is set.
 type hostListener struct {
 	protocol string
 	port     int
@@ -248,7 +249,7 @@ func hostListeners(d *declaration) []hostListener {
 	}
 	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	out := []hostListener{
-		{protocol: "tcp", port: 53, what: "DNS", idle: d.DNS == nil}, {protocol: "udp", port: 53, what: "DNS", idle: d.DNS == nil},
+		every("tcp", 53, "DNS"), every("udp", 53, "DNS"), // systemd-resolved's while there is no DNS service
 		{protocol: "udp", port: 67, what: "DHCP", idle: len(d.DHCP) == 0, offLoopback: true},
 		{protocol: "udp", port: 547, what: "DHCPv6", idle: len(d.DHCP6) == 0, offLoopback: true},
 		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
@@ -282,7 +283,6 @@ func hostListeners(d *declaration) []hostListener {
 			}
 		}
 	}
-	web.idle = web.addrs == nil // it runs on addresses that it is given only
 	out = append(out, web)
 	for _, w := range d.VPN.WireGuard {
 		if w.Enabled {
@@ -302,7 +302,7 @@ func hostListeners(d *declaration) []hostListener {
 			out = append(out, every("tcp", 2869, "UPnP"), every("udp", 1900, "UPnP"))
 		}
 		if d.UPnP.NATPMP {
-			out = append(out, every("udp", 5351, "NAT-PMP"))
+			out = append(out, hostListener{protocol: "udp", port: 5351, what: "NAT-PMP", offLoopback: true})
 		}
 	}
 	if d.Metrics != nil && d.Metrics.Enabled {
