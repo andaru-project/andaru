@@ -309,8 +309,8 @@ func (f *filter) oneToOne() (prerouting, postrouting []string) {
 			continue
 		}
 		external := prefixOf(o.External)
-		f.checkExternal(external, fmt.Sprintf("/nat/oneToOne/%d/external", i))
 		var outside, inside []string
+		var untaken []netip.Prefix // outside, as prefixes
 		whole := false
 		for _, x := range excluded[o.Zone] {
 			switch {
@@ -319,12 +319,14 @@ func (f *filter) oneToOne() (prerouting, postrouting []string) {
 			case internal.Overlaps(x):
 				// The excluded hosts and the external addresses they would map to.
 				inside = append(inside, host32(x))
-				outside = append(outside, host32(netip.PrefixFrom(v4addr(v4int(external.Addr())+v4int(x.Addr())-v4int(internal.Addr())), x.Bits())))
+				left := netip.PrefixFrom(v4addr(v4int(external.Addr())+v4int(x.Addr())-v4int(internal.Addr())), x.Bits())
+				outside, untaken = append(outside, host32(left)), append(untaken, left)
 			}
 		}
 		if whole {
 			continue
 		}
+		f.checkExternal(external, untaken, fmt.Sprintf("/nat/oneToOne/%d/external", i))
 		comment := fmt.Sprintf("comment %q", o.ID)
 		kw, in := mapping(external, internal)
 		_, out := mapping(internal, external)
@@ -399,9 +401,12 @@ func (s segment) masqueradeSource() (source netip.Addr) {
 }
 
 // checkExternal reports a 1:1 external range holding an address the firewall's traffic leaves from, and one on an uplink
-// subnet the firewall does not hold, which nothing would answer ARP for.
-func (f *filter) checkExternal(external netip.Prefix, path string) {
+// subnet the firewall does not hold, which nothing would answer ARP for. The entry leaves untaken alone.
+func (f *filter) checkExternal(external netip.Prefix, untaken []netip.Prefix, path string) {
 	r := f.R
+	takes := func(a netip.Addr) bool {
+		return external.Contains(a) && !slices.ContainsFunc(untaken, func(p netip.Prefix) bool { return p.Contains(a) })
+	}
 	taken := func(a netip.Addr) {
 		r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": a.String()}))
 	}
@@ -413,7 +418,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 			}
 		}
 		// A save refuses a segment's first address only. Another one is refused here, as a saved configuration has to load.
-		if source := s.masqueradeSource(); external.Contains(source) {
+		if source := s.masqueradeSource(); takes(source) {
 			taken(source)
 			return
 		}
@@ -421,7 +426,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 	// One learned by DHCP or PPPoE is known only here.
 	for _, l := range r.In.Links {
 		for _, a := range l.Addresses {
-			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" && external.Contains(v) && !declared[v] {
+			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" && takes(v) && !declared[v] {
 				taken(v)
 				return
 			}

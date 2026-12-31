@@ -252,6 +252,7 @@ func validateNAT(d *declaration) []FieldError {
 
 	// own holds the firewall's static IPv4 addresses; primary is each segment's first, which the firewall's own
 	// traffic and the outbound masquerade use. 1:1 may take over an extra address, pfSense's IP alias, but never these.
+	// The masquerade uses another one when the gateway is in another subnet: an apply refuses that (render's checkExternal).
 	var own, primary []netip.Addr
 	for _, s := range d.Segments {
 		if s.Addressing.IPv4.Mode != render.IPv4Static {

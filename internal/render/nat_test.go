@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -308,15 +309,19 @@ func TestOneToOneMasqueradeAddress(t *testing.T) {
 	for name, c := range map[string]struct {
 		addresses         []any
 		gateway, external string
-		refused           bool
+		refused           string // the address that the finding names
+		excluded          string // the internal host of the exclusion before the entry
 	}{
-		"the gateway's subnet is the second": {second, "198.51.100.1", "198.51.100.5", true},
-		"a range that holds it":              {second, "198.51.100.1", "198.51.100.4/30", true},
-		"another address of that subnet":     {second, "198.51.100.1", "198.51.100.6", false},
-		"an extra block":                     {[]any{"10.0.1.19/16", "198.51.100.5/29"}, "10.0.0.1", "198.51.100.5", false}, // only traffic to its own hosts leaves from it
-		"behind a link-local transit":        {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.5", true},
-		"no gateway":                         {[]any{"169.254.1.2/16", "198.51.100.5/24"}, "", "198.51.100.5", false},
-		"another one behind it":              {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.6", false},
+		"the gateway's subnet is the second": {second, "198.51.100.1", "198.51.100.5", "198.51.100.5", ""},
+		"a range that holds it":              {second, "198.51.100.1", "198.51.100.4/30", "198.51.100.5", ""},
+		"another address of that subnet":     {second, "198.51.100.1", "198.51.100.6", "", ""},
+		"an extra block":                     {[]any{"10.0.1.19/16", "198.51.100.5/29"}, "10.0.0.1", "198.51.100.5", "", ""}, // only traffic to its own hosts leaves from it
+		"behind a link-local transit":        {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.5", "198.51.100.5", ""},
+		"no gateway":                         {[]any{"169.254.1.2/16", "198.51.100.5/24"}, "", "198.51.100.5", "", ""},
+		"another one behind it":              {[]any{"169.254.1.2/16", "198.51.100.5/32", "198.51.100.6/32"}, "169.254.1.1", "198.51.100.6", "", ""},
+		"a range without it by an exclusion": {second, "198.51.100.1", "198.51.100.4/30", "", "192.0.2.17"},
+		"an exclusion beside it":             {second, "198.51.100.1", "198.51.100.4/30", "198.51.100.5", "192.0.2.18"},
+		"an excluded entry":                  {second, "198.51.100.1", "198.51.100.5", "", "192.0.2.30"},
 	} {
 		r := render(t, change(t, fixture(t, "nat-one-to-one"), func(d map[string]any) {
 			ipv4 := d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
@@ -326,9 +331,22 @@ func TestOneToOneMasqueradeAddress(t *testing.T) {
 			if strings.HasSuffix(c.external, "/30") {
 				entry["internal"] = "192.0.2.16/30"
 			}
+			if c.excluded != "" {
+				d["nat"].(map[string]any)["oneToOne"].([]any)[0].(map[string]any)["internal"] = c.excluded
+			}
 		}))
-		if findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/1/external") != c.refused || r.Realizable == c.refused {
-			t.Errorf("%s: refused %v, findings %+v", name, !c.refused, r.Findings)
+		var refused []any
+		for _, f := range r.Findings {
+			if f.Code == "ONE_TO_ONE_OWN_ADDRESS" && f.Path == "/nat/oneToOne/1/external" {
+				refused = append(refused, f.Params["address"])
+			}
+		}
+		want := []any{c.refused}
+		if c.refused == "" {
+			want = nil
+		}
+		if !slices.Equal(refused, want) || r.Realizable != (c.refused == "") {
+			t.Errorf("%s: refused for %v, want %v; findings %+v", name, refused, want, r.Findings)
 		}
 	}
 }
