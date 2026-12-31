@@ -653,6 +653,61 @@ func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
 	}
 }
 
+// Who has the port that Unbound takes behind pfB-DNS leaves it first, in an apply and in a rollback: the way out that the user
+// is told of when an apply is refused for that port.
+func TestUnboundPortChangesHands(t *testing.T) {
+	const (
+		socket = "/run/systemd/system/andaru-addon-proxy.socket"
+		wg     = "50-andaru-wg0.netdev"
+	)
+	listens := func(set map[string]string, path, port string) map[string]string {
+		set["50-andaru-eth0.network"] = uplinkStatic
+		switch path {
+		case sshConf:
+			set[path] = "Port " + port + "\n"
+		case socket:
+			set[path] = "[Socket]\nListenStream=[::]:" + port + "\n" // alone: its service would need a host user
+		default:
+			set[path] = "[NetDev]\nName=wg0\nKind=wireguard\n\n[WireGuard]\nListenPort=" + port + "\n"
+		}
+		return set
+	}
+	for name, c := range map[string]struct {
+		path, port string
+		// The units stopped for the one that takes the port, before Unbound starts and before the network's files are read.
+		apply, rollback string
+	}{
+		"SSH":          {sshConf, "10053", sshUnit, unboundUnit},
+		"an add-on":    {socket, "10053", "andaru-addon-proxy.service", unboundUnit},
+		"WireGuard":    {wg, "10053", "", unboundUnit},
+		"another port": {sshConf, "22", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			newFakePfBlockerNG(b)
+			b.live(listens(map[string]string{unboundFile: "server:\n\tinterface: 127.0.0.1\n"}, c.path, c.port))
+			first := func(what, unit string) {
+				t.Helper()
+				reload := slices.Index(b.net.argv, "networkctl reload")
+				for _, u := range []string{sshUnit, "andaru-addon-proxy.service", unboundUnit} {
+					at := slices.Index(b.net.argv, "systemctl stop "+u)
+					if stopped := at >= 0 && at < reload; reload < 0 || stopped != (u == unit) {
+						t.Errorf("%s: %s stopped first: %v, %q", what, u, stopped, b.net.argv)
+					}
+				}
+			}
+			b.net.argv = nil
+			id := b.applied(listens(withDNS(), c.path, "2222"))
+			first("the apply", c.apply)
+			b.net.argv = nil
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			first("the rollback", c.rollback)
+		})
+	}
+}
+
 // Which file Core was last told of is known only while the box holds what the generations say: a recovery, which holds files
 // without a digest, stops Core whatever file is placed.
 func TestPfBlockerNGStopsForUnboundInARecovery(t *testing.T) {

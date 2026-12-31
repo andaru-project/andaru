@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -79,6 +81,48 @@ func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error 
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", coreUnit, OutpostUnit); err != nil {
 		return fmt.Errorf("stop pfBlockerNG: %w", err)
+	}
+	return nil
+}
+
+// onUnboundPort is the line of a rendered file that has SSH, WireGuard, an OpenVPN server or an add-on's socket listen on the
+// port that Unbound has behind pfB-DNS.
+var onUnboundPort = regexp.MustCompile(fmt.Sprintf(`(?m)^(Port |ListenPort=|port |Listen(Stream|Datagram)=.*:)%d$`, pfblockerng.UnboundProxyPort))
+
+// freeUnboundPort stops what has the port behind pfB-DNS in the box's files and gives it up for Unbound, or the other way
+// round, where its own step comes only after the one of who takes the port. That step starts it again on its new files.
+func (r Realizer) freeUnboundPort(ctx context.Context, held, to []placed) error {
+	backend := fmt.Appendf(nil, "%s@%d\n", pfblockerng.UnboundAddress, pfblockerng.UnboundProxyPort)
+	had, _ := os.ReadFile(r.Root + unboundFile)
+	next, _ := find(to, unboundFile)
+	has, will := bytes.Contains(had, backend), bytes.Contains(next.data, backend)
+	units := map[string]bool{}
+	switch {
+	case has && !will:
+		units[unboundUnit] = slices.ContainsFunc(to, func(f placed) bool { return onUnboundPort.Match(f.data) })
+	case will && !has:
+		for _, f := range held {
+			slug, addon := addonSlugFromPath(f.path)
+			if f.path != sshConf && !addon || !differs(held, to, f.path) {
+				continue // WireGuard and OpenVPN leave the port before Unbound starts
+			}
+			if data, err := os.ReadFile(r.Root + f.path); err != nil || !onUnboundPort.Match(data) {
+				continue
+			}
+			if addon {
+				units[addonUnitName(slug)] = true
+			} else {
+				units[sshUnit] = true
+			}
+		}
+	}
+	for unit, stop := range units {
+		if !stop {
+			continue
+		}
+		if err := r.stopUnit(ctx, unit); err != nil {
+			return fmt.Errorf("stop %s: %w", unit, err)
+		}
 	}
 	return nil
 }
