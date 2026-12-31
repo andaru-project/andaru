@@ -516,10 +516,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         onSessionLost();
         return;
       }
-      if (changeLost(err)) {
-        lostSave.current = true;
-        void resource.reload(); // for Reset, which takes what is saved
-      }
+      if (changeLost(err)) lostSave.current = true;
       // A setting's errors go by its pointer, a port's as ports/<row>/<field>.
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
@@ -527,6 +524,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       // Refused fields are said in the same words as the page's own checks: the error sits beside Save, not above them.
       const fields = !conflict && mapped.size > 0 && !mapped.has('');
       failSave(conflict ? t('addons.detail.conflict') : fields ? t('addons.detail.fieldsNeedAttention') : saveFailure(err, mapped, t('addons.detail.noun'), 'page'), fields);
+      if (changeLost(err)) await resource.reload(); // Reset, which takes what is saved, waits for it
     } finally {
       setSaving(false);
     }

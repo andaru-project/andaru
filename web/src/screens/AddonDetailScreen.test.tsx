@@ -938,10 +938,15 @@ it('keeps what was typed, and the notice, when a lost save turns out to have bee
 it('takes with Reset what a lost save has saved, and names no panel when the add-on is gone', async () => {
   let saved = makeDetail().saved!;
   let version = '9';
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
   fetchRoutes({
     '/api/v1/addons/sample': makeDetail(),
     '/api/v1/config/zones': zonesFixture,
-    '/api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: saved, version }),
+    '/api/v1/config/addons/org.andaru.sample': async () => {
+      if (version === '10') await held;
+      return jsonResponse(200, { value: saved, version });
+    },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
     'PUT /api/v1/config/addons/org.andaru.sample': (init) => {
       if (version === '10') return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } });
@@ -958,6 +963,12 @@ it('takes with Reset what a lost save has saved, and names no panel when the add
   await screen.findByRole('alert', { name: 'Your changes may have been saved' });
   const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url) === '/api/v1/config/addons/org.andaru.sample' && !init?.method).length;
   await vi.waitFor(() => expect(reads()).toBe(2));
+  // Reset waits for that read, or it would fill in what was saved before.
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
+  release();
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled());
+  await userEvent.clear(host);
+  await userEvent.type(host, 'third.lan');
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
   expect(host).toHaveValue('other.lan');
 
