@@ -102,6 +102,15 @@ type placed struct {
 	sha256   string
 }
 
+// links are the box's links with their addresses, as the kernel has them now.
+func (r Realizer) links(ctx context.Context) ([]host.LinkStatus, error) {
+	data, err := r.Run(ctx, "/usr/bin/ip", "-d", "-j", "address", "show")
+	if err != nil {
+		return nil, err
+	}
+	return host.ParseLinks(data)
+}
+
 func (r Realizer) dir() string { return Dir(r.StateDir) }
 
 func (r Realizer) at(step string) error {
@@ -549,6 +558,16 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.services(ctx, from, to); err != nil {
 		return err
 	}
+	// The services may have changed the DHCP clients' names. With pfB-DNS on, the step below tells Core.
+	if served, err := r.placePlatform(to); err != nil {
+		return err
+	} else if served && !servesDNS(to) {
+		r.tellPlatform(ctx)
+	}
+	// Unbound may have left port 53 to Core just now: nothing answers DNS until Core does.
+	if err := r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) }); err != nil {
+		return err
+	}
 	if err := r.ipsec(ctx, from, to); err != nil {
 		return err
 	}
@@ -570,17 +589,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.addons(ctx, from, to); err != nil {
 		return err
 	}
-	if err := r.web(ctx, from, to); err != nil {
-		return err
-	}
-	// The services may have changed the DHCP clients' names.
-	if served, err := r.placePlatform(to); err != nil {
-		return err
-	} else if served {
-		r.tellPlatform(ctx)
-	}
-	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
-	return r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.pfblockerng(ctx, from, to) })
+	return r.web(ctx, from, to)
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.
@@ -1203,6 +1212,10 @@ func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []stri
 			reason = msg.Wrap(verifyObserveFailed, err)
 		} else if reason = o.unmet(next, names, route, carried); reason == nil {
 			if reason = r.notRunning(verify, next); reason == nil {
+				// networkd has set the addresses by now. The outer ctx: the end of the wait is no reason of its own.
+				reason = r.dnsUnserved(ctx, next)
+			}
+			if reason == nil {
 				// Pass the outer activate ctx so slow networkd convergence does not starve add-on readiness;
 				// verifyAddons applies its own bounded timeout within ctx.
 				return r.verifyAddons(ctx, next)

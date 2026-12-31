@@ -107,7 +107,7 @@ func TestPfbAPI(t *testing.T) {
 	b.core.Stop()
 	refused(503, "PFBLOCKERNG_UNAVAILABLE")
 	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,` + ended + `,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,` + lists)
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{}
 	refused(409, "PFBLOCKERNG_OFF")
 	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"countriesCheckedAt":null,"lists":[],"feeds":[],"failures":[]}`)
 	broken = errors.New("no systemd")
@@ -300,7 +300,7 @@ func TestPfbCatalog(t *testing.T) {
 	b.core.Catalog = ""
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
 	b.core.Called = func(method string) { t.Errorf("%s: no list is on", method) }
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{}
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
 	for _, query := range []string{"?locale=", "?locale=en&locale=de", "?locale=en&x=1", "?x=1", "?locale=e%22n"} {
 		answers(query, 400, "INVALID_REQUEST")

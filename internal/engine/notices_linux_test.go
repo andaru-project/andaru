@@ -457,7 +457,7 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 		}
 		b.clock = b.clock.Add(pfbPatience)
 		said = b.run(false)
-		if r := said[pfbUnitsKey]; len(said) != 1 || r.Severity != notify.Warning || len(r.Lines) != 1 || r.Lines[0].In("en") != "pfblockerng-core.service is not running" || r.Link != "/pfblockerng/update" {
+		if r := said[pfbUnitsKey]; len(said) != 1 || r.Severity != notify.Warning || len(r.Lines) != 1 || r.Lines[0].In("en") != "pfblockerng-core.service is not running" || r.Link != "/system/logs" {
 			t.Fatalf("not running: %v", said)
 		}
 		if said := b.run(false); len(said) != 0 {

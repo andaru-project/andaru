@@ -24,6 +24,8 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/pfblockerng/pfbtest"
 )
 
 // standbyDeclaration manages the bench's NIC at two addresses, and names the second as the standby address, reaching
@@ -54,6 +56,20 @@ func standbyBench(t *testing.T) (*applyBench, *syncCoordinator) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(b.root, "etc/group"), fmt.Appendf(nil, "pfb-core:x:%d:\n", os.Getgid()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// pfBlockerNG, whose Core answers DNS: Core's API, and the Outpost's socket as the kernel lists one that listens.
+	for _, dir := range []string{filepath.Dir(pfblockerng.CoreSocket), "proc/net"} {
+		if err := os.MkdirAll(filepath.Join(b.root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	core := pfbtest.New(t)
+	core.Listen = []string{"10.0.1.19", "10.0.1.20"}
+	if err := os.Symlink(core.Socket, filepath.Join(b.root, pfblockerng.CoreSocket)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.root, "proc/net/unix"), []byte("0000000000000000: 00000002 00000000 00010000 0005 01 2 /run/pfblockerng-outpost/jobs.sock\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	webCertificate(t, b.root, "10.0.1.19", "10.0.1.20")

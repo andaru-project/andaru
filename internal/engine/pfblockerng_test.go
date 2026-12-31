@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ type pfbBench struct {
 	t       *testing.T
 	core    *pfbtest.Core
 	clock   time.Time
-	set     pfbFile
+	set     pfblockerng.FileState
 	run     pfbLive
 	empty   bool
 	updates int
@@ -45,7 +46,7 @@ func newPfbBench(t *testing.T) *pfbBench {
 // restart is an engine that starts anew: it keeps nothing.
 func (b *pfbBench) restart() {
 	b.pfbUpdates = &pfbUpdates{core: pfblockerng.Client{Socket: b.core.Socket},
-		file: func() (pfbFile, error) { return b.set, nil },
+		file: func() (pfblockerng.FileState, error) { return b.set, nil },
 		live: func(context.Context) (pfbLive, error) { return b.run, nil },
 		follow: func(_ context.Context, id int) error {
 			if b.refuse == nil && !b.run.pending && id == b.run.id {
@@ -63,7 +64,7 @@ func (b *pfbBench) restart() {
 // save is an apply of settings with another revision, confirmed unless run.pending says otherwise.
 func (b *pfbBench) save(revision uint64) {
 	b.run.id++
-	b.set = pfbFile{on: true, FileState: pfblockerng.FileState{Revision: revision}}
+	b.set = pfblockerng.FileState{Revision: revision, Lists: true}
 }
 
 // after moves the clock, looks, and is what was done then.
@@ -370,7 +371,7 @@ func TestPfbRefusedNotWhileOff(t *testing.T) {
 	b.followed()
 	b.core.Stop()
 	b.after(time.Minute, "")
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{Revision: 1} // of the DNS service only
 	b.after(20*time.Minute, "")
 	b.save(8)
 	b.after(20*time.Minute, "")
@@ -454,7 +455,7 @@ func TestPfbUpdateNow(t *testing.T) {
 	if len(b.poke) != 1 {
 		t.Error("nobody looks how it ends")
 	}
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{Revision: 1} // of the DNS service only
 	now(false, pfblockerng.DownloadNone, errPfbOff, "")
 }
 
@@ -583,7 +584,7 @@ func TestPfbFailures(t *testing.T) {
 	}
 	b.run.settings.IPLists[0].Enabled = true
 	b.after(0, "")
-	b.set = pfbFile{}
+	b.set = pfblockerng.FileState{}
 	if b.shown() != "" {
 		t.Fatal(b.shown())
 	}
@@ -610,9 +611,10 @@ func TestPfbFailuresNotTold(t *testing.T) {
 	}
 }
 
+// A box whose Core only answers DNS has a file and no list on.
 func TestReadPfbFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if f, err := readPfbFile(path); err != nil || f.on {
+	if f, err := readPfbFile(path); err != nil || f.Lists {
 		t.Fatalf("%+v %v", f, err)
 	}
 	for content, want := range map[string]pfblockerng.FileState{`{"format":1,"revision":4503599627370496,"projections":{}}`: {Revision: 1 << 52},
@@ -621,8 +623,21 @@ func TestReadPfbFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		f, err := readPfbFile(path)
-		if ok := want.Revision != 0; f != (pfbFile{ok, want}) || (err == nil) != ok {
+		if f != want || (err == nil) != (want.Revision != 0) {
 			t.Errorf("%s: %+v %v", content, f, err)
+		}
+	}
+	lists, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{}}]}}`))
+	if err != nil || lists == nil {
+		t.Fatal(lists, err)
+	}
+	for settings, on := range map[*pfblockerng.Settings]bool{lists: true, pfblockerng.ForDNS(): false} {
+		content, _ := settings.File(nil, true)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := readPfbFile(path); err != nil || f.Lists != on {
+			t.Errorf("%+v %v, a list is on: %v", f, err, on)
 		}
 	}
 }
@@ -631,7 +646,7 @@ func TestReadPfbFile(t *testing.T) {
 func TestPfbUpdatesRun(t *testing.T) {
 	b := newPfbBench(t)
 	looks := make(chan struct{})
-	b.file = func() (pfbFile, error) { looks <- struct{}{}; return pfbFile{}, nil }
+	b.file = func() (pfblockerng.FileState, error) { looks <- struct{}{}; return pfblockerng.FileState{}, nil }
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); b.pfbUpdates.run(ctx) }()

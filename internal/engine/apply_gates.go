@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -136,6 +137,7 @@ func applyFindings(in gateInput) []render.Finding {
 		}
 		return in.Result.Files[i], true
 	}
+	out = append(out, dnsPortFindings(in.Declaration)...)
 	for _, m := range in.Managed {
 		if in.Standby || in.Seed && m.NetworkFile == factoryFile {
 			continue
@@ -155,6 +157,14 @@ func applyFindings(in gateInput) []render.Finding {
 		if ok && strings.HasSuffix(path, ".netdev") && !generation.Recreated(path) && f.Real() != string(in.LiveFiles[path]) {
 			refuse("NETDEV_CHANGE_UNSUPPORTED", path, msg.New(applyNetdevChangeUnsupported))
 		}
+	}
+	return out
+}
+
+// dnsPortFindings are the services on the port that Unbound has behind pfB-DNS. The preview shows them too.
+func dnsPortFindings(declaration json.RawMessage) (out []render.Finding) {
+	for _, e := range config.UnboundPortTaken(declaration) {
+		out = append(out, render.Finding{Severity: "error", Code: "DNS_PORT_TAKEN", Path: e.Path, Key: e.Key, Message: e.Message, Params: e.Params})
 	}
 	return out
 }

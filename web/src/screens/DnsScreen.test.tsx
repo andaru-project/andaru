@@ -184,6 +184,34 @@ describe('DnsScreen', () => {
     ]);
   });
 
+  it('names pfB-DNS where it answers, in recursive mode', async () => {
+    const saved = (value: DnsService) => fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value },
+    });
+    saved({ ...existingDns, mode: 'recursive', upstreams: undefined });
+    const { unmount } = renderDns();
+    expect(await screen.findByText('Powered by pfB-DNS')).toBeInTheDocument();
+    unmount();
+    saved(existingDns);
+    renderDns();
+    expect(await screen.findByDisplayValue('1.1.1.1')).toBeInTheDocument();
+    expect(screen.queryByText('Powered by pfB-DNS')).not.toBeInTheDocument();
+  });
+
+  it('says in recursive mode that a segment with link-local IPv4 addresses only cannot be served', async () => {
+    const segment: Segment = { ...lanSeg, addressing: { ipv4: { mode: 'static', addresses: ['169.254.7.1/24'] }, ipv6: { mode: 'none' } } };
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [segment] } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByText('169.254.7.1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Recursive' }));
+    expect(screen.getByText('Needs an IPv4 address outside 169.254.x.x in recursive mode')).toBeInTheDocument();
+    expect(screen.queryByText('169.254.7.1')).not.toBeInTheDocument();
+  });
+
   it('disables DNS service with two-step confirmation and If-Match header', async () => {
     let deleteHeaders: HeadersInit | undefined;
     let deleted = false;
@@ -582,6 +610,9 @@ describe('dnsEdit helpers', () => {
   it('computes eligible segments and listen addresses strictly matching engine rules', () => {
     expect(isDnsEligibleSegment(wanSeg)).toBe(false);
     expect(dnsListenAddresses(lanSeg)).toEqual(['192.168.10.1', 'fd00:10::1']);
+    const linkLocal = (...addresses: string[]) => dnsListenAddresses({ ...lanSeg, addressing: { ipv4: { mode: 'static', addresses }, ipv6: { mode: 'none' } } });
+    expect(linkLocal('192.168.10.1/24', '169.254.7.1/24')).toEqual(['192.168.10.1']);
+    expect(linkLocal('169.254.7.1/24')).toEqual(['169.254.7.1']);
     const delegatedWithUla: Segment = {
       ...guestSeg,
       addressing: {

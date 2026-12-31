@@ -234,6 +234,9 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err := r.pfblockerngStep(ctx, func(ctx context.Context) error { return r.stopPfBlockerNG(ctx, held, target) }); err != nil {
 		return err
 	}
+	if err := r.freeUnboundPort(ctx, held, target); err != nil {
+		return err
+	}
 	recreateWG := r.changedWireGuard(held, target)
 	named, err := r.withLeaseNames(target)
 	if err != nil {
