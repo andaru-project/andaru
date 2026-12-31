@@ -403,6 +403,7 @@ it('opens with what needs attention: subject, detail and link, above the widgets
   expect(titles()[0]).toBe('Needs attention');
   const block = within(screen.getByRole('region', { name: 'Needs attention' }));
   expect(block.getByRole('listitem')).toHaveTextContent('warningNotice 1 →The disk is almost full. /var: 95%');
+  expect(block.getByText(/almost full/).textContent).toBe('The disk is almost full.\n/var: 95%');
   expect(block.getByText(/almost full/)).toHaveClass('notification-detail'); // which keeps the lines apart
   expect(block.getByRole('link', { name: 'Notice 1' })).toHaveAttribute('href', '/system/details');
   expect(block.queryByRole('link', { name: /Show all/ })).not.toBeInTheDocument();
