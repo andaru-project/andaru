@@ -161,9 +161,9 @@ export function OverviewScreen({
           <FindingCounts
             findings={findings}
             gap={4}
-            empty={
+            empty={flow &&
               <Text size="xs" c="dimmed">
-                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : flow && t('netplane.overview.kpi.noFlowReport')}
+                {flowLoaded ? t('netplane.overview.kpi.vlansTraced', { count: flow.vlans.length }) : t('netplane.overview.kpi.noFlowReport')}
               </Text>
             }
           />
