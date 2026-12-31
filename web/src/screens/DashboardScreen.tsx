@@ -17,7 +17,7 @@ import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { FirewallWidget } from './FirewallCounters';
 import { GettingStartedCard } from './GettingStartedCard';
-import { NotificationsWidget } from './NotificationsScreen';
+import { NeedsAttention } from './NotificationsScreen';
 import { PfbWidget } from './PfbWidget';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
@@ -192,14 +192,12 @@ export function DashboardScreen({ api, session, system, notifications, update, c
     { id: 'firewall', title: t('dashboard.firewall.title'), ...(canReadConfig && { to: '/firewall/rules', more: t('dashboard.firewall.more') }), capability: 'status.read', body: <FirewallWidget api={api} onSessionLost={onSessionLost} /> },
     { id: 'pfblockerng', title: t('dashboard.pfb.title'), to: '/pfblockerng/update', more: t('dashboard.pfb.more'), capability: canReadConfig ? 'configuration.read' : 'status.read', body: <PfbWidget api={api} session={session} onSessionLost={onSessionLost} /> },
     { id: 'activity', title: t('dashboard.activity.title'), to: '/system/audit', more: t('dashboard.activity.more'), capability: 'audit.read', body: <RecentActivityWidget api={api} onSessionLost={onSessionLost} /> },
-    { id: 'notifications', title: t('dashboard.notifications.title'), to: '/system/notifications', more: t('dashboard.notifications.more'), capability: 'notifications.read', body: <NotificationsWidget resource={notifications} /> },
   ];
   const allowed = all.filter((widget) => session.capabilities.includes(widget.capability));
 
-  // The layout is kept with the account. It is read before any widget shows, so a hidden widget never loads (but for
-  // the notifications, which the header shares) and nothing jumps; what the user then changes shows at once and is
-  // saved behind it. While it cannot be read the default order shows and the layout stays locked: a save would replace
-  // preferences this page has not seen.
+  // The layout is kept with the account. It is read before any widget shows, so a hidden widget never loads and
+  // nothing jumps; what the user then changes shows at once and is saved behind it. While it cannot be read the default
+  // order shows and the layout stays locked: a save would replace preferences this page has not seen.
   const preferences = useResource(useCallback(() => api.preferences(), [api]), onSessionLost);
   useVisiblePoll(preferences.refresh, pollMilliseconds, !preferences.data);
   const [edited, setEdited] = useState<DashboardLayout>();
@@ -304,6 +302,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
       </Group>
       {allowed.length > 0 && preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
       {saveError && <Alert color="red" role="alert" title={t('dashboard.notSaved')}>{saveError}</Alert>}
+      <NeedsAttention notifications={notifications} />
       {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} capabilities={session.capabilities} onDismiss={dismiss} />}
       {allowed.length === 0 ? <Alert role="status">{t('dashboard.noWidgets')}</Alert> : !preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
         <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
