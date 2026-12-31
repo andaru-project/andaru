@@ -339,7 +339,7 @@ func TestSolveOneSidedLLDP(t *testing.T) {
 		"the other reports others only":        {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop)}, "a", "b:q1", 2},
 		"reported by the second device":        {[]model.LldpNeighbor{fromB, {DeviceID: "a", LocalLink: "p9", ChassisID: "00:00:00:00:00:99"}}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}}, "b", "a:p1", 2},
 		"its address was seen there":           {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop), onB(macA)}, "a", "", 1},
-		"and that of a device behind it":        {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(macA), onB(macC)}, "", "", 1},
+		"and that of a device behind it":       {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(macA), onB(macC)}, "", "", 1},
 		"the client shows behind the reporter": {[]model.LldpNeighbor{fromB}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}, {DeviceID: "b", LinkName: "q5", MAC: laptop}}, "", "b:q5", 2},
 	} {
 		t.Run(name, func(t *testing.T) {
