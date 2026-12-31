@@ -64,6 +64,7 @@ type Options struct {
 	Poller              *poller.Scheduler
 	Bus                 *events.Bus
 	Targets             []driver.TargetConfig
+	MoreTargets         bool // Targets lacks some that are not known yet: SetTargets gives them all
 	APIToken            string
 	TrustIngressProxy   bool
 	IngressOnly         bool // without APIToken: the API answers only the trusted ingress proxy
@@ -101,6 +102,7 @@ type Server struct {
 	csrf           *http.CrossOriginProtection
 	targetsMu      sync.RWMutex
 	targets        map[string]driver.TargetConfig
+	moreTargets    bool                                         // as in Options
 	pollStatus     func() map[string]poller.TargetStatus        // the poller's
 	topology       func() (*store.NetworkState, topology.Graph) // the poller's
 }
@@ -120,6 +122,7 @@ func New(opts Options) *Server {
 		trustedIngress: parseTrustedCIDRs(opts.TrustedIngressCIDRs),
 		csrf:           http.NewCrossOriginProtection(),
 		targets:        make(map[string]driver.TargetConfig, len(opts.Targets)),
+		moreTargets:    opts.MoreTargets,
 	}
 	for _, t := range opts.Targets {
 		s.targets[t.ID] = t
@@ -156,7 +159,7 @@ func (s *Server) SetTargets(targets []driver.TargetConfig) {
 		next[t.ID] = t
 	}
 	s.targetsMu.Lock()
-	s.targets = next
+	s.targets, s.moreTargets = next, false
 	s.targetsMu.Unlock()
 }
 
@@ -273,6 +276,7 @@ type missingParts struct {
 
 // unreadTarget gives no name, as missingParts gives none.
 type unreadTarget struct {
+	// TargetID is empty for the targets that are not known yet (Options.MoreTargets).
 	TargetID string `json:"target_id"`
 	// DeviceIDs are the devices that it had when it was last read; none if it never was.
 	DeviceIDs []string `json:"device_ids"`
@@ -321,15 +325,18 @@ func (s *Server) unread() []unreadTarget {
 	defer s.targetsMu.RUnlock()
 	statuses := s.pollStatus()
 	out := []unreadTarget{}
+	if s.moreTargets {
+		out = append(out, unreadTarget{DeviceIDs: []string{}})
+	}
 	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
 		status := statuses[id]
 		// Networks and VLANs from the configuration are gone with the first reading that lacks it, so one failure counts.
-		lacksConfiguration := status.Partial && status.ReadOrGivenUp()
-		if !s.targets[id].Enabled || status.ReadOrGivenUp() && !status.KeepsFailing() && !lacksConfiguration {
+		failed := status.KeepsFailing() || status.Partial && !status.LastSuccess.IsZero()
+		if !s.targets[id].Enabled || status.ReadOrGivenUp() && !failed {
 			continue
 		}
 		u := unreadTarget{TargetID: id, DeviceIDs: []string{}}
-		if status.KeepsFailing() || lacksConfiguration {
+		if failed {
 			u.Failed, u.Partial, u.FailingSince = true, status.Partial, &status.FailingSince
 		}
 		for _, d := range s.opts.Store.TargetDevices(id) {
@@ -371,10 +378,14 @@ func (s *Server) failsToRead(parts []driver.Section) bool {
 	return false
 }
 
-// awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change.
+// awaitingFirstRead says whether an enabled target was neither read nor given up yet, since the start or its last change,
+// or is not even known yet.
 func (s *Server) awaitingFirstRead() bool {
 	s.targetsMu.RLock()
 	defer s.targetsMu.RUnlock()
+	if s.moreTargets {
+		return true
+	}
 	statuses := s.pollStatus()
 	for id, t := range s.targets {
 		if t.Enabled && !statuses[id].ReadOrGivenUp() {

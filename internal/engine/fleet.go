@@ -72,7 +72,6 @@ type fleetService struct {
 	mutateMu    sync.Mutex // serializes changes of the devices, across the saved configuration, targets and the poller
 	mu          sync.Mutex
 	targets     map[string]npdriver.TargetConfig
-	targetsRead bool            // the saved devices were read at least once: until then, targets lacks them
 	pollMu      sync.Mutex      // taken before mu
 	runCtx      context.Context // nil before Start and after Close, as pollCtx is
 	pollCtx     context.Context // of the polls that reads start
@@ -131,6 +130,7 @@ func openFleetService(ctx context.Context, stateDir, socket string, devices flee
 		Poller:            sched,
 		Bus:               bus,
 		Targets:           fs.allTargetConfigsLocked(),
+		MoreTargets:       true, // until the saved devices were read (changeTargets)
 		SkipBrowserGuards: true,
 		Logger:            logger,
 		OnRead:            fs.pollDue,
@@ -250,7 +250,7 @@ func (f *fleetService) followLocked(ctx context.Context) error {
 		if len(gone) > 0 {
 			f.store.DeleteTargets(gone...)
 		}
-		f.targets, f.targetsRead = next, true
+		f.targets = next
 		return changed
 	})
 	return nil
@@ -363,13 +363,6 @@ func (f *fleetService) refreshLocal(ctx context.Context) error {
 		return err
 	}
 	snap.PollInterval = fleetLocalInterval
-	f.mu.Lock()
-	targetsRead := f.targetsRead
-	f.mu.Unlock()
-	if configErr == nil && !targetsRead {
-		// They are part of the saved configuration. Without this, the network would look complete with this host alone.
-		configErr = errors.New("the saved devices were not read yet")
-	}
 	if configErr != nil {
 		f.logger.Warn("local host fleet snapshot lacks the saved configuration", "error", configErr, "cause", errors.Unwrap(configErr)) // the store names only its code
 		configErr = msg.New(configSavedUnavailable)

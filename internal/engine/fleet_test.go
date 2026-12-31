@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -557,28 +558,29 @@ func TestFleetIsNotCompleteBeforeTheSavedDevicesWereRead(t *testing.T) {
 	devices := &memoryDevices{readErr: errors.New("the store is busy")}
 	fleet := openFleetService(t.Context(), t.TempDir(), "", devices, localHostSource{ReadLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }}, nil)
 	defer fleet.Close()
-	unread := func() string {
-		_ = fleet.refreshLocal(t.Context())
-		_, rest, _ := strings.Cut(callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(), `"unread":`)
-		return rest
+	if err := fleet.refreshLocal(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if got := unread(); !strings.HasPrefix(got, `[{"target_id":"local","device_ids":["andaru:local"],"failed":false`) {
-		t.Errorf("before the saved devices were read once: unread = %s", got)
+	check := func(step string, awaiting bool, unread string, saved int) {
+		t.Helper()
+		got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String()
+		if want := fmt.Sprintf(`"awaiting_first_read":%v,"unread":%s,`, awaiting, unread); !strings.Contains(got, want) {
+			t.Errorf("%s: state = %s, want %s", step, got, want)
+		}
+		if rec := callFleet(fleet, http.MethodGet, "/devices/snmp:sw", "", ""); rec.Code != saved {
+			t.Errorf("%s: a saved device = %d, want %d", step, rec.Code, saved)
+		}
 	}
-	if got := unread(); !strings.HasPrefix(got, `[{"target_id":"local","device_ids":["andaru:local"],"failed":true,"partial":true`) {
-		t.Errorf("when they could not be read again: unread = %s", got)
-	}
+	const unknown = `[{"target_id":"","device_ids":[],"failed":false}]`
+	check("before the saved devices were read", true, unknown, http.StatusServiceUnavailable)
+	fleet.catchUp(t.Context())
+	check("when they could not be read again", true, unknown, http.StatusServiceUnavailable)
 	devices.readErr = nil
 	fleet.catchUp(t.Context())
-	if got := unread(); !strings.HasPrefix(got, "[]") {
-		t.Errorf("after they were read: unread = %s", got)
-	}
-	// Later, those of before stay.
+	check("after they were read", false, "[]", http.StatusNotFound)
 	devices.readErr = errors.New("the store is busy")
-	fleet.catchUp(t.Context())
-	if got := unread(); !strings.HasPrefix(got, "[]") {
-		t.Errorf("when they could not be read later: unread = %s", got)
-	}
+	fleet.catchUp(t.Context()) // those of before stay
+	check("when they could not be read later", false, "[]", http.StatusNotFound)
 }
 
 // A read that is cancelled in the configuration says nothing about this host.
