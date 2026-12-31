@@ -13,7 +13,10 @@ import (
 )
 
 // pipes is a listener whose connections the test makes, in memory.
-type pipes struct{ accept, closed chan net.Conn }
+type pipes struct {
+	accept chan net.Conn
+	closed chan struct{}
+}
 
 func (p *pipes) Accept() (net.Conn, error) {
 	select {
@@ -28,7 +31,7 @@ func (p *pipes) Addr() net.Addr { return &net.TCPAddr{} }
 
 // inBubble runs handler as andaru-metrics does, on pipes inside a synctest bubble.
 func inBubble(t *testing.T, handler http.HandlerFunc) (*pipes, *http.Server) {
-	l, server, done := &pipes{make(chan net.Conn), make(chan net.Conn)}, newServer(handler), make(chan struct{})
+	l, server, done := &pipes{make(chan net.Conn), make(chan struct{})}, newServer(handler), make(chan struct{})
 	go func() { _ = serveOn(server, l, nil); close(done) }()
 	t.Cleanup(func() { _ = server.Shutdown(context.Background()); <-done }) // by then the clients have left
 	return l, server
@@ -87,12 +90,13 @@ func TestAnAnswerNobodyReadsEnds(t *testing.T) {
 	})
 }
 
-// The limits leave a slow exporter the time that the proxy gives it to begin its answer.
+// The limits leave the slowest scrape its time: the engine names the metric, the exporter takes the connection, and then
+// begins its answer, each at the end of its own limit.
 func TestASlowScrapeIsAnswered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, _ := inBubble(t, func(w http.ResponseWriter, r *http.Request) {
 			select {
-			case <-time.After(proxyTransport().ResponseHeaderTimeout):
+			case <-time.After(EngineWait + 5*time.Second + proxyTransport().ResponseHeaderTimeout):
 				_, _ = io.WriteString(w, "slow")
 			case <-r.Context().Done(): // the end of the time to read a request ends its context too
 			}
@@ -104,6 +108,21 @@ func TestASlowScrapeIsAnswered(t *testing.T) {
 		}
 		if body, err := io.ReadAll(response.Body); err != nil || string(body) != "slow" {
 			t.Fatalf("%q, %v", body, err)
+		}
+	})
+}
+
+// A header larger than Andaru's servers take is refused.
+func TestALargeHeaderIsRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, _ := inBubble(t, func(http.ResponseWriter, *http.Request) {})
+		client, server := net.Pipe()
+		defer client.Close()
+		l.accept <- server
+		go func() { _, _ = io.WriteString(client, request+"X: "+strings.Repeat("x", 40<<10)+"\r\n\r\n") }() // cut short by the answer
+		response, err := http.ReadResponse(bufio.NewReader(client), nil)
+		if err != nil || response.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+			t.Fatalf("%v, %v", response, err)
 		}
 	})
 }

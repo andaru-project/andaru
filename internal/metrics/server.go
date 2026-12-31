@@ -27,8 +27,8 @@ const NodeExporter = "127.0.0.1:9199"
 // maxConnections is how many connections each address serves at once; the next ones wait to be accepted.
 const maxConnections = 128
 
-// requestLimit bounds a whole request, and its answer. Past it a request's context ends too, so it leaves room for a
-// scrape that proxyTransport waits 30 s for.
+// requestLimit bounds a whole request, and its answer. Past it a request's context ends too, so it leaves room for the
+// slowest scrape: 40 s until its answer begins, of the engine's (EngineWait) and of proxyTransport's limits.
 const requestLimit = time.Minute
 
 const realm = `realm="Andaru metrics"`
@@ -76,7 +76,7 @@ func listenAddresses(config Config) ([]netip.Addr, error) {
 // it (#605); later, addresses that cannot be read change nothing, and one that cannot be taken is tried at each look.
 func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, error), tick <-chan time.Time, handler http.Handler, log *slog.Logger) error {
 	server := newServer(handler)
-	var secure *tls.Config // not read back from server, which sets one itself
+	var secure *tls.Config // nil: plain HTTP. Not server.TLSConfig, which Serve sets when it is nil
 	defer server.Close()
 	if config.TLS {
 		if config.Certificate == nil {
@@ -163,7 +163,7 @@ func newServer(handler http.Handler) *http.Server {
 func serveOn(server *http.Server, l net.Listener, secure *tls.Config) error {
 	l = netutil.LimitListener(l, maxConnections)
 	if secure != nil {
-		l = tls.NewListener(l, secure)
+		l = tls.NewListener(l, secure) // outermost: net/http looks for a *tls.Conn
 	}
 	return server.Serve(l)
 }
