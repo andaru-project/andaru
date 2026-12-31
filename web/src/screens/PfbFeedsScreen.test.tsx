@@ -490,25 +490,25 @@ describe('PfbFeedsScreen', () => {
   });
 
   it('takes your own version of a feed into a group\'s new list, and says so', async () => {
-    let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
+    let body: Partial<PfbIPList> = {};
     const mine: PfbFeed = { ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc' };
     routes({
-      // The original is there too, and so are a second version, versions of feeds that cannot be added themselves, and one of the other family.
-      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, mine, { ...mine, id: 'copy-2', name: 'My_second' }, { ...mine, id: 'copy-gone', name: 'My_gone', catalogFeed: 'id-gone' }, { ...mine, id: 'copy-q', name: 'My_q', catalogFeed: 'id-q' }, { ...mine, id: 'copy-6', name: 'My_six', family: 'ipv6', catalogFeed: 'id-cins' }),
-      'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); },
+      // The original is there too, and so are versions of feeds that cannot be added themselves, and one of the other family. Two feeds have
+      // a second version, and one version has the name of its original, which is not there.
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, mine, { ...mine, id: 'copy-2', name: 'My_second' }, { ...mine, id: 'copy-gone', name: 'My_gone', catalogFeed: 'id-gone' }, { ...mine, id: 'copy-q', name: 'My_q', catalogFeed: 'id-q' }, { ...mine, id: 'copy-6', name: 'My_six', family: 'ipv6', catalogFeed: 'id-cins' }, { ...mine, id: 'copy-c', name: 'CINS_army', catalogFeed: 'id-cins' }, { ...mine, id: 'copy-c2', name: 'My_cins', catalogFeed: 'id-cins' }),
+      'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: body, version: '9' }); },
     });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
     fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
     const drawer = await screen.findByRole('dialog');
     const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
-    expect(notice).toHaveTextContent('Your own versions were added: My_block instead of ISC_Block, My_gone instead of Gone, and My_q instead of QFeeds_Malware_IP.');
-    expect(notice).toHaveTextContent('You have more than one version of ISC_Block. You can pick another one below.');
+    expect(notice).toHaveTextContent('Your own versions were added: My_block instead of ISC_Block, My_gone instead of Gone, My_q instead of QFeeds_Malware_IP, and CINS_army.');
+    expect(notice).toHaveTextContent('You have more than one version of ISC_Block and CINS_army. To use another one, remove the one that was added and pick it below.');
     expect(notice).not.toHaveTextContent('Left out');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
-    await waitFor(() => expect(body.operations).toHaveLength(2));
-    expect(body.operations![0]).toMatchObject({ collection: 'pfblockerng.ipFeeds', value: { id: 'id-cins' } });
-    expect(body.operations![1]).toMatchObject({ collection: 'pfblockerng.ipLists', value: { name: 'PRI1', entries: has('copy', 'copy-gone', 'copy-q', 'id-cins') } });
+    await waitFor(() => expect(body.entries).toBeDefined());
+    expect(body).toMatchObject({ name: 'PRI1', entries: has('copy', 'copy-gone', 'copy-q', 'copy-c') });
   });
 
   describe('a feed with several variants', () => {
@@ -547,6 +547,13 @@ describe('PfbFeedsScreen', () => {
 
     it('shows the one of your own version also beside another that is there', async () => {
       expect(await added([{ ...feed, id: 'id-a', name: 'BBC_C2' }, own])).toMatchObject({ shown: 'BBC_C2_Agr', entries: has('copy') });
+    });
+
+    it('does not count the original as another version of your own', async () => {
+      const { notice, entries } = await added([{ ...feed, id: 'id-b', name: 'BBC_C2_Agr' }, own]);
+      expect(notice).toContain('Your own version was added: Mine_Agr instead of BBC_C2_Agr.');
+      expect(notice).not.toContain('more than one version');
+      expect(entries).toEqual(has('copy'));
     });
 
     it('shows the one that is there when you have no version of your own', async () => {

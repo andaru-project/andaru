@@ -341,7 +341,7 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
         });
         const free = picked.filter((p) => !p.held).map(({ v, mine }) => (mine ? { ...v, id: mine.id } : v));
         const without = picked.filter((p) => p.held && p.held.why !== 'discontinued').map((p) => p.v.name);
-        const mine = picked.flatMap((p) => (p.mine ? [t('pfb.list.added.instead', { own: p.mine.name, name: p.v.name })] : []));
+        const mine = picked.flatMap((p) => (!p.mine ? [] : p.mine.name === p.v.name ? [p.v.name] : [t('pfb.list.added.instead', { own: p.mine.name, name: p.v.name })]));
         const several = picked.filter((p) => p.others.length > 0).map((p) => p.v.name);
         const add = () => onEdit({ list: { family, initial: {
           ...groupDraft(g, family, free, lists, saved, data.credentials),

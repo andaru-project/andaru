@@ -6257,7 +6257,7 @@
   "pfb.list.added.feedNew": "{name} is in this new list.",
   "pfb.list.added.group": "The feeds of {group} that can be added are in this list.",
   "pfb.list.added.instead": "{own} instead of {name}",
-  "pfb.list.added.manyOwn": "You have more than one version of {feeds}. You can pick another one below.",
+  "pfb.list.added.manyOwn": "You have more than one version of {feeds}. To use another one, remove the one that was added and pick it below.",
   "pfb.list.added.noCredentials": "Left out until their credentials are saved: {feeds}.",
   "pfb.list.added.own.one": "Your own version was added: {feeds}.",
   "pfb.list.added.own.other": "Your own versions were added: {feeds}.",
