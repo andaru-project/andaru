@@ -96,10 +96,13 @@ function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeR
 function EndAlert({ apply, own, inWait }: { apply: Apply; own: boolean; inWait(): boolean }) {
   const [may] = useState(() => own || inWait());
   const { ref } = useAnswerFocus<HTMLDivElement>(may);
-  return <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={endTitle(apply)}>{t('changes.notLive', { id: apply.id, version: apply.savedVersion })}{apply.reason && ` ${engineText(apply.reason)}`}</Alert>;
+  const wanted = askedFor(apply);
+  return <Alert ref={ref} tabIndex={-1} color={wanted ? 'blue' : 'red'} role={wanted ? 'status' : 'alert'} title={endTitle(apply)}>{t('changes.notLive', { id: apply.id, version: apply.savedVersion })}{apply.reason && ` ${engineText(apply.reason)}`}</Alert>;
 }
 
 const endTitle = (apply: Apply) => t(apply.state === 'failed' ? 'pending.failed' : 'pending.rolledBack');
+// askedFor says that somebody pressed Roll back: that the apply is gone is then no failure.
+const askedFor = (apply: Apply) => apply.state === 'rolled_back' && ['generation.requested', 'generation.requestedLastKnownGood'].includes(apply.reason?.key ?? '');
 
 // MessageAlert is the answer to Confirm or Roll back.
 function MessageAlert({ message }: { message: string }) {
@@ -336,7 +339,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {/* Unless the refusal of the same version says it, below. */}
-      {unsuccessful && !(refusalAlert && refusal.version === latest.savedVersion && !latest.standby) && <Alert color="red" role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {unsuccessful && !(refusalAlert && refusal.version === latest.savedVersion && !latest.standby) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}

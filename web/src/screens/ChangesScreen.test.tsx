@@ -743,11 +743,11 @@ it('keeps the wait in view as the page above it changes, until the person scroll
 });
 
 it('shows an apply that failed beside the Apply button', async () => {
-  routes({ 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
+  routes({ 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.deadline' } }) });
   show(unapplied);
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   const failed = await screen.findByRole('alert', { name: 'The last apply was rolled back' });
-  expect(failed).toHaveTextContent('Apply 2 of saved version 5 is not live. The apply was rolled back on request.');
+  expect(failed).toHaveTextContent('Apply 2 of saved version 5 is not live. Nobody confirmed the apply in time, so it was rolled back.');
   expect(failed).toHaveFocus();
   // The one at the top stays, for whoever opens the page later, and is not announced too.
   expect(screen.getByRole('note', { name: 'The last apply was rolled back' })).toBeInTheDocument();
@@ -878,7 +878,12 @@ it('rolls back an apply awaiting confirmation', async () => {
   secondLater();
   await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/rollback', expect.objectContaining({ method: 'POST' }));
-  expect(await screen.findByRole('alert', { name: 'The last apply was rolled back' })).toHaveTextContent('The apply was rolled back on request.');
+  // It is what was asked for: no alarm.
+  const [notice] = await screen.findAllByRole('status', { name: 'The last apply was rolled back' });
+  expect(notice).toHaveTextContent('Apply 2 of saved version 5 is not live. The apply was rolled back on request.');
+  expect(notice).toHaveFocus();
+  expect(screen.getAllByText('The last apply was rolled back')).toHaveLength(2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Apply 2: Rolled back/)).not.toBeInTheDocument();
 });
 
