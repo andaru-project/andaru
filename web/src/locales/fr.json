@@ -2504,7 +2504,6 @@
   "metrics.urls.dynamic.other": "Ces {count} segments répondent sur les adresses qu'ils obtiennent à l'exécution :",
   "metrics.urls.help": "D'après les paramètres enregistrés, une fois appliqués.",
   "metrics.urls.none": "Aucun segment ni aucune adresse virtuelle n'a d'adresse fixe ; seuls les chemins peuvent donc être affichés.",
-  "metrics.urls.nothing": "Les métriques du nœud sont désactivées : seules les métriques des extensions sont servies.",
   "metrics.urls.title": "URL de collecte",
   "metrics.vips.blockCannotListen": "Bloc : le service d'écoute n'écoute que sur des adresses uniques ; décochez cette case pour activer le service d'écoute.",
   "metrics.vips.cannotListen": "{kind} : cette adresse n'est pas attribuée au pare-feu, il ne peut donc pas écouter dessus.",

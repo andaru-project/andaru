@@ -1233,6 +1233,9 @@ func TestRealCoreExempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n203.0.113.0/24\n", "DE": "203.0.113.128/25\n"})
+	if text, err := core.Metrics(t.Context()); err != nil || !strings.Contains(string(text), "\npfblockerng_metrics_source_up{") {
+		t.Errorf("metrics: %q %v", text, err)
+	}
 	blocked := []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Join_v4", "pfB_Narrow_v4", "pfB_Own_v4"}
 	opened := []string{"pfB_Allow_v4", "pfB_Count_v4", "pfB_Own_v4"}
 	for address, want := range map[string][]string{

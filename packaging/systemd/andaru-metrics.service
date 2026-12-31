@@ -1,7 +1,7 @@
 # Installed as /usr/lib/systemd/system/andaru-metrics.service. andaru realize starts, restarts and stops it with the
 # generation's metrics.json; it has no [Install] section, so nothing else starts it.
 [Unit]
-Description=Andaru metrics listener: node_exporter and add-on metrics for scrapers
+Description=Andaru metrics listener: node_exporter, add-on and pfBlockerNG metrics for scrapers
 After=andaru-network-boot.service systemd-networkd.service
 ConditionPathExists=/run/andaru-metrics/listener/metrics.json
 

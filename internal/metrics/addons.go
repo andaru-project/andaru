@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// EngineSocket is where the engine tells the listener where an add-on's metric answers.
+// EngineSocket is where the engine tells the listener where an add-on's metric answers, and gives it the figures it
+// reads itself.
 const EngineSocket = "/run/andaru-metrics/engine.sock"
 
 // defaultMetric is the reserved name of an add-on's default metric (addon.DefaultMetric), served at
@@ -35,6 +36,8 @@ type Engine interface {
 	Metric(ctx context.Context, addon, name string) (*url.URL, error)
 	// Resources is the running add-ons' resource metrics, in Prometheus text format.
 	Resources(ctx context.Context) ([]byte, error)
+	// PfBlockerNG is pfBlockerNG's metrics, in the same format.
+	PfBlockerNG(ctx context.Context) ([]byte, error)
 }
 
 // EngineClient asks the engine over its Unix socket.
@@ -43,9 +46,12 @@ type EngineClient struct{ client *http.Client }
 // EngineWait is how long the listener waits for the engine's answer.
 const EngineWait = 5 * time.Second
 
+// pfBlockerNGWait is EngineWait for pfBlockerNG's metrics, which its Core answers within 10 s.
+const pfBlockerNGWait = 15 * time.Second
+
 // NewEngineClient dials socket for each lookup.
 func NewEngineClient(socket string) EngineClient {
-	return EngineClient{client: &http.Client{Timeout: EngineWait, Transport: &http.Transport{
+	return EngineClient{client: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
@@ -54,6 +60,8 @@ func NewEngineClient(socket string) EngineClient {
 
 // Metric asks the engine where add-on's metric name answers.
 func (e EngineClient) Metric(ctx context.Context, addon, name string) (*url.URL, error) {
+	ctx, cancel := context.WithTimeout(ctx, EngineWait)
+	defer cancel()
 	query := url.Values{"addon": {addon}, "name": {name}}.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/addon-metric?"+query, nil)
 	if err != nil {
@@ -79,7 +87,18 @@ func (e EngineClient) Metric(ctx context.Context, addon, name string) (*url.URL,
 
 // Resources asks the engine for the add-ons' resource metrics.
 func (e EngineClient) Resources(ctx context.Context) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine/addon-resources", nil)
+	return e.figures(ctx, "/addon-resources", EngineWait)
+}
+
+// PfBlockerNG asks the engine for pfBlockerNG's metrics.
+func (e EngineClient) PfBlockerNG(ctx context.Context) ([]byte, error) {
+	return e.figures(ctx, "/pfblockerng-metrics", pfBlockerNGWait)
+}
+
+func (e EngineClient) figures(ctx context.Context, path string, wait time.Duration) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://engine"+path, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -94,13 +113,13 @@ func (e EngineClient) Resources(ctx context.Context) ([]byte, error) {
 	return io.ReadAll(response.Body)
 }
 
-// addonResources serves the engine's figures of the running add-ons' resources; 502 when it does not answer.
-func addonResources(engine Engine, log *slog.Logger) http.Handler {
+// figures serves the metrics that ask gets from the engine; 502 when who does not answer.
+func figures(ask func(context.Context) ([]byte, error), who string, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := engine.Resources(r.Context())
+		body, err := ask(r.Context())
 		if err != nil {
 			log.Warn("andaru-metrics: engine lookup failed", "path", r.URL.Path, "error", err)
-			http.Error(w, "the engine did not answer", http.StatusBadGateway)
+			http.Error(w, who+" did not answer", http.StatusBadGateway)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")

@@ -432,7 +432,8 @@ describe('MetricsScreen', () => {
     });
     renderMetrics(addonCaps);
 
-    expect(await screen.findByText('Node metrics are off: only add-on metrics are served.')).toBeInTheDocument();
+    expect(await screen.findByText('Node metrics are off.')).toBeInTheDocument();
+    expect(screen.getByText('http://192.168.10.1:9100/pfblockerng/metrics')).toBeVisible();
     expect(screen.queryByText('http://192.168.10.1:9100/metrics')).not.toBeInTheDocument();
     expect(screen.getByText('This segment answers on the addresses it takes at run time:')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add-on metrics' }));

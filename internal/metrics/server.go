@@ -192,8 +192,9 @@ func stop(server *http.Server, log *slog.Logger) {
 	}
 }
 
-// Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); and the
-// running add-ons' metrics, which engine names on each request. Every path asks for the configured credential.
+// Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); the running
+// add-ons' metrics, which engine names on each request; and pfBlockerNG's, which engine gets. Every path asks for the
+// configured credential.
 func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger) http.Handler {
 	// A GET pattern also answers HEAD; other methods get 405 with Allow.
 	mux := http.NewServeMux()
@@ -206,8 +207,10 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	mux.Handle("GET /addons/{slug}/metrics", addons)
 	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
 	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
-	mux.Handle("GET /addons/metrics", addonResources(engine, log))
+	mux.Handle("GET /addons/metrics", figures(engine.Resources, "the engine", log))
 	index += "/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
+	mux.Handle("GET /pfblockerng/metrics", figures(engine.PfBlockerNG, "pfBlockerNG", log))
+	index += "/pfblockerng/metrics  pfBlockerNG's metrics\n"
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(index))

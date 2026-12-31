@@ -512,7 +512,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		defer close(metricsDone)
 		u, err := user.Lookup(metricsUser)
 		if err == nil {
-			lookups := metricsLookups(addonMetric(stateDir, store.AddonCatalogAt, store.AddonSettingsAt), addonResources(stateDir, addonCgroups, showAddonUnits))
+			lookups := metricsLookups(addonMetric(stateDir, store.AddonCatalogAt, store.AddonSettingsAt), addonResources(stateDir, addonCgroups, showAddonUnits), pfbMetrics(pfbLists.core))
 			err = serveMetricsUnix(metricsContext, metrics.EngineSocket, u, lookups)
 		}
 		// Add-on metrics answer 502 until the engine restarts; its directory comes from tmpfiles.d at boot.

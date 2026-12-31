@@ -398,6 +398,12 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
               </>
             )}
             {saved?.enabled && (
+              <div>
+                <Text size="sm">{t('metrics.urls.pfblockerng')}</Text>
+                <UrlRow url={`${origin}/pfblockerng/metrics`} />
+              </div>
+            )}
+            {saved?.enabled && (
               <section aria-labelledby="metrics-addons">
                 <Group justify="space-between" mt="xs">
                   <Title order={4} size="h6" id="metrics-addons">

@@ -147,6 +147,7 @@ Only `GET` and `HEAD`; anything else is `405`. Unknown paths are `404`.
 | `/addons/metrics` | The add-on resource metrics below. |
 | `/addons/<slug>/metrics` | The add-on's default metric, proxied (below); `404` when it declares none. |
 | `/addons/<slug>/metrics/<name>` | The add-on's declared metric `<name>`, proxied (below). |
+| `/pfblockerng/metrics` | pfBlockerNG's metrics, which the engine asks its Core for ([design](2026-12-20-pfblockerng-design.md)); `502` when it does not answer. |
 
 Proxying uses `httputil.ReverseProxy`, streaming, with a 30-second response timeout. Hop-by-hop and credential headers
 (`Authorization`, `Cookie`) are not forwarded.

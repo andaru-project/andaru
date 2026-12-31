@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -18,9 +19,13 @@ type addonStub struct {
 	targets   map[[2]string]string
 	resources string
 	err       error
+	pfb       string
+	pfbErr    error
 }
 
 func (s addonStub) Resources(context.Context) ([]byte, error) { return []byte(s.resources), s.err }
+
+func (s addonStub) PfBlockerNG(context.Context) ([]byte, error) { return []byte(s.pfb), s.pfbErr }
 
 func (s addonStub) Metric(_ context.Context, addon, name string) (*url.URL, error) {
 	if s.err != nil {
@@ -102,6 +107,26 @@ func TestAddonResources(t *testing.T) {
 	h = Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{err: errors.New("engine down")}, quiet)
 	if w := get(t, h, "GET", "/addons/metrics", nil); w.Code != 502 {
 		t.Fatalf("engine down: %d", w.Code)
+	}
+}
+
+// /pfblockerng/metrics passes Core's text through, behind the credential. Without Core it alone answers 502.
+func TestPfBlockerNG(t *testing.T) {
+	const series = "pfblockerng_metrics_source_up{source=\"pfctl\"} 1\n"
+	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{pfb: series}, quiet)
+	if w := get(t, h, "GET", "/pfblockerng/metrics", http.Header{"Authorization": {"Bearer tok"}}); w.Code != 200 || w.Body.String() != series || w.Header().Get("Content-Type") != "text/plain; version=0.0.4; charset=utf-8" {
+		t.Fatalf("served: %d %q %q", w.Code, w.Header(), w.Body)
+	}
+	if w := get(t, h, "GET", "/pfblockerng/metrics", nil); w.Code != 401 || strings.Contains(w.Body.String(), "pfblockerng") {
+		t.Fatalf("without the credential: %d %q", w.Code, w.Body)
+	}
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "node_load1 0.5\n") }))
+	defer node.Close()
+	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, node.Listener.Addr().String(), addonStub{resources: "up 1\n", pfbErr: errors.New("engine answered 502")}, quiet)
+	for path, want := range map[string]int{"/pfblockerng/metrics": 502, "/metrics": 200, "/addons/metrics": 200} {
+		if w := get(t, h, "GET", path, nil); w.Code != want {
+			t.Errorf("without Core, %s: %d", path, w.Code)
+		}
 	}
 }
 

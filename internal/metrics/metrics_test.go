@@ -199,7 +199,8 @@ func TestWrongCredentialsAreLogged(t *testing.T) {
 }
 
 const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n" +
-	"/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
+	"/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n" +
+	"/pfblockerng/metrics  pfBlockerNG's metrics\n"
 
 func TestMethodsPathsAndIndex(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)

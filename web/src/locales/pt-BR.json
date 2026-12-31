@@ -2504,7 +2504,6 @@
   "metrics.urls.dynamic.other": "Estes {count} segmentos respondem nos endereços que recebem em tempo de execução:",
   "metrics.urls.help": "A partir das configurações salvas, assim que forem aplicadas.",
   "metrics.urls.none": "Nenhum segmento ou endereço virtual tem um endereço fixo, portanto apenas os caminhos podem ser listados.",
-  "metrics.urls.nothing": "As métricas do nó estão desativadas: apenas as métricas das extensões são servidas.",
   "metrics.urls.title": "URLs de coleta",
   "metrics.vips.blockCannotListen": "Bloco: o serviço de escuta escuta apenas em endereços únicos; desmarque esta opção para habilitar o serviço de escuta.",
   "metrics.vips.cannotListen": "{kind}: este endereço não está atribuído ao firewall, portanto não é possível escutar nele.",
