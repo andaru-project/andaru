@@ -183,15 +183,15 @@ func TestPfbUpdateNowWhoseAnswerIsLost(t *testing.T) {
 		return w
 	}
 	b.core.Refuse["StartUpdate"] = "unavailable"
-	if w := ask(t.Context()); w.Code != 503 || !strings.Contains(w.Body.String(), "PFBLOCKERNG_UNAVAILABLE") {
+	if w := ask(t.Context()); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "PFBLOCKERNG_UNAVAILABLE") {
 		t.Fatalf("refused: %d %s", w.Code, w.Body)
 	}
 	delete(b.core.Refuse, "StartUpdate")
 	b.core.Started = b.breaksOff
-	if w := ask(t.Context()); w.Code != 503 || !strings.Contains(w.Body.String(), "UPDATE_UNCERTAIN") {
+	if w := ask(t.Context()); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "UPDATE_UNCERTAIN") {
 		t.Fatalf("lost: %d %s", w.Code, w.Body)
 	}
-	b.core.Took() // waits for Core, which the call that broke off did not
+	b.core.Took()
 	b.core.Started = nil
 	b.ends(pfblockerng.Succeeded)
 
