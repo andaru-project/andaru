@@ -270,7 +270,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
     <NativeSelect label={t('pfb.feed.state')} data={pfbFeedStates.map((s) => ({ value: s, label: t(`pfb.feedState.${s}`) }))} value={feed.state} error={err('state')} w="fit-content"
       description={feed.state === 'enabled' ? undefined : t(`pfb.feedState.${feed.state}.help`)} inputWrapperOrder={below} onChange={(e) => onChange({ state: e.currentTarget.value as PfbFeedState })} />
   );
-  // The secrets of credentials go only to a server with a valid certificate and TLS 1.2.
+  // Over HTTPS, the secrets of credentials go only to a server with a valid certificate and TLS 1.2.
   const signed = hasCredentials(feed);
   const weak = weakTlsSettings.map((k) => (
     <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}

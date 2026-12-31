@@ -33,7 +33,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	{"id":"00000000-0000-4000-8000-000000000002","name":"names","family":"ipv6","kind":"custom","text":"2001:db8::/32\nhost.example\n","update":{"every":"1h"}},
 	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"flex","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
 	{"id":"00000000-0000-4000-8000-000000000004","name":"ftp","family":"ipv4","kind":"download","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token","update":{"every":"12h"}},
-	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","skipCertificateCheck":true,"update":{"every":"weekly"}},
+	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","skipCertificateCheck":true,"allowOldTls":true,"update":{"every":"weekly"}},
 	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
 	"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"cidrLimit":20,
@@ -156,7 +156,7 @@ func TestFlexIsTwoSettings(t *testing.T) {
 	s := read(t)
 	for name, c := range map[string]struct {
 		feed      Feed
-		state     string
+		state     FeedState
 		skip, old bool
 	}{
 		"flex":                   {Feed{State: "flex"}, "enabled", true, true},
@@ -1087,6 +1087,8 @@ func TestRealCore(t *testing.T) {
 		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipFeeds/0/credential", fieldInHost},
 		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipFeeds/0/credential", headersNeedHTTP},
 		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipFeeds/0/credential", schemeRequired},
+		{declare("Mine", good+`,"credential":"crd_1","skipCertificateCheck":true`, ""), "/ipFeeds/0/skipCertificateCheck", refused},
+		{declare("Mine", good+`,"credential":"crd_1","allowOldTls":true`, ""), "/ipFeeds/0/allowOldTls", refused},
 		{declare("Mine", header("X Y", "z"), ""), "/ipFeeds/0/headers/0/name", headerName},
 		{declare("Mine", header("Host", "z"), ""), "/ipFeeds/0/headers/0/name", headerReserved},
 		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipFeeds/0/headers/1/name", headerTwice},

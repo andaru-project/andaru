@@ -197,12 +197,14 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://old.example/block.txt');
     fireEvent.change(editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });
     fireEvent.change(editor.getByRole('combobox', { name: 'State' }), { target: { value: 'hold' } });
+    fireEvent.click(editor.getByRole('switch', { name: /^Skip certificate check/ }));
+    fireEvent.click(editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ }));
     fireEvent.click(screen.getByRole('button', { name: 'arrive', hidden: true }));
     expect(editor.getByText('A feed of the catalog')).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://isc.sans.edu/block.txt');
     save(editor);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(operations[0].value).toMatchObject({ description: 'mine', state: 'hold', source: 'https://isc.sans.edu/block.txt' });
+    expect(operations[0].value).toMatchObject({ description: 'mine', state: 'hold', source: 'https://isc.sans.edu/block.txt', skipCertificateCheck: true, allowOldTls: true });
     expect(operations[0].value).not.toHaveProperty('script');
   });
 
@@ -360,16 +362,19 @@ describe('PfbFeedEditor', () => {
 
   it('gives the two settings back once Sign in is off, and warns in color only for one that is on', async () => {
     const { editor } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
-    const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), warning = () => editor.getByText(/could change the list/);
+    const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), old = editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ }), warning = () => editor.getByText(/could change the list/);
     expect(warning()).not.toHaveClass('warning-text');
     fireEvent.click(skip);
+    fireEvent.click(old);
     expect(warning()).toHaveClass('warning-text');
     fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
     fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
     expect(skip).toBeDisabled();
     fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    expect(skip).toBeEnabled();
-    expect(skip).toBeChecked();
+    for (const s of [skip, old]) {
+      expect(s).toBeEnabled();
+      expect(s).toBeChecked();
+    }
   });
 
   it('shows a refusal of either of the two settings at its switch', async () => {

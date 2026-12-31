@@ -134,7 +134,7 @@
             "weekday": 7
           },
           {
-            "allowOldTls": false,
+            "allowOldTls": true,
             "basicPassword": "",
             "basicUser": "",
             "bindAddress": "",
