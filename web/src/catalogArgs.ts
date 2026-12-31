@@ -1686,7 +1686,6 @@ export interface CatalogArgs {
   "dhcp.saveFailed": Record<never, never>;
   "dhcp.status.active": { count: string | number };
   "dhcp.status.off": Record<never, never>;
-  "dhcp.status.serving": Record<never, never>;
   "dhcp.summary.dns": { servers: string | number };
   "dhcp.summary.domain": { domain: string | number };
   "dhcp.summary.gateway": { address: string | number };
@@ -1766,6 +1765,7 @@ export interface CatalogArgs {
   "dns.requestFailed": Record<never, never>;
   "dns.reset": Record<never, never>;
   "dns.save": Record<never, never>;
+  "dns.segments.address": Record<never, never>;
   "dns.segments.dhcpDefault": Record<never, never>;
   "dns.segments.help": Record<never, never>;
   "dns.segments.missing": Record<never, never>;
@@ -1775,7 +1775,6 @@ export interface CatalogArgs {
   "dns.segments.title": Record<never, never>;
   "dns.status.configuring": Record<never, never>;
   "dns.status.off": Record<never, never>;
-  "dns.status.serving": Record<never, never>;
   "dns.title": Record<never, never>;
   "dns.upstream.add": Record<never, never>;
   "dns.upstream.address": Record<never, never>;
@@ -4465,6 +4464,8 @@ export interface CatalogArgs {
   "pfb.update.now.askedText": Record<never, never>;
   "pfb.update.now.button": Record<never, never>;
   "pfb.update.now.failed": Record<never, never>;
+  "pfb.update.now.lost": Record<never, never>;
+  "pfb.update.now.lostText": Record<never, never>;
   "pfb.update.now.pending": Record<never, never>;
   "pfb.update.now.running": Record<never, never>;
   "pfb.update.off.link": Record<never, never>;

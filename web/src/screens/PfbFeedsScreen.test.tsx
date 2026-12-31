@@ -438,10 +438,23 @@ describe('PfbFeedsScreen', () => {
     const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
     expect(within(table).getByRole('button', { name: 'Edit Gone' }).closest('td')).toHaveClass('row-actions');
     expect(within(table).getByRole('button', { name: 'Open list Mine' }).closest('td')).toHaveClass('labelled');
-    // The label says what the word is about.
-    expect(rowOf(table, 'ISC_Block').textContent).toContain('iscNone');
+    // None alone would read as if the feed's name were a list.
+    expect(rowOf(table, 'ISC_Block').textContent).toContain('iscIn no list');
+    expect(within(rowOf(table, 'CINS_army')).getByText('None').closest('td')).toHaveClass('labelled');
     // One that is not saved has a sentence there, which needs the width of the row.
     expect(within(rowOf(table, 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add credentials for Q-Feeds' }).closest('td')).not.toHaveClass('row-actions');
+  });
+
+  it('says None for a saved feed in no list, and In no list where a feed\'s name stands above it', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'id-cins', name: 'CINS_army' }, { ...feed, name: 'ISC_Block' }, { ...feed, id: 'copy', name: 'Copy', catalogFeed: 'id-isc' }),
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, entries: [] }),
+    });
+    renderFeeds();
+    const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    const inLists = (edit: string) => within(table).getByRole('button', { name: edit }).closest('tr')!.querySelector('[data-label="In lists"]')!.textContent;
+    expect(inLists('Edit CINS_army')).toBe('None');
+    expect(inLists('Edit Copy')).toBe('ISC_BlockIn no listCopyIn no list');
   });
 
   it('adds a group as a new list beside a list of its name that has none of its feeds', async () => {
