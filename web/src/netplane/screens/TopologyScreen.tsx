@@ -29,6 +29,7 @@ import { PartNotice } from '../components/Reading';
 import { anyRead, numberNote, unreadForLinks, useUnread } from '../reading';
 import { devicePath, vlanFlowPath } from '../routing';
 import {
+  deviceName,
   type ColorPair,
   findingKey,
   findingsForDevice,
@@ -277,6 +278,9 @@ export function TopologyScreen({ graph, state, flow, devicesById, vlansById, vla
                   <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.evidence')}{' '}</Text>
                   {selectedEdge.evidence.toUpperCase()} ({Math.round(selectedEdge.confidence * 100)}%)
                 </Text>
+                {selectedEdge.reported_by && (
+                  <Text size="xs">{t('netplane.topology.link.reportedBy', { device: deviceName(devicesById, selectedEdge.reported_by) })}</Text>
+                )}
                 {selectedEdge.member_links.length > 0 && (
                   <Text size="xs" ff="monospace">
                     <Text span c="dimmed" ff="sans-serif">{t('netplane.topology.link.lagMembers')}{' '}</Text>

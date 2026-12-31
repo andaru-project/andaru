@@ -320,6 +320,59 @@ func TestSolveFindsAnnouncedPort(t *testing.T) {
 	}
 }
 
+// Anything can send LLDP: a link that only one side reports must not hide the clients on the port it names.
+func TestSolveOneSidedLLDP(t *testing.T) {
+	const macA, macB, macC, laptop = "00:00:00:00:00:0a", "00:00:00:00:00:0b", "00:00:00:00:00:0c", "bb:00:00:00:00:01"
+	fromA := model.LldpNeighbor{DeviceID: "a", LocalLink: "p1", ChassisID: macB, RemotePort: "q1"}
+	fromB := model.LldpNeighbor{DeviceID: "b", LocalLink: "q1", ChassisID: macA, RemotePort: "p1"}
+	other := model.LldpNeighbor{DeviceID: "b", LocalLink: "q9", ChassisID: "00:00:00:00:00:99"}
+	onB := func(mac string) model.FdbEntry { return model.FdbEntry{DeviceID: "b", LinkName: "q1", MAC: mac} }
+	for name, tc := range map[string]struct {
+		lldp       []model.LldpNeighbor
+		fdb        []model.FdbEntry
+		reportedBy string
+		client     string // the port of the laptop
+		edges      int
+	}{
+		"both report it":                       {[]model.LldpNeighbor{fromA, other, fromB}, []model.FdbEntry{onB(laptop)}, "", "", 1},
+		"the other reports nothing":            {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(laptop)}, "", "b:q1", 2},
+		"the other reports others only":        {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop)}, "a", "b:q1", 2},
+		"reported by the second device":        {[]model.LldpNeighbor{fromB, {DeviceID: "a", LocalLink: "p9", ChassisID: "00:00:00:00:00:99"}}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}}, "b", "a:p1", 2},
+		"its address was seen there":           {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop), onB(macA)}, "a", "", 1},
+		"the address of another was seen":      {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(macA), onB(macC)}, "", "", 1},
+		"the client shows behind the reporter": {[]model.LldpNeighbor{fromB}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}, {DeviceID: "b", LinkName: "q5", MAC: laptop}}, "", "b:q5", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := Solve(&store.NetworkState{
+				Devices: []model.Device{
+					{ID: "a", Name: "a", PrimaryMAC: macA, Online: true},
+					{ID: "b", Name: "b", PrimaryMAC: macB, Online: true},
+					{ID: "c", Name: "c", PrimaryMAC: macC, Online: true},
+				},
+				LLDP: tc.lldp,
+				FDB:  tc.fdb,
+			}, time.Unix(0, 0))
+			client := ""
+			for _, e := range g.Edges {
+				if e.ToID == "client:"+laptop {
+					client = e.FromID + ":" + e.FromLink
+					continue
+				}
+				want := 1.0
+				if tc.reportedBy != "" {
+					want = confidenceOneSided
+				}
+				if e.ID != "a:p1->b:q1" || e.ReportedBy != tc.reportedBy || e.Confidence != want {
+					t.Errorf("link = %+v, want one reported by %q alone, with confidence %v", e, tc.reportedBy, want)
+				}
+			}
+			if client != tc.client || len(g.Edges) != tc.edges {
+				t.Errorf("the client is on %q, want %q; edges %+v", client, tc.client, g.Edges)
+			}
+		})
+	}
+}
+
 func TestSolveIgnoresDanglingAndOfflineEvidence(t *testing.T) {
 	state := &store.NetworkState{
 		Devices: []model.Device{

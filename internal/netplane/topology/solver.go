@@ -57,16 +57,18 @@ type Node struct {
 
 // Edge represents a resolved connection between two nodes.
 type Edge struct {
-	ID          string       `json:"id"`
-	FromID      string       `json:"from_id"`
-	FromLink    string       `json:"from_link,omitempty"`
-	ToID        string       `json:"to_id"`
-	ToLink      string       `json:"to_link,omitempty"`
-	Kind        EdgeKind     `json:"kind"`
-	Evidence    EdgeEvidence `json:"evidence"`
-	Confidence  float64      `json:"confidence"`
-	SpeedMbps   int          `json:"speed_mbps,omitempty"`
-	MemberLinks []string     `json:"member_links"`
+	ID         string       `json:"id"`
+	FromID     string       `json:"from_id"`
+	FromLink   string       `json:"from_link,omitempty"`
+	ToID       string       `json:"to_id"`
+	ToLink     string       `json:"to_link,omitempty"`
+	Kind       EdgeKind     `json:"kind"`
+	Evidence   EdgeEvidence `json:"evidence"`
+	Confidence float64      `json:"confidence"`
+	// ReportedBy is the only device that reports this link, when the other one reports neighbors but not this device.
+	ReportedBy  string   `json:"reported_by,omitempty"`
+	SpeedMbps   int      `json:"speed_mbps,omitempty"`
+	MemberLinks []string `json:"member_links"`
 }
 
 // Graph is the complete deterministic cross-vendor L2/L3/Wi-Fi topology snapshot.
@@ -76,6 +78,9 @@ type Graph struct {
 	Nodes       []Node    `json:"nodes"`
 	Edges       []Edge    `json:"edges"`
 }
+
+// confidenceOneSided is that of an LLDP link that the device at the other end does not report, although it reports others.
+const confidenceOneSided = 0.7
 
 type pairKey struct{ a, b string }
 
@@ -105,6 +110,9 @@ type solver struct {
 	// Several edges may join one device pair (parallel links); each is one physical link or LAG.
 	infraEdges map[pairKey][]*Edge
 	infraPorts map[devPortKey]bool
+	// announced holds the devices that say by LLDP that they are connected to a port. Anything can send LLDP, so this
+	// alone does not make it a port between devices.
+	announced map[devPortKey][]string
 	// confirmed records which endpoint names came from the device's own LLDP record (its local
 	// port), as opposed to the peer's possibly differently spelled remote port ID.
 	confirmed map[*Edge]map[string]bool
@@ -135,6 +143,7 @@ func Solve(state *store.NetworkState, now time.Time) Graph {
 		lagByName:  make(map[devPortKey]model.LagGroup),
 		infraEdges: make(map[pairKey][]*Edge),
 		infraPorts: make(map[devPortKey]bool),
+		announced:  make(map[devPortKey][]string),
 		confirmed:  make(map[*Edge]map[string]bool),
 		portMACs:   make(map[devPortKey]map[string]bool),
 	}
@@ -286,7 +295,7 @@ func side(e *Edge, devID string) *string {
 	return &e.ToLink
 }
 
-// lldpEdges adds direct LLDP edges (confidence 1.0).
+// lldpEdges adds direct LLDP edges (confidence 1.0, or confidenceOneSided).
 func (s *solver) lldpEdges() {
 	type pendingLLDP struct {
 		pk        pairKey
@@ -299,6 +308,7 @@ func (s *solver) lldpEdges() {
 		members   []string
 	}
 	var pending []pendingLLDP
+	reports := map[string]bool{}
 
 	mergeEdge := func(existing *Edge, devID, peerID, localName, remoteName string, kind EdgeKind, spd int, members []string) {
 		if !s.confirmed[existing][devID] {
@@ -348,6 +358,7 @@ func (s *solver) lldpEdges() {
 		if _, ok := s.devByID[n.DeviceID]; !ok {
 			continue
 		}
+		reports[n.DeviceID] = true
 		peerID := s.resolvePeer(n.ChassisID, n.RemoteMgmtIP, n.RemoteSysName)
 		if peerID == "" || peerID == n.DeviceID {
 			continue
@@ -369,7 +380,8 @@ func (s *solver) lldpEdges() {
 
 		s.infraPorts[devPortKey{n.DeviceID, localName}] = true
 		if remoteName != "" {
-			s.infraPorts[devPortKey{peerID, remoteName}] = true
+			far := devPortKey{peerID, remoteName}
+			s.announced[far] = append(s.announced[far], n.DeviceID)
 		}
 
 		if existing := findExact(pk, n.DeviceID, peerID, localName, remoteName); existing != nil {
@@ -426,6 +438,18 @@ func (s *solver) lldpEdges() {
 			addEdge(p.pk, p.devID, p.peerID, p.localName, p.remote, p.kind, p.spd, p.members)
 		}
 	}
+
+	for pk, edges := range s.infraEdges {
+		for _, end := range [][2]string{{pk.a, pk.b}, {pk.b, pk.a}} {
+			reporter, silent := end[0], end[1]
+			if !reports[silent] || slices.ContainsFunc(edges, func(e *Edge) bool { return s.confirmed[e][silent] }) {
+				continue
+			}
+			for _, e := range edges {
+				e.ReportedBy, e.Confidence = reporter, confidenceOneSided
+			}
+		}
+	}
 }
 
 // wirelessUplinkEdges adds wireless mesh uplinks (confidence 0.95).
@@ -476,6 +500,13 @@ func (s *solver) fdbEdges() {
 			s.portMACs[key] = make(map[string]bool)
 		}
 		s.portMACs[key][f.MAC] = true
+	}
+	for port, devIDs := range s.announced {
+		for mac := range s.portMACs[port] {
+			if slices.Contains(devIDs, s.devByMAC[mac]) {
+				s.infraPorts[port] = true
+			}
+		}
 	}
 
 	// Adjacency of known edges, so FDB edges never shortcut multi-hop LLDP chains.
@@ -761,6 +792,11 @@ func (s *solver) clients() {
 
 		if leaves := clientLeaf[mac]; len(leaves) > 0 {
 			sort.Slice(leaves, func(i, j int) bool {
+				// A client behind a device shows on the port to that device, too.
+				ai, aj := len(s.announced[devPortKey{leaves[i].devID, leaves[i].port}]) > 0, len(s.announced[devPortKey{leaves[j].devID, leaves[j].port}]) > 0
+				if ai != aj {
+					return aj
+				}
 				if leaves[i].card != leaves[j].card {
 					return leaves[i].card < leaves[j].card
 				}

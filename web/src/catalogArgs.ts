@@ -3246,6 +3246,7 @@ export interface CatalogArgs {
   "netplane.topology.link.evidence": Record<never, never>;
   "netplane.topology.link.findings": Record<never, never>;
   "netplane.topology.link.lagMembers": Record<never, never>;
+  "netplane.topology.link.reportedBy": { device: string | number };
   "netplane.topology.link.signal": { dbm: string | number };
   "netplane.topology.link.speed": Record<never, never>;
   "netplane.topology.link.title": Record<never, never>;

@@ -312,6 +312,8 @@ export interface TopologyEdge {
   kind: string;
   evidence: string;
   confidence: number;
+  // The only device that reports this link, when the other one reports neighbors but not this device.
+  reported_by?: string;
   speed_mbps?: number;
   member_links: string[];
 }
