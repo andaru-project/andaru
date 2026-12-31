@@ -239,9 +239,10 @@ for u in core outpost; do
 	out=$(timeout 60 $command 2>&1) || code=$?
 	[ "$code" = 1 ] || fail "the command of pfblockerng-$u.service ends with $code: $out"
 done
-systemd-tmpfiles --create --prefix=/run/pfblockerng --prefix=/run/pfblockerng-outpost \
+systemd-tmpfiles --create --prefix=/run/pfblockerng --prefix=/run/pfblockerng-outpost --prefix=/run/pfblockerng-spoa \
 	--prefix=/var/lib/andaru/pfblockerng || fail "systemd-tmpfiles failed for pfBlockerNG"
 for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pfb-outpost pfb-core" \
+	"/run/pfblockerng-spoa 750 pfb-core pfb-spoa" \
 	"/var/lib/andaru/pfblockerng/feeds 755 root root"; do
 	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"
 done

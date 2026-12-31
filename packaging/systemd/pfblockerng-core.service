@@ -16,18 +16,21 @@ Type=exec
 # A static user from sysusers.d, whose number the Outpost admits (--core-uid).
 User=pfb-core
 Group=pfb-core
-# The group of the API's socket, which Core gives it: only a member may.
-SupplementaryGroups=pfb-api
+# The groups of the API's socket and of the SPOA socket, which Core gives them: only a member may.
+SupplementaryGroups=pfb-api pfb-spoa
 # Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
 # journal. --hook-dir: the administrator's Starlark hooks, which andaru realize places, root's and readable by this group.
 # Core runs each as this user, in this sandbox, around an Update. --dns-host: pfB-DNS, by the settings and by the platform
 # document that andaru realize places and keeps current while a DNS service is configured. --dns-tls-pem: the certificate of
 # its encrypted listeners, there while one is on. --firewall-events: the packets that the Outpost reads from the lists'
 # rules (--log-group), with the feed behind each.
+# --spoa-socket: where an add-on such as HAProxy asks Core about a client. Core makes it only while the settings have
+# SPOA on, in a folder of tmpfiles.d.
 ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
     --settings-file /run/pfblockerng/settings.json \
+    --spoa-socket /run/pfblockerng-spoa/spoa.sock --spoa-socket-group pfb-spoa \
     --state-dir /var/lib/andaru/pfblockerng/core --resource-dir /var/lib/andaru/pfblockerng/core/resources \
     --db-dir /var/lib/andaru/pfblockerng/core/db --geoip-dir /var/lib/andaru/pfblockerng/core/geoip \
     --asn-table /var/lib/andaru/pfblockerng/core/geoip/pfblockerng_asn.txt \
@@ -39,6 +42,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
 RuntimeDirectoryMode=0700
+ReadWritePaths=/run/pfblockerng-spoa
 StateDirectory=andaru/pfblockerng/core
 StateDirectoryMode=0700
 UMask=0077
