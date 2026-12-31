@@ -1024,7 +1024,8 @@ main h2:focus-visible {
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
-  z-index: 1;
+  /* Over whatever scrolls behind them: a part of Mantine's controls has a layer of up to 11, the panel's header 1000. */
+  z-index: 20;
 }
 
 .grow {
