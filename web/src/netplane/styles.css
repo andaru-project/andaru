@@ -609,7 +609,7 @@
 }
 
 /* VLAN Flow: a focused lane shows a halo along its own path. Topology: a device, or a link by its label, gets a ring. Both
-   are drawn, as Safari shows no outline on a part of a drawing. */
+   are drawn, as Safari shows no outline on a part of a drawing. Other SVG controls get the outline. */
 .np-lane-focus {
   pointer-events: none; /* the halo must not take clicks meant for a neighbouring lane */
   stroke: transparent;
@@ -624,7 +624,8 @@
   stroke-width: 2px;
 }
 
-.np-svg-stage svg g[role='button']:focus-visible {
+.np-lane:focus-visible,
+.np-ringed:focus-visible {
   outline: none;
 }
 
@@ -633,8 +634,13 @@
   stroke-opacity: 0.55;
 }
 
-g[role='button']:focus-visible .np-focus-ring {
+.np-ringed:focus-visible .np-focus-ring {
   stroke: var(--np-primary);
+}
+
+.np-svg-stage svg g[role='button']:not(.np-lane, .np-ringed):focus-visible {
+  outline: 2px solid var(--np-primary);
+  outline-offset: 2px;
 }
 
 /* A device and its port are as long as they are named: the button takes another line rather than leave its card. On a

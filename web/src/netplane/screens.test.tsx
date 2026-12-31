@@ -519,11 +519,18 @@ describe('TopologyView', () => {
     const other = screen.getByRole('button', { name: 'Select b', pressed: false });
     const frame = (device: HTMLElement) => device.querySelector('rect')!.getAttribute('stroke');
     const plain = frame(other);
-    expect(frame(chosen)).not.toBe(plain);
+    const marked = frame(chosen);
+    expect(marked).not.toBe(plain);
+    act(() => chosen.focus());
+    expect(frame(chosen)).toBe(marked);
     act(() => other.focus());
     // The frame says what is chosen, and nothing about the focus: that is the ring's, which the stylesheet shows.
     expect(frame(other)).toBe(plain);
-    for (const button of screen.getAllByRole('button')) expect(button.querySelectorAll('.np-focus-ring')).toHaveLength(1);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toHaveClass('np-ringed');
+      // Not in a part that is dimmed.
+      expect(button.querySelector(':scope > .np-focus-ring')).toBeInTheDocument();
+    }
   });
 
   it('keeps discovery evidence on links with a VLAN overlay badge', () => {

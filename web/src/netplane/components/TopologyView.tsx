@@ -364,53 +364,58 @@ export function TopologyView({
         return (
           <g
             key={e.id}
-            style={{ cursor: 'pointer', opacity }}
+            className="np-ringed"
+            style={{ cursor: 'pointer' }}
             onClick={() => onSelect({ type: 'edge', id: e.id })}
             role="button"
+            aria-pressed={isSelected}
             tabIndex={0}
             aria-label={t('netplane.topology.inspectLink', { link: mainCap })}
             onKeyDown={onActivate(() => onSelect({ type: 'edge', id: e.id }))}
           >
-            <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
-            {isSelected && (
-              <path d={pathD} fill="none" stroke="#ffb21c" strokeWidth={strokeW + 5} strokeOpacity={0.45} />
-            )}
-            <path
-              d={pathD}
-              fill="none"
-              stroke={stroke}
-              strokeWidth={strokeW}
-              strokeDasharray={dash || undefined}
-              strokeLinecap="round"
-            />
-            {e.kind === 'lag' && (
-              <path d={pathD} fill="none" stroke={C.surface} strokeWidth={1.4} />
-            )}
-            <g style={{ opacity: opacity < 0.4 ? 0.55 : 1 }}>
-              <rect
-                x={midX - pillW / 2}
-                y={midY - 10}
-                width={pillW}
-                height={20}
-                rx={4}
-                fill={pillBg}
-                stroke={pillBorder}
-                strokeWidth={isSelected ? 1.8 : 1}
-                strokeDasharray={overlayBadge.startsWith('?') ? '3,2' : undefined}
+            {/* A link that the VLAN is not on is dimmed; its ring is not. */}
+            <g style={{ opacity }}>
+              <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
+              {isSelected && (
+                <path d={pathD} fill="none" stroke="#ffb21c" strokeWidth={strokeW + 5} strokeOpacity={0.45} />
+              )}
+              <path
+                d={pathD}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={strokeW}
+                strokeDasharray={dash || undefined}
+                strokeLinecap="round"
               />
-              <text
-                x={midX}
-                y={midY + 3.5}
-                textAnchor="middle"
-                fill={pillFg}
-                fontSize={10}
-                fontWeight={600}
-                fontFamily="ui-monospace, monospace"
-              >
-                {pillText}
-              </text>
-              <rect className="np-focus-ring" x={midX - pillW / 2 - 4} y={midY - 14} width={pillW + 8} height={28} rx={7} />
+              {e.kind === 'lag' && (
+                <path d={pathD} fill="none" stroke={C.surface} strokeWidth={1.4} />
+              )}
+              <g style={{ opacity: opacity < 0.4 ? 0.55 : 1 }}>
+                <rect
+                  x={midX - pillW / 2}
+                  y={midY - 10}
+                  width={pillW}
+                  height={20}
+                  rx={4}
+                  fill={pillBg}
+                  stroke={pillBorder}
+                  strokeWidth={isSelected ? 1.8 : 1}
+                  strokeDasharray={overlayBadge.startsWith('?') ? '3,2' : undefined}
+                />
+                <text
+                  x={midX}
+                  y={midY + 3.5}
+                  textAnchor="middle"
+                  fill={pillFg}
+                  fontSize={10}
+                  fontWeight={600}
+                  fontFamily="ui-monospace, monospace"
+                >
+                  {pillText}
+                </text>
+              </g>
             </g>
+            <rect className="np-focus-ring" x={midX - pillW / 2 - 4} y={midY - 14} width={pillW + 8} height={28} rx={7} />
           </g>
         );
       })}
@@ -482,6 +487,7 @@ export function TopologyView({
         return (
           <g
             key={n.id}
+            className="np-ringed"
             transform={`translate(${p.x}, ${p.y})`}
             style={{ cursor: 'pointer' }}
             role="button"
