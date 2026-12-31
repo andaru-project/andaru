@@ -359,7 +359,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             })}
             {findings.length === 0 && (
               <AlertRow>
-                <Text size="sm" c="dimmed">{reading === 'read' ? t('netplane.vlanFlow.findings.none') : anyRead(unread, devices) ? t('netplane.reading.noProblems') : emptyText(unread, devices, '')}</Text>
+                <Text size="sm" c="dimmed">{reading === 'read' ? t('netplane.vlanFlow.findings.none') : anyRead(unread, devices) ? t('netplane.reading.noProblems') : emptyText(unread, devices, t('netplane.vlanFlow.findings.none'))}</Text>
               </AlertRow>
             )}
           </div>

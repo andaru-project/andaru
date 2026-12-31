@@ -7,7 +7,7 @@ import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
 import { configureNetplaneApi } from './api';
 import { AllFailedNotice, PartNotice, UnreadNotice } from './components/Reading';
-import { FailedReadsContext, flowAsRead, type Part, UnreadContext } from './reading';
+import { FailedReadsContext, flowAsRead, UnreadContext } from './reading';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
 import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
@@ -93,11 +93,11 @@ export function FleetWorkspace({
 
   const flow = useMemo(() => flowAsRead(fleet.flow, unread), [fleet.flow, unread]);
   const { state, topology } = fleet;
-  const read = { state, topology, flow, targets: fleet.targetsRead };
+  const read = { state, topology, flow };
   const reads = useMemo(() => ({ failed, all: fleet.allFailed, retry: fleet.refresh }), [failed, fleet.allFailed, fleet.refresh]);
   // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
   // needs is the part without which a page has nothing to show. The others say for themselves where they are missing.
-  const page = (title: string, needs: Part | null, show: () => ReactElement) => {
+  const page = (title: string, needs: keyof typeof read | null, show: () => ReactElement) => {
     if (!fleet.refreshed) return <Loader aria-label={t('netplane.fleet.loading')} />;
     if (needs ? read[needs] : state || topology || flow) return show();
     return (
@@ -225,7 +225,7 @@ export function FleetWorkspace({
                   ))}
                 </Alert>
               )}
-              {overview && canReadTargets && <PartNotice parts={['targets']} />}
+              {overview && canReadTargets && !fleet.allFailed && <PartNotice parts={['targets']} />}
               {!overview && canReadTargets && (fleet.targetsRead || !fleet.allFailed) && <TargetsPanel targets={fleet.targetsRead ? fleet.targets : null} canWrite={canWrite} onChanged={() => void fleet.refresh()} />}
             </Stack>
           )} />

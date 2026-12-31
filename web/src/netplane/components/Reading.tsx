@@ -39,13 +39,14 @@ function FailedRead({ text, error, first }: { text: string; error: string; first
   );
 }
 
-/** Says, where the data of these parts shows, which of them could not be read. When all failed, AllFailedNotice says it. */
+/** Says, where the data of these parts shows, which of them could not be read. When all failed, AllFailedNotice says it, but
+ * not of a list of the targets that still shows. */
 export function PartNotice({ parts }: { parts: Part[] }) {
   const { failed, all } = use(FailedReadsContext);
   const timeZone = useTimeZone();
-  if (all) return null;
   return parts.map((part) => {
     const read = failed[part];
+    if (all && !(part === 'targets' && read?.from)) return null;
     return read && <FailedRead key={part} error={read.error} first={!read.from} text={read.from ? t(`netplane.reads.${part}Again`, { time: formatTimestamp(read.from, timeZone) }) : t(`netplane.reads.${part}`)} />;
   });
 }

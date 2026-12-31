@@ -2,7 +2,7 @@
 import { MantineProvider } from '@mantine/core';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError } from '../api';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { api, type Device, type NetworkState, type TargetConfig, type VLANFlow } from './api';
@@ -169,9 +169,16 @@ describe('the pages when every read failed', () => {
   });
 
   it('keep what was read before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-01T12:00:00Z') });
+    onTestFinished(() => { vi.useRealTimers(); });
     await open('/network/vlans', []);
+    vi.setSystemTime('2026-01-02T12:00:00Z');
+    await refresh(['state']);
+    expect(again('state')).toHaveAccessibleName(expect.stringContaining('2026-01-01'));
+    vi.setSystemTime('2026-01-03T12:00:00Z');
     await refresh(all);
-    expect(said()).toEqual([expect.stringMatching(/^The network could not be read again\. What shows is from .+\.$/)]);
+    // Of what shows, the devices are the oldest.
+    expect(said()).toEqual([expect.stringMatching(/^The network could not be read again\. What shows is from 2026-01-01 .+\.$/)]);
     expect(screen.getAllByText('net10').length).toBeGreaterThan(0);
   });
 
@@ -220,13 +227,33 @@ describe('the list of the device connections', () => {
     expect(screen.getByRole('heading', { name: 'Device connections' })).toHaveFocus();
   });
 
-  it('says nothing when the read is refused for the sign-in: the page goes away, or the next poll reads', async () => {
+  it('keeps nobody waiting for the rest', async () => {
     answer([]);
-    vi.mocked(api.listTargets).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in.'));
+    vi.mocked(api.listTargets).mockReturnValue(new Promise(() => {}));
+    mount('/');
+    expect(await screen.findByRole('heading', { level: 2 })).toBeInTheDocument();
+  });
+
+  it('says for itself that it could not be read again, also when all failed', async () => {
+    await open('/devices', [], { overview: false });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    answer(all);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(said()).toEqual([expect.stringMatching(/^The network .* again\./), expect.stringMatching(/^The device connections .* again\./)]));
+    expect(screen.getByText('Attic')).toBeInTheDocument();
+    await open('/network/devices', []);
+    await refresh(all);
+    expect(said()).toEqual([expect.stringMatching(/^The network .* again\./)]);
+  });
+
+  it.each(['listTargets', 'getTopology', 'getVLANFlow'] as const)('says nothing when %s is refused for the sign-in: the page goes away, or the next poll reads', async (call) => {
+    answer([]);
+    vi.mocked(api[call]).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in.'));
     const { result } = renderHook(() => useFleetData());
     await act(() => result.current.refresh());
-    expect(api.listTargets).toHaveBeenCalledTimes(2);
+    expect(api[call]).toHaveBeenCalledTimes(2);
     expect(result.current.failed).toEqual({});
+    if (call !== 'listTargets') expect(result.current.refreshNonce).toBe(0);
   });
 
   it('is not asked for by whoever may not see it', async () => {

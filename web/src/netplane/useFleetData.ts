@@ -150,15 +150,15 @@ export function useFleetData({
       const [showTopology, showFlow] = await Promise.all([
         read('topology', api.getTopology(opts), setTopology),
         read('flow', api.getVLANFlow(opts), setFlow),
-        list,
       ]);
-      if (gen === refreshGen.current) {
+      if (!signedOut && gen === refreshGen.current) {
         showState();
         showTopology();
         showFlow();
         setFailedRest({ state: missing.state, topology: missing.topology, flow: missing.flow });
         setRefreshNonce((n) => n + 1);
       }
+      await list;
     } finally {
       inFlight.current--;
     }
