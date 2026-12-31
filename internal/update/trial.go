@@ -21,8 +21,13 @@ import (
 // the box may go back, and must find what it goes back to.
 var ErrTrial = msg.New(onTrial)
 
+// ErrUnreadable is returned in place of ErrTrial while the record cannot be read: an update may be on trial, and nobody
+// can tell when it ends.
+var ErrUnreadable = msg.New(unreadable)
+
 const (
-	onTrial msg.Key = "update.trial"
+	onTrial    msg.Key = "update.trial"
+	unreadable msg.Key = "update.trialUnreadable"
 
 	// checkTime is how long a new image has to be healthy, and healthyTime for how long it must be so without a break.
 	checkTime   = 10 * time.Minute
@@ -112,24 +117,31 @@ func ReadTrial(dir string) (bool, error) {
 	return r.Trial != nil, err
 }
 
-// OnTrial is ReadTrial for who asks whether anything may change: nothing may while the record cannot be read.
-func OnTrial(dir string) bool {
+// Refusal is why nothing may change now, ErrTrial or ErrUnreadable, or nil.
+func Refusal(dir string) *msg.Error {
 	onTrial, err := ReadTrial(dir)
-	if err != nil {
+	switch {
+	case err != nil:
 		slog.Error("the record of the updates cannot be read; changes are refused", "error", err)
+		return ErrUnreadable
+	case onTrial:
+		return ErrTrial
 	}
-	return err != nil || onTrial
+	return nil
 }
+
+// OnTrial says whether anything is refused.
+func OnTrial(dir string) bool { return Refusal(dir) != nil }
 
 // Lock takes the lock every operation on the installed image holds, until the function it returns is called. During a
 // trial nobody gets it but the check, so that an operation needs no rule of its own.
 func Lock(dir string) (func(), error) {
 	unlock, err := lock(dir)
-	if OnTrial(dir) {
+	if refusal := Refusal(dir); refusal != nil {
 		if err == nil {
 			unlock()
 		}
-		return nil, ErrTrial
+		return nil, refusal
 	}
 	return unlock, err
 }

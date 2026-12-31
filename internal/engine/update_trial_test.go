@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/update"
 )
 
@@ -35,11 +36,11 @@ func TestATrialRefusesEveryChange(t *testing.T) {
 	}
 	reached := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached = true })
-	onTrial := true
+	onTrial := update.ErrTrial
 	h := newHandlerWithDeps(handlerDeps{readLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }, configuration: next, identityAPI: next, auditAPI: next, fleetAPI: next, updateAPI: next, hostnameAPI: next,
 		notificationsAPI: next, aliasesAPI: next, addonsAPI: next, addonCatalogAPI: next, pkiAPI: next, acmeAPI: next, wireguardAPI: next, ipsecAPI: next,
 		upnpAPI: next, ruleCountersAPI: next, openvpnAPI: next, ddnsAPI: next, pfbAPI: next, syncAPI: next, retentionAPI: next,
-		onTrial: func() bool { return onTrial }})
+		onTrial: func() *msg.Error { return onTrial }})
 	call := func(method, path string) *httptest.ResponseRecorder {
 		reached = false
 		rec := httptest.NewRecorder()
@@ -86,7 +87,11 @@ func TestATrialRefusesEveryChange(t *testing.T) {
 	if refused == 0 || len(let) != len(changesNothing) || len(webOwn) != 0 {
 		t.Errorf("%d refused; let through %v of %v; no such operations %v", refused, let, changesNothing, webOwn)
 	}
-	onTrial = false
+	onTrial = update.ErrUnreadable
+	if rec := call(http.MethodPost, "/api/v1/users"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"update.trialUnreadable"`) || reached {
+		t.Errorf("a record that cannot be read: %d %s", rec.Code, rec.Body)
+	}
+	onTrial = nil
 	if call(http.MethodPost, "/api/v1/users"); !reached {
 		t.Error("a change is refused without a trial")
 	}

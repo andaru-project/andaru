@@ -147,8 +147,8 @@ type handlerDeps struct {
 	syncAPI          http.Handler
 	retentionAPI     http.Handler
 	stateDir         string
-	// onTrial says that an update is on trial; nil is never.
-	onTrial func() bool
+	// onTrial says why nothing may change (update.Refusal); nil is never.
+	onTrial func() *msg.Error
 }
 
 func newHandlerWithAllServices(readLinks func(context.Context) ([]host.LinkStatus, error), configuration, identityAPI, auditAPI, fleetAPI, updateAPI, hostnameAPI, notificationsAPI, aliasesAPI http.Handler) http.Handler {
