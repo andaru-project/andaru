@@ -289,9 +289,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 const devName = deviceName(devicesById, l.device_id);
                 const lagGroup = lagGroupOf(l, lagGroups);
                 const portAnoms = findingsForPort(findings, l.device_id, l.if_name, lagGroup);
-                // The firewall reports the VLANs of a group on the group, not on its ports.
-                const reported = l.pvid != null || l.tagged_vlans.length > 0;
-                const carrier = (!reported && links.find((g) => g.device_id === l.device_id && g.if_name === lagGroup)) || l;
+                // A group that is listed itself has the VLANs of its ports, which may not report them.
+                const carrier = links.find((g) => g.device_id === l.device_id && g.if_name === lagGroup) ?? l;
 
                 return (
                   <Table.Tr key={`${l.device_id}|${l.if_name}`}>
