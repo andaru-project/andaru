@@ -100,10 +100,12 @@ describe('the pages while not every device was read', () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
 
     // The clients count on the pages of the VLANs, and not for how many VLANs there are.
-    const lacks = (part: 'clients' | 'vpns') => ({ devices: [router, attic], missing_parts: [{ target_id: 't-attic', parts: [part] }] });
+    const lacks = (part: 'clients' | 'segments' | 'vpns') => ({ devices: [router, attic], missing_parts: [{ target_id: 't-attic', parts: [part] }] });
     for (const path of ['/network/vlans', '/network/vlans/flow?vlan=10']) {
-      await open(path, lacks('clients'));
-      expect(screen.getAllByText(note)).toHaveLength(1);
+      for (const part of ['clients', 'segments'] as const) {
+        await open(path, lacks(part));
+        expect(screen.getAllByText(note)).toHaveLength(1);
+      }
       await open(path, lacks('vpns'));
       expect(screen.queryByText(note)).not.toBeInTheDocument();
     }
@@ -111,10 +113,10 @@ describe('the pages while not every device was read', () => {
     expect(health()).toHaveTextContent(/2 VLANs traced$/);
 
     // Nothing can be read now.
-    const none = { devices: [router, attic], unread: [{ ...failed, device_ids: ['router', 'attic'] }] };
+    const none = { devices: [router, attic], unread: [old, { ...failed, target_id: 't-router', device_ids: ['router'] }] };
     await open('/', none);
     expect(health()).not.toHaveTextContent('traced');
-    for (const path of ['/network/vlans', '/network/vlans/flow?vlan=20']) {
+    for (const path of ['/network/vlans', '/network/vlans/flow?vlan=10', '/network/vlans/flow?vlan=20']) {
       await open(path, none);
       expect(screen.queryByText(note)).not.toBeInTheDocument();
       expect(screen.queryByText('Could not be read')).not.toBeInTheDocument();
