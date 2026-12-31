@@ -23,3 +23,5 @@ Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
+
+A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.

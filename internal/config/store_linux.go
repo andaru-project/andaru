@@ -457,7 +457,7 @@ func (s *Store) MigrateHead(ctx context.Context) (Version, error) {
 	}
 	defer p.Close()
 	// A head that needs decisions waits for them: saving it now would make its provisional choices permanent.
-	if !current.legacy || len(current.questions) > 0 {
+	if current.stored == schemaVersion || len(current.questions) > 0 {
 		return "", p.Close()
 	}
 	// A restore of nothing saves the head as it reads now: in the current form, with the rules and aliases it

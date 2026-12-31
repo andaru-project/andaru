@@ -6,7 +6,7 @@ import { engineText, locale, t } from '../i18n';
 import {
   catalogVariant, feedOfCatalog, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
 } from '../pfbCatalog';
-import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus, weakTls, weakTlsSettings } from '../pfblockerng';
+import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbListDraft, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -252,7 +252,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                 const k = kind(f);
                 const used = usedIn(f.id).length > 0;
                 const failed = failure(f.id);
-                const marks = weakTlsSettings.filter((s) => weakTls(f)[s]);
+                const marks = weakTlsSettings.filter((s) => f[s]);
                 const linked = feedAnchor(f.id) === place;
                 const checked = feedCheck(status, f.id);
                 return (

@@ -337,7 +337,7 @@ func TestAddonWebUIRejectsManagementHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conflictingBackup := json.RawMessage(`{"schemaVersion":4,"links":[],"segments":[],"zones":[{"id":"` + tsZone + `","name":"VPN"}],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"hostname":"` + host + `"},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}]}`)
+	conflictingBackup := json.RawMessage(`{"schemaVersion":5,"links":[],"segments":[],"zones":[{"id":"` + tsZone + `","name":"VPN"}],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"hostname":"` + host + `"},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}]}`)
 	if _, err := store.PreviewRestore(ctx, RestoreDocuments{Configuration: conflictingBackup}); err == nil {
 		t.Fatalf("expected PreviewRestore rejection when restored webui hostnameSetting matches host %q", host)
 	}
@@ -346,7 +346,7 @@ func TestAddonWebUIRejectsManagementHost(t *testing.T) {
 	}
 
 	// Restoring a backup carrying a write-only secretWrite ("set") inside add-on settings must be rejected.
-	smuggledSecret := json.RawMessage(`{"schemaVersion":4,"links":[],"segments":[],"zones":[{"id":"` + tsZone + `","name":"VPN"}],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"authKey":{"secret":"auth_key","set":"plaintext"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}]}`)
+	smuggledSecret := json.RawMessage(`{"schemaVersion":5,"links":[],"segments":[],"zones":[{"id":"` + tsZone + `","name":"VPN"}],"addons":[{"id":"org.andaru.tailscale","enabled":false,"settings":{"authKey":{"secret":"auth_key","set":"plaintext"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}]}`)
 	if _, err := store.PreviewRestore(ctx, RestoreDocuments{Configuration: smuggledSecret}); err == nil {
 		t.Fatal("expected PreviewRestore rejection for smuggled plaintext secret write")
 	}

@@ -2,7 +2,7 @@ import { Alert, Anchor, Badge, Button, Checkbox, Drawer, Fieldset, Group, List, 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
-import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
+import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, serversLeftBehind, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
 import type { BondMode, ConfigBatchOperation, LacpRate, LinkStatus, LldpEmitMode, LldpReceiveMode, OffloadKey, RaMode, RaPriority, SavedLink, SavedObject, Segment, Snapshot, TransmitHashPolicy, VirtualLinkKind } from '../types';
 import { useResource } from '../useResource';
 import { SaveAlert } from './SaveAlert';
@@ -325,12 +325,15 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
     try {
       if (operations.length > 0) await onSave(operations);
       if (open.current) onClose();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), t('interfaces.noun')));
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) return onSessionLost();
+      const { error, behind } = serversLeftBehind(caught);
+      // The engine names the DHCP server left behind, on another page; what to do about it is said here.
+      const refusal = (fields: Map<string, string>) => [saveFailure(error, fields, t('interfaces.noun')), behind && t('interfaces.editor.dhcpOutside')].filter(Boolean).join(' ');
+      if (!open.current) return onAbandoned(refusal(new Map()));
       const fields = foldHiddenRaErrors(interfaceErrors(error, operations), draft);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, t('interfaces.noun')));
+      setFailure(refusal(fields));
     } finally {
       setBusy(false);
     }
@@ -515,7 +518,7 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
                       <NativeSelect label={t('interfaces.editor.ipv4Method')} description={managed ? t('interfaces.editor.ipv4Managed') : undefined} data={draft.ipv4Mode ? modes4 : [placeholderOption, ...modes4]} value={draft.ipv4Mode} error={errors.get('ipv4')} onChange={(event) => set({ ipv4Mode: event.currentTarget.value })} />
                       {draft.ipv4Mode === 'static' && (
                         <>
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv4Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder="192.168.2.1/24" value={draft.ipv4Addresses} error={errors.get('ipv4Addresses')} onChange={(event) => set({ ipv4Addresses: event.currentTarget.value })} />
+                          <TextInput classNames={mono} label={t('interfaces.editor.ipv4Addresses')} description={t('interfaces.editor.ipv4Addresses.description')} required placeholder="192.168.2.1/24" value={draft.ipv4Addresses} error={errors.get('ipv4Addresses')} onChange={(event) => set({ ipv4Addresses: event.currentTarget.value })} />
                           {/* Management has no gateway: the field shows there only to clear one it opened with, and stays while it is cleared. */}
                           {(!managed || Boolean(segment?.value.addressing.ipv4.gateway?.trim())) && <TextInput classNames={mono} label={t('interfaces.editor.ipv4Gateway')} description={managed ? t('interfaces.editor.gateway.managed') : t('interfaces.editor.gateway.description')} placeholder={managed ? undefined : '203.0.113.1'} value={draft.ipv4Gateway} error={errors.get('ipv4Gateway')} onChange={(event) => set({ ipv4Gateway: event.currentTarget.value })} />}
                         </>
@@ -527,7 +530,7 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
                       <NativeSelect label={t('interfaces.editor.ipv6Method')} description={managed ? t('interfaces.editor.ipv6Managed') : undefined} data={draft.ipv6Mode ? modes6 : [placeholderOption, ...modes6]} value={draft.ipv6Mode} error={errors.get('ipv6')} onChange={(event) => set({ ipv6Mode: event.currentTarget.value })} />
                       {draft.ipv6Mode === 'static' && (
                         <>
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />
+                          <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.ipv6Addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />
                           {(!managed || Boolean(segment?.value.addressing.ipv6.gateway?.trim())) && <TextInput classNames={mono} label={t('interfaces.editor.ipv6Gateway')} description={managed ? t('interfaces.editor.gateway.managed') : t('interfaces.editor.gateway.description')} placeholder={managed ? undefined : examples.ipv6Gateway} value={draft.ipv6Gateway} error={errors.get('ipv6Gateway')} onChange={(event) => set({ ipv6Gateway: event.currentTarget.value })} />}
                         </>
                       )}
