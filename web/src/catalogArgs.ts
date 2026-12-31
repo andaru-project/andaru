@@ -1755,6 +1755,7 @@ export interface CatalogArgs {
   "dns.off.body": Record<never, never>;
   "dns.off.enable": Record<never, never>;
   "dns.off.title": Record<never, never>;
+  "dns.poweredBy": Record<never, never>;
   "dns.protocol.do53": Record<never, never>;
   "dns.protocol.dot": Record<never, never>;
   "dns.protocol.label": Record<never, never>;
@@ -1767,6 +1768,7 @@ export interface CatalogArgs {
   "dns.segments.address": Record<never, never>;
   "dns.segments.dhcpDefault": Record<never, never>;
   "dns.segments.help": Record<never, never>;
+  "dns.segments.linkLocalOnly": Record<never, never>;
   "dns.segments.missing": Record<never, never>;
   "dns.segments.noListenAddress": Record<never, never>;
   "dns.segments.none": Record<never, never>;

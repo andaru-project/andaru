@@ -370,7 +370,7 @@ func TestLandedPointersAreCommitted(t *testing.T) {
 		b := newBench(t)
 		id := b.first()
 		b.reboot()
-		b.landsThenFails("boot:pointers-pending", func(p *Pointers) { p.Pending = nil })
+		b.landsThenFails("boot:pointers-pending", func(p *Pointers) { p.Pending, p.Live = nil, p.Confirmed })
 		if err := b.r.Boot(t.Context()); err != nil {
 			t.Fatal(err)
 		}

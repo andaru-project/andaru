@@ -163,7 +163,7 @@ it('shows a field only while its conditions hold, and sends no hidden value', as
 
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(1));
-  expect((bodies[0].settings?.frontends as unknown[])[1]).toEqual({ name: 'db', type: ['https'], shared: true });
+  expect((bodies[0].settings!.frontends as unknown[])[1]).toEqual({ name: 'db', type: ['https'], shared: true });
 });
 
 it('makes a grouped enum a searchable select, with option descriptions as help', async () => {
@@ -219,7 +219,7 @@ it('keeps an error on its row when other rows go, and a new refusal moves the fo
   const u = user();
   // pg is row 1, and row 0 once app goes.
   show((body) => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'The configuration is not valid.', details: [
-    { path: `/settings/backends/${(body.settings?.backends as unknown[]).length - 1}/name`, message: 'still referenced' },
+    { path: `/settings/backends/${(body.settings!.backends as unknown[]).length - 1}/name`, message: 'still referenced' },
   ] } }));
   await u.click(await screen.findByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit pg' })).toHaveFocus());
@@ -331,7 +331,7 @@ it('moves a row by its grip with the keyboard', async () => {
   await u.click(screen.getByRole('button', { name: 'Done ordering Frontends' }));
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(1));
-  expect((bodies[0].settings?.frontends as Array<{ name: string }>).map((f) => f.name)).toEqual(['db', 'web']);
+  expect((bodies[0].settings!.frontends as Array<{ name: string }>).map((f) => f.name)).toEqual(['db', 'web']);
 });
 
 it('keeps a manifest without pages on one form', async () => {
@@ -355,5 +355,5 @@ it('renaming a row moves the references to it, so the save keeps them', async ()
 
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(1));
-  expect((bodies[0].settings?.frontends as Array<Record<string, unknown>>)[0].defaultBackend).toBe('web-app');
+  expect((bodies[0].settings!.frontends as Array<Record<string, unknown>>)[0].defaultBackend).toBe('web-app');
 });

@@ -53,9 +53,17 @@ function notShown(node) {
   }
 }
 
+// value is a node without the type assertions around it: 'Continue' as const, or satisfies, or !.
+function value(node) {
+  let inner = node;
+  while (/^TS(As|Satisfies|NonNull)Expression$|^TSTypeAssertion$/.test(inner?.type)) inner = inner.expression;
+  return inner;
+}
+
 // written is the first prose written into a value: its strings, a template's fixed parts and the values in it, and
 // the branches of ?: and && or ||, each on its own, so 'Andaru' in one branch passes; undefined when there is none.
-function written(node) {
+function written(typed) {
+  const node = value(typed);
   if (!node) return undefined;
   switch (node.type) {
     case 'Literal':
@@ -75,15 +83,16 @@ function written(node) {
 
 // messageValue is the first capitalised message among a setter's object or Map values: setErrors({ name: 'Required' })
 // or setErrors(new Map([['name', 'Required']])). Lowercase values there are codes, such as a colour.
-function messageValue(node) {
+function messageValue(typed) {
+  const node = value(typed);
   if (!node) return undefined;
   let values = [];
   if (node.type === 'ObjectExpression') values = node.properties.map((p) => p.value);
-  else if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Map' && node.arguments[0]?.type === 'ArrayExpression') {
-    values = node.arguments[0].elements.map((e) => (e?.type === 'ArrayExpression' ? e.elements[1] : undefined));
+  else if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Map' && value(node.arguments[0])?.type === 'ArrayExpression') {
+    values = value(node.arguments[0]).elements.map(value).map((e) => (e?.type === 'ArrayExpression' ? e.elements[1] : undefined));
   }
-  for (const value of values) {
-    const text = written(value);
+  for (const item of values) {
+    const text = written(item);
     if (text !== undefined && /^\p{Lu}/u.test(text.trim())) return text;
   }
   return undefined;

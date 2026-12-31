@@ -10,6 +10,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -40,8 +42,8 @@ const (
 	// Conflict refuses an Update while one runs, and an unlock that Core cannot carry out.
 	Conflict Refusal = "conflict"
 	notFound Refusal = "not_found"
-	// invalidArgument refuses what does not read. Nothing was changed.
-	invalidArgument Refusal = "invalid_argument"
+	// InvalidArgument refuses what does not read. Nothing was changed.
+	InvalidArgument Refusal = "invalid_argument"
 )
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.
@@ -67,9 +69,81 @@ const (
 // Version asks whether Core answers.
 func (c Client) Version(ctx context.Context) error { return c.call(ctx, "GetVersion", nil, nil) }
 
-// SettingsChanged has Core read its settings file again.
-func (c Client) SettingsChanged(ctx context.Context) error {
-	return c.call(ctx, "SettingsChanged", nil, nil)
+// DNSChange is a change that pfB-DNS was told of: which run of Core was told, and the number of the change in that run.
+type DNSChange struct {
+	Instance   string `json:"dnsInstance"`
+	Generation uint64 `json:"dnsGeneration"`
+}
+
+// SettingsChanged has Core read its settings file again. It answers before pfB-DNS follows them.
+func (c Client) SettingsChanged(ctx context.Context) (told DNSChange, err error) {
+	err = c.call(ctx, "SettingsChanged", nil, &told)
+	return told, err
+}
+
+// DNSState is a state of pfB-DNS.
+type DNSState string
+
+const (
+	DNSStarting DNSState = "starting"
+	DNSServing  DNSState = "serving"
+	DNSStopped  DNSState = "stopped"
+	DNSFailed   DNSState = "failed" // Core tries again after 30 s, or once it is told again
+)
+
+// listening is the state of a listener that pfB-DNS serves on.
+const listening = "listening"
+
+// DNSStatus is what pfB-DNS does.
+type DNSStatus struct {
+	// Applied is the last change that it follows.
+	Applied DNSChange
+	State   DNSState
+	// Listening are the addresses that it serves on, for UDP and TCP.
+	Listening []netip.Addr
+}
+
+// Follows says whether told is in effect. Another run of Core has read the settings at its start.
+func (s DNSStatus) Follows(told DNSChange) bool {
+	return s.Applied.Instance != told.Instance || s.Applied.Generation >= told.Generation
+}
+
+// DNSStatus asks what pfB-DNS does.
+func (c Client) DNSStatus(ctx context.Context) (DNSStatus, error) {
+	var answer struct {
+		Instance   string
+		Generation uint64
+		Outcome    struct{ State DNSState }
+		Status     *struct {
+			Listeners []struct{ Address, State string }
+		}
+	}
+	if err := c.call(ctx, "GetDNSStatus", nil, &answer); err != nil {
+		return DNSStatus{}, err
+	}
+	s := DNSStatus{Applied: DNSChange{answer.Instance, answer.Generation}, State: answer.Outcome.State}
+	switch s.State {
+	case DNSStarting, DNSServing, DNSStopped, DNSFailed:
+	default:
+		return DNSStatus{}, errors.New("GetDNSStatus: the answer does not say what pfB-DNS does")
+	}
+	if answer.Status == nil {
+		return s, nil
+	}
+	missing := map[netip.Addr]bool{}
+	for _, l := range answer.Status.Listeners {
+		at, err := netip.ParseAddrPort(l.Address)
+		if err != nil {
+			return DNSStatus{}, errors.New("GetDNSStatus: a listener's address does not read")
+		}
+		if l.State != listening {
+			missing[at.Addr()] = true
+		} else if !slices.Contains(s.Listening, at.Addr()) {
+			s.Listening = append(s.Listening, at.Addr())
+		}
+	}
+	s.Listening = slices.DeleteFunc(s.Listening, func(a netip.Addr) bool { return missing[a] })
+	return s, nil
 }
 
 // PlatformChanged has Core read the platform document again, and try each of its listeners that it could not bind.
@@ -197,7 +271,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true}
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, callLimit)
@@ -208,7 +282,7 @@ func (c Client) call(ctx context.Context, method string, params map[string]any, 
 	}
 	defer body.Close()
 	if answer == nil {
-		return nil // what SettingsChanged answers may hold every list's entries
+		return nil
 	}
 	raw, err := readAnswer(body)
 	if err != nil {

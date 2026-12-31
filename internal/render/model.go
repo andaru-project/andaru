@@ -97,6 +97,7 @@ type ipv6 struct {
 }
 type segment struct {
 	ID         string `json:"id"`
+	Name       string `json:"name"`
 	Link       string `json:"link"`
 	Zone       string `json:"zone"`
 	Addressing struct {

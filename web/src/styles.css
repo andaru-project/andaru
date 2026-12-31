@@ -1492,6 +1492,75 @@ main h2:focus-visible {
     background: HighlightText;
   }
 
+  /* The same fill for the page that is open, the chosen button of a group, and the option of a list that Enter takes.
+     The other pages would show the bar that is transparent otherwise. */
+  .nav-item {
+    border-left-color: Canvas;
+  }
+
+  .nav-item[data-active],
+  .nav-item[data-active]:hover,
+  .np-vlan-pill.active[aria-pressed="true"],
+  .mantine-Button-root[aria-pressed="true"],
+  .mantine-Button-root[aria-checked="true"],
+  [data-combobox-selected] {
+    --mantine-primary-color-filled: CanvasText;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  /* What an option holds may have colours of its own, set in its style attribute too. */
+  [data-combobox-selected] * {
+    background-color: transparent !important;
+    color: HighlightText !important;
+  }
+
+  .nav-item .mantine-Badge-root,
+  .np-vlan-pill .mantine-Badge-root {
+    forced-color-adjust: auto;
+  }
+
+  /* A frame for what holds texts in colours of their own. It is inside, off the border, so that its shape shows it too
+     and the focus ring keeps its place outside. */
+  .np-port-tile.selected::after,
+  .np-alert-row.selected::after {
+    border: 3px solid Highlight;
+    border-radius: 2px;
+    content: '';
+    inset: 2px;
+    pointer-events: none;
+    position: absolute;
+  }
+
+  .np-alert-row {
+    position: relative;
+  }
+
+  .np-alert-row:not(.crit, .warn) {
+    border-left-color: Canvas;
+  }
+
+  /* Around the bar: the thinnest is 3px high, and a border would leave 1px of it. */
+  .mantine-Progress-root {
+    outline: 1px solid CanvasText;
+  }
+
+  .mantine-Progress-section {
+    background-color: Highlight;
+  }
+
+  /* Work of unknown length fills the bar: its stripes, which forced colours take away, tell it from work that is done. */
+  .mantine-Progress-section[data-animated] {
+    background-image: linear-gradient(45deg, Canvas 25%, transparent 25% 50%, Canvas 50% 75%, transparent 75%);
+    forced-color-adjust: none;
+  }
+
+  .mantine-ColorSwatch-root {
+    forced-color-adjust: none;
+  }
+
   /* The ring shows a dot whose own colour is faint on the system's ground. */
   .mantine-Badge-root[data-variant="dot"]::before,
   .addon-error-dot,

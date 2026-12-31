@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of add-ons' ports.
@@ -26,6 +29,7 @@ const (
 	addonPortsPortRange          msg.Key = "config.addonPorts.portRange"
 	addonPortsPortTakenByACME    msg.Key = "config.addonPorts.portTakenByACME"
 	addonPortsPortTakenByMetrics msg.Key = "config.addonPorts.portTakenByMetrics"
+	addonPortsPortTakenByUnbound msg.Key = "config.addonPorts.portTakenByUnbound"
 	addonPortsPortTakenByService msg.Key = "config.addonPorts.portTakenByService"
 	addonPortsPortTakenByWeb     msg.Key = "config.addonPorts.portTakenByWeb"
 	addonPortsProtocolInvalid    msg.Key = "config.addonPorts.protocolInvalid"
@@ -166,7 +170,23 @@ const (
 	webListener  = "the web interface"
 	acmeListener = "the ACME HTTP-01 responder"
 	sshListener  = "SSH"
+	// Unbound behind pfB-DNS.
+	unboundListener = "Unbound"
 )
+
+// UnboundPortTaken are the services in value, a saved configuration as RealizationInput has it, on the port that Unbound has on
+// loopback behind pfB-DNS. An apply is refused for them, not a save: a configuration saved before Unbound had that port still
+// opens. The metrics are not among them: they listen on the addresses of their segments only.
+func UnboundPortTaken(value []byte) []FieldError {
+	var d declaration
+	if json.Unmarshal(value, &d) != nil || d.DNS == nil || d.DNS.Mode == render.DNSForward {
+		return nil
+	}
+	d.reserveUnbound = true
+	var out []FieldError
+	validateAddonPortConflicts(&d, func(path string, m *msg.Error) { out = append(out, fieldError(path, m)) })
+	return slices.Concat(out, validateWireGuard(&d), validateSSH(&d), validateOpenVPN(&d))
+}
 
 // hostListeners are the ports the firewall's own services take. The services that listen on every address count
 // as taking the port everywhere.
@@ -179,6 +199,10 @@ func hostListeners(d *declaration) []hostListener {
 		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
 		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
 		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
+	if d.reserveUnbound {
+		unbound := []netip.Addr{netip.MustParseAddr(pfblockerng.UnboundAddress)}
+		out = append(out, hostListener{"tcp", pfblockerng.UnboundProxyPort, unboundListener, unbound}, hostListener{"udp", pfblockerng.UnboundProxyPort, unboundListener, unbound})
+	}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
@@ -246,6 +270,8 @@ func portTaken(l hostListener, protocol string) *msg.Error {
 		return msg.New(addonPortsPortTakenByACME).With(params)
 	case metricsListener:
 		return msg.New(addonPortsPortTakenByMetrics).With(params)
+	case unboundListener:
+		return msg.New(addonPortsPortTakenByUnbound).With(params)
 	}
 	params["service"] = l.what
 	return msg.New(addonPortsPortTakenByService).With(params)
