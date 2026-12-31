@@ -62,6 +62,8 @@ jobs:
           read -r version prerelease <<EOF
           $mapped
           EOF
+          # A release without notes stops here, before anything is built.
+          sh scripts/ci/release-notes.sh "$version"
           {
             echo "version=$version"
             echo "prerelease=$prerelease"
@@ -696,7 +698,9 @@ jobs:
             echo "$TAG is already published"
             exit 0
           fi
-          notes="Andaru $VERSION.
+          # On its own line, so that a failure stops the job.
+          notes=$(sh ../scripts/ci/release-notes.sh "$VERSION")
+          notes="$notes
 
           Where the source code of the programs in the image and the ISOs is: \`andaru-$VERSION-<architecture>-SOURCES.txt\` below, and [Source code](https://github.com/$GH_REPO/blob/$TAG/docs/source-code.md)."
           # A draft until every file is up; a rerun of a failed job finishes the same draft.
@@ -706,4 +710,4 @@ jobs:
           files=$(cut -d' ' -f3- SHA256SUMS)
           # shellcheck disable=SC2086 # one argument per file
           gh release upload "$TAG" --clobber $files SHA256SUMS SHA256SUMS.cosign.bundle
-          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --notes "$notes" # the draft may be an older attempt's
