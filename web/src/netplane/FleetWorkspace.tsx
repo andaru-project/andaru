@@ -91,11 +91,11 @@ export function FleetWorkspace({
 
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
-  // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
   const flow = useMemo(() => flowAsRead(fleet.flow, unread), [fleet.flow, unread]);
   const { state, topology } = fleet;
   const read = { state, topology, flow, targets: fleet.targetsRead };
   const reads = useMemo(() => ({ failed, all: fleet.allFailed, retry: fleet.refresh }), [failed, fleet.allFailed, fleet.refresh]);
+  // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
   // needs is the part without which a page has nothing to show. The others say for themselves where they are missing.
   const page = (title: string, needs: Part | null, show: () => ReactElement) => {
     if (!fleet.refreshed) return <Loader aria-label={t('netplane.fleet.loading')} />;

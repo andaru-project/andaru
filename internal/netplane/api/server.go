@@ -329,11 +329,12 @@ func (s *Server) unread() []unreadTarget {
 		u := unreadTarget{TargetID: id, DeviceIDs: []string{}}
 		if status.KeepsFailing() {
 			u.Failed, u.Partial, u.FailingSince = true, status.Partial, &status.FailingSince
-			u.Incomplete = !status.Partial && status.Incomplete()
 		}
 		for _, d := range s.opts.Store.TargetDevices(id) {
 			u.DeviceIDs = append(u.DeviceIDs, d.ID)
 		}
+		// Devices without a reading are from before the target was changed, and nothing tells what that reading lacked.
+		u.Incomplete = !u.Partial && (status.Incomplete() || status.LastSuccess.IsZero() && len(u.DeviceIDs) > 0)
 		out = append(out, u)
 	}
 	return out

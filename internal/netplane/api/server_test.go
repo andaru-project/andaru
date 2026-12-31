@@ -832,7 +832,7 @@ func TestStateNamesATargetReadMeanwhile(t *testing.T) {
 	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true, Targets: []driver.TargetConfig{{ID: "sw", Driver: "missing", Enabled: true}}})
 	asked := 0
 	srv.pollStatus = func() map[string]poller.TargetStatus {
-		if asked++; asked == 2 {
+		if asked++; asked == 3 { // the first after the state was loaded
 			if err := sched.IngestSnapshot(&driver.Snapshot{TargetID: "sw"}, nil); err != nil {
 				t.Error(err)
 			}
@@ -845,6 +845,9 @@ func TestStateNamesATargetReadMeanwhile(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("state = %s, want %s", rec.Body, want)
 		}
+	}
+	if sched.Status()["sw"].LastSuccess.IsZero() {
+		t.Error("no poll ended while the state was made")
 	}
 }
 
@@ -863,7 +866,7 @@ func TestStateNamesAPartReadMeanwhile(t *testing.T) {
 	ingest(driver.SectionFDB)
 	asked := 0
 	srv.pollStatus = func() map[string]poller.TargetStatus {
-		if asked++; asked == 3 {
+		if asked++; asked == 3 { // the first after the state was loaded
 			ingest()
 		}
 		return sched.Status()
@@ -873,15 +876,25 @@ func TestStateNamesAPartReadMeanwhile(t *testing.T) {
 	if want := `"missing_parts":[{"target_id":"sw","parts":["fdb"]}]`; !strings.Contains(rec.Body.String(), want) {
 		t.Errorf("state = %s, want %s", rec.Body, want)
 	}
+	if len(sched.Status()["sw"].MissingParts()) > 0 {
+		t.Error("no poll ended while the state was made")
+	}
 }
 
-// The configuration that a reading lacked is still missing when the target then gives no answer at all.
+// What the last reading lacked, the configuration or one part, is still missing when the target then gives no answer at
+// all. After a change of the target, nothing tells what it lacked.
 func TestStateNamesAnIncompleteLastReading(t *testing.T) {
 	st := store.New()
 	sched := poller.New(driver.NewRegistry(), st, nil, slog.New(slog.DiscardHandler))
 	local := driver.TargetConfig{ID: "local", Driver: "missing", Enabled: true}
 	srv := New(Options{Store: st, Poller: sched, SkipBrowserGuards: true, Targets: []driver.TargetConfig{local}})
 	refused := errors.New("refused")
+	fail := func() {
+		for range 2 {
+			sched.RecordFailure(local, refused)
+		}
+	}
+	whole := &driver.Snapshot{TargetID: "local", Devices: []model.Device{{TargetID: "local", ID: "sw"}}}
 	for _, step := range []struct {
 		do   func()
 		want string
@@ -893,11 +906,19 @@ func TestStateNamesAnIncompleteLastReading(t *testing.T) {
 		}, `"failed":true,"partial":true,"failing_since"`},
 		{func() { sched.RecordFailure(local, refused) }, `"failed":true,"incomplete":true,`},
 		{func() {
-			_ = sched.IngestSnapshot(&driver.Snapshot{TargetID: "local"}, nil)
-			for range 2 {
-				sched.RecordFailure(local, refused)
-			}
-		}, `"failed":true,"failing_since"`},
+			_ = sched.IngestSnapshot(whole, nil)
+			fail()
+		}, `"device_ids":["sw"],"failed":true,"failing_since"`},
+		{func() {
+			_ = sched.IngestSnapshot(whole, nil)
+			_ = sched.IngestSnapshot(&driver.Snapshot{TargetID: "local", Unavailable: []driver.Section{driver.SectionFDB}}, nil)
+			fail()
+		}, `"failed":true,"incomplete":true,`},
+		{func() {
+			_ = sched.IngestSnapshot(whole, nil)
+			sched.Supersede("local")
+		}, `"device_ids":["sw"],"failed":false,"incomplete":true}`},
+		{fail, `"device_ids":["sw"],"failed":true,"incomplete":true,`},
 	} {
 		step.do()
 		rec := httptest.NewRecorder()
@@ -1023,6 +1044,9 @@ func TestStateNamesMissingParts(t *testing.T) {
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/state", nil))
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("after poll %d: %s, want %s", n+1, rec.Body, want)
+		}
+		if n == 4 && !strings.Contains(rec.Body.String(), none) {
+			t.Errorf("after poll %d, without an answer: %s, want %s", n+1, rec.Body, none)
 		}
 		// A look-up without a match says when the address may be in what is missing, also of a target without an answer.
 		rec = httptest.NewRecorder()
