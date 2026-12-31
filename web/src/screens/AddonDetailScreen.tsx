@@ -718,7 +718,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   </Alert>
                 )}
 
-                {lifecycleError && <Alert color="red" role="alert" title={t('addons.detail.lifecycleFailed')}>{lifecycleError}</Alert>}
+                {lifecycleError && <SaveAlert title={t('addons.detail.lifecycleFailed')}>{lifecycleError}</SaveAlert>}
                 {lifecycleNotice && <Alert role="status">{lifecycleNotice}</Alert>}
 
                 {canManage && (

@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
+import { ApiClient, ApiError, actionFailure, saveFailure } from '../api';
 import { bytes } from '../format';
 import { engineText, t } from '../i18n';
 import type { LeaseView, SavedObject, Segment, Session, Snapshot, UpnpService, UpnpStatus } from '../types';
@@ -206,7 +206,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (!mounted.current) return;
-      setClearMessage({ color: 'red', text: apiErrorMessage(error) });
+      setClearMessage({ color: 'red', text: actionFailure(error) });
     } finally {
       if (mounted.current) {
         setClearing(false);

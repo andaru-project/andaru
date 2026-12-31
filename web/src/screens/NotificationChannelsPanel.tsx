@@ -19,7 +19,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
+import { ApiClient, ApiError, actionFailure, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
   buildChannelWrite,
@@ -349,9 +349,7 @@ function NotificationChannelEditor({
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
           {failure && (
-            <SaveAlert ref={failureRef} tabIndex={-1} title={t('notifications.channels.notSaved')}>
-              {failure}
-            </SaveAlert>
+            <SaveAlert ref={failureRef} tabIndex={-1} title={t('notifications.channels.notSaved')}>{failure}</SaveAlert>
           )}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
@@ -811,7 +809,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
         return;
       }
       if (!mountedRef.current) return;
-      setActionError(apiErrorMessage(error));
+      setActionError(actionFailure(error));
     } finally {
       busyRef.current = false;
       if (mountedRef.current) setBusy(null);
@@ -854,7 +852,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
         void resource.reload();
         setActionError(t('notifications.channels.gone'));
       } else {
-        setActionError(apiErrorMessage(error));
+        setActionError(actionFailure(error));
       }
     } finally {
       busyRef.current = false;
@@ -885,7 +883,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
         if (error instanceof ApiError && error.status === 409) {
           void resource.reload();
         }
-        setActionError(apiErrorMessage(error));
+        setActionError(actionFailure(error));
       }
     } finally {
       busyRef.current = false;
@@ -927,7 +925,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
       }
       if (!mountedRef.current) return;
       setDeleting(null);
-      setActionError(apiErrorMessage(error));
+      setActionError(actionFailure(error));
     } finally {
       deletingRef.current = false;
       if (mountedRef.current) setDeletingBusy(false);
@@ -981,9 +979,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
       )}
 
       {actionError && (
-        <Alert color="red" role="alert" title={t('notifications.channels.actionFailed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setActionError('')}>
-          {actionError}
-        </Alert>
+        <SaveAlert title={t('notifications.channels.actionFailed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setActionError('')}>{actionError}</SaveAlert>
       )}
 
       <Loaded resource={resource} what={t('notifications.channels.what')}>
