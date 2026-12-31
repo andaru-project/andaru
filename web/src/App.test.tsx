@@ -29,7 +29,7 @@ it('shows a session-expiry state instead of leaving stale privileged controls', 
   window.history.pushState({}, '', '/system/audit');
   render(<App />);
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired or was revoked. Any unsaved changes were lost.');
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
 });
 
