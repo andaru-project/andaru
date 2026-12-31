@@ -18,7 +18,7 @@ import { VlansScreen } from './screens/VlansScreen';
 import { UnreadContext } from './reading';
 import { vlanFlowPath } from './routing';
 import { computeAllVlansLayout } from './vlanFlowLayout';
-import { findingKey, lagGroupOf } from './vlanUtils';
+import { findingKey, lagGroupOf, withGroupVlans } from './vlanUtils';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { formatTimestamp, setTimeZone } from '../timezone';
 
@@ -443,6 +443,53 @@ describe('PortFaceplate', () => {
     expect(screen.getAllByTitle('VLAN 10 stops here')).toHaveLength(3);
     fireEvent.click(screen.getByRole('switch', { name: 'Anomalies only' }));
     expect(rows()).toEqual(marked);
+  });
+
+  describe('a port of a group', () => {
+    const bond = port(0, { index: 9, if_name: 'lag2', pvid: 20, tagged_vlans: [10] });
+    const own = (if_name: string, index: number, extra: Partial<Link> = {}) => port(0, { index, if_name, pvid: undefined, ...extra });
+    const members = [own('lan3', 3), own('lan4', 4)];
+
+    it('has the VLANs that the group reports on the page of its device', () => {
+      wrap(faceplate([port(30), ...members, bond], { lagGroups: [lag2], selectedPort: 'lan3' }));
+      expect(screen.queryByText('No PVID reported')).not.toBeInTheDocument();
+      expect(screen.getByText('VLANs:').parentElement).toHaveTextContent(/^VLANs:UVLAN 20\|TVLAN 10$/);
+      fireEvent.click(screen.getByRole('button', { name: '10' }));
+      const matching = [...document.querySelectorAll('.np-port-tile.vlan-match .np-port-name')].map((tile) => tile.textContent);
+      expect(matching.filter((name) => name?.startsWith('lan'))).toEqual(['lan3', 'lan4']);
+    });
+
+    it('keeps its own when the group reports none, or is of another device', () => {
+      const links = [own('lan3', 3, { pvid: 30 }), own('lag2', 9)];
+      expect(withGroupVlans(links, [lag2])).toEqual(links);
+      const apart = [own('lan3', 3), { ...bond, device_id: 'sw3' }];
+      expect(withGroupVlans(apart, [lag2])).toEqual(apart);
+    });
+
+    const vlansPage = (links: Link[], reachable = true) => {
+      const vlan = { gateways: [], devices: [], reached: [], hops: [], access_ports: [], ssids: [], clients: 0 };
+      const gateway = { device_id: 'sw3', segment_id: 's', name: 'Guests', interface: 'lan.20', addresses: [], is_management: false } as unknown as VLANFlow['vlans'][number]['gateways'][number];
+      wrap(<VlansScreen
+        flow={{ ...emptyFlow, vlans: [{ ...vlan, id: 10, name: 'Office' }, { ...vlan, id: 20, name: 'Guests', gateways: [gateway], access_ports: [{ device_id: 'sw1', link: 'lag2', oper_state: 'up', reachable }] }] }}
+        state={{ ...emptyState, links, lag_groups: [lag2] }}
+        devicesById={new Map([['sw1', device]])}
+        vlanColors={new Map()}
+      />);
+    };
+    const counts = () => screen.getAllByText(/^\d+ U · \d+ T$/).map((cell) => cell.textContent);
+
+    it('counts among those of a VLAN, and the group only without them', () => {
+      vlansPage([...members, bond]);
+      expect(counts()).toEqual(['0 U · 2 T', '2 U · 0 T']);
+      cleanup();
+      vlansPage([bond]);
+      expect(counts()).toEqual(['0 U · 1 T', '1 U · 0 T']);
+    });
+
+    it('is marked when the untagged VLAN of the group does not reach its gateway', () => {
+      vlansPage([port(10), ...members, bond], false);
+      expect(screen.getAllByTitle('Access port cannot reach VLAN 20 gateway')).toHaveLength(3);
+    });
   });
 
   it('clears the VLAN highlight when a refresh removes that VLAN', () => {

@@ -163,6 +163,19 @@ describe('Ingress base href routing', () => {
     expect(spy).toHaveBeenCalledWith(rawId);
   });
 
+  it('shows the VLANs of a group in the table for its ports, too', async () => {
+    const link = (index: number, if_name: string, tagged_vlans: number[], pvid?: number) => ({ device_id: 'sw', index, if_name, admin_up: true, link_up: true, oper_state: 'up', speed_mbps: 1000, media: 'copper', is_fiber: false, tagged_vlans, pvid }) as DeviceDetail['links'][number];
+    vi.spyOn(api, 'getDevice').mockResolvedValue({
+      ...detailOf('sw', 'Rack Switch'),
+      links: [link(1, 'eth1', []), link(2, 'eth2', []), link(3, 'bond0', [10, 20], 5)],
+      lag_groups: [{ device_id: 'sw', id: 'bond0', name: 'bond0', mode: 'lacp', member_links: ['eth1'], link_up: true, speed_mbps: 1000 }],
+    });
+    renderDeviceDetail('sw');
+    await screen.findByRole('heading', { name: 'Rack Switch' });
+    const rows = screen.getAllByRole('row').map((row) => [...row.children].map((cell) => cell.textContent)).filter(([name]) => /^(eth|bond)/.test(name ?? ''));
+    expect(rows.map((cells) => [cells[0], cells[4], cells[5]])).toEqual([['eth1', '5', '10, 20'], ['eth2', '—', '—'], ['bond0', '5', '10, 20']]);
+  });
+
   it('reads a device once more after a slow answer, however many refreshes came meanwhile', async () => {
     const reads: Array<{ resolve(detail: DeviceDetail): void; reject(error: Error): void }> = [];
     vi.spyOn(api, 'getDevice').mockImplementation(() => new Promise((resolve, reject) => { reads.push({ resolve, reject }); }));

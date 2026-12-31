@@ -39,6 +39,7 @@ import {
   type ColorPair,
   getClientVlanIssue,
   isStpBlocked,
+  withGroupVlans,
 } from '../vlanUtils';
 
 const number = new Intl.NumberFormat(locale);
@@ -537,7 +538,7 @@ export function DeviceDetailScreen({
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {[...detail.links]
+                {withGroupVlans(detail.links, detail.lag_groups)
                   .sort((a, b) => a.index - b.index)
                   .map((l) => (
                     <Table.Tr
