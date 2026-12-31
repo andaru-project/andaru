@@ -638,8 +638,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   all-or-nothing change saves the list and the feeds that are not there yet. A feed whose name is taken gets the first of
   `_2`, `_3` and so on that is free. A feed that its provider stopped, or whose credentials are not saved yet or lack a field
   it uses, cannot be added; a group's list leaves such feeds
-  out and names them, but for the discontinued ones, and a group with none left cannot be added. Each feed added updates as its
-  group says. Credentials are
+  out and names them, but for the discontinued ones, and a group with none left cannot be added. Where a person has their own
+  version of a feed, a group's list gets that version, also when the original could not be added, and the editor says so. Each
+  feed added updates as its group says. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
   that need an account and where one registers.
 - **The catalog's texts** are pfBlockerNG's: what a group is, what there is to know of a group or a feed, and the names of

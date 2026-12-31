@@ -489,6 +489,101 @@ describe('PfbFeedsScreen', () => {
     expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
   });
 
+  it('takes your own version of a feed into a group\'s new list, and says so', async () => {
+    let body: Partial<PfbIPList> = {};
+    const mine: PfbFeed = { ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc' };
+    routes({
+      // The original is there too, and so are versions of feeds that cannot be added themselves, and one of the other family. Two feeds have
+      // a second version, and one version has the name of its original, which is not there.
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, mine, { ...mine, id: 'copy-2', name: 'My_second' }, { ...mine, id: 'copy-gone', name: 'My_gone', catalogFeed: 'id-gone' }, { ...mine, id: 'copy-q', name: 'My_q', catalogFeed: 'id-q' }, { ...mine, id: 'copy-6', name: 'My_six', family: 'ipv6', catalogFeed: 'id-cins' }, { ...mine, id: 'copy-c', name: 'CINS_army', catalogFeed: 'id-cins' }, { ...mine, id: 'copy-c2', name: 'My_cins', catalogFeed: 'id-cins' }),
+      'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: body, version: '9' }); },
+    });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    const drawer = await screen.findByRole('dialog');
+    const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
+    expect(notice).toHaveTextContent('Your own versions were added: My_block instead of ISC_Block, My_gone instead of Gone, My_q instead of QFeeds_Malware_IP, and CINS_army.');
+    expect(notice).toHaveTextContent('You have more than one version of ISC_Block and CINS_army. To use another one, remove the one that was added and pick it below.');
+    expect(notice).not.toHaveTextContent('Left out');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(body.entries).toBeDefined());
+    expect(body).toMatchObject({ name: 'PRI1', entries: has('copy', 'copy-gone', 'copy-q', 'copy-c') });
+  });
+
+  describe('a feed with several variants', () => {
+    const variant = (id: string, name: string) => ({ id, name, source: `https://bambenek.example/${name}` });
+    const own: PfbFeed = { ...feed, id: 'copy', name: 'Mine_Agr', catalogFeed: 'id-b' };
+    // What a new list of the group is made of, with the variant shown first.
+    const added = async (feeds: PfbFeed[], choose?: string, add: () => void = () => fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add as list' }))) => {
+      let body: Partial<PfbIPList> = {};
+      let created: string[] = [];
+      routes({
+        '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('id-a', 'BBC_C2'), variant('id-b', 'BBC_C2_Agr')] }] }] },
+        '/api/v1/config/pfblockerng/ipFeeds': saved(...feeds),
+        'POST /api/v1/config/changes': (init: RequestInit) => {
+          const values = JSON.parse(String(init.body)).operations.map((o: { value: { id: string } }) => o.value);
+          body = values.pop();
+          created = values.map((v: { id: string }) => v.id);
+          return jsonResponse(200, { savedVersion: '9', results: [] });
+        },
+        // Without a feed to create, the list is saved alone.
+        'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: body, version: '9' }); },
+      });
+      renderFeeds();
+      await screen.findByRole('table', { name: 'Feeds of PRI3' });
+      const choice = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Feed of Bambenek' });
+      const shown = choice.selectedOptions[0].text;
+      if (choose) fireEvent.change(choice, { target: { value: choose } });
+      add();
+      const drawer = await screen.findByRole('dialog');
+      const notice = within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent;
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+      await waitFor(() => expect(body.entries).toBeDefined());
+      return { shown, notice, entries: body.entries, created };
+    };
+
+    it('shows the one first that you have your own version of, and adds that version', async () => {
+      const { shown, notice, entries, created } = await added([own]);
+      expect(created).toEqual([]);
+      expect(shown).toBe('BBC_C2_Agr');
+      expect(notice).toContain('Your own version was added: Mine_Agr instead of BBC_C2_Agr.');
+      expect(notice).not.toContain('more than one version');
+      expect(entries).toEqual(has('copy'));
+    });
+
+    it('shows the one of your own version also beside another that is there', async () => {
+      expect(await added([{ ...feed, id: 'id-a', name: 'BBC_C2' }, own])).toMatchObject({ shown: 'BBC_C2_Agr', entries: has('copy') });
+    });
+
+    it('does not count the original as another version of your own', async () => {
+      const { notice, entries } = await added([{ ...feed, id: 'id-b', name: 'BBC_C2_Agr' }, own]);
+      expect(notice).toContain('Your own version was added: Mine_Agr instead of BBC_C2_Agr.');
+      expect(notice).not.toContain('more than one version');
+      expect(entries).toEqual(has('copy'));
+    });
+
+    it('shows the one that is there when you have no version of your own', async () => {
+      expect(await added([{ ...feed, id: 'id-b', name: 'BBC_C2_Agr' }])).toMatchObject({ shown: 'BBC_C2_Agr', entries: has('id-b') });
+    });
+
+    it('adds the one that you choose', async () => {
+      const { notice, entries, created } = await added([own], '0');
+      expect(notice).not.toContain('Your own version');
+      expect(entries).toEqual(has('id-a'));
+      expect(created).toEqual(['id-a']);
+    });
+
+    it('adds the original from its row, which names it', async () => {
+      const { entries, created } = await added([own], undefined, () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Add BBC_C2_Agr' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'To a new list' }));
+      });
+      expect(entries).toEqual(has('id-b'));
+      expect(created).toEqual(['id-b']);
+    });
+  });
+
   it('shows a viewer the catalog and the lists, and offers no change', async () => {
     routes();
     renderFeeds(['configuration.read']);
