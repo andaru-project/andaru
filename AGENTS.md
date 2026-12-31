@@ -5,6 +5,30 @@
 Once CI is green, request Leveret by posting a top-level comment containing only `@leveret-dev review`.
 Check the reviewed commit against the current head and triage findings like Codex findings.
 
+## Before building a fix
+
+Ask this on the issue first (owner, 2026-12-31): has anyone met the fault (a report, a failing CI run, a reproduction on
+a running box), or was it only traced by reading code? What must happen for it to occur where the code runs? What does
+the user lose, and does the system already put it right (a retry is refused, the next refresh corrects it)?
+
+- **Always build,** whatever stands below: a fault met in normal use, lost data or a lost secret, a firewall that fails
+  open, anything an outsider can reach (that goes to the coordinator first, see "Security findings").
+- **Else, if rare and harmless or put right by itself:** close as not planned with that reason; do not build, do not ask.
+- **A review finding in code the pull request did not touch** gets an issue only if it is on the "always build" list. No
+  fix of the fix of the fix.
+- **A warning** is one sentence in one place, not a matrix of variants.
+
+Do not build for:
+
+- a lost reply between the browser and the engine, or on a local socket, when a retry is refused or the page polls anyway;
+- the engine or Netplane failing to read its own files while it runs, root's regular files included: fail closed and
+  log, with no state of its own on a page; nor for parts of one process failing apart from each other;
+- two administrators changing the same thing in the same second;
+- a hand-edited or impossible stored value that no page, restore, import or API caller can produce;
+- defences for the public internet (own rate limiters, logging of guessed passwords) on a listener of the management
+  network, beyond the standard library's timeouts and connection limits; limits far above any size measured;
+- a test harness alone, in production code.
+
 ## Landing
 
 Every change reaches `main` through a pull request and GitHub's merge queue; nobody pushes to `main`. The queue tests
