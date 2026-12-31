@@ -249,13 +249,10 @@ func hostListeners(d *declaration) []hostListener {
 	}
 	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	out := []hostListener{
-		// Without the DNS service, systemd-resolved has it on addresses of its own (resolvedListens), which a socket on
-		// 127.0.0.1 binds beside.
-		{protocol: "tcp", port: 53, what: "DNS", offLoopback: d.DNS == nil}, {protocol: "udp", port: 53, what: "DNS", offLoopback: d.DNS == nil},
-		{protocol: "udp", port: 67, what: "DHCP", idle: len(d.DHCP) == 0, offLoopback: true},
-		{protocol: "udp", port: 547, what: "DHCPv6", idle: len(d.DHCP6) == 0, offLoopback: true},
-		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
-		{protocol: "udp", port: 68, what: "DHCP", offLoopback: true}, {protocol: "udp", port: 546, what: "DHCPv6", offLoopback: true},
+		// Reserved everywhere, whether or not the DNS service, a DHCP server or networkd's DHCP clients run: of the
+		// add-ons' own endpoints, only those with system access can have a port this low.
+		every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
+		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
 		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
 		at("udp", 323, "chrony", loopback, netip.IPv6Loopback()),
 	}
