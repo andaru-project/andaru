@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
@@ -250,7 +251,8 @@ func TestSNMPLLDPIDs(t *testing.T) {
 		{other, []byte("core01"), "core01"},
 		{other, []byte("Küche 1\x00"), "Küche 1"},
 		{other, nil, ""},
-		{other, six, "subtype-7:00:11:22:33:44:02"},
+		{other, []byte(" Gi0/1\r\n"), "Gi0/1"},
+		{other, six, "00:11:22:33:44:02"},
 		{other, []byte{0xff, 0xfe}, "subtype-7:ff:fe"},
 		{address, []byte{1, 192, 0, 2, 7}, "192.0.2.7"},
 		{address, append([]byte{2}, netip.MustParseAddr("2001:db8::7").AsSlice()...), "2001:db8::7"},
@@ -266,36 +268,50 @@ func TestSNMPLLDPIDs(t *testing.T) {
 	}
 }
 
-// Neither the chassis IDs nor the order of the neighbours change from poll to poll.
+// The order does not change from poll to poll. The columns and subtypes are the numbers of the LLDP-MIB.
 func TestSNMPLLDPNeighbours(t *testing.T) {
-	pdus := []gosnmp.SnmpPDU{}
-	for _, column := range []struct {
-		number int
-		value  func(i int) any
+	mac := func(last byte) []byte { return []byte("core0" + string(last)) } // text, if its subtype did not say otherwise
+	address := func(last byte) []byte { return []byte{1, 192, 0, 2, last} }
+	neighbours := []struct {
+		localPort      int
+		chassisSubtype int
+		chassis        []byte
+		portSubtype    int
+		port           []byte
+		name, wantedAs string
 	}{
-		{colLldpRemChassisIdSubtype, func(int) any { return lldpChassisIDAddress }},
-		{colLldpRemChassisId, func(int) any { return []byte{1, 192, 0, 2, 1} }},
-		{colLldpRemPortIdSubtype, func(int) any { return lldpPortIDAddress }},
-		{colLldpRemPortId, func(i int) any { return []byte{1, 192, 0, 2, byte(9 - i)} }},
-	} {
-		for i := range 8 {
+		{1, 4, mac('1'), 4, address(1), "b", "if1 b 63:6f:72:65:30:31 192.0.2.1"},
+		{1, 4, mac('1'), 4, address(2), "b", "if1 b 63:6f:72:65:30:31 192.0.2.2"},
+		{1, 4, mac('2'), 4, address(1), "b", "if1 b 63:6f:72:65:30:32 192.0.2.1"},
+		{1, 5, address(9), 3, mac('1'), "a", "if1 a 192.0.2.9 63:6f:72:65:30:31"},
+		{1, 4, mac('1'), 4, address(1), "", "if1  63:6f:72:65:30:31 192.0.2.1"},
+		{2, 7, []byte("core01"), 5, []byte("port12"), "c", "if2 c core01 port12"},
+	}
+	pdus, want := []gosnmp.SnmpPDU{}, []string{}
+	for column := range 10 {
+		for i, n := range neighbours {
+			value, ok := map[int]any{4: n.chassisSubtype, 5: n.chassis, 6: n.portSubtype, 7: n.port, 9: []byte(n.name)}[column]
+			if !ok {
+				continue
+			}
 			kind := gosnmp.OctetString
-			if _, ok := column.value(i).(int); ok {
+			if _, number := value.(int); number {
 				kind = gosnmp.Integer
 			}
-			pdus = append(pdus, gosnmp.SnmpPDU{Name: fmt.Sprintf("%s.%d.0.%d.%d", oidLldpRem, column.number, 1+i/4, i), Type: kind, Value: column.value(i)})
+			pdus = append(pdus, gosnmp.SnmpPDU{Name: fmt.Sprintf(".1.0.8802.1.1.2.1.4.1.1.%d.0.%d.%d", column, n.localPort, 9-i), Type: kind, Value: value})
 		}
 	}
-	got := []string{}
-	for _, n := range pollFixture(t, map[string][]gosnmp.SnmpPDU{oidLldpRem: pdus}).LLDP {
-		got = append(got, n.LocalLink+" "+n.ChassisID+" "+n.RemotePort)
+	for _, n := range neighbours {
+		want = append(want, n.wantedAs)
 	}
-	want := []string{}
-	for i := range 8 {
-		want = append(want, fmt.Sprintf("if%d 192.0.2.1 192.0.2.%d", 1+i/4, []int{6, 7, 8, 9, 2, 3, 4, 5}[i]))
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("neighbours %q, want %q", got, want)
+	for range 20 { // they come from a map
+		got := []string{}
+		for _, n := range pollFixture(t, map[string][]gosnmp.SnmpPDU{".1.0.8802.1.1.2.1.4.1.1": pdus}).LLDP {
+			got = append(got, strings.Join([]string{n.LocalLink, n.RemoteSysName, n.ChassisID, n.RemotePort}, " "))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("neighbours %q, want %q", got, want)
+		}
 	}
 }
 

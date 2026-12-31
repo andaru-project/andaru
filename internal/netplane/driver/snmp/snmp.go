@@ -625,9 +625,10 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	for _, n := range lldpAcc {
 		snap.LLDP = append(snap.LLDP, *n)
 	}
-	// Of two that lead to the same device, the topology takes the first.
+	// Of two that lead to the same device, the topology takes the first. One without a name often is a network card that
+	// speaks for itself, so it comes last.
 	slices.SortFunc(snap.LLDP, func(a, b model.LldpNeighbor) int {
-		return cmp.Or(cmp.Compare(a.LocalLink, b.LocalLink), cmp.Compare(a.RemoteSysName, b.RemoteSysName), cmp.Compare(a.ChassisID, b.ChassisID), cmp.Compare(a.RemotePort, b.RemotePort))
+		return cmp.Or(cmp.Compare(a.LocalLink, b.LocalLink), cmp.Compare(b.RemoteSysName, a.RemoteSysName), cmp.Compare(a.ChassisID, b.ChassisID), cmp.Compare(a.RemotePort, b.RemotePort))
 	})
 
 	// A failed base-port walk only matters for LLDP when a local port needed that mapping.
@@ -780,10 +781,10 @@ func pduString(p gosnmp.SnmpPDU) string {
 }
 
 // lldpID reads the ID of a neighbour or of its port. The subtype says what it is, as "port12" has six bytes like a MAC
-// address. Without one, only what is no text counts as an address. Other bytes come out as this firewall writes those of
-// its own neighbours.
+// address. Six bytes that are no text are one whatever it says. Other bytes come out as this firewall writes those of its
+// own neighbours.
 func lldpID(p gosnmp.SnmpPDU, subtype, macSubtype, addressSubtype uint64) string {
-	text := strings.TrimRight(pduString(p), "\x00")
+	text := strings.TrimFunc(pduString(p), func(r rune) bool { return r == 0 || unicode.IsSpace(r) })
 	raw, _ := p.Value.([]byte)
 	switch {
 	case subtype == macSubtype:
@@ -801,7 +802,7 @@ func lldpID(p gosnmp.SnmpPDU, subtype, macSubtype, addressSubtype uint64) string
 	if !strings.ContainsFunc(text, func(r rune) bool { return r == utf8.RuneError || !unicode.IsPrint(r) }) {
 		return text
 	}
-	if mac := pduMAC(p); subtype == 0 && mac != "" {
+	if mac := pduMAC(p); mac != "" {
 		return mac
 	}
 	return fmt.Sprintf("subtype-%d:%s", subtype, net.HardwareAddr(raw))
