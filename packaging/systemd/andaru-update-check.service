@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/bin/andaru realize update-check
 TimeoutStartSec=5min
-# 77: an update is on trial, which has the lock (internal/update, ExitTrial). The next try by the timer is hours away.
+# 77: an update is on trial, which has the lock, or that cannot be told (internal/update, ExitTrial). The next try by the timer is hours away.
 RestartForceExitStatus=77
 RestartSec=5min
 StandardOutput=journal
