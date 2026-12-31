@@ -3,6 +3,7 @@ import { MantineProvider } from '@mantine/core';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
 import { emptyFlow, emptyState, emptyTopology } from '../test/fleet';
 import { api, type Device, type NetworkState, type TargetConfig, type VLANFlow } from './api';
 import { FleetWorkspace } from './FleetWorkspace';
@@ -28,7 +29,7 @@ const answer = (failing: Name[]) => {
 const mount = (path: string, props: Partial<Parameters<typeof FleetWorkspace>[0]> = {}) => {
   cleanup();
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
-  render(<MantineProvider><MemoryRouter initialEntries={[path]}><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview {...props} /></MemoryRouter></MantineProvider>);
+  render(<MantineProvider><MemoryRouter initialEntries={[path]}><main><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview {...props} /></main></MemoryRouter></MantineProvider>);
 };
 const open = async (path: string, failing: Name[], props = {}) => {
   answer(failing);
@@ -101,18 +102,16 @@ describe('a page of which one read failed', () => {
     expect(said()).toEqual([]);
   });
 
-  it('keeps the focus: on the button when the read fails again, else on the heading of the page', async () => {
+  it.each(['on request', 'by the next poll'])('keeps the focus: on the button when the read fails again, else, read %s, on the heading of the page', async (how) => {
     answer(['topology']);
-    cleanup();
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
-    render(<MantineProvider><MemoryRouter initialEntries={['/']}><main><FleetWorkspace csrfToken="" canReadTargets canWrite onSessionLost={() => {}} overview /></main></MemoryRouter></MantineProvider>);
+    mount('/');
     const again = await screen.findByRole('button', { name: 'Try again' });
     act(() => again.focus());
     await act(async () => { fireEvent.click(again); });
     await waitFor(() => expect(again).toBeEnabled());
     expect(again).toHaveFocus();
     answer([]);
-    await act(async () => { fireEvent.click(again); });
+    await act(async () => { if (how === 'on request') fireEvent.click(again); else document.dispatchEvent(new Event('visibilitychange')); });
     await waitFor(() => expect(again).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
   });
@@ -200,9 +199,20 @@ describe('the list of the device connections', () => {
     expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
     answer([]);
     vi.mocked(api.getState).mockReturnValue(new Promise(() => {}));
+    act(() => screen.getByRole('button', { name: 'Try again' }).focus());
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Attic')).toBeInTheDocument();
     expect(said()).toEqual([]);
+    expect(screen.getByRole('heading', { name: 'Device connections' })).toHaveFocus();
+  });
+
+  it('says nothing when the read is refused for the sign-in: the page goes away, or the next poll reads', async () => {
+    answer([]);
+    vi.mocked(api.listTargets).mockRejectedValue(new ApiError(401, 'UNAUTHORIZED', 'Sign in.'));
+    const { result } = renderHook(() => useFleetData());
+    await act(() => result.current.refresh());
+    expect(api.listTargets).toHaveBeenCalledTimes(2);
+    expect(result.current.failed).toEqual({});
   });
 
   it('is not asked for by whoever may not see it', async () => {

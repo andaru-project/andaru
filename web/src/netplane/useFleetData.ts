@@ -138,7 +138,7 @@ export function useFleetData({
       };
       // The list of the devices to connect to waits for nothing else.
       const list = canReadTargets && read('targets', api.listTargets(opts), setTargetList).then((show) => {
-        if (gen !== refreshGen.current) return;
+        if (signedOut || gen !== refreshGen.current) return;
         show();
         setFailedTargets(missing.targets);
       });

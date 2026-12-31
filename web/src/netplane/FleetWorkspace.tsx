@@ -36,7 +36,6 @@ export interface FleetWorkspaceProps {
   onConnection?: (connected: boolean) => void;
 }
 
-
 // Standalone Netplane's paths from before its routes followed Andaru's.
 const oldPaths = ['topology', 'vlans', 'vlans/flow', 'devices', 'devices/:id', 'clients', 'diagnostics'];
 
