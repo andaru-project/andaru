@@ -31,6 +31,7 @@ const (
 	trafficFieldDestination msg.Key = "api.traffic.field.destination"
 	trafficFieldFamily      msg.Key = "api.traffic.field.family"
 	trafficFieldICMP        msg.Key = "api.traffic.field.icmp"
+	trafficFieldICMPType    msg.Key = "api.traffic.field.icmpType"
 	trafficFieldICMPv6      msg.Key = "api.traffic.field.icmpv6"
 	trafficFieldSrcPort     msg.Key = "api.traffic.field.srcPort"
 	trafficFieldDstPort     msg.Key = "api.traffic.field.dstPort"
@@ -44,10 +45,11 @@ type trafficStore interface {
 }
 
 type trafficAPI struct {
-	store     trafficStore
-	stateDir  string
-	readLinks func(context.Context) ([]host.LinkStatus, error)
-	core      trafficsim.CoreClient
+	store      trafficStore
+	stateDir   string
+	readLinks  func(context.Context) ([]host.LinkStatus, error)
+	core       trafficsim.CoreClient
+	pfbWaiting func() bool
 }
 
 func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -79,33 +81,46 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	mode := cmp.Or(req.Mode, trafficsim.ModeSaved)
 	if mode != trafficsim.ModeSaved && mode != trafficsim.ModeLive {
-		writeTrafficValidation(w, r, []trafficsim.ValidationIssue{{Field: "mode", Code: "mode"}})
+		writeTrafficValidation(w, r, []trafficsim.ValidationIssue{{Field: "mode", Code: trafficsim.ValidationMode}})
 		return
 	}
 
-	saved, err := a.store.Snapshot(r.Context())
-	if err != nil {
-		writeConfigurationError(w, r, err)
-		return
-	}
+	var (
+		targetDecl           json.RawMessage
+		liveDecl             json.RawMessage
+		savedDiffersFromLive bool
+		pendingApply         bool
+	)
 
-	liveVersion, liveDecl, err := a.readLiveDeclaration(r.Context())
-	if err != nil {
-		slog.ErrorContext(r.Context(), "live configuration unavailable for traffic simulation", "error", err)
-		writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
-		return
-	}
-
-	var targetDecl json.RawMessage
 	switch mode {
 	case trafficsim.ModeLive:
-		if len(liveDecl) == 0 {
+		_, decl, pending, err := a.readLiveDeclaration(r.Context())
+		if err != nil {
+			slog.ErrorContext(r.Context(), "live configuration unavailable for traffic simulation", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
+			return
+		}
+		if len(decl) == 0 {
 			writeMessage(w, r, http.StatusConflict, "NO_LIVE_CONFIGURATION", msg.New(trafficNoLiveConfig))
 			return
 		}
-		targetDecl = liveDecl
+		targetDecl, liveDecl, pendingApply = decl, decl, pending
 	default:
+		saved, err := a.store.Snapshot(r.Context())
+		if err != nil {
+			writeConfigurationError(w, r, err)
+			return
+		}
 		targetDecl = saved.Value
+		liveVersion, decl, pending, err := a.readLiveDeclaration(r.Context())
+		if err != nil {
+			slog.WarnContext(r.Context(), "live configuration unavailable for saved traffic simulation; treating pfBlockerNG sets as changed", "error", err)
+			savedDiffersFromLive = true
+		} else {
+			liveDecl = decl
+			pendingApply = pending
+			savedDiffersFromLive = liveVersion == "" || liveVersion != saved.SavedVersion
+		}
 	}
 
 	var links []host.LinkStatus
@@ -132,7 +147,8 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	in := trafficsim.Input{
 		Declaration:          targetDecl,
 		LiveDeclaration:      liveDecl,
-		SavedDiffersFromLive: liveVersion == "" || liveVersion != saved.SavedVersion,
+		SavedDiffersFromLive: savedDiffersFromLive,
+		PfbWaiting:           pendingApply || (a.pfbWaiting != nil && a.pfbWaiting()),
 		LiveLinks:            links,
 		LiveLeases6:          leases6,
 		Leases6Available:     leasesAvailable,
@@ -153,16 +169,17 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, res)
 }
 
-func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (config.Version, json.RawMessage, error) {
+func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Version, decl json.RawMessage, pending bool, err error) {
 	if a.stateDir == "" {
-		return "", nil, nil
+		return "", nil, false, nil
 	}
 	p, all, err := generation.List(generation.Dir(a.stateDir))
 	if err != nil {
-		return "", nil, err
+		return "", nil, false, err
 	}
+	pending = p.Pending != nil
 	if p.Live == nil {
-		return "", nil, nil
+		return "", nil, pending, nil
 	}
 	for _, g := range all {
 		if g.ID != *p.Live || g.SavedVersion == "" || g.Standby {
@@ -170,11 +187,11 @@ func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (config.Version, j
 		}
 		v, err := a.store.Version(ctx, config.Version(g.SavedVersion))
 		if err != nil {
-			return "", nil, err
+			return "", nil, pending, err
 		}
-		return config.Version(g.SavedVersion), v.Value, nil
+		return config.Version(g.SavedVersion), v.Value, pending, nil
 	}
-	return "", nil, nil
+	return "", nil, pending, nil
 }
 
 func writeTrafficValidation(w http.ResponseWriter, r *http.Request, issues []trafficsim.ValidationIssue) {
@@ -201,25 +218,27 @@ func writeTrafficValidation(w http.ResponseWriter, r *http.Request, issues []tra
 
 func trafficFieldMessage(is trafficsim.ValidationIssue) *msg.Error {
 	switch is.Code {
-	case "mode":
+	case trafficsim.ValidationMode:
 		return msg.New(trafficFieldMode)
-	case "ingress":
+	case trafficsim.ValidationIngress:
 		return msg.New(trafficFieldIngress)
-	case "protocol":
+	case trafficsim.ValidationProtocol:
 		return msg.New(trafficFieldProtocol)
-	case "srcIp":
+	case trafficsim.ValidationSrcIP:
 		return msg.New(trafficFieldSrcIP)
-	case "destination":
+	case trafficsim.ValidationDestination:
 		return msg.New(trafficFieldDestination)
-	case "family":
+	case trafficsim.ValidationFamily:
 		return msg.New(trafficFieldFamily).With(map[string]any{"family": is.Params["family"]})
-	case "icmp":
+	case trafficsim.ValidationICMP:
 		return msg.New(trafficFieldICMP)
-	case "icmpv6":
+	case trafficsim.ValidationICMPType:
+		return msg.New(trafficFieldICMPType)
+	case trafficsim.ValidationICMPv6:
 		return msg.New(trafficFieldICMPv6)
-	case "srcPort":
+	case trafficsim.ValidationSrcPort:
 		return msg.New(trafficFieldSrcPort)
-	case "dstPort":
+	case trafficsim.ValidationDstPort:
 		return msg.New(trafficFieldDstPort)
 	default:
 		return msg.New(trafficInvalidRequest)

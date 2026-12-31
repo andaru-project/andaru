@@ -31,44 +31,20 @@ const (
 	SetReasonUnknown    SetReason = "unknown"
 )
 
-// FeedKind is how a feed in a set supplied an address.
-type FeedKind string
-
-const (
-	FeedKindFeed     FeedKind = "feed"
-	FeedKindGeoIP    FeedKind = "geoip"
-	FeedKindCustom   FeedKind = "custom"
-	FeedKindResolved FeedKind = "resolved"
-	FeedKindDNSBL    FeedKind = "dnsbl"
-	FeedKindUnknown  FeedKind = "unknown"
-)
-
 // ListedFeed is one feed that supplied an address to a set.
 type ListedFeed struct {
-	Feed  string   `json:"feed"`
-	Kind  FeedKind `json:"kind"`
-	Entry string   `json:"entry,omitempty"`
-}
-
-// ListedReputation is the Reputation /24 match on an address, when present.
-type ListedReputation struct {
-	Network string `json:"network"`
-	Feed    string `json:"feed,omitempty"`
-	Entry   string `json:"entry,omitempty"`
+	Feed  string `json:"feed"`
+	Entry string `json:"entry,omitempty"`
 }
 
 // ListedSet is what one applied set says of an address.
 type ListedSet struct {
-	Table      string
-	Class      string
-	State      SetState
-	Reason     SetReason
-	Entry      string
-	Expires    int64
-	Generation string
-	Pending    bool
-	Feeds      []ListedFeed
-	Reputation *ListedReputation
+	Table   string
+	State   SetState
+	Reason  SetReason
+	Entry   string
+	Pending bool
+	Feeds   []ListedFeed
 }
 
 // ListedAddress is what Core's applied IP sets say of one address.
@@ -76,7 +52,6 @@ type ListedAddress struct {
 	Address     netip.Addr
 	Sets        []ListedSet
 	Country     string
-	ASN         string
 	SetsUnknown bool
 }
 
@@ -89,30 +64,234 @@ func CombinedTable(class string, family int) string {
 	return "pfB_" + c + "_Aggregated_v" + strconv.Itoa(family)
 }
 
+// UnchangedTables returns the firewall table names whose Core-defining inputs are identical
+// between s (saved) and live. Any difference in global ingest/policy/extras/hooks/scripts/secrets
+// invalidates all tables so the simulator never treats stale live sets as authoritative.
+func (s *Settings) UnchangedTables(live *Settings) map[string]bool {
+	out := map[string]bool{}
+	if s == nil || live == nil {
+		return out
+	}
+	if globalSetKey(s) != globalSetKey(live) {
+		return out
+	}
+
+	reputationOn := s.IPSettings.Reputation.Max || s.IPSettings.Reputation.PMax || s.IPSettings.Reputation.DMax
+	for _, fam := range []string{"ipv4", "ipv6"} {
+		famNum := 4
+		if fam == "ipv6" {
+			famNum = 6
+		}
+		savedLists := enabledFamilyLists(s, fam)
+		liveLists := enabledFamilyLists(live, fam)
+
+		// Any change to exempt lists in a family can alter set membership across that family.
+		if !slices.Equal(exemptKeys(s, savedLists), exemptKeys(live, liveLists)) {
+			continue
+		}
+		// Reputation aggregates /24s across IPv4 lists, so any IPv4 list change can alter IPv4 sets.
+		if fam == "ipv4" && reputationOn && !slices.Equal(allListKeys(s, savedLists), allListKeys(live, liveLists)) {
+			continue
+		}
+
+		// Index live non-exempt lists by name and track per-class ordered non-alias sequences.
+		liveByName := make(map[string]string, len(liveLists))
+		liveNonAlias := map[string][]string{}
+		liveByClass := map[string][]string{}
+		for i := range liveLists {
+			l := &liveLists[i]
+			if !l.HasSet() {
+				continue
+			}
+			k := listSetKey(live, l)
+			liveByName[l.Name] = k
+			cls := l.class()
+			liveByClass[cls] = append(liveByClass[cls], k)
+			if !strings.HasPrefix(l.action(), "Alias_") {
+				liveNonAlias[cls] = append(liveNonAlias[cls], k)
+			}
+		}
+
+		savedNonAliasIdx := map[string]int{}
+		classDirty := map[string]bool{}
+		savedByClass := map[string][]string{}
+		for i := range savedLists {
+			l := &savedLists[i]
+			if !l.HasSet() {
+				continue
+			}
+			k := listSetKey(s, l)
+			cls := l.class()
+			savedByClass[cls] = append(savedByClass[cls], k)
+			if strings.HasPrefix(l.action(), "Alias_") {
+				if lk, ok := liveByName[l.Name]; ok && lk == k {
+					out[l.Table()] = true
+				}
+				continue
+			}
+			idx := savedNonAliasIdx[cls]
+			savedNonAliasIdx[cls] = idx + 1
+			liveSeq := liveNonAlias[cls]
+			if !classDirty[cls] && idx < len(liveSeq) && liveSeq[idx] == k {
+				out[l.Table()] = true
+			} else {
+				classDirty[cls] = true
+			}
+		}
+
+		for _, cls := range s.IPSettings.Combined {
+			if slices.Equal(savedByClass[cls], liveByClass[cls]) {
+				if tbl := CombinedTable(cls, famNum); tbl != "" {
+					out[tbl] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+func globalSetKey(s *Settings) string {
+	const redacted = "<redacted>"
+	hide := func(string) string { return redacted }
+	used := s.inUse()
+	doc := used.document(hide, DNSOff)
+
+	// killStates does not affect set membership.
+	policyIP := make(map[string]any, len(doc["policy/ip"]))
+	for k, v := range doc["policy/ip"] {
+		if k != "killStates" {
+			policyIP[k] = v
+		}
+	}
+
+	scripts := map[string]string{}
+	for _, own := range used.Scripts {
+		scripts[own.Name] = own.Content
+	}
+
+	var enabledHooks []Hook
+	for _, h := range s.Hooks {
+		if h.Enabled {
+			enabledHooks = append(enabledHooks, h)
+		}
+	}
+
+	// Global secret versions (proxy password, IPinfo token, MaxMind license key).
+	globalRefs := map[string]Secret{}
+	for path, ref := range used.Refs() {
+		if strings.HasPrefix(path, "/pfblockerng/ipSettings/") {
+			globalRefs[path] = ref
+		}
+	}
+
+	return encode([]any{
+		doc["ingest"],
+		policyIP,
+		doc["extras"],
+		scripts,
+		enabledHooks,
+		globalRefs,
+	})
+}
+
+func enabledFamilyLists(s *Settings, fam string) []IPList {
+	var out []IPList
+	for _, l := range s.IPLists {
+		if l.Enabled && l.Family == fam {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func exemptKeys(s *Settings, lists []IPList) []string {
+	var out []string
+	for i := range lists {
+		if lists[i].Action == "exempt" {
+			out = append(out, listSetKey(s, &lists[i]))
+		}
+	}
+	return out
+}
+
+func allListKeys(s *Settings, lists []IPList) []string {
+	out := make([]string, len(lists))
+	for i := range lists {
+		out[i] = listSetKey(s, &lists[i])
+	}
+	return out
+}
+
+// listSetKey hashes every Core-visible input of one enabled list (entries, Core action/class,
+// per-list cidrLimit, referenced feeds via s.feed, and referenced credential secret versions).
+func listSetKey(s *Settings, l *IPList) string {
+	const redacted = "<redacted>"
+	hide := func(string) string { return redacted }
+
+	lCopy := *l
+	lCopy.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e Entry) bool { return !e.Enabled })
+
+	type feedProjection struct {
+		Feed    map[string]any    `json:"feed"`
+		Secrets map[string]Secret `json:"secrets,omitempty"`
+	}
+	feeds := map[string]feedProjection{}
+	for _, e := range lCopy.Entries {
+		if e.Kind != "feed" {
+			continue
+		}
+		if _, done := feeds[e.Ref]; done {
+			continue
+		}
+		for _, f := range s.IPFeeds {
+			if f.ID != e.Ref {
+				continue
+			}
+			var sec map[string]Secret
+			if f.Credential != "" {
+				sec = s.set(f.Credential).Secrets
+			}
+			feeds[e.Ref] = feedProjection{
+				Feed:    s.feed(f, hide),
+				Secrets: sec,
+			}
+			break
+		}
+	}
+
+	cidrLimit := 0
+	if l.Family == "ipv4" {
+		cidrLimit = l.CIDRLimit
+	}
+	return encode([]any{
+		l.Name,
+		l.Family,
+		l.action(),
+		l.class(),
+		cidrLimit,
+		s.entries(&lCopy),
+		feeds,
+	})
+}
+
 type rawListedFeed struct {
 	Feed  string `json:"feed"`
-	Kind  string `json:"kind"`
 	Entry string `json:"entry"`
 }
 
 type rawListedSet struct {
-	Table      string            `json:"table"`
-	Class      string            `json:"class"`
-	State      string            `json:"state"`
-	Why        string            `json:"reason"`
-	Entry      string            `json:"entry"`
-	Expires    int64             `json:"expires"`
-	Generation string            `json:"generation"`
-	Pending    bool              `json:"pending"`
-	Feeds      []rawListedFeed   `json:"feeds"`
-	Reputation *ListedReputation `json:"reputation"`
+	Table   string          `json:"table"`
+	State   string          `json:"state"`
+	Why     string          `json:"reason"`
+	Entry   string          `json:"entry"`
+	Pending bool            `json:"pending"`
+	Feeds   []rawListedFeed `json:"feeds"`
 }
 
 type rawListedAddress struct {
 	Address string         `json:"address"`
 	Sets    []rawListedSet `json:"sets"`
 	Country string         `json:"country"`
-	ASN     string         `json:"asn"`
 	Unknown []string       `json:"unknown"`
 }
 
@@ -144,23 +323,6 @@ func mapSetReason(raw string) SetReason {
 	}
 }
 
-func mapFeedKind(raw string) FeedKind {
-	switch raw {
-	case "feed":
-		return FeedKindFeed
-	case "geoip":
-		return FeedKindGeoIP
-	case "custom":
-		return FeedKindCustom
-	case "resolved":
-		return FeedKindResolved
-	case "dnsbl":
-		return FeedKindDNSBL
-	default:
-		return FeedKindUnknown
-	}
-}
-
 func mapListedAddress(raw rawListedAddress) (ListedAddress, error) {
 	addr, err := netip.ParseAddr(raw.Address)
 	if err != nil {
@@ -169,7 +331,6 @@ func mapListedAddress(raw rawListedAddress) (ListedAddress, error) {
 	out := ListedAddress{
 		Address:     addr.Unmap(),
 		Country:     raw.Country,
-		ASN:         raw.ASN,
 		SetsUnknown: slices.Contains(raw.Unknown, "sets"),
 	}
 	for _, rs := range raw.Sets {
@@ -179,18 +340,14 @@ func mapListedAddress(raw rawListedAddress) (ListedAddress, error) {
 			reason = SetReasonUnknown
 		}
 		ls := ListedSet{
-			Table:      rs.Table,
-			Class:      rs.Class,
-			State:      state,
-			Reason:     reason,
-			Entry:      rs.Entry,
-			Expires:    rs.Expires,
-			Generation: rs.Generation,
-			Pending:    rs.Pending,
-			Reputation: rs.Reputation,
+			Table:   rs.Table,
+			State:   state,
+			Reason:  reason,
+			Entry:   rs.Entry,
+			Pending: rs.Pending,
 		}
 		for _, rf := range rs.Feeds {
-			ls.Feeds = append(ls.Feeds, ListedFeed{Feed: rf.Feed, Kind: mapFeedKind(rf.Kind), Entry: rf.Entry})
+			ls.Feeds = append(ls.Feeds, ListedFeed{Feed: rf.Feed, Entry: rf.Entry})
 		}
 		out.Sets = append(out.Sets, ls)
 	}
@@ -340,30 +497,42 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 		out.Qtype = qtype
 	}
 
+	var answerAddrs []netip.Addr
+	sawIPLists := false
+
 	for _, seg := range raw.Segments {
 		switch seg.ID {
 		case "firewall":
 			// Andaru evaluates the firewall itself with fwsim.
 			continue
 		case "ip_lists":
-			// Extract resolved/withheld addresses and their set memberships only; never take Core's ip_lists verdict.
+			// ip_lists is authoritative for resolved/withheld addresses and their set memberships.
+			// Core's ip_lists verdict is never used as a firewall verdict.
+			sawIPLists = true
+			out.Addresses = nil
+			out.Listed = nil
 			switch seg.Code {
 			case "not_resolved":
 				out.AddressesKnown = false
 			case "no_address":
 				out.AddressesKnown = true
 			default:
+				if len(seg.Details) == 0 {
+					out.AddressesKnown = false
+					continue
+				}
 				var addrs []rawListedAddress
-				if len(seg.Details) > 0 && json.Unmarshal(seg.Details, &addrs) == nil {
-					out.AddressesKnown = true
-					for _, ra := range addrs {
-						mapped, err := mapListedAddress(ra)
-						if err != nil {
-							return DNSSimulateResult{}, err
-						}
-						out.Listed = append(out.Listed, mapped)
-						out.Addresses = append(out.Addresses, mapped.Address)
+				if err := json.Unmarshal(seg.Details, &addrs); err != nil {
+					return DNSSimulateResult{}, errors.New("SimulateTraffic: ip_lists details do not read")
+				}
+				out.AddressesKnown = len(addrs) > 0
+				for _, ra := range addrs {
+					mapped, err := mapListedAddress(ra)
+					if err != nil {
+						return DNSSimulateResult{}, err
 					}
+					out.Listed = append(out.Listed, mapped)
+					out.Addresses = append(out.Addresses, mapped.Address)
 				}
 			}
 			continue
@@ -406,20 +575,21 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 					}
 					step.Params["addresses"] = strings.Join(ans.Addresses, ", ")
 					step.Params["count"] = len(ans.Addresses)
-				}
-				if !out.AddressesKnown && len(ans.Addresses) > 0 {
 					for _, s := range ans.Addresses {
 						if a, err := netip.ParseAddr(s); err == nil {
-							out.Addresses = append(out.Addresses, a.Unmap())
+							answerAddrs = append(answerAddrs, a.Unmap())
 						}
-					}
-					if len(out.Addresses) > 0 {
-						out.AddressesKnown = true
 					}
 				}
 			}
 		}
 		out.Steps = append(out.Steps, step)
+	}
+
+	// Fall back to answer addresses only when Core sent no ip_lists segment.
+	if !sawIPLists && len(answerAddrs) > 0 {
+		out.Addresses = answerAddrs
+		out.AddressesKnown = true
 	}
 	return out, nil
 }
@@ -547,14 +717,16 @@ var dnsSegmentCodes = map[string]struct {
 
 // allowedDNSParams bounds which Core segment parameters are forwarded to callers.
 var allowedDNSParams = map[string]bool{
-	"policy": true,
-	"rule":   true,
-	"rcode":  true,
-	"route":  true,
-	"match":  true,
-	"feed":   true,
-	"permit": true,
-	"by":     true,
+	"policy":  true,
+	"rule":    true,
+	"rcode":   true,
+	"route":   true,
+	"match":   true,
+	"feed":    true,
+	"permit":  true,
+	"by":      true,
+	"because": true,
+	"state":   true,
 }
 
 func mapDNSSegment(rawID, rawStatus, rawCode string, rawParams map[string]string, rawDetails json.RawMessage) DNSStep {

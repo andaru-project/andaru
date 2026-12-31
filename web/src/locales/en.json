@@ -2584,6 +2584,7 @@
   "engine.api.traffic.field.dstPort": "Destination port must be between 1 and 65535.",
   "engine.api.traffic.field.family": "Destination IP must match the source address family (IPv{family}).",
   "engine.api.traffic.field.icmp": "ICMP requires IPv4 addresses.",
+  "engine.api.traffic.field.icmpType": "Select a valid ICMP type for the chosen protocol.",
   "engine.api.traffic.field.icmpv6": "ICMPv6 requires IPv6 addresses.",
   "engine.api.traffic.field.ingress": "Select a valid ingress interface.",
   "engine.api.traffic.field.mode": "Choose saved or live configuration.",

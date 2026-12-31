@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/pfBlockerNG/pfBlockerNG/go/fwsim"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // maxDomainTargets caps how many resolved IP addresses from one domain are simulated through fwsim.
@@ -84,14 +87,21 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		ResolveUpstream: req.ResolveUpstream,
 	})
 	if err != nil {
+		if errors.Is(err, pfblockerng.InvalidArgument) {
+			return Response{}, &ValidationError{Issues: []ValidationIssue{{Field: "destination", Code: ValidationDestination}}}
+		}
 		return domainCoreUnavailable(mode, target), nil
 	}
 
 	var dnsSteps []Step
 	dnsUnknown := false
+	resolveOff := false
 	for _, s := range dnsRes.Steps {
 		if s.Status == pfblockerng.DNSUnknown {
 			dnsUnknown = true
+		}
+		if s.Code == "dns.resolution.resolveOff" {
+			resolveOff = true
 		}
 		dnsSteps = append(dnsSteps, Step{
 			ID:     s.ID,
@@ -104,13 +114,16 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 
 	// Filter resolved addresses to the source IP family and deduplicate.
 	var addrs []netip.Addr
+	truncated := false
 	for _, a := range dnsRes.Addresses {
-		if a.Is4() == src.Is4() && !slices.Contains(addrs, a) {
-			addrs = append(addrs, a)
-			if len(addrs) == maxDomainTargets {
-				break
-			}
+		if a.Is4() != src.Is4() || slices.Contains(addrs, a) {
+			continue
 		}
+		if len(addrs) == maxDomainTargets {
+			truncated = true
+			break
+		}
+		addrs = append(addrs, a)
 	}
 
 	resp := Response{
@@ -121,6 +134,9 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		Warnings:   []Note{},
 		Steps:      dnsSteps,
 	}
+	if mode == ModeSaved && in.SavedDiffersFromLive {
+		resp.Warnings = append(resp.Warnings, Note{Code: "warning.liveDns"})
+	}
 
 	// No resolved addresses of this family.
 	if len(addrs) == 0 {
@@ -128,18 +144,20 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		case dnsRes.Blocked:
 			resp.Verdict = VerdictDrop
 			resp.VerdictCode = "label.dnsBlocked"
+			resp.DecidedBy = &ObjectRef{Collection: "dns"}
 			resp.Steps = append(resp.Steps, Step{
 				ID:     "verdict",
 				Stage:  StageVerdict,
 				Status: StatusBlocked,
 				Code:   "verdict.dnsBlocked",
 				Params: map[string]any{"target": resp.Target},
+				Ref:    resp.DecidedBy,
 			})
 		case !dnsRes.AddressesKnown || dnsUnknown:
 			resp.Verdict = VerdictUnknown
 			resp.VerdictCode = "label.unknown"
 			code := "verdict.dnsUnknown"
-			if !req.ResolveUpstream {
+			if resolveOff && !slices.ContainsFunc(dnsSteps, func(s Step) bool { return s.Status == StatusUnknown && s.ID != pfblockerng.DNSStepAnswer }) {
 				code = "verdict.dnsNotResolved"
 			}
 			resp.Steps = append(resp.Steps, Step{
@@ -163,10 +181,15 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 		return resp, nil
 	}
 
-	// Simulate each resolved address through fwsim.
+	// Share Core Update + LookupListed cache across resolved targets.
+	sharedCore := &coreCache{listed: make(map[netip.Addr]pfblockerng.ListedAddress, len(dnsRes.Listed))}
+	for _, la := range dnsRes.Listed {
+		sharedCore.listed[la.Address.Unmap()] = la
+	}
+
 	traces := make([]TargetTrace, 0, len(addrs))
 	for _, addr := range addrs {
-		tr, err := simulateAddress(ctx, mode, d, in, targetPfb, livePfb, req, src, addr, dnsRes.Listed)
+		tr, err := simulateAddress(ctx, mode, d, in, targetPfb, livePfb, req, src, addr, sharedCore)
 		if err != nil {
 			return Response{}, err
 		}
@@ -186,7 +209,14 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 	resp.FinalTuple = primary.FinalTuple
 	resp.FinalNote = primary.FinalNote
 	resp.DecidedBy = primary.DecidedBy
-	resp.Warnings = primary.Warnings
+	for _, w := range primary.Warnings {
+		if !slices.ContainsFunc(resp.Warnings, func(e Note) bool { return e.Code == w.Code && maps.Equal(e.Params, w.Params) }) {
+			resp.Warnings = append(resp.Warnings, w)
+		}
+	}
+	if truncated {
+		resp.Warnings = append(resp.Warnings, Note{Code: "warning.targetsTruncated", Params: map[string]any{"limit": maxDomainTargets}})
+	}
 	resp.Steps = append(resp.Steps, primary.Steps...)
 	if len(traces) > 1 {
 		resp.Targets = traces
@@ -196,25 +226,52 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 	case dnsRes.Blocked:
 		resp.Verdict = VerdictDrop
 		resp.VerdictCode = "label.dnsBlocked"
+		resp.DecidedBy = &ObjectRef{Collection: "dns"}
+		// Replace the appended firewall verdict step so the trace does not contradict the DNS block.
+		dnsVerdict := Step{
+			ID:     "verdict",
+			Stage:  StageVerdict,
+			Status: StatusBlocked,
+			Code:   "verdict.dnsBlocked",
+			Params: map[string]any{"target": resp.Target},
+			Ref:    resp.DecidedBy,
+		}
+		if n := len(resp.Steps); n > 0 && resp.Steps[n-1].Stage == StageVerdict {
+			resp.Steps[n-1] = dnsVerdict
+		} else {
+			resp.Steps = append(resp.Steps, dnsVerdict)
+		}
 	case dnsUnknown || slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict == VerdictUnknown }):
 		resp.Verdict = VerdictUnknown
 		resp.VerdictCode = "label.unknown"
 	case len(traces) == 1:
-		resp.Verdict = primary.Verdict
-		resp.VerdictCode = primary.VerdictCode
+		if truncated && primary.Verdict == VerdictAccept {
+			resp.Verdict = VerdictUnknown
+			resp.VerdictCode = "label.unknown"
+		} else {
+			resp.Verdict = primary.Verdict
+			resp.VerdictCode = primary.VerdictCode
+		}
 	default:
 		allAccept := !slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict != VerdictAccept })
+		anyAccept := slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict == VerdictAccept })
 		allSame := !slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict != traces[0].Verdict })
 		switch {
+		case allAccept && truncated:
+			resp.Verdict = VerdictUnknown
+			resp.VerdictCode = "label.unknown"
 		case allAccept:
 			resp.Verdict = VerdictAccept
 			resp.VerdictCode = "label.allowed"
 		case allSame:
 			resp.Verdict = traces[0].Verdict
 			resp.VerdictCode = traces[0].VerdictCode
-		default:
+		case anyAccept:
 			resp.Verdict = VerdictDrop
 			resp.VerdictCode = "label.someBlocked"
+		default:
+			resp.Verdict = VerdictDrop
+			resp.VerdictCode = "label.dropped"
 		}
 	}
 	return resp, nil
@@ -277,8 +334,8 @@ func mapDNSStatus(s pfblockerng.DNSStepStatus) StepStatus {
 	}
 }
 
-func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb, livePfb *pfblockerng.Settings, req Request, src, origDst netip.Addr, preListed []pfblockerng.ListedAddress) (TargetTrace, error) {
-	sc := newSimContext(ctx, mode, d, in, targetPfb, livePfb, req.IngressSegmentID, preListed)
+func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb, livePfb *pfblockerng.Settings, req Request, src, origDst netip.Addr, sharedCore *coreCache) (TargetTrace, error) {
+	sc := newSimContext(ctx, mode, d, in, targetPfb, livePfb, req.IngressSegmentID, sharedCore)
 
 	var srcPort, dstPort uint16
 	if req.Protocol == ProtoTCP || req.Protocol == ProtoUDP {
@@ -302,19 +359,12 @@ func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, t
 	if !sc.hasManagement {
 		sc.addWarning("warning.noManagement", nil)
 	}
-	if in.LiveStatusVersionMismatch {
-		sc.addWarning("warning.liveChanged", nil)
-	}
-	if sc.usedLiveDyn && in.SavedDiffersFromLive {
+	if mode == ModeSaved && sc.usedLiveDyn && in.SavedDiffersFromLive {
 		sc.addWarning("warning.liveDynamic", nil)
 	}
 
 	ingressRef := &ObjectRef{Collection: "segments", ID: sc.ingressSegment.ID, Name: sc.ingressSegment.Name}
-	ingressZone := sc.zoneBadge(sc.ingressSegment.Zone)
-	zName := sc.ingressSegment.Zone
-	if ingressZone != nil {
-		zName = ingressZone.Name
-	}
+	ingressZone, zName := sc.zoneBadge(sc.ingressSegment.Zone)
 	ingressStep := Step{
 		ID:     "ingress",
 		Stage:  StageIngress,
@@ -376,301 +426,299 @@ func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, t
 		return TargetTrace{}, fmt.Errorf("fwsim.Simulate: %w", err)
 	}
 
-	return sc.translateResult(req, src, srcPort, origDst, dstPort, icmpTypeNorm, origTuple, ingressStep, simRes), nil
+	tb := traceBuilder{
+		sc:           sc,
+		req:          req,
+		origSrc:      src,
+		origSrcPort:  srcPort,
+		origDst:      origDst,
+		origDstPort:  dstPort,
+		icmpTypeNorm: icmpTypeNorm,
+		origTuple:    origTuple,
+		chain:        ChainNone,
+		finalSrc:     src,
+		finalDst:     origDst,
+		finalDstPort: dstPort,
+		steps:        []Step{ingressStep},
+	}
+	return tb.build(simRes), nil
 }
 
-func (sc *simContext) translateResult(
-	req Request,
-	origSrc netip.Addr, origSrcPort uint16,
-	origDst netip.Addr, origDstPort uint16,
-	icmpTypeNorm, origTuple string,
-	ingressStep Step,
-	res fwsim.Result,
-) TargetTrace {
-	steps := []Step{ingressStep}
-	var (
-		hasPrerouting bool
-		didDNAT       bool
-		chain         = ChainNone
-		egressSegName string
-		finalDst      = origDst
-		finalDstPort  = origDstPort
-		finalSrc      = origSrc
-		finalNote     *Note
-		decidedBy     *ObjectRef
-		filterLogged  bool
-		filterReset   bool
-		routeStopped  bool
-		stopMeta      ruleMeta
-		unknownWhy    string
-		unknownMeta   ruleMeta
-		unknownSets   []fwsim.InSet
-	)
+type traceBuilder struct {
+	sc           *simContext
+	req          Request
+	origSrc      netip.Addr
+	origSrcPort  uint16
+	origDst      netip.Addr
+	origDstPort  uint16
+	icmpTypeNorm string
+	origTuple    string
 
+	steps         []Step
+	hasPrerouting bool
+	didDNAT       bool
+	chain         Chain
+	egressSegName string
+	finalSrc      netip.Addr
+	finalDst      netip.Addr
+	finalDstPort  uint16
+	finalNote     *Note
+	decidedBy     *ObjectRef
+	filterLogged  bool
+	filterReset   bool
+	routeStopped  bool
+	stopMeta      ruleMeta
+	unknownWhy    string
+	unknownMeta   ruleMeta
+	unknownSets   []fwsim.InSet
+}
+
+func (tb *traceBuilder) build(res fwsim.Result) TargetTrace {
 	for _, s := range res.Steps {
-		meta := sc.meta[s.Rule]
+		meta := tb.sc.meta[s.Rule]
 		switch s.Point {
 		case fwsim.Ingress:
-			if s.Rule == "" && s.Why == "" {
-				continue
-			}
-			hasPrerouting = true
-			if s.Why != "" {
-				unknownWhy = s.Why
-				unknownMeta = meta
-				unknownSets = s.Sets
-				decidedBy = meta.ref
-				steps = append(steps, sc.unknownStep("prerouting", StagePrerouting, s.Why, meta, s.Sets))
-				break
-			}
-			if s.Action == fwsim.Drop {
-				decidedBy = meta.ref
-				stopMeta = meta
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusDrop,
-					Code:   meta.code,
-					Params: meta.params,
-					Ref:    meta.ref,
-				})
-				break
-			}
-			if meta.noRedirect {
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusPass,
-					Code:   meta.code,
-					Params: meta.params,
-					Ref:    meta.ref,
-				})
-				break
-			}
-			// Translation occurred.
-			didDNAT = true
-			if s.After.Dst.Addr.IsValid() {
-				finalDst = s.After.Dst.Addr
-			}
-			if s.After.Dst.Port.First != 0 {
-				finalDstPort = s.After.Dst.Port.First
-			}
-			switch {
-			case meta.oneToOne:
-				code := "prerouting.oneToOne"
-				if meta.reflected {
-					code = "prerouting.oneToOneReflect"
-				}
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusTransform,
-					Code:   code,
-					Params: map[string]any{"address": finalDst.String()},
-					Ref:    meta.ref,
-					Tuple:  fmt.Sprintf("%s → %s", origDst.String(), finalDst.String()),
-				})
-			case meta.toSelf:
-				code := "prerouting.redirect"
-				if meta.reflected {
-					code = "prerouting.reflectRedirect"
-				}
-				if finalDstPort != origDstPort {
-					code += "Port"
-				}
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusTransform,
-					Code:   code,
-					Params: map[string]any{"address": finalDst.String(), "port": int(finalDstPort)},
-					Ref:    meta.ref,
-					Tuple:  fmt.Sprintf("%s → %s", formatEndpoint(origDst, origDstPort), formatEndpoint(finalDst, finalDstPort)),
-				})
-			default:
-				code := "prerouting.translated"
-				if meta.reflected {
-					code = "prerouting.reflectTranslated"
-				}
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusTransform,
-					Code:   code,
-					Params: map[string]any{"endpoint": formatEndpoint(finalDst, finalDstPort)},
-					Ref:    meta.ref,
-					Tuple:  fmt.Sprintf("%s → %s", formatEndpoint(origDst, origDstPort), formatEndpoint(finalDst, finalDstPort)),
-				})
-			}
-
+			tb.handleIngress(s, meta)
 		case fwsim.Routing:
-			if !hasPrerouting {
-				hasPrerouting = true
-				code := "prerouting.none"
-				if !sc.hasManagement {
-					code = "prerouting.skipped"
-				}
-				steps = append(steps, Step{
-					ID:     "prerouting",
-					Stage:  StagePrerouting,
-					Status: StatusInfo,
-					Code:   code,
-				})
-			}
-			if s.Why != "" {
-				unknownWhy = s.Why
-				unknownMeta = meta
-				decidedBy = meta.ref
-				steps = append(steps, sc.unknownStep("routing", StageRouting, s.Why, meta, s.Sets))
-				break
-			}
-			if len(s.Routes) > 0 && s.Routes[0].Kind == fwsim.RouteNone {
-				routeStopped = true
-				stopMeta = meta
-				decidedBy = meta.ref
-				code := meta.code
-				params := meta.params
-				if meta.proxyArp {
-					code = "routing.proxyArp"
-					stopMeta.verdictCode = "verdict.proxyArp"
-					if didDNAT {
-						code = "routing.proxyArpTranslated"
-						stopMeta.verdictCode = "verdict.proxyArpTranslated"
-					}
-					params = map[string]any{
-						"address": finalDst.String(),
-						"name":    meta.proxyArpName,
-						"entry":   meta.proxyArpAddr,
-					}
-				}
-				steps = append(steps, Step{
-					ID:     "routing",
-					Stage:  StageRouting,
-					Status: StatusDrop,
-					Code:   code,
-					Params: params,
-					Ref:    meta.ref,
-				})
-				break
-			}
-			if len(s.Routes) > 0 && s.Routes[0].Kind == fwsim.RouteLocal {
-				chain = ChainInput
-			} else {
-				chain = ChainForward
-				egressSegName = meta.outSegName
-			}
-			steps = append(steps, Step{
-				ID:         "routing",
-				Stage:      StageRouting,
-				Status:     StatusPass,
-				Code:       meta.code,
-				Params:     meta.params,
-				Ref:        meta.ref,
-				Zone:       meta.zone,
-				IsFirewall: meta.isFirewall,
-				NoteCode:   "routing.chain",
-				NoteParams: map[string]any{"chain": string(chain)},
-			})
-
+			tb.handleRouting(s, meta)
 		case fwsim.Local, fwsim.Forward:
-			if s.Why != "" {
-				unknownWhy = s.Why
-				unknownMeta = meta
-				unknownSets = s.Sets
-				decidedBy = meta.ref
-				steps = append(steps, sc.unknownStep("filter", StageFilter, s.Why, meta, s.Sets))
-				break
-			}
-			decidedBy = meta.ref
-			filterLogged = meta.logged
-			filterReset = s.Reset
-			steps = append(steps, sc.filterStep(s, meta, finalDstPort, icmpTypeNorm))
-
+			tb.handleFilter(s, meta)
 		case fwsim.Egress:
-			if s.Rule == "" {
-				// No SNAT/masquerade matched; emit info step for accepted forward traffic.
-				steps = append(steps, Step{
-					ID:     "postrouting",
-					Stage:  StagePostrouting,
-					Status: StatusInfo,
-					Code:   "postrouting.none",
-				})
-				continue
-			}
-			if s.Why != "" {
-				unknownWhy = s.Why
-				unknownMeta = meta
-				decidedBy = meta.ref
-				steps = append(steps, sc.unknownStep("postrouting", StagePostrouting, s.Why, meta, s.Sets))
-				break
-			}
-			if s.After.Src.Addr.IsValid() {
-				finalSrc = s.After.Src.Addr
-			}
-			switch {
-			case meta.oneToOne:
-				steps = append(steps, Step{
-					ID:     "postrouting",
-					Stage:  StagePostrouting,
-					Status: StatusTransform,
-					Code:   "postrouting.oneToOne",
-					Params: map[string]any{"address": finalSrc.String()},
-					Ref:    meta.ref,
-					Tuple:  fmt.Sprintf("%s → %s", origSrc.String(), finalSrc.String()),
-				})
-			case meta.hairpin:
-				steps = append(steps, Step{
-					ID:     "postrouting",
-					Stage:  StagePostrouting,
-					Status: StatusTransform,
-					Code:   "postrouting.hairpin",
-					Params: map[string]any{"address": finalSrc.String(), "segment": meta.outSegName},
-					Ref:    meta.ref,
-					Tuple:  fmt.Sprintf("%s → %s", origSrc.String(), finalSrc.String()),
-				})
-			case meta.masquerade:
-				if slices.Contains(s.Assumes, fwsim.AssumesSource) || !s.After.Src.Addr.IsValid() {
-					finalNote = &Note{Code: "postrouting.note", Params: map[string]any{"segment": meta.outSegName}}
-					steps = append(steps, Step{
-						ID:         "postrouting",
-						Stage:      StagePostrouting,
-						Status:     StatusTransform,
-						Code:       "postrouting.outboundDynamic",
-						Params:     map[string]any{"segment": meta.outSegName},
-						Ref:        meta.ref,
-						NoteCode:   "postrouting.outboundDynamicDetail",
-						NoteParams: map[string]any{"src": origSrc.String(), "segment": meta.outSegName},
-					})
-				} else {
-					steps = append(steps, Step{
-						ID:     "postrouting",
-						Stage:  StagePostrouting,
-						Status: StatusTransform,
-						Code:   "postrouting.outbound",
-						Params: map[string]any{"address": finalSrc.String(), "segment": meta.outSegName},
-						Ref:    meta.ref,
-						Tuple:  fmt.Sprintf("%s → %s", origSrc.String(), finalSrc.String()),
-					})
-				}
-			}
+			tb.handleEgress(s, meta)
 		}
 	}
 
 	// If forward passed and there were no Egress rules at all (e.g. IPv6 or manual outbound NAT), emit postrouting.none.
-	if chain == ChainForward && res.Verdict == fwsim.Passed && sc.hasManagement {
-		hasPost := slices.ContainsFunc(steps, func(st Step) bool { return st.Stage == StagePostrouting })
-		if !hasPost {
-			steps = append(steps, Step{
-				ID:     "postrouting",
-				Stage:  StagePostrouting,
-				Status: StatusInfo,
-				Code:   "postrouting.none",
-			})
+	if tb.chain == ChainForward && res.Verdict == fwsim.Passed && tb.sc.hasManagement {
+		if !slices.ContainsFunc(tb.steps, func(st Step) bool { return st.Stage == StagePostrouting }) {
+			tb.steps = append(tb.steps, Step{ID: "postrouting", Stage: StagePostrouting, Status: StatusInfo, Code: "postrouting.none"})
 		}
 	}
 
-	finalTuple := formatTuple(req.Protocol, finalSrc, origSrcPort, finalDst, finalDstPort, icmpTypeNorm)
+	finalTuple := formatTuple(tb.req.Protocol, tb.finalSrc, tb.origSrcPort, tb.finalDst, tb.finalDstPort, tb.icmpTypeNorm)
+	verdict, verdictCode, vStep := tb.buildVerdict(res.Verdict, finalTuple)
+	tb.steps = append(tb.steps, vStep)
 
+	return TargetTrace{
+		Address:       tb.origDst.String(),
+		Verdict:       verdict,
+		VerdictCode:   verdictCode,
+		Chain:         tb.chain,
+		OriginalTuple: tb.origTuple,
+		FinalTuple:    finalTuple,
+		FinalNote:     tb.finalNote,
+		DecidedBy:     tb.decidedBy,
+		Warnings:      nonNilNotes(tb.sc.warnings),
+		Steps:         tb.steps,
+	}
+}
+
+func (tb *traceBuilder) recordUnknown(id string, stage StepStage, s fwsim.Step, meta ruleMeta) {
+	tb.unknownWhy = s.Why
+	tb.unknownMeta = meta
+	tb.unknownSets = s.Sets
+	tb.decidedBy = meta.ref
+	tb.steps = append(tb.steps, tb.sc.unknownStep(id, stage, s.Why, meta, s.Sets))
+}
+
+func (tb *traceBuilder) handleIngress(s fwsim.Step, meta ruleMeta) {
+	if s.Rule == "" && s.Why == "" {
+		return
+	}
+	tb.hasPrerouting = true
+	if s.Why != "" {
+		tb.recordUnknown("prerouting", StagePrerouting, s, meta)
+		return
+	}
+	if s.Action == fwsim.Drop {
+		tb.decidedBy = meta.ref
+		tb.stopMeta = meta
+		tb.steps = append(tb.steps, Step{ID: "prerouting", Stage: StagePrerouting, Status: StatusDrop, Code: meta.code, Params: meta.params, Ref: meta.ref})
+		return
+	}
+	if meta.noRedirect {
+		tb.steps = append(tb.steps, Step{ID: "prerouting", Stage: StagePrerouting, Status: StatusPass, Code: meta.code, Params: meta.params, Ref: meta.ref})
+		return
+	}
+	tb.didDNAT = true
+	if s.After.Dst.Addr.IsValid() {
+		tb.finalDst = s.After.Dst.Addr
+	}
+	if s.After.Dst.Port.First != 0 {
+		tb.finalDstPort = s.After.Dst.Port.First
+	}
+	switch {
+	case meta.oneToOne:
+		code := "prerouting.oneToOne"
+		if meta.reflected {
+			code = "prerouting.oneToOneReflect"
+		}
+		tb.steps = append(tb.steps, Step{
+			ID:     "prerouting",
+			Stage:  StagePrerouting,
+			Status: StatusTransform,
+			Code:   code,
+			Params: map[string]any{"address": tb.finalDst.String()},
+			Ref:    meta.ref,
+			Tuple:  fmt.Sprintf("%s → %s", tb.origDst.String(), tb.finalDst.String()),
+		})
+	case meta.toSelf:
+		code := "prerouting.redirect"
+		if meta.reflected {
+			code = "prerouting.reflectRedirect"
+		}
+		if tb.finalDstPort != tb.origDstPort {
+			code += "Port"
+		}
+		tb.steps = append(tb.steps, Step{
+			ID:     "prerouting",
+			Stage:  StagePrerouting,
+			Status: StatusTransform,
+			Code:   code,
+			Params: map[string]any{"address": tb.finalDst.String(), "port": int(tb.finalDstPort)},
+			Ref:    meta.ref,
+			Tuple:  fmt.Sprintf("%s → %s", formatEndpoint(tb.origDst, tb.origDstPort), formatEndpoint(tb.finalDst, tb.finalDstPort)),
+		})
+	default:
+		code := "prerouting.translated"
+		if meta.reflected {
+			code = "prerouting.reflectTranslated"
+		}
+		tb.steps = append(tb.steps, Step{
+			ID:     "prerouting",
+			Stage:  StagePrerouting,
+			Status: StatusTransform,
+			Code:   code,
+			Params: map[string]any{"endpoint": formatEndpoint(tb.finalDst, tb.finalDstPort)},
+			Ref:    meta.ref,
+			Tuple:  fmt.Sprintf("%s → %s", formatEndpoint(tb.origDst, tb.origDstPort), formatEndpoint(tb.finalDst, tb.finalDstPort)),
+		})
+	}
+}
+
+func (tb *traceBuilder) handleRouting(s fwsim.Step, meta ruleMeta) {
+	if !tb.hasPrerouting {
+		tb.hasPrerouting = true
+		code := "prerouting.none"
+		if !tb.sc.hasManagement {
+			code = "prerouting.skipped"
+		}
+		tb.steps = append(tb.steps, Step{ID: "prerouting", Stage: StagePrerouting, Status: StatusInfo, Code: code})
+	}
+	if s.Why != "" {
+		tb.recordUnknown("routing", StageRouting, s, meta)
+		return
+	}
+	if len(s.Routes) > 0 && s.Routes[0].Kind == fwsim.RouteNone {
+		tb.routeStopped = true
+		tb.stopMeta = meta
+		tb.decidedBy = meta.ref
+		code := meta.code
+		params := meta.params
+		if meta.proxyArp {
+			code = "routing.proxyArp"
+			tb.stopMeta.verdictCode = "verdict.proxyArp"
+			if tb.didDNAT {
+				code = "routing.proxyArpTranslated"
+				tb.stopMeta.verdictCode = "verdict.proxyArpTranslated"
+			}
+			params = map[string]any{"address": tb.finalDst.String(), "name": meta.proxyArpName, "entry": meta.proxyArpAddr}
+		}
+		tb.steps = append(tb.steps, Step{ID: "routing", Stage: StageRouting, Status: StatusDrop, Code: code, Params: params, Ref: meta.ref})
+		return
+	}
+	if len(s.Routes) > 0 && s.Routes[0].Kind == fwsim.RouteLocal {
+		tb.chain = ChainInput
+	} else {
+		tb.chain = ChainForward
+		tb.egressSegName = meta.outSegName
+	}
+	tb.steps = append(tb.steps, Step{
+		ID:         "routing",
+		Stage:      StageRouting,
+		Status:     StatusPass,
+		Code:       meta.code,
+		Params:     meta.params,
+		Ref:        meta.ref,
+		Zone:       meta.zone,
+		IsFirewall: meta.isFirewall,
+		NoteCode:   "routing.chain",
+		NoteParams: map[string]any{"chain": string(tb.chain)},
+	})
+}
+
+func (tb *traceBuilder) handleFilter(s fwsim.Step, meta ruleMeta) {
+	if s.Why != "" {
+		tb.recordUnknown("filter", StageFilter, s, meta)
+		return
+	}
+	tb.decidedBy = meta.ref
+	tb.filterLogged = meta.logged
+	tb.filterReset = s.Reset
+	tb.steps = append(tb.steps, tb.sc.filterStep(s, meta, tb.finalDstPort, tb.icmpTypeNorm))
+}
+
+func (tb *traceBuilder) handleEgress(s fwsim.Step, meta ruleMeta) {
+	if s.Rule == "" {
+		tb.steps = append(tb.steps, Step{ID: "postrouting", Stage: StagePostrouting, Status: StatusInfo, Code: "postrouting.none"})
+		return
+	}
+	if s.Why != "" {
+		tb.recordUnknown("postrouting", StagePostrouting, s, meta)
+		return
+	}
+	if s.After.Src.Addr.IsValid() {
+		tb.finalSrc = s.After.Src.Addr
+	}
+	switch {
+	case meta.oneToOne:
+		tb.steps = append(tb.steps, Step{
+			ID:     "postrouting",
+			Stage:  StagePostrouting,
+			Status: StatusTransform,
+			Code:   "postrouting.oneToOne",
+			Params: map[string]any{"address": tb.finalSrc.String()},
+			Ref:    meta.ref,
+			Tuple:  fmt.Sprintf("%s → %s", tb.origSrc.String(), tb.finalSrc.String()),
+		})
+	case meta.hairpin:
+		tb.steps = append(tb.steps, Step{
+			ID:     "postrouting",
+			Stage:  StagePostrouting,
+			Status: StatusTransform,
+			Code:   "postrouting.hairpin",
+			Params: map[string]any{"address": tb.finalSrc.String(), "segment": meta.outSegName},
+			Ref:    meta.ref,
+			Tuple:  fmt.Sprintf("%s → %s", tb.origSrc.String(), tb.finalSrc.String()),
+		})
+	case meta.masquerade:
+		if slices.Contains(s.Assumes, fwsim.AssumesSource) || !s.After.Src.Addr.IsValid() {
+			tb.finalNote = &Note{Code: "postrouting.note", Params: map[string]any{"segment": meta.outSegName}}
+			tb.steps = append(tb.steps, Step{
+				ID:         "postrouting",
+				Stage:      StagePostrouting,
+				Status:     StatusTransform,
+				Code:       "postrouting.outboundDynamic",
+				Params:     map[string]any{"segment": meta.outSegName},
+				Ref:        meta.ref,
+				NoteCode:   "postrouting.outboundDynamicDetail",
+				NoteParams: map[string]any{"src": tb.origSrc.String(), "segment": meta.outSegName},
+			})
+		} else {
+			tb.steps = append(tb.steps, Step{
+				ID:     "postrouting",
+				Stage:  StagePostrouting,
+				Status: StatusTransform,
+				Code:   "postrouting.outbound",
+				Params: map[string]any{"address": tb.finalSrc.String(), "segment": meta.outSegName},
+				Ref:    meta.ref,
+				Tuple:  fmt.Sprintf("%s → %s", tb.origSrc.String(), tb.finalSrc.String()),
+			})
+		}
+	}
+}
+
+func (tb *traceBuilder) buildVerdict(v fwsim.Verdict, finalTuple string) (Verdict, string, Step) {
 	var (
 		verdict     Verdict
 		verdictCode string
@@ -678,81 +726,66 @@ func (sc *simContext) translateResult(
 		vStepCode   string
 		vStepParams map[string]any
 	)
-
-	switch res.Verdict {
+	switch v {
 	case fwsim.VerdictUnknown:
 		verdict = VerdictUnknown
 		verdictCode = "label.unknown"
 		vStepStatus = StatusUnknown
-		vStepCode, vStepParams = sc.unknownVerdict(unknownWhy, unknownMeta, unknownSets)
+		vStepCode, vStepParams = tb.sc.unknownVerdict(tb.unknownWhy, tb.unknownMeta, tb.unknownSets)
 	case fwsim.NoRoute:
 		verdict = VerdictNoRoute
 		verdictCode = "label.noRoute"
 		vStepStatus = StatusDrop
-		vStepCode = cmp.Or(stopMeta.verdictCode, "verdict.noRoute")
-		vStepParams = stopMeta.verdictParam
+		vStepCode = cmp.Or(tb.stopMeta.verdictCode, "verdict.noRoute")
+		vStepParams = tb.stopMeta.verdictParam
 	case fwsim.Passed:
 		verdict = VerdictAccept
 		verdictCode = "label.allowed"
 		vStepStatus = StatusAccept
-		if chain == ChainInput {
+		if tb.chain == ChainInput {
 			vStepCode = "verdict.delivered"
 		} else {
 			vStepCode = "verdict.forwarded"
-			vStepParams = map[string]any{"segment": egressSegName}
+			vStepParams = map[string]any{"segment": tb.egressSegName}
 		}
-		if filterLogged {
+		if tb.filterLogged {
 			vStepCode += "Logged"
 		}
 	case fwsim.Rejected:
 		verdict = VerdictReject
 		vStepStatus = StatusReject
-		if filterReset {
+		if tb.filterReset {
 			verdictCode = "label.rejectedRst"
 			vStepCode = "verdict.rejectedRst"
 		} else {
 			verdictCode = "label.rejected"
 			vStepCode = "verdict.rejected"
 		}
-		if filterLogged {
+		if tb.filterLogged {
 			vStepCode += "Logged"
 		}
 	default: // Blocked
 		verdict = VerdictDrop
 		verdictCode = "label.dropped"
 		vStepStatus = StatusDrop
-		if !routeStopped && stopMeta.verdictCode != "" {
-			vStepCode = stopMeta.verdictCode
-			vStepParams = stopMeta.verdictParam
+		if !tb.routeStopped && tb.stopMeta.verdictCode != "" {
+			vStepCode = tb.stopMeta.verdictCode
+			vStepParams = tb.stopMeta.verdictParam
 		} else {
 			vStepCode = "verdict.dropped"
-			if filterLogged {
+			if tb.filterLogged {
 				vStepCode = "verdict.droppedLogged"
 			}
 		}
 	}
-
-	steps = append(steps, Step{
+	return verdict, verdictCode, Step{
 		ID:     "verdict",
 		Stage:  StageVerdict,
 		Status: vStepStatus,
 		Code:   vStepCode,
 		Params: vStepParams,
-		Ref:    decidedBy,
+		Ref:    tb.decidedBy,
 		Tuple:  finalTuple,
-	})
-
-	return TargetTrace{
-		Address:       origDst.String(),
-		Verdict:       verdict,
-		VerdictCode:   verdictCode,
-		Chain:         chain,
-		OriginalTuple: origTuple,
-		FinalTuple:    finalTuple,
-		FinalNote:     finalNote,
-		DecidedBy:     decidedBy,
-		Warnings:      nonNilNotes(sc.warnings),
-		Steps:         steps,
 	}
 }
 
@@ -772,7 +805,7 @@ func (sc *simContext) filterStep(s fwsim.Step, meta ruleMeta, dstPort uint16, ic
 	if meta.pfbTable != "" {
 		code := "filter.pfbDenyInbound"
 		switch {
-		case meta.pfbAction == "permit":
+		case meta.pfbAction == render.ListPermit:
 			code = "filter.pfbPermit"
 		case meta.pfbDirection == "outbound" && s.Reset:
 			code = "filter.pfbDenyOutboundRst"
@@ -785,14 +818,7 @@ func (sc *simContext) filterStep(s fwsim.Step, meta ruleMeta, dstPort uint16, ic
 			"direction": meta.pfbDirection,
 		}
 		sc.attachPfbSetParams(params, s.Sets)
-		return Step{
-			ID:     "filter",
-			Stage:  StageFilter,
-			Status: status,
-			Code:   code,
-			Params: params,
-			Ref:    meta.ref,
-		}
+		return Step{ID: "filter", Stage: StageFilter, Status: status, Code: code, Params: params, Ref: meta.ref}
 	}
 
 	// User firewall rule decision.
@@ -816,14 +842,7 @@ func (sc *simContext) filterStep(s fwsim.Step, meta ruleMeta, dstPort uint16, ic
 			"action": actionCode,
 		}
 		sc.attachPfbSetParams(params, s.Sets)
-		return Step{
-			ID:     "filter",
-			Stage:  StageFilter,
-			Status: status,
-			Code:   code,
-			Params: params,
-			Ref:    meta.ref,
-		}
+		return Step{ID: "filter", Stage: StageFilter, Status: status, Code: code, Params: params, Ref: meta.ref}
 	}
 
 	// Fixed / management / auto port-forward / default policy rules.
@@ -836,14 +855,7 @@ func (sc *simContext) filterStep(s fwsim.Step, meta ruleMeta, dstPort uint16, ic
 			params["port"] = int(dstPort)
 		}
 	}
-	return Step{
-		ID:     "filter",
-		Stage:  StageFilter,
-		Status: status,
-		Code:   meta.code,
-		Params: params,
-		Ref:    meta.ref,
-	}
+	return Step{ID: "filter", Stage: StageFilter, Status: status, Code: meta.code, Params: params, Ref: meta.ref}
 }
 
 func (sc *simContext) attachPfbSetParams(params map[string]any, sets []fwsim.InSet) {
@@ -889,6 +901,12 @@ func (sc *simContext) unknownStep(id string, stage StepStage, why string, meta r
 			}
 			break
 		}
+		if aliasID, ok := strings.CutPrefix(is.Set, setPrefixAlias); ok {
+			if a, exists := sc.addrsByID[aliasID]; exists {
+				params["alias"] = a.Name
+			}
+			break
+		}
 	}
 	if meta.pfbListName != "" {
 		params["list"] = meta.pfbListName
@@ -909,6 +927,8 @@ func (sc *simContext) unknownStep(id string, stage StepStage, why string, meta r
 		code = "unknown.setsUnknown"
 	case whyRedirectDynamic:
 		code = "unknown.redirectDynamic"
+	case whyDynamicAlias:
+		code = "unknown.dynamicAlias"
 	case fwsim.WhySourcePort:
 		code = "unknown.sourcePort"
 	case fwsim.WhyPort:
@@ -916,14 +936,7 @@ func (sc *simContext) unknownStep(id string, stage StepStage, why string, meta r
 	case fwsim.WhyAddress:
 		code = "unknown.address"
 	}
-	return Step{
-		ID:     id,
-		Stage:  stage,
-		Status: StatusUnknown,
-		Code:   code,
-		Params: params,
-		Ref:    meta.ref,
-	}
+	return Step{ID: id, Stage: stage, Status: StatusUnknown, Code: code, Params: params, Ref: meta.ref}
 }
 
 func (sc *simContext) unknownVerdict(why string, meta ruleMeta, sets []fwsim.InSet) (string, map[string]any) {
@@ -935,11 +948,7 @@ func cloneParams(src map[string]any) map[string]any {
 	if len(src) == 0 {
 		return map[string]any{}
 	}
-	out := make(map[string]any, len(src))
-	for k, v := range src {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(src)
 }
 
 func nonNilNotes(in []Note) []Note {

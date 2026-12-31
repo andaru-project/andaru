@@ -184,7 +184,7 @@ func TestValidation(t *testing.T) {
 		}
 		found := false
 		for _, is := range ve.Issues {
-			if is.Field == wantField && is.Code == wantCode {
+			if is.Field == wantField && is.Code == traffic.ValidationCode(wantCode) {
 				found = true
 			}
 		}

@@ -9,13 +9,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/pfblockerng/pfbtest"
 )
 
-func TestLookupListed(t *testing.T) {
+func startMockCore(t *testing.T, fn func(method string, body map[string]any) string) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "pfbsim")
 	if err != nil {
 		t.Fatal(err)
@@ -23,6 +25,33 @@ func TestLookupListed(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "api.sock")
 
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		ans := fn(strings.TrimPrefix(r.URL.Path, "/v1/"), body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(ans))
+	})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(l)
+	}()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		<-done
+	})
+	return sock
+}
+
+func TestLookupListed(t *testing.T) {
 	var gotMethod string
 	var gotBody map[string]any
 	answer := `{
@@ -30,40 +59,32 @@ func TestLookupListed(t *testing.T) {
 			{
 				"address": "198.51.100.10",
 				"country": "US",
-				"asn": "AS64500",
 				"unknown": [],
 				"sets": [
 					{
 						"table": "pfB_Block_v4",
-						"class": "deny",
 						"state": "held",
 						"entry": "198.51.100.0/24",
-						"generation": "7",
-						"feeds": [{"feed": "BadFeed", "kind": "feed", "entry": "198.51.100.0/24"}]
+						"feeds": [{"feed": "BadFeed", "entry": "198.51.100.0/24"}]
 					},
 					{
 						"table": "pfB_Open_v4",
-						"class": "deny",
 						"state": "unlocked",
-						"expires": 1900000000,
 						"entry": "198.51.100.10"
 					},
 					{
 						"table": "pfB_Exempted_v4",
-						"class": "deny",
 						"state": "exempt",
 						"entry": "198.51.100.10"
 					},
 					{
 						"table": "pfB_New_v4",
-						"class": "deny",
 						"state": "unknown",
 						"reason": "not_applied",
 						"pending": true
 					},
 					{
 						"table": "pfB_Future_v4",
-						"class": "deny",
 						"state": "brand_new_state_from_future_core"
 					}
 				]
@@ -76,18 +97,10 @@ func TestLookupListed(t *testing.T) {
 		]
 	}`
 
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = strings.TrimPrefix(r.URL.Path, "/v1/")
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(answer))
-	})}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	sock := startMockCore(t, func(method string, body map[string]any) string {
+		gotMethod, gotBody = method, body
+		return answer
+	})
 
 	c := pfblockerng.Client{Socket: sock}
 	got, err := c.LookupListed(t.Context(), []netip.Addr{
@@ -113,10 +126,10 @@ func TestLookupListed(t *testing.T) {
 	if len(first.Sets) != 5 {
 		t.Fatalf("sets len = %d, want 5", len(first.Sets))
 	}
-	if first.Sets[0].State != pfblockerng.SetHeld || len(first.Sets[0].Feeds) != 1 || first.Sets[0].Feeds[0].Kind != pfblockerng.FeedKindFeed {
+	if first.Sets[0].State != pfblockerng.SetHeld || len(first.Sets[0].Feeds) != 1 || first.Sets[0].Feeds[0].Feed != "BadFeed" {
 		t.Fatalf("held set mismatch: %+v", first.Sets[0])
 	}
-	if first.Sets[1].State != pfblockerng.SetUnlocked || first.Sets[1].Expires != 1900000000 {
+	if first.Sets[1].State != pfblockerng.SetUnlocked {
 		t.Fatalf("unlocked set mismatch: %+v", first.Sets[1])
 	}
 	if first.Sets[2].State != pfblockerng.SetExempt {
@@ -148,27 +161,12 @@ func TestLookupListedErrors(t *testing.T) {
 }
 
 func TestSimulateDNS(t *testing.T) {
-	dir, err := os.MkdirTemp("", "pfbsimdns")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "api.sock")
-
 	var gotBody map[string]any
 	var response string
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotBody = nil
-		_ = json.NewDecoder(r.Body).Decode(&gotBody)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(response))
-	})}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	sock := startMockCore(t, func(_ string, body map[string]any) string {
+		gotBody = body
+		return response
+	})
 
 	c := pfblockerng.Client{Socket: sock}
 
@@ -186,13 +184,13 @@ func TestSimulateDNS(t *testing.T) {
 			{"id": "future_segment", "status": "pass", "code": "future_pass"},
 			{"id": "layers", "status": "pass", "code": "unrecognized_core_code"},
 			{"id": "ip_lists", "status": "blocked", "code": "blocked", "details": [
-				{"address": "198.51.100.42", "unknown": [], "sets": [{"table": "pfB_Ads_v4", "class": "deny", "state": "held", "entry": "198.51.100.42/32"}]}
+				{"address": "198.51.100.42", "unknown": [], "sets": [{"table": "pfB_Ads_v4", "state": "held", "entry": "198.51.100.42/32"}]}
 			]},
 			{"id": "firewall", "status": "unknown", "code": "platform"}
 		]
 	}`
 	res, err := c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{
-		Target:          "https://ads.example/path",
+		Target:          "ads.example",
 		Client:          netip.MustParseAddr("192.168.1.50"),
 		Qtype:           "A",
 		ResolveUpstream: true,
@@ -226,13 +224,38 @@ func TestSimulateDNS(t *testing.T) {
 		t.Fatalf("unknown code must map to unknown: %+v", res.Steps[8])
 	}
 
-	// 2. resolveUpstream=false -> not_resolved
+	// 2. Normal answered query: answer precedes ip_lists, addresses must NOT be duplicated.
+	response = `{
+		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
+		"segments": [
+			{"id": "access", "status": "pass", "code": "allowed"},
+			{"id": "answer", "status": "pass", "code": "answered", "details": {"rcode": "NOERROR", "addresses": ["1.1.1.1"]}},
+			{"id": "ip_lists", "status": "pass", "code": "no_match", "details": [
+				{"address": "1.1.1.1", "unknown": [], "sets": []}
+			]},
+			{"id": "firewall", "status": "unknown", "code": "platform"}
+		]
+	}`
+	res, err = c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{
+		Target:          "example.com",
+		Client:          netip.MustParseAddr("192.168.1.50"),
+		Qtype:           "A",
+		ResolveUpstream: true,
+	})
+	if err != nil {
+		t.Fatalf("SimulateDNS normal: %v", err)
+	}
+	if !res.AddressesKnown || !slices.Equal(res.Addresses, []netip.Addr{netip.MustParseAddr("1.1.1.1")}) {
+		t.Fatalf("expected single address [1.1.1.1], got %v (known=%v)", res.Addresses, res.AddressesKnown)
+	}
+
+	// 3. answer carries sinkhole/redirect IP, but ip_lists says not_resolved: Addresses must stay empty and AddressesKnown=false.
 	response = `{
 		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
 		"segments": [
 			{"id": "access", "status": "pass", "code": "allowed"},
 			{"id": "resolution", "status": "skipped", "code": "resolve_off"},
-			{"id": "answer", "status": "unknown", "code": "unknown", "params": {"because": "resolution"}},
+			{"id": "answer", "status": "unknown", "code": "unknown", "params": {"because": "resolution", "state": "stopped"}, "details": {"addresses": ["0.0.0.0"]}},
 			{"id": "ip_lists", "status": "unknown", "code": "not_resolved"},
 			{"id": "firewall", "status": "unknown", "code": "platform"}
 		]
@@ -250,7 +273,82 @@ func TestSimulateDNS(t *testing.T) {
 		t.Fatalf("resolveUpstream = %v, want false", gotBody["resolveUpstream"])
 	}
 	if res.AddressesKnown || len(res.Addresses) != 0 {
-		t.Fatalf("expected unknown addresses when not_resolved: %+v", res)
+		t.Fatalf("not_resolved must clear answer addresses and set AddressesKnown=false: %+v", res)
+	}
+	ansStep := res.Steps[2]
+	if ansStep.Params["because"] != "resolution" || ansStep.Params["state"] != "stopped" {
+		t.Fatalf("expected because/state params forwarded, got %+v", ansStep.Params)
+	}
+
+	// 4. Malformed ip_lists details must return an error rather than silently yielding empty addresses.
+	response = `{
+		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
+		"segments": [
+			{"id": "answer", "status": "pass", "code": "answered"},
+			{"id": "ip_lists", "status": "pass", "code": "no_match", "details": {"unexpected":"object"}}
+		]
+	}`
+	if _, err := c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{Target: "example.com"}); err == nil {
+		t.Fatal("expected error for malformed ip_lists details")
+	}
+}
+
+func TestUnchangedTables(t *testing.T) {
+	read := func(raw string) *pfblockerng.Settings {
+		t.Helper()
+		s, err := pfblockerng.Read(json.RawMessage(raw))
+		if err != nil {
+			t.Fatalf("Read: %v", err)
+		}
+		return s
+	}
+
+	base := `{
+		"pfblockerng": {
+			"ipSettings": {"place": "listsFirst", "combined": ["deny"]},
+			"credentials": [{"id": "crd_1", "name": "FeedCred", "secrets": {"token": {"secret": "sec_1", "version": "v1"}}}],
+			"ipFeeds": [
+				{"id": "ipf_a", "name": "FeedA", "family": "ipv4", "kind": "custom", "state": "enabled", "text": "198.51.100.0/24", "credential": "crd_1"},
+				{"id": "ipf_b", "name": "FeedB", "family": "ipv4", "kind": "custom", "state": "enabled", "text": "203.0.113.0/24"}
+			],
+			"ipLists": [
+				{"id": "ipl_a", "name": "ListA", "enabled": true, "family": "ipv4", "action": "deny", "inbound": {}, "entries": [{"kind": "feed", "ref": "ipf_a", "enabled": true}]},
+				{"id": "ipl_b", "name": "ListB", "enabled": true, "family": "ipv4", "action": "deny", "outbound": {}, "entries": [{"kind": "feed", "ref": "ipf_b", "enabled": true}]},
+				{"id": "ipl_c", "name": "AliasC", "enabled": true, "family": "ipv4", "action": "alias", "contents": "deny", "entries": [{"kind": "feed", "ref": "ipf_b", "enabled": true}]}
+			]
+		}
+	}`
+	live := read(base)
+
+	// Identical: all tables including combined are unchanged.
+	same := live.UnchangedTables(live)
+	for _, tbl := range []string{"pfB_ListA_v4", "pfB_ListB_v4", "pfB_AliasC_v4", "pfB_Deny_Aggregated_v4"} {
+		if !same[tbl] {
+			t.Fatalf("expected %s unchanged when identical, got %v", tbl, same)
+		}
+	}
+
+	// Changing credential secret version of FeedA invalidates ListA, later non-alias ListB, and combined deny,
+	// while leaving independent AliasC (which only uses FeedB) unchanged.
+	credChanged := read(strings.ReplaceAll(base, `"version": "v1"`, `"version": "v2"`))
+	got := credChanged.UnchangedTables(live)
+	if got["pfB_ListA_v4"] || got["pfB_ListB_v4"] || got["pfB_Deny_Aggregated_v4"] {
+		t.Fatalf("cred version change on ListA must invalidate ListA, ListB, and combined: %v", got)
+	}
+	if !got["pfB_AliasC_v4"] {
+		t.Fatalf("independent AliasC should stay unchanged: %v", got)
+	}
+
+	// Adding an enabled Starlark hook invalidates every table.
+	hookAdded := read(strings.Replace(base, `"ipFeeds":`, `"hooks": [{"name":"hook_post_test.star","content":"x=1","timeout":10,"enabled":true}], "ipFeeds":`, 1))
+	if got := hookAdded.UnchangedTables(live); len(got) != 0 {
+		t.Fatalf("enabled hook change must invalidate all tables, got %v", got)
+	}
+
+	// Changing a global ingest field (blockPrivateHosts) invalidates every table.
+	ingestChanged := read(strings.Replace(base, `"combined": ["deny"]`, `"combined": ["deny"], "blockPrivateHosts": true`, 1))
+	if got := ingestChanged.UnchangedTables(live); len(got) != 0 {
+		t.Fatalf("ingest change must invalidate all tables, got %v", got)
 	}
 }
 

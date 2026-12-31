@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -32,13 +36,80 @@ func (f *fakeTrafficStore) Version(_ context.Context, id config.Version) (config
 	return config.VersionView{Value: f.versions[id]}, nil
 }
 
+func compileTrafficResponseSchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(jsonschema.SchemeURLLoader{})
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(openAPIDocument))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compiler.AddResource("https://andaru.invalid/api/v1/openapi.json", doc); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := compiler.Compile("https://andaru.invalid/api/v1/openapi.json#/components/schemas/TrafficSimulateResponse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return schema
+}
+
+func assertTrafficSchema(t *testing.T, schema *jsonschema.Schema, body []byte) {
+	t.Helper()
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("unmarshal response for schema check: %v", err)
+	}
+	if err := schema.Validate(v); err != nil {
+		t.Fatalf("response does not match TrafficSimulateResponse schema: %v\nbody=%s", err, body)
+	}
+}
+
 func TestTrafficSimulateAPI(t *testing.T) {
+	// Isolate host lease/prefix paths and clock for determinism.
+	oldLeasesRoot, oldPrefixesRoot, oldLeasesNow := leasesRoot, prefixesRoot, leasesNow
+	leasesRoot = t.TempDir()
+	prefixesRoot = t.TempDir()
+	leasesNow = func() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() {
+		leasesRoot, prefixesRoot, leasesNow = oldLeasesRoot, oldPrefixesRoot, oldLeasesNow
+	})
+
+	respSchema := compileTrafficResponseSchema(t)
+
 	stateDir := filepath.Join(t.TempDir(), "state")
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	const segLAN = "seg_00000002-0000-4000-8000-000000000002"
-	decl := json.RawMessage(`{
+
+	// Live version "1" allows LAN->WAN TCP/443 and has an enabled pfBlockerNG list.
+	liveDecl := json.RawMessage(`{
+		"links": [
+			{"id":"lnk_wan","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
+			{"id":"lnk_lan","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
+		],
+		"zones": [
+			{"id":"zon_wan","name":"WAN","color":"red"},
+			{"id":"zon_lan","name":"LAN","color":"green"}
+		],
+		"segments": [
+			{"id":"seg_wan","name":"WAN","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"dhcp"},"ipv6":{"mode":"none"}}},
+			{"id":"` + segLAN + `","name":"LAN","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}
+		],
+		"management": {"segment":"` + segLAN + `","allowedSources":[],"ssh":{"enabled":true,"port":22,"passwords":false}},
+		"nat": {"outbound":{"mode":"automatic"}},
+		"rules": [
+			{"id":"rul_out","name":"LAN out","enabled":true,"action":"accept","from":{"zones":["zon_lan"],"addresses":[]},"to":{"zones":["zon_wan"],"addresses":[]},"ports":["tcp/443"],"log":false}
+		],
+		"pfblockerng": {
+			"ipSettings": {"place": "listsFirst"},
+			"ipFeeds": [{"id":"ipf_1","name":"Bad","family":"ipv4","kind":"custom","state":"enabled","text":"198.51.100.1"}],
+			"ipLists": [{"id":"ipl_1","name":"BadList","enabled":true,"family":"ipv4","action":"deny","outbound":{},"entries":[{"kind":"feed","ref":"ipf_1","enabled":true}]}]
+		}
+	}`)
+	// Saved version "2" drops LAN->WAN TCP/443 (different from live "1").
+	savedDecl := json.RawMessage(`{
 		"links": [
 			{"id":"lnk_wan","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
 			{"id":"lnk_lan","name":"LAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}
@@ -54,16 +125,40 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		"management": {"segment":"` + segLAN + `","allowedSources":[],"ssh":{"enabled":true,"port":22,"passwords":false}},
 		"nat": {"outbound":{"mode":"automatic"}},
 		"rules": [
-			{"id":"rul_out","name":"LAN out","enabled":true,"action":"accept","from":{"zones":["zon_lan"],"addresses":[]},"to":{"zones":["zon_wan"],"addresses":[]},"ports":["tcp/443"],"log":false}
+			{"id":"rul_drop","name":"Block out","enabled":true,"action":"drop","from":{"zones":["zon_lan"],"addresses":[]},"to":{"zones":["zon_wan"],"addresses":[]},"ports":["tcp/443"],"log":false}
 		]
 	}`)
-	ver := config.Version("1")
-	store := &fakeTrafficStore{head: ver, versions: map[config.Version]json.RawMessage{ver: decl}}
+
+	verLive := config.Version("1")
+	verSaved := config.Version("2")
+	store := &fakeTrafficStore{
+		head: verSaved,
+		versions: map[config.Version]json.RawMessage{
+			verLive:  liveDecl,
+			verSaved: savedDecl,
+		},
+	}
 
 	core := pfbtest.New(t)
+	core.Answer["GetUpdate"] = `{"running":false,"pendingApply":false}`
+	core.Answer["LookupListed"] = `{"addresses":[{"address":"1.1.1.1","sets":[],"unknown":[]}]}`
+
+	waiting := false
+	liveLinks := []host.LinkStatus{{
+		Name:             "eth0",
+		LinkType:         "ether",
+		PermanentAddress: "52:54:00:aa:bb:01",
+		Addresses:        []host.AddressStatus{{Family: "ipv4", Address: "203.0.113.2", PrefixLength: 24, Scope: "global"}},
+	}}
 	h := newHandlerWithDeps(handlerDeps{
-		readLinks:  func(context.Context) ([]host.LinkStatus, error) { return nil, nil },
-		trafficAPI: &trafficAPI{store: store, stateDir: stateDir, readLinks: func(context.Context) ([]host.LinkStatus, error) { return nil, nil }, core: pfblockerng.Client{Socket: core.Socket}},
+		readLinks: func(context.Context) ([]host.LinkStatus, error) { return liveLinks, nil },
+		trafficAPI: &trafficAPI{
+			store:      store,
+			stateDir:   stateDir,
+			readLinks:  func(context.Context) ([]host.LinkStatus, error) { return liveLinks, nil },
+			core:       pfblockerng.Client{Socket: core.Socket},
+			pfbWaiting: func() bool { return waiting },
+		},
 	})
 
 	call := func(method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
@@ -86,7 +181,7 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("status.read should be 403, got %d %s", w.Code, w.Body)
 	}
 
-	// 2. Method not allowed (root) / query refused / invalid JSON / unknown field / oversize body.
+	// 2. Method not allowed / query refused / unknown field / oversize body.
 	if w := call(http.MethodGet, trafficSimulatePath, ""); w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodPost {
 		t.Fatalf("GET should be 405 Allow: POST, got %d %q", w.Code, w.Header().Get("Allow"))
 	}
@@ -100,10 +195,14 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("oversize body should be 413, got %d", w.Code)
 	}
 
-	// 3. Validation error returns 422 with catalogued field error keys.
+	// 3. Validation errors return 422 with catalogued field error keys (family + icmpType).
 	wVal := call(http.MethodPost, trafficSimulatePath, `{"ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"2001:db8::1","dstPort":443}`, authz.ConfigurationRead)
 	if wVal.Code != http.StatusUnprocessableEntity || !strings.Contains(wVal.Body.String(), `"api.traffic.field.family"`) {
 		t.Fatalf("expected 422 with family key, got %d %s", wVal.Code, wVal.Body)
+	}
+	wICMP := call(http.MethodPost, trafficSimulatePath, `{"ingressSegmentId":"`+segLAN+`","protocol":"icmp","srcIp":"192.168.1.50","destination":"1.1.1.1","icmpType":"not-a-type"}`, authz.ConfigurationRead)
+	if wICMP.Code != http.StatusUnprocessableEntity || !strings.Contains(wICMP.Body.String(), `"api.traffic.field.icmpType"`) {
+		t.Fatalf("expected 422 with icmpType key, got %d %s", wICMP.Code, wICMP.Body)
 	}
 
 	// 4. Live mode with no live generation returns 409 NO_LIVE_CONFIGURATION.
@@ -112,20 +211,21 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("expected 409 NO_LIVE_CONFIGURATION, got %d %s", wNoLive.Code, wNoLive.Body)
 	}
 
-	// 5. Saved mode simulation succeeds with 200 and returns structured trace.
-	wOK := call(http.MethodPost, trafficSimulatePath, `{"mode":"saved","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
-	if wOK.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d %s", wOK.Code, wOK.Body)
+	// 5. Saved mode evaluates savedDecl ("2", which drops TCP/443).
+	wSaved := call(http.MethodPost, trafficSimulatePath, `{"mode":"saved","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
+	if wSaved.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", wSaved.Code, wSaved.Body)
 	}
-	var res trafficsim.Response
-	if err := json.Unmarshal(wOK.Body.Bytes(), &res); err != nil {
-		t.Fatalf("decode response: %v", err)
+	assertTrafficSchema(t, respSchema, wSaved.Body.Bytes())
+	var savedRes trafficsim.Response
+	if err := json.Unmarshal(wSaved.Body.Bytes(), &savedRes); err != nil {
+		t.Fatalf("decode saved response: %v", err)
 	}
-	if res.Verdict != trafficsim.VerdictAccept || res.Chain != trafficsim.ChainForward || res.FinalTuple != "TCP 203.0.113.2:50000 → 1.1.1.1:443" {
-		t.Fatalf("unexpected response: %+v", res)
+	if savedRes.Verdict != trafficsim.VerdictDrop || savedRes.DecidedBy == nil || savedRes.DecidedBy.ID != "rul_drop" {
+		t.Fatalf("saved mode must evaluate savedDecl (drop), got: %+v", savedRes)
 	}
 
-	// 6. Create a live generation pointing to ver, and test live mode + domain query against mock Core.
+	// 6. Create live generation pointing to verLive ("1", which accepts TCP/443), while saved head stays "2".
 	genDir := generation.Dir(stateDir)
 	if err := os.MkdirAll(filepath.Join(genDir, "1"), 0o700); err != nil {
 		t.Fatal(err)
@@ -133,19 +233,49 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(genDir, "pointers.json"), []byte(`{"live":1,"confirmed":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(genDir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+string(ver)+`"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(genDir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+string(verLive)+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(genDir, "1", "state.json"), []byte(`{"state":"confirmed"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
+	// Live mode must evaluate liveDecl (accept, opposite of savedDecl) AND must NOT emit warning.liveDynamic.
 	wLive := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
 	if wLive.Code != http.StatusOK {
 		t.Fatalf("live mode expected 200, got %d %s", wLive.Code, wLive.Body)
 	}
+	assertTrafficSchema(t, respSchema, wLive.Body.Bytes())
+	var liveRes trafficsim.Response
+	if err := json.Unmarshal(wLive.Body.Bytes(), &liveRes); err != nil {
+		t.Fatalf("decode live response: %v", err)
+	}
+	if liveRes.Verdict != trafficsim.VerdictAccept || liveRes.DecidedBy == nil || liveRes.DecidedBy.ID != "rul_out" {
+		t.Fatalf("live mode must evaluate liveDecl (accept), got: %+v", liveRes)
+	}
+	for _, warn := range liveRes.Warnings {
+		if warn.Code == "warning.liveDynamic" {
+			t.Fatalf("live mode must not emit warning.liveDynamic when saved draft differs: %+v", liveRes.Warnings)
+		}
+	}
 
-	// 7. Domain lookup through mock Core (resolveUpstream defaults false, explicit true resolves).
+	// 7. Engine-side pfbWaiting causes live mode to return VerdictUnknown (never accept).
+	waiting = true
+	wWait := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
+	waiting = false
+	if wWait.Code != http.StatusOK {
+		t.Fatalf("waiting expected 200, got %d %s", wWait.Code, wWait.Body)
+	}
+	assertTrafficSchema(t, respSchema, wWait.Body.Bytes())
+	var waitRes trafficsim.Response
+	if err := json.Unmarshal(wWait.Body.Bytes(), &waitRes); err != nil {
+		t.Fatalf("decode wait response: %v", err)
+	}
+	if waitRes.Verdict != trafficsim.VerdictUnknown {
+		t.Fatalf("pfbWaiting must yield unknown, got: %+v", waitRes)
+	}
+
+	// 8. Domain lookup through mock Core.
 	core.Answer["SimulateTraffic"] = `{
 		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
 		"segments": [
@@ -159,6 +289,7 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	if wDom.Code != http.StatusOK {
 		t.Fatalf("domain mode expected 200, got %d %s", wDom.Code, wDom.Body)
 	}
+	assertTrafficSchema(t, respSchema, wDom.Body.Bytes())
 	var domRes trafficsim.Response
 	if err := json.Unmarshal(wDom.Body.Bytes(), &domRes); err != nil {
 		t.Fatalf("decode domain response: %v", err)
@@ -167,12 +298,13 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		t.Fatalf("unexpected domain response: %+v", domRes)
 	}
 
-	// 8. When Core is stopped, domain simulation returns 200 with verdict=unknown (never accept).
+	// 9. When Core is stopped, domain simulation returns 200 with verdict=unknown (never accept).
 	core.Stop()
 	wCoreDown := call(http.MethodPost, trafficSimulatePath, `{"mode":"live","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead)
 	if wCoreDown.Code != http.StatusOK {
 		t.Fatalf("core down expected 200 with unknown verdict, got %d %s", wCoreDown.Code, wCoreDown.Body)
 	}
+	assertTrafficSchema(t, respSchema, wCoreDown.Body.Bytes())
 	var downRes trafficsim.Response
 	if err := json.Unmarshal(wCoreDown.Body.Bytes(), &downRes); err != nil {
 		t.Fatalf("decode down response: %v", err)

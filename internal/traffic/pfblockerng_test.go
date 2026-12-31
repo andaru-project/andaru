@@ -87,8 +87,8 @@ func TestPfBlockerNGListsAndPlacement(t *testing.T) {
 		badIP: {
 			Address: badIP, Country: "US",
 			Sets: []pfblockerng.ListedSet{{
-				Table: "pfB_BadIPs_v4", Class: "deny", State: pfblockerng.SetHeld,
-				Entry: "1.1.1.0/24", Feeds: []pfblockerng.ListedFeed{{Feed: "BadFeed", Kind: pfblockerng.FeedKindFeed}},
+				Table: "pfB_BadIPs_v4", State: pfblockerng.SetHeld,
+				Entry: "1.1.1.0/24", Feeds: []pfblockerng.ListedFeed{{Feed: "BadFeed"}},
 			}},
 		},
 	}}
@@ -126,8 +126,8 @@ func TestPfBlockerNGListsAndPlacement(t *testing.T) {
 	core.listed[goodIP] = pfblockerng.ListedAddress{
 		Address: goodIP,
 		Sets: []pfblockerng.ListedSet{
-			{Table: "pfB_BadIPs_v4", Class: "deny", State: pfblockerng.SetHeld, Entry: "198.51.100.77/32"},
-			{Table: "pfB_Trusted_v4", Class: "permit", State: pfblockerng.SetHeld, Entry: "198.51.100.77/32"},
+			{Table: "pfB_BadIPs_v4", State: pfblockerng.SetHeld, Entry: "198.51.100.77/32"},
+			{Table: "pfB_Trusted_v4", State: pfblockerng.SetHeld, Entry: "198.51.100.77/32"},
 		},
 	}
 	rPermitFwd := sim(t, cfg, traffic.Request{Mode: traffic.ModeLive, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "198.51.100.77", DstPort: intPtr(443)},
@@ -155,7 +155,7 @@ func TestPfBlockerNGListsAndPlacement(t *testing.T) {
 	// 6. Unlocked or exempt means the set does NOT hold the address -> falls through to user rule!
 	for _, st := range []pfblockerng.SetState{pfblockerng.SetUnlocked, pfblockerng.SetExempt} {
 		c2 := &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{
-			badIP: {Address: badIP, Sets: []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", Class: "deny", State: st}}},
+			badIP: {Address: badIP, Sets: []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", State: st}}},
 		}}
 		r := sim(t, cfg, traffic.Request{Mode: traffic.ModeLive, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)},
 			func(in *traffic.Input) { in.Core = c2 },
@@ -181,7 +181,7 @@ func TestPfBlockerNGNarrowedAndAliasLists(t *testing.T) {
 	cfg := pfbConfig("listsFirst", []any{narrowed})
 	dst := netip.MustParseAddr("1.1.1.1")
 	core := &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{
-		dst: {Address: dst, Sets: []pfblockerng.ListedSet{{Table: "pfB_Narrow_v4", Class: "deny", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}}},
+		dst: {Address: dst, Sets: []pfblockerng.ListedSet{{Table: "pfB_Narrow_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}}},
 	}}
 
 	// Non-admin on port 443 -> blocked by narrowed list.
@@ -212,7 +212,7 @@ func TestPfBlockerNGNarrowedAndAliasLists(t *testing.T) {
 		"ports": []string{}, "log": false,
 	}}, cfgAlias["rules"].([]any)...)
 	coreComb := &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{
-		dst: {Address: dst, Sets: []pfblockerng.ListedSet{{Table: "pfB_Deny_Aggregated_v4", Class: "deny", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}}},
+		dst: {Address: dst, Sets: []pfblockerng.ListedSet{{Table: "pfB_Deny_Aggregated_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}}},
 	}}
 	rComb := sim(t, cfgAlias, traffic.Request{Mode: traffic.ModeLive, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)},
 		func(in *traffic.Input) { in.Core = coreComb },
@@ -455,7 +455,7 @@ func TestDomainSimulationAndDNSSteps(t *testing.T) {
 			Addresses: []netip.Addr{ip},
 			Listed: []pfblockerng.ListedAddress{{
 				Address: ip,
-				Sets:    []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", Class: "deny", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}},
+				Sets:    []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}},
 			}},
 			Steps: []pfblockerng.DNSStep{{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSPass, Code: "dns.answer.answered"}},
 		},
@@ -482,18 +482,18 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 		t.Fatalf("dynamic target.self redirect: %+v", r)
 	}
 
-	// 2. Saved mode: editing earlier non-narrowed Deny list invalidates later non-narrowed Deny list too (dedup order).
-	listA := map[string]any{"id": "ipl_a", "name": "ListA", "enabled": true, "family": "ipv4", "action": "deny", "outbound": map[string]any{}, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}}
+	// 2. Saved mode: editing earlier non-narrowed Deny list (inbound only) invalidates later non-narrowed Deny list (outbound) too (dedup order).
+	listA := map[string]any{"id": "ipl_a", "name": "ListA", "enabled": true, "family": "ipv4", "action": "deny", "inbound": map[string]any{}, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}}
 	listB := map[string]any{"id": "ipl_b", "name": "ListB", "enabled": true, "family": "ipv4", "action": "deny", "outbound": map[string]any{}, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}}
 	savedTwo := pfbConfig("listsFirst", []any{listA, listB})
 	liveTwo := pfbConfig("listsFirst", []any{
-		map[string]any{"id": "ipl_a", "name": "ListA", "enabled": true, "family": "ipv4", "action": "deny", "outbound": map[string]any{}, "entries": []any{}}, // ListA changed!
+		map[string]any{"id": "ipl_a", "name": "ListA", "enabled": true, "family": "ipv4", "action": "deny", "inbound": map[string]any{}, "entries": []any{}}, // ListA changed!
 		listB,
 	})
 	if r := sim(t, savedTwo, traffic.Request{Mode: traffic.ModeSaved, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)},
 		func(in *traffic.Input) { in.Core = &fakeCore{}; in.LiveDeclaration = mustJSON(t, liveTwo) },
-	); r.Verdict != traffic.VerdictUnknown || findStep(r, traffic.StageFilter).Code != "unknown.savedDiffers" {
-		t.Fatalf("dedup order invalidation: %+v", r)
+	); r.Verdict != traffic.VerdictUnknown || findStep(r, traffic.StageFilter).Code != "unknown.savedDiffers" || r.DecidedBy == nil || r.DecidedBy.ID != "ipl_b" {
+		t.Fatalf("dedup order invalidation must stop on ipl_b: %+v", r)
 	}
 
 	// 3. Negated pfBlockerNG alias list in user rule when Core is down -> VerdictUnknown.
@@ -525,5 +525,195 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 	}}
 	if r := sim(t, rangeCfg, traffic.Request{IngressSegmentID: "seg_wan", Protocol: traffic.ProtoTCP, SrcIP: "198.51.100.9", Destination: "203.0.113.2", DstPort: intPtr(8003)}); r.Verdict != traffic.VerdictAccept || r.FinalTuple != "TCP 198.51.100.9 → 10.20.0.15:9003" {
 		t.Fatalf("port range shift: %+v", r)
+	}
+
+	// 6. Dynamic address aliases (url and hostnames) must yield VerdictUnknown (unknown.dynamicAlias), never silently skip.
+	for _, kind := range []string{"url", "hostnames"} {
+		dynAliasCfg := baseConfig()
+		dynAliasCfg["aliases"] = map[string]any{
+			"addresses": []any{map[string]any{"id": "adr_dyn", "name": "DynFeed", "kind": kind}},
+			"ports":     []any{},
+		}
+		dynAliasCfg["rules"] = []any{
+			map[string]any{
+				"id": "rul_dyn_drop", "name": "Drop dynamic", "enabled": true, "action": "drop",
+				"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+				"to":    map[string]any{"zones": []string{"zon_wan"}, "addresses": []string{"adr_dyn"}},
+				"ports": []string{}, "log": false,
+			},
+			map[string]any{
+				"id": "rul_allow", "name": "Allow all", "enabled": true, "action": "accept",
+				"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+				"to":    map[string]any{"zones": []string{"zon_wan"}, "addresses": []string{}},
+				"ports": []string{}, "log": false,
+			},
+		}
+		r := sim(t, dynAliasCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)})
+		if r.Verdict != traffic.VerdictUnknown || findStep(r, traffic.StageFilter).Code != "unknown.dynamicAlias" {
+			t.Fatalf("dynamic alias %s must yield unknown.dynamicAlias, got: %+v", kind, r)
+		}
+	}
+
+	// 7. DNS-blocked domain with withheld IP that firewall would allow: final verdict step & decidedBy must reflect DNS block.
+	coreBlockedWithheld := &fakeCore{
+		dnsResult: pfblockerng.DNSSimulateResult{
+			Target: "ads.example", Qtype: "A", Blocked: true, AddressesKnown: true,
+			Addresses: []netip.Addr{netip.MustParseAddr("1.1.1.1")},
+			Steps: []pfblockerng.DNSStep{
+				{ID: pfblockerng.DNSStepLayers, Status: pfblockerng.DNSBlocked, Code: "dns.layers.block"},
+				{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSBlocked, Code: "dns.answer.blocked"},
+			},
+		},
+	}
+	rBlk := sim(t, baseConfig(), traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "ads.example", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) { in.Core = coreBlockedWithheld })
+	lastStep := rBlk.Steps[len(rBlk.Steps)-1]
+	if rBlk.Verdict != traffic.VerdictDrop || rBlk.VerdictCode != "label.dnsBlocked" ||
+		rBlk.DecidedBy == nil || rBlk.DecidedBy.Collection != "dns" ||
+		lastStep.Stage != traffic.StageVerdict || lastStep.Status != traffic.StatusBlocked || lastStep.Code != "verdict.dnsBlocked" {
+		t.Fatalf("DNS-blocked with withheld IP must not attribute verdict to firewall allow rule: %+v", rBlk)
+	}
+
+	// 8. resolveUpstream=false with pfB-DNS not_serving must report verdict.dnsUnknown (not verdict.dnsNotResolved).
+	coreNotServing := &fakeCore{
+		dnsResult: pfblockerng.DNSSimulateResult{
+			Target: "example.com", Qtype: "A", AddressesKnown: false,
+			Steps: []pfblockerng.DNSStep{
+				{ID: pfblockerng.DNSStepAccess, Status: pfblockerng.DNSUnknown, Code: "dns.access.notServing"},
+			},
+		},
+	}
+	rNS := sim(t, baseConfig(), traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "example.com", DstPort: intPtr(443), ResolveUpstream: false,
+	}, func(in *traffic.Input) { in.Core = coreNotServing })
+	if rNS.Verdict != traffic.VerdictUnknown || findStep(rNS, traffic.StageVerdict).Code != "verdict.dnsUnknown" {
+		t.Fatalf("not_serving must report verdict.dnsUnknown: %+v", rNS)
+	}
+
+	// 9. Multi-IP domain where one IP is dropped and another is rejected (none accepted) must report label.dropped, not label.someBlocked.
+	mixedCfg := baseConfig()
+	mixedCfg["rules"] = []any{
+		map[string]any{
+			"id": "rul_rej", "name": "Reject .2", "enabled": true, "action": "reject",
+			"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+			"to":    map[string]any{"zones": []string{"zon_wan"}, "addresses": []string{"1.1.1.2"}},
+			"ports": []string{"tcp/443"}, "log": false,
+		},
+	}
+	coreMixed := &fakeCore{
+		dnsResult: pfblockerng.DNSSimulateResult{
+			Target: "blocked.example", Qtype: "A", AddressesKnown: true,
+			Addresses: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("1.1.1.2")},
+			Steps:     []pfblockerng.DNSStep{{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSPass, Code: "dns.answer.answered"}},
+		},
+	}
+	rMix := sim(t, mixedCfg, traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "blocked.example", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) { in.Core = coreMixed })
+	if rMix.Verdict != traffic.VerdictDrop || rMix.VerdictCode != "label.dropped" {
+		t.Fatalf("all-blocked mixed drop+reject must report label.dropped: %+v", rMix)
+	}
+
+	// 10. Truncated >16 domain targets where all 16 pass must report VerdictUnknown + warning.targetsTruncated.
+	manyIPs := make([]netip.Addr, 17)
+	for i := range manyIPs {
+		manyIPs[i] = netip.AddrFrom4([4]byte{1, 1, 1, byte(i + 1)})
+	}
+	coreMany := &fakeCore{
+		dnsResult: pfblockerng.DNSSimulateResult{
+			Target: "many.example", Qtype: "A", AddressesKnown: true, Addresses: manyIPs,
+			Steps: []pfblockerng.DNSStep{{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSPass, Code: "dns.answer.answered"}},
+		},
+	}
+	rMany := sim(t, baseConfig(), traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "many.example", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) { in.Core = coreMany })
+	if rMany.Verdict != traffic.VerdictUnknown || !hasWarning(rMany, "warning.targetsTruncated") {
+		t.Fatalf("truncated >16 accepted targets must yield unknown + warning.targetsTruncated: %+v", rMany)
+	}
+
+	// 11. Saved mode domain query when saved differs from live emits warning.liveDns.
+	coreDomOK := &fakeCore{
+		dnsResult: pfblockerng.DNSSimulateResult{
+			Target: "ok.example", Qtype: "A", AddressesKnown: true,
+			Addresses: []netip.Addr{netip.MustParseAddr("1.1.1.1")},
+			Steps:     []pfblockerng.DNSStep{{ID: pfblockerng.DNSStepAnswer, Status: pfblockerng.DNSPass, Code: "dns.answer.answered"}},
+		},
+	}
+	rSavedDNS := sim(t, baseConfig(), traffic.Request{
+		Mode: traffic.ModeSaved, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "ok.example", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) { in.Core = coreDomOK; in.SavedDiffersFromLive = true })
+	if !hasWarning(rSavedDNS, "warning.liveDns") {
+		t.Fatalf("saved mode domain simulation must emit warning.liveDns when saved differs from live: %+v", rSavedDNS.Warnings)
+	}
+
+	// 12. PfbWaiting=true causes live pfBlockerNG evaluation to yield unknown.updatePending.
+	denyOut := map[string]any{"id": "ipl_wait", "name": "WaitList", "enabled": true, "family": "ipv4", "action": "deny", "outbound": map[string]any{}, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}}
+	if r := sim(t, pfbConfig("listsFirst", []any{denyOut}), traffic.Request{
+		Mode: traffic.ModeLive, IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443),
+	}, func(in *traffic.Input) { in.Core = &fakeCore{}; in.PfbWaiting = true }); r.Verdict != traffic.VerdictUnknown || findStep(r, traffic.StageFilter).Code != "unknown.updatePending" {
+		t.Fatalf("PfbWaiting must yield unknown.updatePending: %+v", r)
+	}
+
+	// 13. Static route to a segment beats default uplink via LPM.
+	routeCfg := baseConfig()
+	routeCfg["routes"] = []any{map[string]any{
+		"id": "rte_corp", "destination": "10.99.0.0/16", "target": map[string]any{"kind": "segment", "id": "seg_dmz"},
+		"gateway": "10.20.0.254", "metric": 100, "enabled": true,
+	}}
+	routeCfg["rules"] = append(routeCfg["rules"].([]any), map[string]any{
+		"id": "rul_lan_dmz", "name": "LAN to DMZ", "enabled": true, "action": "accept",
+		"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+		"to":    map[string]any{"zones": []string{"zon_dmz"}, "addresses": []string{}},
+		"ports": []string{"tcp/443"}, "log": false,
+	})
+	rStatic := sim(t, routeCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "10.99.1.5", DstPort: intPtr(443)})
+	if rStatic.Verdict != traffic.VerdictAccept || findStep(rStatic, traffic.StageRouting).Code != "routing.staticGateway" || findStep(rStatic, traffic.StageRouting).Ref.ID != "rte_corp" {
+		t.Fatalf("static route LPM failed: %+v", rStatic)
+	}
+
+	// 14. management.zones must NOT emit 8443 drop when management segment has no static IPv4 web address (nft.go:380).
+	noWebCfg := baseConfig()
+	noWebCfg["segments"].([]any)[1].(map[string]any)["addressing"] = map[string]any{"ipv4": map[string]any{"mode": "dhcp"}, "ipv6": map[string]any{"mode": "none"}}
+	noWebCfg["management"] = map[string]any{
+		"segment": "seg_lan", "allowedSources": []string{"192.168.1.10"}, "zones": []string{"zon_dmz"},
+		"ssh": map[string]any{"enabled": false, "port": 22},
+	}
+	noWebCfg["rules"] = []any{map[string]any{
+		"id": "rul_dmz_fw", "name": "DMZ to fw", "enabled": true, "action": "accept",
+		"from":  map[string]any{"zones": []string{"zon_dmz"}, "addresses": []string{}},
+		"to":    map[string]any{"zones": []string{"zon_firewall"}, "addresses": []string{}},
+		"ports": []string{}, "log": false,
+	}}
+	if r := sim(t, noWebCfg, traffic.Request{IngressSegmentID: "seg_dmz", Protocol: traffic.ProtoTCP, SrcIP: "10.20.0.5", Destination: "10.20.0.1", DstPort: intPtr(8443)}); r.Verdict != traffic.VerdictAccept {
+		t.Fatalf("management.zones without webAddrs must not drop 8443: %+v", r)
+	}
+
+	// 15. Hostile destinations: control chars and out-of-range URL ports fail validation; URL userinfo is stripped.
+	for _, bad := range []string{"evil\x00.com", "evil\v.com", "evil\x7f.com", "https://example.com:999999999/", "https://example.com:0/"} {
+		if _, err := traffic.Simulate(t.Context(), traffic.Input{Declaration: mustJSON(t, baseConfig())}, traffic.Request{
+			IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: bad, DstPort: intPtr(443),
+		}); err == nil {
+			t.Fatalf("expected validation error for hostile destination %q", bad)
+		}
+	}
+	rURL := sim(t, baseConfig(), traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "https://user:secret@ok.example:8443/path?q=1", DstPort: intPtr(443), ResolveUpstream: true,
+	}, func(in *traffic.Input) { in.Core = nil })
+	if rURL.Target != "ok.example" {
+		t.Fatalf("expected canonical host without userinfo/path, got %q", rURL.Target)
+	}
+
+	// 16. Invalid non-empty icmpType fails validation; defaultPolicy logging marks default drop as logged.
+	if _, err := traffic.Simulate(t.Context(), traffic.Input{Declaration: mustJSON(t, baseConfig())}, traffic.Request{
+		IngressSegmentID: "seg_lan", Protocol: traffic.ProtoICMP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", ICMPType: "bogus",
+	}); err == nil {
+		t.Fatal("expected validation error for bogus icmpType")
+	}
+	logDefCfg := baseConfig()
+	logDefCfg["logs"] = map[string]any{"firewall": map[string]any{"defaultPolicy": true}}
+	if r := sim(t, logDefCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "10.20.0.5", DstPort: intPtr(9999)}); findStep(r, traffic.StageVerdict).Code != "verdict.droppedLogged" {
+		t.Fatalf("expected verdict.droppedLogged when defaultPolicy log is on: %+v", r)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Mode selects which configuration snapshot the simulator evaluates.
@@ -89,6 +90,23 @@ const (
 	ChainNone    Chain = "none"
 )
 
+// ValidationCode identifies why a single request field failed validation.
+type ValidationCode string
+
+const (
+	ValidationMode        ValidationCode = "mode"
+	ValidationIngress     ValidationCode = "ingress"
+	ValidationProtocol    ValidationCode = "protocol"
+	ValidationSrcIP       ValidationCode = "srcIp"
+	ValidationDestination ValidationCode = "destination"
+	ValidationFamily      ValidationCode = "family"
+	ValidationICMP        ValidationCode = "icmp"
+	ValidationICMPv6      ValidationCode = "icmpv6"
+	ValidationICMPType    ValidationCode = "icmpType"
+	ValidationSrcPort     ValidationCode = "srcPort"
+	ValidationDstPort     ValidationCode = "dstPort"
+)
+
 // CoreClient is the subset of pfblockerng.Client the simulator uses.
 type CoreClient interface {
 	LookupListed(ctx context.Context, addresses []netip.Addr) ([]pfblockerng.ListedAddress, error)
@@ -114,16 +132,17 @@ type Input struct {
 	// Declaration is the configuration being simulated (saved or live).
 	Declaration json.RawMessage
 	// LiveDeclaration is the live applied configuration, used when Mode == ModeSaved to tell
-	// which pfBlockerNG sets exist unchanged in both and whether saved differs from live.
+	// which pfBlockerNG sets exist unchanged in both.
 	LiveDeclaration json.RawMessage
 	// SavedDiffersFromLive says whether the simulated saved configuration differs from live.
 	SavedDiffersFromLive bool
-	// LiveStatusVersionMismatch says the observed host state may reflect a different version than the live config.
-	LiveStatusVersionMismatch bool
-	LiveLinks                 []host.LinkStatus
-	LiveLeases6               []generation.Lease6View
-	Leases6Available          bool
-	LivePrefixes              *generation.PrefixView
+	// PfbWaiting says the engine has an unconfirmed apply or a pfBlockerNG settings file Core
+	// has not yet been notified to follow, so live sets are not authoritative.
+	PfbWaiting       bool
+	LiveLinks        []host.LinkStatus
+	LiveLeases6      []generation.Lease6View
+	Leases6Available bool
+	LivePrefixes     *generation.PrefixView
 	// Core is nil when pfBlockerNG Core is not wired or unreachable.
 	Core CoreClient
 }
@@ -199,7 +218,7 @@ type Response struct {
 // ValidationIssue is a structured validation error for a single request field.
 type ValidationIssue struct {
 	Field  string
-	Code   string
+	Code   ValidationCode
 	Params map[string]any
 }
 
@@ -216,7 +235,7 @@ const firewallZone = "zon_firewall"
 // webInterfacePort is where andaru-web listens on management addresses (internal/render/web.go).
 const webInterfacePort = 8443
 
-// Declaration JSON subset decoded for simulation (mirrors internal/render/model.go + UI types).
+// Declaration JSON subset decoded for simulation (mirrors internal/render/model.go).
 type declaration struct {
 	Links    []savedLink    `json:"links"`
 	Segments []savedSegment `json:"segments"`
@@ -246,16 +265,22 @@ type declaration struct {
 	DHCP             []dhcpEntry      `json:"dhcp"`
 	DHCP6            []dhcp6Entry     `json:"dhcp6"`
 	VirtualAddresses []virtualAddress `json:"virtualAddresses"`
+	Routes           []staticRoute    `json:"routes"`
+	Logs             *struct {
+		Firewall *struct {
+			DefaultPolicy bool `json:"defaultPolicy"`
+		} `json:"firewall"`
+	} `json:"logs"`
 }
 
 type savedLink struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`
-	Enabled      bool   `json:"enabled"`
-	PermanentMac string `json:"permanentMac"`
-	Parent       string `json:"parent"`
-	VLANID       *int   `json:"vlanId"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Kind         render.LinkKind `json:"kind"`
+	Enabled      bool            `json:"enabled"`
+	PermanentMac string          `json:"permanentMac"`
+	Parent       string          `json:"parent"`
+	VLANID       *int            `json:"vlanId"`
 }
 
 type savedSegment struct {
@@ -265,17 +290,16 @@ type savedSegment struct {
 	Zone       string `json:"zone"`
 	Addressing struct {
 		IPv4 struct {
-			Mode      string   `json:"mode"`
-			Addresses []string `json:"addresses"`
-			Gateway   string   `json:"gateway"`
+			Mode      render.IPv4Mode `json:"mode"`
+			Addresses []string        `json:"addresses"`
+			Gateway   string          `json:"gateway"`
 		} `json:"ipv4"`
 		IPv6 struct {
-			Mode                string   `json:"mode"`
-			Addresses           []string `json:"addresses"`
-			Gateway             string   `json:"gateway"`
-			RequestPrefixLength *int     `json:"requestPrefixLength"`
-			From                string   `json:"from"`
-			SubnetID            string   `json:"subnetId"`
+			Mode                render.IPv6Mode `json:"mode"`
+			Addresses           []string        `json:"addresses"`
+			Gateway             string          `json:"gateway"`
+			RequestPrefixLength *int            `json:"requestPrefixLength"`
+			From                string          `json:"from"`
 		} `json:"ipv6"`
 	} `json:"addressing"`
 }
@@ -299,7 +323,6 @@ type addressAlias struct {
 
 type portAlias struct {
 	ID       string   `json:"id"`
-	Name     string   `json:"name"`
 	Protocol string   `json:"protocol"`
 	Ports    []string `json:"ports"`
 	Types    []string `json:"types"`
@@ -345,7 +368,6 @@ type portForward struct {
 	TargetPort   *int      `json:"targetPort"`
 	FilterRule   string    `json:"filterRule"`
 	Reflection   bool      `json:"reflection"`
-	Log          bool      `json:"log"`
 }
 
 type oneToOne struct {
@@ -363,7 +385,6 @@ type oneToOne struct {
 
 type dhcpEntry struct {
 	ID      string `json:"id"`
-	Name    string `json:"name"`
 	Segment string `json:"segment"`
 }
 
@@ -372,10 +393,9 @@ type dhcp6Entry struct {
 	Name             string `json:"name"`
 	Segment          string `json:"segment"`
 	PrefixDelegation *struct {
-		Prefix          string `json:"prefix"`
-		SubnetID        string `json:"subnetId"`
-		Length          *int   `json:"length"`
-		DelegatedLength *int   `json:"delegatedLength"`
+		Prefix   string `json:"prefix"`
+		SubnetID string `json:"subnetId"`
+		Length   *int   `json:"length"`
 	} `json:"prefixDelegation"`
 }
 
@@ -384,6 +404,17 @@ type virtualAddress struct {
 	Name        string `json:"name"`
 	Kind        string `json:"kind"`
 	Address     string `json:"address"`
-	Segment     string `json:"segment"`
 	HostSegment string `json:"hostSegment"`
+}
+
+type staticRoute struct {
+	ID          string `json:"id"`
+	Destination string `json:"destination"`
+	Target      struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	} `json:"target"`
+	Gateway string `json:"gateway"`
+	Metric  uint32 `json:"metric"`
+	Enabled bool   `json:"enabled"`
 }
