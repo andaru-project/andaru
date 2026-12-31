@@ -27,6 +27,7 @@ import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
 import { CountryPicker } from './PfbCountries';
 import { countryNames, someNames } from '../pfbCountries';
 import { UnlocksSection } from './PfbUnlocks';
+import { SaveAlert } from './SaveAlert';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -329,7 +330,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
           </Group>
         )}
       </Group>
-      {error && <Alert color="red" role="alert" title={t('pfb.lists.notChanged')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
+      {error && <SaveAlert title={t('pfb.lists.notChanged')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</SaveAlert>}
       {items.length === 0 ? (
         <Alert role="status" title={t('pfb.lists.empty.title', { family: familyName[family] })}>{t(canWrite ? 'pfb.lists.empty.add' : 'pfb.lists.empty.none')}</Alert>
       ) : (

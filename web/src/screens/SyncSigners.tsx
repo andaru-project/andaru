@@ -1,10 +1,11 @@
-import { Alert, Button, Group, PasswordInput, Stack, Table, Text, Textarea, Title } from '@mantine/core';
+import { Button, Group, PasswordInput, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { useRef, useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { t } from '../i18n';
 import { useProviderAccount } from '../providerAccount';
 import type { SyncStatus } from '../types';
 import { LocalAccountNeeded } from './LocalAccountNeeded';
+import { SaveAlert } from './SaveAlert';
 
 interface SyncSignersProps {
   api: ApiClient;
@@ -122,7 +123,7 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
                 {t('common.cancel')}
               </Button>
             </Group>
-            {error && <Alert color="red" role="alert" title={t('backups.sync.failed')}>{error}</Alert>}
+            {error && <SaveAlert title={t('backups.sync.failed')}>{error}</SaveAlert>}
           </Stack>
         </form>
       )}

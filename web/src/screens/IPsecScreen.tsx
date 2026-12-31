@@ -20,7 +20,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, deleteFailure, fieldErrors, reportError, saveFailure } from '../api';
 import { bytes, duration } from '../format';
 import { t } from '../i18n';
 import type {
@@ -337,7 +337,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), t('ipsec.what.connection')));
+      setDeleteError(deleteFailure(error, t('ipsec.what.connection')));
     } finally {
       setDeleting(false);
     }
@@ -404,9 +404,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       )}
 
       {actionError && (
-        <Alert color="red" role="alert" title={t('ipsec.control.failed')} withCloseButton onClose={() => setActionError('')}>
-          {actionError}
-        </Alert>
+        <SaveAlert title={t('ipsec.control.failed')} withCloseButton onClose={() => setActionError('')}>{actionError}</SaveAlert>
       )}
 
       {canReadStatus && statusResource.error && (

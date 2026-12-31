@@ -13,6 +13,7 @@ import type { Apply, Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus
 import { useVisiblePoll } from '../useResource';
 import { LocalAccountNeeded } from './LocalAccountNeeded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
+import { SaveAlert } from './SaveAlert';
 import { SyncSigners } from './SyncSigners';
 
 interface SyncSetupProps {
@@ -52,7 +53,7 @@ export function ActionError({ message }: { message: string }) {
     ref.current?.scrollIntoView?.({ block: 'nearest' });
     ref.current?.focus();
   }, []);
-  return <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={t('backups.sync.failed')}>{message}</Alert>;
+  return <SaveAlert ref={ref} tabIndex={-1} title={t('backups.sync.failed')}>{message}</SaveAlert>;
 }
 
 // EngineMessages lists engine messages, such as the warnings of a head's earlier commits.

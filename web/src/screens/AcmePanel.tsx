@@ -20,7 +20,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, deleteFailure, fieldErrors, reportError, saveFailure } from '../api';
 import { engineText, t } from '../i18n';
 import { newSecretName } from '../secrets';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -263,7 +263,7 @@ export function AcmePanel({
       if (error instanceof ApiError && error.status === 412) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), t('acme.what.resource')));
+      setDeleteError(deleteFailure(error, t('acme.what.resource')));
     } finally {
       setDeleting(false);
     }
@@ -284,9 +284,7 @@ export function AcmePanel({
         </Alert>
       )}
       {actionError && (
-        <Alert color="red" role="alert" title={t('acme.actionFailed')} withCloseButton onClose={() => setActionError('')}>
-          {actionError}
-        </Alert>
+        <SaveAlert title={t('acme.actionFailed')} withCloseButton onClose={() => setActionError('')}>{actionError}</SaveAlert>
       )}
 
       <Loaded resource={resource} what={t('acme.what.configuration')}>

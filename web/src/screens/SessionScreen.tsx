@@ -7,6 +7,7 @@ import type { Session, WebSessionItem } from '../types';
 import { useResource } from '../useResource';
 import { LanguageSelect } from './LanguageSelect';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 
 interface SessionScreenProps {
   api: ApiClient;
@@ -107,7 +108,7 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
       </div>
       <Paper withBorder p="md">
         <Stack>
-          {languageError && <Alert color="red" role="alert" title={t('session.languageFailed')}>{languageError}</Alert>}
+          {languageError && <SaveAlert title={t('session.languageFailed')}>{languageError}</SaveAlert>}
           <LanguageSelect disabled={savingLanguage} maw={320} onChange={(tag) => void saveLanguage(tag)} />
         </Stack>
       </Paper>
@@ -129,7 +130,7 @@ export function SessionScreen({ api, session, onSessionLost }: SessionScreenProp
             </div>
             <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('notifications.refresh')}</Button>
           </Group>
-          {error && <Alert color="red" role="alert" title={t('session.revokeFailed')}>{error}</Alert>}
+          {error && <SaveAlert title={t('session.revokeFailed')}>{error}</SaveAlert>}
           <Loaded resource={resource} what={t('session.what')}>
             {(items) => (items.length === 0 ? (
               <Alert role="status">{t('session.none')}</Alert>

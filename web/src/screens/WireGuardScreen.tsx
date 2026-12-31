@@ -24,7 +24,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
-import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, deleteFailure, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { bytes } from '../format';
 import { encodeQr, qrSvgPath } from '../qr';
@@ -280,7 +280,7 @@ export function WireGuardScreen({
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), deleteTarget.kind === 'interface' ? t('wireguard.what.interface') : t('wireguard.what.peer')));
+      setDeleteError(deleteFailure(error, deleteTarget.kind === 'interface' ? t('wireguard.what.interface') : t('wireguard.what.peer')));
     } finally {
       setDeleting(false);
     }

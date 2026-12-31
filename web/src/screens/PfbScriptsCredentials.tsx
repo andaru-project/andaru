@@ -1,6 +1,6 @@
 import { Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, saveFailure } from '../api';
+import { ApiClient, ApiError, deleteFailure, saveFailure } from '../api';
 import { t } from '../i18n';
 import { familyName, pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbFeed, type PfbScript } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -209,7 +209,7 @@ function useDelete(onChanged: () => void, onSessionLost: () => void) {
       onChanged();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 401) { onSessionLost(); return; }
-      setError(saveFailure(requestError, new Map(), what));
+      setError(deleteFailure(requestError, what));
       onChanged();
     } finally {
       setBusy(false);

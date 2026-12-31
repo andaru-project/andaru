@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { ApiError, saveFailure, type ApiClient } from '../api';
+import { ApiError, deleteFailure, type ApiClient } from '../api';
 import { engineText, locale, t } from '../i18n';
 import {
   catalogVariant, feedOfCatalog, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogInfo, type PfbCatalogVariant,
@@ -211,7 +211,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
       await api.deletePfbFeed(value.id, version);
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 401) return onSessionLost();
-      setError(saveFailure(requestError, new Map(), t('pfb.feed.what')));
+      setError(deleteFailure(requestError, t('pfb.feed.what')));
     } finally {
       setBusy(false);
       setDeleting(undefined);
