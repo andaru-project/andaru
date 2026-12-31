@@ -811,6 +811,7 @@ describe('App with a device that could not be read', () => {
 
 describe('the first read of the fleet', () => {
   const nothingKnown = /clean|No topology nodes|No VLAN|none|0 \/ 0|No .* yet/i;
+  const attic = { id: 't2', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60, status: { last_error: { message: 'connection refused' } } };
   const mount = (path: string) => {
     const read = {} as { resolve: (state: NetworkState) => void; reject: (error: Error) => void };
     vi.spyOn(api, 'getState').mockReturnValue(new Promise((resolve, reject) => Object.assign(read, { resolve, reject })));
@@ -854,13 +855,22 @@ describe('the first read of the fleet', () => {
 
   it.each([
     ['a device was read', [device], []],
-    ['a device failed', [], [{ id: 't2', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60, status: { last_error: { message: 'connection refused' } } }]],
+    ['a device failed', [], [attic]],
   ])('shows the page while the engine still reads another device, once %s', async (_, devices, targets) => {
     const read = mount('/');
     vi.spyOn(api, 'listTargets').mockResolvedValue(targets);
     read.resolve({ ...emptyState, devices, awaiting_first_read: true });
     expect(await screen.findByRole('heading', { name: 'Overview', level: 2 })).toBeInTheDocument();
     expect(screen.queryAllByText('Attic is unreachable')).toHaveLength(targets.length);
+  });
+
+  it.each(['/network/topology', '/network/vlans', '/network/vlans/flow', '/network/clients'])('says nothing about the fleet on %s while a device is still being read and another failed', async (path) => {
+    const read = mount(path);
+    vi.spyOn(api, 'listTargets').mockResolvedValue([attic]);
+    read.resolve({ ...emptyState, awaiting_first_read: true });
+    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
   });
 
   it('keeps the page, and what was typed on it, when a later read fails', async () => {
