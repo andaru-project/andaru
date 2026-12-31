@@ -1,6 +1,7 @@
 import { Anchor, Badge, CloseButton, Group, Text, VisuallyHidden } from '@mantine/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { focusOn } from './focusOn';
 import { t } from './i18n';
 import {
   clearNotificationToasts,
@@ -42,6 +43,16 @@ function isHovered(element: HTMLElement): boolean {
   }
 }
 
+// A held Enter presses whatever has the focus again and again: what gets the focus next must not be pressed with it.
+function ignoreHeldEnter() {
+  const ignore = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter') return;
+    if (event.type === 'keydown' && event.repeat) event.preventDefault();
+    else for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, ignore, true);
+  };
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, ignore, true);
+}
+
 function toastName(toast: ToastMessage): string {
   return toast.subject.trim() || severityLabel(toast.severity);
 }
@@ -57,6 +68,8 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
   const seenRef = useRef<Map<number, string> | null>(null);
   const nativeRef = useRef<Map<number, globalThis.Notification>>(new Map());
   const lastActivityRef = useRef(0);
+  // What had the focus before the notifications.
+  const cameFrom = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     navigateRef.current = navigate;
@@ -179,6 +192,20 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     }
   }, [notifications, hostname]);
 
+  // The button that closes a notification goes with it, and a keyboard's focus would be lost: it goes to another
+  // notification, or back to where it was. Not after a click with a pointer: the focus would keep the next one open.
+  const dismiss = (id: ToastMessage['id'], event: MouseEvent<HTMLElement>) => {
+    const toast = event.currentTarget.closest('.notification-toast');
+    const other = (toast?.nextElementSibling ?? toast?.previousElementSibling)?.querySelector<HTMLElement>('.notification-toast-close');
+    const back = cameFrom.current?.isConnected ? cameFrom.current : document.querySelector<HTMLElement>('main h2');
+    if (event.detail === 0) {
+      if (other) other.focus();
+      else if (back) focusOn(back);
+      ignoreHeldEnter();
+    }
+    dismissNotificationToast(id);
+  };
+
   const politeToasts = toasts.filter((toast) => toast.severity !== 'critical');
   const assertiveToasts = toasts.filter((toast) => toast.severity === 'critical');
   // The stack hangs from the top, so on a short screen its end is cut off: the critical ones and the newest come first.
@@ -206,7 +233,11 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   resumeNotificationToast(toast.id);
                 }
               }}
-              onFocus={() => pauseNotificationToast(toast.id)}
+              onFocus={(event) => {
+                pauseNotificationToast(toast.id);
+                // A window that gets the focus back gives it to the same button again, from nowhere.
+                if (event.relatedTarget && !event.currentTarget.parentElement?.contains(event.relatedTarget)) cameFrom.current = event.relatedTarget as HTMLElement;
+              }}
               onBlur={(event) => {
                 if (
                   !event.currentTarget.contains(event.relatedTarget as Node | null) &&
@@ -238,7 +269,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   size="xs"
                   className="notification-toast-open"
                   aria-label={t('notifications.openLabel', { subject: toastName(toast) })}
-                  onClick={() => dismissNotificationToast(toast.id)}
+                  onClick={(event) => dismiss(toast.id, event)}
                 >
                   {t('notifications.open')} <span aria-hidden="true">→</span>
                 </Anchor>
@@ -247,7 +278,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                 size="sm"
                 className="notification-toast-close"
                 aria-label={t('notifications.toasts.close', { subject: toastName(toast) })}
-                onClick={() => dismissNotificationToast(toast.id)}
+                onClick={(event) => dismiss(toast.id, event)}
               />
             </div>
           ))}

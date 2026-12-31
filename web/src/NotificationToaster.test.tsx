@@ -188,6 +188,61 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
 });
 
+it('hands the focus on when one is closed, or opens the page that is open', async () => {
+  visibility = 'hidden'; // so that none goes by itself
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/system/details']}>
+      <main><h2>Details</h2><input aria-label="Name" /></main>
+      <NotificationToaster />
+    </MemoryRouter>,
+  );
+  const show = (...ids: number[]) => act(() => {
+    for (const id of ids) pushNotificationToast({ id, severity: 'warning', subject: `Notice ${id}`, link: '/system/details' });
+  });
+  const close = (id: number) => screen.getByRole('button', { name: `Close notification: Notice ${id}` });
+  const name = screen.getByRole('textbox', { name: 'Name' });
+
+  show(1, 2, 3);
+  await user.click(name);
+  await user.tab();
+  close(2).focus();
+  await user.keyboard('{Enter}');
+  expect(close(1)).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(close(3)).toHaveFocus();
+  // An Enter that is still held presses nothing there, a new one does.
+  await user.keyboard('{Enter>}');
+  expect(name).toHaveFocus();
+  expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(name, { key: 'ArrowDown', repeat: true })).toBe(true);
+  await user.keyboard('{/Enter}');
+  expect(fireEvent.keyDown(name, { key: 'Enter', repeat: true })).toBe(true);
+
+  show(4);
+  await user.tab();
+  expect(screen.getByRole('link', { name: /Notice 4/ })).toHaveFocus();
+  // The window loses the focus and gets it back.
+  fireEvent.focusIn(screen.getByRole('link', { name: /Notice 4/ }));
+  await user.keyboard('{Enter}');
+  expect(name).toHaveFocus();
+
+  // A click with the mouse gives the next one no focus, which would keep it open.
+  show(5, 6);
+  await user.click(close(6));
+  expect(document.body).toHaveFocus();
+  await user.click(close(5));
+  expect(document.body).toHaveFocus();
+  show(5);
+
+  // What had the focus before is gone.
+  name.focus();
+  close(5).focus();
+  name.remove();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus();
+});
+
 it('keeps toasts for after an open side panel, with their whole time', async () => {
   const view = mountToaster({ items: [] });
   const before = sample({ id: 20, severity: 'info', subject: plain('Before the panel') });
