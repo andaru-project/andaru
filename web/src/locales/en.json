@@ -6799,7 +6799,7 @@
   "shell.title": "Andaru administration",
   "shell.trial.text": "You can look around, but changes are refused until the check is over. That usually takes one or two minutes.",
   "shell.trial.title": "Andaru is checking the update",
-  "shell.trialUnreadable.logs": "Open System › Logs",
+  "shell.trialUnreadable.logs": "Open the logs",
   "shell.trialUnreadable.text": "Changes are refused until it can be read again. System › Logs may say why.",
   "shell.trialUnreadable.title": "The update state cannot be read",
   "shell.upgrade.link": "Answer the questions",

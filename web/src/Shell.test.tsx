@@ -1130,7 +1130,7 @@ it('says that the update state cannot be read, on a page opened then too, until 
   render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'logs.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   const banner = await screen.findByRole('status', { name: unreadable });
   expect(banner).toHaveTextContent('Changes are refused until it can be read again.');
-  expect(within(banner).getByRole('link', { name: 'Open System › Logs' })).toHaveAttribute('href', '/system/logs');
+  expect(within(banner).getByRole('link', { name: 'Open the logs' })).toHaveAttribute('href', '/system/logs');
   // A read that fails for another reason says nothing new, and the same notice stays: it is announced once.
   answer = () => jsonResponse(502, { error: { code: 'BAD_GATEWAY', message: 'No answer', details: [] } });
   await polls.polled(5_000, () => expect(screen.getByRole('status', { name: unreadable })).toBe(banner));
@@ -1150,7 +1150,7 @@ it('replaces the trial that a page shows already, without a link for who may not
   answer = () => jsonResponse(503, { error: { code: 'UPDATE_UNAVAILABLE', message: 'The update status is unavailable.', details: [] } });
   await polls.polled(5_000, () => expect(screen.getByRole('status', { name: unreadable })).toBeVisible());
   expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'Open System › Logs' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open the logs' })).not.toBeInTheDocument();
 });
 
 it('shows the trial after a first read that failed', async () => {

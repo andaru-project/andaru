@@ -391,7 +391,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         {connected && !onChangesPage && changes.error && <Alert color="orange" role="alert" title={t('shell.changesFailed')}>{changes.error}</Alert>}
         {connected && upgrade.error && !onUpgradePage && <Alert color="orange" role="alert" title={t('shell.upgradeFailed')}>{upgrade.error}</Alert>}
         {onTrial && <Alert color="blue" role="status" title={t('shell.trial.title')}>{t('shell.trial.text')}</Alert>}
-        {trial.data === 'unreadable' && <Alert color="orange" role="status" icon={<WarningMark />} title={t('shell.trialUnreadable.title')}>{t('shell.trialUnreadable.text')}{visible.has('/system/logs') && pathname !== '/system/logs' && <>{' '}<Anchor component={Link} to="/system/logs">{t('shell.trialUnreadable.logs')}</Anchor></>}</Alert>}
+        {trial.data === 'unreadable' && <Alert color="orange" role="status" icon={<WarningMark />} title={t('shell.trialUnreadable.title')}>{t('shell.trialUnreadable.text')}{visible.has('/system/logs') && pathname !== '/system/logs' && <>{' '}<Anchor component={Link} to="/system/logs" inherit>{t('shell.trialUnreadable.logs')}</Anchor></>}</Alert>}
         {upgradePending && !onUpgradePage && <Alert color="orange" role="status" title={t('shell.upgrade.title')}>{t('shell.upgrade.text')} <Anchor component={Link} to="/system/upgrade">{t('shell.upgrade.link')}</Anchor></Alert>}
         {system.data?.info.recovery?.active && (
           <Alert color="red" role="alert" title={t('shell.recovery.title')}>
