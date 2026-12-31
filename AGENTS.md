@@ -11,11 +11,11 @@ Ask this on the issue first (owner, 2026-12-31): has anyone met the fault (a rep
 a running box), or was it only traced by reading code? What must happen for it to occur where the code runs? What does
 the user lose, and does the system already put it right (a retry is refused, the next refresh corrects it)?
 
-- **Build:** a fault met in normal use, lost data or a lost secret, anything an outsider can reach, a firewall that fails
-  open.
-- **Rare and harmless, or it corrects itself:** close as not planned with that reason. Do not build it, do not ask.
-- **A review finding in code the pull request did not touch** gets no issue, unless someone has met it, or it means lost
-  data or something an outsider can reach. No fix of the fix of the fix.
+- **Always build,** whatever stands below: a fault met in normal use, lost data or a lost secret, a firewall that fails
+  open, anything an outsider can reach (that goes to the coordinator first, see "Security findings").
+- **Else, if rare and harmless or put right by itself:** close as not planned with that reason; do not build, do not ask.
+- **A review finding in code the pull request did not touch** gets an issue only if it is on the "always build" list. No
+  fix of the fix of the fix.
 - **A warning** is one sentence in one place, not a matrix of variants.
 
 Do not build for:
@@ -24,7 +24,7 @@ Do not build for:
 - the engine or Netplane failing to read its own files while it runs, root's regular files included: fail closed and
   log, with no state of its own on a page; nor for parts of one process failing apart from each other;
 - two administrators changing the same thing in the same second;
-- a hand-edited or impossible stored value that no page and no API caller can produce;
+- a hand-edited or impossible stored value that no page, restore, import or API caller can produce;
 - defences for the public internet (own rate limiters, logging of guessed passwords) on a listener of the management
   network, beyond the standard library's timeouts and connection limits; limits far above any size measured;
 - a test harness alone, in production code.
