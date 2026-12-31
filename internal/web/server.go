@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/connlimit"
 )
 
 type Config struct {
@@ -152,10 +153,7 @@ func Serve(ctx context.Context, config Config) error {
 	}()
 	server := newServer(handler, served.get)
 	server.RegisterOnShutdown(endStreams)
-	done := make(chan error, len(listeners))
-	for _, listener := range listeners {
-		go func() { done <- server.Serve(tls.NewListener(listener, server.TLSConfig)) }()
-	}
+	done := serveAll(server, listeners)
 	select {
 	case err = <-done:
 		// One listener failed: the others stop with it, and systemd restarts the service.
@@ -175,6 +173,17 @@ func Serve(ctx context.Context, config Config) error {
 		return nil
 	}
 	return err
+}
+
+// serveAll serves each listener over TLS, all within the same connection limits. How each ends arrives on the
+// channel it returns.
+func serveAll(server *http.Server, listeners []net.Listener) <-chan error {
+	var limiter connlimit.Limiter
+	done := make(chan error, len(listeners))
+	for _, listener := range listeners {
+		go func() { done <- server.Serve(tls.NewListener(limiter.Listener(listener), server.TLSConfig)) }()
+	}
+	return done
 }
 
 // newServer serves handler over TLS 1.3, with HTTP/2 offered first: a page's requests and its event stream share

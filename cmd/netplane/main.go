@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/netplane/api"
 	"github.com/andaru-project/andaru/internal/netplane/config"
 	"github.com/andaru-project/andaru/internal/netplane/driver"
@@ -163,7 +164,6 @@ func runServe(args []string) error {
 	})
 
 	httpSrv := &http.Server{
-		Addr:              cfg.Server.Listen,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -174,7 +174,11 @@ func runServe(args []string) error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("netplane server listening", "addr", cfg.Server.Listen, "version", Version, "targets", len(cfg.Targets), "drivers", reg.Kinds())
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		listener, err := net.Listen("tcp", cfg.Server.Listen)
+		if err == nil {
+			err = httpSrv.Serve(new(connlimit.Limiter).Listener(listener))
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)

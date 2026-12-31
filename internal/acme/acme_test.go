@@ -22,6 +22,7 @@ import (
 
 	xacme "golang.org/x/crypto/acme"
 
+	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -494,4 +495,36 @@ func TestCAErrorsHoldNoURL(t *testing.T) {
 			}
 		}
 	}
+}
+
+// pipes is a listener whose connections the test makes, in memory.
+type pipes chan net.Conn
+
+func (p pipes) Accept() (net.Conn, error) {
+	if c, ok := <-p; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+func (p pipes) Close() error { close(p); return nil }
+func (pipes) Addr() net.Addr { return &net.TCPAddr{} }
+
+// One client cannot keep the certificate authority from the responder: past its share, a connection is closed at once.
+func TestResponderLimitsOneClientsConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := make(pipes)
+		r := serveResponder(l)
+		defer r.close()
+		var last net.Conn
+		for range connlimit.PerClient + 1 {
+			client, server := net.Pipe()
+			defer client.Close()
+			l <- server
+			last = client
+		}
+		_ = last.SetReadDeadline(time.Now().Add(time.Second)) // an accepted one waits 5 s for its request
+		if _, err := last.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatalf("one connection too many: %v, want it closed", err)
+		}
+	})
 }

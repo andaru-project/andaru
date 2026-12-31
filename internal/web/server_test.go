@@ -20,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -537,4 +538,31 @@ func TestCertificateReloadKeepsConnections(t *testing.T) {
 	if err := served.load(); err != nil || subject() != "bootstrap" {
 		t.Fatalf("removed override: %v %q", err, subject())
 	}
+}
+
+// Before anyone signs in, one client gets its share of the connections, over all listeners: the next is closed at once.
+func TestOneClientsConnectionsAreLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first, second := newMemListener(), newMemListener()
+		server := newServer(http.NotFoundHandler(), nil)
+		done := serveAll(server, []net.Listener{first, second})
+		defer func() { _ = server.Close(); <-done; <-done }()
+		open := func(l *memListener) net.Conn {
+			c, err := l.dial(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		for range connlimit.PerClient {
+			defer open(first).Close()
+		}
+		synctest.Wait() // the first listener has counted them all
+		last := open(second)
+		defer last.Close()
+		_ = last.SetReadDeadline(time.Now().Add(time.Second)) // an accepted one waits 5 s for its handshake
+		if _, err := last.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatalf("one connection too many: %v, want it closed", err)
+		}
+	})
 }
