@@ -1,7 +1,8 @@
 {
   // Not used: vitest's require-mock-type-parameters, as types on every vi.fn() make tests longer and catch little, and
   // unicorn's consistent-function-scoping, as where a small function stands is a matter of style. The other rules of
-  // these two plugins and the category "suspicious" wait in #823.
+  // these two plugins and the category "suspicious" wait in #823, but for react/react-in-jsx-scope, which does not apply
+  // to the JSX runtime used here.
   "plugins": [
     "typescript",
     "react",
@@ -53,7 +54,8 @@
     "react/purity": "error",
     "react/set-state-in-render": "error",
     "react/unsupported-syntax": "error",
-    // It wants <output> for a notice with role="status", which may not hold the headings, lists and buttons of one.
+    // It wants <output> for a notice with role="status", which may not hold the headings and lists of one.
+    // Its other findings are mostly role="group".
     "jsx-a11y/prefer-tag-over-role": "off"
   },
   "overrides": [

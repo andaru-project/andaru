@@ -48,6 +48,8 @@ new RuleTester({ languageOptions: { parserOptions: { lang: 'tsx' } } }).run('no-
     { code: '<TextInput label={"Login" as const} />', errors: 1 },
     { code: '<TextInput label={"Login" satisfies string} />', errors: 1 },
     { code: '<TextInput label={"Login"!} />', errors: 1 },
+    { code: 'setErrors({ name: "Required" } as Record<string, string>)', errors: 1 },
+    { code: 'setErrors(new Map([["name", "Required"] as const] as const) as Map<string, string>)', errors: 1 },
     { code: '<TextInput placeholder={`Name`} />', errors: 1 },
     { code: '<Burger aria-label="Open" />', errors: 1 },
     { code: '<Modal closeButtonProps={{ "aria-label": "Close" }} />', errors: 1 },
