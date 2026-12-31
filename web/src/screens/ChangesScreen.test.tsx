@@ -561,12 +561,12 @@ it('gives the focus to the wait of an apply whose answer was lost', async () => 
   expect(screen.getByRole('group', { name: 'Awaiting confirmation' })).toBeInTheDocument();
 });
 
-it('takes no focus for another version than the one whose answer was lost', async () => {
+it.each([['another version', { savedVersion: '4' }], ['a standby configuration', { savedVersion: '5', standby: true }]])('takes no focus for the wait of %s when the answer was lost', async (_, other) => {
   routes({ 'POST /api/v1/applies': () => Promise.reject(new TypeError('Failed to fetch')) });
   const { rerender } = show(unapplied);
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   await screen.findByRole('alert', { name: 'Connection lost during the apply' });
-  rerender(heardOf(apply({ id: '2', savedVersion: '4', state: 'awaiting_confirmation' })));
+  rerender(heardOf(apply({ id: '2', state: 'awaiting_confirmation', ...other })));
   expect(screen.getByRole('heading', { name: 'Awaiting confirmation' })).not.toHaveFocus();
 });
 
@@ -589,6 +589,9 @@ it('keeps a refusal when the standby configuration of its version goes live', as
   await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
   rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation', standby: true })));
   expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
+  // It does not say that the standby configuration was rolled back.
+  rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'rolled_back', standby: true })));
+  expect(screen.getByRole('status', { name: 'The last apply was rolled back' })).toBeInTheDocument();
 });
 
 it('asks nobody to confirm who may not', async () => {

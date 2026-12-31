@@ -285,7 +285,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   if (answered) {
     setRefusal(null);
     // The apply whose answer was lost is this page's own: its wait takes the focus like one that was answered.
-    if (refusal.lost && answered.savedVersion === refusal.version) setAnswer({ apply: answered });
+    if (refusal.lost && answered.savedVersion === refusal.version && !answered.standby) setAnswer({ apply: answered });
   }
   const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -315,7 +315,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {/* Unless the refusal of the same version says it, below. */}
-      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && !(refusalAlert && refusal.version === latest.savedVersion) && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {(latest?.state === 'failed' || latest?.state === 'rolled_back') && !(refusalAlert && refusal.version === latest.savedVersion && !latest.standby) && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}
