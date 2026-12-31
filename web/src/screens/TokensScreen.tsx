@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { ApiClient, reportError } from '../api';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Page, Role, Session, Token, TokenIssueResponse, User } from '../types';
@@ -29,8 +29,7 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
   const [error, setError] = useState('');
 
   const handleError = useCallback((requestError: unknown) => {
-    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
-    else setError(apiErrorMessage(requestError));
+    reportError(requestError, onSessionLost, setError);
   }, [onSessionLost]);
 
   const loadTokens = useCallback(async (target: string) => {
@@ -113,11 +112,14 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   async function revokeToken() {
     if (!revoke) return;
+    setError('');
     try {
       await api.revokeToken(revoke.selector);
       setRevoke(null);
       await loadTokens(accountId);
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setRevoke(null);
       handleError(requestError);
     }
   }

@@ -255,3 +255,13 @@ it('says on the single sign-on settings why a save was refused while they were h
   await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   expect(screen.getByRole('textbox', { name: /^Issuer/ })).toHaveAccessibleDescription(/Not an issuer\./);
 });
+
+it('closes the question of a refused delete, so that the reason is seen', async () => {
+  const other = { id: '11111111-1111-4111-8111-111111111111', login: 'other', displayName: 'Other', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 9, createdAt: 1, updatedAt: 1 };
+  fetchQueue(jsonResponse(200, { items: [other] }), jsonResponse(200, roles), jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.' } }));
+  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete other' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete user' })).getByRole('button', { name: /^Delete/ }));
+  expect(await screen.findByRole('alert', { name: 'User request failed' })).toHaveTextContent('Not now.');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});

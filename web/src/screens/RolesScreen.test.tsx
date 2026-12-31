@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
-import { render, screen, within } from '../test/render';
+import { render, screen, waitFor, within } from '../test/render';
 import userEvent from '@testing-library/user-event';
 import { RolesScreen } from './RolesScreen';
 
@@ -83,4 +83,14 @@ it.each([
     expect(Boolean(screen.queryByRole('button', { name }))).toBe(offered);
   }
   expect(Boolean(screen.queryByText('Changing roles also takes permission to manage users.'))).toBe(held === 'configuration.write');
+});
+
+it('closes the question of a refused delete, so that the reason is seen', async () => {
+  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities), jsonResponse(409, { error: { code: 'CONFLICT', message: 'Not now.' } }));
+  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete Operator' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete role draft' })).getByRole('button', { name: /^Delete/ }));
+  // The page is hidden from a screen reader while a dialog is open.
+  expect(await screen.findByRole('alert', { name: 'Role request failed' })).toHaveTextContent('Not now.');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });

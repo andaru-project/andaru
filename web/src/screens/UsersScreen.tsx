@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { ApiClient, ApiError, reportError } from '../api';
 import { t } from '../i18n';
 import type { Role, Session, User } from '../types';
 import { roleNames } from '../users';
@@ -31,8 +31,7 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
   const [deleting, setDeleting] = useState<User | null>(null);
 
   const handleError = useCallback((requestError: unknown) => {
-    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
-    else setError(apiErrorMessage(requestError));
+    reportError(requestError, onSessionLost, setError);
   }, [onSessionLost]);
 
   const load = useCallback(async () => {
@@ -84,6 +83,8 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
       setDeleting(null);
       await load();
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setDeleting(null);
       handleError(requestError);
     }
   }

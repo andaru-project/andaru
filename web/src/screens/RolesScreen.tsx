@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { ApiClient, ApiError, reportError } from '../api';
 import { t } from '../i18n';
 import type { Role, SavedObject, Session } from '../types';
 import { RoleDialog } from './RoleDialog';
@@ -30,8 +30,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
   const [error, setError] = useState('');
 
   const handleError = useCallback((requestError: unknown) => {
-    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
-    else setError(apiErrorMessage(requestError));
+    reportError(requestError, onSessionLost, setError);
   }, [onSessionLost]);
 
   const load = useCallback(async () => {
@@ -72,12 +71,15 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
 
   async function deleteRole() {
     if (!deleting) return;
+    setError('');
     try {
       await api.deleteRole(deleting.value.id, deleting.version);
       setDeleting(null);
       onSaved?.();
       await load();
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setDeleting(null);
       handleError(requestError);
     }
   }

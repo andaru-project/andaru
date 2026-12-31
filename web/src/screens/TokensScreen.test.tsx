@@ -294,3 +294,19 @@ it("says nothing of an earlier owner's late failure", async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Loading tokens')).toBeInTheDocument();
 });
+
+it('closes the question of a refused revoke, and drops the reason when the next one works', async () => {
+  const revoke = vi.spyOn(ApiClient.prototype, 'revokeToken').mockRejectedValueOnce(new ApiError(409, 'CONFLICT', 'Not now.', [])).mockResolvedValue(undefined as never);
+  await ownerScreen();
+  const press = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke mine' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke token' })).getByRole('button', { name: /^Revoke/ }));
+  };
+  await press();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not now.');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  await press();
+  await waitFor(() => expect(revoke).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});
