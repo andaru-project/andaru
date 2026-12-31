@@ -3105,7 +3105,7 @@ export interface CatalogArgs {
   "netplane.port.on": Record<never, never>;
   "netplane.port.peer": Record<never, never>;
   "netplane.port.peersFewer": Record<never, never>;
-  "netplane.port.peersMore": { count: string | number };
+  "netplane.port.peersMore": { count: number };
   "netplane.port.poe": Record<never, never>;
   "netplane.port.rx": Record<never, never>;
   "netplane.port.rxPower": Record<never, never>;

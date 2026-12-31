@@ -325,7 +325,7 @@ describe('PortFaceplate', () => {
   it('shows no other port for one that the device does not have', () => {
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan9' }));
     expect(pressed()).toEqual([]);
-    expect(screen.queryByText('Connected peer')).not.toBeInTheDocument();
+    expect(screen.queryByText('On this port')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(`${device.name} has no port named lan9. Choose a port above.`);
   });
 
@@ -372,8 +372,13 @@ describe('PortFaceplate', () => {
 
   it('names a connected client, which has no page to open', () => {
     wrap(faceplate(four, { topology, devicesById: new Map([['sw1', device]]) }));
-    expect(screen.getByText('laptop')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'On this port' })).toHaveTextContent(/^laptop$/);
     expect(screen.queryByRole('button', { name: /laptop|client:/ })).not.toBeInTheDocument();
+  });
+
+  it('does not take the SSID of a wireless client for a port', () => {
+    wrap(faceplate(four, { topology: { ...topology, edges: [{ ...laptop, kind: 'wireless_client' }] } }));
+    expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
   });
 
   it('opens the device on a port, and names the client behind it, too', () => {
@@ -388,6 +393,7 @@ describe('PortFaceplate', () => {
   it('says that a port leads to an endpoint only once the topology is known', () => {
     const { rerender } = wrap(faceplate([port(10, { label: 'office' })]));
     expect(screen.queryByText('Access / endpoint')).not.toBeInTheDocument();
+    expect(screen.getByText('On this port').parentElement).toHaveTextContent('On this port—');
     rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate([port(10, { label: 'office' })], { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
     expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
   });

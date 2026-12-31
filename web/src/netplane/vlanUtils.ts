@@ -215,6 +215,8 @@ export function findPeersForLink(
     ({ edge, peerDevice: devicesById.get(id), peerId: id, peerLink: link ?? '', name: labels.get(id) || id });
   return (topology?.edges ?? [])
     .flatMap((e) => {
+      // The link of a wireless client is its SSID, not a port.
+      if (e.kind === 'wireless_client') return [];
       if (here(e.from_id, e.from_link)) return [peer(e, e.to_id, e.to_link)];
       if (here(e.to_id, e.to_link)) return [peer(e, e.from_id, e.from_link)];
       return [];

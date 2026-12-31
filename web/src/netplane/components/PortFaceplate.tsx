@@ -69,7 +69,7 @@ function PortPeers({ peers, none, devicesById, onOpenDevice }: { peers: PortPeer
   const folds = peers.length > 3;
   return (
     <Stack gap={4} mt={2} align="flex-start">
-      <Stack component="ul" id={id} gap={4} m={0} p={0} maw="100%" style={{ listStyle: 'none' }}>
+      <Stack component="ul" role="list" aria-label={t('netplane.port.peer')} id={id} gap={4} m={0} p={0} maw="100%" style={{ listStyle: 'none' }}>
         {(folds && !open ? peers.slice(0, 2) : peers).map((peer) => (
           <li key={peer.edge.id}>
             {peer.peerDevice ? (
