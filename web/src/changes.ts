@@ -218,12 +218,15 @@ export const isSecret = (value: unknown): value is SecretView => Boolean(value &
 type Fields = Record<string, unknown>;
 const fieldsOf = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) && !isSecret(value) ? value as Fields : undefined);
 
+// What tells the entries of a list apart, the best first: a lease by its MAC or DUID, a range by its first address.
+const entryKeys = ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'ref', 'group', 'code', 'first', 'address'];
+
 // entriesOf is a list whose entries can be told apart, by what tells them.
 function entriesOf(value: unknown) {
   if (!Array.isArray(value)) return undefined;
   const entries = new Map(value.map((item) => {
     const fields = fieldsOf(item) ?? {};
-    return [fields.id ?? fields.username ?? fields.name, fields] as const;
+    return [fields[entryKeys.find((key) => fields[key] !== undefined) ?? ''], fields] as const;
   }));
   return entries.size === value.length && !entries.has(undefined) ? entries : undefined;
 }
@@ -251,8 +254,10 @@ export function fieldChanges(before: unknown, after: unknown, field = '', place:
       .filter((key) => JSON.stringify(a.get(key)) !== JSON.stringify(b.get(key)))
       .flatMap((key) => {
         const { name } = b.get(key) ?? a.get(key) ?? {};
-        // An entry that comes or goes shows what is in it, but its ID says nothing.
-        return fieldChanges(a.get(key), b.get(key), field, [...place, String(name ?? key)]).filter((change) => change.field !== `${field}.id`);
+        const inside = fieldChanges(a.get(key), b.get(key), field, [...place, String(name ?? key)]);
+        // An entry that comes or goes shows what is in it. Its ID says nothing, unless there is nothing else.
+        const told = inside.filter((change) => change.field !== `${field}.id`);
+        return told.length ? told : inside;
       });
     return changes.length ? changes : whole;
   }
@@ -298,15 +303,17 @@ function collectionItems(declaration: Declaration, path: string): Array<{ id?: u
 }
 
 // referenceNames maps internal object IDs from live and saved declarations to human-readable names for diff display.
-// Head names win over live names when an object was renamed; if two distinct IDs share a name, each keeps its ID suffix.
+// Head names win over live names when an object was renamed; if two IDs of one kind share a name, each keeps its ID suffix.
 export function referenceNames(live: Declaration, head: Declaration): Map<string, string> {
   const names = new Map<string, string>([[firewallZone, t('common.thisFirewall')]]);
+  const kinds = new Map<string, string>();
   for (const source of [live, head]) {
     for (const path of namedCollections) {
       for (const item of collectionItems(source, path)) {
         if (item && typeof item === 'object' && typeof item.id === 'string' && item.id && item.id !== firewallZone && typeof item.name === 'string' && item.name) {
           // As its lists, a feed of pfBlockerNG may share its name with one of the other family.
           const family = path === 'pfblockerng.ipFeeds' && (item.family === 'ipv4' || item.family === 'ipv6') ? familyName[item.family] : undefined;
+          kinds.set(item.id, path);
           names.set(item.id, family ? t('pfb.feed.named', { name: item.name, family }) : item.name);
         }
       }
@@ -314,9 +321,10 @@ export function referenceNames(live: Declaration, head: Declaration): Map<string
     for (const list of ruleLists({ value: source as unknown as Snapshot['value'] })) names.set(list.id, list.name);
   }
   const counts = new Map<string, number>();
-  for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const kindAndName = ([id, name]: [string, string]) => JSON.stringify([kinds.get(id), name]);
+  for (const entry of names) counts.set(kindAndName(entry), (counts.get(kindAndName(entry)) ?? 0) + 1);
   for (const [id, name] of names) {
-    if ((counts.get(name) ?? 0) > 1) names.set(id, `${name} (${id})`);
+    if ((counts.get(kindAndName([id, name])) ?? 0) > 1) names.set(id, `${name} (${id})`);
   }
   return names;
 }
@@ -361,7 +369,8 @@ const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'entries.r
 export function resolveReferences(value: unknown, names: Map<string, string>, collection: string, path = ''): unknown {
   const allowed = referencePaths[collection];
   if (!allowed) return value;
-  if (typeof value === 'string') return (allowed.has(path) ? names.get(value) : undefined) ?? (countryPaths[collection] === path ? countryName(value) : value);
+  // Only an add-on's manifest says which of its settings refer to something, so there an ID that is known counts.
+  if (typeof value === 'string') return (allowed.has(path) || (collection === 'addons' && path.startsWith('settings.')) ? names.get(value) : undefined) ?? (countryPaths[collection] === path ? countryName(value) : value);
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));
   }

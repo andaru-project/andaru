@@ -39,18 +39,18 @@ describe('fieldChanges', () => {
       { field: 'description', place: ['description'], before: undefined, after: 'x' },
     ]);
   });
-  it('goes into a field that comes or goes, but not into a secret or a list', () => {
+  it('goes into a field that comes or goes, but not into a secret or a list without a key', () => {
     const secret = { secret: 'sec_1', isSet: true, version: '1' };
-    expect(fieldChanges({ from: { zones: ['a'] }, entries: [{ ref: 'a' }] }, { email: { host: 'a', password: secret }, entries: [{ ref: 'b' }] })).toEqual([
+    expect(fieldChanges({ from: { zones: ['a'] }, entries: [{ rate: 1 }] }, { email: { host: 'a', password: secret }, entries: [{ rate: 2 }] })).toEqual([
       { field: 'from.zones', place: ['from', 'zones'], before: ['a'], after: undefined },
-      { field: 'entries', place: ['entries'], before: [{ ref: 'a' }], after: [{ ref: 'b' }] },
+      { field: 'entries', place: ['entries'], before: [{ rate: 1 }], after: [{ rate: 2 }] },
       { field: 'email.host', place: ['email', 'host'], before: undefined, after: 'a' },
       { field: 'email.password', place: ['email', 'password'], before: undefined, after: secret },
     ]);
   });
-  it('goes into a list by the ID, username or name of its entries', () => {
+  it('goes into a list by what tells its entries apart', () => {
     const list = (key: string, on: boolean) => ({ list: [{ [key]: 'a', on: true }, { [key]: 'b', on }] });
-    for (const key of ['id', 'username', 'name']) expect(fieldChanges(list(key, true), list(key, false))).toEqual([{ field: 'list.on', place: ['list', 'b', 'on'], before: true, after: false }]);
+    for (const key of ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'ref', 'group', 'code', 'first', 'address']) expect(fieldChanges(list(key, true), list(key, false))).toEqual([{ field: 'list.on', place: ['list', 'b', 'on'], before: true, after: false }]);
     const twice = { list: [{ name: 'a', on: true }, { name: 'a' }] };
     expect(fieldChanges(twice, { list: [{ name: 'a' }] })).toEqual([{ field: 'list', place: ['list'], before: twice.list, after: [{ name: 'a' }] }]);
   });

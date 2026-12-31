@@ -17,6 +17,8 @@ it('shows a new and a deleted object as one line, with its JSON behind Details',
   show({ rules: [{ id: 'rul_1', name: 'Old', to: { zones: ['zon_a'] } }], zones: [{ id: 'zon_a', name: 'Guest' }] }, { rules: [{ id: 'rul_2', name: 'Web' }], zones: [] }, ['rules', 'rul_1'], ['rules', 'rul_2']);
   const added = screen.getByRole('group', { name: 'Rule Web, new' });
   expect(added).toHaveTextContent(/^NewWebRuleDetails$/);
+  await userEvent.click(within(added).getByRole('button', { name: 'Details of Rule Web' }));
+  expect(added).toHaveTextContent('"name": "Web"');
   const deleted = screen.getByRole('group', { name: 'Rule Old, deleted' });
   expect(deleted).toHaveTextContent(/^DeletedOldRuleDetails$/);
   const details = within(deleted).getByRole('button', { name: 'Details of Rule Old' });
@@ -25,7 +27,6 @@ it('shows a new and a deleted object as one line, with its JSON behind Details',
   expect(details).toHaveAttribute('aria-expanded', 'true');
   // The zone is deleted too, and keeps its name here.
   expect(deleted).toHaveTextContent('"zones": [ "Guest" ]');
-  expect(added).not.toHaveTextContent('"name"');
 });
 
 it('shows each value that changed, now and after', async () => {
@@ -41,8 +42,9 @@ it('shows each value that changed, now and after', async () => {
     ['to › zones', 'Guest', 'LAN'],
     ['limits', 'Not set', '[{"rate":5}]'],
   ]);
+  expect(screen.getAllByRole('columnheader').map((heading) => heading.textContent)).toEqual(['Field', 'Now', 'After']);
   await userEvent.click(screen.getByRole('button', { name: 'Details of Rule Web' }));
-  expect(screen.getByRole('group', { name: 'Rule Web, changed' })).toHaveTextContent(/Now\{ "id": "rul_1".*After\{ "id": "rul_1"/);
+  expect(screen.getByRole('group', { name: 'Rule Web, changed' })).toHaveTextContent(/Now\{ "id": "rul_1".*"enabled": true.*After\{ "id": "rul_1".*"enabled": false/);
 });
 
 it('shows two values as JSON that would read the same', () => {
@@ -153,6 +155,43 @@ it('names what every kind of object refers to, now and after', () => {
   expect(rows('Static route R, changed')).toEqual([['target › kind', 'segment', 'wireguard'], ['target › id', 'Name of seg_a', 'Name of wg_a']]);
   expect(rows('Management access, changed')).toEqual([['certificate', 'Not set', 'Name of crt_a']]);
   expect(rows('DHCPv4 server D, changed')).toEqual([['segment', 'Name of seg_a', 'Name of seg_b']]);
+});
+
+it('goes into the lists whose entries have no name', () => {
+  const server = (more: object) => ({ dhcp: [{ id: 'dhp_1', name: 'LAN', ...more }], dns: { upstreams: [{ address: '9.9.9.9', protocol: 'udp' }] } });
+  show(
+    server({ ranges: [{ first: '192.0.2.10', last: '192.0.2.19' }], options: [{ code: 42, type: 'ip', data: '192.0.2.1' }], staticLeases: [{ mac: '02:00:00:00:00:01', address: '192.0.2.5' }] }),
+    { ...server({ ranges: [{ first: '192.0.2.10', last: '192.0.2.29' }], options: [{ code: 42, type: 'ip', data: '192.0.2.2' }], staticLeases: [{ mac: '02:00:00:00:00:01', address: '192.0.2.6' }] }), dns: { upstreams: [{ address: '9.9.9.9', protocol: 'tls' }] } },
+    ['dhcp', 'dhp_1'], ['dns', 'dns'],
+  );
+  expect(rows('DHCPv4 server LAN, changed')).toEqual([
+    ['ranges › 192.0.2.10 › last', '192.0.2.19', '192.0.2.29'],
+    ['options › 42 › data', '192.0.2.1', '192.0.2.2'],
+    ['staticLeases › 02:00:00:00:00:01 › address', '192.0.2.5', '192.0.2.6'],
+  ]);
+  expect(rows('DNS, changed')).toEqual([['upstreams › 9.9.9.9 › protocol', 'udp', 'tls']]);
+});
+
+it('names a feed of a pfBlockerNG list where its entry changed', () => {
+  const list = (enabled: boolean) => ({ pfblockerng: { ipFeeds: [{ id: 'fee_1', name: 'Drop', family: 'ipv4' }], ipLists: [{ id: 'ipl_1', name: 'Threats', family: 'ipv4', entries: [{ kind: 'feed', ref: 'fee_1', enabled }] }] } });
+  show(list(true), list(false), ['pfblockerng.ipLists', 'ipl_1']);
+  expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Drop (pfBlockerNG IPv4 feed) › enabled', 'on', 'off']]);
+});
+
+it('lists an entry that has only its ID beside another change', () => {
+  const addon = (rows: unknown[]) => ({ addons: [{ id: 'org.example.app', settings: { rows, certificate: 'crt_a' } }], pki: { certificates: [{ id: 'crt_a', name: 'Home' }, { id: 'crt_b', name: 'Office' }] } });
+  const after = addon([{ id: 'a', x: 2 }, { id: 'b' }]);
+  after.addons[0]!.settings.certificate = 'crt_b';
+  show(addon([{ id: 'a', x: 1 }]), after, ['addons', 'org.example.app']);
+  expect(rows('Add-on org.example.app, changed')).toEqual([['settings › rows › a › x', '1', '2'], ['settings › rows › b › id', 'Not set', 'b'],
+    // Only an add-on's manifest says which of its settings refer to something.
+    ['settings › certificate', 'Home', 'Office']]);
+});
+
+it('adds an ID to a name only when two of one kind have it', () => {
+  const zone = (id: string) => ({ zones: [{ id: 'zon_a', name: 'VPN' }, { id: 'zon_b', name: 'LAN' }], vpn: { wireguard: [{ id: 'wg_a', name: 'VPN' }] }, segments: [{ id: 'seg_1', name: 'Office', zone: id }] });
+  show(zone('zon_b'), zone('zon_a'), ['segments', 'seg_1']);
+  expect(rows('Segment Office, changed')).toEqual([['zone', 'LAN', 'VPN']]);
 });
 
 it('names a collection it does not know by its path', () => {
