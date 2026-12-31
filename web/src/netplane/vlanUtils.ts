@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import type {
   Client,
   Device,
+  LagGroup,
   Link,
   NetworkState,
   TopologyEdge,
@@ -158,6 +159,12 @@ function portMatchesFinding(
   const match = (dev: string, link: string) =>
     dev === deviceId && (link === ifName || (!!lagGroupId && link === lagGroupId));
   return match(f.device_id, f.link) || match(f.peer_id, f.peer_link);
+}
+
+// lagGroupOf names the group a port belongs to: findings and the topology name the group, not its members, and the
+// firewall's own ports do not say which group they are in.
+export function lagGroupOf(link: Link, groups: LagGroup[]): string | undefined {
+  return groups.find((g) => g.device_id === link.device_id && g.member_links.includes(link.if_name))?.name ?? link.lag_group_id;
 }
 
 export function findingsForPort(

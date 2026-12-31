@@ -257,7 +257,7 @@ func validateNAT(d *declaration) []FieldError {
 		if s.Addressing.IPv4.Mode != render.IPv4Static {
 			continue
 		}
-		for j, raw := range slices.Sorted(slices.Values(s.Addressing.IPv4.Addresses)) {
+		for j, raw := range s.Addressing.IPv4.Addresses {
 			if p, e := netip.ParsePrefix(raw); e == nil {
 				own = append(own, p.Addr())
 				if j == 0 {

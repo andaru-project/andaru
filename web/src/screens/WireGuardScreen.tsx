@@ -46,6 +46,7 @@ import type {
 } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
+import { SaveAlert } from './SaveAlert';
 
 interface WireGuardScreenProps {
   api: ApiClient;
@@ -730,9 +731,9 @@ export function WireGuardScreen({
       >
         <Stack>
           {deleteError && (
-            <Alert color="red" role="alert" title={deleteTarget?.kind === 'peer' ? t('wireguard.delete.peerFailed') : t('wireguard.delete.interfaceFailed')}>
+            <SaveAlert title={deleteTarget?.kind === 'peer' ? t('wireguard.delete.peerFailed') : t('wireguard.delete.interfaceFailed')}>
               {deleteError}
-            </Alert>
+            </SaveAlert>
           )}
           {deleteTarget?.kind === 'interface' && (
             <Text size="sm">
@@ -931,7 +932,7 @@ function WireGuardInterfaceEditor({
     >
       <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('wireguard.iface.saveFailed')}>{failure}</SaveAlert>}
           <Fieldset disabled={busy || generatingKey || stale} variant="unstyled">
             <Stack gap="sm">
               <Group grow align="flex-start">
@@ -1239,7 +1240,7 @@ function PeerEditor({
     >
       <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('wireguard.peer.saveFailed')}>{failure}</SaveAlert>}
           <Fieldset disabled={busy || generating || stale} variant="unstyled">
             <Stack gap="sm">
               <Group grow align="flex-start">
@@ -1285,7 +1286,7 @@ function PeerEditor({
                 />
               {generatedPrivateKey && (
                 <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
-                  {t('wireguard.peer.browserKey.body')}
+                  {t(stale || failure === t('api.saveLost.text') ? 'wireguard.peer.browserKey.lost' : 'wireguard.peer.browserKey.body')}
                 </Alert>
               )}
               <Textarea

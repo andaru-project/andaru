@@ -4,7 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogVariant, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTls, weakTlsSettings,
+  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -13,6 +13,7 @@ import type { Resource } from '../useResource';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
 import { SlotFields, Toggle } from './PfbSettingsForm';
 import { ReloadButton } from './ReloadButton';
+import { SaveAlert } from './SaveAlert';
 
 const mono = { input: 'mono-input' };
 // As many headers as the engine takes for a feed.
@@ -50,8 +51,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const known = 'id' in feed ? catalogVariant(catalog.data, feed.family, feed.id) : undefined;
   // Only the catalog can tell a feed of its own from another one, but for a Custom Source and a version of one's own.
   const unsure = Boolean(saved && saved.value.kind !== 'custom' && !saved.value.catalogFeed && !catalog.data);
-  // Flex is read by the credentials that the feed was saved with, not by those the catalog wants now.
-  const start = () => ('id' in feed ? { ...feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family), ...weakTls(feed) } : feedDraftOf(undefined, feed.family, feed.kind));
+  const start = () => ('id' in feed ? feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family) : feedDraftOf(undefined, feed.family, feed.kind));
   const [draft, setDraft] = useState<PfbFeedDraft>(start);
   // The feed of the catalog that this one was made a version of here: lists chosen take the version in its place.
   const [from, setFrom] = useState('');
@@ -153,7 +153,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('pfb.feed.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('pfb.feed.notSaved')}>{failure}</SaveAlert>}
           {unsure && (
             <Alert role="status" color="orange" title={t('pfb.feed.unsure.title')}>
               <Stack gap="xs" align="flex-start">

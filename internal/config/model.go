@@ -15,9 +15,10 @@ const documentLimit = 4 << 20
 const objectLimit = 10000
 const schemaURI = "https://andaru.invalid/api/v1/schema"
 
-// schemaVersion is the saved configuration's form: 4 since the firewall's rules are one list between zones and
-// its objects are aliases. Documents of the forms before it load through upgradeLegacy.
-const schemaVersion = 4
+// schemaVersion is the saved configuration's form: 5 since a segment's addresses keep the order the user gave
+// them (upgradeSortedAddresses), 4 since the firewall's rules are one list between zones and its objects are aliases
+// (upgradeLegacy). Documents of the forms before it load through those.
+const schemaVersion = 5
 
 type Version string
 

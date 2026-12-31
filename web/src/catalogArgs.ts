@@ -533,6 +533,8 @@ export interface CatalogArgs {
   "api.fieldsRefused": Record<never, never>;
   "api.refused": Record<never, never>;
   "api.requestFailed": Record<never, never>;
+  "api.saveLost": Record<never, never>;
+  "api.saveLost.text": Record<never, never>;
   "app.connecting": Record<never, never>;
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
@@ -1863,7 +1865,6 @@ export interface CatalogArgs {
   "interfaces.descriptionLive": Record<never, never>;
   "interfaces.edit": Record<never, never>;
   "interfaces.editLabel": { name: string | number };
-  "interfaces.editor.addresses.description": Record<never, never>;
   "interfaces.editor.addsPort": Record<never, never>;
   "interfaces.editor.addsVirtual": Record<never, never>;
   "interfaces.editor.assigned": Record<never, never>;
@@ -1881,6 +1882,7 @@ export interface CatalogArgs {
   "interfaces.editor.bondMode": Record<never, never>;
   "interfaces.editor.cancel": Record<never, never>;
   "interfaces.editor.choose": Record<never, never>;
+  "interfaces.editor.dhcpOutside": Record<never, never>;
   "interfaces.editor.dnsServers": Record<never, never>;
   "interfaces.editor.dnsServers.description": Record<never, never>;
   "interfaces.editor.dnsService": Record<never, never>;
@@ -1937,10 +1939,12 @@ export interface CatalogArgs {
   "interfaces.editor.helloTime": Record<never, never>;
   "interfaces.editor.helloTime.description": Record<never, never>;
   "interfaces.editor.ipv4Addresses": Record<never, never>;
+  "interfaces.editor.ipv4Addresses.description": Record<never, never>;
   "interfaces.editor.ipv4Gateway": Record<never, never>;
   "interfaces.editor.ipv4Managed": Record<never, never>;
   "interfaces.editor.ipv4Method": Record<never, never>;
   "interfaces.editor.ipv6Addresses": Record<never, never>;
+  "interfaces.editor.ipv6Addresses.description": Record<never, never>;
   "interfaces.editor.ipv6Gateway": Record<never, never>;
   "interfaces.editor.ipv6Managed": Record<never, never>;
   "interfaces.editor.ipv6Method": Record<never, never>;
@@ -4576,6 +4580,7 @@ export interface CatalogArgs {
   "roles.savedVersion": { version: string | number };
   "roles.title": Record<never, never>;
   "roles.unavailable": Record<never, never>;
+  "roles.what.role": Record<never, never>;
   "routes.add": Record<never, never>;
   "routes.cancel": Record<never, never>;
   "routes.column.actions": Record<never, never>;
@@ -5278,6 +5283,7 @@ export interface CatalogArgs {
   "users.delete.title": Record<never, never>;
   "users.deleteLabel": { login: string | number };
   "users.description": Record<never, never>;
+  "users.dialog.changed": Record<never, never>;
   "users.dialog.displayName": Record<never, never>;
   "users.dialog.enabled": Record<never, never>;
   "users.dialog.failed": Record<never, never>;
@@ -5312,6 +5318,7 @@ export interface CatalogArgs {
   "users.tab.singleSignOn": Record<never, never>;
   "users.tab.users": Record<never, never>;
   "users.title": Record<never, never>;
+  "users.what.user": Record<never, never>;
   "virtualIps.add": Record<never, never>;
   "virtualIps.cancel": Record<never, never>;
   "virtualIps.column.actions": Record<never, never>;
@@ -5557,6 +5564,7 @@ export interface CatalogArgs {
   "wireguard.peer.allowedIps": Record<never, never>;
   "wireguard.peer.allowedIpsHelp": Record<never, never>;
   "wireguard.peer.browserKey.body": Record<never, never>;
+  "wireguard.peer.browserKey.lost": Record<never, never>;
   "wireguard.peer.browserKey.title": Record<never, never>;
   "wireguard.peer.descriptionPlaceholder": Record<never, never>;
   "wireguard.peer.editTitle": { ifname: string | number };

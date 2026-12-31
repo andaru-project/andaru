@@ -58,8 +58,14 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
   useEffect(() => { void load(); }, [load]);
 
   async function saveRole(input: Omit<Role, 'id' | 'builtIn'>) {
-    if (editing === 'new') await api.createRole(input);
-    else if (editing) await api.updateRole({ ...input, id: editing.value.id }, editing.version);
+    try {
+      if (editing === 'new') await api.createRole(input);
+      else if (editing) await api.updateRole({ ...input, id: editing.value.id }, editing.version);
+    } catch (error) {
+      // The dialog says to close it to see what is saved.
+      if (error instanceof ApiError && error.status === 412) void load();
+      throw error;
+    }
     onSaved?.();
     await load();
   }

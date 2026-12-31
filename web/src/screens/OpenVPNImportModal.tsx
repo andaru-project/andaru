@@ -1,9 +1,10 @@
 import { Accordion, Alert, Button, FileInput, Group, Modal, PasswordInput, Select, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
+import { ApiClient, ApiError, apiErrorMessage, fieldErrors, saveFailure } from '../api';
 import { t } from '../i18n';
 import type { OpenVPNImportPreview, OpenVPNInstance, SavedObject, Zone } from '../types';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { SaveAlert } from './SaveAlert';
 
 // The engine refuses a request over 1 MiB; a profile is a few kilobytes.
 const maxProfileBytes = 1 << 20;
@@ -106,7 +107,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSessionLost();
       // The profile's refusals alone, without the request's general one.
-      else setError(saveFailure(err, fieldErrors(err, () => ''), t('openvpn.instance')));
+      else setError(fieldErrors(err, () => '').get('') ?? apiErrorMessage(err));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -207,7 +208,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
       ) : (
         <form ref={formRef} onSubmit={(e) => void save(e)} noValidate>
           <Stack>
-            {error && <Alert color="red" role="alert" title={t('openvpn.import.failed')}>{error}</Alert>}
+            {error && <SaveAlert title={t('openvpn.import.failed')}>{error}</SaveAlert>}
             <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('openvpn.import.review.label')}>
               <Table.Tbody>
                 <Table.Tr>

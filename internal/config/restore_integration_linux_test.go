@@ -162,30 +162,30 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain, err := plainSource.Export(ctx, "", true)
-	if err != nil || schemaVersion(plain.Configuration) != 4 {
+	if err != nil || schemaVersion(plain.Configuration) != 5 {
 		t.Fatal("wrong compatible schema fixture", err)
 	}
 	plainDestination := openTestStore(t, ownedDir(t))
-	restore(plainDestination, RestoreDocuments{Configuration: plain.Configuration, ConfigurationSecrets: plain.ConfigurationSecrets}, 4, "1")
-	restore(plainDestination, RestoreDocuments{Configuration: plain.Configuration}, 4, "2")
+	restore(plainDestination, RestoreDocuments{Configuration: plain.Configuration, ConfigurationSecrets: plain.ConfigurationSecrets}, 5, "1")
+	restore(plainDestination, RestoreDocuments{Configuration: plain.Configuration}, 5, "2")
 
 	credentialSource := openTestStore(t, ownedDir(t))
 	if _, err = credentialSource.Save(ctx, systemRootActor, networkInput(t)); err != nil {
 		t.Fatal(err)
 	}
 	withCredentials, err := credentialSource.Export(ctx, "", true)
-	if err != nil || schemaVersion(withCredentials.Configuration) != 4 {
+	if err != nil || schemaVersion(withCredentials.Configuration) != 5 {
 		t.Fatal("wrong credential schema fixture", err)
 	}
 	pairedDestination := openTestStore(t, ownedDir(t))
-	restore(pairedDestination, RestoreDocuments{Configuration: withCredentials.Configuration, ConfigurationSecrets: withCredentials.ConfigurationSecrets}, 4, "1")
+	restore(pairedDestination, RestoreDocuments{Configuration: withCredentials.Configuration, ConfigurationSecrets: withCredentials.ConfigurationSecrets}, 5, "1")
 	realized, err := pairedDestination.RealizationInput(ctx, nil)
 	if err != nil || realized.Secrets["WAN_PASSWORD"] != "TEST_ONLY_FIRST" {
 		t.Fatal("paired restore lost included credentials", err)
 	}
 
 	unresolvedDestination := openTestStore(t, ownedDir(t))
-	unresolved := restore(unresolvedDestination, RestoreDocuments{Configuration: withCredentials.Configuration}, 4, "1")
+	unresolved := restore(unresolvedDestination, RestoreDocuments{Configuration: withCredentials.Configuration}, 5, "1")
 	if !slices.Equal(unresolved.UnresolvedSecrets, []string{"WAN_PASSWORD"}) {
 		t.Fatal("configuration-only restore did not report its unresolved credential")
 	}
@@ -208,11 +208,11 @@ func TestRestoreSavesTheCurrentSchema(t *testing.T) {
 	}
 
 	schemaTwoDestination := openTestStore(t, ownedDir(t))
-	restore(schemaTwoDestination, RestoreDocuments{Configuration: schemaTwo(plain.Configuration), ConfigurationSecrets: plain.ConfigurationSecrets}, 4, "1")
-	restore(schemaTwoDestination, RestoreDocuments{Configuration: plain.Configuration}, 4, "2")
+	restore(schemaTwoDestination, RestoreDocuments{Configuration: schemaTwo(plain.Configuration), ConfigurationSecrets: plain.ConfigurationSecrets}, 5, "1")
+	restore(schemaTwoDestination, RestoreDocuments{Configuration: plain.Configuration}, 5, "2")
 
 	importedSchemaTwoDestination := openTestStore(t, ownedDir(t))
-	restore(importedSchemaTwoDestination, RestoreDocuments{Configuration: schemaTwo(plain.Configuration)}, 4, "1")
+	restore(importedSchemaTwoDestination, RestoreDocuments{Configuration: schemaTwo(plain.Configuration)}, 5, "1")
 }
 
 func TestSecretsOnlyMissingBoundKeyRefused(t *testing.T) {
@@ -239,7 +239,7 @@ func TestSecretsOnlyMissingBoundKeyRefused(t *testing.T) {
 }
 
 func TestSecretsOnlyPreservesDeclarationSchema(t *testing.T) {
-	for _, schemaVersion := range []int{4} {
+	for _, schemaVersion := range []int{5} {
 		ctx := context.Background()
 		root := ownedDir(t)
 		s := openTestStore(t, root)
