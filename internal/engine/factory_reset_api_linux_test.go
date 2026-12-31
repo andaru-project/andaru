@@ -293,6 +293,15 @@ func TestFactoryResetRefusesAnOutdatedOffer(t *testing.T) {
 	if w := factoryResetCall(handler, nil, body); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "FACTORY_RESET_OUTDATED") || len(box.taken) != 0 {
 		t.Fatalf("another LAN: %d %s, %d started", w.Code, w.Body, len(box.taken))
 	}
+	// It is said before a range that fits the offer's LAN only, and an empty lan is no LAN's.
+	for _, other := range []string{
+		strings.Replace(body, `{"enabled":false}`, `{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"}`, 1),
+		strings.Replace(body, lanVersion(factoryResetLAN(t)), "", 1),
+	} {
+		if w := factoryResetCall(handler, nil, other); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "FACTORY_RESET_OUTDATED") || len(box.taken) != 0 {
+			t.Fatalf("%s: %d %s, %d started", other, w.Code, w.Body, len(box.taken))
+		}
+	}
 	// Who does not know the password learns nothing of the LAN.
 	session, _ := restoreActors(f.admin.ID)
 	wrong := strings.Replace(body, `{`, `{"password":"not-the-admin-password",`, 1)

@@ -38,7 +38,7 @@ type factoryResetRequest struct {
 	Password    string                `json:"password,omitempty"`
 	NewPassword string                `json:"newPassword"`
 	DHCP        config.ManagementDHCP `json:"dhcp"`
-	LAN         string                `json:"lan,omitempty"`
+	LAN         *string               `json:"lan,omitempty"`
 }
 
 // factoryResetOffer is what the reset dialog offers: the DHCP server the kept management LAN comes back with unless
@@ -117,7 +117,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The person agreed to the address and the range of the LAN that the offer showed.
-	if request.LAN != "" && request.LAN != lanVersion(lan) {
+	if request.LAN != nil && *request.LAN != lanVersion(lan) {
 		writeMessage(w, r, http.StatusConflict, "FACTORY_RESET_OUTDATED", msg.New(factoryResetOutdated))
 		return
 	}
