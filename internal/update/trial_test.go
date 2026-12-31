@@ -48,7 +48,7 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 		"none":            {"", nil},
 		"no trial":        {`{"passed":["x"]}`, nil},
 		"a trial":         {trialRecord + `}`, ErrTrial},
-		"half a record":   {`{"passed":`, ErrTrial},
+		"half a record":   {`{"passed":`, ErrUnreadable},
 		"the state's way": {`{"trial":{"phase":"restoring"}}`, ErrTrial},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,13 +73,13 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 			}
 			defer free()
 			if c.want != nil {
-				if _, err = Lock(dir); !errors.Is(err, ErrTrial) {
+				if _, err = Lock(dir); !errors.Is(err, c.want) {
 					t.Errorf("Lock while the check runs: %v", err)
 				}
 			}
 		})
 	}
-	if ExitCode(ErrTrial) != ExitTrial || ExitError(ExitTrial) != ErrTrial {
+	if ExitCode(ErrTrial) != ExitTrial || ExitCode(ErrUnreadable) != ExitTrial || ExitError(ExitTrial) != ErrTrial {
 		t.Error("the trial's exit status does not lead back to it")
 	}
 }

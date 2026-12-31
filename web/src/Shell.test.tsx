@@ -1121,6 +1121,38 @@ it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]
   expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
 });
 
+const unreadable = 'The update state cannot be read';
+
+it('says that the update state cannot be read, on a page opened then too, until it can', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(503, { error: { code: 'UPDATE_UNAVAILABLE', message: 'The update status is unavailable.', details: [] } });
+  fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'logs.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
+  const banner = await screen.findByRole('status', { name: unreadable });
+  expect(banner).toHaveTextContent('Changes are refused until it can be read again.');
+  expect(within(banner).getByRole('link', { name: 'Open System › Logs' })).toHaveAttribute('href', '/system/logs');
+  // A read that fails for another reason says nothing new, and the same notice stays: it is announced once.
+  answer = () => jsonResponse(502, { error: { code: 'BAD_GATEWAY', message: 'No answer', details: [] } });
+  await polls.polled(5_000, () => expect(screen.getByRole('status', { name: unreadable })).toBe(banner));
+  answer = () => jsonResponse(200, { onTrial: false });
+  await polls.polled(5_000, () => expect(screen.queryByText(unreadable)).not.toBeInTheDocument());
+  await polls.stopped(5_000);
+});
+
+it('replaces the trial that a page shows already, without a link for who may not read the logs', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(200, { onTrial: true });
+  fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText(trialBanner)).toBeVisible();
+  answer = () => jsonResponse(502, { error: { code: 'BAD_GATEWAY', message: 'No answer', details: [] } });
+  await polls.polled(5_000, () => expect(screen.getByText(trialBanner)).toBeVisible());
+  answer = () => jsonResponse(503, { error: { code: 'UPDATE_UNAVAILABLE', message: 'The update status is unavailable.', details: [] } });
+  await polls.polled(5_000, () => expect(screen.getByRole('status', { name: unreadable })).toBeVisible());
+  expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open System › Logs' })).not.toBeInTheDocument();
+});
+
 it('shows the trial after a first read that failed', async () => {
   const polls = fakePolls();
   let answer = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Starting', details: [] } });

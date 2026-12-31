@@ -39,7 +39,7 @@ func ExitCode(err error) int {
 		return ExitLocked
 	case errors.Is(err, ErrBusy):
 		return ExitBusy
-	case errors.Is(err, ErrTrial):
+	case errors.Is(err, ErrTrial), errors.Is(err, ErrUnreadable):
 		return ExitTrial
 	}
 	return 1

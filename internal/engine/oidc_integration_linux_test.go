@@ -24,9 +24,11 @@ import (
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/oidc"
 	"github.com/andaru-project/andaru/internal/oidctest"
 	"github.com/andaru-project/andaru/internal/relay"
+	"github.com/andaru-project/andaru/internal/update"
 )
 
 const (
@@ -635,7 +637,7 @@ func TestProviderSignInOnAStandby(t *testing.T) {
 func TestProviderSignInDuringATrial(t *testing.T) {
 	f := newSignInFixture(t)
 	f.wantCode(t, "")
-	f.coordinator.onTrial = func() bool { return true }
+	f.coordinator.onTrial = func() *msg.Error { return update.ErrTrial }
 	revision := f.revision(t)
 	f.wantCode(t, "")
 	for _, tc := range []struct {

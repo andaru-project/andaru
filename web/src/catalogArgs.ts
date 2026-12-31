@@ -4761,6 +4761,9 @@ export interface CatalogArgs {
   "shell.title": Record<never, never>;
   "shell.trial.text": Record<never, never>;
   "shell.trial.title": Record<never, never>;
+  "shell.trialUnreadable.logs": Record<never, never>;
+  "shell.trialUnreadable.text": Record<never, never>;
+  "shell.trialUnreadable.title": Record<never, never>;
   "shell.upgrade.link": Record<never, never>;
   "shell.upgrade.text": Record<never, never>;
   "shell.upgrade.title": Record<never, never>;
