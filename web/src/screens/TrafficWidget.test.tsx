@@ -131,6 +131,25 @@ it('keeps the marked point when the oldest readings go, and lets go of it when i
   expect(readout()).toMatch(/Download 4\.0 Mbps/);
 });
 
+it('keeps the marked point when readings are drawn as one, at both ends of the graph', () => {
+  // 180 rates are drawn one by one; from 181 on, two at a time.
+  const samples = Array.from({ length: 183 }, (_, index) => sample(5 * (index + 1), index * megabit, 0));
+  const view = (count: number) => <TrafficView traffic={{ ...pair, interfaces: [{ name: 'ens18', samples: samples.slice(0, count) }] }} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />;
+  const { rerender } = render(view(181));
+  const frame = within(graph('ens18')).getByRole('group');
+  frame.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 500, height: 200 });
+  const readout = () => graph('ens18').querySelector('[aria-live]')!.textContent;
+  fireEvent.pointerDown(frame, { clientX: 0, pointerType: 'touch' });
+  expect(readout()).toMatch(/:10 · ↓Download 1\.0 Mbps/);
+  rerender(view(182));
+  expect(readout()).toMatch(/:15 · ↓Download 1\.0 Mbps/);
+  // The newest point is not complete yet: the next reading joins it, and it stays marked.
+  fireEvent.pointerDown(frame, { clientX: 500, pointerType: 'touch' });
+  expect(readout()).toMatch(/:10 · ↓Download 1\.0 Mbps/);
+  rerender(view(183));
+  expect(readout()).toMatch(/:15 · ↓Download 1\.0 Mbps/);
+});
+
 it('names an interface as the user named its link, and by its device name when there is none', async () => {
   const onSelect = vi.fn();
   render(<TrafficView traffic={many} zones={zones} names={new Map([['ens18', 'uplink'], ['ens19', 'ens19']])} selected={['ens18', 'ens19']} live onSelect={onSelect} />);

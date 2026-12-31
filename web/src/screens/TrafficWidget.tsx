@@ -90,7 +90,7 @@ function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entr
   // up to its time, so the marked one is the first that reaches it. Once its time has left the graph, so has the mark.
   const [marked, setMarked] = useState<number>();
   const index = marked === undefined ? -1 : points.findIndex((point) => point.at >= marked);
-  const mark = marked !== undefined && marked >= points[0]?.at ? points[index] : undefined;
+  const mark = marked !== undefined && marked >= every[0]?.at ? points[index] : undefined;
   const nearest = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const at = end - hourMilliseconds + ((event.clientX - box.left) / box.width) * hourMilliseconds;
