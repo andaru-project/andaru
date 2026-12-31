@@ -1043,8 +1043,15 @@ main h2:focus-visible {
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
-  /* Over whatever scrolls behind them: Mantine's own layers go up to 11, the panel's header has 1000. */
+  /* Over whatever scrolls behind them: Mantine's own layers go up to 11, the panel's header has 1000. A table's
+     scrollbar has 1001, within its own table only (below). */
   z-index: 20;
+}
+
+/* Mantine puts a scrollbar in a panel over everything in it, and so over those actions. */
+.mantine-Drawer-body .mantine-ScrollArea-root,
+.mantine-Modal-body .mantine-ScrollArea-root {
+  isolation: isolate;
 }
 
 .grow {
@@ -1076,6 +1083,11 @@ main h2:focus-visible {
   right: var(--mantine-spacing-md);
   width: min(24rem, calc(100vw - 2 * var(--mantine-spacing-md)));
   z-index: 400;
+}
+
+/* Not over a side panel or a dialog, whose buttons it would cover: a press on Cancel would leave the page (andaru#954). */
+body:has([aria-modal="true"]) .notification-toast-stack {
+  display: none;
 }
 
 .notification-toast {

@@ -290,6 +290,16 @@ function notifyToasts() {
   for (const listener of toastListeners) listener();
 }
 
+// Nobody sees a toast that comes while the tab is hidden, and while a side panel or a dialog is open the stack is hidden, so
+// that it covers none of its buttons: the time of such a toast starts afterwards.
+export function dialogOpen() {
+  return document.querySelector('[aria-modal="true"]') !== null;
+}
+
+function toastsHeld() {
+  return typeof document !== 'undefined' && (document.visibilityState === 'hidden' || dialogOpen());
+}
+
 function clearToastTimer(id: number | string) {
   const timer = toastTimers.get(id);
   if (timer !== undefined) {
@@ -310,18 +320,18 @@ function scheduleToastDismiss(id: number | string, severity: NotificationSeverit
 export function pushNotificationToast(message: ToastMessage) {
   const combined = [...currentToasts.filter((item) => item.id !== message.id), message];
   if (combined.length > maxVisibleToasts) {
-    for (const evicted of combined.slice(0, -maxVisibleToasts)) {
-      clearToastTimer(evicted.id);
-      pausedToasts.delete(evicted.id);
-    }
-    currentToasts = combined.slice(-maxVisibleToasts);
-  } else {
-    currentToasts = combined;
+    // The oldest goes, but a critical one only for another critical one: toasts add up behind an open panel, and minor
+    // ones must not push it out unseen.
+    const oldestMinor = combined.findIndex((item) => item.severity !== 'critical');
+    const [evicted] = combined.splice(Math.max(oldestMinor, 0), 1);
+    clearToastTimer(evicted.id);
+    pausedToasts.delete(evicted.id);
+    if (evicted.id === message.id) return;
   }
-  // Always clear any prior timer for this id so a hidden-tab update cannot expire under an earlier visible timer.
+  currentToasts = combined;
+  // Always clear any prior timer for this id so an update while toasts are held cannot expire under an earlier timer.
   clearToastTimer(message.id);
-  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-  if (!pausedToasts.has(message.id) && !hidden) {
+  if (!pausedToasts.has(message.id) && !toastsHeld()) {
     scheduleToastDismiss(message.id, message.severity);
   }
   notifyToasts();
@@ -343,13 +353,19 @@ export function pauseNotificationToast(id: number | string) {
 
 export function resumeNotificationToast(id: number | string) {
   pausedToasts.delete(id);
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (toastsHeld()) return;
   const toast = currentToasts.find((item) => item.id === id);
   if (!toast) return;
   scheduleToastDismiss(toast.id, toast.severity);
 }
 
-export function resumeHiddenNotificationToasts() {
+// holdNotificationToasts stops the time of the toasts there are, as a panel or a dialog now hides them.
+export function holdNotificationToasts() {
+  for (const toast of currentToasts) clearToastTimer(toast.id);
+}
+
+export function resumeHeldNotificationToasts() {
+  if (toastsHeld()) return;
   for (const toast of currentToasts) {
     if (!pausedToasts.has(toast.id) && !toastTimers.has(toast.id)) {
       scheduleToastDismiss(toast.id, toast.severity);
