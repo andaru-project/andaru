@@ -24,7 +24,7 @@ interface DnsScreenProps {
 
 const mono = { input: 'mono-input' };
 // Example values, not prose.
-const tlsNamePlaceholder = 'cloudflare-dns.com';
+const tlsNamePlaceholders = { dot: 'cloudflare-dns.com', doh: 'cloudflare-dns.com', doq: 'dns.adguard-dns.com' };
 const localDomainPlaceholder = 'home.arpa';
 const searchDomainsPlaceholder = 'home.arpa, lab.example';
 
@@ -365,8 +365,11 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               data={[
                                 { value: 'do53', label: t('dns.protocol.do53') },
                                 { value: 'dot', label: t('dns.protocol.dot') },
+                                { value: 'doh', label: t('dns.protocol.doh') },
+                                { value: 'doq', label: t('dns.protocol.doq') },
                               ]}
                             />
+                            <Text size="xs" c="dimmed">{t(`dns.protocolHelp.${activeDraft.protocol}`)}</Text>
                           </Stack>
                           {canWrite && (
                             <Button
@@ -392,7 +395,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                               classNames={mono}
                               label={i === 0 ? t('dns.upstream.address') : undefined}
                               aria-label={t('dns.upstream.addressAria', { number: i + 1 })}
-                              placeholder={activeDraft.protocol === 'dot' ? t('dns.upstream.addressPlaceholder.dot') : t('dns.upstream.addressPlaceholder.do53')}
+                              placeholder={t(`dns.upstream.addressPlaceholder.${activeDraft.protocol}`)}
                               required
                               value={upstream.address}
                               error={errors.get(`upstreams/${i}/address`)}
@@ -403,13 +406,13 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 });
                               }}
                             />
-                            {activeDraft.protocol === 'dot' && (
+                            {activeDraft.protocol !== 'do53' && (
                               <TextInput
                                 className="grow"
                                 classNames={mono}
                                 label={i === 0 ? t('dns.upstream.tlsName') : undefined}
                                 aria-label={t('dns.upstream.tlsNameAria', { number: i + 1 })}
-                                placeholder={tlsNamePlaceholder}
+                                placeholder={tlsNamePlaceholders[activeDraft.protocol]}
                                 required
                                 value={upstream.tlsName}
                                 error={errors.get(`upstreams/${i}/tlsName`)}

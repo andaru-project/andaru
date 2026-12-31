@@ -128,8 +128,16 @@ func (r *renderer) pfbDNS() pfblockerng.DNS {
 		return pfblockerng.DNSOff
 	case r.d.DNS.Mode != DNSForward:
 		return pfblockerng.DNSRecursive
-	case slices.ContainsFunc(r.d.DNS.Upstreams, func(u dnsUpstream) bool { return u.Protocol == UpstreamDoT }): // one protocol for all
-		return pfblockerng.DNSForwardTLS
+	}
+	for _, u := range r.d.DNS.Upstreams { // one protocol for all
+		switch u.Protocol {
+		case UpstreamDoT:
+			return pfblockerng.DNSForwardTLS
+		case UpstreamDoH:
+			return pfblockerng.DNSForwardHTTPS
+		case UpstreamDoQ:
+			return pfblockerng.DNSForwardQUIC
+		}
 	}
 	return pfblockerng.DNSForward
 }
@@ -140,8 +148,10 @@ func UpstreamAddress(address string, protocol UpstreamProtocol) (netip.AddrPort,
 	switch {
 	case err != nil:
 		return netip.ParseAddrPort(address)
-	case protocol == UpstreamDoT:
+	case protocol == UpstreamDoT || protocol == UpstreamDoQ:
 		return netip.AddrPortFrom(a, pfblockerng.DNSTLSPort), nil
+	case protocol == UpstreamDoH:
+		return netip.AddrPortFrom(a, pfblockerng.DNSHTTPSPort), nil
 	}
 	return netip.AddrPortFrom(a, pfblockerng.DNSPort), nil
 }
@@ -319,7 +329,7 @@ func (r *renderer) services() {
 				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": at.Addr().String()}))
 			}
 			upstream := pfblockerng.Upstream{Address: at.String()}
-			if u.Protocol == UpstreamDoT {
+			if u.Protocol.Encrypted() {
 				upstream.Host = u.TLSName
 			}
 			platform.Upstreams = append(platform.Upstreams, upstream)

@@ -90,7 +90,7 @@ export function dnsDraftOf(dns: DnsService | null | undefined, snapshot: Snapsho
 }
 
 const isBlankUpstream = (u: DnsUpstreamDraft, protocol: DnsUpstreamProtocol) => !u.address.trim()
-  && (protocol !== 'dot' || !u.tlsName.trim());
+  && (protocol === 'do53' || !u.tlsName.trim());
 
 // Drop blank upstream rows in forward mode before validation and submission so indices match server errors 1:1.
 export function pruneDnsDraft(draft: DnsDraft): DnsDraft {
@@ -112,7 +112,7 @@ export function checkDns(draft: DnsDraft): Map<string, string> {
     }
     draft.upstreams.forEach((u, i) => {
       if (!u.address.trim()) found.set(`upstreams/${i}/address`, t('dns.validation.address'));
-      if (draft.protocol === 'dot' && !u.tlsName.trim()) {
+      if (draft.protocol !== 'do53' && !u.tlsName.trim()) {
         found.set(`upstreams/${i}/tlsName`, t('dns.validation.tlsName'));
       }
     });
@@ -144,7 +144,7 @@ export function dnsPayload(draft: DnsDraft): DnsService {
       .map((u) => ({
         address: u.address.trim(),
         protocol: draft.protocol,
-        ...(draft.protocol === 'dot' ? { tlsName: u.tlsName.trim() } : {}),
+        ...(draft.protocol !== 'do53' ? { tlsName: u.tlsName.trim() } : {}),
       }));
     if (upstreams.length > 0) value.upstreams = upstreams;
   }

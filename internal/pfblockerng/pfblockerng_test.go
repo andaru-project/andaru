@@ -93,8 +93,8 @@ func TestDNSSettings(t *testing.T) {
 			Revision    uint64
 			Projections map[string]struct{ Values map[string]any }
 		}
-		var recursive, forward, forwardTLS, off file
-		for dns, f := range map[DNS]*file{DNSRecursive: &recursive, DNSForward: &forward, DNSForwardTLS: &forwardTLS, DNSOff: &off} {
+		var recursive, forward, forwardTLS, forwardHTTPS, forwardQUIC, off file
+		for dns, f := range map[DNS]*file{DNSRecursive: &recursive, DNSForward: &forward, DNSForwardTLS: &forwardTLS, DNSForwardHTTPS: &forwardHTTPS, DNSForwardQUIC: &forwardQUIC, DNSOff: &off} {
 			content, _ := s.File(secrets, dns)
 			if err := json.Unmarshal([]byte(content), f); err != nil {
 				t.Fatal(err)
@@ -106,7 +106,8 @@ func TestDNSSettings(t *testing.T) {
 		for mode, c := range map[string]struct {
 			file            file
 			mode, transport string
-		}{"recursive": {recursive, "unbound", "normal"}, "forward": {forward, "standalone", "normal"}, "forward over TLS": {forwardTLS, "standalone", "dot"}} {
+		}{"recursive": {recursive, "unbound", "normal"}, "forward": {forward, "standalone", "normal"}, "forward over TLS": {forwardTLS, "standalone", "dot"},
+			"forward over HTTPS": {forwardHTTPS, "standalone", "doh"}, "forward over QUIC": {forwardQUIC, "standalone", "doq"}} {
 			if c.file.Revision != off.Revision {
 				t.Errorf("%s, %s: DNS changes the revision, which starts an Update of the lists", name, mode)
 			}

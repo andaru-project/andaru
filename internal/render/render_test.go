@@ -577,6 +577,8 @@ func TestDNSUpstreamIsNotItself(t *testing.T) {
 		{"do53", "192.168.40.2", false},
 		{"dot", "192.168.40.1", false}, // on port 853, where pfB-DNS does not listen
 		{"dot", "192.168.40.1:53", true},
+		{"doh", "192.168.40.1", false},
+		{"doq", "192.168.40.1", false},
 	} {
 		got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) {
 			item(d, "segments", 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{"169.254.7.1/24", "192.168.40.1/24"}
@@ -842,6 +844,10 @@ func TestDNSForwards(t *testing.T) {
 		"plain": {"do53", "", []string{"192.0.2.53", "127.0.2.1:5335", "[::1]:5353", "::ffff:192.0.2.54", "2001:db8::53"}, "normal",
 			[]pfblockerng.Upstream{{Address: "192.0.2.53:53"}, {Address: "127.0.2.1:5335"}, {Address: "[::1]:5353"}, {Address: "192.0.2.54:53"}, {Address: "[2001:db8::53]:53"}}},
 		"over TLS": {"dot", "dns.example", []string{"192.0.2.53", "[2001:db8::53]:8853"}, "dot",
+			[]pfblockerng.Upstream{{Address: "192.0.2.53:853", Host: "dns.example"}, {Address: "[2001:db8::53]:8853", Host: "dns.example"}}},
+		"over HTTPS": {"doh", "dns.example", []string{"192.0.2.53", "[2001:db8::53]:8443"}, "doh",
+			[]pfblockerng.Upstream{{Address: "192.0.2.53:443", Host: "dns.example"}, {Address: "[2001:db8::53]:8443", Host: "dns.example"}}},
+		"over QUIC": {"doq", "dns.example", []string{"192.0.2.53", "[2001:db8::53]:8853"}, "doq",
 			[]pfblockerng.Upstream{{Address: "192.0.2.53:853", Host: "dns.example"}, {Address: "[2001:db8::53]:8853", Host: "dns.example"}}},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -390,7 +390,7 @@ export interface Segment {
 }
 
 export type DnsMode = 'recursive' | 'forward';
-export type DnsUpstreamProtocol = 'do53' | 'dot';
+export type DnsUpstreamProtocol = 'do53' | 'dot' | 'doh' | 'doq';
 
 export interface DnsUpstream {
   address: string;

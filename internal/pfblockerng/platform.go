@@ -15,8 +15,10 @@ const PlatformFile = "/run/pfblockerng/dns_platform.json"
 const (
 	// DNSPort is the port that clients ask on.
 	DNSPort = 53
-	// DNSTLSPort is the port of a server that is asked over TLS.
+	// DNSTLSPort is the port of a server that is asked over TLS or QUIC.
 	DNSTLSPort = 853
+	// DNSHTTPSPort is the port of a server that is asked over HTTPS.
+	DNSHTTPSPort = 443
 	// UnboundAddress and UnboundProxyPort are where pfB-DNS asks Unbound in recursive mode, with a PROXYv2 header that names
 	// the client.
 	UnboundAddress   = "127.0.0.1"
@@ -31,13 +33,13 @@ type Platform struct {
 	// where everyone may ask whom the filter lets through.
 	Clients, Open []string
 	Domain        string
-	// Upstreams are the servers to forward to, all over TLS or none; no server is recursive mode, which asks Unbound.
+	// Upstreams are the servers to forward to, all over one protocol; no server is recursive mode, which asks Unbound.
 	Upstreams []Upstream
 	Static    []Name // the static leases' names
 }
 
 // Upstream is a DNS server: its address with the port, without which Core takes one of the box's own addresses for pfB-DNS itself
-// and leaves it out, and the name in its TLS certificate, if it is asked over TLS.
+// and leaves it out, and the name in its TLS certificate, if it is asked over TLS, HTTPS or QUIC.
 type Upstream struct {
 	Address string `json:"address"`
 	Host    string `json:"host"`

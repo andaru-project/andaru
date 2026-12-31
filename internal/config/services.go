@@ -318,7 +318,7 @@ func validateServices(d *declaration) []FieldError {
 		} else if port == pfblockerng.DNSPort && listensOn(d, a.Unmap()) {
 			bad(up+"/address", msg.New(dnsUpstreamSelf))
 		}
-		if u.Protocol == render.UpstreamDoT && !searchDomain.MatchString(u.TLSName) {
+		if u.Protocol.Encrypted() && !searchDomain.MatchString(u.TLSName) {
 			bad(up+"/tlsName", msg.New(dnsTlsNameRequired))
 		}
 		// Encryption is set for all of pfB-DNS's upstreams, not for each.

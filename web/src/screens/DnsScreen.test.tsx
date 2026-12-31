@@ -234,6 +234,36 @@ describe('DnsScreen', () => {
     ]);
   });
 
+  it.each([
+    ['HTTPS', 'doh', 'DNS over HTTPS. The port is 443 unless the address has another. The server has to answer at the path /dns-query.'],
+    ['QUIC', 'doq', 'DNS over QUIC. The port is UDP 853 unless the address has another.'],
+  ])('switches the upstreams to %s, which needs the TLS server name', async (label, protocol, help) => {
+    let putBody: Record<string, unknown> | undefined;
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dns: existingDns } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '4', value: existingDns },
+      'PUT /api/v1/config/dns': (init) => {
+        putBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse(200, { state: 'saved', savedVersion: '9', version: '5', value: putBody });
+      },
+    });
+    const onSaved = vi.fn();
+    renderDns(rwCaps, onSaved);
+
+    const name = await screen.findByLabelText('Upstream 1 TLS server name');
+    fireEvent.click(screen.getByRole('radio', { name: label }));
+    expect(screen.getByText(help)).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText("Enter the name on the server's certificate.")).toBeInTheDocument();
+    expect(putBody).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText('Upstream 1 TLS server name'), { target: { value: 'dns.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(putBody?.upstreams).toEqual([{ address: '1.1.1.1', protocol, tlsName: 'dns.example' }]);
+  });
+
   it('names pfB-DNS, which answers in both modes', async () => {
     const saved = (value: DnsService) => fetchRoutes({
       '/api/v1/config': sampleSnapshot,

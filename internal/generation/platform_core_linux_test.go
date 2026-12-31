@@ -4,10 +4,17 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -23,6 +30,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.org/x/net/quic"
 	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
@@ -290,6 +298,50 @@ func TestRealCoreForwards(t *testing.T) {
 	b.until("a server on the box", client, listener, "plain.example.", dns.TypeA, "192.0.2.81")
 }
 
+// Over TLS, HTTPS and QUIC, pfB-DNS asks the server on the protocol's port, and takes only one that proves the upstream's TLS name.
+func TestRealCoreForwardsEncrypted(t *testing.T) {
+	const listener, client, server = "192.168.40.1", "192.168.40.50", "192.0.2.53"
+	const tlsName, plainServer = "dns.example.com", `"address": "192.0.2.53:53",
+          "host": ""`
+	for _, c := range []struct {
+		mode pfblockerng.DNS
+		port int
+	}{
+		{pfblockerng.DNSForwardTLS, pfblockerng.DNSTLSPort},
+		{pfblockerng.DNSForwardHTTPS, pfblockerng.DNSHTTPSPort},
+		{pfblockerng.DNSForwardQUIC, pfblockerng.DNSTLSPort},
+	} {
+		t.Run(string(c.mode), func(t *testing.T) {
+			b := newCoreBox(t, "services-static-leases", c.mode)
+			upstream := func(name string) string {
+				document := strings.Replace(b.document, plainServer, fmt.Sprintf(`"address": "%s:%d", "host": "%s"`, server, c.port, name), 1)
+				if document == b.document {
+					t.Fatal("the document does not name the upstream server")
+				}
+				return document
+			}
+			impostor := upstream("other.example.net")
+			b.document = upstream(tlsName)
+			b.ip("address", "add", listener+"/24", "dev", "lan")
+			b.ip("address", "add", client+"/24", "dev", "lan")
+			b.ip("address", "add", server+"/32", "dev", "lan")
+			asked := standInEncrypted(t, server, "192.0.2.80")
+			b.start()
+
+			b.until("a name", client, listener, "plain.example.", dns.TypeA, "192.0.2.80")
+			if got := asked(); !slices.Contains(got, string(c.mode)+" plain.example.") || slices.ContainsFunc(got, func(q string) bool { return !strings.HasPrefix(q, string(c.mode)+" ") }) {
+				t.Errorf("the upstream server was asked %q", got)
+			}
+
+			writeFile(t, b.net.root+pfblockerng.PlatformFile, impostor)
+			if err := (pfblockerng.Client{Socket: b.net.root + pfblockerng.CoreSocket}).PlatformChanged(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			b.until("a server without the TLS name", client, listener, "other.example.", dns.TypeA, "SERVFAIL")
+		})
+	}
+}
+
 func mustReverse(t *testing.T, address string) string {
 	t.Helper()
 	name, err := dns.ReverseAddr(address)
@@ -395,18 +447,109 @@ func standInUpstream(t *testing.T, address, answer string) (asked func() []strin
 	}
 	record, asked := questionLog()
 	server := &dns.Server{PacketConn: conn, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
-		name := q.Question[0].Name
-		record(name)
-		m := new(dns.Msg).SetReply(q)
-		m.RecursionAvailable, m.AuthenticatedData = true, q.AuthenticatedData && name == "checked.example."
-		if name == "bogus.example." {
-			m.Rcode = dns.RcodeServerFailure
-		} else if q.Question[0].Qtype == dns.TypeA {
-			m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(answer)}}
-		}
-		_ = w.WriteMsg(m)
+		record(q.Question[0].Name)
+		_ = w.WriteMsg(upstreamAnswer(q, answer))
 	})}
 	go func() { _ = server.ActivateAndServe() }()
 	t.Cleanup(func() { conn.Close() })
+	return asked
+}
+
+func upstreamAnswer(q *dns.Msg, address string) *dns.Msg {
+	name := q.Question[0].Name
+	m := new(dns.Msg).SetReply(q)
+	m.RecursionAvailable, m.AuthenticatedData = true, q.AuthenticatedData && name == "checked.example."
+	if name == "bogus.example." {
+		m.Rcode = dns.RcodeServerFailure
+	} else if q.Question[0].Qtype == dns.TypeA {
+		m.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeA, Class: dns.ClassINET}, A: net.ParseIP(address)}}
+	}
+	return m
+}
+
+// standInEncrypted is an upstream server at host over TLS, HTTPS and QUIC, on their own ports, with a certificate for
+// *.example.com that programs started later trust. asked gives the protocol and the name of each question since the last call.
+func standInEncrypted(t *testing.T, host, answer string) (asked func() []string) {
+	t.Helper()
+	record, asked := questionLog()
+	reply := func(protocol pfblockerng.DNS, packet []byte) []byte {
+		var q dns.Msg
+		if q.Unpack(packet) != nil || len(q.Question) != 1 {
+			record(string(protocol) + " what does not read")
+			return nil
+		}
+		record(string(protocol) + " " + q.Question[0].Name)
+		m, _ := upstreamAnswer(&q, answer).Pack()
+		return m
+	}
+	listen := func(port int) net.Listener {
+		l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+
+	https := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		packet, _ := io.ReadAll(r.Body)
+		if r.Method == http.MethodGet {
+			packet, _ = base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
+		}
+		if r.URL.Path != "/dns-query" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(reply(pfblockerng.DNSForwardHTTPS, packet))
+	}))
+	https.Listener.Close()
+	https.Listener, https.EnableHTTP2 = listen(pfblockerng.DNSHTTPSPort), true
+	https.StartTLS()
+	t.Cleanup(https.Close)
+	trusted := filepath.Join(t.TempDir(), "ca.pem")
+	writeFile(t, trusted, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: https.Certificate().Raw})))
+	t.Setenv("SSL_CERT_FILE", trusted)
+	config := func(alpn string) *tls.Config {
+		return &tls.Config{Certificates: https.TLS.Certificates, NextProtos: []string{alpn}, MinVersion: tls.VersionTLS13}
+	}
+
+	overTLS := &dns.Server{Listener: tls.NewListener(listen(pfblockerng.DNSTLSPort), config("dot")), Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
+		packet, _ := q.Pack()
+		_, _ = w.Write(reply(pfblockerng.DNSForwardTLS, packet))
+	})}
+	go func() { _ = overTLS.ActivateAndServe() }()
+	t.Cleanup(func() { overTLS.Listener.Close() })
+
+	overQUIC, err := quic.Listen("udp4", net.JoinHostPort(host, strconv.Itoa(pfblockerng.DNSTLSPort)), &quic.Config{TLSConfig: config("doq")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		_ = overQUIC.Close(ctx)
+	})
+	go func() {
+		for {
+			conn, err := overQUIC.Accept(ctx)
+			if err != nil {
+				return
+			}
+			go func() {
+				for {
+					stream, err := conn.AcceptStream(ctx)
+					if err != nil {
+						return
+					}
+					// A question and its answer are a stream, each after its length in two bytes.
+					if packet, err := io.ReadAll(stream); err == nil && len(packet) > 2 {
+						m := reply(pfblockerng.DNSForwardQUIC, packet[2:])
+						_, _ = stream.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(m))), m...))
+					}
+					_ = stream.Close()
+				}
+			}()
+		}
+	}()
 	return asked
 }
