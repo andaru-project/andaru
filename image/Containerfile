@@ -11,10 +11,8 @@ RUN npm run build
 
 FROM docker.io/library/golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS golang
 
-# pfBlockerNG's Core, its Outpost for nftables, and the Go packages Andaru's engine links (fwsim, clientpolicy) all build
-# from this single commit: newest devel on main, or a pinned 40-hex commit on release branches (or --build-arg
-# PFBLOCKERNG_COMMIT). go.mod holds a fallback version for plain local builds. Core's version, which it logs, and
-# /usr/lib/pfblockerng/COMMIT say which commit was built.
+# pfBlockerNG's Core and its Outpost for nftables, from the newest commit of its devel until Andaru's first release, or from
+# the one that --build-arg PFBLOCKERNG_COMMIT names. Core's version, which it logs, and /usr/lib/pfblockerng/COMMIT say which.
 FROM golang AS pfblockerng
 ARG PFBLOCKERNG_COMMIT=refs/heads/devel
 WORKDIR /src
@@ -39,13 +37,6 @@ ARG VERSION=0.0.0-dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-# Build Andaru's engine against the exact same pfBlockerNG checkout Core was built from via a Go workspace,
-# leaving go.mod/go.sum untouched (go.work merges both go.sum files when devel adds dependencies).
-COPY --from=pfblockerng /src/go /pfblockerng/src/go
-COPY --from=pfblockerng /src/LICENSE /pfblockerng/src/go/LICENSE
-COPY --from=pfblockerng /COMMIT /pfblockerng/COMMIT
-ENV GOWORK=/pfblockerng/go.work
-RUN go work init . /pfblockerng/src/go
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/src/locales/ web/src/locales/
@@ -62,12 +53,6 @@ RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-addon-script ./cmd/andaru-addon-script
-# Fail the build if Core and Andaru's engine did not build from the exact same pfBlockerNG checkout.
-RUN want=$(cat /pfblockerng/COMMIT) && \
-    core_rev=$(go version -m /pfblockerng/bin/pfb-core | awk '$1 == "build" && sub(/^vcs\.revision=/, "", $2) { print $2 }') && \
-    test -n "$want" && test "$core_rev" = "$want" && \
-    test "$(go list -m -f '{{.Dir}}' github.com/pfBlockerNG/pfBlockerNG/go)" = "/pfblockerng/src/go" && \
-    go version -m /out/andaru | awk -F '\t' '$2 == "dep" && $3 == "github.com/pfBlockerNG/pfBlockerNG/go" && $4 == "(devel)" { found=1 } END { exit !found }'
 COPY image/go-licenses.sh /
 RUN sh /go-licenses.sh /licenses/go /out/*
 

@@ -61,8 +61,6 @@ gh attestation verify "oci://$image@$digest" "$@" --predicate-type https://cyclo
 
 **From source:** `podman build -f image/Containerfile --build-arg VERSION=0.0.0-dev -t andaru:dev .` builds the image for this machine's architecture, `sh scripts/ci/rechunk.sh andaru:dev` rebuilds its layers as releases are, and `sh scripts/ci/image-smoke.sh andaru:dev 0.0.0-dev` checks it.
 
-**pfBlockerNG pin.** `ARG PFBLOCKERNG_COMMIT` in [`image/Containerfile`](../../image/Containerfile) is the single source of the pfBlockerNG commit built into both Core/Outpost and Andaru's Go engine (`fwsim` and other shared packages): `refs/heads/devel` on `main` and nightlies, and a pinned 40-hex commit on release branches (such as `release/0.6`). The image build (`GOWORK=/pfblockerng/go.work`), CI (`ci.yml`), daily vulnerability checks (`vulnerabilities.yml`), and release builds (`release.yml`) all use [`scripts/ci/pfblockerng-work.sh`](../../scripts/ci/pfblockerng-work.sh) or the same `pfblockerng` stage checkout, and the image build fails if Core and the engine did not build from the same checkout. The `github.com/pfBlockerNG/pfBlockerNG/go` version in [`go.mod`](../../go.mod) serves as the fallback for plain local Go builds and tests.
-
 **Licenses.** The image build collects the license texts of the third-party code it links and bundles, so nobody keeps a list. A new dependency is picked up by itself, and one without a license file fails the build:
 
 - [`image/go-licenses.sh`](../../image/go-licenses.sh) copies those of Go and of every module that a built program's own build information (`go version -m`) names, to `/usr/share/licenses/andaru/go/` and, for pfBlockerNG's programs, `/usr/share/licenses/pfblockerng/go/`;

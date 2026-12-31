@@ -91,9 +91,9 @@ jobs:
         shell: bash
         run: |
           set -eu
-          # One commit for both architectures and for both Core and Andaru's Go engine: read from image/Containerfile's
-          # PFBLOCKERNG_COMMIT (refs/heads/devel on main, pinned 40-hex commit on release branches).
-          commit=$(sh scripts/ci/pfblockerng-work.sh --commit)
+          # One commit for both architectures: devel may move between the two builds.
+          # Andaru's first release has to pin a commit here, in place of the newest of devel.
+          commit=$(git ls-remote --exit-code https://github.com/pfBlockerNG/pfBlockerNG.git refs/heads/devel | cut -f1)
           echo "pfBlockerNG $commit" >>"$GITHUB_STEP_SUMMARY"
           echo "commit=$commit" >>"$GITHUB_OUTPUT"
 

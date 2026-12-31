@@ -94,13 +94,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Set up pfBlockerNG workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-          work=$(sh scripts/ci/pfblockerng-work.sh /tmp/pfblockerng)
-          echo "GOWORK=$work" >>"$GITHUB_ENV"
-
       # ci.yml runs the same version: bump both together.
       - name: Look for known vulnerabilities that the Go code reaches
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
