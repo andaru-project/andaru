@@ -50,7 +50,7 @@ describe('fieldChanges', () => {
   });
   it('goes into a list by what tells its entries apart', () => {
     const list = (key: string, on: boolean) => ({ list: [{ [key]: 'a', on: true }, { [key]: 'b', on }] });
-    for (const key of ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'ref', 'group', 'code', 'first', 'address']) expect(fieldChanges(list(key, true), list(key, false))).toEqual([{ field: 'list.on', place: ['list', 'b', 'on'], before: true, after: false }]);
+    for (const key of ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'serial', 'ref', 'group', 'code', 'first', 'address']) expect(fieldChanges(list(key, true), list(key, false))).toEqual([{ field: 'list.on', place: ['list', 'b', 'on'], before: true, after: false }]);
     const twice = { list: [{ name: 'a', on: true }, { name: 'a' }] };
     expect(fieldChanges(twice, { list: [{ name: 'a' }] })).toEqual([{ field: 'list', place: ['list'], before: twice.list, after: [{ name: 'a' }] }]);
   });

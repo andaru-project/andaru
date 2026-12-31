@@ -219,7 +219,7 @@ type Fields = Record<string, unknown>;
 const fieldsOf = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) && !isSecret(value) ? value as Fields : undefined);
 
 // What tells the entries of a list apart, the best first: a lease by its MAC or DUID, a range by its first address.
-const entryKeys = ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'ref', 'group', 'code', 'first', 'address'];
+const entryKeys = ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'serial', 'ref', 'group', 'code', 'first', 'address'];
 
 // Lists inside an object whose order counts: the first UPnP rule that matches wins, the first DNS server is asked first,
 // and an add-on's list may be either.
@@ -253,10 +253,9 @@ export function fieldChanges(before: unknown, after: unknown, field = '', place:
   const b = entriesOf(after ?? (entriesOf(before) && []));
   if (a && b) {
     const kept = (from: typeof a, other: typeof a) => JSON.stringify([...from.keys()].filter((key) => other.has(key)));
-    if (kept(a, b) !== kept(b, a)) return whole;
     const labels = (from: typeof a) => [...from].map(([key, { name }]) => String(name ?? key));
-    // An entry that comes or goes among others has a place.
-    const order = orderedList.test(field) && kept(a, b) !== '[]' && (a.size !== b.size || [...a.keys()].some((key) => !b.has(key)));
+    // Entries that moved have a new order, and an entry that comes or goes among others has a place.
+    const order = kept(a, b) !== kept(b, a) || (orderedList.test(field) && kept(a, b) !== '[]' && (a.size !== b.size || [...a.keys()].some((key) => !b.has(key))));
     const changes = [...new Set([...a.keys(), ...b.keys()])]
       .filter((key) => JSON.stringify(a.get(key)) !== JSON.stringify(b.get(key)))
       .flatMap((key) => {

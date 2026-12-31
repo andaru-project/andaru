@@ -118,7 +118,11 @@ it('shows an entry that took the place of another of its name', () => {
 it('says of a list whose entries only moved what it was and is', () => {
   const peers = (...ids: string[]) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', peers: ids.map((id) => ({ id })) }] } });
   show(peers('a', 'b'), peers('b', 'a'), ['vpn.wireguard', 'wg_1']);
-  expect(rows('WireGuard interface Road, changed')).toEqual([['peers', '[{"id":"a"},{"id":"b"}]', '[{"id":"b"},{"id":"a"}]']]);
+  expect(rows('WireGuard interface Road, changed')).toEqual([['peers', 'a, b', 'b, a']]);
+  cleanup();
+  const acl = (...rules: Array<[string, string]>) => ({ upnp: { acl: rules.map(([address, action]) => ({ address, action })) } });
+  show(acl(['192.0.2.1/32', 'allow'], ['192.0.2.2/32', 'allow']), acl(['192.0.2.2/32', 'deny'], ['192.0.2.1/32', 'allow']), ['upnp', 'upnp']);
+  expect(rows('UPnP & NAT-PMP, changed')).toEqual([['acl', '192.0.2.1/32, 192.0.2.2/32', '192.0.2.2/32, 192.0.2.1/32'], ['acl › 192.0.2.2/32 › action', 'allow', 'deny']]);
 });
 
 it('shows the values of settings that are saved for the first time', () => {
@@ -182,6 +186,12 @@ it('names the country of a pfBlockerNG list where its entry changed', () => {
   const list = (enabled: boolean) => ({ pfblockerng: { ipLists: [{ id: 'ipl_1', name: 'Threats', family: 'ipv4', entries: [{ kind: 'country', ref: 'DE', enabled }] }] } });
   show(list(true), list(false), ['pfblockerng.ipLists', 'ipl_1']);
   expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Germany › enabled', 'on', 'off']]);
+});
+
+it('shows a certificate that was revoked by its serial', () => {
+  const ca = (...serials: string[]) => ({ pki: { cas: [{ id: 'ca_1', name: 'Home', crl: { number: serials.length, revoked: serials.map((serial) => ({ serial, revokedAt: '2026-12-31T10:00:00Z' })) } }] } });
+  show(ca('0a'), ca('0a', '0b'), ['pki.cas', 'ca_1']);
+  expect(within(screen.getByRole('group')).getAllByRole('row').slice(1).map(cells)).toEqual([['crl › number', '1', '2'], ['crl › revoked › 0b › serial', 'Not set', '0b'], ['crl › revoked › 0b › revokedAt', 'Not set', '2026-12-31T10:00:00Z']]);
 });
 
 it('shows where a new entry stands in a list whose order counts', () => {
