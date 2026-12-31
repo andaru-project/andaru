@@ -581,7 +581,7 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
   accept port forwards, so **Deny lists do not filter forwarded ports**. The page (slice 5) says so beside the setting.
 - With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
   accepted is dropped by the default policy anyway. It still counts, and it still refuses the firewall's own
-  outgoing traffic. The page says so beside the setting.
+  outgoing traffic. The page says beside the setting what is filtered and what is not; it does not mention the counting.
 - Match rules only count, and log from slice 8 on, so they stand first with every setting.
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
