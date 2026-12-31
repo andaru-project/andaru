@@ -159,13 +159,18 @@ uses in the same language, as its texts stand beside Andaru's. What pfBlockerNG'
 | English | French | Brazilian Portuguese | Meaning, where it is not obvious |
 | --- | --- | --- | --- |
 | Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
-| List | Groupe | Lista | Feeds and other entries with one action. pfBlockerNG calls it a group, and "liste" is a feed in French |
-| Custom Source | Source personnalisée | Fonte personalizada | Entries that the user types |
+| Group | Groupe | Grupo | Feeds and other entries with one action |
+| Custom List | (as pfBlockerNG has it, once its translation is there) | (the same) | Entries that the user types |
 | Predefined feed, own version | Liste prédéfinie, version personnelle | Feed predefinido, versão própria | |
 | Credential set | Jeu d'identifiants | Conjunto de credenciais | |
 | Match (action) | Détection | Detecção | Only counts and logs |
 | Exempt (action) | Exempter | Isentar | |
 | Unlock | Débloquer, déblocage | Desbloquear, desbloqueio | Lets an address through for a time |
+| Block again | Bloquer à nouveau | Bloquear novamente | Ends an unlock early |
+| Block downloads from private addresses | Bloquer les téléchargements depuis des adresses privées | Bloquear downloads a partir de endereços privados | |
+| Allowed private hosts | Hôtes privés autorisés | Hosts privados permitidos | |
+| Failed downloads per day | Échecs de téléchargement par jour | Falhas de download por dia | |
+| Process again | Traiter à nouveau | Processar novamente | |
 | Update | Mise à jour | Atualização | Downloads the feeds and builds the lists |
 
 ## Netplane
