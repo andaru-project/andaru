@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -654,9 +653,7 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	finish(audit.ResultSuccess)
-	if err := recordLiveLAN(r.Context(), a.store, actor.Actor); err != nil {
-		slog.Error("record the last LAN", "error", err)
-	}
+	recordLiveLAN(r.Context(), a.store, actor.Actor)
 	instance := ids[len(ids)-1]
 	w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 	w.Header().Set("Location", "/api/v1/config/vpn/openvpn/"+instance)
