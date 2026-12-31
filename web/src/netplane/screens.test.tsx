@@ -609,14 +609,14 @@ describe('TopologyView', () => {
       const label = button.querySelector('text')!.previousElementSibling!;
       const [x, y, width] = ['x', 'y', 'width'].map((name) => Number(label.getAttribute(name)));
       const path = button.querySelector('.np-lane-focus')!.getAttribute('d')!;
-      const [, x1, top, , , flat, , , x2] = path.match(/^M ([\d.]+) ([\d.]+) V ([\d.]+) Q ([\d.]+) ([\d.]+), ([\d.]+) ([\d.]+) H ([\d.]+)/)?.map(Number) ?? [];
-      return { path, x1, x2, top, flat, label: { left: x, right: x + width, middle: y + 10 } };
+      const [, x1, top, flat, x2, end] = path.match(/^M ([\d.]+) ([\d.]+) V [\d.]+ Q [\d.]+ ([\d.]+), .* H [\d.]+ Q .* ([\d.]+) [\d.]+ V ([\d.]+)$/)?.map(Number) ?? [];
+      return { path, x1, x2, top, end, flat, label: { left: x, right: x + width, middle: y + 10 } };
     };
 
     it('runs flat below them, with its label in a gap between two', () => {
       draw([edge('e1', 'c', 'a')]);
-      const { x1, x2, top, flat, label } = link('e1');
-      expect(top).toBe(box('a').bottom);
+      const { x1, x2, top, end, flat, label } = link('e1');
+      expect([top, end]).toEqual([box('a').bottom, box('c').bottom]);
       expect(flat).toBe(box('b').bottom + 28);
       expect(x1).toBeGreaterThan(box('a').middle);
       expect(x1).toBeLessThan(box('a').right);
@@ -624,6 +624,10 @@ describe('TopologyView', () => {
       expect(x2).toBeLessThan(box('c').middle);
       expect(label.middle).toBe(flat);
       expect((label.left + label.right) / 2).toBe((box('a').right + box('b').x) / 2);
+      // With two devices between the ends, the gap is the one in the middle.
+      draw([edge('e1', 'a', 'd')]);
+      const wide = link('e1').label;
+      expect((wide.left + wide.right) / 2).toBe((box('b').right + box('c').x) / 2);
     });
 
     it('is not drawn so between neighbours', () => {
@@ -638,10 +642,44 @@ describe('TopologyView', () => {
       // Those that leave a device on one side do not cross: the deepest is outside.
       expect(link('e1').x1).toBeLessThan(link('e4').x1);
       expect(link('e4').x1).toBeLessThan(link('e2').x1);
+      expect(link('e1').x2).toBeGreaterThan(link('e3').x2);
+      // No line runs over the label of a lane: what comes later is drawn on top.
+      const drawn = screen.getAllByRole('button', { name: /^Inspect link/ }).map((button) => /link (\w+)a↔/.exec(button.getAttribute('aria-label')!)![1]);
+      expect(drawn).toEqual(['down', 'e1', 'e3', 'e4', 'e2']);
       cleanup();
       const five = [...row, 'e'];
       wrap(<TopologyView graph={{ ...graph, root_ids: five, nodes: five.map(node), edges: [edge('e1', 'a', 'c'), edge('e2', 'c', 'e')] }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
       expect(link('e1').flat).toBe(link('e2').flat);
+    });
+
+    it('leaves below the device, however many leave there', () => {
+      const many = Array.from({ length: 9 }, (_, i) => `e${i + 1}`);
+      draw(many.map((id) => edge(id, 'a', 'c')));
+      const starts = many.map((id) => link(id).x1);
+      const ends = many.map((id) => link(id).x2);
+      expect(new Set(starts).size).toBe(9);
+      expect(Math.min(...starts)).toBeGreaterThan(box('a').middle);
+      expect(Math.max(...starts)).toBeLessThan(box('a').right);
+      expect(Math.min(...ends)).toBeGreaterThan(box('c').x);
+      expect(Math.max(...ends)).toBeLessThan(box('c').middle);
+    });
+
+    it('takes room and lanes in its own row only', () => {
+      const low = ['l1', 'l2', 'l3'];
+      const two = (edges: TopologyEdge[]) => {
+        cleanup();
+        wrap(<TopologyView graph={{ ...graph, root_ids: row, nodes: [...row, ...low].map(node), edges: [...low.map((id, i) => edge(`c${i}`, row[i], id)), ...edges] }} state={null} flow={null} devicesById={new Map()} vlanOverlay={null} showClients={false} showEvidence={false} selection={null} onSelect={() => {}} />);
+        return Number(screen.getByRole('group', { name: /topology graph/ }).getAttribute('viewBox')!.split(' ')[3]);
+      };
+      const plain = two([]);
+      expect(two([edge('e1', 'l1', 'l3')])).toBe(plain + 26);
+      const alone = link('e1').x1 - box('l1').x;
+      expect(two([edge('e1', 'l1', 'l3'), edge('e2', 'a', 'd')])).toBe(plain + 52);
+      expect(link('e1').flat).toBe(box('l1').bottom + 28);
+      expect(link('e2').flat).toBe(box('a').bottom + 28);
+      expect(link('e1').x1 - box('l1').x).toBe(alone);
+      two([edge('e1', 'l1', 'l3'), edge('e2', 'a', 'd'), edge('e3', 'a', 'c')]);
+      expect(link('e1').x1 - box('l1').x).toBe(alone);
     });
 
     it('moves what is below the row down, which its links reach straight past the lanes', () => {
@@ -652,8 +690,10 @@ describe('TopologyView', () => {
       draw([edge('e1', 'a', 'c'), edge('e2', 'a', 'd')], true);
       expect({ below: box('below').y - 52, height: height() - 52, clients: clients() - 52 }).toEqual(before);
       const { bottom, middle } = box('b');
-      expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom + 52} C`));
-      expect(document.querySelector(`path[d^="M ${middle} ${bottom} v 52 L"]`)).toBeInTheDocument();
+      expect(link('down').path).toMatch(new RegExp(`^M ${middle} ${bottom} V ${bottom + 66} C`));
+      expect(document.querySelector(`path[d^="M ${middle} ${bottom} v 66 L"]`)).toBeInTheDocument();
+      // Past the label of the deepest lane.
+      expect(bottom + 66).toBeGreaterThan(link('e2').label.middle + 10);
     });
   });
 });

@@ -55,11 +55,13 @@ const laneH = 26;
 const laneCorner = 12;
 // Where it leaves a device, from the side: between the links to the next row, which leave at the middle, and the corner.
 // The further apart, the less room for the label. Links that leave on the same side stand next to each other.
-const legInset = 80;
+const legInset = 72;
 const legGap = 14;
+// The straight part of a link to the next row goes past the deepest lane by this much, so that it clears the label there.
+const laneClearance = 14;
 
 interface LaneLink {
-  id: string;
+  edge: TopologyEdge;
   level: number;
   left: number;
   right: number;
@@ -73,7 +75,7 @@ function laneLinks(edges: TopologyEdge[], level: Map<string, number>, column: Ma
     .filter((e) => level.get(e.from_id) === level.get(e.to_id))
     .map((e) => {
       const [left, right] = [column.get(e.from_id) ?? 0, column.get(e.to_id) ?? 0].sort((a, b) => a - b);
-      return { id: e.id, level: level.get(e.from_id) ?? 0, left, right };
+      return { edge: e, level: level.get(e.from_id) ?? 0, left, right };
     })
     .filter(({ left, right }) => right - left > 1)
     .sort((a, b) => (a.right - a.left) - (b.right - b.left) || a.left - b.left)
@@ -87,9 +89,14 @@ function laneLinks(edges: TopologyEdge[], level: Map<string, number>, column: Ma
 /** The line of such a link, and the middle of its label: in a gap between two devices, where no link to the next row runs. */
 function laneRoute(link: LaneLink, links: LaneLink[], startX: number, bottom: number) {
   // The deepest leaves nearest to the middle of the device, so that the ones inside do not cross it.
-  const deeper = (end: 'left' | 'right') => links.filter((o) => o.level === link.level && o[end] === link[end] && o.lane > link.lane).length;
-  const x1 = startX + link.left * (nodeW + gapX) + nodeW - legInset + deeper('left') * legGap;
-  const x2 = startX + link.right * (nodeW + gapX) + legInset - deeper('right') * legGap;
+  // Many of them stand closer together, so that all stay below the device.
+  const outwards = (end: 'left' | 'right') => {
+    const beside = links.filter((o) => o.level === link.level && o[end] === link[end]);
+    const step = Math.min(legGap, (legInset - laneCorner) / beside.length);
+    return beside.filter((o) => o.lane > link.lane).length * step;
+  };
+  const x1 = startX + link.left * (nodeW + gapX) + nodeW - legInset + outwards('left');
+  const x2 = startX + link.right * (nodeW + gapX) + legInset - outwards('right');
   const y = bottom + firstLane + link.lane * laneH;
   const gap = Math.floor((link.left + link.right + 1) / 2);
   return {
@@ -221,8 +228,8 @@ export function TopologyView({
     const clientRowY = padY + devRowsH + 68;
     const svgH = padY * 2 + devRowsH + (showClients && clientGroups.length > 0 ? 124 : 10);
 
-    // lanes: how far down a link to the next row runs straight, past the lanes.
-    const pos = new Map<string, { x: number; y: number; lanes: number }>();
+    // straight: how far down a link to the next row runs straight, past the lanes.
+    const pos = new Map<string, { x: number; y: number; straight: number }>();
     const routes = new Map<string, ReturnType<typeof laneRoute>>();
     let y = padY;
     for (const lv of levels) {
@@ -230,10 +237,10 @@ export function TopologyView({
       const rowW = arr.length * nodeW + Math.max(0, arr.length - 1) * gapX;
       const startX = (svgW - rowW) / 2;
       arr.forEach((n, colIdx) => {
-        pos.set(n.id, { x: startX + colIdx * (nodeW + gapX), y, lanes: lanesH(lv) });
+        pos.set(n.id, { x: startX + colIdx * (nodeW + gapX), y, straight: lanesH(lv) && lanesH(lv) + laneClearance });
       });
       for (const link of lanes) {
-        if (link.level === lv) routes.set(link.id, laneRoute(link, lanes, startX, y + nodeH));
+        if (link.level === lv) routes.set(link.edge.id, laneRoute(link, lanes, startX, y + nodeH));
       }
       y += nodeH + lanesH(lv) + gapY;
     }
@@ -253,6 +260,11 @@ export function TopologyView({
     return {
       deviceNodes,
       infraEdges,
+      // The links in lanes last and the deepest of them first, so that no line runs over the label of a lane.
+      drawnEdges: [
+        ...infraEdges.filter((e) => !routes.has(e.id)),
+        ...[...lanes].sort((a, b) => b.lane - a.lane).map((l) => l.edge),
+      ],
       layer,
       pos,
       routes,
@@ -297,8 +309,43 @@ export function TopologyView({
       role="group"
       aria-label={t('netplane.topology.graph')}
     >
+      {/* Optional Client Group Boxes */}
+      {showClients &&
+        layout.clientGroups.map((cg) => {
+          const dp = layout.pos.get(cg.devId);
+          const cp = layout.clientPos.get(cg.devId);
+          if (!dp || !cp) return null;
+          return (
+            <g key={`cg-${cg.devId}`}>
+              <path
+                d={`M ${dp.x + nodeW / 2} ${dp.y + nodeH} v ${dp.straight} L ${cp.x + nodeW / 2} ${cp.y}`}
+                fill="none"
+                stroke={C.gray}
+                strokeWidth={1.3}
+                strokeDasharray="3,3"
+              />
+              <g transform={`translate(${cp.x}, ${cp.y})`}>
+                <rect
+                  width={nodeW}
+                  height={48}
+                  rx={6}
+                  fill={C.subtle}
+                  stroke={C.border}
+                  strokeDasharray="4,2"
+                />
+                <text x={12} y={20} fill={C.text} fontSize={11.5} fontWeight={600} fontFamily="system-ui, sans-serif">
+                  {cg.label}
+                </text>
+                <text x={12} y={36} fill={C.dim} fontSize={10} fontFamily="ui-monospace, monospace">
+                  {cg.sub.slice(0, 26)}
+                </text>
+              </g>
+            </g>
+          );
+        })}
+
       {/* Edges */}
-      {layout.infraEdges.map((e) => {
+      {layout.drawnEdges.map((e) => {
         const pFrom = layout.pos.get(e.from_id);
         const pTo = layout.pos.get(e.to_id);
         if (!pFrom || !pTo) return null;
@@ -339,7 +386,7 @@ export function TopologyView({
           midY = yc - 8 + (sibIdx - (siblings.length - 1) / 2) * 22;
         } else {
           const x1 = p1.x + nodeW / 2 + offset * 0.5;
-          const y1 = p1.y + nodeH + p1.lanes;
+          const y1 = p1.y + nodeH + p1.straight;
           const x2 = p2.x + nodeW / 2 + offset * 0.5;
           const y2 = p2.y;
           const dy = Math.max(36, (y2 - y1) * 0.45);
@@ -438,7 +485,7 @@ export function TopologyView({
             aria-label={t('netplane.topology.inspectLink', { link: mainCap })}
             onKeyDown={onActivate(() => onSelect({ type: 'edge', id: e.id }))}
           >
-            {/* The ring at the label can lie behind a device between the two ends: the line then still shows the focus. */}
+            {/* The ring at the label can lie partly behind the two devices when they are neighbours: the line then still shows the focus. */}
             <path className="np-lane-focus" d={pathD} fill="none" />
             {/* A link that the VLAN is not on is dimmed; its ring is not. */}
             <g style={{ opacity }}>
@@ -486,41 +533,6 @@ export function TopologyView({
           </g>
         );
       })}
-
-      {/* Optional Client Group Boxes */}
-      {showClients &&
-        layout.clientGroups.map((cg) => {
-          const dp = layout.pos.get(cg.devId);
-          const cp = layout.clientPos.get(cg.devId);
-          if (!dp || !cp) return null;
-          return (
-            <g key={`cg-${cg.devId}`}>
-              <path
-                d={`M ${dp.x + nodeW / 2} ${dp.y + nodeH} v ${dp.lanes} L ${cp.x + nodeW / 2} ${cp.y}`}
-                fill="none"
-                stroke={C.gray}
-                strokeWidth={1.3}
-                strokeDasharray="3,3"
-              />
-              <g transform={`translate(${cp.x}, ${cp.y})`}>
-                <rect
-                  width={nodeW}
-                  height={48}
-                  rx={6}
-                  fill={C.subtle}
-                  stroke={C.border}
-                  strokeDasharray="4,2"
-                />
-                <text x={12} y={20} fill={C.text} fontSize={11.5} fontWeight={600} fontFamily="system-ui, sans-serif">
-                  {cg.label}
-                </text>
-                <text x={12} y={36} fill={C.dim} fontSize={10} fontFamily="ui-monospace, monospace">
-                  {cg.sub.slice(0, 26)}
-                </text>
-              </g>
-            </g>
-          );
-        })}
 
       {/* Device Nodes */}
       {layout.deviceNodes.map((n) => {
