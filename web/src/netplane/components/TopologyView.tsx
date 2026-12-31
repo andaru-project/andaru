@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Text, useComputedColorScheme } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   type Device,
   formatSpeed,
@@ -57,7 +57,6 @@ export function TopologyView({
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
   const unread = useUnread();
-  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const overlayHopByEdge = useMemo(() => {
     const map = new Map<string, VLANFlowHop>();
@@ -367,52 +366,60 @@ export function TopologyView({
         return (
           <g
             key={e.id}
-            style={{ cursor: 'pointer', opacity }}
+            className="np-ringed"
+            style={{ cursor: 'pointer' }}
             onClick={() => onSelect({ type: 'edge', id: e.id })}
             role="button"
+            aria-pressed={isSelected}
             tabIndex={0}
             aria-label={t('netplane.topology.inspectLink', { link: mainCap })}
             onKeyDown={onActivate(() => onSelect({ type: 'edge', id: e.id }))}
           >
-            <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
-            {isSelected && (
-              <path d={pathD} fill="none" stroke="#ffb21c" strokeWidth={strokeW + 5} strokeOpacity={0.45} />
-            )}
-            <path
-              d={pathD}
-              fill="none"
-              stroke={stroke}
-              strokeWidth={strokeW}
-              strokeDasharray={dash || undefined}
-              strokeLinecap="round"
-            />
-            {e.kind === 'lag' && (
-              <path d={pathD} fill="none" stroke={C.surface} strokeWidth={1.4} />
-            )}
-            <g style={{ opacity: opacity < 0.4 ? 0.55 : 1 }}>
-              <rect
-                x={midX - pillW / 2}
-                y={midY - 10}
-                width={pillW}
-                height={20}
-                rx={4}
-                fill={pillBg}
-                stroke={pillBorder}
-                strokeWidth={isSelected ? 1.8 : 1}
-                strokeDasharray={overlayBadge.startsWith('?') ? '3,2' : undefined}
+            {/* The ring at the label can lie behind a device between the two ends: the line then still shows the focus. */}
+            <path className="np-lane-focus" d={pathD} fill="none" />
+            {/* A link that the VLAN is not on is dimmed; its ring is not. */}
+            <g style={{ opacity }}>
+              <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />
+              {isSelected && (
+                <path d={pathD} fill="none" stroke="#ffb21c" strokeWidth={strokeW + 5} strokeOpacity={0.45} />
+              )}
+              <path
+                d={pathD}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={strokeW}
+                strokeDasharray={dash || undefined}
+                strokeLinecap="round"
               />
-              <text
-                x={midX}
-                y={midY + 3.5}
-                textAnchor="middle"
-                fill={pillFg}
-                fontSize={10}
-                fontWeight={600}
-                fontFamily="ui-monospace, monospace"
-              >
-                {pillText}
-              </text>
+              {e.kind === 'lag' && (
+                <path d={pathD} fill="none" stroke={C.surface} strokeWidth={1.4} />
+              )}
+              <g style={{ opacity: opacity < 0.4 ? 0.55 : 1 }}>
+                <rect
+                  x={midX - pillW / 2}
+                  y={midY - 10}
+                  width={pillW}
+                  height={20}
+                  rx={4}
+                  fill={pillBg}
+                  stroke={pillBorder}
+                  strokeWidth={isSelected ? 1.8 : 1}
+                  strokeDasharray={overlayBadge.startsWith('?') ? '3,2' : undefined}
+                />
+                <text
+                  x={midX}
+                  y={midY + 3.5}
+                  textAnchor="middle"
+                  fill={pillFg}
+                  fontSize={10}
+                  fontWeight={600}
+                  fontFamily="ui-monospace, monospace"
+                >
+                  {pillText}
+                </text>
+              </g>
             </g>
+            <rect className="np-focus-ring" x={midX - pillW / 2 - 4} y={midY - 14} width={pillW + 8} height={28} rx={7} />
           </g>
         );
       })}
@@ -474,25 +481,25 @@ export function TopologyView({
               ? C.violet
               : C.teal;
         const stroke =
-          isSel || focusedId === n.id
+          isSel
             ? '#ffb21c'
             : !n.online || hasLeak
               ? C.red
               : C.border;
-        const strokeW = isSel || focusedId === n.id ? 2.5 : !n.online || hasLeak ? 1.8 : 1.2;
+        const strokeW = isSel ? 2.5 : !n.online || hasLeak ? 1.8 : 1.2;
 
         return (
           <g
             key={n.id}
+            className="np-ringed"
             transform={`translate(${p.x}, ${p.y})`}
-            style={{ cursor: 'pointer', outline: 'none' }}
+            style={{ cursor: 'pointer' }}
             role="button"
+            aria-pressed={isSel}
             tabIndex={0}
             aria-label={t('netplane.topology.selectDevice', { device: n.label })}
             onClick={() => onSelect({ type: 'device', id: n.id })}
             onKeyDown={onActivate(() => onSelect({ type: 'device', id: n.id }))}
-            onFocus={() => setFocusedId(n.id)}
-            onBlur={() => setFocusedId(null)}
           >
             <rect
               width={layout.nodeW}
@@ -502,6 +509,7 @@ export function TopologyView({
               stroke={stroke}
               strokeWidth={strokeW}
             />
+            <rect className="np-focus-ring" x={-5} y={-5} width={layout.nodeW + 10} height={layout.nodeH + 10} rx={10} />
             <rect width={5} height={layout.nodeH} rx={2} fill={accent} />
             <g transform="translate(14, 12)" style={{ color: accent }}>
               <RoleSvgIcon role={role} size={20} />
