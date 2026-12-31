@@ -63,6 +63,9 @@ function written(node) {
     case 'TemplateLiteral':
       return node.quasis.map((q) => q.value.cooked).find(prose) ?? first(node.expressions);
     case 'JSXExpressionContainer':
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSNonNullExpression':
       return written(node.expression);
     case 'ConditionalExpression':
       return first([node.consequent, node.alternate]);

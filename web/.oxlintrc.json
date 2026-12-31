@@ -1,7 +1,11 @@
 {
+  // Not used: vitest's require-mock-type-parameters, as types on every vi.fn() make tests longer and catch little, and
+  // unicorn's consistent-function-scoping, as where a small function stands is a matter of style. The other rules of
+  // these two plugins and the category "suspicious" wait in #823.
   "plugins": [
     "typescript",
-    "react"
+    "react",
+    "jsx-a11y"
   ],
   "jsPlugins": [
     "./eslint/plugin.js"
@@ -18,7 +22,6 @@
     "eslint/prefer-const": "error",
     "eslint/prefer-rest-params": "error",
     "eslint/prefer-spread": "error",
-    "eslint/no-unsafe-optional-chaining": "off",
     "eslint/no-unused-vars": [
       "error",
       {
@@ -50,7 +53,8 @@
     "react/purity": "error",
     "react/set-state-in-render": "error",
     "react/unsupported-syntax": "error",
-    "react/jsx-key": "off"
+    // It wants <output> for a notice with role="status", which may not hold the headings, lists and buttons of one.
+    "jsx-a11y/prefer-tag-over-role": "off"
   },
   "overrides": [
     {
