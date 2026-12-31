@@ -3,7 +3,7 @@ import type { ApiClient } from './api';
 import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { countryName } from './pfbCountries';
-import { familyName } from './pfblockerng';
+import { familyName, type PfbFamily } from './pfblockerng';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply, type SecretView, type Snapshot } from './types';
 
@@ -118,8 +118,6 @@ const objectTypes: Record<string, string> = {
   'vpn.ipsec': t('changes.object.vpn.ipsec'),
   'vpn.openvpn': t('changes.object.vpn.openvpn'),
   ddns: t('changes.object.ddns'),
-  'pfblockerng.ipFeeds': t('changes.object.pfblockerng.ipFeeds'),
-  'pfblockerng.ipLists': t('changes.object.pfblockerng.ipLists'),
   'pfblockerng.scripts': t('changes.object.pfblockerng.scripts'),
   'pfblockerng.hooks': t('changes.object.pfblockerng.hooks'),
   'pfblockerng.credentials': t('changes.object.pfblockerng.credentials'),
@@ -141,6 +139,14 @@ const orders: Record<string, string> = {
   'pfblockerng.hooks': t('changes.order.pfblockerng.hooks'),
 };
 
+// Two lists or feeds of pfBlockerNG may share a name, one of each family.
+function objectType(collection: string, value: unknown) {
+  const family = familyName[(value as { family?: PfbFamily } | undefined)?.family ?? 'ipv4'];
+  if (collection === 'pfblockerng.ipLists') return t('changes.object.pfblockerng.ipLists', { family });
+  if (collection === 'pfblockerng.ipFeeds') return t('changes.object.pfblockerng.ipFeeds', { family });
+  return objectTypes[collection] ?? collection;
+}
+
 export interface ObjectDifference {
   collection: string;
   id: string;
@@ -161,12 +167,16 @@ export function differences(live: Declaration, head: Declaration, changes: Array
     const key = JSON.stringify([collection, id]);
     if (seen.has(key)) continue;
     seen.add(key);
-    const before = objectAt(live, collection, id);
-    const after = objectAt(head, collection, id);
+    // The engine leaves out an ordered list that is empty.
+    const order = id === collection && collection in orders;
+    const before = objectAt(live, collection, id) ?? (order ? [] : undefined);
+    const after = objectAt(head, collection, id) ?? (order ? [] : undefined);
     if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    // One entry has no order: its own line says that it came or went.
+    if (order && Array.isArray(before) && Array.isArray(after) && Math.max(before.length, after.length) < 2) continue;
     const named = (after ?? before) as { name?: unknown } | undefined;
-    const type = objectTypes[collection] ?? collection;
-    const label = id === collection ? (Array.isArray(after ?? before) ? orders[collection] : undefined) ?? type : typeof named?.name === 'string' ? named.name : id;
+    const type = objectType(collection, after ?? before);
+    const label = id === collection ? (order ? orders[collection] : type) : typeof named?.name === 'string' ? named.name : id;
     result.push({ collection, id, label, type: id === collection ? '' : type, kind: before === undefined ? 'created' : after === undefined ? 'deleted' : 'changed', before, after });
   }
   return result;
@@ -205,21 +215,51 @@ export function useSecondsLeft(end: number | undefined) {
 
 export const isSecret = (value: unknown): value is SecretView => Boolean(value && typeof value === 'object' && 'isSet' in value && 'secret' in value);
 
-// fieldChanges lists the fields that differ between two versions of one object, for display only. A field inside a field
-// has its path, as referencePaths does. A value that is not an object (a list order, a missing side) is one field with an
-// empty name.
-export function fieldChanges(before: unknown, after: unknown, path = ''): Array<{ field: string; before: unknown; after: unknown }> {
-  const record = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) && !isSecret(value) ? value as Record<string, unknown> : undefined);
-  // A field that comes or goes shows what is in it.
-  const side = (value: unknown, other: unknown) => record(value) ?? (path && value === undefined && record(other) ? {} : undefined);
-  const a = side(before, after);
-  const b = side(after, before);
-  if (!a || !b) return [{ field: path, before, after }];
-  const fields = [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    .filter((field) => JSON.stringify(a[field]) !== JSON.stringify(b[field]))
-    .flatMap((field) => fieldChanges(a[field], b[field], path ? `${path}.${field}` : field));
+type Fields = Record<string, unknown>;
+const fieldsOf = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) && !isSecret(value) ? value as Fields : undefined);
+
+// entriesOf is a list whose entries can be told apart, by what tells them.
+function entriesOf(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const entries = new Map(value.map((item) => [fieldsOf(item)?.id ?? fieldsOf(item)?.username, fieldsOf(item) ?? {}] as const));
+  return entries.size === value.length && !entries.has(undefined) ? entries : undefined;
+}
+
+export interface FieldChange {
+  // field is the path of the value, as referencePaths has it; place is that path as a person reads it, with the names of a
+  // list's entries.
+  field: string;
+  place: string[];
+  before: unknown;
+  after: unknown;
+}
+
+// fieldChanges lists the values that differ between two versions of one object, for display only: it goes into fields,
+// and into lists whose entries can be told apart. A value that it cannot go into is one change.
+export function fieldChanges(before: unknown, after: unknown, field = '', place: string[] = []): FieldChange[] {
+  const whole = [{ field, place, before, after }];
+  const [a, b] = [entriesOf(before), entriesOf(after)];
+  if (a && b) {
+    const kept = (from: typeof a, other: typeof a) => JSON.stringify([...from.keys()].filter((key) => other.has(key)));
+    if (kept(a, b) !== kept(b, a)) return whole;
+    const changes = [...new Set([...a.keys(), ...b.keys()])]
+      .filter((key) => JSON.stringify(a.get(key)) !== JSON.stringify(b.get(key)))
+      .flatMap((key) => {
+        const { name } = b.get(key) ?? a.get(key) ?? {};
+        // An entry that comes or goes shows what is in it, but its ID says nothing.
+        return fieldChanges(a.get(key), b.get(key), field, [...place, String(name ?? key)]).filter((change) => change.field !== `${field}.id`);
+      });
+    return changes.length ? changes : whole;
+  }
+  // So does a field.
+  const from = fieldsOf(before) ?? (before === undefined && fieldsOf(after) ? {} : undefined);
+  const to = fieldsOf(after) ?? (after === undefined && fieldsOf(before) ? {} : undefined);
+  if (!from || !to) return whole;
+  const changes = [...new Set([...Object.keys(from), ...Object.keys(to)])]
+    .filter((key) => JSON.stringify(from[key]) !== JSON.stringify(to[key]))
+    .flatMap((key) => fieldChanges(from[key], to[key], field ? `${field}.${key}` : key, [...place, key]));
   // The caller found the two differ; if no field does (key order), show them whole rather than an empty table.
-  return fields.length ? fields : [{ field: path, before, after }];
+  return changes.length ? changes : whole;
 }
 
 const namedCollections = [
@@ -232,6 +272,14 @@ const namedCollections = [
   'aliases.ports',
   'nat.portForwards',
   'nat.oneToOne',
+  'virtualAddresses',
+  'pki.cas',
+  'pki.certificates',
+  'pki.tlsCryptKeys',
+  'acme.accounts',
+  'vpn.wireguard',
+  'vpn.ipsec',
+  'vpn.openvpn',
   'pfblockerng.ipFeeds',
   'pfblockerng.scripts',
   'pfblockerng.hooks',
@@ -280,6 +328,19 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
+  dns: new Set(['segments', 'virtualAddresses']),
+  dhcp: new Set(['segment']),
+  dhcp6: new Set(['segment']),
+  upnp: new Set(['externalSegment', 'listenSegments']),
+  metrics: new Set(['segments', 'virtualAddresses', 'certificate']),
+  logs: new Set(['forwarding.caId']),
+  routes: new Set(['target.id']),
+  ddns: new Set(['ipv4.segment', 'ipv6.segment']),
+  addons: new Set(['interfaces.zone', 'ports.listen']),
+  'acme.orders': new Set(['accountId', 'certificateId', 'challenge.http01.listenSegments']),
+  'vpn.wireguard': new Set(['zone', 'allowListenSegments']),
+  'vpn.ipsec': new Set(['zone', 'localSegment', 'auth.localCertId', 'auth.caId']),
+  'vpn.openvpn': new Set(['zone', 'allowListenSegments', 'caId', 'certId', 'tlsCryptKeyId']),
   'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'entries.ref']),
   'pfblockerng.ipFeeds': new Set(['catalogFeed', 'credential', 'script']),
   'pfblockerng.hooks': new Set(['']),

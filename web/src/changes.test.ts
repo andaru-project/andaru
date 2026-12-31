@@ -35,24 +35,24 @@ it('skips objects that end where they started and lists a repeated change once',
 describe('fieldChanges', () => {
   it('lists only the fields that differ, with unset sides', () => {
     expect(fieldChanges({ id: 'z', name: 'lan', tags: ['a'] }, { id: 'z', name: 'home', tags: ['a'], description: 'x' })).toEqual([
-      { field: 'name', before: 'lan', after: 'home' },
-      { field: 'description', before: undefined, after: 'x' },
+      { field: 'name', place: ['name'], before: 'lan', after: 'home' },
+      { field: 'description', place: ['description'], before: undefined, after: 'x' },
     ]);
   });
   it('goes into a field that comes or goes, but not into a secret or a list', () => {
     const secret = { secret: 'sec_1', isSet: true, version: '1' };
     expect(fieldChanges({ from: { zones: ['a'] }, entries: [{ ref: 'a' }] }, { email: { host: 'a', password: secret }, entries: [{ ref: 'b' }] })).toEqual([
-      { field: 'from.zones', before: ['a'], after: undefined },
-      { field: 'entries', before: [{ ref: 'a' }], after: [{ ref: 'b' }] },
-      { field: 'email.host', before: undefined, after: 'a' },
-      { field: 'email.password', before: undefined, after: secret },
+      { field: 'from.zones', place: ['from', 'zones'], before: ['a'], after: undefined },
+      { field: 'entries', place: ['entries'], before: [{ ref: 'a' }], after: [{ ref: 'b' }] },
+      { field: 'email.host', place: ['email', 'host'], before: undefined, after: 'a' },
+      { field: 'email.password', place: ['email', 'password'], before: undefined, after: secret },
     ]);
   });
   it('shows two values whole when they differ only in key order', () => {
-    expect(fieldChanges({ a: 1, b: 2 }, { b: 2, a: 1 })).toEqual([{ field: '', before: { a: 1, b: 2 }, after: { b: 2, a: 1 } }]);
+    expect(fieldChanges({ a: 1, b: 2 }, { b: 2, a: 1 })).toEqual([{ field: '', place: [], before: { a: 1, b: 2 }, after: { b: 2, a: 1 } }]);
   });
   it('treats a list order or a missing side as one value', () => {
-    expect(fieldChanges(['a', 'b'], ['b', 'a'])).toEqual([{ field: '', before: ['a', 'b'], after: ['b', 'a'] }]);
+    expect(fieldChanges(['a', 'b'], ['b', 'a'])).toEqual([{ field: '', place: [], before: ['a', 'b'], after: ['b', 'a'] }]);
   });
 });
 

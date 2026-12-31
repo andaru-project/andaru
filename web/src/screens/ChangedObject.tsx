@@ -52,15 +52,16 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
         {item.type && <Text size="sm" c="dimmed">{item.type}</Text>}
         <Button size="compact-sm" variant="subtle" aria-expanded={open} aria-controls={id} aria-label={t('changes.details.of', { object })} onClick={() => setOpen(!open)}>{t('changes.details')}</Button>
       </Group>
-      {item.kind === 'changed' && (
+      {/* Settings have no name that says it all: what is saved first is what changes. */}
+      {(item.kind === 'changed' || !item.type) && (
         <Table withTableBorder className="data-table">
           <Table.Thead><Table.Tr>{!order && <Table.Th>{t('changes.column.field')}</Table.Th>}<Table.Th>{t('changes.column.now')}</Table.Th><Table.Th>{t('changes.column.after')}</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>
-            {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, before, after }) => {
+            {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, place, before, after }) => {
               const same = before !== undefined && after !== undefined && words(before) === words(after);
               return (
-                <Table.Tr key={field}>
-                  <Table.Td><Text ff="monospace" size="sm" style={wrap}>{field.replaceAll('.', ' › ') || t('changes.wholeValue')}</Text></Table.Td>
+                <Table.Tr key={place.join('/')}>
+                  <Table.Td><Text ff="monospace" size="sm" style={wrap}>{place.join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
                   {isSecret(before ?? after)
                     ? <Table.Td colSpan={2}><Text c="dimmed" size="sm">{secretChange(before, after)}</Text></Table.Td>
                     : sides(<Value className="diff-old" json={same} value={shown(before, field)} />, <Value className="diff-new" json={same} value={shown(after, field)} />)}

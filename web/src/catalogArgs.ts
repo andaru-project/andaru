@@ -1189,8 +1189,8 @@ export interface CatalogArgs {
   "changes.object.oidc": Record<never, never>;
   "changes.object.pfblockerng.credentials": Record<never, never>;
   "changes.object.pfblockerng.hooks": Record<never, never>;
-  "changes.object.pfblockerng.ipFeeds": Record<never, never>;
-  "changes.object.pfblockerng.ipLists": Record<never, never>;
+  "changes.object.pfblockerng.ipFeeds": { family: string | number };
+  "changes.object.pfblockerng.ipLists": { family: string | number };
   "changes.object.pfblockerng.ipSettings": Record<never, never>;
   "changes.object.pfblockerng.scripts": Record<never, never>;
   "changes.object.pki.cas": Record<never, never>;

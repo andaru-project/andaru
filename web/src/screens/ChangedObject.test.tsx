@@ -66,6 +66,62 @@ it('says of a secret only that it changed', () => {
   expect(rows('Notification channel Mail, changed')).toEqual([['email › password', 'Changed'], ['email › host', 'a', 'b'], ['ntfy › token', 'Set'], ['telegram › token', 'Removed']]);
 });
 
+it('names an entry of a list whose secret changed, came or went', () => {
+  const secret = (version: string) => ({ secret: 'sec_1', isSet: true, version });
+  const peer = (id: string, name: string, more = {}) => ({ id, name, allowedIps: ['10.0.0.2/32'], ...more });
+  const tunnel = (...peers: unknown[]) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', zone: 'zon_a', peers }] }, zones: [{ id: 'zon_a', name: 'LAN' }] });
+  show(
+    tunnel(peer('wgp_1', 'Phone', { presharedKeyRef: secret('1') }), peer('wgp_2', 'Old')),
+    tunnel(peer('wgp_1', 'Phone', { presharedKeyRef: secret('2') }), peer('wgp_3', 'Laptop', { presharedKeyRef: secret('1') })),
+    ['vpn.wireguard', 'wg_1'],
+  );
+  expect(rows('WireGuard interface Road, changed')).toEqual([
+    ['peers › Phone › presharedKeyRef', 'Changed'],
+    ['peers › Old › name', 'Old', 'Not set'], ['peers › Old › allowedIps', '10.0.0.2/32', 'Not set'],
+    ['peers › Laptop › name', 'Not set', 'Laptop'], ['peers › Laptop › allowedIps', 'Not set', '10.0.0.2/32'], ['peers › Laptop › presharedKeyRef', 'Set'],
+  ]);
+});
+
+it('says of a list whose entries only moved what it was and is', () => {
+  const peers = (...ids: string[]) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', peers: ids.map((id) => ({ id })) }] } });
+  show(peers('a', 'b'), peers('b', 'a'), ['vpn.wireguard', 'wg_1']);
+  expect(rows('WireGuard interface Road, changed')).toEqual([['peers', '[{"id":"a"},{"id":"b"}]', '[{"id":"b"},{"id":"a"}]']]);
+});
+
+it('shows the values of settings that are saved for the first time', () => {
+  show({}, { system: { history: { keepSavedVersions: 5 } } }, ['system', 'system']);
+  expect(rows('System settings, new')).toEqual([['history › keepSavedVersions', 'Not set', '5']]);
+});
+
+it('says nothing of the order of one entry, and shows that of the first two', () => {
+  const nat = (...ids: string[]) => ({ nat: ids.length ? { portForwards: ids.map((id) => ({ id, name: id.toUpperCase() })) } : {} });
+  const order: [string, string] = ['nat.portForwards', 'nat.portForwards'];
+  show(nat(), nat('a'), order);
+  show(nat('a'), nat(), order);
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+  show(nat(), nat('a', 'b'), order);
+  expect(within(screen.getByRole('group', { name: 'Order of the port forwards, changed' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['A', 'B']);
+});
+
+it('tells pfBlockerNG lists of one name apart by their family', () => {
+  const lists = (enabled: boolean) => ({ pfblockerng: { ipLists: ['ipv4', 'ipv6'].map((family) => ({ id: `ipl_${family}`, name: 'Threats', family, enabled })) } });
+  show(lists(true), lists(false), ['pfblockerng.ipLists', 'ipl_ipv4'], ['pfblockerng.ipLists', 'ipl_ipv6']);
+  expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['pfBlockerNG IPv4 list Threats, changed', 'pfBlockerNG IPv6 list Threats, changed']);
+});
+
+it('names what every kind of object refers to, now and after', () => {
+  const named = (id: string) => ({ id, name: `Name of ${id}` });
+  const base = { segments: [named('seg_a'), named('seg_b')], virtualAddresses: [named('vip_a')], pki: { certificates: [named('crt_a')], cas: [named('ca_a')], tlsCryptKeys: [named('tck_a')] }, vpn: { wireguard: [named('wg_a')], openvpn: [], ipsec: [] } };
+  show(
+    { ...base, dns: { segments: ['seg_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'segment', id: 'seg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_a' }] },
+    { ...base, dns: { segments: ['seg_a', 'seg_b'], virtualAddresses: ['vip_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'wireguard', id: 'wg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_b' }] },
+    ['dns', 'dns'], ['routes', 'rte_1'], ['dhcp', 'dhp_1'],
+  );
+  expect(rows('DNS, changed')).toEqual([['segments', 'Name of seg_a', 'Name of seg_a, Name of seg_b'], ['virtualAddresses', 'Not set', 'Name of vip_a']]);
+  expect(rows('Static route R, changed')).toEqual([['target › kind', 'segment', 'wireguard'], ['target › id', 'Name of seg_a', 'Name of wg_a']]);
+  expect(rows('DHCPv4 server D, changed')).toEqual([['segment', 'Name of seg_a', 'Name of seg_b']]);
+});
+
 it('names a collection it does not know by its path', () => {
   show({ later: { things: [] } }, { later: { things: [{ id: 'x', name: 'X' }] } }, ['later.things', 'x']);
   expect(screen.getByRole('group', { name: 'later.things X, new' })).toBeInTheDocument();
