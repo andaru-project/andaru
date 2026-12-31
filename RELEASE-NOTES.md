@@ -40,6 +40,8 @@ The firewall log can be filtered by action, address, port and the rule that deci
 
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
+The pfBlockerNG pages now use pfBlockerNG's own words. A list is now called a group, a Custom Source a Custom List, a known feed a predefined feed, credentials a credential set, a combined list an aggregated alias, and Update now is Run now. A feed on Hold is now set to Download once. Your settings do not change.
+
 No change can be applied while a 1:1 NAT entry has the external address that outbound traffic leaves the firewall from. On a segment with several subnets, that is the first address in the gateway's subnet. Give the entry another address, or enter another address of that subnet before it. When the gateway has a 169.254.x.x address, it is the first address that has not; give the entry another address then. Changes › Review and apply names the address.
 
 A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.

@@ -149,7 +149,7 @@ func TestRevision(t *testing.T) {
 	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
 		t.Error("the revision depends on more than the configuration")
 	}
-	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom Source": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
+	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom List": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)
 		}
@@ -945,8 +945,8 @@ func TestRealCore(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	c.File = "/nowhere/settings.json"
-	// A feed of the catalog, whose set of credentials has the catalog's name for it, a variant of it, a feed of the
-	// administrator's own, a Custom Source with a domain name, a country and an AS number, and a list that has some of them too.
+	// A predefined feed, whose set of credentials has the catalog's name for it, a variant of it, a feed of the
+	// administrator's own, a Custom List with a domain name, a country and an AS number, and a list that has some of them too.
 	catalog, err := ReadCatalog(filepath.Join(filepath.Dir(program), "../share/feeds.bundle"))
 	if err != nil {
 		t.Fatal(err)
@@ -1188,7 +1188,7 @@ func update(ctx context.Context, t *testing.T, client Client, parse bool, downlo
 }
 
 // An Exempt list takes its addresses out of what the Deny lists have of countries, as the editor says, and leaves what is typed in
-// a Custom Source of theirs without domain names. The other kinds of list keep them, and it has no set.
+// a Custom List of theirs without domain names. The other kinds of list keep them, and it has no set.
 func TestRealCoreExempt(t *testing.T) {
 	program := os.Getenv("PFB_CORE")
 	if program == "" {

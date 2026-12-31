@@ -413,7 +413,7 @@ it('hides dynamic aliases when rule side negation is enabled and disables negati
   // Selecting a dynamic alias disables "From: except these addresses".
   const fromNot = within(panel).getByRole('switch', { name: /^From: except these addresses/ });
   expect(fromNot).toBeDisabled();
-  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's lists cannot be left out/)).toBeInTheDocument();
+  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's groups cannot be left out/)).toBeInTheDocument();
 
   // Replacing with a static alias enables negation; toggling negation hides dynamic aliases from the picker.
   const clearBtn = fromInput.closest('.mantine-MultiSelect-wrapper')?.querySelector('button[aria-label], button') as HTMLButtonElement | null;
@@ -459,7 +459,7 @@ it('disables rule side negation for a dynamic alias discovered via remote search
   const opt = await within(listbox).findByRole('option', { name: /remote-feed/, hidden: true });
   await user.click(opt);
   expect(within(panel).getByRole('switch', { name: /^From: except these addresses/ })).toBeDisabled();
-  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's lists cannot be left out/)).toBeInTheDocument();
+  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's groups cannot be left out/)).toBeInTheDocument();
 });
 
 const ipList = (id: string, name: string, family: string, more: Record<string, unknown> = {}) => ({ id, name, family, enabled: true, action: 'alias', ...more });
@@ -472,8 +472,8 @@ it('says in words which addresses of a rule are pfBlockerNG lists, also one that
   show({ ...withLists, '/api/v1/config/rules': list([rule('rul_l', 'Lists', { from: side([], ['ipl_4', 'ipl_6', 'ipl_off']), to: side([], ['combined:deny', 'ipl_gone']) })]) });
   await screen.findByText('Lists');
   const cells = within(rows()[0]).getAllByRole('cell');
-  expect(cells[3]).toHaveTextContent('Partners (pfBlockerNG IPv4 list)Partners (pfBlockerNG IPv6 list)Paused (pfBlockerNG IPv4 list)');
-  expect(cells[4]).toHaveTextContent('All pfBlockerNG deny listsunknown alias');
+  expect(cells[3]).toHaveTextContent('Partners (pfBlockerNG IPv4 group)Partners (pfBlockerNG IPv6 group)Paused (pfBlockerNG IPv4 group)');
+  expect(cells[4]).toHaveTextContent('All Deny groups of pfBlockerNGunknown alias');
   // The words count in the filter, as everything the row shows.
   await user.type(screen.getByLabelText('Filter rules'), 'ipv6 combined');
   expect(screen.queryAllByRole('row')).toHaveLength(1);
@@ -483,7 +483,7 @@ it('says in words which addresses of a rule are pfBlockerNG lists, also one that
 
   await user.click(screen.getByRole('button', { name: 'Edit rule 1, Lists' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit rule: Lists' });
-  for (const name of ['Paused (pfBlockerNG IPv4 list)', 'All pfBlockerNG deny lists']) expect(within(panel).getByText(name, { selector: 'span' })).toBeInTheDocument();
+  for (const name of ['Paused (pfBlockerNG IPv4 group)', 'All Deny groups of pfBlockerNG']) expect(within(panel).getByText(name, { selector: 'span' })).toBeInTheDocument();
   expect(within(panel).getByText(/ipl_gone/, { selector: 'span' })).toBeInTheDocument();
   for (const name of [/^From: except/, /^To: except/]) expect(within(panel).getByRole('switch', { name })).toBeDisabled();
 });
@@ -497,13 +497,13 @@ it('offers the alias lists that are on, but none while the rule leaves its addre
   const panel = await screen.findByRole('dialog', { name: 'Add rule' });
   const from = within(panel).getByLabelText('From: addresses', { selector: 'input' });
   await user.click(from);
-  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 list)', 'Partners (pfBlockerNG IPv6 list)']);
+  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 group)', 'Partners (pfBlockerNG IPv6 group)']);
   // One found by a search says what it is in the results, and once chosen.
   await user.type(from, 'part');
-  await waitFor(() => expect(options(from)).toEqual(['PartlypfBlockerNG IPv6 list']));
+  await waitFor(() => expect(options(from)).toEqual(['PartlypfBlockerNG IPv6 group']));
   expect(searches()).toEqual([expect.stringContaining('lists=true')]);
   await user.click(within(document.getElementById(from.getAttribute('aria-controls')!)!).getByRole('option', { hidden: true }));
-  expect(await within(panel).findByText('Partly (pfBlockerNG IPv6 list)', { selector: 'span' })).toBeInTheDocument();
+  expect(await within(panel).findByText('Partly (pfBlockerNG IPv6 group)', { selector: 'span' })).toBeInTheDocument();
   expect(within(panel).getByRole('switch', { name: /^From: except/ })).toBeDisabled();
 
   const to = within(panel).getByLabelText('To: addresses', { selector: 'input' });
@@ -528,11 +528,11 @@ it('offers the combined lists that are turned on, and names one a search finds',
   const panel = await screen.findByRole('dialog', { name: 'Add rule' });
   const from = within(panel).getByLabelText('From: addresses', { selector: 'input' });
   await user.click(from);
-  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 list)', 'Partners (pfBlockerNG IPv6 list)', 'All pfBlockerNG deny lists']);
+  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 group)', 'Partners (pfBlockerNG IPv6 group)', 'All Deny groups of pfBlockerNG']);
   await user.type(from, 'deny');
-  await waitFor(() => expect(options(from)).toEqual(['All pfBlockerNG deny lists']));
+  await waitFor(() => expect(options(from)).toEqual(['All Deny groups of pfBlockerNG']));
   await user.click(within(document.getElementById(from.getAttribute('aria-controls')!)!).getByRole('option', { hidden: true }));
-  expect(await within(panel).findByText('All pfBlockerNG deny lists', { selector: 'span' })).toBeInTheDocument();
+  expect(await within(panel).findByText('All Deny groups of pfBlockerNG', { selector: 'span' })).toBeInTheDocument();
 });
 
 it('shows what each rule matched, and what the default policy dropped', async () => {
@@ -588,10 +588,10 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
       sets: { pfB_Alpha_v4: { list: 'ipl_a', entries: 2500, packets: 7, bytes: 700 }, pfB_Zeta_v4: { list: 'ipl_z', entries: 0, packets: 0, bytes: 0 }, pfB_Watch_v4: { list: 'ipl_m', entries: null, packets: 3, bytes: 90 } },
     },
   }, ['configuration.read', 'status.read']);
-  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   // Match first, then Permit, then Deny; each by the set's resource, ip-set/<name>/<family>.
   expect(listNames(before)).toEqual(['Watch', 'DNS', 'Alpha', 'Alpha', 'Zeta']);
-  expect(screen.queryByRole('region', { name: 'pfBlockerNG lists, after your rules' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'pfBlockerNG groups, after your rules' })).toBeNull();
   expect(within(before).getByRole('link', { name: 'Alpha, IPv4' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv4&list=ipl_a');
   await waitFor(() => expect(within(before).getAllByRole('row')[3]).toHaveTextContent('2,500 entries'));
   const [, watch, dns, alpha, alpha6, zeta] = within(before).getAllByRole('row');
@@ -606,23 +606,23 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
 
 it('colors the action of a rule and not that of a list', async () => {
   show({ '/api/v1/config': placed() });
-  const lists = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  const lists = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect([...within(lists).getAllByText('Deny'), within(lists).getByText('Permit'), within(lists).getByText('Match')].map(badgeColor)).toEqual(['gray', 'gray', 'gray', 'gray', 'gray']);
   expect(badgeColor(screen.getByText('drop'))).toBe('red');
 });
 
 it('puts the lists apart from the own rules by their place, and shows a viewer no counts it may not read', async () => {
   show({ '/api/v1/config': placed('ownBeforeDeny') });
-  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(listNames(before)).toEqual(['Watch', 'DNS']);
-  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG lists, after your rules' }))).toEqual(['Alpha', 'Alpha', 'Zeta']);
+  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG groups, after your rules' }))).toEqual(['Alpha', 'Alpha', 'Zeta']);
   expect(within(before).queryByRole('columnheader', { name: 'In the firewall' })).toBeNull();
 });
 
 it('keeps only the Match lists before the own rules when the own rules come first', async () => {
   show({ '/api/v1/config': placed('ownFirst') });
-  expect(listNames(await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' }))).toEqual(['Watch']);
-  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG lists, after your rules' }))).toEqual(['DNS', 'Alpha', 'Alpha', 'Zeta']);
+  expect(listNames(await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' }))).toEqual(['Watch']);
+  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG groups, after your rules' }))).toEqual(['DNS', 'Alpha', 'Alpha', 'Zeta']);
 });
 
 it('shows no lists\' rules without lists that have one', async () => {
@@ -633,7 +633,7 @@ it('shows no lists\' rules without lists that have one', async () => {
 
 it('puts the port forwards after the lists placed before them, as the filter has them', async () => {
   show({ '/api/v1/config': placed() });
-  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(screen.getByRole('region', { name: 'Before any rule' })).not.toHaveTextContent('Port forwards');
   const forwards = screen.getByText('Port forwards that let their own traffic in: 1.');
   expect(before.compareDocumentPosition(forwards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -654,7 +654,7 @@ it('shows where a list\'s rule is narrowed in each direction, a dash for a list 
     ] } }),
     '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} },
   }, ['configuration.read', 'status.read']);
-  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   await waitFor(() => expect(within(before).getAllByRole('row')[1]).toHaveTextContent('Not in the firewall yet'));
   const row = within(before).getAllByRole('row')[1];
   expect(within(row).getAllByRole('cell')[0]).toHaveTextContent(/^Deny\s*Inbound by\s*zone wan\s*wan\s*to\s*not\s*printers\s*HTTPS\s*Outbound by\s*any uplink$/);
@@ -664,9 +664,9 @@ it('shows where a list\'s rule is narrowed in each direction, a dash for a list 
   expect(before).not.toHaveTextContent('Change a list on');
 });
 
-it('says an inbound Permit list only lets traffic through, and that the firewall\'s own connections meet the outbound lists first', async () => {
+it('says an inbound Permit list only lets traffic through, and that the firewall\'s own connections meet the outbound groups first', async () => {
   show({ '/api/v1/config': config({ pfblockerng: { ipLists: [ruledList('ipl_in', 'Partners', 'permit', { outbound: {} })], ipSettings: { place: 'ownFirst' } } }) });
-  const after = await screen.findByRole('region', { name: 'pfBlockerNG lists, after your rules' });
+  const after = await screen.findByRole('region', { name: 'pfBlockerNG groups, after your rules' });
   expect(within(after).getByRole('row', { name: /Partners/ })).toHaveTextContent("it never opens the firewall's own services");
-  expect(after).toHaveTextContent(/Connections this firewall opens itself meet the outbound lists first/);
+  expect(after).toHaveTextContent(/Connections this firewall opens itself meet the outbound groups first/);
 });

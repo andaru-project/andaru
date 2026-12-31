@@ -48,9 +48,9 @@ describe('PfbWidget', () => {
   });
 
   // Without a list, Core may still run and answer DNS, so nothing says that pfBlockerNG is off.
-  it.each([[undefined], [['configuration.read']]])('says only that no list is on while none is (%s)', async (capabilities) => {
+  it.each([[undefined], [['configuration.read']]])('says only that no group is on while none is (%s)', async (capabilities) => {
     mount({ enabled: false, core: false, outpost: false }, { enabled: false }, capabilities);
-    expect(await screen.findByText('No list is on in the running configuration, so no list blocks an address.')).toBeInTheDocument();
+    expect(await screen.findByText('No group is on in the running configuration, so no group blocks an address.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByLabelText(/^Loading/)).toBeNull());
     expect(screen.queryByText(/running\.|Core|Outpost|Update|Started|unlocked/)).toBeNull();
   });

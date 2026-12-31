@@ -138,7 +138,7 @@ func TestClientFailures(t *testing.T) {
 		{"ip-set/feeds", "feed_lists_not_kept", nil, "shared  : pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
 		{"feed/ipv4:country-DE", "country_not_in_data", nil, "country [DE] ipv4: There is no data for this country. Country data comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP."},
 		{"feed/ipv4:country-DE", "ip_parse_failed", nil, "country [DE] ipv4: pfBlockerNG could not read the download as a list of addresses."},
-		{"feed/ipv4:asn-AS64500", "asn_not_in_data", nil, "asn [AS64500] ipv4: The data of AS numbers does not have this one. Check the number, or remove it from its lists."},
+		{"feed/ipv4:asn-AS64500", "asn_not_in_data", nil, "asn [AS64500] ipv4: The data of AS numbers does not have this one. Check the number, or remove it from its groups."},
 		{"feed/ipv4:asn-AS64500", "asn_data_missing", nil, "asn [AS64500] ipv4: There is no data of AS numbers. It comes from IPinfo, with the token set in pfBlockerNG › IP › General."},
 		{"feed/ipv6:country-DE", "country_not_in_data", nil, ""}, {"feed/ipv4:country-NL", "country_not_in_data", nil, ""}, {"feed/ipv6:" + feed, "http_status", nil, ""},
 		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "shared  : MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Any country data already here stays in use."},

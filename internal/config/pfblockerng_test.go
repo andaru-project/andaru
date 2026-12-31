@@ -50,7 +50,7 @@ func pfbFeedMap(fields map[string]any) map[string]any {
 		"state": "enabled", "update": map[string]any{"every": "daily"}}, fields)
 }
 
-// pfbCustomMap is a Custom Source.
+// pfbCustomMap is a Custom List.
 func pfbCustomMap(fields map[string]any) map[string]any {
 	return with(map[string]any{"id": pfbFeed4, "name": "Example", "family": "ipv4", "kind": "custom", "text": "192.0.2.1\n"}, fields)
 }
@@ -417,7 +417,7 @@ func TestPfBlockerNGSetsInRules(t *testing.T) {
 	refusedAt(t, d, "/aliases/addresses/0/members/0")
 }
 
-// A Custom Source's domain names are looked up again by a frequency of its own, which cannot be never.
+// A Custom List's domain names are looked up again by a frequency of its own, which cannot be never.
 func TestPfBlockerNGCustomSourceFrequency(t *testing.T) {
 	for every, ok := range map[string]bool{"1h": true, "weekly": true, "never": false} {
 		d := fixtureMap(t)
@@ -506,7 +506,7 @@ func TestPfBlockerNGScripts(t *testing.T) {
 	}
 }
 
-// A feed of the catalog is created with the catalog's ID, once, and again after it was deleted. None is deleted while a list has it.
+// A predefined feed is created with the catalog's ID, once, and again after it was deleted. None is deleted while a list has it.
 func TestPfBlockerNGFeedIDs(t *testing.T) {
 	s := seededState(t)
 	batch := func(op string) string { return `{"operations":[` + op + `]}` }

@@ -49,7 +49,7 @@ describe('PfbFeedEditor', () => {
   it('puts a feed in one list and takes it out of another in one save', async () => {
     const operations = saves();
     const { editor, onSaved } = await renderEditor();
-    fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(editor.getByRole('combobox', { name: 'In groups' }));
     fireEvent.click(await screen.findByRole('option', { name: 'One' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Three' }));
     save(editor);
@@ -68,7 +68,7 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveAttribute('readonly');
     expect(editor.queryByRole('combobox', { name: /^Format/ })).toBeNull();
     fireEvent.click(editor.getByRole('button', { name: 'Make my own version' }));
-    expect(editor.getByText('Your own version of ISC_Block. It does not follow the catalog.')).toBeInTheDocument();
+    expect(editor.getByText('Your own version of ISC_Block. It does not follow the feeds catalog.')).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: /^Name/ })).toHaveValue('ISC_Block_2');
     fireEvent.change(editor.getByRole('textbox', { name: 'Source' }), { target: { value: 'https://mirror.example/block.txt' } });
     save(editor);
@@ -103,12 +103,12 @@ describe('PfbFeedEditor', () => {
     // Somebody else takes the feed out of One, puts it in Two, changes Three, and adds Four with the feed in it.
     const now = [list('ipl_1', 'One', 'id-isc'), list('ipl_2', 'Two', 'id-isc', 'id-drop'), list('ipl_3', 'Three', 'id-other'), list('ipl_4', 'Four', 'id-drop')].map((value) => ({ value, version: '7' }));
     const { editor, readAgain, onConflict } = await renderReread({}, { lists: now });
-    fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(editor.getByRole('combobox', { name: 'In groups' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Three' }));
     readAgain();
     save(editor);
     const alert = await editor.findByRole('alert', { name: 'The feed was not saved' });
-    expect(alert).toHaveTextContent('This list was changed by someone else');
+    expect(alert).toHaveTextContent('This group was changed by someone else');
     expect(onConflict).toHaveBeenCalled();
     expect(operations.map((o) => [o.op, o.id, o.expectedVersion])).toEqual([['replace', 'id-drop', '2'], ['replace', 'ipl_3', '2']]);
   });
@@ -116,7 +116,7 @@ describe('PfbFeedEditor', () => {
   it('offers the lists as they were when it opened, not one added since that has the feed already', async () => {
     const { editor, readAgain } = await renderReread({}, { lists: [...lists, { value: list('ipl_4', 'Four', 'id-drop'), version: '7' }] });
     readAgain();
-    fireEvent.click(editor.getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(editor.getByRole('combobox', { name: 'In groups' }));
     expect(await screen.findByRole('option', { name: 'Three' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Four' })).toBeNull();
   });
@@ -153,9 +153,9 @@ describe('PfbFeedEditor', () => {
   it.each([['is being read', read()], ['cannot be read', read(undefined, 'No catalog.')]])('fixes what a feed may take from the catalog while that %s, and keeps the rest open', async (_, missing) => {
     const operations = saves();
     const { editor, onSaved } = await renderEditor({ catalog: missing });
-    expect(editor.getByText(/The catalog of known feeds is not read/)).toBeInTheDocument();
+    expect(editor.getByText(/The feeds catalog is not read/)).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveAttribute('readonly');
-    expect(editor.queryByRole('switch', { name: /Sign in/ })).toBeNull();
+    expect(editor.queryByRole('switch', { name: /Authentication/ })).toBeNull();
     expect(editor.queryByRole('combobox', { name: /^(Format|Script|Credentials)/ })).toBeNull();
     expect(editor.queryByRole('button', { name: 'Make my own version' })).toBeNull();
     if (missing.error) {
@@ -169,11 +169,11 @@ describe('PfbFeedEditor', () => {
     expect(operations[0].value).toMatchObject({ description: 'mine', source: drop.source });
   });
 
-  it('needs no catalog for a Custom Source, a version of one\'s own and a new feed', async () => {
+  it('needs no catalog for a Custom List, a version of one\'s own and a new feed', async () => {
     const version: PfbFeed = { ...drop, catalogFeed: 'id-isc' };
     const { editor } = await renderEditor({ catalog: read(), feed: version, saved: item(version) });
     expect(editor.getByRole('textbox', { name: 'Source' })).not.toHaveAttribute('readonly');
-    expect(editor.queryByText(/The catalog of known feeds is not read/)).toBeNull();
+    expect(editor.queryByText(/The feeds catalog is not read/)).toBeNull();
   });
 
   it('takes what the catalog has once it arrives, and keeps the other edits', async () => {
@@ -196,11 +196,11 @@ describe('PfbFeedEditor', () => {
     await waitFor(() => expect(editor.getByRole('textbox', { name: /^Name\s*\*?$/ })).toHaveFocus());
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://old.example/block.txt');
     fireEvent.change(editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });
-    fireEvent.change(editor.getByRole('combobox', { name: 'State' }), { target: { value: 'hold' } });
+    fireEvent.change(editor.getByRole('combobox', { name: 'Download mode' }), { target: { value: 'hold' } });
     fireEvent.click(editor.getByRole('switch', { name: /^Skip certificate check/ }));
     fireEvent.click(editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ }));
     fireEvent.click(screen.getByRole('button', { name: 'arrive', hidden: true }));
-    expect(editor.getByText('A feed of the catalog')).toBeInTheDocument();
+    expect(editor.getByText('A predefined feed')).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: 'Source' })).toHaveValue('https://isc.sans.edu/block.txt');
     save(editor);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -208,16 +208,16 @@ describe('PfbFeedEditor', () => {
     expect(operations[0].value).not.toHaveProperty('script');
   });
 
-  it('asks how often a Custom Source is looked up only while it holds a domain name, and never offers Never', async () => {
+  it('asks how often a Custom List is looked up only while it holds a domain name, and never offers Never', async () => {
     const operations = saves(refusal('/operations/0/value/text', 'Line 2 is an AS number.'));
     vi.stubGlobal('crypto', { randomUUID: () => 'id-new' });
     const { editor } = await renderEditor({ feed: { family: 'ipv4', kind: 'custom' }, saved: undefined });
     fireEvent.change(editor.getByRole('textbox', { name: /^Name/ }), { target: { value: 'mine' } });
     const text = editor.getByRole('textbox', { name: 'Content' });
     fireEvent.change(text, { target: { value: '192.0.2.1' } });
-    expect(editor.queryByRole('combobox', { name: 'Update' })).toBeNull();
+    expect(editor.queryByRole('combobox', { name: 'Update frequency' })).toBeNull();
     fireEvent.change(text, { target: { value: '192.0.2.1\nexample.com' } });
-    const every = editor.getByRole('combobox', { name: 'Update' });
+    const every = editor.getByRole('combobox', { name: 'Update frequency' });
     expect(within(every).queryByRole('option', { name: 'Never' })).toBeNull();
     fireEvent.change(every, { target: { value: '4h' } });
     save(editor);
@@ -228,31 +228,31 @@ describe('PfbFeedEditor', () => {
 
   it('hides the schedule of a feed on hold, and says that Updates do not download it', async () => {
     const { editor } = await renderEditor();
-    const state = editor.getByRole('combobox', { name: 'State' });
-    expect(editor.getByRole('combobox', { name: 'Update' })).toBeInTheDocument();
+    const state = editor.getByRole('combobox', { name: 'Download mode' });
+    expect(editor.getByRole('combobox', { name: 'Update frequency' })).toBeInTheDocument();
     fireEvent.change(state, { target: { value: 'hold' } });
-    expect(editor.queryByRole('combobox', { name: 'Update' })).toBeNull();
+    expect(editor.queryByRole('combobox', { name: 'Update frequency' })).toBeNull();
     expect(state).toHaveAccessibleDescription(/Updates do not download it again/);
   });
 
   it('says that a local file is in no backup, and offers no sign-in for it', async () => {
     const { editor } = await renderEditor();
-    expect(editor.getByRole('switch', { name: /Sign in/ })).toBeInTheDocument();
+    expect(editor.getByRole('switch', { name: /Authentication/ })).toBeInTheDocument();
     fireEvent.change(editor.getByRole('textbox', { name: 'Source' }), { target: { value: 'file:///var/lib/andaru/pfblockerng/feeds/a.txt' } });
     expect(editor.getByText(/No backup holds the file of a local feed/)).toBeInTheDocument();
-    expect(editor.queryByRole('switch', { name: /Sign in/ })).toBeNull();
+    expect(editor.queryByRole('switch', { name: /Authentication/ })).toBeNull();
   });
 
   it('refuses sign-in without credentials, and a shipped script without a file name, at their fields', async () => {
     const operations = saves();
     const { editor } = await renderEditor();
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
     save(editor);
-    const credentials = editor.getByRole('combobox', { name: 'Credentials' });
+    const credentials = editor.getByRole('combobox', { name: 'Credential set' });
     expect(credentials).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(credentials).toHaveFocus());
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    const choice = editor.getByRole('combobox', { name: /^Script/ });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    const choice = editor.getByRole('combobox', { name: /^Pre-process script/ });
     fireEvent.change(choice, { target: { value: 'shipped' } });
     save(editor);
     const file = () => editor.getByRole('textbox', { name: /File name of the script/ });
@@ -345,12 +345,12 @@ describe('PfbFeedEditor', () => {
     const { editor, onSaved } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
     const both = [/^Skip certificate check/, /^Allow TLS 1.0 and 1.1/].map((name) => editor.getByRole('switch', { name }));
     both.forEach((s) => fireEvent.click(s));
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'fcr_1' } });
     for (const s of both) {
       expect(s).toBeDisabled();
       expect(s).not.toBeChecked();
-      expect(s).toHaveAccessibleName(/Not available with credentials/);
+      expect(s).toHaveAccessibleName(/Not available with a credential set/);
     }
     fireEvent.change(editor.getByRole('combobox', { name: 'Password field' }), { target: { value: 'key' } });
     save(editor);
@@ -360,17 +360,17 @@ describe('PfbFeedEditor', () => {
     expect(operations[0].value).not.toHaveProperty('allowOldTls');
   });
 
-  it('gives the two settings back once Sign in is off, and warns in color only for one that is on', async () => {
+  it('gives the two settings back once Authentication is off, and warns in color only for one that is on', async () => {
     const { editor } = await renderEditor({ credentials: [item({ id: 'fcr_1', name: 'Vendor', secrets: { key } })] });
     const skip = editor.getByRole('switch', { name: /^Skip certificate check/ }), old = editor.getByRole('switch', { name: /^Allow TLS 1.0 and 1.1/ }), warning = () => editor.getByText(/could change the list/);
     expect(warning()).not.toHaveClass('warning-text');
     fireEvent.click(skip);
     fireEvent.click(old);
     expect(warning()).toHaveClass('warning-text');
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'fcr_1' } });
     expect(skip).toBeDisabled();
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
     for (const s of [skip, old]) {
       expect(s).toBeEnabled();
       expect(s).toBeChecked();
@@ -391,30 +391,30 @@ describe('PfbFeedEditor', () => {
       'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, token: key } }, version: '1' }),
     });
     const feed = { ...drop, credential: 'fcr_1', userField: 'user', passwordField: 'key' };
-    const { editor, onSaved, onAdded } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Old', secrets: { user: key, key } }), item({ id: 'fcr_2', name: 'Other', secrets: { key } })] });
+    const { editor, onSaved, onAdded } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'fcr_1', name: 'Old', secrets: { user: key, key } }), item({ id: 'fcr_2', name: 'Alias Native', secrets: { key } })] });
     const fields = () => ['User name field', 'Password field'].map((name) => (editor.getByRole('combobox', { name }) as HTMLSelectElement).value);
     // Chosen credentials keep the field they have; back to the first, the one the feed came with is there again.
-    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_2' } });
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'fcr_2' } });
     expect(fields()).toEqual(['', 'key']);
-    fireEvent.change(editor.getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'fcr_1' } });
     expect(fields()).toEqual(['user', 'key']);
 
-    fireEvent.click(editor.getByRole('button', { name: 'Add credentials' }));
-    const modal = within(await screen.findByRole('dialog', { name: 'Add credentials' }));
+    fireEvent.click(editor.getByRole('button', { name: 'Add credential set' }));
+    const modal = within(await screen.findByRole('dialog', { name: 'Add credential set' }));
     fireEvent.change(modal.getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
     // A value left empty is refused at its field, which takes the focus.
     fireEvent.click(modal.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(modal.getByLabelText('Value of field 1')).toHaveFocus());
     fireEvent.change(modal.getByLabelText('Value of field 1'), { target: { value: 'k' } });
     fireEvent.click(modal.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(editor.getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
+    await waitFor(() => expect(editor.getByRole('combobox', { name: 'Credential set' })).toHaveValue('fcr_9'));
 
     fireEvent.click(editor.getByRole('button', { name: 'Add script' }));
     const script = within(await screen.findByRole('dialog', { name: 'Add script' }));
     fireEvent.change(script.getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
-    fireEvent.change(script.getByRole('textbox', { name: /^Script/ }), { target: { value: 'x' } });
+    fireEvent.change(script.getByRole('textbox', { name: /^Pre-process script/ }), { target: { value: 'x' } });
     fireEvent.click(script.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(editor.getByRole('combobox', { name: /^Script/ })).toHaveValue('lsc_9'));
+    await waitFor(() => expect(editor.getByRole('combobox', { name: /^Pre-process script/ })).toHaveValue('lsc_9'));
     expect(onAdded).toHaveBeenCalledTimes(2);
 
     save(editor);
@@ -434,9 +434,9 @@ describe('PfbFeedEditor', () => {
     }
     render(<Page />);
     const editor = within(screen.getByRole('dialog'));
-    fireEvent.click(editor.getByRole('switch', { name: /Sign in/ }));
-    fireEvent.click(editor.getByRole('button', { name: 'Add credentials' }));
-    const modal = within(await screen.findByRole('dialog', { name: 'Add credentials' }));
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.click(editor.getByRole('button', { name: 'Add credential set' }));
+    const modal = within(await screen.findByRole('dialog', { name: 'Add credential set' }));
     fireEvent.change(modal.getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
     fireEvent.change(modal.getByLabelText('Value of field 1'), { target: { value: 'k' } });
     fireEvent.click(modal.getByRole('button', { name: 'Save' }));

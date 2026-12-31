@@ -78,11 +78,11 @@ describe('PfbFeedsScreen', () => {
     expect(section('PRI1').textContent).toContain('The first tier.Warning May block by mistake.');
     expect(within(section('PRI1')).getByText('May block by mistake.')).toHaveClass('warning-text');
     expect(within(section('PRI1')).getByText('Updates each hour.').closest('details')).toHaveTextContent('More about PRI1');
-    expect(section('PRI1').textContent).toContain('For a new list:DenyEvery hour');
+    expect(section('PRI1').textContent).toContain('For a new group:DenyEvery hour');
     expect(section('NEW_GROUP').textContent).toContain('Something new.');
     expect(within(section('NEW_GROUP')).getByText('Permit')).toBeInTheDocument();
     const found = rowOf(pri1, 'ISC_Block');
-    expect(within(found).getByRole('button', { name: 'Open list Mine' })).toBeInTheDocument();
+    expect(within(found).getByRole('button', { name: 'Open group Mine' })).toBeInTheDocument();
     expect(within(found).getByRole('link', { name: 'Internet Storm Center' })).toHaveAttribute('href', 'https://isc.sans.edu/');
     // A feed that is there is edited, under the name it was given, and not added again.
     expect(within(found).queryByRole('button', { name: 'Add ISC_Block' })).toBeNull();
@@ -93,7 +93,7 @@ describe('PfbFeedsScreen', () => {
     expect(within(gone).queryByRole('button', { name: 'Add Gone' })).toBeNull();
     expect(rowOf(screen.getByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs').textContent).toContain('Needs script ip_pre_pfB_ProjectHoneyPot.star');
     // A group the provider stopped, and one with nothing that can be added, cannot be added.
-    expect(within(section('VPN_4')).queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(within(section('VPN_4')).queryByRole('button', { name: 'Add group' })).toBeNull();
     expect(section('VPN_4').textContent).toContain('Nothing to add: its feeds are discontinued');
     // Its feeds are closed until asked for, or while the filter finds one.
     expect(screen.queryByRole('table', { name: 'Feeds of VPN_4' })).toBeNull();
@@ -105,11 +105,11 @@ describe('PfbFeedsScreen', () => {
     expect(await screen.findByRole('table', { name: 'Feeds of VPN_4' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'cins' } });
     expect(section('PRI1').textContent).toContain('Showing 1 of 4 feeds');
-    expect(within(section('PRI1')).getByRole('button', { name: 'Add as list' })).toBeEnabled();
+    expect(within(section('PRI1')).getByRole('button', { name: 'Add group' })).toBeEnabled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'honey' } });
     expect(screen.queryByRole('table', { name: 'Feeds of PRI1' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
-    expect(await screen.findByText('No IPv6 feeds in the catalog')).toBeInTheDocument();
+    expect(await screen.findByText('No IPv6 feeds in the feeds catalog')).toBeInTheDocument();
   });
 
   describe('finding a feed of your own', () => {
@@ -148,7 +148,7 @@ describe('PfbFeedsScreen', () => {
       expect(said).toHaveTextContent('No failed IPv4 feed matches the filter.');
     });
 
-    it('finds a known feed by the address that the catalog has for it now', async () => {
+    it('finds a predefined feed by the address that the catalog has for it now', async () => {
       routes({ ...mine, '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, source: 'https://old.example/block.txt' }, own) });
       renderFeeds();
       await screen.findByRole('table', { name: 'Feeds of PRI1' });
@@ -205,7 +205,7 @@ describe('PfbFeedsScreen', () => {
       expect(screen.queryByText(lost)).toBeNull();
     });
 
-    it('finds what a Custom Source holds, and says when no feed of the tab failed', async () => {
+    it('finds what a Custom List holds, and says when no feed of the tab failed', async () => {
       routes(mine);
       renderFeeds(allCaps, '/pfblockerng/feeds?family=ipv6');
       const filter = await screen.findByRole('textbox', { name: 'Filter your feeds' });
@@ -284,30 +284,30 @@ describe('PfbFeedsScreen', () => {
     });
     renderFeeds();
     const table = await screen.findByRole('table', { name: 'Your feeds' });
-    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('iscCatalog'));
+    await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('iscPredefined'));
     expect(within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('p')!.textContent)).toEqual(['isc', 'names', 'own', 'typed', 'version']);
     await waitFor(() => expect(rowOf(table, 'isc').textContent).toContain('DailyLast checked 2026-12-21 08:00'));
-    expect(rowOf(table, 'isc').textContent).toContain('MineOffList offWithoutFeed off');
+    expect(rowOf(table, 'isc').textContent).toContain('MineOffGroup offWithoutFeed off');
     // The state stands beside the name on a phone too, where the styles show it.
     expect(within(rowOf(table, 'own')).getAllByText('Failed').map((b) => b.closest('.narrow-only') !== null)).toEqual([true, false]);
     // A list has any name, so it stands on a line of its own.
-    expect(within(rowOf(table, 'isc')).getByRole('button', { name: 'Open list Mine' }).closest('td')).not.toHaveClass('beside');
-    expect(within(rowOf(table, 'own')).getByText('In no list')).toBeInTheDocument();
-    expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedHoldNo certificate checkFailed.*2026-12-20.*The name of the server did not resolve\.In no list/);
+    expect(within(rowOf(table, 'isc')).getByRole('button', { name: 'Open group Mine' }).closest('td')).not.toHaveClass('beside');
+    expect(within(rowOf(table, 'own')).getByText('In no group')).toBeInTheDocument();
+    expect(rowOf(table, 'own').textContent).toMatch(/ownFailedOwn feedDownload onceNo certificate checkFailed.*2026-12-20.*The name of the server did not resolve\.In no group/);
     expect(within(rowOf(table, 'own')).getByRole('link', { name: 'pfBlockerNG › Update' })).toHaveAttribute('href', '/pfblockerng/update');
     expect(rowOf(table, 'version').textContent).toContain('Own versionDailyNo certificate checkTLS 1.0 and 1.1 allowed');
     // What it says of the feed has the width of a phone, so its lists are not beside it.
     expect(rowOf(table, 'version').querySelector('.beside')).toBeNull();
-    expect(rowOf(table, 'names').textContent).toContain('namesCustom SourceWeekly');
-    expect(rowOf(table, 'typed').textContent).toContain('typedCustom SourceNothing to update');
-    // The known feed names its own version beside it, and each can be edited.
+    expect(rowOf(table, 'names').textContent).toContain('namesCustom ListWeekly');
+    expect(rowOf(table, 'typed').textContent).toContain('typedCustom ListNothing to update');
+    // The predefined feed names its own version beside it, and each can be edited.
     const known = rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'ISC_Block');
     expect(within(known).getByRole('button', { name: 'Edit isc' })).toHaveTextContent('Edit isc');
     expect(within(known).getByRole('button', { name: 'Edit version' })).toHaveTextContent('Edit version');
     // One that lists have is not deleted: the dialog says which, without a way to delete.
     fireEvent.click(within(rowOf(table, 'isc')).getByRole('button', { name: 'Delete isc' }));
     const ask = await screen.findByRole('dialog', { name: 'Delete feed' });
-    expect(ask).toHaveTextContent('Lists have this feed: Mine, Off, and Without. Remove it from those lists first.');
+    expect(ask).toHaveTextContent('Groups have this feed: Mine, Off, and Without. Remove it from those groups first.');
     expect(within(ask).queryByRole('button', { name: 'Delete feed' })).toBeNull();
   });
 
@@ -334,11 +334,11 @@ describe('PfbFeedsScreen', () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, id: 'ipl_6', name: 'Six', family: 'ipv6', entries: [] }) });
     renderFeeds();
     fireEvent.click(await screen.findByRole('button', { name: 'Add CINS_army' }));
-    expect(await screen.findByRole('menuitem', { name: 'To a new list' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'To existing lists' })).toBeNull();
+    expect(await screen.findByRole('menuitem', { name: 'To a new group' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'To existing groups' })).toBeNull();
   });
 
-  it('deletes a feed that no list has, once asked', async () => {
+  it('deletes a feed that no group has, once asked', async () => {
     const fetched = routes({ '/api/v1/config/pfblockerng/ipLists': ordered(), 'DELETE /api/v1/config/pfblockerng/ipFeeds/id-isc': () => new Response(null, { status: 204 }) });
     renderFeeds();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete isc' }));
@@ -363,9 +363,9 @@ describe('PfbFeedsScreen', () => {
     expect(row.textContent).toContain('Community data refreshes daily.');
     expect(within(row).getByRole('link', { name: 'Register with Q-Feeds' })).toHaveAttribute('href', 'https://qfeeds.com/register');
     expect(within(row).queryByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeNull();
-    expect(row.textContent).toContain('Cannot be added until its credentials are complete');
-    fireEvent.click(within(row).getByRole('button', { name: 'Add credentials for Q-Feeds' }));
-    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    expect(row.textContent).toContain('Cannot be added until its credential set is complete');
+    fireEvent.click(within(row).getByRole('button', { name: 'Add a credential set for Q-Feeds' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credential set' });
     expect(modal.textContent).toContain('The fields Q-Feeds asks for');
     expect(within(modal).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('qfeeds');
     await waitFor(() => expect(within(modal).getByLabelText('Value of API token')).toHaveFocus());
@@ -381,40 +381,40 @@ describe('PfbFeedsScreen', () => {
     routes({ '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('id-a', 'BBC_C2'), variant('id-b', 'BBC_C2_Agr', 'qfeeds')] }] }] } });
     renderFeeds();
     const row = within(await screen.findByRole('table', { name: 'Feeds of PRI3' })).getAllByRole('row')[1];
-    expect(within(section('PRI3')).getByRole('button', { name: 'Add as list' })).toBeEnabled();
+    expect(within(section('PRI3')).getByRole('button', { name: 'Add group' })).toBeEnabled();
     fireEvent.change(within(row).getByRole('combobox', { name: 'Feed of Bambenek' }), { target: { value: '1' } });
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
-    expect(within(section('PRI3')).queryByRole('button', { name: 'Add as list' })).toBeNull();
-    expect(section('PRI3').textContent).toContain('Nothing to add until credentials are saved');
+    expect(within(section('PRI3')).queryByRole('button', { name: 'Add group' })).toBeNull();
+    expect(section('PRI3').textContent).toContain('Nothing to add until a credential set is saved');
   });
 
-  it('adds a group as a new list, with the feeds that are not there yet, and names those left out', async () => {
+  it('adds a group as a new group, with the feeds that are not there yet, and names those left out', async () => {
     let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
     routes({ 'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); } });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add group' }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('PRI1');
-    expect(within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent).toContain('Left out until their credentials are saved: QFeeds_Malware_IP.');
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    expect(within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent).toContain('Left out until their credential set is saved: QFeeds_Malware_IP.');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
     await waitFor(() => expect(body.operations).toHaveLength(2));
     // The feed that is there is used as it is; only the other is made.
     expect(body.operations![0]).toMatchObject({ op: 'create', collection: 'pfblockerng.ipFeeds', value: { id: 'id-cins', name: 'CINS_army', update: { every: '1h' } } });
     expect(body.operations![1]).toMatchObject({ op: 'create', collection: 'pfblockerng.ipLists', value: { name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', entries: has('id-isc', 'id-cins') } });
   });
 
-  it('adds a known feed to lists that are there, in one save', async () => {
+  it('adds a predefined feed to lists that are there, in one save', async () => {
     let body: { operations?: Array<{ value: Record<string, unknown> }> } = {};
     routes({ 'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { savedVersion: '9', results: [] }); } });
     renderFeeds();
     fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'To existing lists' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'To existing groups' }));
     const drawer = await screen.findByRole('dialog', { name: 'Add IPv4 feed' });
-    expect(within(drawer).getByText('A feed of the catalog')).toBeInTheDocument();
-    expect(within(drawer).getByRole('textbox', { name: 'Script' })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
+    expect(within(drawer).getByText('A predefined feed')).toBeInTheDocument();
+    expect(within(drawer).getByRole('textbox', { name: 'Pre-process script' })).toHaveValue('ip_pre_pfB_ProjectHoneyPot.star');
     await waitFor(() => expect(within(drawer).getByRole('textbox', { name: /^Name/ })).toHaveFocus());
-    fireEvent.click(within(drawer).getByRole('combobox', { name: 'In lists' }));
+    fireEvent.click(within(drawer).getByRole('combobox', { name: 'In groups' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Mine' }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save feed' }));
     await waitFor(() => expect(body.operations).toHaveLength(2));
@@ -428,9 +428,9 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
     expect(within(row).queryByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeNull();
-    expect(row.textContent).toContain('Credentials qfeeds have no field api_token: add it to them to use this feed');
+    expect(row.textContent).toContain('The credential set qfeeds has no field api_token: add it there to use this feed');
     expect(row.textContent).not.toContain('Signs in');
-    fireEvent.click(within(row).getByRole('button', { name: 'See credentials' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'See credential set' }));
     expect(await screen.findByRole('tab', { name: 'Credentials', selected: true })).toBeInTheDocument();
   });
 
@@ -439,34 +439,34 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
     expect(within(table).getByRole('button', { name: 'Edit Gone' }).closest('td')).toHaveClass('row-actions');
-    expect(within(table).getByRole('button', { name: 'Open list Mine' }).closest('td')).toHaveClass('labelled');
+    expect(within(table).getByRole('button', { name: 'Open group Mine' }).closest('td')).toHaveClass('labelled');
     // None alone would read as if the feed's name were a list.
-    expect(rowOf(table, 'ISC_Block').textContent).toContain('iscIn no list');
+    expect(rowOf(table, 'ISC_Block').textContent).toContain('iscIn no group');
     expect(within(rowOf(table, 'CINS_army')).getByText('None').closest('td')).toHaveClass('labelled');
     // One that is not saved has a sentence there, which needs the width of the row.
-    expect(within(rowOf(table, 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add credentials for Q-Feeds' }).closest('td')).not.toHaveClass('row-actions');
+    expect(within(rowOf(table, 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add a credential set for Q-Feeds' }).closest('td')).not.toHaveClass('row-actions');
   });
 
-  it('says None for a saved feed in no list, and In no list where a feed\'s name stands above it', async () => {
+  it('says None for a saved feed in no group, and In no group where a feed\'s name stands above it', async () => {
     routes({
       '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'id-cins', name: 'CINS_army' }, { ...feed, name: 'ISC_Block' }, { ...feed, id: 'copy', name: 'Copy', catalogFeed: 'id-isc' }),
       '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, entries: [] }),
     });
     renderFeeds();
     const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    const inLists = (edit: string) => within(table).getByRole('button', { name: edit }).closest('tr')!.querySelector('[data-label="In lists"]')!.textContent;
+    const inLists = (edit: string) => within(table).getByRole('button', { name: edit }).closest('tr')!.querySelector('[data-label="In groups"]')!.textContent;
     expect(inLists('Edit CINS_army')).toBe('None');
-    expect(inLists('Edit Copy')).toBe('ISC_BlockIn no listCopyIn no list');
+    expect(inLists('Edit Copy')).toBe('ISC_BlockIn no groupCopyIn no group');
   });
 
-  it('adds a group as a new list beside a list of its name that has none of its feeds', async () => {
+  it('adds a group as a new group beside a list of its name that has none of its feeds', async () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'PRI1', entries: [] }) });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    expect(within(section('PRI1')).queryByRole('button', { name: 'Open list PRI1' })).toBeNull();
-    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Open group PRI1' })).toBeNull();
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add group' }));
     const drawer = await screen.findByRole('dialog');
-    // The group's name is taken, so the new list has none yet.
+    // The group's name is taken, so the new group has none yet.
     expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('');
   });
 
@@ -475,8 +475,8 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
     // In the group's head, and in the row of the feed that the list has.
-    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
-    expect(within(section('PRI1')).queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open group PRI1' })).toHaveLength(2);
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Add group' })).toBeNull();
     expect(within(section('PRI1')).getByRole('button', { name: 'Add CINS_army' })).toBeEnabled();
   });
 
@@ -487,11 +487,11 @@ describe('PfbFeedsScreen', () => {
     });
     renderFeeds();
     await screen.findByRole('region', { name: 'PRI1' });
-    expect(within(section('PRI1')).queryByRole('button', { name: 'Add as list' })).toBeNull();
-    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Add group' })).toBeNull();
+    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open group PRI1' })).toHaveLength(2);
   });
 
-  it('takes your own version of a feed into a group\'s new list, and says so', async () => {
+  it('takes your own version of a feed into a group\'s new group, and says so', async () => {
     let body: Partial<PfbIPList> = {};
     const mine: PfbFeed = { ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc' };
     routes({
@@ -502,13 +502,13 @@ describe('PfbFeedsScreen', () => {
     });
     renderFeeds();
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add group' }));
     const drawer = await screen.findByRole('dialog');
     const notice = within(drawer).getByRole('status', { name: 'Not saved yet' });
     expect(notice).toHaveTextContent('Your own versions were added: My_block instead of ISC_Block, My_gone instead of Gone, My_q instead of QFeeds_Malware_IP, and CINS_army.');
     expect(notice).toHaveTextContent('You have more than one version of ISC_Block and CINS_army. To use another one, remove the one that was added and pick it below.');
     expect(notice).not.toHaveTextContent('Left out');
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
     await waitFor(() => expect(body.entries).toBeDefined());
     expect(body).toMatchObject({ name: 'PRI1', entries: has('copy', 'copy-gone', 'copy-q', 'copy-c') });
   });
@@ -516,8 +516,8 @@ describe('PfbFeedsScreen', () => {
   describe('a feed with several variants', () => {
     const variant = (id: string, name: string) => ({ id, name, source: `https://bambenek.example/${name}` });
     const own: PfbFeed = { ...feed, id: 'copy', name: 'Mine_Agr', catalogFeed: 'id-b' };
-    // What a new list of the group is made of, with the variant shown first.
-    const added = async (feeds: PfbFeed[], choose?: string, add: () => void = () => fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add as list' }))) => {
+    // What a new group of the group is made of, with the variant shown first.
+    const added = async (feeds: PfbFeed[], choose?: string, add: () => void = () => fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add group' }))) => {
       let body: Partial<PfbIPList> = {};
       let created: string[] = [];
       routes({
@@ -540,7 +540,7 @@ describe('PfbFeedsScreen', () => {
       add();
       const drawer = await screen.findByRole('dialog');
       const notice = within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent;
-      fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Add group' }));
       await waitFor(() => expect(body.entries).toBeDefined());
       return { shown, notice, entries: body.entries, created };
     };
@@ -579,7 +579,7 @@ describe('PfbFeedsScreen', () => {
     it('adds the original from its row, which names it', async () => {
       const { entries, created } = await added([own], undefined, () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add BBC_C2_Agr' }));
-        fireEvent.click(screen.getByRole('menuitem', { name: 'To a new list' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'To a new group' }));
       });
       expect(entries).toEqual(has('id-b'));
       expect(created).toEqual(['id-b']);
@@ -590,13 +590,13 @@ describe('PfbFeedsScreen', () => {
     routes();
     renderFeeds(['configuration.read']);
     await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    expect(screen.queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add group' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^(Add|Edit|Delete) / })).toBeNull();
     expect(await screen.findByRole('button', { name: 'View isc' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'View list Mine' })).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Open list Mine' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'View group Mine' })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Open group Mine' })).toBeNull();
     expect(screen.queryByText(/Adding a feed or a group/)).toBeNull();
-    expect(screen.getByText("The feeds of the IP lists, and pfBlockerNG's catalog of known feeds.")).toBeInTheDocument();
+    expect(screen.getByText("The feeds of the IP groups, and pfBlockerNG's feeds catalog.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
     expect(screen.queryByText(/add its credentials/)).toBeNull();
@@ -610,13 +610,13 @@ describe('PfbFeedsScreen', () => {
   });
 
   it('keeps the lists and credentials when the catalog cannot be read', async () => {
-    routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The catalog of known feeds cannot be read. Lists can still be added by hand.' } }) });
+    routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The catalog of predefined feeds cannot be read. Lists can still be added by hand.' } }) });
     renderFeeds();
-    expect(await screen.findByText(/The catalog of known feeds cannot be read/)).toBeInTheDocument();
+    expect(await screen.findByText(/The catalog of predefined feeds cannot be read/)).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Your feeds' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
-    expect(await screen.findByRole('button', { name: 'Add credentials' })).toBeInTheDocument();
-    expect(screen.getByRole('alert', { name: 'The catalog of known feeds is unavailable' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add credential set' })).toBeInTheDocument();
+    expect(screen.getByRole('alert', { name: 'The feeds catalog is unavailable' })).toBeInTheDocument();
   });
 
   it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
@@ -655,9 +655,9 @@ describe('PfbFeedsScreen', () => {
     expect(within(row).getByText('key').closest('td')).toHaveClass('labelled');
     expect(within(row).getByText('isc (IPv4)').closest('td')).toHaveClass('labelled');
     fireEvent.click(screen.getByRole('button', { name: 'Delete Vendor' }));
-    const ask = await screen.findByRole('dialog', { name: 'Delete credentials' });
+    const ask = await screen.findByRole('dialog', { name: 'Delete credential set' });
     expect(ask).toHaveTextContent('isc (IPv4)');
-    expect(within(ask).queryByRole('button', { name: 'Delete credentials' })).toBeNull();
+    expect(within(ask).queryByRole('button', { name: 'Delete credential set' })).toBeNull();
     fireEvent.click(within(ask).getAllByRole('button', { name: 'Close' })[1]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));

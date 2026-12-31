@@ -511,13 +511,13 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 		// A feed with two failures has one line, with the first reason.
 		{Kind: "feed", ID: "a", Name: "Bad", Family: "ipv4", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
 	r := b.run(false)[pfbListsKey]
-	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Link != "/pfblockerng/update" || r.Subject.In("en") != "Some of pfBlockerNG's lists could not be updated" ||
-		r.Detail.In("en") != "A list or feed that failed stays in use with the entries it had, unless its line says otherwise. One that never worked has none yet." {
+	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Link != "/pfblockerng/update" || r.Subject.In("en") != "Some of pfBlockerNG's groups could not be updated" ||
+		r.Detail.In("en") != "A group or feed that failed stays in use with the entries it had, unless its line says otherwise. One that never worked has none yet." {
 		t.Fatalf("%+v", r)
 	}
-	for i, start := range []string{"Feed Bad (IPv4): A domain", "Bad (IPv6): A domain", "All deny lists together (IPv4): A domain",
-		"All match lists together (IPv6): A domain", "All lists combined as Other, together (IPv4): A domain", "All permit lists together (IPv6): A domain",
-		"Data that all lists use: A domain"} {
+	for i, start := range []string{"Feed Bad (IPv4): A domain", "Bad (IPv6): A domain", "All Deny groups together (IPv4): A domain",
+		"All Match groups together (IPv6): A domain", "All Alias Native groups together (IPv4): A domain", "All Permit groups together (IPv6): A domain",
+		"Data that all groups use: A domain"} {
 		if !strings.HasPrefix(r.Lines[i].In("en"), start) {
 			t.Errorf("%s", r.Lines[i].In("en"))
 		}

@@ -71,7 +71,7 @@ describe('pfblockerng', () => {
     expect(listFailures({ failures: null } as unknown as PfbStatus, list)).toEqual([]);
   });
 
-  it('leaves out what does not apply: rules of an alias list, and what a Custom Source has no use for', () => {
+  it('leaves out what does not apply: rules of an alias list, and what a Custom List has no use for', () => {
     const d = listDraftOf(list, 'ipv4');
     const alias = listPayload({ ...d, action: 'alias', contents: 'deny' });
     expect(alias.inbound).toBeUndefined();
@@ -87,7 +87,7 @@ describe('pfblockerng', () => {
     expect(feedPayload({ ...f, kind: 'custom', text: 'example.com' })).toEqual({ ...base, text: 'example.com', update: feed.update });
   });
 
-  it('knows a domain name from the other lines of a Custom Source', () => {
+  it('knows a domain name from the other lines of a Custom List', () => {
     for (const text of ['', '192.0.2.1', '192.0.2.0/24 # example.com', '2001:db8::/32', 'fe80::1', '# example.com', 'AS64496']) expect(holdsNames(text), text).toBe(false);
     for (const text of ['example.com', '192.0.2.1\n  example.com # x', 'bücher.example']) expect(holdsNames(text), text).toBe(true);
   });
@@ -117,11 +117,11 @@ describe('pfblockerng', () => {
     expect([...dropRowErrors(errors, 1)]).toEqual([['name', 'n'], ['entries/0', 'a'], ['entries/1', 'c'], ['entries', 'all']]);
   });
 
-  it('starts a new feed daily with an ID of its own, and a new Custom Source weekly', () => {
+  it('starts a new feed daily with an ID of its own, and a new Custom List weekly', () => {
     vi.stubGlobal('crypto', { randomUUID: () => 'id-new' });
     expect(feedPayload({ ...feedDraftOf(undefined, 'ipv6'), name: 'x', source: ' https://example.com/6.txt ' })).toEqual({ id: 'id-new', name: 'x', family: 'ipv6', kind: 'download', state: 'enabled', update: { every: 'daily' }, source: 'https://example.com/6.txt', format: 'auto' });
     expect(feedDraftOf(undefined, 'ipv6', 'custom')).toMatchObject({ id: 'id-new', kind: 'custom', every: 'weekly' });
-    // Never is no frequency of a Custom Source, also when one arrives with it.
+    // Never is no frequency of a Custom List, also when one arrives with it.
     expect(feedDraftOf({ id: 'id-c', name: 'c', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'never' } }, 'ipv4').every).toBe('weekly');
   });
 

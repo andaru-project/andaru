@@ -79,7 +79,7 @@ func TestPfbAPI(t *testing.T) {
 	b.restart()
 	a.updates = b.pfbUpdates
 	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"kind":"feed","id":"`+pfbTestFeed+`","name":"a","family":"ipv4","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}}},`+
-		`{"kind":"list","id":"pfl_1","name":"Abuse","family":"ipv4","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a list of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"}}]`) {
+		`{"kind":"list","id":"pfl_1","name":"Abuse","family":"ipv4","since":"2026-12-20T10:06:05Z","reason":{"message":"pfBlockerNG uses this name for a group of its own, so this one is left out. Choose another name.","key":"pfblockerng.failed.nameTaken"}}]`) {
 		t.Fatalf("status: %s", w.Body)
 	}
 	b.core.Failures = nil
