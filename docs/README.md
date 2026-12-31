@@ -36,6 +36,8 @@ backups, and identity.
 - **[Core Engine, Build & Release Guide](dev/core-api.md)** — Building Go binaries and
   appliance images from source, running the automated VM install gate, Quay/GHCR release
   signing, and developer CLI/API notes.
+- **[Translating Andaru](dev/translating.md)** — The words to use in French and Brazilian
+  Portuguese.
 - **[Install Seed Architecture](dev/install-seed.md)** — How the offline ISO installer
   hands initial management settings and password hashes to first boot.
 - **[Standalone Netplane](../packaging/netplane/README.md)** — Running Andaru's network
