@@ -119,15 +119,17 @@ describe('UpnpScreen', () => {
     expect(screen.queryByRole('checkbox', { name: /wan/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'guest (lan)' }));
     fireEvent.click(screen.getByRole('switch', { name: /NAT-PMP and PCP/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Find it' }));
+    expect(screen.getByText(/^Asks stun\.nextcloud\.com/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(new Headers(putHeaders).get('If-Match')).toBe('"upnp.0"');
     expect(putBody).toEqual({
-      enabled: true, externalSegment: 'seg_wan', listenSegments: ['seg_lan', 'seg_guest'], upnp: true, natpmp: false, secureMode: true,
+      enabled: true, externalSegment: 'seg_wan', listenSegments: ['seg_lan', 'seg_guest'], upnp: true, natpmp: false, secureMode: true, externalStun: true,
       acl: [{ action: 'allow', address: '192.168.10.0/24', ports: '1024-65535' }],
     });
-    expect(await screen.findByText('miniupnpd is not running. It starts once an enabled UPnP service is applied.')).toBeInTheDocument();
+    expect(await screen.findByText(/^miniupnpd is not running\. It starts once an enabled UPnP service is applied/)).toBeInTheDocument();
     expect(screen.getByText('Saved. Apply the changes to use these UPnP settings.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('switch', { name: /NAT-PMP and PCP/ }));
     expect(screen.queryByText('Saved. Apply the changes to use these UPnP settings.')).not.toBeInTheDocument();

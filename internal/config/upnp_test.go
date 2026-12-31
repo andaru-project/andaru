@@ -34,6 +34,9 @@ func TestUPnPCanonicalForm(t *testing.T) {
 	if *got.UPnP.SecureMode || got.UPnP.ExternalAddress != "81.2.69.2" {
 		t.Fatalf("kept: %+v", got.UPnP)
 	}
+	if got = accepted(t, upnpFixture(t, map[string]any{"externalStun": true})); !got.UPnP.ExternalSTUN {
+		t.Fatalf("kept: %+v", got.UPnP)
+	}
 	// Disabled, nothing needs to be ready yet but references must hold.
 	accepted(t, upnpFixture(t, map[string]any{"enabled": false, "listenSegments": []any{}, "acl": nil, "upnp": false, "natpmp": false}))
 }
@@ -60,6 +63,7 @@ func TestUPnPValidation(t *testing.T) {
 		"acl port padded":        {map[string]any{"acl": []any{map[string]any{"action": "allow", "address": "192.0.2.0/24", "ports": "080"}}}, p + "/acl/0/ports"},
 		"private override":       {map[string]any{"externalAddress": "10.0.0.1"}, p + "/externalAddress"},
 		"address and stun":       {map[string]any{"externalAddress": "81.2.69.2", "externalStun": true}, p + "/externalStun"},
+		"stun type":              {map[string]any{"externalStun": "yes"}, p + "/externalStun"},
 		"cgnat override":         {map[string]any{"externalAddress": "100.64.1.1"}, p + "/externalAddress"},
 		// miniupnpd reports the bitrate in bit/s as a UPnP ui4.
 		"download over ui4":       {map[string]any{"downloadKbps": 4294968}, p + "/downloadKbps"},

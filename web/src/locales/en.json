@@ -7328,7 +7328,7 @@
   "upnp.mappings.internalPort": "Internal port",
   "upnp.mappings.loading": "Loading mappings",
   "upnp.mappings.none": "None",
-  "upnp.mappings.notRunning": "miniupnpd is not running. It starts once an enabled UPnP service is applied.",
+  "upnp.mappings.notRunning": "miniupnpd is not running. It starts once an enabled UPnP service is applied and, with \"Find it\", the server has answered.",
   "upnp.mappings.protocol": "Protocol",
   "upnp.mappings.running": "Running",
   "upnp.mappings.stopped": "Stopped",
