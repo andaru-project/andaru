@@ -1,5 +1,5 @@
 import { Anchor, Badge, CloseButton, Group, Text, VisuallyHidden } from '@mantine/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { focusOn } from './focusOn';
 import { t } from './i18n';
@@ -182,14 +182,13 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
     }
   }, [notifications, hostname]);
 
-  // The button that closes a notification goes with it, and the focus would be lost: it goes to the next notification, or
-  // back to where it was.
-  const dismiss = (id: ToastMessage['id'], button: HTMLElement) => {
-    const toast = button.closest('.notification-toast');
+  // The button that closes a notification goes with it, and a keyboard's focus would be lost: it goes to the next
+  // notification, or back to where it was. Not after a click with a pointer: the focus would keep the next one open.
+  const dismiss = (id: ToastMessage['id'], event: MouseEvent<HTMLElement>) => {
+    const toast = event.currentTarget.closest('.notification-toast');
     const other = (toast?.nextElementSibling ?? toast?.previousElementSibling)?.querySelector<HTMLElement>('.notification-toast-close');
     const back = cameFrom.current?.isConnected ? cameFrom.current : document.querySelector<HTMLElement>('main h2');
-    // In Safari, a click leaves the focus where it is.
-    if (toast?.contains(document.activeElement)) {
+    if (event.detail === 0) {
       if (other) other.focus();
       else if (back) focusOn(back);
     }
@@ -258,7 +257,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                   size="xs"
                   className="notification-toast-open"
                   aria-label={t('notifications.openLabel', { subject: toastName(toast) })}
-                  onClick={(event) => dismiss(toast.id, event.currentTarget)}
+                  onClick={(event) => dismiss(toast.id, event)}
                 >
                   {t('notifications.open')} <span aria-hidden="true">→</span>
                 </Anchor>
@@ -267,7 +266,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
                 size="sm"
                 className="notification-toast-close"
                 aria-label={t('notifications.toasts.close', { subject: toastName(toast) })}
-                onClick={(event) => dismiss(toast.id, event.currentTarget)}
+                onClick={(event) => dismiss(toast.id, event)}
               />
             </div>
           ))}

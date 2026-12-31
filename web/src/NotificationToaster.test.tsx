@@ -219,17 +219,17 @@ it('hands the focus on when one is closed, or opens the page that is open', asyn
   await user.keyboard('{Enter}');
   expect(name).toHaveFocus();
 
-  // Nothing had the focus before.
-  name.blur();
-  show(5);
-  await user.click(close(5));
-  expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus();
+  // A click with the mouse gives the next one no focus, which would keep it open.
+  show(5, 6);
+  await user.click(close(6));
+  expect(document.body).toHaveFocus();
 
-  // A click that does not give the button the focus takes none away.
-  show(6);
+  // What had the focus before is gone.
   name.focus();
-  fireEvent.click(close(6));
-  expect(name).toHaveFocus();
+  close(5).focus();
+  name.remove();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('heading', { name: 'Details' })).toHaveFocus();
 });
 
 it('keeps toasts for after an open side panel, with their whole time', async () => {
