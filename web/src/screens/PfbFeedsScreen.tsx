@@ -445,7 +445,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
             {there.map((x) => (
               <Stack key={x.value.id} gap={2}>
                 {(there.length > 1 || x.value.name !== variant.name) && <Text size="xs" c="dimmed" ff="monospace">{x.value.name}</Text>}
-                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text>}
+                {inLists(data.lists.items, x.value.id).length > 0 ? <ListLinks id={x.value.id} lists={data.lists.items} canWrite={canWrite} onEdit={onEdit} /> : <Text size="sm" c="dimmed">{t(there.length > 1 || x.value.name !== variant.name ? 'pfb.feeds.unused' : 'pfb.feeds.inNone')}</Text>}
               </Stack>
             ))}
           </Stack>
