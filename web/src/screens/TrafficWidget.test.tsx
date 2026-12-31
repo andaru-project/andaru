@@ -86,31 +86,70 @@ it('reads out the point under the pointer, a finger or the arrow keys: its time 
   // The keys start from the newest point and step back and forth; Escape lets go.
   frame.focus();
   await userEvent.keyboard('{ArrowLeft}');
-  expect(readout()).toMatch(/^\d\d:\d\d:\d\d · ↓ 2\.0 Mbps · ↑ 1\.0 Mbps$/);
+  expect(readout()).toMatch(/^\d\d:\d\d:\d\d · ↓Download 2\.0 Mbps · ↑Upload 1\.0 Mbps$/);
   expect(graph('ens18').querySelectorAll('.traffic-dot')).toHaveLength(2);
   await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
-  expect(readout()).toMatch(/↓ 4\.0 Mbps/);
+  expect(readout()).toMatch(/Download 4\.0 Mbps/);
   await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}');
-  expect(readout()).toMatch(/↓ 1\.0 Mbps/);
+  expect(readout()).toMatch(/Download 1\.0 Mbps/);
   await userEvent.keyboard('{Escape}');
   expect(readout()).toBe('1 hour agonow');
 
   // A pointer at the right edge is on the newest point; leaving lets go.
   frame.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 500, height: 200 });
   fireEvent.pointerMove(frame, { clientX: 500, pointerType: 'mouse' });
-  expect(readout()).toMatch(/↓ 4\.0 Mbps/);
+  expect(readout()).toMatch(/Download 4\.0 Mbps/);
   // The hour is 500 wide here: 7 seconds left of the edge is nearer the reading before.
   fireEvent.pointerMove(frame, { clientX: 499, pointerType: 'mouse' });
-  expect(readout()).toMatch(/↓ 2\.0 Mbps/);
+  expect(readout()).toMatch(/Download 2\.0 Mbps/);
   fireEvent.pointerLeave(frame, { pointerType: 'mouse' });
   expect(readout()).toBe('1 hour agonow');
   // A finger leaves as it lifts: its mark stays. A touch that becomes a scroll is cancelled: its mark goes.
   fireEvent.pointerDown(frame, { clientX: 500, pointerType: 'touch' });
   fireEvent.pointerLeave(frame, { pointerType: 'touch' });
-  expect(readout()).toMatch(/↓ 4\.0 Mbps/);
+  expect(readout()).toMatch(/Download 4\.0 Mbps/);
   fireEvent.pointerDown(frame, { clientX: 499, pointerType: 'touch' });
   fireEvent.pointerCancel(frame, { pointerType: 'touch' });
   expect(readout()).toBe('1 hour agonow');
+});
+
+it('keeps the marked point when the oldest readings go, and lets go of it when it is gone itself', async () => {
+  const view = (samples: Traffic['interfaces'][number]['samples']) => <TrafficView traffic={{ ...pair, interfaces: [{ name: 'ens18', samples }] }} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />;
+  const samples = [...pair.interfaces[0].samples, sample(20, 8 * megabit, 4 * megabit), sample(25, 10 * megabit, 5 * megabit)];
+  const { rerender } = render(view(samples.slice(0, 4)));
+  const readout = () => graph('ens18').querySelector('[aria-live]')!.textContent;
+  within(graph('ens18')).getByRole('group').focus();
+  await userEvent.keyboard('{ArrowLeft}');
+  const marked = readout();
+  expect(marked).toMatch(/Download 2\.0 Mbps/);
+  rerender(view(samples.slice(1, 5)));
+  expect(readout()).toBe(marked);
+  rerender(view(samples.slice(2, 6)));
+  expect(readout()).toBe('1 hour agonow');
+  // The keys go on from the oldest point, where the mark was last, and not from the newest.
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(readout()).toMatch(/Download 4\.0 Mbps/);
+});
+
+it('keeps the marked point when readings are drawn as one, at both ends of the graph', () => {
+  // 180 rates are drawn one by one; up to 360, two at a time.
+  const samples = Array.from({ length: 183 }, (_, index) => sample(5 * (index + 1), index * megabit, 0));
+  const view = (count: number) => <TrafficView traffic={{ ...pair, interfaces: [{ name: 'ens18', samples: samples.slice(0, count) }] }} zones={zones} names={noNames} selected={['ens18']} live onSelect={vi.fn()} />;
+  const { rerender } = render(view(181));
+  const frame = within(graph('ens18')).getByRole('group');
+  frame.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 0, width: 500, height: 200 });
+  const readout = () => graph('ens18').querySelector('[aria-live]')!.textContent;
+  // A screen reader hears the whole line again, and not only the numbers that changed.
+  expect(graph('ens18').querySelector('[aria-live]')).toHaveAttribute('aria-atomic', 'true');
+  fireEvent.pointerDown(frame, { clientX: 0, pointerType: 'touch' });
+  expect(readout()).toMatch(/:10 · ↓Download 1\.0 Mbps/);
+  rerender(view(182));
+  expect(readout()).toMatch(/:15 · ↓Download 1\.0 Mbps/);
+  // The newest point is not complete yet: the next reading joins it, and it stays marked.
+  fireEvent.pointerDown(frame, { clientX: 500, pointerType: 'touch' });
+  expect(readout()).toMatch(/:10 · ↓Download 1\.0 Mbps/);
+  rerender(view(183));
+  expect(readout()).toMatch(/:15 · ↓Download 1\.0 Mbps/);
 });
 
 it('names an interface as the user named its link, and by its device name when there is none', async () => {

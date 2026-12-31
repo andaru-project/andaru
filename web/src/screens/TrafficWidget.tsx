@@ -86,21 +86,24 @@ function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entr
   // The point under the pointer, a finger or the arrow keys: its time and rates are read out beside the graph.
   // A mouse or a pen lets go on leaving. A finger leaves as it lifts, so a tap or a slide along the graph keeps
   // its mark; a touch the browser takes over to scroll the page is cancelled, and leaves no mark behind.
+  // The mark is kept as a time, as the points move up when the oldest one goes. A drawn point stands for the stretch
+  // up to its time, so the marked one is the first that reaches it. Once its time has left the graph, so has the mark.
   const [marked, setMarked] = useState<number>();
-  const mark = marked === undefined ? undefined : points[Math.min(marked, points.length - 1)];
+  const index = marked === undefined ? -1 : points.findIndex((point) => point.at >= marked);
+  const mark = marked !== undefined && marked >= every[0]?.at ? points[index] : undefined;
   const nearest = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const at = end - hourMilliseconds + ((event.clientX - box.left) / box.width) * hourMilliseconds;
     let best = 0;
     points.forEach((point, index) => { if (Math.abs(point.at - at) < Math.abs(points[best].at - at)) best = index; });
-    if (points.length > 0) setMarked(best);
+    if (points.length > 0) setMarked(points[best].at);
   };
   const step = (event: KeyboardEvent<HTMLDivElement>) => {
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (event.key === 'Escape') setMarked(undefined);
     if (by === undefined || points.length === 0) return;
     event.preventDefault();
-    setMarked(Math.min(Math.max((marked ?? points.length - 1) + by, 0), points.length - 1));
+    setMarked(points[Math.min(Math.max((index < 0 ? points.length - 1 : index) + by, 0), points.length - 1)].at);
   };
   const place = (rate: number): CSSProperties => ({ left: `${(x(mark!.at) / width) * 100}%`, top: `${(y(rate) / height) * 100}%` });
 
@@ -125,9 +128,9 @@ function Graph({ entry, names, zone, color, end, intervalSeconds, live }: { entr
         {mark && mark.rx !== null && <span className="traffic-dot traffic-received" style={place(mark.rx)} />}
       </div>
       {/* One line under the graph: the span while nothing is marked, the marked point's time and rates when one is. */}
-      <Group justify="space-between" wrap="nowrap" aria-live="polite">
+      <Group justify="space-between" wrap="nowrap" aria-live="polite" aria-atomic="true">
         {mark
-          ? <Text size="xs" className="tabular">{formatTime(mark.at, timeZone)} · <span aria-hidden="true">↓</span> {shown(mark.rx)} · <span aria-hidden="true">↑</span> {shown(mark.tx)}</Text>
+          ? <Text size="xs" className="tabular">{formatTime(mark.at, timeZone)} · <span aria-hidden="true">↓</span><VisuallyHidden>{t('dashboard.traffic.download')}</VisuallyHidden> {shown(mark.rx)} · <span aria-hidden="true">↑</span><VisuallyHidden>{t('dashboard.traffic.upload')}</VisuallyHidden> {shown(mark.tx)}</Text>
           : <><Text c="dimmed" size="xs">{t('dashboard.traffic.hourAgo')}</Text><Text c="dimmed" size="xs">{t('dashboard.traffic.now')}</Text></>}
       </Group>
       <Table className="traffic-figures" withRowBorders={false} verticalSpacing={2} horizontalSpacing={4}>

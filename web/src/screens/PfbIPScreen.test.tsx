@@ -169,6 +169,12 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(reads()).toBe(2));
   });
 
+  it('opens on the unlocks when the dashboard links to them', async () => {
+    routes({ '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] } });
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?tab=general#pfb-unlocks');
+    expect((await screen.findByRole('heading', { name: 'Temporary unlocks' })).id).toBe('pfb-unlocks');
+  });
+
   it('offers an unlock to whoever may apply, not to whoever may only write', async () => {
     routes();
     renderIP(['configuration.read', 'configuration.write']);

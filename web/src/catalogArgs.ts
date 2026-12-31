@@ -1158,6 +1158,7 @@ export interface CatalogArgs {
   "changes.live.title": Record<never, never>;
   "changes.loading": Record<never, never>;
   "changes.notApplied": { version: string | number };
+  "changes.notLive": { id: string | number; version: string | number };
   "changes.notSet": Record<never, never>;
   "changes.preview.clean": { version: string | number };
   "changes.preview.errors": Record<never, never>;
@@ -1273,6 +1274,8 @@ export interface CatalogArgs {
   "dashboard.activity.what": Record<never, never>;
   "dashboard.allHidden": Record<never, never>;
   "dashboard.allHiddenLocked": Record<never, never>;
+  "dashboard.attention.all": { count: number };
+  "dashboard.attention.title": Record<never, never>;
   "dashboard.drag.cancel": { name: string | number; place: string | number };
   "dashboard.drag.columnEnd": { column: string | number };
   "dashboard.drag.drop": { name: string | number; place: string | number };
@@ -1331,8 +1334,11 @@ export interface CatalogArgs {
   "dashboard.layout.unavailable": { error: string | number };
   "dashboard.noWidgets": Record<never, never>;
   "dashboard.notSaved": Record<never, never>;
-  "dashboard.notifications.more": Record<never, never>;
-  "dashboard.notifications.title": Record<never, never>;
+  "dashboard.pfb.left": { time: string | number };
+  "dashboard.pfb.more": Record<never, never>;
+  "dashboard.pfb.started": { time: string | number };
+  "dashboard.pfb.title": Record<never, never>;
+  "dashboard.pfb.unlocked": { count: number };
   "dashboard.prefixes.delegated": Record<never, never>;
   "dashboard.prefixes.noPrefix": Record<never, never>;
   "dashboard.prefixes.noRoom": { names: string | number };
@@ -3655,7 +3661,6 @@ export interface CatalogArgs {
   "notifications.dismissFailed": Record<never, never>;
   "notifications.dismissLabel": { subject: string | number };
   "notifications.loading": Record<never, never>;
-  "notifications.more": { count: number };
   "notifications.none": Record<never, never>;
   "notifications.open": Record<never, never>;
   "notifications.openLabel": { subject: string | number };
@@ -3675,7 +3680,6 @@ export interface CatalogArgs {
   "notifications.test.subject": Record<never, never>;
   "notifications.toasts.close": { subject: string | number };
   "notifications.toasts.label": Record<never, never>;
-  "notifications.what": Record<never, never>;
   "oidc.advanced": Record<never, never>;
   "oidc.caCertificate": Record<never, never>;
   "oidc.caCertificate.help": Record<never, never>;
@@ -4796,6 +4800,9 @@ export interface CatalogArgs {
   "shell.title": Record<never, never>;
   "shell.trial.text": Record<never, never>;
   "shell.trial.title": Record<never, never>;
+  "shell.trialUnreadable.logs": Record<never, never>;
+  "shell.trialUnreadable.text": Record<never, never>;
+  "shell.trialUnreadable.title": Record<never, never>;
   "shell.upgrade.link": Record<never, never>;
   "shell.upgrade.text": Record<never, never>;
   "shell.upgrade.title": Record<never, never>;
@@ -5544,6 +5551,8 @@ export interface CatalogArgs {
   "wireguard.live.noHandshake": Record<never, never>;
   "wireguard.live.notApplied": Record<never, never>;
   "wireguard.live.online": Record<never, never>;
+  "wireguard.live.received": Record<never, never>;
+  "wireguard.live.sent": Record<never, never>;
   "wireguard.live.stale": Record<never, never>;
   "wireguard.live.unavailable": Record<never, never>;
   "wireguard.manualRoutes": Record<never, never>;
