@@ -116,9 +116,10 @@ func (r Realizer) copyKeptFirst(ctx context.Context, id int, seed bool) {
 // beside the generations it reports, and goes on. A host on which it brings up neither a generation nor the kept LAN
 // gets the bare filter.
 func (r Realizer) Boot(ctx context.Context) error {
-	// Before anything that may hang until the unit's time is over, a write too: DHCPv4 uses packet sockets that bypass
-	// the filter, so only the catch-all keeps WAN from taking a lease from the factory network. A generation replaces it.
-	down := r.place(nil, r.bare())
+	// Before anything that may hang until the unit's time is over, a read too: DHCPv4 uses packet sockets that bypass the
+	// filter, so only the catch-all keeps WAN from taking a lease from the factory network. A generation replaces it, and
+	// a box that proves never set up loses it.
+	down := r.place(nil, []placed{catchAll})
 	r.applySafeModeOnBoot()
 	// Before any .link file applies, what each Ethernet device runs is its driver's default. It runs before the lock,
 	// which the disaster path never takes; the record is written atomically.
@@ -137,7 +138,11 @@ func (r Realizer) Boot(ctx context.Context) error {
 	filtered, err := r.restore(ctx)
 	if !filtered {
 		// Here, not in restore: a restore that used up its time must not leave this none.
-		err = errors.Join(err, r.bareFilter(ctx))
+		if r.setUp() {
+			err = errors.Join(err, r.place(nil, []placed{catchAll}), r.DenyAll(ctx)) // again: the first may have failed
+		} else {
+			err = errors.Join(err, r.factoryBoot(ctx))
+		}
 	}
 	return errors.Join(dropped, err)
 }
@@ -194,8 +199,8 @@ func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
 			}
 		}
 		if e := r.writePointers("boot:pointers-pending", p); e != nil {
-			// They are written again below. While they still name the generation, only one that awaits its confirmation can
-			// be rolled back.
+			// They are written again below. While they still name the generation, its state must stay one that can be rolled
+			// back.
 			noted = append(noted, e)
 		} else {
 			undone()
@@ -253,7 +258,7 @@ func (r Realizer) restore(ctx context.Context) (filtered bool, result error) {
 			continue
 		}
 		r.renameMetrics(ctx, g, set)
-		if err := r.place(r.bare(), set); err != nil {
+		if err := r.place([]placed{catchAll}, set); err != nil {
 			return ok, err // its filter stays, and the catch-all, for the ports whose files are missing
 		}
 		// udev set what the files declare; the rest as a verb would, LRO off included, before anything forwards.

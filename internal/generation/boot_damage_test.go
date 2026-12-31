@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"golang.org/x/sys/unix"
 )
 
 const transitionFile = "authorization-transition.json"
@@ -229,6 +231,48 @@ func TestBootKeepsThePortsDownFirst(t *testing.T) {
 		t.Errorf("boot with nft failing: %v after %d steps", err, steps)
 	}
 	check("the end")
+}
+
+// The first read of the state disk may hang as well: that of the pointers, which tells whether the box was set up.
+func TestBootKeepsThePortsDownBeforeItReads(t *testing.T) {
+	b := newBench(t)
+	pipe := filepath.Join(b.dir, "pointers.json")
+	if err := unix.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	booted := make(chan error, 1)
+	go func() { booted <- b.r.Boot(t.Context()) }()
+	w, err := os.OpenFile(pipe, os.O_WRONLY, 0) // returns once Boot reads
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.exists(catchAllPath[1:]) {
+		t.Error("no catch-all before the pointers are read")
+	}
+	if err = errors.Join(os.Remove(pipe), os.WriteFile(pipe, []byte("{"), 0o600), w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-booted; err == nil {
+		t.Error("boot says nothing of pointers that do not read")
+	}
+	b.wantBare(true)
+}
+
+// The catch-all that could not be placed at first is placed once nothing else was.
+func TestBootPlacesTheCatchAllOnceItCan(t *testing.T) {
+	b := newBench(t)
+	b.live(filtered(one, "11"))
+	b.reboot()
+	inTheWay := filepath.Join(b.net.root, netDir)
+	if err := errors.Join(os.RemoveAll(inTheWay), os.MkdirAll(filepath.Dir(inTheWay), 0o755), os.WriteFile(inTheWay, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	b.net.fail = "nft -f " + b.dir
+	b.net.onRun = func(string) { _ = os.Remove(inTheWay) }
+	if err := b.r.Boot(t.Context()); err == nil {
+		t.Error("boot says nothing of what failed")
+	}
+	b.wantBare(true)
 }
 
 // A generation keeps the catch-all only if it has one.
