@@ -178,7 +178,7 @@ func Serve(ctx context.Context, config Config) error {
 // serveAll serves each listener over TLS, all within the same connection limits. How each ends arrives on the
 // channel it returns.
 func serveAll(server *http.Server, listeners []net.Listener) <-chan error {
-	var limiter connlimit.Limiter
+	limiter := connlimit.Connections()
 	done := make(chan error, len(listeners))
 	for _, listener := range listeners {
 		go func() { done <- server.Serve(tls.NewListener(limiter.Listener(listener), server.TLSConfig)) }()
@@ -196,7 +196,9 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 		WriteTimeout:      180 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		ErrorLog:          log.New(io.Discard, "", 0),
+		// What a connection may send before anything reads it; the default is 1 MiB.
+		HTTP2:    &http.HTTP2Config{MaxReceiveBufferPerConnection: 64 << 10},
+		ErrorLog: log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{
 			MinVersion:     tls.VersionTLS13,
 			GetCertificate: getCertificate,
@@ -331,7 +333,10 @@ func newHandler(backendSocket, assetsDirectory string, origins, hosts map[string
 		}
 		serveIndex(w, r, assetsDirectory)
 	})
-	return securityHeaders(validatePublicRequest(router, origins, hosts)), nil
+	limited := connlimit.Requests().Handler(validatePublicRequest(router, origins, hosts), func(w http.ResponseWriter, _ *http.Request) {
+		writePublicError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "Too many requests are open. Try again later.")
+	})
+	return securityHeaders(limited), nil
 }
 
 // cspNoncePlaceholder is the nonce the build writes into index.html (vite.config.ts, html.cspNonce): each page

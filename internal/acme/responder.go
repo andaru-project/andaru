@@ -38,7 +38,7 @@ func serveResponder(l net.Listener) *responder {
 	r := &responder{answers: map[string]string{}}
 	r.srv = &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
 	go func() {
-		if err := r.srv.Serve(new(connlimit.Limiter).Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := r.srv.Serve(connlimit.Connections().Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			_ = l.Close()
 		}
 	}()

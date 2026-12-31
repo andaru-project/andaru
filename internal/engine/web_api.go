@@ -278,6 +278,9 @@ func readFileNoFollow(path string, maxBytes int64) ([]byte, error) {
 }
 
 func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Else net/http holds back an answer until the rest of the body has come, and with it one of the few connections
+	// of andaru-web.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

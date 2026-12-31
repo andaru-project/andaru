@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -16,6 +17,10 @@ import (
 )
 
 const maxProxyBody = 17 << 20
+
+// bodyStart is how much of a request's body arrives before the request gets a connection to the engine, of which there
+// are few: more than any body that the engine reads before it knows who asks (maxLogoutBody, 16 KiB, is the largest).
+const bodyStart = 17 << 10
 
 type sourceKey struct{}
 
@@ -56,7 +61,16 @@ func newProxy(backendSocket string) http.Handler {
 			writePublicError(w, http.StatusBadRequest, "INVALID_SOURCE", "The client address is invalid.")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxProxyBody)
+		body := http.MaxBytesReader(w, r.Body, maxProxyBody)
+		start, err := io.ReadAll(io.LimitReader(body, bodyStart))
+		if err != nil {
+			writePublicError(w, http.StatusBadRequest, "INVALID_REQUEST", "The request did not arrive completely.")
+			return
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(start), body), body}
 		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sourceKey{}, source)))
 	})
 }

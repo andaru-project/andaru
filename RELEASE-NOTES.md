@@ -22,4 +22,6 @@ Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:
 
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
-The web interface now accepts 128 open connections from one client address, and 1,024 in all. It closes a connection over these limits. A reverse proxy in front of the web interface counts as one client.
+The web interface now accepts 128 open connections and 256 open requests from one client address, and 1,024 and 2,048 in all. It refuses what is over these limits and writes a line about it to its log. A reverse proxy in front of the web interface counts as one client. The standalone Netplane has the same limits on connections, and there Home Assistant's ingress counts as one client.
+
+Requests that arrive slowly or never completely no longer keep others from using the web interface.

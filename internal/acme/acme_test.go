@@ -22,7 +22,6 @@ import (
 
 	xacme "golang.org/x/crypto/acme"
 
-	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -516,7 +515,7 @@ func TestResponderLimitsOneClientsConnections(t *testing.T) {
 		r := serveResponder(l)
 		defer r.close()
 		var last net.Conn
-		for range connlimit.PerClient + 1 {
+		for range 128 + 1 {
 			client, server := net.Pipe()
 			defer client.Close()
 			l <- server

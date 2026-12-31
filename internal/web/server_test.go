@@ -20,7 +20,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -540,6 +539,12 @@ func TestCertificateReloadKeepsConnections(t *testing.T) {
 	}
 }
 
+// remoteConn is a connection in memory from another machine.
+type remoteConn struct{ net.Conn }
+
+func (remoteConn) LocalAddr() net.Addr  { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 254), Port: 443} }
+func (remoteConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 50000} }
+
 // Before anyone signs in, one client gets its share of the connections, over all listeners: the next is closed at once.
 func TestOneClientsConnectionsAreLimited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -548,13 +553,11 @@ func TestOneClientsConnectionsAreLimited(t *testing.T) {
 		done := serveAll(server, []net.Listener{first, second})
 		defer func() { _ = server.Close(); <-done; <-done }()
 		open := func(l *memListener) net.Conn {
-			c, err := l.dial(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			return c
+			client, server := net.Pipe()
+			l.conns <- remoteConn{server}
+			return client
 		}
-		for range connlimit.PerClient {
+		for range 128 {
 			defer open(first).Close()
 		}
 		synctest.Wait() // the first listener has counted them all
@@ -566,3 +569,82 @@ func TestOneClientsConnectionsAreLimited(t *testing.T) {
 		}
 	})
 }
+
+// A connection carries many requests at once over HTTP/2, so those of one client are limited too, before it signs in.
+func TestOneClientsRequestsAreLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		previous, end := dialBackend, make(chan struct{})
+		defer func() { close(end); synctest.Wait(); dialBackend = previous }()
+		dialBackend = func(context.Context, string) (net.Conn, error) { <-end; return nil, net.ErrClosed }
+		assets := t.TempDir()
+		if err := os.WriteFile(filepath.Join(assets, "index.html"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := newHandler("/unused", assets, nil, map[string]struct{}{"box": {}}, context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask := func() *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodGet, "https://box/api/v1/session", nil)
+			w := httptest.NewRecorder()
+			w.Code = 0 // not answered yet
+			go h.ServeHTTP(w, r)
+			return w
+		}
+		for range 256 {
+			ask()
+		}
+		synctest.Wait()
+		last := ask()
+		synctest.Wait()
+		if last.Code != http.StatusTooManyRequests || last.Header().Get("Strict-Transport-Security") == "" {
+			t.Fatalf("one request too many: %d %v", last.Code, last.Header())
+		}
+	})
+}
+
+// An unfinished request holds no connection to the engine: with many of them open, another client's is answered.
+func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engineListener := newMemListener()
+		previous := dialBackend
+		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		engine := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/refused" {
+				_ = http.NewResponseController(w).EnableFullDuplex() // as the engine does
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			body, err := io.ReadAll(r.Body)
+			_, _ = fmt.Fprintf(w, "%d bytes, %v", len(body), err)
+		})}
+		go func() { _ = engine.Serve(engineListener) }()
+		end := make(chan struct{})
+		defer func() { close(end); synctest.Wait(); _ = engine.Close(); synctest.Wait(); dialBackend = previous }()
+		h := newProxy("/unused")
+		ask := func(path string, body io.Reader, length int64) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/"+path, body)
+			r.ContentLength = length
+			w := httptest.NewRecorder()
+			go h.ServeHTTP(w, r)
+			return w
+		}
+		for range 100 { // more than the connections to the engine
+			ask("session", io.MultiReader(strings.NewReader("{"), waitReader(end)), 1000)
+			ask("refused", io.MultiReader(strings.NewReader(strings.Repeat("x", 2*bodyStart)), waitReader(end)), 1<<20)
+		}
+		time.Sleep(time.Second) // the transport gives up a connection whose request is unfinished after a moment
+		for _, size := range []int{0, 10, 100_000} {
+			w := ask("session", strings.NewReader(strings.Repeat("x", size)), int64(size))
+			synctest.Wait()
+			if want := fmt.Sprintf("%d bytes, <nil>", size); w.Body.String() != want {
+				t.Errorf("%q, want %q", w.Body, want)
+			}
+		}
+	})
+}
+
+// waitReader has nothing to read until it is closed, and then fails.
+type waitReader chan struct{}
+
+func (r waitReader) Read([]byte) (int, error) { <-r; return 0, io.ErrUnexpectedEOF }

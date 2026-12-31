@@ -171,14 +171,14 @@ func runServe(args []string) error {
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
+	listener, err := net.Listen("tcp", cfg.Server.Listen)
+	if err != nil {
+		return err
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("netplane server listening", "addr", cfg.Server.Listen, "version", Version, "targets", len(cfg.Targets), "drivers", reg.Kinds())
-		listener, err := net.Listen("tcp", cfg.Server.Listen)
-		if err == nil {
-			err = httpSrv.Serve(new(connlimit.Limiter).Listener(listener))
-		}
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(connlimit.Connections().Listener(listener)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
