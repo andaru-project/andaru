@@ -830,7 +830,7 @@ it('hides header notifications and nav link without notifications.read, and shar
     </MemoryRouter>,
   );
   const bell = await screen.findByRole('link', { name: '1 notification, highest severity warning' });
-  expect(await screen.findByRole('region', { name: 'Notifications' })).toHaveTextContent('Disk almost full');
+  expect(await screen.findByRole('region', { name: 'Needs attention' })).toHaveTextContent('Disk almost full');
   expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/notifications')).toHaveLength(1);
 
   await userEvent.click(bell);
@@ -1119,6 +1119,45 @@ it.each([['no answer', {}], ['null', null], ['an odd value', { onTrial: 'yes' }]
   await act(async () => { await fetchMock.mock.results.at(-1)?.value; });
   expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/session/update-trial')).toBe(true);
   expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
+});
+
+const unreadable = 'The update state cannot be read';
+
+it('says that the update state cannot be read, on a page opened then too, until it can', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(503, { error: { code: 'UPDATE_UNAVAILABLE', message: 'The update status is unavailable.', details: [] } });
+  const fetchMock = fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'logs.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
+  const banner = await screen.findByRole('status', { name: unreadable });
+  expect(banner).toHaveTextContent('Changes are refused until it can be read again.');
+  expect(within(banner).getByRole('link', { name: 'Open the logs' })).toHaveAttribute('href', '/system/logs');
+  // The same notice stays at the next poll: it is announced once.
+  const asked = fetchMock.mock.calls.length;
+  await polls.polled(5_000, () => expect(fetchMock.mock.calls.length).toBeGreaterThan(asked));
+  await act(async () => { await fetchMock.mock.results.at(-1)?.value; });
+  expect(screen.getByRole('status', { name: unreadable })).toBe(banner);
+  await userEvent.click(within(banner).getByRole('link', { name: 'Open the logs' }));
+  expect(within(banner).queryByRole('link')).not.toBeInTheDocument();
+  answer = () => jsonResponse(200, { onTrial: false });
+  await polls.polled(5_000, () => expect(screen.queryByText(unreadable)).not.toBeInTheDocument());
+  await polls.stopped(5_000);
+});
+
+it('replaces the trial that a page shows already, without a link for who may not read the logs', async () => {
+  const polls = fakePolls();
+  let answer = () => jsonResponse(200, { onTrial: true });
+  const fetchMock = fetchRoutes({ '/api/v1/session/update-trial': () => answer() });
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText(trialBanner)).toBeVisible();
+  answer = () => jsonResponse(502, { error: { code: 'BAD_GATEWAY', message: 'No answer', details: [] } });
+  const asked = fetchMock.mock.calls.length;
+  await polls.polled(5_000, () => expect(fetchMock.mock.calls.length).toBeGreaterThan(asked));
+  await act(async () => { await fetchMock.mock.results.at(-1)?.value; });
+  expect(screen.getByText(trialBanner)).toBeVisible();
+  answer = () => jsonResponse(503, { error: { code: 'UPDATE_UNAVAILABLE', message: 'The update status is unavailable.', details: [] } });
+  await polls.polled(5_000, () => expect(screen.getByRole('status', { name: unreadable })).toBeVisible());
+  expect(screen.queryByText(trialBanner)).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open the logs' })).not.toBeInTheDocument();
 });
 
 it('shows the trial after a first read that failed', async () => {

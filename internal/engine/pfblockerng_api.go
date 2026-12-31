@@ -142,8 +142,11 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	var checked map[string]int64
 	if err == nil {
 		var next int64
-		if next, checked, err = u.core.Schedule(ctx); err != nil {
+		next, checked, err = u.core.Schedule(ctx)
+		if u.noSchedule.news(err) {
 			slog.WarnContext(ctx, "pfBlockerNG's schedule", "error", err)
+		}
+		if err != nil {
 			out.Core, out.NextUpdate = false, nil
 		}
 		out.NextScheduled, out.CountriesCheckedAt = unixTime(next), unixTime(checked[pfblockerng.CountryData])
@@ -200,8 +203,10 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			status, err = a.updates.status(r.Context(), down)
 		}
-		if err != nil {
+		if a.updates.noStatus.news(err) {
 			slog.ErrorContext(r.Context(), "pfBlockerNG's status unavailable", "error", err)
+		}
+		if err != nil {
 			writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(pfbStatusUnavailable))
 			return
 		}

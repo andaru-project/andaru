@@ -205,6 +205,11 @@ it.each([
   expect(screen.getByRole('link', { name: 'See its details' })).toHaveAttribute('href', '/changes');
 });
 
+it.each([[undefined, 'red'], [{ message: 'fallback', key: 'generation.requested' }, 'blue']] as const)('shows a rollback for the reason %o in %s', (reason, color) => {
+  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state: 'rolled_back', reason }), apply({})] }, head: '4' }));
+  expect(screen.getByRole('status').getAttribute('style')).toContain(`--mantine-color-${color}-light`);
+});
+
 it('moves on from a failed apply to unapplied changes once something newer needing apply is saved', () => {
   render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state: 'failed' }), apply({})] }, head: '5' }));
   expect(screen.getByRole('status')).toHaveTextContent('Saved changes are not applied yet');

@@ -237,8 +237,10 @@ func (a *pfbAPI) unlocks(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		view, err := a.updates.unlocks(r.Context())
-		if err != nil {
+		if a.updates.noUnlocks.news(err) {
 			slog.ErrorContext(r.Context(), "pfBlockerNG's unlocks unavailable", "error", err)
+		}
+		if err != nil {
 			writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))
 			return
 		}
