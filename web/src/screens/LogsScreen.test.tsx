@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { answered, fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { MantineProvider } from '@mantine/core';
@@ -8,7 +8,10 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
 import type { FirewallLogEntry, LogEntry, Session } from '../types';
+import { setTimeZone } from '../timezone';
 import { LogsScreen } from './LogsScreen';
+
+afterEach(() => setTimeZone('local'));
 
 const session = (capabilities: string[]): Session => ({
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
@@ -47,7 +50,7 @@ async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'con
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },
     '/api/v1/logs?source=firewall': { items },
-    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [{ id: 'lnk_1', name: 'WAN', kind: 'ethernet', enabled: true }, { id: 'lnk_2', name: 'LAN', kind: 'ethernet', enabled: true }], segments: [], zones: [] } },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [{ id: 'lnk_1', name: 'WAN', kind: 'ethernet', enabled: true }, { id: 'lnk_2', name: 'LAN', kind: 'ethernet', enabled: true }], segments: [], zones: [], vpn: { wireguard: [{ id: 'wg_1', name: 'Phones', ifname: 'wg0' }] } } },
     '/api/v1/config/pki/cas': { items: [] },
     '/api/v1/preview/network': { resolved: [{ link: 'lnk_1', interface: 'ens18' }, { link: 'lnk_2', interface: 'ens19' }], findings: [] },
   });
@@ -67,16 +70,18 @@ it('says in words what the firewall did with a packet', async () => {
     packet({ ...tcp, action: 'translate', rule: 'pfw_1', ruleName: 'Web server', direction: 'prerouting', destinationPort: 443 }),
     packet({ ...tcp, rule: 'policy:input', ruleName: undefined, destinationPort: 0 }),
     packet({ action: 'drop', rule: 'policy:forward', direction: 'forward', interfaceIn: 'ens18', interfaceOut: 'ens19' }),
+    packet({ action: 'drop', rule: 'policy:forward', direction: 'forward', interfaceIn: 'wg0', interfaceOut: 'v0' }),
   ]);
   const cells = rows.map((row) => within(row).getAllByRole('cell')[1]);
   expect(cells[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · WAN to this firewall · rule Block SSH');
   expect(cells[1]).toHaveTextContent('Rejected2001:db8::7 to 2001:db8:1::9 · ICMPv6 · LAN to WAN · rule Block SSH');
-  // An interface that no link of the configuration has keeps the kernel's name.
-  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 203.0.113.9 · protocol 47 · wg0 to this firewall · rule Block SSH');
+  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 203.0.113.9 · protocol 47 · Phones to this firewall · rule Block SSH');
   expect(cells[3]).toHaveTextContent('Redirected198.51.100.7 to 203.0.113.9 · TCP 443 · from WAN · port forward Web server');
   expect(cells[4]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 0 · WAN to this firewall · default policy');
   // A packet cut short has no addresses.
   expect(cells[5]).toHaveTextContent(/^BlockedWAN to LAN · default policy$/);
+  // An interface that is not in the configuration keeps the kernel's name.
+  expect(cells[6]).toHaveTextContent(/^BlockedPhones to v0 · default policy$/);
   expect(within(rows[0]).getByRole('link', { name: 'Block SSH' })).toHaveAttribute('href', '/firewall/rules');
   expect(within(rows[3]).getByRole('link', { name: 'Web server' })).toHaveAttribute('href', '/firewall/nat');
   expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
@@ -85,6 +90,7 @@ it('says in words what the firewall did with a packet', async () => {
 });
 
 it('opens the raw line of one firewall entry under what it says', async () => {
+  setTimeZone('UTC');
   const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);
   expect(screen.queryByText('andaru drop rul_1 IN=ens18')).not.toBeInTheDocument();
   const button = within(rows[0]).getByRole('button', { name: /^Raw line, .*17:00/ });

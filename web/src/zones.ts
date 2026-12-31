@@ -75,9 +75,12 @@ export function zonesByInterface(snapshot: Snapshot, preview: Preview) {
   return zones;
 }
 
-// namesByInterface is the name the user gave each interface's link, by the interface's name on the box.
+// namesByInterface is the name the user gave each interface, a link's or a VPN's, by its name on the box.
 export function namesByInterface(snapshot: Snapshot, preview: Preview) {
-  return new Map([...linksByInterface(snapshot, preview)].map(([name, link]) => [name, link.name]));
+  const { wireguard = [], ipsec = [], openvpn = [] } = snapshot.value.vpn ?? {};
+  const names = new Map([...linksByInterface(snapshot, preview)].map(([name, link]) => [name, link.name]));
+  for (const { ifname, name } of [...wireguard, ...ipsec, ...openvpn]) if (ifname) names.set(ifname, name);
+  return names;
 }
 
 // A zone keeps one colour everywhere. When an explicit colour is saved on the zone it takes precedence;
