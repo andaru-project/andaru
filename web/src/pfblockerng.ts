@@ -233,12 +233,12 @@ export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outboun
   return narrows(list.inbound) || narrows(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
 }
 
-// placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
-// and those after, as internal/render places them, with crowdsec, the row of CrowdSec's rules while it is on. Each part is in Core's order, by the resource of the set,
-// ip-set/<name>/<family>; Match lines come first, then Permit, then Deny. A list that is off has no rule.
 // crowdsecID is what the rules of CrowdSec's two sets are known by, where a group has its ID (pfblockerng.CrowdSecID).
 export const crowdsecID = 'crowdsec';
 
+// placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
+// and those after, as internal/render places them, with crowdsec, the row of CrowdSec's rules while it is on. Each part is in Core's order, by the resource of the set,
+// ip-set/<name>/<family>; Match lines come first, then Permit, then Deny. A list that is off has no rule.
 export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabled' | 'action' | 'inbound' | 'outbound'>>(lists: L[], place: string | undefined, crowdsec?: L) {
   const id = (l: L) => `ip-set/${l.name}/${l.family}`;
   const ruled = lists.filter((l) => l.enabled && (l.inbound || l.outbound)).sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));

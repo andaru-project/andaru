@@ -1285,7 +1285,7 @@ describe('PfbIPScreen', () => {
     save();
     await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
     fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: '' } });
-    expect(screen.getByText(/^A Permit group wins over CrowdSec/)).toBeInTheDocument();
+    expect(screen.getByText(/^For traffic through the firewall, a Permit group wins over CrowdSec/)).toBeInTheDocument();
     fireEvent.click(on);
     save();
     await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
