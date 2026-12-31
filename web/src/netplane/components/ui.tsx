@@ -107,7 +107,8 @@ export function PortButton({
   onClick?: () => void;
 }) {
   const port = `${portLabel(devicesById, deviceId, link)}${suffix}`;
-  const text = `${format ? format(port) : port} →`;
+  // The space does not break, so that the arrow never stands alone on a line.
+  const text = `${format ? format(port) : port}\u00a0→`;
   if (onClick) {
     return (
       <Button className="np-port-button" size="compact-xs" variant="default" onClick={onClick}>
