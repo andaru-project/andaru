@@ -20,6 +20,7 @@ import {
   type NetworkState,
   type VLANFlow,
 } from '../api';
+import { emptyText, unreadForVlans, unreadOf, useUnread } from '../reading';
 import { VlanHealthBadge } from '../components/Badges';
 import { CardHeader } from '../components/ui';
 import { devicePath, vlanFlowPath } from '../routing';
@@ -53,6 +54,8 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
   const findings = useMemo(() => flow?.findings ?? [], [flow?.findings]);
   const links = useMemo(() => state?.links ?? [], [state?.links]);
   const devices = state?.devices ?? [];
+  const unread = unreadForVlans(useUnread());
+  const unreadInMatrix = deviceFilter === 'all' ? unread : unreadOf(unread, [deviceFilter]);
   // Segments the API lists as a VLAN's gateway appear with that VLAN; every other one is listed here.
   const vlanGateways = new Set(vlans.flatMap((v) => v.gateways.map((g) => `${g.device_id}\u0000${g.segment_id}`)));
   const nonVlanSegments = (state?.segments ?? []).filter(
@@ -108,7 +111,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
       {/* Configured VLANs Table */}
       <Card withBorder radius="md" p={0}>
         <CardHeader>
-          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length })}</Title>
+          <Title order={4} size="h5">{t('netplane.vlans.configured.title', { count: vlans.length || (unread.length > 0 ? '—' : 0) })}</Title>
           <Text size="xs" c="dimmed">{t('netplane.vlans.configured.hint')}</Text>
         </CardHeader>
         <Table.ScrollContainer minWidth={0} type="native">
@@ -219,7 +222,7 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
               {vlans.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={9}>
-                    <Text size="sm" c="dimmed">{t('netplane.vlans.configured.none')}</Text>
+                    <Text size="sm" c="dimmed">{emptyText(unread, devices, t('netplane.vlans.configured.none'))}</Text>
                   </Table.Td>
                 </Table.Tr>
               )}
@@ -377,7 +380,9 @@ export function VlansScreen({ flow, state, devicesById, vlanColors }: Props) {
                 <Table.Tr>
                   <Table.Td colSpan={Math.max(2, vlans.length + 2)}>
                     <Text size="sm" c="dimmed">
-                      {anomaliesOnly ? t('netplane.vlans.matrix.noAnomalies') : t('netplane.vlans.matrix.noPorts')}
+                      {anomaliesOnly && (devices.length > 0 || unread.length === 0)
+                        ? t(unreadInMatrix.length > 0 ? 'netplane.reading.noProblems' : 'netplane.vlans.matrix.noAnomalies')
+                        : emptyText(unreadInMatrix, devices, t('netplane.vlans.matrix.noPorts'))}
                     </Text>
                   </Table.Td>
                 </Table.Tr>

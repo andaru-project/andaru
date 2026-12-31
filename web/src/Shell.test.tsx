@@ -449,8 +449,8 @@ it('mounts the fleet screens under /network/* for status.read without requesting
   const fetchMock = fetchRoutes({
     '/api/v1/status/system': { version: '0.5.0-a.4', hostname: 'edge', time: '2026-11-21T12:00:00Z', bootedAt: null },
     '/api/v1/fleet/state': {
-      devices: [{ id: 'local', name: 'edge', driver: 'andaru', role: 'router', online: true, capabilities: [], system_stats: {}, sensors: [], firmware: {}, uptime_sec: 120 }],
-      old_readings: [{ id: 'local', name: 'edge', driver: 'andaru', role: 'router', online: true, capabilities: [], system_stats: {}, sensors: [], firmware: {}, uptime_sec: 120 }],
+      devices: [{ id: 'local', target_id: 'local', name: 'edge', driver: 'andaru', role: 'router', online: true, capabilities: [], system_stats: {}, sensors: [], firmware: {}, uptime_sec: 120 }],
+      unread: [{ target_id: 'local', device_ids: ['local'], failed: true }],
       links: [],
       lag_groups: [],
       segments: [],
@@ -472,7 +472,7 @@ it('mounts the fleet screens under /network/* for status.read without requesting
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Topology' })).toBeInTheDocument();
-  expect(screen.getByText('edge could not be read')).toBeInTheDocument();
+  expect(screen.getByText('Could not read edge.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'VLAN flow' })).toHaveAttribute('href', '/network/vlans/flow');
   expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '/network/devices');
   await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/fleet/topology')).toBe(true));

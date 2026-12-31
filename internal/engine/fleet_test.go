@@ -482,8 +482,8 @@ func TestFleetLocalStatusShowsFailedRefresh(t *testing.T) {
 			t.Errorf("status with links error %v = %+v", readErr, got)
 		}
 	}
-	// It stays online, so after a second failure the state says that its data is old.
-	for _, want := range []string{`"old_readings":[]`, `"old_readings":[{"id":"` + fleetLocalDeviceID + `"`} {
+	// It stays online, so after a second failure the state says that it was not read.
+	for _, want := range []string{`"unread":[]`, `"unread":[{"target_id":"` + fleetLocalTargetID + `","device_ids":["` + fleetLocalDeviceID + `"],"failed":true`} {
 		if got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String(); !strings.Contains(got, want) || !strings.Contains(got, `"online":true`) {
 			t.Errorf("state = %s, want %s of an online device", got, want)
 		}
@@ -517,7 +517,7 @@ func TestFleetLocalSaysWhenItsConfigurationIsUnreadable(t *testing.T) {
 			check := func(step string, old, partial bool) {
 				t.Helper()
 				got := callFleet(fleet, http.MethodGet, "/state", "", "").Body.String()
-				if strings.Contains(got, `"old_readings":[]`) == old || strings.Contains(got, `"partial":true`) != partial || !strings.Contains(got, `"name":"LAN"`) {
+				if strings.Contains(got, `"unread":[]`) == old || strings.Contains(got, `"partial":true`) != partial || !strings.Contains(got, `"name":"LAN"`) {
 					t.Errorf("%s: state = %s, want an old reading %v, partial %v, and the zone", step, got, old, partial)
 				}
 			}

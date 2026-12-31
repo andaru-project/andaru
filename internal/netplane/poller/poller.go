@@ -27,6 +27,8 @@ type TargetStatus struct {
 	LastSuccess         time.Time  `json:"last_success,omitempty"`
 	LastError           *msg.Error `json:"last_error,omitempty"`
 	ConsecutiveFailures int        `json:"consecutive_failures"`
+	// FailingSince is when the first of the consecutive failures was; zero without any.
+	FailingSince time.Time `json:"failing_since,omitzero"`
 	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
 	Partial bool `json:"partial,omitempty"`
 
@@ -474,6 +476,9 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
 	st.LastError = msg.Keep(pollerPollFailed, err)
+	if st.ConsecutiveFailures == 0 {
+		st.FailingSince = at
+	}
 	st.ConsecutiveFailures++
 	st.Partial = partial
 	s.status[cfg.ID] = st

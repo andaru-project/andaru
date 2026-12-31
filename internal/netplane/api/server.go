@@ -260,9 +260,8 @@ func (s *Server) noteRead() {
 type stateView struct {
 	*store.NetworkState
 	AwaitingFirstRead bool `json:"awaiting_first_read"`
-	// OldReadings are the devices, as last read, that count as online although reading them, or a part of them, keeps
-	// failing: in Andaru, the firewall itself.
-	OldReadings []oldReading `json:"old_readings"`
+	// Unread are the targets that were not read: not yet, or not any more.
+	Unread []unreadTarget `json:"unread"`
 	// MissingParts are the targets that answer, but whose last two readings, or more, lack parts that one before had.
 	MissingParts []missingParts `json:"missing_parts"`
 }
@@ -272,15 +271,21 @@ type missingParts struct {
 	Parts    []driver.Section `json:"parts"`
 }
 
-type oldReading struct {
-	model.Device
-	// Partial says that the device itself is as it is now, and only its configuration could not be read.
-	Partial bool `json:"partial,omitempty"`
+// unreadTarget gives no name, as missingParts gives none.
+type unreadTarget struct {
+	TargetID string `json:"target_id"`
+	// DeviceIDs are the devices that it had when it was last read; none if it never was.
+	DeviceIDs []string `json:"device_ids"`
+	// Failed says that reading it keeps failing; else it is still being read for the first time.
+	Failed bool `json:"failed"`
+	// Partial says that the target itself was read, and only its configuration could not be.
+	Partial      bool       `json:"partial,omitempty"`
+	FailingSince *time.Time `json:"failing_since,omitempty"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	state, awaiting := s.loadState()
-	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.oldReadings(), s.missingParts()})
+	writeJSON(w, http.StatusOK, stateView{state, awaiting, s.unread(), s.missingParts()})
 }
 
 // loadState also says whether what the state lacks may only not have been read yet.
@@ -292,24 +297,32 @@ func (s *Server) loadState() (*store.NetworkState, bool) {
 	return state, awaiting || s.awaitingFirstRead()
 }
 
-// oldReadings asks each target for its own devices: in the merged state, another one's may stand under the same ID. A
-// poll that ends meanwhile can make it wrong, in both directions, until the next read.
-func (s *Server) oldReadings() []oldReading {
+// unread asks each target for its own devices: in the merged state, another one's may stand under the same ID. A target
+// that is off is not polled, and does not count. A poll that ends meanwhile can make it wrong, in both directions, until
+// the next read.
+func (s *Server) unread() []unreadTarget {
+	s.targetsMu.RLock()
+	defer s.targetsMu.RUnlock()
 	statuses := s.pollStatus()
-	old := []oldReading{}
-	for _, id := range slices.Sorted(maps.Keys(statuses)) {
-		if statuses[id].KeepsFailing() {
-			for _, d := range s.opts.Store.TargetDevices(id) {
-				if d.Online {
-					old = append(old, oldReading{d, statuses[id].Partial})
-				}
-			}
+	out := []unreadTarget{}
+	for _, id := range slices.Sorted(maps.Keys(s.targets)) {
+		status := statuses[id]
+		if !s.targets[id].Enabled || status.ReadOrGivenUp() && !status.KeepsFailing() {
+			continue
 		}
+		u := unreadTarget{TargetID: id, DeviceIDs: []string{}}
+		if status.KeepsFailing() {
+			u.Failed, u.Partial, u.FailingSince = true, status.Partial, &status.FailingSince
+		}
+		for _, d := range s.opts.Store.TargetDevices(id) {
+			u.DeviceIDs = append(u.DeviceIDs, d.ID)
+		}
+		out = append(out, u)
 	}
-	return old
+	return out
 }
 
-// missingParts leaves out a target that does not answer at all: its devices are offline, or among oldReadings. It gives no
+// missingParts leaves out a target that does not answer at all: it is among unread. It gives no
 // name: a target's configuration is not for everyone who may read the state.
 func (s *Server) missingParts() []missingParts {
 	s.targetsMu.RLock()
