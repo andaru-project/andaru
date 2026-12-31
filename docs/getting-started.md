@@ -18,7 +18,7 @@ Download the installer ISO for your architecture along with `SHA256SUMS` and `SH
 - `SHA256SUMS`
 - `SHA256SUMS.cosign.bundle`
 
-Every release is signed with Andaru's cosign release key ([`image/cosign.pub`](../image/cosign.pub), SHA-256 `91be11def530307f6afc91290006b25ea5ddfb4c3ce0e98f4bf9e8bb1899b3b7`). Download the public key into the same directory, verify its fingerprint, verify the signature on `SHA256SUMS`, and then verify the exact ISO you are installing:
+Every release is signed with Andaru's cosign release key ([`image/cosign.pub`](../image/cosign.pub), SHA-256 `91be11def530307f6afc91290006b25ea5ddfb4c3ce0e98f4bf9e8bb1899b3b7`). Download the public key into the same directory, verify its fingerprint, verify the signature on `SHA256SUMS`, and then verify the exact ISO you are installing. Use a current cosign, at least 3.1.3, or 2.6.5 of version 2: older ones can accept a `SHA256SUMS` signed with another key.
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/andaru-project/andaru/main/image/cosign.pub
