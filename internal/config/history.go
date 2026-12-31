@@ -138,8 +138,8 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	// A version of an earlier form keeps the bytes it was saved with, and the document as it reads now is what
 	// a batch that changes nothing is compared with.
 	canonicalBody, e := canonical(d)
-	state.legacy, state.origin, state.storedBody, state.questions = stored < schemaVersion, origin, cb, questions
-	if e != nil || !state.legacy && !bytes.Equal(canonicalBody, cb) {
+	state.stored, state.origin, state.storedBody, state.questions = stored, origin, cb, questions
+	if e != nil || stored == schemaVersion && !bytes.Equal(canonicalBody, cb) {
 		return state, info, diagnostic(ctx, "load-config-canonical", e)
 	}
 	cb = canonicalBody
@@ -231,7 +231,7 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 		}
 		// A version of a form before schema 4 has its aliases and rules recorded under the names they had.
 		table, recorded := changeTable(col), []string{string(col)}
-		if state.legacy && legacyCollections[col] != nil {
+		if state.legacyRecords() && legacyCollections[col] != nil {
 			table, recorded = "policy_changes", legacyCollections[col]
 		}
 		if allowAbsentTables && table != "object_changes" {

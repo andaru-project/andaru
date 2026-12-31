@@ -60,9 +60,10 @@ const (
 	colIfAlias          = 18
 
 	// lldpRemTable
-	colLldpRemChassisId = 5
-	colLldpRemPortId    = 7
-	colLldpRemSysName   = 9
+	colLldpRemChassisId     = 5
+	colLldpRemPortIdSubtype = 6
+	colLldpRemPortId        = 7
+	colLldpRemSysName       = 9
 
 	// lldpLocPortTable
 	colLldpLocPortId   = 3
@@ -71,6 +72,8 @@ const (
 	// pethPsePortTable
 	colPethPsePortAdminEnable     = 3
 	colPethPsePortDetectionStatus = 6
+
+	lldpPortIDMAC = 3 // LldpPortIdSubtype macAddress
 )
 
 // Values the MIBs give those columns.
@@ -576,6 +579,7 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 	// LLDP-MIB: .1.0.8802.1.1.2.1.4.1.1.<col>.<timeMark>.<localPortNum>.<remIndex>
 	type lldpKey struct{ localPort, remIdx string }
 	lldpAcc := map[lldpKey]*model.LldpNeighbor{}
+	portIDIsMAC := map[lldpKey]bool{} // a walk gives this column before the port IDs
 	for _, p := range lldpPDUs {
 		rest := strings.TrimPrefix(p.Name, oidLldpRem+".")
 		parts := strings.Split(rest, ".")
@@ -600,8 +604,14 @@ func (d *Driver) Poll(ctx context.Context, cfg driver.TargetConfig) (*driver.Sna
 			} else {
 				n.ChassisID = pduString(p)
 			}
+		case colLldpRemPortIdSubtype:
+			portIDIsMAC[k] = pduUint64(p) == lldpPortIDMAC // "port12" has six bytes, too
 		case colLldpRemPortId:
-			n.RemotePort = pduString(p)
+			if portIDIsMAC[k] {
+				n.RemotePort = pduMAC(p)
+			} else {
+				n.RemotePort = pduString(p)
+			}
 		case colLldpRemSysName:
 			n.RemoteSysName = pduString(p)
 		}

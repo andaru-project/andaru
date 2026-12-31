@@ -13,6 +13,7 @@ import {
 import { useConnected, useResource, useVisiblePoll } from '../useResource';
 import { zoneColorMap } from '../zones';
 import { ReloadButton } from './ReloadButton';
+import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 interface UpnpScreenProps {
@@ -254,7 +255,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
         <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
           <Stack>
             {!current && <Text size="sm" c="dimmed">{t('upnp.draftNote')}</Text>}
-            {failure && !(remoteChanged && failure === t('upnp.remote.newer')) && <Alert ref={failureRef} color="red" role="alert" title={t('upnp.saveFailed')}>{failure}</Alert>}
+            {failure && !(remoteChanged && failure === t('upnp.remote.newer')) && <SaveAlert ref={failureRef} title={t('upnp.saveFailed')}>{failure}</SaveAlert>}
             {noManagement && active.enabled && (
               <Alert color="yellow" role="status" title={t('upnp.management.title')}>
                 {t('upnp.management.body')}

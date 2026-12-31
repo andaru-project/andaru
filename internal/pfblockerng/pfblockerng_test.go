@@ -31,7 +31,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	{"id":"00000000-0000-4000-8000-000000000001","name":"basic","family":"ipv4","kind":"download","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token",
 	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9"},
 	{"id":"00000000-0000-4000-8000-000000000002","name":"names","family":"ipv6","kind":"custom","text":"2001:db8::/32\nhost.example\n","update":{"every":"1h"}},
-	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"flex","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
+	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"enabled","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
 	{"id":"00000000-0000-4000-8000-000000000004","name":"ftp","family":"ipv4","kind":"download","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token","update":{"every":"12h"}},
 	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","skipCertificateCheck":true,"allowOldTls":true,"update":{"every":"weekly"}},
 	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
@@ -150,21 +150,17 @@ func TestRevision(t *testing.T) {
 	}
 }
 
-// The state flex, of a configuration saved before Core had two settings in its place, stood for both, and for neither with
-// credentials.
-func TestFlexIsTwoSettings(t *testing.T) {
+// Both settings are off unless a feed has them, on hold too.
+func TestFeedStatesBothTLSSettings(t *testing.T) {
 	s := read(t)
 	for name, c := range map[string]struct {
 		feed      Feed
 		state     FeedState
 		skip, old bool
 	}{
-		"flex":                   {Feed{State: "flex"}, "enabled", true, true},
-		"flex with credentials":  {Feed{State: "flex", Credential: "fcr_2"}, "enabled", false, false},
-		"one on hold":            {Feed{State: "hold", SkipCertificateCheck: new(true)}, "hold", true, false},
-		"flex without one":       {Feed{State: "flex", SkipCertificateCheck: new(false)}, "enabled", false, true},
-		"flex without the other": {Feed{State: "flex", AllowOldTLS: new(false)}, "enabled", true, false},
-		"the other":              {Feed{AllowOldTLS: new(true)}, "enabled", false, true},
+		"neither":       {Feed{}, "enabled", false, false},
+		"one, on hold":  {Feed{State: "hold", SkipCertificateCheck: true}, "hold", true, false},
+		"the other one": {Feed{AllowOldTLS: true}, "enabled", false, true},
 	} {
 		got := s.feed(c.feed, func(string) string { return "" })
 		if got["state"] != c.state || got["skipCertificateCheck"] != c.skip || got["allowOldTls"] != c.old {

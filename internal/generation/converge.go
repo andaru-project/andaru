@@ -21,7 +21,7 @@ var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/sy
 	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/systemd/journald@dns.conf.d", "/run/containers/systemd", "/run/pfblockerng"}
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
-// digest, and its content for swanctl.conf and the CRLs. A rootless add-on's user owns its runtime directory, so that
+// digest, and its content for swanctl.conf, the CRLs and the links' addresses. A rootless add-on's user owns its runtime directory, so that
 // is never walked: of it, held reads only the files a generation of sets names.
 func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 	dirs, err := filepath.Glob(r.Root + "/run/andaru-*")
@@ -59,8 +59,8 @@ func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 				return nil
 			}
 			// IPsec tells changed connections apart by swanctl.conf's and the CRLs' content, and syslog keeps the queue
-			// rsyslog's configurations name; nothing else needs it.
-			f, err := heldFile(root, rel, name == ipsecConf || isSyslogConf(name) || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
+			// rsyslog's configurations name. A link's addresses are put in order only when its file changes them.
+			f, err := heldFile(root, rel, name == ipsecConf || strings.HasSuffix(name, ".network") || isSyslogConf(name) || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			} else if err != nil {
@@ -146,7 +146,7 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 }
 
 // chain is what a converge may find run besides the files the box holds: the files of the stored generations ids
-// name, by path and digest. Recovering from a failed converge, they are the generations the pointers name (pending,
+// name, by path and digest, with the content of the links' .network files. Recovering from a failed converge, they are the generations the pointers name (pending,
 // live, last-known-good): a rollback and its retries try the same ones, so whatever an earlier try placed or started
 // was named by one of them. A generation whose record cannot be read names nothing.
 func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
@@ -165,7 +165,11 @@ func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
 		var set []placed
 		for _, f := range g.Files {
 			if allowed(f.Path) && f.Path != filterEntry {
-				set = append(set, placed{path: f.Path, sha256: f.SHA256})
+				ran := placed{path: f.Path, sha256: f.SHA256}
+				if strings.HasSuffix(f.Path, ".network") { // for the order of its addresses; one unreadable counts as another order
+					ran.data, _ = g.content(r.dir(), f)
+				}
+				set = append(set, ran)
 			}
 		}
 		out = append(out, set)
@@ -193,6 +197,7 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err != nil {
 		return err
 	}
+	reordered := changedIPv4(target, append(slices.Clone(chain), held)...) // a try that failed may have placed the files and not ordered the addresses
 	if chain != nil {
 		t, inTarget := find(target, engineWebConf)
 		engine := false
@@ -245,5 +250,5 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err := r.place(held, named); err != nil {
 		return err
 	}
-	return r.settle(ctx, held, target, recreateWG)
+	return r.settle(ctx, held, target, recreateWG, reordered)
 }

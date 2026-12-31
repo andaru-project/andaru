@@ -123,7 +123,7 @@ func VerifyRecoveryState(ctx context.Context, stateDir string) error {
 		return err
 	}
 	defer conn.Close()
-	if _, err = loadObjectVersions(ctx, conn, &savedState{Config: declaration, legacy: stored < schemaVersion, origin: origin}, version, nil, true); err != nil {
+	if _, err = loadObjectVersions(ctx, conn, &savedState{Config: declaration, stored: stored, origin: origin}, version, nil, true); err != nil {
 		return fmt.Errorf("invalid recovery object history: %w", err)
 	}
 	return nil

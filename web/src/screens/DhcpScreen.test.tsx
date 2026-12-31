@@ -9,8 +9,9 @@ import { render } from '../test/render';
 import { setTimeZone } from '../timezone';
 import type { Dhcp4Entry, Dhcp6Entry, LeaseView, Snapshot } from '../types';
 import {
-  checkDhcp4, checkDhcp6, dhcp4Payload, draft6Of, ipv6SuffixOf, leaseMatchesStatic4, leaseMatchesStatic6, newRowKey, suggestedIpv4Range,
+  checkDhcp4, checkDhcp6, dhcp4Payload, draft6Of, ipv6SuffixOf, leaseMatchesStatic4, leaseMatchesStatic6, newRowKey, servedIpv4, servedIpv6Static, suggestedIpv4Range,
 } from '../dhcpEdit';
+import { dnsListenAddresses } from '../dnsEdit';
 import { DhcpScreen } from './DhcpScreen';
 
 const fullCaps = ['configuration.read', 'configuration.write', 'status.read'];
@@ -423,6 +424,16 @@ describe('DhcpScreen', () => {
     });
   });
 
+  it('does not say that a static lease may have been saved when the read before the save got no answer', async () => {
+    fetchRoutes({ '/api/v1/config': sampleSnapshot, '/api/v1/status/leases': sampleLeases, '/api/v1/config/dhcp/dhp_lan': () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }) });
+    renderDhcp();
+    fireEvent.click(await screen.findByRole('tab', { name: /Leases/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make 192.168.10.150 static' }));
+    const modal = await screen.findByRole('dialog', { name: 'Make static lease on lan' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save static lease' }));
+    expect(await within(modal).findByRole('alert', { name: 'Static lease was not saved' })).toHaveTextContent('Unavailable.');
+  });
+
   it('shows read-only leases view for status.read-only accounts without write actions', async () => {
     fetchRoutes({
       '/api/v1/status/leases': sampleLeases,
@@ -573,6 +584,14 @@ describe('dhcpEdit helpers', () => {
       },
     };
     expect(suggestedIpv4Range(dualIpSeg)).toEqual({ first: '192.168.10.2', last: '192.168.10.127' });
+  });
+
+  it('serves the network of the first address given, whatever its text', () => {
+    const seg = (v4: string[], v6: string[]) => ({ ...lanSeg, addressing: { ipv4: { mode: 'static' as const, addresses: v4 }, ipv6: { mode: 'static' as const, addresses: v6 } } });
+    const one = seg(['192.168.2.1/24', '192.168.10.1/24'], ['fe80::1/64', 'fd00:9::1/64', 'fd00:1::1/64']);
+    const other = seg(['192.168.10.1/24', '192.168.2.1/24'], ['fd00:1::1/64', 'fd00:9::1/64', 'fe80::1/64']);
+    expect([servedIpv4(one)?.subnet, servedIpv6Static(one)?.own, dnsListenAddresses(one)]).toEqual(['192.168.2.0/24', 'fd00:9::1', ['192.168.2.1', 'fd00:9::1']]);
+    expect([servedIpv4(other)?.subnet, servedIpv6Static(other)?.own, dnsListenAddresses(other)]).toEqual(['192.168.10.0/24', 'fd00:1::1', ['192.168.10.1', 'fd00:1::1']]);
   });
 
   it('rejects non-decimal option codes and preserves spaces in string option data', () => {

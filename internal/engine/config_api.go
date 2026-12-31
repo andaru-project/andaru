@@ -294,6 +294,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			}
 			result, e := store.Upgrade(r.Context(), actor.Actor, request.ExpectedSavedVersion, request.Choices)
 			if e == nil {
+				recordLiveLAN(r.Context(), store, actor.Actor)
 				w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 			}
 			send(200, result, e)
@@ -485,6 +486,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		for _, fin := range pkiFinishes {
 			fin(audit.ResultSuccess)
 		}
+		recordLiveLAN(r.Context(), store, actor.Actor)
 		if pkiHandler != nil && (len(replacedCertIDs) > 0 || replacedCA) {
 			var pending []pendingRenewal
 			for _, certID := range replacedCertIDs {
@@ -507,9 +509,6 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					publishCertificateRenewed(pkiHandler.events, item.id, item.r)
 				}
 			}
-		}
-		if err := recordLiveLAN(r.Context(), store, actor.Actor); err != nil {
-			slog.Error("record the last LAN", "error", err)
 		}
 		w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
 		if reconcileErr != nil {
@@ -651,12 +650,20 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 	writeJSON(w, r, status, errorResponse{Error: errorBody{Code: f.Code, Message: m.Error(), Key: string(m.Key), Details: details, Current: f.Current}})
 }
 
-func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) error {
-	body, live, err := liveLAN(ctx, generation.Dir(store.Directory()), store)
+// recordLiveLAN keeps the live LAN for a factory reset, once a save is done. The save stays when that fails.
+func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) {
+	if err := recordLiveLANIn(ctx, kept.Root, store.Directory(), store, actor); err != nil {
+		slog.Error("record the last LAN", "error", err)
+	}
+}
+
+func recordLiveLANIn(ctx context.Context, keptRoot, stateDir string, store *config.Store, actor authz.Actor) error {
+	ctx = context.WithoutCancel(ctx) // the save stays when its client leaves, so its copy is written too
+	body, live, err := liveLAN(ctx, generation.Dir(stateDir), store)
 	if !live {
 		return err
 	}
-	return kept.RecordLiveLAN(ctx, kept.Root, store.Directory(), actor, body, err)
+	return kept.RecordLiveLAN(ctx, keptRoot, stateDir, actor, body, err)
 }
 
 // liveLAN is the LAN closure of the live generation in dir (live), which a factory reset keeps, or why it could not be

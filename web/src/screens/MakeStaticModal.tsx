@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { dhcpErrors, ipv6SuffixOf, isDelegatedIpv6 } from '../dhcpEdit';
 import { t } from '../i18n';
 import type { Dhcp4Entry, Dhcp6Entry, Lease4, Lease6, Segment } from '../types';
+import { SaveAlert } from './SaveAlert';
 
 export type MakeStaticTarget =
   | { family: 'v4'; lease: Lease4; segment: Segment; entryId: string }
@@ -152,7 +153,7 @@ export function MakeStaticModal({ api, target, onClose, onSaved, onSessionLost, 
           <Text size="sm" c="dimmed">
             {t('dhcp.makeStatic.intro', { family: isV4 ? 'DHCPv4' : 'DHCPv6' })}
           </Text>
-          {failure && <Alert color="red" role="alert" title={t('dhcp.makeStatic.failed')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('dhcp.makeStatic.failed')}>{failure}</SaveAlert>}
           <TextInput
             classNames={mono}
             label={isV4 ? t('dhcp.field.mac') : t('dhcp.field.duid')}

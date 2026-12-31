@@ -233,7 +233,7 @@ func TestHostileArchiveRejected(t *testing.T) {
 		return entries
 	}
 	mutations["future-schema"] = func(entries []archiveEntry) []archiveEntry {
-		entries[1].body = []byte(`{"schemaVersion":4,"links":[],"segments":[],"zones":[]}`)
+		entries[1].body = []byte(`{"schemaVersion":6,"links":[],"segments":[],"zones":[]}`)
 		entries[0].body = fixtureManifest(t, entries[1].body)
 		return entries
 	}

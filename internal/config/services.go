@@ -35,7 +35,6 @@ const (
 	dhcp6PoolPrefixInvalid      msg.Key = "config.dhcp6.poolPrefixInvalid"
 	dhcp6PoolPrefixScope        msg.Key = "config.dhcp6.poolPrefixScope"
 	dhcp6RangeAddresses         msg.Key = "config.dhcp6.rangeAddresses"
-	dhcp6RangeOutsideSubnet     msg.Key = "config.dhcp6.rangeOutsideSubnet"
 	dhcp6SegmentInvalid         msg.Key = "config.dhcp6.segmentInvalid"
 	dhcp6SegmentServed          msg.Key = "config.dhcp6.segmentServed"
 	dhcp6UnicastNotLinkLocal    msg.Key = "config.dhcp6.unicastNotLinkLocal"
@@ -66,7 +65,7 @@ const (
 	dhcpRangeAddresses          msg.Key = "config.dhcp.rangeAddresses"
 	dhcpRangeHoldsNetwork       msg.Key = "config.dhcp.rangeHoldsNetwork"
 	dhcpRangeHoldsOwn           msg.Key = "config.dhcp.rangeHoldsOwn"
-	dhcpRangeOutsideSubnet      msg.Key = "config.dhcp.rangeOutsideSubnet"
+	dhcpOutsideServed           msg.Key = "config.dhcp.outsideServed"
 	dhcpRangeOverlaps           msg.Key = "config.dhcp.rangeOverlaps"
 	dhcpRangeReversed           msg.Key = "config.dhcp.rangeReversed"
 	dhcpSegmentInvalid          msg.Key = "config.dhcp.segmentInvalid"
@@ -112,12 +111,18 @@ func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 	if i < 0 || (d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static && d.Segments[i].Addressing.IPv6.Mode != render.IPv6Delegated) {
 		return netip.Prefix{}, false
 	}
-	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {
+	for _, raw := range d.Segments[i].Addressing.IPv6.Addresses {
 		if p, e := netip.ParsePrefix(raw); e == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() {
 			return p, true
 		}
 	}
 	return netip.Prefix{}, false
+}
+
+// outsideServed refuses value, an address or a range of the DHCP server called name, as outside the network it serves: that
+// of the segment's first address DHCP can serve. It names both, for a user who changed that address and not the server.
+func outsideServed(value, name string, subnet netip.Prefix) *msg.Error {
+	return msg.New(dhcpOutsideServed).With(map[string]any{"value": value, "name": name, "subnet": subnet.Masked().String()})
 }
 
 // ownAddresses are a static segment's IPv4 addresses, none of which DHCP may hand out.
@@ -127,8 +132,8 @@ func ownAddresses(d *declaration, id string) []netip.Prefix {
 		return nil
 	}
 	var out []netip.Prefix
-	// In the order the saved declaration keeps them, which decides the served subnet.
-	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv4.Addresses)) {
+	// In the order the user gave them: the first decides the served subnet.
+	for _, raw := range d.Segments[i].Addressing.IPv4.Addresses {
 		if p, e := netip.ParsePrefix(raw); e == nil && p.Addr().Is4() {
 			out = append(out, p)
 		}
@@ -195,7 +200,7 @@ func validateServices(d *declaration) []FieldError {
 			case last.Less(first):
 				bad(rp, msg.New(dhcpRangeReversed))
 			case !inSubnet(first) || !inSubnet(last):
-				bad(rp, msg.New(dhcpRangeOutsideSubnet))
+				bad(rp, outsideServed(r.First+"–"+r.Last, e.Name, subnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
 			case edge(first) || edge(last):
@@ -214,7 +219,9 @@ func validateServices(d *declaration) []FieldError {
 		if e.Gateway != "" {
 			a, err := netip.ParseAddr(e.Gateway)
 			switch {
-			case err != nil || !a.Is4() || !inSubnet(a) || edge(a):
+			case err == nil && a.Is4() && !inSubnet(a):
+				bad(p+"/gateway", outsideServed(e.Gateway, e.Name, subnet))
+			case err != nil || !a.Is4() || edge(a):
 				bad(p+"/gateway", msg.New(dhcpGatewayInvalid))
 			case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
 				bad(p+"/gateway", msg.New(dhcpGatewayInRange))
@@ -255,8 +262,10 @@ func validateServices(d *declaration) []FieldError {
 			}
 			a, err := netip.ParseAddr(l.Address)
 			switch {
-			case err != nil || !a.Is4() || !inSubnet(a):
+			case err != nil || !a.Is4():
 				bad(lp+"/address", msg.New(dhcpLeaseAddressOutside))
+			case !inSubnet(a):
+				bad(lp+"/address", outsideServed(l.Address, e.Name, subnet))
 			case holdsOwn(a, a):
 				bad(lp+"/address", msg.New(dhcpLeaseIsOwn))
 			case edge(a):
@@ -351,7 +360,7 @@ func servedV6Static(d *declaration, id string) (netip.Prefix, bool) {
 	if i < 0 || d.Segments[i].Addressing.IPv6.Mode != render.IPv6Static {
 		return netip.Prefix{}, false
 	}
-	for _, raw := range slices.Sorted(slices.Values(d.Segments[i].Addressing.IPv6.Addresses)) {
+	for _, raw := range d.Segments[i].Addressing.IPv6.Addresses {
 		if p, e := netip.ParsePrefix(raw); e == nil && p.Addr().Is6() && !p.Addr().IsLinkLocalUnicast() && p.Bits() == 64 {
 			return p, true
 		}
@@ -429,7 +438,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 			case last.Less(first):
 				bad(rp, msg.New(dhcpRangeReversed))
 			case !inSubnet(first) || !inSubnet(last):
-				bad(rp, msg.New(dhcp6RangeOutsideSubnet))
+				bad(rp, outsideServed(r.First+"–"+r.Last, e.Name, subnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
 			case slices.ContainsFunc(taken, func(t addressRange) bool { return !last.Less(t.first) && !t.last.Less(first) }):
@@ -506,8 +515,10 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 			if l.Address != "" {
 				a, err := netip.ParseAddr(l.Address)
 				switch {
-				case err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || !inSubnet(a):
+				case err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "":
 					bad(lp+"/address", msg.New(dhcp6LeaseAddressOutside))
+				case !inSubnet(a):
+					bad(lp+"/address", outsideServed(l.Address, e.Name, subnet))
 				case holdsOwn(a, a):
 					bad(lp+"/address", msg.New(dhcpLeaseIsOwn))
 				case slices.ContainsFunc(taken, func(t addressRange) bool { return !a.Less(t.first) && !t.last.Less(a) }):
