@@ -6612,8 +6612,6 @@
   "pfb.update.now.askedText": "pfBlockerNG updates the lists now. This page shows when it has ended.",
   "pfb.update.now.button": "Update now",
   "pfb.update.now.failed": "The Update was not started",
-  "pfb.update.now.lost": "The Update may have started",
-  "pfb.update.now.lostText": "The connection was lost before the firewall answered. Once the connection is back, check below whether an Update started before you try again.",
   "pfb.update.now.pending": "You can start an Update after the apply is confirmed or rolled back.",
   "pfb.update.now.running": "Not while an Update runs.",
   "pfb.update.off.link": "Open the IP lists.",

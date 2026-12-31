@@ -4572,8 +4572,6 @@ export interface CatalogArgs {
   "pfb.update.now.askedText": Record<never, never>;
   "pfb.update.now.button": Record<never, never>;
   "pfb.update.now.failed": Record<never, never>;
-  "pfb.update.now.lost": Record<never, never>;
-  "pfb.update.now.lostText": Record<never, never>;
   "pfb.update.now.pending": Record<never, never>;
   "pfb.update.now.running": Record<never, never>;
   "pfb.update.off.link": Record<never, never>;

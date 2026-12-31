@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Anchor, Badge, Button, Collapse, Group, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, reportError, withoutAnswer } from '../api';
+import { ApiClient, reportError } from '../api';
 import type { ChangeState } from '../changes';
 import { engineText, t } from '../i18n';
 import { countryNames, someNames } from '../pfbCountries';
@@ -105,7 +105,6 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
   const [forced, setForced] = useState<PfbForced>('scheduled');
   const [asked, setAsked] = useState(false);
   const [error, setError] = useState('');
-  const [lost, setLost] = useState(false);
   const unapplied = Boolean(changes?.applies.unapplied);
   // The schedule is only a saved one while an apply waits to be confirmed, or while it is not known whether it is applied.
   const savedOnly = !changes || unapplied || Boolean(changes.applies.pointers.pending);
@@ -116,7 +115,6 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     setAsking(kind ?? 'plain');
     setAsked(false);
     setError('');
-    setLost(false);
     try {
       await api.pfbUpdateNow(kind);
       if (!mounted.current) return;
@@ -124,12 +122,7 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
       // Busy until the state shows the Update, so a second click does not ask again.
       await status.reload();
     } catch (requestError) {
-      if (!mounted.current) return;
-      if (withoutAnswer(requestError)) {
-        // The Update may run. A read that fails too is repeated once the connection is back.
-        setLost(true);
-        await status.reload();
-      } else reportError(requestError, onSessionLost, setError);
+      if (mounted.current) reportError(requestError, onSessionLost, setError);
     } finally {
       if (mounted.current) setAsking(undefined);
     }
@@ -141,7 +134,6 @@ export function PfbUpdateScreen({ api, session, changes, onSessionLost }: PfbUpd
     <Stack>
       <Title order={2}>{t('pfb.update.title')}</Title>
       {error && <Alert color="red" role="alert" title={t('pfb.update.now.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
-      {lost && <Alert color="yellow" role="alert" title={t('pfb.update.now.lost')} withCloseButton onClose={() => setLost(false)}>{t('pfb.update.now.lostText')}</Alert>}
       {asked && <Alert color="blue" role="status" title={t('pfb.update.now.asked')} withCloseButton onClose={() => setAsked(false)}>{t('pfb.update.now.askedText')}</Alert>}
       {canReadStatus && (
         <Loaded resource={status} what={t('pfb.update.what')}>
