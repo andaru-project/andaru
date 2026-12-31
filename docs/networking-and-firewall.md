@@ -33,6 +33,8 @@ Andaru models networking in three clean layers:
   DNSSEC itself, relying on the upstream servers for that. If you want DNSSEC checked, enter only
   servers that check it, because `pfB-DNS` asks the next server when one answers with a failure. Use
   an encrypted protocol too, because someone on the way can change the answers of plain DNS.
+  HTTPS is tried over HTTP/3 first. With a server that has no HTTP/3, the first answers after a start
+  take about five seconds, and some devices may ask again.
   `Network › DNS` is the home for DNS server settings, and `pfBlockerNG › DNS` will be the
   one for blocking ([#112](https://github.com/andaru-project/andaru/issues/112)).
 - **Static routes (`Network › Routes`):** Static IPv4/IPv6 routes and gateways.

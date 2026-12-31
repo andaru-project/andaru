@@ -52,7 +52,7 @@ Both additions are optional top-level sections; a declaration without them reali
 | Field | Meaning |
 | --- | --- |
 | `mode` | `recursive` (asks the root servers itself) or `forward` (asks `upstreams`). |
-| `upstreams` | Required and non-empty in `forward`, absent in `recursive`. Ordered list of `{address, protocol, tlsName}`: `protocol` `do53` or `dot`; `tlsName` is the name the upstream's certificate must carry and is required for `dot`; `address` is an IPv4 or IPv6 address, optionally with a port. `doh` and `doq` are reserved values the schema refuses for now. |
+| `upstreams` | Required and non-empty in `forward`, absent in `recursive`. Ordered list of `{address, protocol, tlsName}`: `protocol` `do53`, `dot`, `doh` or `doq`, the same for all; `tlsName` is the name the upstream's certificate must carry and is required for all but `do53`; `address` is an IPv4 or IPv6 address, optionally with a port. `doh` and `doq` came with [#803](https://github.com/andaru-project/andaru/issues/803). |
 | `segments` | Segment IDs whose clients it serves. It listens on each one's static IPv4 address. It may be empty: the service then resolves for the firewall alone, which a takeover that leaves the LAN out needs. The firewall's loopback is always served. |
 | `localDomain` | The domain local names live in: lease names, static lease names, and what DHCP hands out as domain name. Default `home.arpa` (RFC 8375). |
 | `searchDomains` | The firewall's own search list, as `addressing.dns.searchDomains` was. Optional. |

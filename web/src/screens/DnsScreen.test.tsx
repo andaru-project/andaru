@@ -252,7 +252,7 @@ describe('DnsScreen', () => {
 
     const name = await screen.findByLabelText('Upstream 1 TLS server name');
     fireEvent.click(screen.getByRole('radio', { name: label }));
-    expect(screen.getByText(help)).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Upstream protocol' })).toHaveAccessibleDescription(help);
     fireEvent.change(name, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText("Enter the name on the server's certificate.")).toBeInTheDocument();

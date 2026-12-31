@@ -1,5 +1,5 @@
 import { Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Loader, Paper, SegmentedControl, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -32,6 +32,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
   const connected = useConnected();
   const canWrite = session.capabilities.includes('configuration.write');
 
+  const protocolHelp = useId();
   const readSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++readSeq.current;
@@ -355,11 +356,12 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                     {activeDraft.mode === 'forward' && (
                       <Stack gap="xs">
                         <Group justify="space-between" align="flex-end" wrap="wrap">
-                          <Stack gap={4}>
+                          <Stack gap={4} flex="1 1 20rem">
                             <Text size="sm" fw={600}>{t('dns.protocol.label')}</Text>
                             <SegmentedControl
                               size="xs"
                               aria-label={t('dns.protocol.label')}
+                              aria-describedby={protocolHelp}
                               value={activeDraft.protocol}
                               onChange={(value) => patchDraft({ protocol: value as DnsUpstreamProtocol })}
                               data={[
@@ -369,7 +371,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 { value: 'doq', label: t('dns.protocol.doq') },
                               ]}
                             />
-                            <Text size="xs" c="dimmed">{t(`dns.protocolHelp.${activeDraft.protocol}`)}</Text>
+                            <Text id={protocolHelp} size="xs" c="dimmed">{t(`dns.protocolHelp.${activeDraft.protocol}`)}</Text>
                           </Stack>
                           {canWrite && (
                             <Button

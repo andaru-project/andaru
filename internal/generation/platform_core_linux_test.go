@@ -325,6 +325,7 @@ func TestRealCoreForwardsEncrypted(t *testing.T) {
 			b.ip("address", "add", client+"/24", "dev", "lan")
 			b.ip("address", "add", server+"/32", "dev", "lan")
 			asked := standInEncrypted(t, server, "192.0.2.80")
+			askedPlain := standInUpstream(t, net.JoinHostPort(server, strconv.Itoa(pfblockerng.DNSPort)), "192.0.2.81")
 			b.start()
 
 			b.until("a name", client, listener, "plain.example.", dns.TypeA, "192.0.2.80")
@@ -337,6 +338,9 @@ func TestRealCoreForwardsEncrypted(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.until("a server without the TLS name", client, listener, "other.example.", dns.TypeA, "SERVFAIL")
+			if got := askedPlain(); len(got) > 0 {
+				t.Errorf("asked in plain DNS: %q", got)
+			}
 		})
 	}
 }
@@ -516,6 +520,7 @@ func standInEncrypted(t *testing.T, host, answer string) (asked func() []string)
 	go func() { _ = overTLS.ActivateAndServe() }()
 	t.Cleanup(func() { overTLS.Listener.Close() })
 
+	const lengthSize = 2 // of the length before each message on a QUIC stream
 	overQUIC, err := quic.Listen("udp4", net.JoinHostPort(host, strconv.Itoa(pfblockerng.DNSTLSPort)), &quic.Config{TLSConfig: config("doq")})
 	if err != nil {
 		t.Fatal(err)
@@ -537,9 +542,9 @@ func standInEncrypted(t *testing.T, host, answer string) (asked func() []string)
 					if err != nil {
 						return
 					}
-					// A question and its answer are a stream, each after its length in two bytes.
-					if packet, err := io.ReadAll(stream); err == nil && len(packet) > 2 {
-						m := reply(pfblockerng.DNSForwardQUIC, packet[2:])
+					// A question and its answer are a stream, each after its length.
+					if packet, err := io.ReadAll(stream); err == nil && len(packet) > lengthSize {
+						m := reply(pfblockerng.DNSForwardQUIC, packet[lengthSize:])
 						_, _ = stream.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(m))), m...))
 					}
 					_ = stream.Close()
