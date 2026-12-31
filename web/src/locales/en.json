@@ -4401,6 +4401,7 @@
   "logs.filter.clear": "Clear filters",
   "logs.filter.deletedPortForward": "Deleted port forward {id}",
   "logs.filter.deletedRule": "Deleted rule {id}",
+  "logs.filter.noMatch": "No matches",
   "logs.filter.none": "No entry in this period matches the filters.",
   "logs.filter.policies": "Default policy",
   "logs.filter.policyForward": "Default policy, between networks",

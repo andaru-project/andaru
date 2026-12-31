@@ -221,9 +221,13 @@ it('offers the IDs it has seen to an account that may only read logs', async () 
   expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['rul_1', 'Default policy, to this firewall', 'Default policy, between networks']);
 });
 
-it('folds the filters behind a button on a phone and shows those that are on', async () => {
+const phoneMedia = () => {
   const wide = window.matchMedia('');
-  vi.stubGlobal('matchMedia', (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 36em)' }));
+  return (query: string) => ({ ...wide, media: query, matches: query === '(max-width: 36em)' });
+};
+
+it('folds the filters behind a button on a phone and shows those that are on', async () => {
+  vi.stubGlobal('matchMedia', phoneMedia());
   const { asked } = filteredLog('/system/logs?source=firewall&action=drop&port=22');
   await screen.findByRole('table');
   const toggle = screen.getByRole('button', { name: 'Filters (2)' });
@@ -236,6 +240,44 @@ it('folds the filters behind a button on a phone and shows those that are on', a
   expect(screen.getByRole('textbox', { name: 'Port' })).toHaveValue('');
   await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
+});
+
+it('keeps an address that is typed when a tap elsewhere takes another filter off', async () => {
+  vi.stubGlobal('matchMedia', phoneMedia());
+  const { asked } = filteredLog('/system/logs?source=firewall&action=drop&port=22');
+  await screen.findByRole('table');
+  await userEvent.click(screen.getByRole('button', { name: 'Filters (2)' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.7');
+  // A tap leaves the field and presses the button before the page is drawn again.
+  const chip = screen.getByRole('button', { name: 'Remove the filter Port 22' });
+  act(() => { fireEvent.blur(screen.getByRole('textbox', { name: 'Address' })); fireEvent.click(chip); });
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall', action: 'drop', address: '192.0.2.7' }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '0');
+  act(() => { fireEvent.blur(screen.getByRole('textbox', { name: 'Address' })); fireEvent.click(screen.getByRole('button', { name: 'Clear filters' })); });
+  await waitFor(() => expect(asked()).toEqual({ source: 'firewall' }));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+});
+
+it('clears a wrong address with the filters', async () => {
+  filteredLog('/system/logs?source=firewall&action=drop');
+  await screen.findByRole('table');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '192.0.2.0/24{Enter}');
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter one IP address.');
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('calls no rule deleted that was made while the page is open', async () => {
+  filteredLog('/system/logs?source=firewall', { items: [packet({ ...tcp, rule: 'rul_new', ruleName: 'Brand new' })] });
+  await screen.findByRole('table');
+  await answered();
+  const decided = screen.getByLabelText('Decided by', { selector: 'input' });
+  await userEvent.type(decided, 'new');
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Brand new']);
+  await userEvent.type(decided, 'zzz');
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  expect(screen.getByText('No matches')).toBeInTheDocument();
 });
 
 const region = (name: string) => within(screen.getByRole('region', { name }));

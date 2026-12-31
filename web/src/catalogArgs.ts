@@ -2393,6 +2393,7 @@ export interface CatalogArgs {
   "logs.filter.clear": Record<never, never>;
   "logs.filter.deletedPortForward": { id: string | number };
   "logs.filter.deletedRule": { id: string | number };
+  "logs.filter.noMatch": Record<never, never>;
   "logs.filter.none": Record<never, never>;
   "logs.filter.policies": Record<never, never>;
   "logs.filter.policyForward": Record<never, never>;
