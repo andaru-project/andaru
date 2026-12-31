@@ -2,11 +2,11 @@
 # of downloading them from GitHub releases on every run. ci.yml tags it with a hash of this directory, so a change here
 # builds a new image once. Anyone can pull it, so ShellCheck (GPL-3.0) comes with its license and the place of its source;
 # ShellSpec's folder has its own license.
-FROM docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS fetch
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS fetch
 ARG SHELLSPEC_VERSION=0.28.1
 ARG SHELLSPEC_SHA256=350d3de04ba61505c54eda31a3c2ee912700f1758b1a80a284bc08fd8b6c5992
-ARG SHELLCHECK_VERSION=0.11.0
-ARG SHELLCHECK_SHA256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+ARG SHELLCHECK_VERSION=0.12.0
+ARG SHELLCHECK_SHA256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
 RUN set -eu; \
 	wget -qO /tmp/shellspec.tar.gz \
 		"https://github.com/shellspec/shellspec/releases/download/$SHELLSPEC_VERSION/shellspec-dist.tar.gz"; \
