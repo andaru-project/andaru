@@ -146,7 +146,7 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 }
 
 // chain is what a converge may find run besides the files the box holds: the files of the stored generations ids
-// name, by path and digest. Recovering from a failed converge, they are the generations the pointers name (pending,
+// name, by path and digest, with the content of the links' .network files. Recovering from a failed converge, they are the generations the pointers name (pending,
 // live, last-known-good): a rollback and its retries try the same ones, so whatever an earlier try placed or started
 // was named by one of them. A generation whose record cannot be read names nothing.
 func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
@@ -165,7 +165,11 @@ func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
 		var set []placed
 		for _, f := range g.Files {
 			if allowed(f.Path) && f.Path != filterEntry {
-				set = append(set, placed{path: f.Path, sha256: f.SHA256})
+				ran := placed{path: f.Path, sha256: f.SHA256}
+				if strings.HasSuffix(f.Path, ".network") { // for the order of its addresses; one unreadable counts as another order
+					ran.data, _ = g.content(r.dir(), f)
+				}
+				set = append(set, ran)
 			}
 		}
 		out = append(out, set)
@@ -193,7 +197,7 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 	if err != nil {
 		return err
 	}
-	reordered := changedIPv4(held, target) // before a recovery forgets what the files held
+	reordered := changedIPv4(target, append(slices.Clone(chain), held)...) // a try that failed may have placed the files and not ordered the addresses
 	if chain != nil {
 		t, inTarget := find(target, engineWebConf)
 		engine := false

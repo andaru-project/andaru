@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,9 +16,13 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 	live := func(addresses ...string) string {
 		var out []string
 		for _, a := range addresses {
-			a, secondary := strings.CutPrefix(a, "+") // + marks a secondary one
+			a, secondary := strings.CutPrefix(a, "+")    // + marks a secondary one
+			a, noBroadcast := strings.CutSuffix(a, " -") // and - one without a broadcast address
 			ip, bits, _ := strings.Cut(a, "/")
 			entry := `{"local":"` + ip + `","prefixlen":` + bits
+			if !noBroadcast {
+				entry += `,"broadcast":"203.0.113.255"`
+			}
 			if secondary {
 				entry += `,"secondary":true`
 			}
@@ -43,8 +48,12 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 			[]string{"del 203.0.113.5/24", "replace 203.0.113.5/24"}},
 		// The kernel holds a primary address for each length of prefix.
 		"one subnet in another": {"203.0.113.9/24 203.0.113.5/25", live("203.0.113.5/25", "203.0.113.9/24"), nil},
-		"no broadcast address":  {"203.0.113.9/31 203.0.113.8/31", live("203.0.113.8/31", "+203.0.113.9/31"), []string{"del 203.0.113.8/31", "replace 203.0.113.8/31"}},
-		"a lease beside it":     {"203.0.113.9/24", live("198.51.100.20/24", "203.0.113.9/24"), nil},
+		// As on a WireGuard link, or in a /31.
+		"no broadcast address": {"203.0.113.9/24 203.0.113.8/24", live("203.0.113.8/24 -", "+203.0.113.9/24 -"), []string{"del 203.0.113.8/24", "replace 203.0.113.8/24 -"}},
+		// networkd has to bring it back.
+		"an address that cannot come back": {"203.0.113.9/24 203.0.113.66/24", live("203.0.113.66/24", "+203.0.113.9/24"),
+			[]string{"del 203.0.113.66/24", "replace 203.0.113.66/24", "reconfigure"}},
+		"a lease beside it": {"203.0.113.9/24", live("198.51.100.20/24", "203.0.113.9/24"), nil},
 		// networkd removes the one the file dropped by itself.
 		"the old first is gone from the file": {"203.0.113.9/24 203.0.113.7/24", live("203.0.113.5/24", "+203.0.113.7/24", "+203.0.113.9/24"),
 			[]string{"del 203.0.113.7/24", "replace 203.0.113.7/24"}},
@@ -59,6 +68,9 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 					return []byte(c.live), nil
 				default:
 					got = append(got, command)
+					if strings.Contains(command, "replace 203.0.113.66/24") {
+						return nil, errors.New("exit status 2")
+					}
 					return nil, nil
 				}
 			}}
@@ -66,7 +78,12 @@ func TestTheFirstAddressBecomesThePrimaryOne(t *testing.T) {
 			r.orderIPv4(t.Context(), []placed{{path: path, data: []byte(file)}})
 			var want []string
 			for _, a := range c.want {
-				if strings.HasPrefix(a, "replace") && strings.HasSuffix(a, "/24") {
+				if a == "reconfigure" {
+					want = append(want, "networkctl reconfigure eth1")
+					continue
+				}
+				a, noBroadcast := strings.CutSuffix(a, " -")
+				if strings.HasPrefix(a, "replace") && !noBroadcast {
 					a += " broadcast +"
 				}
 				want = append(want, "ip -4 address "+a+" dev eth1")
@@ -115,5 +132,25 @@ func TestAnApplyOrdersChangedAddresses(t *testing.T) {
 		if got := steps(func() error { return b.r.Rollback(t.Context(), id, "requested") }); got != c.want {
 			t.Errorf("the rollback of %s ran %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// A rollback may be the second try of one that placed the files and stopped before it ordered the addresses: the files are
+// the target's already, and the addresses are not.
+func TestARetriedRollbackOrdersTheAddresses(t *testing.T) {
+	const network = "50-andaru-eth0.network"
+	b := newBench(t)
+	b.live(map[string]string{network: uplinkStatic})
+	id := b.gen(map[string]string{network: strings.Replace(uplinkStatic, "Address=", "Address=192.0.2.9/24\nAddress=", 1)})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(b.net.root, netDir, network), uplinkStatic)
+	b.net.argv = nil
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(b.net.argv, func(command string) bool { return strings.HasSuffix(command, "ip -j -4 address show") }) {
+		t.Fatalf("the addresses were left as they are: %q", b.net.argv)
 	}
 }

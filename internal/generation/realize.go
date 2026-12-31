@@ -624,8 +624,8 @@ func (r Realizer) dropStaleIPv6(ctx context.Context, to []placed) {
 	}
 }
 
-// changedIPv4 lists the .network files of to that declare other IPv4 addresses, or another order of them, than from has.
-func changedIPv4(from, to []placed) []placed {
+// changedIPv4 lists the .network files of to that declare other IPv4 addresses, or another order of them, than one of ran has.
+func changedIPv4(to []placed, ran ...[]placed) []placed {
 	declared := func(f placed) []netip.Prefix {
 		all, _ := declaredPrefixes(f.data)
 		return slices.DeleteFunc(all, func(p netip.Prefix) bool { return !p.Addr().Is4() })
@@ -635,8 +635,10 @@ func changedIPv4(from, to []placed) []placed {
 		if !strings.HasSuffix(f.path, ".network") {
 			continue
 		}
-		before, _ := find(from, f.path)
-		if !slices.Equal(declared(before), declared(f)) {
+		if slices.ContainsFunc(ran, func(set []placed) bool {
+			before, _ := find(set, f.path)
+			return !slices.Equal(declared(before), declared(f))
+		}) {
 			out = append(out, f)
 		}
 	}
@@ -648,8 +650,8 @@ func changedIPv4(from, to []placed) []placed {
 // they were added, so a new order would hold only from the next boot. files are those whose addresses changed: on another
 // link the primary may differ from its file's until that boot, and an apply of something else is no reason to move it. The
 // others of the subnet go, which makes the first one the primary, and come back behind it. networkd takes them for its
-// own; its reconfigure would do the same, but drops the link's DHCPv6 lease and IPv6 default route for it. A failure is only
-// logged: the verification of an apply finds an address that is missing.
+// own; its reconfigure would do the same, but drops the link's DHCPv6 lease and IPv6 default route for it, so it is only
+// asked for an address that did not come back. A failure is logged: the addresses work, in their old order.
 func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
 	if len(files) == 0 {
 		return
@@ -664,14 +666,12 @@ func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
 		holds := func(p netip.Prefix) bool {
 			return slices.ContainsFunc(l.addresses, func(a liveAddress) bool { return a.Prefix == p })
 		}
-		address := func(action string, p netip.Prefix) {
-			argv := []string{"-4", "address", action, p.String()}
-			if action == "replace" && p.Bits() <= 30 { // a smaller subnet has no broadcast address
-				argv = append(argv, "broadcast", "+")
+		run := func(tool string, argv ...string) bool {
+			_, err := r.Run(ctx, tool, argv...)
+			if err != nil {
+				slog.Warn("order IPv4 addresses", "interface", l.name, "error", err)
 			}
-			if _, err := r.Run(ctx, "/usr/bin/ip", append(argv, "dev", l.name)...); err != nil {
-				slog.Warn("order IPv4 addresses", "interface", l.name, "address", p, "error", err)
-			}
+			return err == nil
 		}
 		declared, _ := declaredPrefixes(l.file)
 		for _, live := range l.addresses {
@@ -684,16 +684,27 @@ func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
 			if live.secondary || len(subnet) == 0 || subnet[0] == live.Prefix {
 				continue
 			}
+			replace := func(p netip.Prefix) bool {
+				argv := []string{"-4", "address", "replace", p.String()}
+				if live.broadcast { // a /31, a /32 and a WireGuard link have none
+					argv = append(argv, "broadcast", "+")
+				}
+				return run("/usr/bin/ip", append(argv, "dev", l.name)...)
+			}
 			// networkd may not have added a new first address yet, and a subnet without any address loses its routes.
-			if !holds(subnet[0]) {
-				address("replace", subnet[0])
+			if !holds(subnet[0]) && !replace(subnet[0]) {
+				continue
 			}
 			behind := slices.DeleteFunc(subnet[1:], func(p netip.Prefix) bool { return !holds(p) })
 			for _, p := range behind {
-				address("del", p)
+				run("/usr/bin/ip", "-4", "address", "del", p.String(), "dev", l.name)
 			}
+			back := true
 			for _, p := range behind {
-				address("replace", p)
+				back = replace(p) && back
+			}
+			if !back {
+				run("/usr/bin/networkctl", "reconfigure", l.name)
 			}
 		}
 	}
@@ -702,7 +713,7 @@ func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
 // liveAddress is an address a link has. An IPv4 one is secondary behind another of its subnet.
 type liveAddress struct {
 	netip.Prefix
-	secondary bool
+	secondary, broadcast bool
 }
 
 // addressedLink is a link networkd manages by one of the placed files, with the addresses it has.
@@ -731,6 +742,7 @@ func (r Realizer) addressed(ctx context.Context, to []placed, query ...string) (
 			Local        string `json:"local"`
 			PrefixLength int    `json:"prefixlen"`
 			Secondary    bool   `json:"secondary"`
+			Broadcast    string `json:"broadcast"`
 		} `json:"addr_info"`
 	}
 	if len(data) > 0 {
@@ -751,7 +763,7 @@ func (r Realizer) addressed(ctx context.Context, to []placed, query ...string) (
 		found := addressedLink{name: l.Name, file: to[f].data}
 		for _, a := range l.Addresses {
 			if ip, err := netip.ParseAddr(a.Local); err == nil { // ip lists an empty object for each address the filter left out
-				found.addresses = append(found.addresses, liveAddress{netip.PrefixFrom(ip, a.PrefixLength), a.Secondary})
+				found.addresses = append(found.addresses, liveAddress{netip.PrefixFrom(ip, a.PrefixLength), a.Secondary, a.Broadcast != ""})
 			}
 		}
 		out = append(out, found)
