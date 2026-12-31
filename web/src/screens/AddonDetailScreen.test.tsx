@@ -875,6 +875,20 @@ it('installs an add-on again from its kept settings before showing them, disable
   expect(puts[0].body.busGrants).toEqual({ publish: { 'notification/addon.sample': 'granted' } });
 });
 
+it('says that somebody else changed the add-on when its save is refused for that', async () => {
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail(),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: makeDetail().saved!, version: '9' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': () => jsonResponse(412, { error: { code: 'CONFLICT', message: 'Precondition failed.' } }),
+  });
+  renderDetail();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByRole('alert', { name: 'Save failed' })).toHaveTextContent('changed by someone else while it was open here');
+});
+
 it('leaves out kept settings that no longer fit, such as a deleted zone, and says so', async () => {
   const kept = { ...makeDetail().saved!, enabled: false, installed: false };
   let installed = false;
