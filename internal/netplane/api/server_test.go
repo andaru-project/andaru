@@ -509,6 +509,16 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 	}
 }
 
+// A caller cannot find the credential a character at a time: the start of one stays as it was typed.
+func TestDiagnosticResultKeepsACutCredential(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/diagnostics", strings.NewReader(`{"kind":"ping","device_id":"mock:02:51:0a:00:00:01","target":"never-leak-th…"}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"never-leak-th…"`) {
+		t.Errorf("POST = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // A device can repeat the credential it was sent.
 func TestDiagnosticAnswerHoldsNoCredential(t *testing.T) {
 	srv, _ := newTestServer(t, "")

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -119,6 +120,17 @@ func TestJSON(t *testing.T) {
 	}
 	if got := string(JSON([]byte(data), forms)); got != data {
 		t.Errorf("JSON(%s) = %s", data, got)
+	}
+	// A string that is JSON or quoted text itself: b holds the value escaped twice.
+	escaped := []secret.SecretValue{`abc/def+ghi/jkl`, `pass"word\1`}
+	for _, said := range []string{`{"key":"abc\/def+ghi\/jkl"}`, strconv.Quote(string(escaped[1]))} {
+		in, err := json.Marshal(map[string]string{"said": said})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(JSON(in, DataForms(escaped))); !strings.Contains(got, Redacted) || strings.Contains(got, "def") || strings.Contains(got, "word") {
+			t.Errorf("JSON(%s) = %s", in, got)
+		}
 	}
 	plain := []byte(`{"a":"no secret here"}`)
 	if got := JSON(plain, forms); &got[0] != &plain[0] {

@@ -68,11 +68,12 @@ func KnownData() []string {
 
 // JSON is the JSON document b with each of its strings scrubbed of forms (DataForms) as Text does, but for a form's
 // start before an ellipsis: whoever wrote b may read it back, a publisher on the bus, and could otherwise learn a
-// secret a character at a time. Its object keys and numbers stay as they are. It is b itself when no string holds a
-// form: a JSON encoder writes a string in one of the forms a value takes, so b is decoded only when it holds one. When
-// b is not one JSON document, it is scrubbed as text.
+// secret a character at a time. Its object keys and numbers stay as they are. It is b itself when it holds
+// neither a form, as a JSON encoder writes a string in one of the forms a value takes, nor an escaped backslash: a
+// string can be JSON or quoted text itself, and b then holds a form in it escaped twice. When b is not one JSON
+// document, it is scrubbed as text.
 func JSON(b []byte, forms []string) []byte {
-	if len(forms) == 0 || scrub(string(b), forms, false) == string(b) {
+	if len(forms) == 0 || !bytes.Contains(b, []byte(`\\`)) && scrub(string(b), forms, false) == string(b) {
 		return b
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
