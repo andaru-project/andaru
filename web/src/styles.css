@@ -935,6 +935,11 @@ path.traffic-sent {
   color: var(--mantine-color-text);
 }
 
+/* The one line of an alert without a title, which does a title's work. */
+:root[data-mantine-color-scheme="dark"] .alert-line {
+  color: var(--alert-color);
+}
+
 /* The link past the menu shows only while it has the focus. */
 .skip-link {
   left: var(--mantine-spacing-md);
