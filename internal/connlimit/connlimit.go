@@ -24,17 +24,23 @@ type Limiter struct {
 	told time.Time // when it last logged that it refused
 }
 
+// What one client may have open, and all of them together.
+const (
+	connectionsPerClient, connectionsInAll = 128, 1024
+	requestsPerClient, requestsInAll       = 256, 2048
+)
+
 // networkShare is how many clients' worth an IPv6 /64 may have open: one device can take any address in it, but its
 // neighbours on a LAN are in it too.
 const networkShare = 2
 
 // Connections limits connections, for the listeners of a server together. Browsers use a few each; a reverse proxy
 // brings those of all its users.
-func Connections() *Limiter { return newLimiter("connections", 128, 1024) }
+func Connections() *Limiter { return newLimiter("connections", connectionsPerClient, connectionsInAll) }
 
 // Requests limits the requests that are open: one HTTP/2 connection carries many. It counts those that reach the
 // handler, not those that net/http answers itself, such as one with an invalid header.
-func Requests() *Limiter { return newLimiter("requests", 256, 2048) }
+func Requests() *Limiter { return newLimiter("requests", requestsPerClient, requestsInAll) }
 
 func newLimiter(what string, perClient, total int) *Limiter {
 	return &Limiter{what: what, perClient: perClient, total: total, open: map[netip.Prefix]int{}}

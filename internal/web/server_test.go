@@ -687,6 +687,48 @@ func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
 	})
 }
 
+// A request leaves nothing on its connection to the engine that the next one would meet: no trailer, and no connection
+// that the engine closes because it refused the request with much of the body unread.
+func TestRequestsLeaveTheirEngineConnectionClean(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engineListener := newMemListener()
+		previous := dialBackend
+		dialBackend = func(ctx context.Context, _ string) (net.Conn, error) { return engineListener.dial(ctx) }
+		backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n, err := io.Copy(io.Discard, r.Body)
+			_, _ = fmt.Fprintf(w, "%d %v, trailer %d, last %v", n, err, len(r.Trailer), r.Close)
+		})}
+		go func() { _ = backend.Serve(engineListener) }()
+		defer func() {
+			_ = backend.Close()
+			synctest.Wait()
+			dialBackend = previous
+		}()
+		h := newProxy("/unused")
+		ask := func(body io.Reader) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/session", body)
+			r.ContentLength, r.Trailer = -1, http.Header{"X-Long": {strings.Repeat("x", 8000)}}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		for size, want := range map[int]string{
+			10:            "10 <nil>, trailer 0, last false",
+			bodyStart - 1: fmt.Sprintf("%d <nil>, trailer 0, last false", bodyStart-1),
+			100_000:       "100000 <nil>, trailer 0, last true",
+		} {
+			if w := ask(strings.NewReader(strings.Repeat("x", size))); w.Body.String() != want {
+				t.Errorf("%q, want %q", w.Body, want)
+			}
+		}
+		cut := make(waitReader)
+		close(cut)
+		if w := ask(io.MultiReader(strings.NewReader("x"), cut)); w.Code != http.StatusBadRequest {
+			t.Errorf("a body cut short: %d %s", w.Code, w.Body)
+		}
+	})
+}
+
 // waitReader has nothing to read until it is closed, and then fails.
 type waitReader chan struct{}
 
