@@ -373,6 +373,8 @@ export function TopologyView({
             aria-label={t('netplane.topology.inspectLink', { link: mainCap })}
             onKeyDown={onActivate(() => onSelect({ type: 'edge', id: e.id }))}
           >
+            {/* The ring at the label can lie behind a device between the two ends: the line then still shows the focus. */}
+            <path className="np-lane-focus" d={pathD} fill="none" />
             {/* A link that the VLAN is not on is dimmed; its ring is not. */}
             <g style={{ opacity }}>
               <path d={pathD} fill="none" stroke="transparent" strokeWidth={16} />

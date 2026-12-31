@@ -524,6 +524,7 @@ describe('TopologyView', () => {
     act(() => chosen.focus());
     expect(frame(chosen)).toBe(marked);
     act(() => other.focus());
+    expect(other).toHaveFocus();
     // The frame says what is chosen, and nothing about the focus: that is the ring's, which the stylesheet shows.
     expect(frame(other)).toBe(plain);
     for (const button of screen.getAllByRole('button')) {
@@ -531,6 +532,16 @@ describe('TopologyView', () => {
       // Not in a part that is dimmed.
       expect(button.querySelector(':scope > .np-focus-ring')).toBeInTheDocument();
     }
+  });
+
+  it('tells which link is chosen, and marks the focus along the line too, as a device can cover its label', () => {
+    const { unmount } = renderView({ type: 'edge', id: 'e1' });
+    const links = () => screen.getAllByRole('button', { name: /^Inspect link/ });
+    expect(links().map((link) => link.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+    for (const link of links()) expect(link.querySelector(':scope > .np-lane-focus')).toHaveAttribute('d');
+    unmount();
+    renderView();
+    expect(links().map((link) => link.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
   });
 
   it('keeps discovery evidence on links with a VLAN overlay badge', () => {
