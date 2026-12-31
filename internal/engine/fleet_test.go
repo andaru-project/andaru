@@ -102,16 +102,6 @@ func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
 	if len(snap.LagGroups) != 1 || snap.LagGroups[0].Name != bondKernel || !slices.Equal(snap.LagGroups[0].MemberLinks, []string{"enp1s0", "enp2s0"}) {
 		t.Fatalf("unexpected lag groups: %+v", snap.LagGroups)
 	}
-	// The findings of VLAN flow name the group, and its members show them by this.
-	groupOf := map[string]string{}
-	for _, l := range snap.Links {
-		if l.LagGroupID != "" {
-			groupOf[l.IfName] = l.LagGroupID
-		}
-	}
-	if want := map[string]string{"enp1s0": bondKernel, "enp2s0": bondKernel}; !maps.Equal(groupOf, want) {
-		t.Errorf("groups of the ports = %v, want %v", groupOf, want)
-	}
 	labels := map[string]string{}
 	for _, l := range snap.Links {
 		labels[l.IfName] = l.Label

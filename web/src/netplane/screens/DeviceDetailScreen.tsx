@@ -75,20 +75,25 @@ export function DeviceDetailScreen({
   });
 
   // A refresh reads the device again and leaves the read before it running: with answers slower than the refreshes, the page
-  // would never show. An answer counts unless a later one is there.
-  const reads = useRef({ sent: 0, shown: 0 });
+  // would never show. An answer about the open device counts unless a later one is there.
+  const reads = useRef({ deviceId, sent: 0, answered: 0 });
   useEffect(() => {
+    reads.current.deviceId = deviceId;
     if (!deviceId) return;
     const read = ++reads.current.sent;
+    const counts = () => {
+      if (reads.current.deviceId !== deviceId || read < reads.current.answered) return false;
+      reads.current.answered = read;
+      return true;
+    };
     api
       .getDevice(deviceId)
       .then((res) => {
-        if (read < reads.current.shown) return;
-        reads.current.shown = read;
+        if (!counts()) return;
         setFetched({ id: deviceId, detail: res, error: null });
       })
       .catch((e) => {
-        if (read < reads.current.shown) return;
+        if (!counts()) return;
         const msg = e instanceof Error ? e.message : String(e);
         setFetched((prev) => ({
           id: deviceId,

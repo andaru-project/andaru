@@ -188,26 +188,51 @@ describe('Ingress base href routing', () => {
     expect(screen.getByRole('heading', { name: 'Third' })).toBeInTheDocument();
   });
 
+  it('keeps the word that the last refresh failed when an older answer comes', async () => {
+    const reads: Array<{ resolve(detail: DeviceDetail): void; reject(error: Error): void }> = [];
+    vi.spyOn(api, 'getDevice').mockImplementation(() => new Promise((resolve, reject) => { reads.push({ resolve, reject }); }));
+    const page = (refreshNonce: number) => (
+      <MantineProvider theme={testTheme}>
+        <MemoryRouter initialEntries={[devicePath('a')]}>
+          <DeviceDetailScreen devices={[]} state={null} topology={null} flow={null} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} refreshNonce={refreshNonce} />
+        </MemoryRouter>
+      </MantineProvider>
+    );
+    setRoutePrefix('/network');
+    const { rerender } = render(page(0));
+    await act(async () => { reads[0].resolve(detailOf('a', 'Device a')); });
+    rerender(page(1));
+    rerender(page(2));
+    await act(async () => { reads[2].reject(new Error('Too slow')); });
+    expect(screen.getByText(/Too slow/)).toBeInTheDocument();
+    await act(async () => { reads[1].resolve(detailOf('a', 'Device a')); });
+    expect(screen.getByText(/Too slow/)).toBeInTheDocument();
+  });
+
   it('shows no answer about the device that was open before', async () => {
-    const answers = new Map<string, () => void>();
+    const answers: Array<() => void> = [];
     vi.spyOn(api, 'getDevice').mockImplementation((id) => new Promise((resolve) => {
-      answers.set(id, () => resolve(detailOf(id, `Device ${id}`)));
+      answers.push(() => resolve(detailOf(id, `Device ${id}`)));
     }));
     setRoutePrefix('/network');
     window.history.replaceState({}, '', devicePath('a'));
     render(
       <MantineProvider theme={testTheme}>
         <BrowserRouter>
-          <Link to={devicePath('b')}>Next</Link>
+          <Link to={devicePath('a')}>To a</Link>
+          <Link to={devicePath('b')}>To b</Link>
           <DeviceDetailScreen devices={[]} state={null} topology={null} flow={null} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} refreshNonce={0} />
         </BrowserRouter>
       </MantineProvider>,
     );
-    await userEvent.click(screen.getByRole('link', { name: 'Next' }));
-    await act(async () => { answers.get('a')?.(); });
+    await act(async () => { answers[0](); });
+    expect(screen.getByRole('heading', { name: 'Device a' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'To b' }));
     expect(screen.queryByRole('heading', { name: 'Device a' })).not.toBeInTheDocument();
-    await act(async () => { answers.get('b')?.(); });
-    expect(screen.getByRole('heading', { name: 'Device b' })).toBeInTheDocument();
+    // Back on the first one, whose data is still there, the answer about the other comes.
+    await userEvent.click(screen.getByRole('link', { name: 'To a' }));
+    await act(async () => { answers[1](); });
+    expect(screen.getByRole('heading', { name: 'Device a' })).toBeInTheDocument();
   });
 
   it('keeps API paths on the root pinned at startup after the route changes', () => {
