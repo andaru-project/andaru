@@ -473,6 +473,44 @@ it('keeps a refusal while the apply it waits for runs, and drops it for good whe
   expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
 });
 
+it('keeps the reason of a refusal whose apply was stored, and failed', async () => {
+  routes({ 'POST /api/v1/applies': failure(503, 'REALIZE_UNAVAILABLE', 'The apply machinery is unavailable; inspect the engine journal.') });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const refused = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  rerender({ ...unapplied, applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'failed' }), apply({})] } });
+  expect(refused).toHaveTextContent('The apply machinery is unavailable');
+  expect(refused).toHaveFocus();
+});
+
+it('confirms an apply whose own request never got an answer', async () => {
+  const fetchMock = routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}), 'POST /api/v1/applies/2/confirmation': apply({ id: '2', savedVersion: '5', state: 'confirmed' }) });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  rerender(heardOf(waiting));
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeEnabled();
+  secondLater();
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
+});
+
+it('still says that the answer was lost when the connection is back and nothing started', async () => {
+  routes({ 'POST /api/v1/applies': () => Promise.reject(new TypeError('Failed to fetch')) });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await screen.findByRole('alert', { name: 'Connection lost during the apply' });
+  rerender(unapplied, false);
+  rerender(unapplied, true);
+  expect(screen.getByRole('alert', { name: 'Connection lost during the apply' })).toBeInTheDocument();
+});
+
+it('does not call the review outdated when only the shell is behind', async () => {
+  routes({ '/api/v1/applies': { ...live, unapplied: false, items: [waiting, apply({})] } });
+  show(unapplied);
+  await screen.findByText('Nothing to apply: every saved change is live.');
+  expect(screen.queryByText(/has unapplied changes since this review/)).not.toBeInTheDocument();
+});
+
 it('keeps the wait in view as the page above it changes, until the person scrolls', async () => {
   let top = 100;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top, 0, 0));
