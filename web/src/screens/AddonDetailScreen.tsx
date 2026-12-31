@@ -618,7 +618,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         <Anchor component={Link} to="/system/addons" size="sm">
           {t('addons.detail.back')}
         </Anchor>
-        <Button size="xs" variant="default" loading={resource.loading && detail !== undefined} onClick={() => void resource.reload()}>
+        <Button size="xs" variant="default" loading={resource.loading && detail !== undefined} onClick={() => { lostSave.current = false; void resource.reload(); }}>
           {t('addons.refresh')}
         </Button>
       </Group>

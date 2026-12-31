@@ -78,6 +78,8 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
       onSaved?.();
       await load();
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setDeleting(null);
       handleError(requestError);
     }
   }

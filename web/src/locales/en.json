@@ -6930,7 +6930,7 @@
   "tokens.dialog.expiryRange": "Choose an expiration date from {min} to {max}.",
   "tokens.dialog.expiryRequired": "Choose an expiration date or explicitly select no expiry.",
   "tokens.dialog.lost": "The token may have been created",
-  "tokens.dialog.lost.text": "The connection was lost before the firewall answered. Once the connection is back, reload this page in the browser. If a token named \"{name}\" is there that was not in the list before, revoke it before you try again. Its secret cannot be shown again.",
+  "tokens.dialog.lost.text": "The connection was lost before the firewall answered. Once the connection is back, reload this page in the browser and look through all tokens of {login}. If one named \"{name}\" is there that was not in the list before, revoke it before you try again. Its secret cannot be shown again.",
   "tokens.dialog.name": "Token name",
   "tokens.dialog.nameRequired": "Token name is required.",
   "tokens.dialog.noExpiry": "Token never expires",

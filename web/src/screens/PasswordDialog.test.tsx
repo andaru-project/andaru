@@ -58,3 +58,13 @@ it.each([
   await fill('violet-lemur-session-key-2026');
   expect(await screen.findByRole('alert', { name: title })).toHaveTextContent(text);
 });
+
+it('says a refusal as one after an answer was lost', async () => {
+  const onSave = vi.fn().mockRejectedValueOnce(new ApiError(0, 'DISCONNECTED', 'No answer.', [])).mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'Too common.', []));
+  render(<PasswordDialog api={new ApiClient('csrf')} user={user} selfAccountId="u1" onClose={vi.fn()} onSessionLost={vi.fn()} onSave={onSave} />);
+  await fill('violet-lemur-session-key-2026');
+  await screen.findByRole('alert', { name: 'Your password may have been changed' });
+  await userEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+  expect(await screen.findByText('Too common.')).toBeInTheDocument();
+  expect(screen.queryByText('Your password may have been changed')).not.toBeInTheDocument();
+});

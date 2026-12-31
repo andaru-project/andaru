@@ -84,6 +84,8 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
       setDeleting(null);
       await load();
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setDeleting(null);
       handleError(requestError);
     }
   }

@@ -112,7 +112,7 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
         refusedRef.current = true;
       } else {
         setLost(changeLost(requestError));
-        setError(changeLost(requestError) ? t('tokens.dialog.lost.text', { name: name.trim() }) : apiErrorMessage(requestError));
+        setError(changeLost(requestError) ? t('tokens.dialog.lost.text', { login: account.login, name: name.trim() }) : apiErrorMessage(requestError));
       }
     } finally {
       setBusy(false);

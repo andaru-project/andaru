@@ -269,3 +269,13 @@ it('keeps the dialog open while a user is saved, so that its outcome is seen', a
   await userEvent.keyboard('{Escape}');
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
+
+it('closes the question of a delete whose answer was lost, so that its notice is seen', async () => {
+  const other = { id: '11111111-1111-4111-8111-111111111111', login: 'other', displayName: 'Other', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 9, createdAt: 1, updatedAt: 1 };
+  fetchQueue(jsonResponse(200, { items: [other] }), jsonResponse(200, roles), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
+  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete other' }));
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete user' })).getByRole('button', { name: /^Delete/ }));
+  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});

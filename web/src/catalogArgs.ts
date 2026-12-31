@@ -4887,7 +4887,7 @@ export interface CatalogArgs {
   "tokens.dialog.expiryRange": { max: string | number; min: string | number };
   "tokens.dialog.expiryRequired": Record<never, never>;
   "tokens.dialog.lost": Record<never, never>;
-  "tokens.dialog.lost.text": { name: string | number };
+  "tokens.dialog.lost.text": { login: string | number; name: string | number };
   "tokens.dialog.name": Record<never, never>;
   "tokens.dialog.nameRequired": Record<never, never>;
   "tokens.dialog.noExpiry": Record<never, never>;

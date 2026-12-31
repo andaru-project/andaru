@@ -113,11 +113,14 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   async function revokeToken() {
     if (!revoke) return;
+    setError('');
     try {
       await api.revokeToken(revoke.selector);
       setRevoke(null);
       await loadTokens(accountId);
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setRevoke(null);
       handleError(requestError);
     }
   }

@@ -1489,7 +1489,7 @@ export class ApiClient {
     return { text: data, filename: filenameFromDisposition(headers.get('Content-Disposition'), 'client.ovpn') };
   }
 
-  // requestRaw gets a file. Making one changes nothing.
+  // requestRaw gets a file. Making one changes no setting, and asking for it again does no harm.
   private async requestRaw<T>(
     path: string,
     init: RequestInit,

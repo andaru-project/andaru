@@ -929,9 +929,9 @@ it('keeps what was typed, and the notice, when a lost save turns out to have bee
   expect(await screen.findByText(/changed by someone else, or by an earlier save of yours/)).toBeInTheDocument();
   expect(puts).toEqual(['"org.andaru.sample.9"', '"org.andaru.sample.9"']);
 
-  // Reset takes what is saved.
-  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
-  expect(host).toHaveValue('sample.lan');
+  // Refresh, which that text asks for, takes what is saved.
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await vi.waitFor(() => expect(host).toHaveValue('sample.lan'));
   expect(screen.queryByText(/changed by someone else/)).not.toBeInTheDocument();
 });
 
@@ -971,6 +971,7 @@ it('takes with Reset what a lost save has saved, and names no panel when the add
   await userEvent.type(host, 'third.lan');
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
   expect(host).toHaveValue('other.lan');
+  expect(screen.queryByRole('alert', { name: 'Your changes may have been saved' })).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   const notice = await screen.findByRole('alert', { name: 'Save failed' });
