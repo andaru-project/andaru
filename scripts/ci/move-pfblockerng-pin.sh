@@ -41,4 +41,4 @@ gh pr create --base main --head "$branch" --title "$title" --body "The changes i
 
 First click **Approve workflows to run**: GitHub starts no checks by itself on a pull request that a workflow opened.
 
-Green: review it and add it to the merge queue. Red: Andaru has to follow a change in pfBlockerNG; do that on this branch or in a pull request that moves the pin itself (\`AGENTS.md\`, \"pfBlockerNG\")."
+Green: review it and add it to the merge queue. Red: Andaru has to follow a change in pfBlockerNG; do that on this branch or in a pull request that moves the pin itself. A fault in pfBlockerNG, or a conflict: close this one, and the next run opens a new one (\`AGENTS.md\`, \"pfBlockerNG\")."

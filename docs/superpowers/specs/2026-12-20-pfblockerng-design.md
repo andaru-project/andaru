@@ -37,7 +37,7 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
   ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
   for it. `image/Containerfile` names that commit (`PFBLOCKERNG_COMMIT`), for every build, a release's too; Andaru
   supports no older one. A daily workflow opens a pull request that moves it to the newest of `devel`, so a change there
-  that breaks Andaru shows on that pull request alone (#947; until 2026-12-31 each build took the newest). The build
+  that breaks Andaru shows on that pull request alone (#947). The build
   prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in Core's version. Apache-2.0 code may
   be part of an AGPL-3.0-or-later image; the image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
