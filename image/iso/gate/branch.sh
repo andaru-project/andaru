@@ -16,7 +16,7 @@ set -eu
 
 repo=ghcr.io/andaru-project/andaru # what the installed box tracks; only this run resolves it to the local registry
 version=0.0.0-branch
-registry=docker.io/library/registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+registry=docker.io/library/registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
 port=5000 # the registry's, on the loopback address
 
 fail() {
