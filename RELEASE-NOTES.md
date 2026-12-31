@@ -3,9 +3,11 @@
 What a user has to know before updating, or notices after it: something to check or change first, an apply that is now
 refused, a feature that is new, gone or works differently since the last release. Pull requests add it under
 "Next release". For a release, a pull request gives that section the release's version as its heading (`## 1.2.3`), and
-the release workflow publishes the section.
+the release workflow publishes the section, up to the next line that starts with `## `.
 
 ## Next release
+
+**Install every firewall again.** A firewall with Andaru 0.5.0-a.6 or older cannot be updated to this version, because the disk is now divided differently. This version cannot restore a backup made by those versions either. Write down your settings first, install from the new ISO, and enter them again. The disk needs at least 24 GB, and 32 GB or more is recommended.
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
 

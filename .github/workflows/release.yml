@@ -63,7 +63,7 @@ jobs:
           $mapped
           EOF
           # A release without notes stops here, before anything is built.
-          sh scripts/ci/release-notes.sh "$version" >>"$GITHUB_STEP_SUMMARY"
+          sh scripts/ci/release-notes.sh "$version"
           {
             echo "version=$version"
             echo "prerelease=$prerelease"

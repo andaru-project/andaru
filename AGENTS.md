@@ -26,8 +26,9 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
 ## Release notes
 
 A pull request that changes what a user has to do before an update, or notices after it, adds that to "Next release" in
-`RELEASE-NOTES.md`, in plain sentences for users, and creates the section when the last release took it. What only
-exists since the last release has no note when it changes again.
+`RELEASE-NOTES.md`, in plain sentences for users, and creates the section when the last release took it.
+After a rebase, check that the note is still there, not in the section of a version already released. What only exists
+since the last release has no note when it changes again.
 
 ## Localization
 
