@@ -221,6 +221,10 @@ const fieldsOf = (value: unknown) => (value && typeof value === 'object' && !Arr
 // What tells the entries of a list apart, the best first: a lease by its MAC or DUID, a range by its first address.
 const entryKeys = ['id', 'username', 'name', 'mac', 'duid', 'commonName', 'ref', 'group', 'code', 'first', 'address'];
 
+// Lists inside an object whose order counts: the first UPnP rule that matches wins, the first DNS server is asked first,
+// and an add-on's list may be either.
+const orderedList = /^(acl|upstreams|settings\..+)$/;
+
 // entriesOf is a list whose entries can be told apart, by what tells them.
 function entriesOf(value: unknown) {
   if (!Array.isArray(value)) return undefined;
@@ -244,14 +248,15 @@ export interface FieldChange {
 // and into lists whose entries can be told apart. A value that it cannot go into is one change.
 export function fieldChanges(before: unknown, after: unknown, field = '', place: string[] = []): FieldChange[] {
   const whole = [{ field, place, before, after }];
-  // The first UPnP rule that matches wins, so a rule says what it does only with its place in the list.
-  if (field === 'acl') return whole;
   // The engine leaves out an empty list.
   const a = entriesOf(before ?? (entriesOf(after) && []));
   const b = entriesOf(after ?? (entriesOf(before) && []));
   if (a && b) {
     const kept = (from: typeof a, other: typeof a) => JSON.stringify([...from.keys()].filter((key) => other.has(key)));
     if (kept(a, b) !== kept(b, a)) return whole;
+    const labels = (from: typeof a) => [...from].map(([key, { name }]) => String(name ?? key));
+    // An entry that comes or goes among others has a place.
+    const order = orderedList.test(field) && kept(a, b) !== '[]' && (a.size !== b.size || [...a.keys()].some((key) => !b.has(key)));
     const changes = [...new Set([...a.keys(), ...b.keys()])]
       .filter((key) => JSON.stringify(a.get(key)) !== JSON.stringify(b.get(key)))
       .flatMap((key) => {
@@ -261,6 +266,7 @@ export function fieldChanges(before: unknown, after: unknown, field = '', place:
         const told = inside.filter((change) => change.field !== `${field}.id`);
         return told.length ? told : inside;
       });
+    if (order) changes.unshift({ field, place, before: labels(a), after: labels(b) });
     return changes.length ? changes : whole;
   }
   // So does a field.

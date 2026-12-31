@@ -184,10 +184,16 @@ it('names the country of a pfBlockerNG list where its entry changed', () => {
   expect(rows('pfBlockerNG IPv4 list Threats, changed')).toEqual([['entries › Germany › enabled', 'on', 'off']]);
 });
 
-it('shows where a new UPnP rule stands, as the first match wins', () => {
+it('shows where a new entry stands in a list whose order counts', () => {
   const [allow, deny] = [{ action: 'allow', address: '192.0.2.0/24' }, { action: 'deny', address: '192.0.2.50/32' }];
   show({ upnp: { acl: [allow] } }, { upnp: { acl: [deny, allow] } }, ['upnp', 'upnp']);
-  expect(rows('UPnP & NAT-PMP, changed')).toEqual([['acl', JSON.stringify([allow]), JSON.stringify([deny, allow])]]);
+  expect(rows('UPnP & NAT-PMP, changed')).toEqual([['acl', '192.0.2.0/24', '192.0.2.50/32, 192.0.2.0/24'], ['acl › 192.0.2.50/32 › action', 'Not set', 'deny'], ['acl › 192.0.2.50/32 › address', 'Not set', '192.0.2.50/32']]);
+  const servers = (...all: string[]) => ({ dns: { upstreams: all.map((address) => ({ address })) } });
+  show(servers('9.9.9.9', '8.8.8.8'), servers('1.1.1.1', '8.8.8.8'), ['dns', 'dns']);
+  expect(rows('DNS, changed')[0]).toEqual(['upstreams', '9.9.9.9, 8.8.8.8', '1.1.1.1, 8.8.8.8']);
+  const addon = (...names: string[]) => ({ addons: [{ id: 'org.example.app', settings: { rules: names.map((name) => ({ name })) } }] });
+  show(addon('site'), addon('api', 'site'), ['addons', 'org.example.app']);
+  expect(rows('Add-on org.example.app, changed')).toEqual([['settings › rules', 'site', 'api, site'], ['settings › rules › api › name', 'Not set', 'api']]);
 });
 
 it('lists an entry that has only its ID beside another change', () => {
@@ -195,7 +201,7 @@ it('lists an entry that has only its ID beside another change', () => {
   const after = addon([{ id: 'a', x: 2 }, { id: 'b' }]);
   after.addons[0]!.settings.certificate = 'crt_b';
   show(addon([{ id: 'a', x: 1 }]), after, ['addons', 'org.example.app']);
-  expect(rows('Add-on org.example.app, changed')).toEqual([['settings › rows › a › x', '1', '2'], ['settings › rows › b › id', 'Not set', 'b'],
+  expect(rows('Add-on org.example.app, changed')).toEqual([['settings › rows', 'a', 'a, b'], ['settings › rows › a › x', '1', '2'], ['settings › rows › b › id', 'Not set', 'b'],
     // Only an add-on's manifest says which of its settings refer to something.
     ['settings › certificate', 'Home', 'Office']]);
 });
