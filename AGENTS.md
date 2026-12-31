@@ -23,7 +23,8 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
   `gh` refuses here. It returns before the pull request lands; wait for the state `MERGED`. With a check still running
   or a review thread still open it reports success too, but the pull request only waits: it enters the queue by itself
   once that is done, so look at `isInMergeQueue`. `gh` needs the repository setting "Allow auto-merge" for this
-  (cli/cli#13398).
+  (cli/cli#13398). Never run `gh pr merge` right after a push: wait until the new commit's CI run shows on the pull
+  request, because until then GitHub may judge it by the commit before.
 - **Out of the queue but still open:** a check failed or timed out on the merged result, or it conflicts. Read the
   `merge_group` run or rebase, fix, and queue it again.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
