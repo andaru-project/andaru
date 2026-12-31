@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type EngineMessage, t } from '../i18n';
+import { t } from '../i18n';
 import { useVisiblePoll } from '../useResource';
 import {
   api,
@@ -13,6 +13,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from './api';
+import { unreadDevices } from './reading';
 import { pollSecondsRange } from './targets';
 import { buildVlanColorMap } from './vlanUtils';
 
@@ -39,13 +40,6 @@ export interface FleetDataOptions {
   canPoll?: boolean;
 }
 
-export interface UnreadTarget {
-  id: string;
-  name: string;
-  driver: string;
-  error: EngineMessage;
-}
-
 export function useFleetLookups(
   state: NetworkState | null,
   flow: VLANFlow | null,
@@ -67,14 +61,7 @@ export function useFleetLookups(
   const vlanColors = useMemo(() => buildVlanColorMap(vlans), [vlans]);
   const hasCrit = findings.some((f) => f.severity === 'crit');
   const enabledTargets = useMemo(() => targets.filter((target) => target.enabled), [targets]);
-  // Nothing was read of these since the start, so the state has no device of theirs to show as offline.
-  const unreadTargets = useMemo(
-    () => enabledTargets.flatMap(({ id, name, driver, status }): UnreadTarget[] => {
-      const error = status?.last_error;
-      return error && !devices.some((d) => d.target_id === id) ? [{ id, name: name || id, driver, error }] : [];
-    }),
-    [enabledTargets, devices],
-  );
+  const unread = useMemo(() => unreadDevices(state, flow, targets), [state, flow, targets]);
 
   return {
     devices,
@@ -86,7 +73,7 @@ export function useFleetLookups(
     vlanColors,
     hasCrit,
     enabledTargets,
-    unreadTargets,
+    unread,
   };
 }
 
@@ -126,8 +113,9 @@ export function useFleetData({
       const opts = background ? { background: true } : undefined;
       inFlight.current++;
       try {
-        const [st, topo, fl, tgts] = await Promise.all([
-          api.getState(opts),
+        // First: what it calls read is then in what is solved from the devices after it.
+        const st = await api.getState(opts);
+        const [topo, fl, tgts] = await Promise.all([
           api.getTopology(opts),
           api.getVLANFlow(opts),
           canReadTargets ? api.listTargets(opts) : Promise.resolve<TargetConfig[]>([]),
