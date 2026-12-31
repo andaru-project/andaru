@@ -176,7 +176,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` or `exempt` |
 | `cidrLimit` | `cidrLimit` | Of an IPv4 list only, with any action but `exempt`: the widest network its feeds may bring, 1 to 32, in place of `cidrLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below). An `exempt` list takes no `false` |
-| `log` | None: Andaru's own | Whether the list's rules log what they match. Left out: no, as with Andaru's own rules, since the internet's constant noise would fill the log of an inbound list. An `exempt` list takes no `true`, and an `alias` list has no rule that could log |
+| `log` | None: Andaru's own | Whether the list's rules log what they match. Left out: yes, as every group and GeoIP on pfSense (decided 2026-12-31). An `exempt` list takes no `false`, and an `alias` list has no rule that could log |
 | `entries` | `entries` | In order, each with a `kind` (`feed`, `country`, `asn`), a `ref` (the ID of a feed of the list's family, a two-letter code, or a number such as `AS64496`) and `enabled` |
 
 The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
@@ -583,7 +583,7 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
 - With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
   accepted is dropped by the default policy anyway. It still counts, and it still refuses the firewall's own
   outgoing traffic. The page says beside the setting what is filtered and what is not; it does not mention the counting.
-- Match rules only count, and log when that is on, so they stand first with every setting.
+- Match rules only count and log, so they stand first with every setting.
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 

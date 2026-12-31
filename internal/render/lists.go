@@ -84,7 +84,7 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	for _, set := range report.Sets {
 		l := List{Name: set.Name, Family: set.Family, Action: ListAlias, ID: set.List}
 		if i := slices.IndexFunc(s.IPLists, func(l pfblockerng.IPList) bool { return l.ID == set.List }); i >= 0 {
-			l.Action, l.Inbound, l.Outbound, l.Log = ListAction(s.IPLists[i].Action), s.IPLists[i].Inbound, s.IPLists[i].Outbound, s.IPLists[i].Log
+			l.Action, l.Inbound, l.Outbound, l.Log = ListAction(s.IPLists[i].Action), s.IPLists[i].Inbound, s.IPLists[i].Outbound, s.IPLists[i].Log == nil || *s.IPLists[i].Log
 		}
 		out.Sets = append(out.Sets, l)
 	}

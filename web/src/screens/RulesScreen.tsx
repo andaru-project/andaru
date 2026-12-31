@@ -177,7 +177,7 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
                   <Table.Td data-label={t('rules.column.action')}>
                     <Group gap={6} wrap="nowrap">
                       <Badge variant="light" color="gray">{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
-                      {l.log && <Badge variant="outline" color="gray">{t('rules.row.logs')}</Badge>}
+                      {l.log === false && <Badge variant="outline" color="gray">{t('rules.lists.notLogged')}</Badge>}
                     </Group>
                     {(['inbound', 'outbound'] as const).map((dir) => {
                       const rule = l[dir];

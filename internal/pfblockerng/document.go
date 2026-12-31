@@ -46,7 +46,7 @@ type IPList struct {
 	CIDRLimit  int   `json:"cidrLimit"`
 	KillStates *bool `json:"killStates"` // nil is true
 	// Log is the administrator's part, as a ListRule is: the firewall's rules log, and Core does not know it.
-	Log bool `json:"log"`
+	Log *bool `json:"log"` // nil is true
 }
 
 // familyDNS is the family of the feeds of DNS lists, as Core names their projection. The declaration does not state it.

@@ -4845,6 +4845,7 @@ export interface CatalogArgs {
   "rules.lists.intro": Record<never, never>;
   "rules.lists.link": { family: string | number; name: string | number };
   "rules.lists.match": Record<never, never>;
+  "rules.lists.notLogged": Record<never, never>;
   "rules.lists.outbound.by": Record<never, never>;
   "rules.lists.outbound.other": Record<never, never>;
   "rules.lists.ownConnections": Record<never, never>;

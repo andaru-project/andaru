@@ -64,7 +64,7 @@ export interface PfbIPList {
   cidrLimit?: number;
   // Left out: on.
   killStates?: boolean;
-  // Whether its rules write what they match to the firewall log.
+  // Whether its rules write what they match to the firewall log; left out, they do.
   log?: boolean;
 }
 
@@ -327,7 +327,7 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     entries: list?.entries ?? [],
     cidrLimit: list?.cidrLimit ?? 0,
     killStates: list?.killStates ?? true,
-    log: list?.log ?? false,
+    log: list?.log ?? true,
   };
 }
 
@@ -356,7 +356,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(d.entries.length > 0 ? { entries: d.entries } : {}),
     ...(d.action !== 'exempt' && d.family === 'ipv4' && d.cidrLimit > 0 ? { cidrLimit: d.cidrLimit } : {}),
     ...(d.action !== 'exempt' && !d.killStates ? { killStates: false } : {}),
-    ...(ruled && d.log ? { log: true } : {}),
+    ...(ruled && !d.log ? { log: false } : {}),
   };
 }
 

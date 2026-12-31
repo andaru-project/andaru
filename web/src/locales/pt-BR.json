@@ -5197,7 +5197,6 @@
   "pfb.action.exempt": "Isentar",
   "pfb.action.exempt.help": "Retira os endereços deste grupo dos seus grupos Negar e dos grupos Alias que entram no alias agregado Negar, mesmo quando a Reputação bloqueia todo o /24 deles. Endereços, redes e faixas digitados em uma Lista personalizada desses grupos continuam bloqueados, a menos que a Lista personalizada também contenha um nome de domínio. Um grupo Isentar não permite nada por si só: outras regras ainda podem bloquear um endereço. O que ele retira muda na próxima atualização após a aplicação.",
   "pfb.action.match": "Detecção",
-  "pfb.action.match.help": "Não bloqueia nem permite nada: o firewall apenas conta o tráfego correspondente.",
   "pfb.action.permit": "Permitir",
   "pfb.action.permit.help": "Permite o tráfego pelo firewall para os endereços do grupo, antes dos grupos Negar.",
   "pfb.class.deny": "Negar",

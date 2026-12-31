@@ -33,9 +33,9 @@ def put($collection; $version): {op: "replace", collection: $collection, expecte
 	({name: "gate-refused", enabled: true, action: "reject", log: true, ports: ["@refused"],
 		from: {zones: [$lan.value.zone], addresses: []}, to: {zones: ["zon_firewall"], addresses: []}}
 		| create("rules"; "refuse") + {before: $rule}),
-	# The documentation addresses are reserved ones. The list only logs, so what it matches still meets the default policy.
+	# The documentation addresses are reserved ones. The list only counts and logs, which is the default, so what it matches still meets the default policy.
 	({id: "00000000-0000-4000-8000-000000000001", name: "gate", family: "ipv4", kind: "custom", text: $wan_client} | create("pfblockerng.ipFeeds"; "feed")),
-	({name: "gate", enabled: true, family: "ipv4", action: "match", inbound: {}, log: true,
+	({name: "gate", enabled: true, family: "ipv4", action: "match", inbound: {},
 		entries: [{kind: "feed", ref: "00000000-0000-4000-8000-000000000001", enabled: true}]} | create("pfblockerng.ipLists"; "list")),
 	({place: "listsFirst", scheduledUpdates: false, updateAt: {weekday: 1, hour: 0, minute: 0}, checkText: false, blockPrivateHosts: true,
 		reservedFilter: false} | put("pfblockerng.ipSettings"; "0")),
