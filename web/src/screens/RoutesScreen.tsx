@@ -18,7 +18,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, deleteFailure, fieldErrors, saveFailure } from '../api';
+import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { t } from '../i18n';
 import type { IPsecConnection, RouteTargetKind, SavedObject, Segment, Session, StaticRoute, WireGuardInterface } from '../types';
 import { useResource } from '../useResource';
@@ -103,7 +103,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
       if (error instanceof ApiError && (error.status === 404 || error.status === 412)) {
         void resource.reload();
       }
-      setDeleteError(deleteFailure(error, t('routes.noun')));
+      setDeleteError(saveFailure(error, new Map(), t('routes.noun')));
     } finally {
       setDeleting(false);
     }

@@ -183,7 +183,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
       const fields = metricsErrors(error);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
-      setFailure(saveFailure(error, fields, t('metrics.what'), 'page'));
+      setFailure(saveFailure(error, fields, t('metrics.what')));
     } finally {
       if (mounted.current) setBusy(false);
     }

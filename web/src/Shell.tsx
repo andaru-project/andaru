@@ -40,7 +40,6 @@ import { PasswordDialog } from './screens/PasswordDialog';
 import { RolesScreen } from './screens/RolesScreen';
 import { RoutesScreen } from './screens/RoutesScreen';
 import { RulesScreen } from './screens/RulesScreen';
-import { SaveAlert } from './screens/SaveAlert';
 import { SessionScreen } from './screens/SessionScreen';
 import { TokensScreen } from './screens/TokensScreen';
 import { TrafficFlowScreen } from './screens/TrafficFlowScreen';
@@ -385,7 +384,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
       navBadges={navBadges}
     >
       <Stack>
-        {signOutError && <SaveAlert title={t('shell.signOutFailed')}>{signOutError}</SaveAlert>}
+        {signOutError && <Alert color="red" role="alert" title={t('shell.signOutFailed')}>{signOutError}</Alert>}
         {accountError && <Alert color="red" role="alert" title={t('shell.accountFailed')}>{accountError}</Alert>}
         {/* Review and apply owns these controls on its own page. */}
         {/* While disconnected, the header indicator already owns the offline state; only show server read failures while connected. */}

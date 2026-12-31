@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { ApiError, changeLost, type ApiClient } from '../api';
+import { ApiError, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal, passwordChangeFailed } from '../password';
 import { useProviderAccount } from '../providerAccount';
@@ -17,8 +17,7 @@ interface PasswordDialogProps {
 }
 
 export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLost, onSave }: PasswordDialogProps) {
-  const own = user.id === selfAccountId;
-  const consoleOnly = user.roleIds.includes('administrator') && !own;
+  const consoleOnly = user.roleIds.includes('administrator') && user.id !== selfAccountId;
   // Nobody but the root console changes a consoleOnly password, whichever account is signed in.
   const localNeeded = useProviderAccount() && !consoleOnly;
   const [currentPassword, setCurrentPassword] = useState('');
@@ -26,8 +25,6 @@ export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLos
   const [confirmation, setConfirmation] = useState('');
   // error is the engine's refusal; fieldError the form's own, on the field it is about.
   const [error, setError] = useState('');
-  // lost says that the answer was lost: the password may have been changed.
-  const [lost, setLost] = useState(false);
   const [fieldError, setFieldError] = useState<{ field: 'new' | 'confirm'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const currentRef = useRef<HTMLInputElement>(null);
@@ -48,9 +45,7 @@ export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLos
       await onSave(currentPassword, newPassword);
       onClose();
     } catch (requestError) {
-      setLost(changeLost(requestError));
-      if (changeLost(requestError)) setError(t(own ? 'users.password.lost.own.text' : 'users.password.lost.text'));
-      else await passwordChangeFailed(api, requestError, setError, onSessionLost);
+      await passwordChangeFailed(api, requestError, setError, onSessionLost);
       // The new password stays: a wrong current password (401) is typed again, and only it.
       if (requestError instanceof ApiError && requestError.status === 401) {
         setCurrentPassword('');
@@ -77,7 +72,7 @@ export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLos
             <>
               <Text size="sm">{t('users.password.rules')}</Text>
               {consoleOnly && <Alert color="yellow" role="status">{t('users.password.consoleOnly')}</Alert>}
-              {error && <Alert color={lost ? 'yellow' : 'red'} role="alert" title={lost && t(own ? 'users.password.lost.own' : 'users.password.lost')}>{error}</Alert>}
+              {error && <Alert color="red" role="alert">{error}</Alert>}
               <PasswordInput ref={currentRef} autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
               <PasswordInput ref={newRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'new' ? fieldError.message : undefined}
                 value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); setFieldError(null); }} />

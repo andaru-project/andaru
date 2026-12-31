@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
-import { render, screen, waitFor, within } from '../test/render';
+import { render, screen, within } from '../test/render';
 import userEvent from '@testing-library/user-event';
 import { RolesScreen } from './RolesScreen';
 
@@ -83,34 +83,4 @@ it.each([
     expect(Boolean(screen.queryByRole('button', { name }))).toBe(offered);
   }
   expect(Boolean(screen.queryByText('Changing roles also takes permission to manage users.'))).toBe(held === 'configuration.write');
-});
-
-it('keeps the dialog open while a role is saved, so that its outcome is seen', async () => {
-  const api = new ApiClient('csrf');
-  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities));
-  vi.spyOn(api, 'createRole').mockReturnValue(new Promise(() => {}));
-  render(<RolesScreen api={api} session={session} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
-  const dialog = within(await screen.findByRole('dialog'));
-  await userEvent.type(dialog.getByLabelText(/^Role name/), 'Other');
-  await userEvent.click(dialog.getByRole('button', { name: 'Save role draft' }));
-  for (const name of ['Cancel', 'Close']) expect(dialog.getByRole('button', { name })).toBeDisabled();
-  await userEvent.keyboard('{Escape}');
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-});
-
-it('closes the question of a delete whose answer was lost, so that its notice is seen', async () => {
-  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
-  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Delete Operator' }));
-  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete role draft' })).getByRole('button', { name: /^Delete/ }));
-  // The page is hidden from a screen reader while a dialog is open.
-  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-
-  // The next try starts without it.
-  vi.mocked(fetch).mockReturnValueOnce(new Promise(() => {}));
-  await userEvent.click(screen.getByRole('button', { name: 'Delete Operator' }));
-  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete role draft' })).getByRole('button', { name: /^Delete/ }));
-  await waitFor(() => expect(screen.queryByText('This may have been done')).not.toBeInTheDocument());
 });

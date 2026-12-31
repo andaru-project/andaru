@@ -23,7 +23,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, deleteFailure, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { bytes } from '../format';
 import { t } from '../i18n';
@@ -281,7 +281,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         setDeleteStale(true);
         void configResource.reload();
       }
-      setDeleteError(deleteFailure(error, t('openvpn.instance')));
+      setDeleteError(saveFailure(error, new Map(), t('openvpn.instance')));
     } finally {
       setDeleting(false);
     }
@@ -326,7 +326,9 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
         </Alert>
       )}
       {actionError && (
-        <SaveAlert title={t('openvpn.actionFailed')} withCloseButton onClose={() => setActionError('')}>{actionError}</SaveAlert>
+        <Alert color="red" role="alert" title={t('openvpn.actionFailed')} withCloseButton onClose={() => setActionError('')}>
+          {actionError}
+        </Alert>
       )}
       {canReadStatus && statusResource.error && (
         <Alert color="orange" role="alert" title={t('openvpn.statusUnavailable')}>

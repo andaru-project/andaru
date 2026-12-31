@@ -62,14 +62,14 @@ export function PfbGeneralScreen({ api, session, onSaved, onSessionLost }: PfbGe
       </div>
       <Loaded resource={resource} what={t('pfb.general.what')}>
         {(loaded) => <GeneralForm api={api} loaded={loaded} readSeq={readSeq} canWrite={session.capabilities.includes('configuration.write')} onSessionLost={onSessionLost}
-          onSaved={() => { onSaved(); void resource.reload(); }} onConflict={() => resource.reload()} />}
+          onSaved={() => { onSaved(); void resource.reload(); }} onConflict={() => void resource.reload()} />}
       </Loaded>
     </Stack>
   );
 }
 
 function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(): void; onConflict(): Promise<void>; onSessionLost(): void;
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;

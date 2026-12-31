@@ -6,7 +6,6 @@ import type { Session, UpgradeView } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { ReloadButton } from './ReloadButton';
-import { SaveAlert } from './SaveAlert';
 
 interface UpgradeScreenProps {
   api: ApiClient;
@@ -88,7 +87,7 @@ export function UpgradeScreen({ api, session, onFinished, onSessionLost }: Upgra
                   </Stack>
                 </Paper>
               ))}
-              {error && <SaveAlert>{error}</SaveAlert>}
+              {error && <Alert color="red" role="alert">{error}</Alert>}
               {canWrite ? (
                 <Group>
                   {/* While the questions for the latest choice load, the answers on screen may not be the ones asked. */}

@@ -50,28 +50,6 @@ const sampleRoute = {
 };
 
 describe('RoutesScreen', () => {
-  it('says that a route may be deleted already when the answer was lost', async () => {
-    fetchRoutes({
-      '/api/v1/config/routes': { state: 'saved', savedVersion: '5', items: [sampleRoute] },
-      '/api/v1/config/segments': { state: 'saved', savedVersion: '5', items: [sampleSegment] },
-      '/api/v1/config/vpn/wireguard': { state: 'saved', savedVersion: '5', items: [] },
-      '/api/v1/config/vpn/ipsec': { state: 'saved', savedVersion: '5', items: [] },
-      'DELETE /api/v1/config/routes/rte_branch': jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }),
-    });
-    render(
-      <RoutesScreen
-        api={new ApiClient('csrf')}
-        session={adminSession}
-        onSaved={vi.fn()}
-        onSessionLost={vi.fn()}
-      />,
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete route Branch Office' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Delete static route' }));
-    await userEvent.click(dialog.getByRole('button', { name: 'Delete' }));
-    expect(await dialog.findByRole('alert', { name: 'This may have been done' })).toHaveTextContent('check before you try again');
-  });
-
   it('lists static routes, creates and edits a route (including clearing optional fields), and deletes with If-Match', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();

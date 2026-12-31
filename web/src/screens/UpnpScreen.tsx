@@ -3,7 +3,7 @@ import {
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, actionFailure, saveFailure } from '../api';
+import { ApiClient, ApiError, apiErrorMessage, saveFailure } from '../api';
 import { bytes } from '../format';
 import { engineText, t } from '../i18n';
 import type { LeaseView, SavedObject, Segment, Session, Snapshot, UpnpService, UpnpStatus } from '../types';
@@ -64,8 +64,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [cleared, setCleared] = useState(false);
-  const [clearFailure, setClearFailure] = useState('');
+  const [clearMessage, setClearMessage] = useState<{ color: string; text: string } | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const formRef = useRef<HTMLFormElement>(null);
@@ -198,17 +197,16 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       return;
     }
     setClearing(true);
-    setCleared(false);
-    setClearFailure('');
+    setClearMessage(null);
     try {
       await api.clearUpnpMappings();
       if (!mounted.current) return;
-      setCleared(true);
+      setClearMessage({ color: 'green', text: t('upnp.clear.done') });
       void statusResource.reload();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (!mounted.current) return;
-      setClearFailure(actionFailure(error));
+      setClearMessage({ color: 'red', text: apiErrorMessage(error) });
     } finally {
       if (mounted.current) {
         setClearing(false);
@@ -434,8 +432,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
               )}
             </Group>
             {confirmClear && <Text size="sm" role="alert">{t('upnp.clear.warning')}</Text>}
-            {cleared && <Alert color="green" role="status" withCloseButton onClose={() => setCleared(false)}>{t('upnp.clear.done')}</Alert>}
-            {clearFailure && <SaveAlert withCloseButton onClose={() => setClearFailure('')}>{clearFailure}</SaveAlert>}
+            {clearMessage && <Alert color={clearMessage.color} role={clearMessage.color === 'red' ? 'alert' : 'status'} withCloseButton onClose={() => setClearMessage(null)}>{clearMessage.text}</Alert>}
             {statusResource.error && (connected || !status) && <Alert color="red" role="alert" title={t('upnp.mappings.unavailable')}>{statusResource.error}</Alert>}
             {!status ? (
               !statusResource.error && <Loader size="sm" aria-label={t('upnp.mappings.loading')} />

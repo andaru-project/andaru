@@ -1,11 +1,10 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClient, ApiError, reportError } from '../api';
+import { ApiClient, ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { Role, Session, User } from '../types';
 import { roleNames } from '../users';
 import { PasswordDialog } from './PasswordDialog';
-import { SaveAlert } from './SaveAlert';
 import { SingleSignOnPanel } from './SingleSignOnPanel';
 import { UserDialog } from './UserDialog';
 
@@ -32,7 +31,8 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
   const [deleting, setDeleting] = useState<User | null>(null);
 
   const handleError = useCallback((requestError: unknown) => {
-    reportError(requestError, onSessionLost, setError);
+    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
+    else setError(apiErrorMessage(requestError));
   }, [onSessionLost]);
 
   const load = useCallback(async () => {
@@ -84,8 +84,6 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
       setDeleting(null);
       await load();
     } catch (requestError) {
-      // Its notice is on the page, behind the question.
-      setDeleting(null);
       handleError(requestError);
     }
   }
@@ -95,7 +93,7 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
   const hasActions = (user: User) => canManage || (user.id === session.account.id && hasPassword(user));
   const accounts = (
     <Stack>
-      {error && <SaveAlert title={t('users.failed')}>{error}</SaveAlert>}
+      {error && <Alert color="red" role="alert" title={t('users.failed')}>{error}</Alert>}
       {loading ? <Loader aria-label={t('users.loading')} /> : users.length === 0 ? <Alert role="status">{t('users.empty')}</Alert> : (
         <ScrollArea>
           <Table className="data-table" striped highlightOnHover>

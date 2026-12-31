@@ -7,7 +7,6 @@ import { someNames } from '../pfbCountries';
 import { endOf, useUnlocks } from '../pfbState';
 import { pfbUnlockDefault, pfbUnlockDurations, type PfbUnlock, type PfbUnlockDuration } from '../pfblockerng';
 import { Loaded } from './Loaded';
-import { SaveAlert } from './SaveAlert';
 
 const firstRows = 20;
 
@@ -106,7 +105,7 @@ export function UnlocksSection({ api, shown, canChange, onSessionLost, ref }: { 
                     </div>
                   </form>
                 )}
-                {error && <SaveAlert title={t('pfb.unlocks.notChanged')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</SaveAlert>}
+                {error && <Alert color="red" role="alert" title={t('pfb.unlocks.notChanged')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
                 {data.queued && <Alert color="yellow" role="status" title={t('pfb.unlocks.queued.title')}>{t('pfb.unlocks.queued.text')}</Alert>}
                 {unlocks.length === 0 ? !resource.error && <Text size="sm" c="dimmed">{t('pfb.unlocks.none')}</Text> : (
                   <ScrollArea>

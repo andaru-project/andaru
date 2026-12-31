@@ -1,10 +1,9 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClient, ApiError, reportError } from '../api';
+import { ApiClient, ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { Role, SavedObject, Session } from '../types';
 import { RoleDialog } from './RoleDialog';
-import { SaveAlert } from './SaveAlert';
 
 interface RolesScreenProps { api: ApiClient; session: Session; onSaved?(): void; onSessionLost(): void }
 
@@ -31,7 +30,8 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
   const [error, setError] = useState('');
 
   const handleError = useCallback((requestError: unknown) => {
-    reportError(requestError, onSessionLost, setError);
+    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
+    else setError(apiErrorMessage(requestError));
   }, [onSessionLost]);
 
   const load = useCallback(async () => {
@@ -72,15 +72,12 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
 
   async function deleteRole() {
     if (!deleting) return;
-    setError('');
     try {
       await api.deleteRole(deleting.value.id, deleting.version);
       setDeleting(null);
       onSaved?.();
       await load();
     } catch (requestError) {
-      // Its notice is on the page, behind the question.
-      setDeleting(null);
       handleError(requestError);
     }
   }
@@ -93,7 +90,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
         {t('roles.notice.text')}
       </Alert>
       {savesConfiguration && !canWrite && <Text c="dimmed" size="sm">{t('roles.needsUsersManage')}</Text>}
-      {error && <SaveAlert title={t('roles.failed')}>{error}</SaveAlert>}
+      {error && <Alert color="red" role="alert" title={t('roles.failed')}>{error}</Alert>}
       {canReadSaved && canReadLive && <Group><Badge color={active ? 'green' : 'yellow'}>{active ? t('roles.match') : t('roles.mismatch')}</Badge><Text size="sm">{t('roles.savedVersion', { version: savedVersion || t('roles.unavailable') })}</Text></Group>}
       {loading ? <Loader aria-label={t('roles.loading')} /> : (
         <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>{t('roles.column.role')}</Table.Th><Table.Th>{t('roles.column.saved')}</Table.Th><Table.Th>{t('roles.column.live')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead><Table.Tbody>{(canReadSaved ? saved : live.map((role) => ({ value: role, version: '' }))).map((item) => {
