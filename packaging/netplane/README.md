@@ -9,7 +9,8 @@ binary in the release, in `netplane-<version>-linux-<architecture>-licenses.tar.
 
 ## Run
 
-In a directory of its own, outside any repository: it holds the token.
+In a directory of its own, outside any repository: it holds the token. For `<version>`, take the newest one of the
+[releases](https://github.com/andaru-project/andaru/releases), without its `v`.
 
 ```sh
 mkdir -p ~/netplane && cd ~/netplane
@@ -23,7 +24,7 @@ echo 'PFSENSE_API_KEY=...' >>secrets.env   # one line per ${NAME} in netplane.ya
 docker run -d --name netplane -p 8099:8099 \
   -v "$PWD/netplane.yaml:/config/netplane.yaml:ro" \
   --env-file secrets.env \
-  ghcr.io/andaru-project/netplane:latest
+  ghcr.io/andaru-project/netplane:<version>
 ```
 
 Then open `http://<host>:8099/` and sign in with the token from `secrets.env`. `podman` takes the same arguments; on a
@@ -60,17 +61,17 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 `netplane backup` writes the targets of `netplane.yaml`, with their secrets, to a file encrypted with a passphrase of
 at least 12 characters. `netplane restore` turns such a file back into a configuration file and an env file. Andaru
 uses the same format, so a backup made here can be restored on an Andaru firewall (**System › Backups**), and `restore`
-reads an Andaru backup that includes the Netplane devices.
+reads an Andaru backup that includes the Netplane devices. Both commands need a version after 0.5.0-a.6.
 
 ```sh
 # From the directory of the steps above. The passphrase is typed, and read from the environment.
 read -rs NETPLANE_BACKUP_PASSPHRASE && export NETPLANE_BACKUP_PASSPHRASE
 docker run --rm --user "$(id -u):$(id -g)" --env-file secrets.env -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:<version> \
   backup --config /work/netplane.yaml --output /work/netplane.age
 
 docker run --rm --user "$(id -u):$(id -g)" -e NETPLANE_BACKUP_PASSPHRASE \
-  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:latest \
+  -v "$PWD:/work" --entrypoint /usr/bin/netplane ghcr.io/andaru-project/netplane:<version> \
   restore --input /work/netplane.age --config /work/restored.yaml --env-file /work/restored.env
 ```
 
