@@ -64,6 +64,7 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('')).toBeUndefined();
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
+  expect(at('/pfblockerng/hooks/0/content')).toBeUndefined();
   expect(at('/links/0', 'X', saved, ['configuration.read'])).toEqual({ text: 'Network › Interfaces › WAN', to: undefined });
   for (const path of ['/segments/0', '/management/ssh', '/addons/0']) expect(at(path, 'X', saved, ['configuration.read'])?.to).toBeUndefined();
 });

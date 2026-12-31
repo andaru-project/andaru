@@ -175,10 +175,10 @@ describe('PfbIPScreen', () => {
     expect((await screen.findByRole('heading', { name: 'Temporary unlocks' })).id).toBe('pfb-unlocks');
   });
 
-  it('opens on the tab that a page links to', async () => {
+  it.each([['reputation', 'Reputation'], ['geoip', 'GeoIP']])('opens on the tab that a page links to: %s', async (tab, name) => {
     routes();
-    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?tab=reputation');
-    expect(await screen.findByRole('tab', { name: 'Reputation', selected: true })).toBeInTheDocument();
+    renderIP(allCaps, vi.fn(), `/pfblockerng/ip?tab=${tab}`);
+    expect(await screen.findByRole('tab', { name, selected: true })).toBeInTheDocument();
   });
 
   it('offers an unlock to whoever may apply, not to whoever may only write', async () => {
