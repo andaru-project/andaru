@@ -125,7 +125,7 @@ func logged(ask func(context.Context) ([]byte, error), who string, log *slog.Log
 	last.Store("")
 	return func(ctx context.Context) ([]byte, error) {
 		text, err := ask(ctx)
-		if ctx.Err() != nil { // the scraper left
+		if errors.Is(ctx.Err(), context.Canceled) { // the scraper left
 			return text, err
 		}
 		failure := ""

@@ -223,11 +223,12 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 }
 
 // nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters), and adds what pfb
-// answers, pfBlockerNG's metrics, to its answer. When pfBlockerNG does not answer, node_exporter's are served alone: its systemd collector says
-// whether the service runs.
+// answers, pfBlockerNG's metrics, to its answer. When pfBlockerNG has not answered pfBlockerNGWait after the scrape came,
+// node_exporter's are served alone: its systemd collector says whether the service runs.
 func nodeProxy(address string, pfb func(context.Context) ([]byte, error), log *slog.Logger) http.Handler {
 	transport := proxyTransport()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := time.Now().Add(pfBlockerNGWait) // node_exporter's time counts too: the scraper waits for both
 		target := &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.URL.RawQuery}
 		p := proxy(target, transport, "node_exporter", log)
 		rewrite := p.Rewrite
@@ -241,7 +242,9 @@ func nodeProxy(address string, pfb func(context.Context) ([]byte, error), log *s
 			if node.StatusCode != http.StatusOK {
 				return nil
 			}
-			text, err := pfb(r.Context())
+			ctx, cancel := context.WithDeadline(r.Context(), limit)
+			defer cancel()
+			text, err := pfb(ctx)
 			if err != nil {
 				return nil
 			}

@@ -150,7 +150,7 @@ describe('metricsEdit', () => {
       'http://192.168.10.1:9100/metrics', 'http://[fd00::1]:9100/metrics', 'http://192.168.10.5:9100/metrics',
     ]);
     expect(metricsUrls({ ...stored, certificate: 'crt_1', port: 9443 }, snapshot.value.segments, vips)[0]).toBe('https://192.168.10.1:9443/metrics');
-    expect(metricsUrls({ ...stored, nodeExporter: false }, snapshot.value.segments, vips)).toHaveLength(3);
+    expect(metricsUrls({ ...stored, nodeExporter: false }, snapshot.value.segments, vips)).toEqual(metricsUrls(stored, snapshot.value.segments, vips));
     expect(metricsUrls({ ...stored, enabled: false }, snapshot.value.segments, vips)).toEqual([]);
   });
 

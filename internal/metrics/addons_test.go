@@ -186,6 +186,24 @@ func TestPfBlockerNGNotAfterARefusal(t *testing.T) {
 	}
 }
 
+// The wait for pfBlockerNG counts from the scrape, not from node_exporter's answer: the scraper waits for both.
+func TestPfBlockerNGWaitCountsFromTheScrape(t *testing.T) {
+	var asked time.Time
+	node := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = time.Now() }))
+	defer node.Close()
+	called := false
+	get(t, nodeProxy(node.Listener.Addr().String(), func(ctx context.Context) ([]byte, error) {
+		called = true
+		if limit, ok := ctx.Deadline(); !ok || limit.After(asked.Add(pfBlockerNGWait)) {
+			t.Errorf("limit %s, node_exporter asked at %s", limit, asked)
+		}
+		return nil, nil
+	}, quiet), "GET", "/metrics", nil)
+	if !called {
+		t.Error("pfBlockerNG was not asked")
+	}
+}
+
 // A failure is logged once until it changes or ends, and not when the scraper left.
 func TestAFailureIsLoggedOnce(t *testing.T) {
 	var out bytes.Buffer
@@ -193,12 +211,14 @@ func TestAFailureIsLoggedOnce(t *testing.T) {
 	ask := logged(func(context.Context) ([]byte, error) { return nil, failure }, "pfBlockerNG", slog.New(slog.NewTextHandler(&out, nil)))
 	left, leave := context.WithCancel(t.Context())
 	leave()
+	late, end := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer end()
 	down, slow := errors.New("down"), errors.New("slow")
 	for i, step := range []struct {
 		ctx   context.Context
 		err   error
 		lines int
-	}{{t.Context(), nil, 0}, {left, down, 0}, {t.Context(), down, 1}, {t.Context(), down, 1}, {t.Context(), slow, 2}, {t.Context(), nil, 2}, {t.Context(), slow, 3}} {
+	}{{t.Context(), nil, 0}, {left, down, 0}, {t.Context(), down, 1}, {t.Context(), down, 1}, {t.Context(), slow, 2}, {t.Context(), nil, 2}, {late, slow, 3}} {
 		failure = step.err
 		if _, err := ask(step.ctx); !errors.Is(err, step.err) {
 			t.Fatalf("step %d: %v", i, err)
