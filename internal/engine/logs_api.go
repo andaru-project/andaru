@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/render"
@@ -106,7 +109,32 @@ type logEntry struct {
 	Priority   int    `json:"priority"`
 	Identifier string `json:"identifier"`
 	Message    string `json:"message"`
+	// Firewall is what an entry of the firewall log says in fields; nil for one without them.
+	Firewall *firewallEntry `json:"firewall,omitempty"`
 }
+
+// firewallEntry is a packet as the firewall log's reader saw it (internal/firewalllog/entry.go), as far as it could read
+// it, or how many packets are missing at this place.
+type firewallEntry struct {
+	Action string `json:"action,omitempty"`
+	// Rule is the ID of what decided: a rule, a port forward or a chain's default policy ("policy:input").
+	Rule string `json:"rule,omitempty"`
+	// RuleName is the name the rule or port forward has now, not when the packet came.
+	RuleName        string `json:"ruleName,omitempty"`
+	Direction       string `json:"direction,omitempty"`
+	InterfaceIn     string `json:"interfaceIn,omitempty"`
+	InterfaceOut    string `json:"interfaceOut,omitempty"`
+	Source          string `json:"source,omitempty"`
+	Destination     string `json:"destination,omitempty"`
+	Protocol        string `json:"protocol,omitempty"`
+	SourcePort      *int   `json:"sourcePort,omitempty"`
+	DestinationPort *int   `json:"destinationPort,omitempty"`
+	Lost            *int   `json:"lost,omitempty"`
+}
+
+// firewallFields are the journal's fields of a firewallEntry, for journalctl's --output-fields.
+const firewallFields = ",ANDARU_ACTION,ANDARU_RULE,ANDARU_DIRECTION,ANDARU_DEVICE,ANDARU_DEVICE_OUT,ANDARU_SOURCE,ANDARU_DESTINATION," +
+	"ANDARU_PROTOCOL,ANDARU_SOURCE_PORT,ANDARU_DESTINATION_PORT,ANDARU_LOST"
 
 type logsPage struct {
 	Items      []logEntry `json:"items"`
@@ -145,36 +173,50 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 	entries := []logEntry{}
 	cursor := ""
 	for scanner.Scan() && len(entries) < limit {
-		var raw struct {
-			Cursor     string          `json:"__CURSOR"`
-			Realtime   string          `json:"__REALTIME_TIMESTAMP"`
-			Priority   json.RawMessage `json:"PRIORITY"`
-			Identifier json.RawMessage `json:"SYSLOG_IDENTIFIER"`
-			Unit       json.RawMessage `json:"_SYSTEMD_UNIT"`
-			Message    json.RawMessage `json:"MESSAGE"`
-		}
+		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(scanner.Bytes(), &raw); err != nil {
 			return nil, "", fmt.Errorf("journalctl: %w", err)
 		}
-		micros, err := strconv.ParseInt(raw.Realtime, 10, 64)
-		if err != nil {
-			return nil, "", fmt.Errorf("journalctl: an entry's time %q", raw.Realtime)
+		field := func(name string) string { return journalText(raw[name]) }
+		number := func(name string) *int {
+			if n, err := strconv.Atoi(field(name)); err == nil {
+				return &n
+			}
+			return nil
 		}
-		priority, err := strconv.Atoi(journalText(raw.Priority))
+		micros, err := strconv.ParseInt(field("__REALTIME_TIMESTAMP"), 10, 64)
+		if err != nil {
+			return nil, "", fmt.Errorf("journalctl: an entry's time %q", field("__REALTIME_TIMESTAMP"))
+		}
+		priority, err := strconv.Atoi(field("PRIORITY"))
 		if err != nil || priority < 0 || priority > 7 {
 			priority = 6 // journald's default when a program gives none
 		}
-		identifier := journalText(raw.Identifier)
-		if identifier == "" {
-			identifier = journalText(raw.Unit)
+		identifier := cmp.Or(field("SYSLOG_IDENTIFIER"), field("_SYSTEMD_UNIT"))
+		firewall := &firewallEntry{
+			Action:          field("ANDARU_ACTION"),
+			Rule:            field("ANDARU_RULE"),
+			Direction:       field("ANDARU_DIRECTION"),
+			InterfaceIn:     field("ANDARU_DEVICE"),
+			InterfaceOut:    field("ANDARU_DEVICE_OUT"),
+			Source:          field("ANDARU_SOURCE"),
+			Destination:     field("ANDARU_DESTINATION"),
+			Protocol:        field("ANDARU_PROTOCOL"),
+			SourcePort:      number("ANDARU_SOURCE_PORT"),
+			DestinationPort: number("ANDARU_DESTINATION_PORT"),
+			Lost:            number("ANDARU_LOST"),
+		}
+		if *firewall == (firewallEntry{}) {
+			firewall = nil
 		}
 		entries = append(entries, logEntry{
 			Time:       time.UnixMicro(micros).UTC().Format(time.RFC3339Nano),
 			Priority:   priority,
 			Identifier: identifier,
-			Message:    redact.Text(journalText(raw.Message), redact.Known()),
+			Message:    redact.Text(field("MESSAGE"), redact.Known()),
+			Firewall:   firewall,
 		})
-		cursor = raw.Cursor
+		cursor = field("__CURSOR")
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, "", fmt.Errorf("journalctl: %w", err)
@@ -205,8 +247,9 @@ func journalText(raw json.RawMessage) string {
 }
 
 // serveLogs answers GET /api/v1/logs: one source's entries, newest first, between since and until, a page of limit
-// at a time; cursor continues from a page's last entry towards older ones.
-func serveLogs(w http.ResponseWriter, r *http.Request) {
+// at a time; cursor continues from a page's last entry towards older ones. ruleNames gives a firewall entry its rule's
+// name.
+func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Context) (map[string]string, error)) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	invalid := func() { writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(logsQueryInvalid)) }
 	if err != nil {
@@ -237,8 +280,11 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	args := []string{"--no-pager", "--quiet", "--output=json", "--reverse", "--lines=" + strconv.Itoa(limit),
-		"--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT"}
+	fields := "--output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT"
+	if query.Get("source") == "firewall" {
+		fields += firewallFields
+	}
+	args := []string{"--no-pager", "--quiet", "--output=json", "--reverse", "--lines=" + strconv.Itoa(limit), fields}
 	var bounds [2]time.Time
 	for i, bound := range []string{"since", "until"} {
 		if raw := query.Get(bound); raw != "" {
@@ -285,9 +331,41 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 	}); i >= 0 {
 		entries = entries[:i]
 	}
+	if actor, _ := actorFromRequest(r); ruleNames != nil && query.Get("source") == "firewall" && hasCapability(actor, authz.ConfigurationRead) {
+		names, err := ruleNames(ctx)
+		if err != nil {
+			slog.ErrorContext(r.Context(), "the firewall log's rules have no names", "error", err)
+		}
+		for _, e := range entries {
+			if e.Firewall != nil {
+				e.Firewall.RuleName = names[e.Firewall.Rule]
+			}
+		}
+	}
 	page := logsPage{Items: entries}
 	if len(entries) == limit {
 		page.NextCursor = cursor
 	}
 	writeJSON(w, r, http.StatusOK, page)
+}
+
+// savedRuleNames are the names the saved configuration gives its rules and port forwards, by ID.
+func savedRuleNames(store *config.Store) func(context.Context) (map[string]string, error) {
+	return func(ctx context.Context) (map[string]string, error) {
+		names := map[string]string{}
+		for _, collection := range []config.Collection{config.CollectionRules, config.CollectionPortForwards} {
+			list, err := store.List(ctx, collection)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range list.Items {
+				var rule struct{ ID, Name string }
+				if err := json.Unmarshal(item.Value, &rule); err != nil {
+					return nil, err
+				}
+				names[rule.ID] = rule.Name
+			}
+		}
+		return names, nil
+	}
 }

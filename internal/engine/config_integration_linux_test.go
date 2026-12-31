@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -848,7 +849,7 @@ func TestServiceRoutesMatchTheContract(t *testing.T) {
 
 // The NAT lists are served exactly as the rules are.
 func TestNATListRoutes(t *testing.T) {
-	h, _ := configurationFixture(t)
+	h, store := configurationFixture(t)
 	expect := func(w *httptest.ResponseRecorder, status int) {
 		t.Helper()
 		if w.Code != status {
@@ -878,6 +879,13 @@ func TestNATListRoutes(t *testing.T) {
 		`{"name":"o","enabled":true,"zone":"`+zone+`","external":"203.0.113.20","internal":"192.0.2.30","destination":[]}`, "")))
 	if !strings.HasPrefix(o, "oto_") {
 		t.Fatalf("1:1 id %q", o)
+	}
+	// The firewall log names a port forward and a rule as they are saved.
+	w = configCall(h, "POST", "/api/v1/config/rules", `{"name":"Allow in","enabled":true,"action":"accept","from":{"zones":["`+zone+`"],"addresses":[]},"to":{"zones":["zon_firewall"],"addresses":[]},"ports":[],"log":true}`, "")
+	expect(w, 201)
+	names, e := savedRuleNames(store)(t.Context())
+	if want := map[string]string{a: "a", b: "b", valueID(t, apiObject(t, w)): "Allow in"}; e != nil || !maps.Equal(names, want) {
+		t.Fatalf("names %v %v, want %v", names, e, want)
 	}
 	// The whole snapshot, NAT lists included, still matches the served schema.
 	rawSchema := configCall(h, "GET", "/api/v1/schema", "", "")

@@ -1,13 +1,13 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
+import { answered, fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
-import type { Session } from '../types';
+import type { FirewallLogEntry, LogEntry, Session } from '../types';
 import { LogsScreen } from './LogsScreen';
 
 const session = (capabilities: string[]): Session => ({
@@ -37,6 +37,89 @@ it('reads a source newest first and pages to older entries by the server cursor'
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
   expect(await screen.findByText('andaru drop rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.queryByText('apply failed')).not.toBeInTheDocument();
+});
+
+const packet = (firewall: FirewallLogEntry, message = 'andaru drop raw line') => ({ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'andaru-firewall', message, firewall });
+const tcp: FirewallLogEntry = { action: 'drop', rule: 'rul_1', ruleName: 'Block SSH', direction: 'input', interfaceIn: 'ens18', source: '198.51.100.7', destination: '203.0.113.9', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
+
+// What each entry's row says, after its time.
+async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'configuration.read']) {
+  fetchRoutes({
+    '/api/v1/logs?source=andaru': { items: [] },
+    '/api/v1/logs?source=firewall': { items },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [{ id: 'lnk_1', name: 'WAN', kind: 'ethernet', enabled: true }, { id: 'lnk_2', name: 'LAN', kind: 'ethernet', enabled: true }], segments: [], zones: [] } },
+    '/api/v1/config/pki/cas': { items: [] },
+    '/api/v1/preview/network': { resolved: [{ link: 'lnk_1', interface: 'ens18' }, { link: 'lnk_2', interface: 'ens19' }], findings: [] },
+  });
+  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  await userEvent.click(await screen.findByLabelText('Source', { selector: 'input' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
+  await screen.findByRole('table');
+  await answered();
+  return screen.getAllByRole('row').slice(1);
+}
+
+it('says in words what the firewall did with a packet', async () => {
+  const rows = await firewallRows([
+    packet(tcp),
+    packet({ ...tcp, action: 'reject', direction: 'forward', interfaceIn: 'ens19', interfaceOut: 'ens18', protocol: 'ICMPv6', sourcePort: undefined, destinationPort: undefined, source: '2001:db8::7', destination: '2001:db8:1::9' }),
+    packet({ ...tcp, action: 'accept', interfaceIn: 'wg0', protocol: '47', destinationPort: undefined }),
+    packet({ ...tcp, action: 'translate', rule: 'pfw_1', ruleName: 'Web server', direction: 'prerouting', destinationPort: 443 }),
+    packet({ ...tcp, rule: 'policy:input', ruleName: undefined, destinationPort: 0 }),
+    packet({ action: 'drop', rule: 'policy:forward', direction: 'forward', interfaceIn: 'ens18', interfaceOut: 'ens19' }),
+  ]);
+  const cells = rows.map((row) => within(row).getAllByRole('cell')[1]);
+  expect(cells[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · WAN to this firewall · rule Block SSH');
+  expect(cells[1]).toHaveTextContent('Rejected2001:db8::7 to 2001:db8:1::9 · ICMPv6 · LAN to WAN · rule Block SSH');
+  // An interface that no link of the configuration has keeps the kernel's name.
+  expect(cells[2]).toHaveTextContent('Allowed198.51.100.7 to 203.0.113.9 · protocol 47 · wg0 to this firewall · rule Block SSH');
+  expect(cells[3]).toHaveTextContent('Redirected198.51.100.7 to 203.0.113.9 · TCP 443 · from WAN · port forward Web server');
+  expect(cells[4]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 0 · WAN to this firewall · default policy');
+  // A packet cut short has no addresses.
+  expect(cells[5]).toHaveTextContent(/^BlockedWAN to LAN · default policy$/);
+  expect(within(rows[0]).getByRole('link', { name: 'Block SSH' })).toHaveAttribute('href', '/firewall/rules');
+  expect(within(rows[3]).getByRole('link', { name: 'Web server' })).toHaveAttribute('href', '/firewall/nat');
+  expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
+  expect(screen.getByText(/are shown by the names they have now/)).toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
+});
+
+it('opens the raw line of one firewall entry under what it says', async () => {
+  const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);
+  expect(screen.queryByText('andaru drop rul_1 IN=ens18')).not.toBeInTheDocument();
+  const button = within(rows[0]).getByRole('button', { name: /^Raw line, .*17:00/ });
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(button);
+  expect(button).toHaveAttribute('aria-expanded', 'true');
+  expect(within(rows[0]).getByText('andaru drop rul_1 IN=ens18')).toBeInTheDocument();
+  expect(screen.queryByText('andaru drop rul_1 IN=ens19')).not.toBeInTheDocument();
+  await userEvent.click(button);
+  expect(screen.queryByText('andaru drop rul_1 IN=ens18')).not.toBeInTheDocument();
+});
+
+it('names a deleted rule by its ID, and says how many packets are missing', async () => {
+  const rows = await firewallRows([
+    packet({ ...tcp, ruleName: undefined }),
+    packet({ ...tcp, action: 'translate', rule: 'pfw_1', ruleName: undefined, direction: 'prerouting' }),
+    { ...packet({ lost: 12 }, 'packets not logged: 12'), priority: 4 },
+    { ...packet({ lost: 1 }, 'packets not logged: 1'), priority: 4 },
+    { time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'andaru-firewall', message: 'a line without fields' },
+  ]);
+  expect(rows[0]).toHaveTextContent('· deleted rule rul_1');
+  expect(rows[1]).toHaveTextContent('· deleted port forward pfw_1');
+  expect(within(rows[0]).queryByRole('link')).not.toBeInTheDocument();
+  expect(rows[2]).toHaveTextContent('Warning12 packets were not logged here');
+  expect(within(rows[2]).queryByRole('button')).not.toBeInTheDocument();
+  expect(rows[3]).toHaveTextContent('Warning1 packet was not logged here');
+  expect(rows[4]).toHaveTextContent('a line without fields');
+  expect(within(rows[4]).queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('shows IDs and the kernel\'s interface names to an account that may only read logs', async () => {
+  const rows = await firewallRows([packet({ ...tcp, ruleName: undefined })], ['logs.read']);
+  expect(rows[0]).toHaveTextContent('Blocked198.51.100.7 to 203.0.113.9 · TCP 22 · ens18 to this firewall · rule rul_1');
+  expect(rows[0]).not.toHaveTextContent('deleted');
+  expect(screen.queryByText(/are shown by the names they have now/)).not.toBeInTheDocument();
 });
 
 const region = (name: string) => within(screen.getByRole('region', { name }));

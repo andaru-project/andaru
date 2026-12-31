@@ -423,6 +423,25 @@ export interface LogEntry {
   priority: number;
   identifier: string;
   message: string;
+  firewall?: FirewallLogEntry;
+}
+
+// What an entry of the firewall log says in fields, as far as the packet could be read.
+export interface FirewallLogEntry {
+  action?: string;
+  // The ID of what decided: a rule (rul_…), a port forward (pfw_…) or a default policy (policy:input, policy:forward).
+  rule?: string;
+  // The name it has now.
+  ruleName?: string;
+  direction?: string;
+  interfaceIn?: string;
+  interfaceOut?: string;
+  source?: string;
+  destination?: string;
+  protocol?: string;
+  sourcePort?: number;
+  destinationPort?: number;
+  lost?: number;
 }
 
 export interface LogSettings {
