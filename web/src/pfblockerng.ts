@@ -11,7 +11,7 @@ export type PfbAction = 'deny' | 'permit' | 'match' | 'alias' | 'exempt';
 export type PfbClass = 'deny' | 'permit' | 'match' | 'native';
 export type PfbEvery = 'never' | '1h' | '2h' | '3h' | '4h' | '6h' | '8h' | '12h' | 'daily' | 'weekly';
 export type PfbFormat = 'auto' | 'regex' | 'rsync';
-export type PfbFeedState = 'enabled' | 'hold' | 'flex';
+export type PfbFeedState = 'enabled' | 'hold';
 export type PfbPlace = 'listsFirst' | 'ownBeforeDeny' | 'ownFirst';
 
 // A quarter hour of the week; weekday 1 is Monday.
@@ -29,7 +29,10 @@ export interface PfbFeed {
   family: PfbFamily;
   kind: 'download' | 'custom';
   catalogFeed?: string;
-  state?: PfbFeedState;
+  // flex, of a configuration saved before the two settings below, stands for both but for one that is given.
+  state?: PfbFeedState | 'flex';
+  skipCertificateCheck?: boolean;
+  allowOldTls?: boolean;
   // How often it is downloaded, or how often the domain names of a Custom Source are looked up.
   update?: { every: PfbEvery; at?: PfbSlot };
   downloadFrom?: string;
@@ -163,7 +166,7 @@ export const pfbActions: PfbAction[] = ['deny', 'permit', 'match', 'alias', 'exe
 export const pfbClasses: PfbClass[] = ['deny', 'permit', 'match', 'native'];
 export const pfbEvery: PfbEvery[] = ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'];
 export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'rsync'];
-export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex'];
+export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold'];
 export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst'];
 
 // The one folder local feeds may be read from.
@@ -171,6 +174,9 @@ export const localFeeds = 'file:///var/lib/andaru/pfblockerng/feeds/';
 
 // A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
+
+// hasCredentials says whether the feed of a form is saved with credentials.
+export const hasCredentials = (d: PfbFeedDraft) => signsIn(d) && d.signIn && d.credential !== '';
 
 // latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
 export function latestCheck(status: PfbStatus | undefined, list: PfbIPList): string {
@@ -247,7 +253,8 @@ export function combinedEntries(counters: FirewallCounters | undefined, c: PfbCl
 
 export interface PfbRuleDraft { on: boolean; zones: string[]; addresses: string[]; not: boolean; ports: string[] }
 export interface PfbHeaderDraft { key: number; name: string; value: string }
-export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'update'>> {
+export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'update' | 'state'>> {
+  state: PfbFeedState;
   every: PfbEvery;
   ownTime: boolean;
   at: PfbSlot;
@@ -285,11 +292,20 @@ function everyOf(feed: PfbFeed | undefined, kind: PfbFeed['kind']): PfbEvery {
   return every && every !== 'never' ? every : 'weekly';
 }
 
+export const weakTlsSettings = ['skipCertificateCheck', 'allowOldTls'] as const;
+
+// weakTls is which of the two settings for a server without a valid certificate, or without newer TLS, act on a feed. Neither
+// goes with credentials.
+export function weakTls(feed: PfbFeed | undefined) {
+  const flex = feed?.state === 'flex' && !feed.credential;
+  return { skipCertificateCheck: feed?.skipCertificateCheck ?? flex, allowOldTls: feed?.allowOldTls ?? flex };
+}
+
 // feedDraftOf is the form of a feed, or of a new one of family, whose ID is made here so that lists can take it in the same save.
 export function feedDraftOf(feed: PfbFeed | undefined, family: PfbFamily, kind: PfbFeed['kind'] = 'download'): PfbFeedDraft {
   return {
     id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
-    state: feed?.state ?? 'enabled', every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
+    state: feed?.state === 'hold' ? 'hold' : 'enabled', ...weakTls(feed), every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
     downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
     userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
     script: feed?.script ?? '', shipped: false, text: feed?.text ?? '',
@@ -359,10 +375,11 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const update = { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) };
   const script = d.script ? { script: d.script } : {};
   if (d.kind === 'custom') return { ...base, ...(holdsNames(d.text) ? { update } : {}), ...script, text: d.text };
-  const signs = signsIn(d) && d.signIn && d.credential !== '';
+  const signs = hasCredentials(d);
   const headers = d.headers.filter(isSentHeader);
   return {
-    ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state, update, source: d.source.trim(), format: d.format,
+    ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state,
+    ...(d.skipCertificateCheck && !signs ? { skipCertificateCheck: true } : {}), ...(d.allowOldTls && !signs ? { allowOldTls: true } : {}), update, source: d.source.trim(), format: d.format,
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
     ...(signs ? { credential: d.credential } : {}),
     ...(signs && d.userField ? { userField: d.userField } : {}),
@@ -445,7 +462,7 @@ export function listErrors(error: unknown, index: number, entries: PfbEntry[], a
   });
 }
 
-const feedField = /^(name|description|state|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text)(?:\/|$)/;
+const feedField = /^(name|description|state|skipCertificateCheck|allowOldTls|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text)(?:\/|$)/;
 
 // feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
 // a field that is not shown is the form's.

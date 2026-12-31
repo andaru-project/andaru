@@ -150,6 +150,23 @@ it('disables Confirm and Roll back while a request runs', async () => {
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
+it('offers Confirm for the next apply while a request for the one before it hangs', async () => {
+  let fail: (error: Error) => void = () => {};
+  fetchRoutes({
+    'POST /api/v1/applies/2/rollback': () => new Promise<Response>((_, reject) => { fail = reject; }),
+    'POST /api/v1/applies/3/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 3 } } }),
+  });
+  const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
+  await userEvent.click(screen.getByRole('button', { name: 'Roll back' }));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  rerender(notice(awaiting('2026-11-21T12:10:00Z', '3')));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(await screen.findByText('The time to confirm apply 3 has ended; it is being rolled back.')).toBeInTheDocument();
+  // What becomes of the first request does not take that away.
+  await act(async () => { fail(new TypeError('Failed to fetch')); });
+  expect(screen.getByText('The time to confirm apply 3 has ended; it is being rolled back.')).toBeInTheDocument();
+});
+
 it('drops an error once the notice shows another apply', async () => {
   fetchRoutes({ 'POST /api/v1/applies/2/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 2 } } }) });
   const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
@@ -186,6 +203,11 @@ it.each([
   render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state }), apply({})] }, head: '4' }));
   expect(screen.getByRole('status')).toHaveTextContent(title);
   expect(screen.getByRole('link', { name: 'See its details' })).toHaveAttribute('href', '/changes');
+});
+
+it.each([[undefined, 'red'], [{ message: 'fallback', key: 'generation.requested' }, 'blue']] as const)('shows a rollback for the reason %o in %s', (reason, color) => {
+  render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state: 'rolled_back', reason }), apply({})] }, head: '4' }));
+  expect(screen.getByRole('status').getAttribute('style')).toContain(`--mantine-color-${color}-light`);
 });
 
 it('moves on from a failed apply to unapplied changes once something newer needing apply is saved', () => {

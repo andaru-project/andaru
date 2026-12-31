@@ -33,7 +33,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipFeeds":[
 	{"id":"00000000-0000-4000-8000-000000000002","name":"names","family":"ipv6","kind":"custom","text":"2001:db8::/32\nhost.example\n","update":{"every":"1h"}},
 	{"id":"00000000-0000-4000-8000-000000000003","name":"header","family":"ipv4","kind":"download","source":"https://y.example/a","format":"regex","state":"flex","script":"ip_pre_pfB_AWS_EU.star","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}],"update":{"every":"never"}},
 	{"id":"00000000-0000-4000-8000-000000000004","name":"ftp","family":"ipv4","kind":"download","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token","update":{"every":"12h"}},
-	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","update":{"every":"weekly"}},
+	{"id":"00000000-0000-4000-8000-000000000005","name":"sync","family":"ipv4","kind":"download","catalogFeed":"00000000-0000-4000-8000-000000000099","source":"rsync://z.example/a","format":"rsync","state":"enabled","skipCertificateCheck":true,"allowOldTls":true,"update":{"every":"weekly"}},
 	{"id":"00000000-0000-4000-8000-000000000006","name":"typed","family":"ipv4","kind":"custom","text":"198.51.100.0/24\n"}],
 	"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},"cidrLimit":20,
@@ -146,6 +146,29 @@ func TestRevision(t *testing.T) {
 	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom Source": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)
+		}
+	}
+}
+
+// The state flex, of a configuration saved before Core had two settings in its place, stood for both, and for neither with
+// credentials.
+func TestFlexIsTwoSettings(t *testing.T) {
+	s := read(t)
+	for name, c := range map[string]struct {
+		feed      Feed
+		state     FeedState
+		skip, old bool
+	}{
+		"flex":                   {Feed{State: "flex"}, "enabled", true, true},
+		"flex with credentials":  {Feed{State: "flex", Credential: "fcr_2"}, "enabled", false, false},
+		"one on hold":            {Feed{State: "hold", SkipCertificateCheck: new(true)}, "hold", true, false},
+		"flex without one":       {Feed{State: "flex", SkipCertificateCheck: new(false)}, "enabled", false, true},
+		"flex without the other": {Feed{State: "flex", AllowOldTLS: new(false)}, "enabled", true, false},
+		"the other":              {Feed{AllowOldTLS: new(true)}, "enabled", false, true},
+	} {
+		got := s.feed(c.feed, func(string) string { return "" })
+		if got["state"] != c.state || got["skipCertificateCheck"] != c.skip || got["allowOldTls"] != c.old {
+			t.Errorf("%s: %v %v %v", name, got["state"], got["skipCertificateCheck"], got["allowOldTls"])
 		}
 	}
 }
@@ -362,6 +385,8 @@ func TestPaths(t *testing.T) {
 		"extras.ipinfoToken":                                  p + "/ipSettings/ipinfoToken",
 		"credentials.sets[0].values[0].value":                 p + "/credentials/1/secrets/token",
 		"credentials.sets[4].values[0].value":                 p,
+		"feeds/ipv4.feeds[0].skipCertificateCheck":            p + "/ipFeeds/0/skipCertificateCheck",
+		"feeds/ipv4.feeds[0].allowOldTls":                     p + "/ipFeeds/0/allowOldTls",
 		"policy/ip.dMax":                                      p + "/ipSettings/reputation/dMax",
 		"policy/ip.dMaxLimit":                                 p + "/ipSettings/reputation/dMaxLimit",
 		"policy/ip.countryWhitelist[1].code":                  p + "/ipSettings/reputation/excludedCountries/1",
@@ -1062,6 +1087,8 @@ func TestRealCore(t *testing.T) {
 		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipFeeds/0/credential", fieldInHost},
 		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipFeeds/0/credential", headersNeedHTTP},
 		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipFeeds/0/credential", schemeRequired},
+		{declare("Mine", good+`,"credential":"crd_1","skipCertificateCheck":true`, ""), "/ipFeeds/0/skipCertificateCheck", refused},
+		{declare("Mine", good+`,"credential":"crd_1","allowOldTls":true`, ""), "/ipFeeds/0/allowOldTls", refused},
 		{declare("Mine", header("X Y", "z"), ""), "/ipFeeds/0/headers/0/name", headerName},
 		{declare("Mine", header("Host", "z"), ""), "/ipFeeds/0/headers/0/name", headerReserved},
 		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipFeeds/0/headers/1/name", headerTwice},

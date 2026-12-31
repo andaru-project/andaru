@@ -181,11 +181,13 @@ func TestNodeMetricsAreProxied(t *testing.T) {
 	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, upstream.Listener.Addr().String(), addonStub{}, quiet)
 	header := basic("prom", "pw")
 	header.Set("Cookie", "a=b")
+	header.Set("Connection", "Upgrade")
+	header.Set("Upgrade", "websocket")
 	w := get(t, h, "GET", "/metrics?collect[]=cpu", header)
 	if w.Code != 203 || w.Body.String() != "node_load1 0.5\n" || w.Header().Get("Content-Type") != "text/plain; version=0.0.4" {
 		t.Fatalf("proxied: %d %q %q", w.Code, w.Body, w.Header())
 	}
-	if seen.URL.Path != "/metrics" || seen.URL.RawQuery != "collect[]=cpu" || seen.Header.Get("Authorization") != "" || seen.Header.Get("Cookie") != "" {
+	if seen.URL.Path != "/metrics" || seen.URL.RawQuery != "collect[]=cpu" || seen.Header.Get("Authorization") != "" || seen.Header.Get("Cookie") != "" || seen.Header.Get("Upgrade") != "" {
 		t.Fatalf("upstream saw %s %q", seen.URL, seen.Header)
 	}
 }
@@ -351,6 +353,12 @@ func TestServeFollowsItsAddresses(t *testing.T) {
 	s.look(loopback(3), nil)
 	answers(t, "moved", loopback(2)[0], config.Port, false)
 	answers(t, "moved", loopback(3)[0], config.Port, true)
+	// A later listener speaks plain HTTP too, as the first.
+	response, err := http.Get("http://" + netip.AddrPortFrom(loopback(3)[0], uint16(config.Port)).String() + "/")
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("moved: %v, %v", response, err)
+	}
+	response.Body.Close()
 	ask()
 	s.stop()
 }

@@ -1,9 +1,9 @@
 import { Alert, Anchor, Button, Group, Text } from '@mantine/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from './api';
 import { t } from './i18n';
-import { clock, pendingNotice, useCountdown, useSecondsLeft, type ChangeState } from './changes';
+import { askedFor, clock, pendingNotice, useCountdown, useSecondsLeft, type ChangeState } from './changes';
 import { useTimeZone } from './timezone';
 import type { Session } from './types';
 
@@ -20,19 +20,22 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   const notice = state ? pendingNotice(state) : null;
   const remaining = useCountdown(state?.windowEnd);
   const over = useSecondsLeft(state?.windowEnd) === 0; // the engine confirms nothing after that
-  const [busy, setBusy] = useState(false);
+  // busyID is the apply that a request is out for: one that hangs says nothing about the next apply.
+  const [busyID, setBusyID] = useState('');
+  const pressed = useRef('');
   // An error belongs to the apply it was about; another apply's notice does not show it.
   const [error, setError] = useState({ apply: '', message: '' });
 
   async function finish(id: string, action: 'confirmation' | 'rollback') {
-    setBusy(true);
+    pressed.current = id;
+    setBusyID(id);
     setError({ apply: '', message: '' });
     try {
       await api.finishApply(id, action);
     } catch (requestError) {
-      reportError(requestError, onSessionLost, (message) => setError({ apply: id, message }));
+      reportError(requestError, onSessionLost, (message) => { if (pressed.current === id) setError({ apply: id, message }); });
     } finally {
-      setBusy(false);
+      setBusyID((current) => current === id ? '' : current);
       onChanged();
     }
   }
@@ -51,9 +54,10 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
   if (notice.kind === 'activating') return <Alert color="blue" role="status" title={t('pending.activating', { version: notice.apply.savedVersion })} />;
   if (notice.kind === 'failed' || notice.kind === 'rolled_back') {
-    return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
+    return <Alert color={askedFor(notice.apply) ? 'blue' : 'red'} role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
   }
   const { apply } = notice;
+  const busy = busyID === apply.id;
   return (
     <Alert color="orange" role="status" title={t('pending.awaiting', { time: apply.deadline ? clock(apply.deadline, timeZone) : t('pending.unknownTime') })}>
       <Group>

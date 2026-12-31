@@ -4,7 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogVariant, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn,
+  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTls, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -50,7 +50,8 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const known = 'id' in feed ? catalogVariant(catalog.data, feed.family, feed.id) : undefined;
   // Only the catalog can tell a feed of its own from another one, but for a Custom Source and a version of one's own.
   const unsure = Boolean(saved && saved.value.kind !== 'custom' && !saved.value.catalogFeed && !catalog.data);
-  const start = () => ('id' in feed ? feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family) : feedDraftOf(undefined, feed.family, feed.kind));
+  // Flex is read by the credentials that the feed was saved with, not by those the catalog wants now.
+  const start = () => ('id' in feed ? { ...feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family), ...weakTls(feed) } : feedDraftOf(undefined, feed.family, feed.kind));
   const [draft, setDraft] = useState<PfbFeedDraft>(start);
   // The feed of the catalog that this one was made a version of here: lists chosen take the version in its place.
   const [from, setFrom] = useState('');
@@ -269,6 +270,12 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
     <NativeSelect label={t('pfb.feed.state')} data={pfbFeedStates.map((s) => ({ value: s, label: t(`pfb.feedState.${s}`) }))} value={feed.state} error={err('state')} w="fit-content"
       description={feed.state === 'enabled' ? undefined : t(`pfb.feedState.${feed.state}.help`)} inputWrapperOrder={below} onChange={(e) => onChange({ state: e.currentTarget.value as PfbFeedState })} />
   );
+  // Over HTTPS, the secrets of credentials go only to a server with a valid certificate and TLS 1.2.
+  const signed = hasCredentials(feed);
+  const weak = weakTlsSettings.map((k) => (
+    <Toggle key={k} readOnly={readOnly} label={t(`pfb.feed.${k}`)} disabled={signed} checked={feed[k] && !signed} error={err(k)} onChange={(on) => onChange({ [k]: on })}
+      description={signed ? t(`pfb.feed.${k}.credentials`) : <>{t(`pfb.feed.${k}.help`)} <span className={feed[k] ? 'warning-text' : undefined}>{t(`pfb.feed.${k}.warning`)}</span></>} />
+  ));
   if (locked) {
     return (
       <>
@@ -276,6 +283,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
         <TextInput variant="filled" label={t('pfb.feed.source')} classNames={mono} readOnly value={feed.source} error={err('source')} />
         {(feed.credential || err('credential')) && <TextInput variant="filled" label={t('pfb.feed.credential')} readOnly value={chosen?.name ?? ''} error={err('credential')} />}
         {state}
+        {weak}
       </>
     );
   }
@@ -333,6 +341,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
           )}
         </>
       )}
+      {weak}
     </>
   );
 }

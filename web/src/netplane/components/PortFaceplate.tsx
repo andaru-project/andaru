@@ -37,6 +37,7 @@ import {
   isStpBlocked,
   modeShort,
 } from '../vlanUtils';
+import { unreadForLinks, unreadOf, useUnread } from '../reading';
 import { VlanChip } from './Badges';
 import { CardHeader, FindingCallout, PortButton, Stat } from './ui';
 
@@ -92,6 +93,8 @@ export function PortFaceplate({
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
   const sortedLinks = useMemo(() => [...links].sort((a, b) => a.index - b.index), [links]);
+  const unread = useUnread();
+  const farEndRead = unreadOf(unreadForLinks(unread), [device.id]).length === 0;
   const [hlVlan, setHlVlan] = useState<number | null>(null);
 
   // An address may name a group of ports, as the topology does for its members, or a port the device does not have. No
@@ -122,6 +125,9 @@ export function PortFaceplate({
     );
   }
 
+  // The topology and the findings name a group of ports, not its members. The firewall's own ports do not say which group
+  // they belong to.
+  const groupOf = (l: Link) => lagGroups.find((g) => g.member_links.includes(l.if_name))?.name ?? l.lag_group_id;
   const lagMemberSet = new Set(lagGroups.flatMap((g) => g.member_links));
   const copperLinks = sortedLinks.filter((l) => !l.is_fiber && !lagMemberSet.has(l.if_name));
   const standaloneFiber = sortedLinks.filter((l) => l.is_fiber && !lagMemberSet.has(l.if_name));
@@ -130,7 +136,7 @@ export function PortFaceplate({
   const renderTile = (l: Link) => {
     const isSel = selected?.if_name === l.if_name;
     const stpBlock = isStpBlocked(l.stp_state);
-    const portAnoms = findingsForPort(findings, device.id, l.if_name, l.lag_group_id);
+    const portAnoms = findingsForPort(findings, device.id, l.if_name, groupOf(l));
     const hasDomWarn = l.sfp?.present && (l.sfp.alert_state === 'warn' || l.sfp.alert_state === 'crit');
 
     const classes = ['np-port-tile'];
@@ -195,14 +201,12 @@ export function PortFaceplate({
     );
   };
 
-  // A LAG member's topology edge names the LAG, so look the peer up by the LAG's name.
-  const selLag = selected ? lagGroups.find((g) => g.member_links.includes(selected.if_name)) : undefined;
   const selPeer = selected
-    ? findPeerForLink(topology, devicesById, device.id, selected.if_name, selLag?.name ?? selected.lag_group_id)
+    ? findPeerForLink(topology, devicesById, device.id, selected.if_name, groupOf(selected))
     : null;
   const selHardware = selected?.counters ? hardwareCounters(selected.counters) : [];
   const selAnoms: VLANFlowFinding[] = selected
-    ? findingsForPort(findings, device.id, selected.if_name, selected.lag_group_id)
+    ? findingsForPort(findings, device.id, selected.if_name, groupOf(selected))
     : [];
 
   return (
@@ -346,7 +350,7 @@ export function PortFaceplate({
                       />
                     ) : (
                       <Text size="xs" c="dimmed" ff="monospace">
-                        {selected.label || (topology ? t('netplane.port.endpoint') : '—')}
+                        {selected.label || (topology ? t(farEndRead ? 'netplane.port.endpoint' : 'netplane.port.endpointUnknown') : '—')}
                       </Text>
                     )}
                   </div>

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/andaru-project/andaru/internal/securefs"
@@ -51,6 +52,9 @@ func openAt(root, stateDir string, production bool) (*Store, error) {
 	return &Store{root: root}, nil
 }
 
+// writing lets one Put at a time write in this process: they share the name of the temporary file.
+var writing sync.Mutex
+
 func (s *Store) Put(ctx context.Context, name Name, body []byte, replace bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -58,6 +62,8 @@ func (s *Store) Put(ctx context.Context, name Name, body []byte, replace bool) e
 	if !validName(name) {
 		return errors.New("unknown kept copy")
 	}
+	writing.Lock()
+	defer writing.Unlock()
 	dir := filepath.Join(s.root, string(name))
 	final := filepath.Join(dir, string(name)+".json")
 	info, statErr := os.Lstat(final)
@@ -119,7 +125,8 @@ func (s *Store) Read(name Name) ([]byte, error) {
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	owner := stat.Uid == 0 || s.root != Root && stat.Uid == uint32(os.Geteuid())
-	if !info.Mode().IsRegular() || !ok || !owner || stat.Nlink != 1 || info.Mode().Perm() != 0o600 {
+	// No link is a copy that a Put replaced just now: the new one is read below.
+	if !info.Mode().IsRegular() || !ok || !owner || stat.Nlink > 1 || info.Mode().Perm() != 0o600 {
 		return nil, errors.New("unsafe kept copy")
 	}
 	return os.ReadFile(path)

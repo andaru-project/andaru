@@ -27,6 +27,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 cp "$dir/andaru-install" "$work/"
+sh "$dir/../../scripts/ci/pull.sh" "$butane"
 sed -e "s|@IMAGE@|$image|g" -e "s|@TAG@|$tag|g" "$dir/dest.bu" |
 	"$engine" run --rm -i "$butane" --strict >"$work/dest.ign"
 sed -e "s|@CONSOLE@|$console|g" "$dir/live.bu" |

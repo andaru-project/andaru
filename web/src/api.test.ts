@@ -100,6 +100,22 @@ it('gives a read a time limit, so a box that never answers cannot hold a page, a
   expect(fetchMock.mock.calls[1][1]?.signal).toBeUndefined();
 });
 
+it('waits ten seconds for the answer to a confirmation, without ending the request', async () => {
+  vi.useFakeTimers();
+  const fetchMock = fetchRoutes({ 'POST /api/v1/applies/1/confirmation': () => new Promise<Response>(() => {}) });
+  const connection = vi.fn();
+  const failed = vi.fn();
+  void new ApiClient('csrf', connection).finishApply('1', 'confirmation').catch(failed);
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(failed).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(failed).toHaveBeenCalledWith(expect.objectContaining({ status: 0, code: 'DISCONNECTED' }));
+  // The engine gives up a request that the browser ended before it had read who sent it.
+  expect(fetchMock.mock.calls[0][1]?.signal).toBeUndefined();
+  expect(connection).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
 it('reports a body that stops arriving at the time limit as a lost connection, not as an empty answer', async () => {
   vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
   const connection = vi.fn();

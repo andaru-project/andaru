@@ -20,6 +20,7 @@ before=$(podman image inspect -f '{{.Id}}' "$image")
 packages=$(podman run --rm --network=none "$image" rpm -qa --qf '%{NEVRA}\n')
 packages=$(printf '%s\n' "$packages" | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
 pfblockerng=$(podman run --rm --network=none "$image" cat /usr/lib/pfblockerng/COMMIT)
+sh "$(dirname "$0")/pull.sh" "$chunkah"
 # One layer per package, as the Fedora CoreOS base has (about 300 today, 320 with ours); 500 is the storage limit.
 # --prune and the ostree labels only matter for an ostree-native base: they describe layers that no longer exist.
 podman run --rm --network=none --mount=type=image,src="$image",target=/chunkah -v "$config:/config.json:ro,z" \

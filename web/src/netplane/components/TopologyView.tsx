@@ -11,6 +11,7 @@ import {
   type VLANFlow,
   type VLANFlowHop,
 } from '../api';
+import { emptyText, unreadForLinks, useUnread } from '../reading';
 import { t } from '../../i18n';
 import {
   findingsForDevice,
@@ -55,6 +56,7 @@ export function TopologyView({
   onSelect,
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
+  const unread = useUnread();
 
   const overlayHopByEdge = useMemo(() => {
     const map = new Map<string, VLANFlowHop>();
@@ -205,7 +207,7 @@ export function TopologyView({
     return (
       <div style={{ padding: 32, textAlign: 'center' }}>
         <Text c="dimmed" size="sm">
-          {t('netplane.topology.empty')}
+          {emptyText(unreadForLinks(unread), [...devicesById.values()], t('netplane.topology.empty'))}
         </Text>
       </div>
     );

@@ -30,6 +30,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/kept"
 	"github.com/andaru-project/andaru/internal/metrics"
+	"github.com/andaru-project/andaru/internal/msg"
 	npproxy "github.com/andaru-project/andaru/internal/netplane/proxy"
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
@@ -271,8 +272,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	})
 	applies.addonBus = addonBus
 	coordinator.standby = settingsRepository.standby
-	onTrial := func() bool { return update.OnTrial(update.Root) }
-	coordinator.onTrial, settingsRepository.onTrial = onTrial, onTrial
+	onTrial := func() *msg.Error { return update.Refusal(update.Root) }
+	coordinator.onTrial = onTrial
+	settingsRepository.onTrial = func() bool { return update.OnTrial(update.Root) }
 	coordinator.readTrial = func() (bool, error) { return update.ReadTrial(update.Root) }
 	reconcileAccounts := func(ctx context.Context) error { return coordinator.reconcileProviderAccounts(ctx, store) }
 	// The settings and the role as they are, whose accounts a crash, or a change while this node stood by, left behind.

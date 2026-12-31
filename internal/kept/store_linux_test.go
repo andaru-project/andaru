@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 )
@@ -111,6 +112,54 @@ func TestKeptModes(t *testing.T) {
 	}
 	if err = s.Put(ctx, "first", []byte("again"), false); err == nil {
 		t.Fatal("second first write succeeded")
+	}
+}
+
+// Two saves can end at the same moment: neither may fail, nor leave the copy empty or missing.
+func TestPutsAtTheSameTime(t *testing.T) {
+	kept, root := filepath.Join(t.TempDir(), "kept"), t.TempDir()
+	s, err := OpenIn(kept, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Put(context.Background(), "last-lan", []byte("body"), true); err != nil {
+		t.Fatal(err)
+	}
+	var writers sync.WaitGroup
+	for range 8 {
+		writers.Go(func() {
+			s, err := OpenIn(kept, root) // as each save does
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for range 50 {
+				if err := s.Put(context.Background(), "last-lan", []byte("body"), true); err != nil {
+					t.Error(err)
+				}
+				if got, err := s.Read("last-lan"); err != nil || string(got) != "body" {
+					t.Errorf("read %q %v", got, err)
+				}
+			}
+		})
+	}
+	writers.Wait()
+}
+
+func TestReadRefusesACopyWithASecondName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "kept")
+	s, err := OpenIn(dir, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Put(context.Background(), "last-lan", []byte("body"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Link(filepath.Join(dir, "last-lan", "last-lan.json"), filepath.Join(dir, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Read("last-lan"); err == nil {
+		t.Errorf("read %q of a file with two names", got)
 	}
 }
 

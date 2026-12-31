@@ -27,9 +27,13 @@ type TargetStatus struct {
 	LastSuccess         time.Time  `json:"last_success,omitempty"`
 	LastError           *msg.Error `json:"last_error,omitempty"`
 	ConsecutiveFailures int        `json:"consecutive_failures"`
+	// FailingSince is when the first of the consecutive failures was; zero without any.
+	FailingSince time.Time `json:"failing_since,omitzero"`
 	// Partial says that the last attempt read the target, but not the part of it that LastError tells of.
 	Partial bool `json:"partial,omitempty"`
 
+	// lacksRest says that the last reading was a partial one.
+	lacksRest bool
 	// missed counts the readings in a row without a part; neverRead if none had it since the status began (the start, or
 	// the target's last change). Never edited once set.
 	missed map[driver.Section]int
@@ -63,6 +67,17 @@ const (
 // enough to count as down. Until then, what the store lacks of it says nothing about it.
 func (t TargetStatus) ReadOrGivenUp() bool {
 	return !t.LastSuccess.IsZero() || t.KeepsFailing()
+}
+
+// Incomplete says that what was last read of the target lacked its configuration, or a part that a reading before had. One
+// reading without it is enough: when the target then fails, no other one gives the part.
+func (t TargetStatus) Incomplete() bool {
+	for _, n := range t.missed {
+		if n != neverRead {
+			return true
+		}
+	}
+	return t.lacksRest
 }
 
 // KeepsFailing says that the target failed often enough in a row to count as down.
@@ -474,8 +489,12 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	st.Driver = cfg.Driver
 	st.LastAttempt = at
 	st.LastError = msg.Keep(pollerPollFailed, err)
+	if st.ConsecutiveFailures == 0 {
+		st.FailingSince = at
+	}
 	st.ConsecutiveFailures++
 	st.Partial = partial
+	st.lacksRest = st.lacksRest || partial // until a whole reading
 	s.status[cfg.ID] = st
 	return st.ConsecutiveFailures
 }

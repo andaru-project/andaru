@@ -151,6 +151,10 @@ Only `GET` and `HEAD`; anything else is `405`. Unknown paths are `404`.
 Proxying uses `httputil.ReverseProxy`, streaming, with a 30-second response timeout. Hop-by-hop and credential headers
 (`Authorization`, `Cookie`) are not forwarded.
 
+The listener ends a request that takes more than about a minute, its answer included, and serves 128 connections on each
+of its addresses at once; the next ones wait (#960). So a client that can reach it may keep scrapers waiting, but cannot
+take the box's memory.
+
 ## Add-on metrics
 
 A manifest declares metrics as `{name, title, permission, endpoint, path, format}`; the endpoint is an `internal`

@@ -11,6 +11,8 @@ Describe 'image/iso/render.sh'
     cat >"$work/bin/podman" <<'EOF'
 #!/bin/sh
 case " $* " in
+" image inspect "*) exit 1 ;;
+" pull "*) echo "$*" >"$FAKE_PULLED"; exit ;;
 *" --files-dir "*) cat >/dev/null ;;
 *) cat >"$FAKE_DEST" ;;
 esac
@@ -18,7 +20,7 @@ echo '{}'
 EOF
     chmod +x "$work/bin/podman"
     PATH=$work/bin:$PATH
-    export FAKE_DEST="$work/dest.bu"
+    export FAKE_DEST="$work/dest.bu" FAKE_PULLED="$work/pulled"
   }
   cleanup() { rm -rf "$work"; }
   BeforeEach 'setup'
@@ -41,6 +43,8 @@ EOF
     When call render "$1"
     The status should be success
     The contents of file "$work/dest.bu" should include "--target-imgref ostree-image-signed:docker://ghcr.io/andaru-project/andaru-nightly:$1'"
+    # Pulled on its own first, with retries: butane's download failed CI more than any other (#973).
+    The contents of file "$work/pulled" should start with 'pull -q quay.io/coreos/butane@sha256:'
   End
 End
 

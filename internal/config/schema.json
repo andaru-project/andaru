@@ -9860,6 +9860,12 @@
                 "flex"
               ]
             },
+            "skipCertificateCheck": {
+              "type": "boolean"
+            },
+            "allowOldTls": {
+              "type": "boolean"
+            },
             "update": {
               "type": "object",
               "properties": {
@@ -9962,6 +9968,8 @@
             "properties": {
               "catalogFeed": false,
               "state": false,
+              "skipCertificateCheck": false,
+              "allowOldTls": false,
               "downloadFrom": false,
               "source": false,
               "format": false,
