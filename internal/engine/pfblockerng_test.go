@@ -632,7 +632,7 @@ func TestReadPfbFile(t *testing.T) {
 		t.Fatal(lists, err)
 	}
 	for settings, on := range map[*pfblockerng.Settings]bool{lists: true, pfblockerng.ForDNS(): false} {
-		content, _ := settings.File(nil, true)
+		content, _ := settings.File(nil, pfblockerng.DNSRecursive)
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -308,9 +309,9 @@ func validateServices(d *declaration) []FieldError {
 	for j, u := range s.Upstreams {
 		up := fmt.Sprintf("/dns/upstreams/%d", j)
 		a, err := netip.ParseAddr(u.Address)
-		port := uint16(53)
+		port := uint16(pfblockerng.DNSPort)
 		if u.Protocol == "dot" {
-			port = 853 // Unbound's default for a TLS upstream
+			port = pfblockerng.DNSTLSPort
 		}
 		if err != nil {
 			var ap netip.AddrPort
@@ -328,7 +329,7 @@ func validateServices(d *declaration) []FieldError {
 		if u.Protocol == "dot" && !searchDomain.MatchString(u.TLSName) {
 			bad(up+"/tlsName", msg.New(dnsTlsNameRequired))
 		}
-		// Encryption is set for the whole forward zone, not per upstream.
+		// Encryption is set for all of pfB-DNS's upstreams, not for each.
 		if j > 0 && u.Protocol != s.Upstreams[0].Protocol {
 			bad("/dns/upstreams", msg.New(dnsUpstreamProtocolMixed))
 		}

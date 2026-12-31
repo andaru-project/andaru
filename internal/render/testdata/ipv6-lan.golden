@@ -33,6 +33,7 @@ server:
     "system": {
       "state": "loaded",
       "domain": "home.arpa",
+      "domainLocal": true,
       "servers": []
     },
     "overrides": {

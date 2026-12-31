@@ -179,7 +179,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 		return r, nil
 	}
-	document := encode(s.document(values(secrets), false))
+	document := encode(s.document(values(secrets), DNSOff))
 	var answer struct {
 		FieldErrors []struct {
 			Field, Message, Code string

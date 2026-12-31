@@ -452,10 +452,19 @@ const (
 
 // withDNS are the files of a box in recursive mode, where pfB-DNS answers DNS and Unbound resolves for it.
 func withDNS() map[string]string {
-	content, _ := pfblockerng.ForDNS().File(nil, true)
+	content, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSRecursive)
 	files := withSettings(content)
 	files["50-andaru-eth0.network"], files[unboundFile] = uplinkStatic, "server:\n\tinterface: 127.0.0.1@10053\n"
 	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsOn, dnsElsewhere}, Domain: "lan"}.Document())
+	return files
+}
+
+// withForwarding are the files of a box in forward mode, where pfB-DNS asks the upstream servers and Unbound does not run.
+func withForwarding() map[string]string {
+	content, _ := pfblockerng.ForDNS().File(nil, pfblockerng.DNSForward)
+	files := withSettings(content)
+	files["50-andaru-eth0.network"] = uplinkStatic
+	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Listen: []string{dnsOn, dnsElsewhere}, Domain: "lan", Upstreams: []pfblockerng.Upstream{{Address: "192.0.2.53:53"}}}.Document())
 	return files
 }
 
@@ -653,6 +662,52 @@ func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
 				t.Fatal(err)
 			}
 			took("rolled back to Unbound", forwards)
+		})
+	}
+}
+
+// pfB-DNS forwards without Unbound, which stops before Core has the port, and takes it back once Core left it when a generation
+// where it forwarded itself is restored. Between the modes of pfB-DNS Core goes on.
+func TestPfBlockerNGForwards(t *testing.T) {
+	const (
+		unbound, told = "restart Unbound", "GetVersion with DNS; SettingsChanged with DNS; GetDNSStatus with DNS"
+		start         = "restart " + bothUnits + " with the file; "
+	)
+	byUnbound := map[string]string{"50-andaru-eth0.network": uplinkStatic, unboundFile: "server:\n\tinterface: 127.0.0.1\n"}
+	for name, c := range map[string]struct {
+		before, after     map[string]string
+		applied, restored string
+	}{
+		"after Unbound did":    {byUnbound, withForwarding(), unbound + "; " + start + told, "stop " + coreUnit + " " + OutpostUnit + " with the file; " + unbound},
+		"after recursive mode": {withDNS(), withForwarding(), unbound + "; " + told, unbound + "; " + told},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			f := newFakePfBlockerNG(b)
+			b.live(c.before)
+			f.runs(len(c.before[pfblockerng.SettingsFile]) > 0)
+			run := b.r.Run
+			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if slices.Equal(args, []string{"restart", unboundUnit}) {
+					f.mu.Lock()
+					f.calls = append(f.calls, unbound)
+					f.mu.Unlock()
+				}
+				return run(ctx, name, args...)
+			}
+			id := b.applied(c.after)
+			if got, want := f.took(), c.applied+"; GetDNSStatus with DNS"; got != want { // the last is the check of the whole apply
+				t.Errorf("applied: %q, not %q", got, want)
+			}
+			if b.exists(unboundFile[1:]) {
+				t.Error("Unbound keeps its settings, by which it starts")
+			}
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.took(); got != c.restored {
+				t.Errorf("rolled back: %q, not %q", got, c.restored)
+			}
 		})
 	}
 }

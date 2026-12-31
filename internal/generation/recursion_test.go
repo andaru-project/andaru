@@ -81,7 +81,7 @@ func TestRecursionFollowsTheIPv6Route(t *testing.T) {
 	}
 }
 
-// Forwarding may use an IPv6 server on the LAN, which needs no default route.
+// An older generation has Unbound forward, maybe to an IPv6 server on the LAN, which needs no default route.
 func TestForwardingKeepsIPv6Servers(t *testing.T) {
 	b := recursiveBench(t)
 	b.net.noIPv6Route = true
@@ -120,19 +120,17 @@ func TestRecursionOfAnApply(t *testing.T) {
 	}
 }
 
-// The renderer writes the line that recursive mode is known by, in that mode only.
+// The renderer writes the line that recursive mode is known by.
 func TestRendererMarksRecursion(t *testing.T) {
-	for file, want := range map[string]bool{"services-recursive": true, "services-forward-dot": false} {
-		golden, err := os.ReadFile("../render/testdata/" + file + ".golden")
-		if errors.Is(err, os.ErrNotExist) {
-			t.Skip("no source tree:", err) // root integration runs carry no source tree
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Contains(string(golden), recursiveSetting); got != want {
-			t.Errorf("%s: %v, want %v", file, got, want)
-		}
+	golden, err := os.ReadFile("../render/testdata/services-recursive.golden")
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("no source tree:", err) // root integration runs carry no source tree
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(golden), recursiveSetting) {
+		t.Errorf("no %q", recursiveSetting)
 	}
 }
 

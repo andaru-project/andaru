@@ -118,8 +118,18 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, IPv6Mode, bool) {
 	return "", netip.Prefix{}, "", false
 }
 
-// pfbDNS says whether pfB-DNS, in pfBlockerNG's Core, answers DNS, with Unbound behind it. In forward mode Unbound still does.
-func (r *renderer) pfbDNS() bool { return r.d.DNS != nil && r.d.DNS.Mode != DNSForward }
+// pfbDNS is what pfB-DNS, in pfBlockerNG's Core, does for the DNS service: it answers, and asks Unbound or the upstream servers.
+func (r *renderer) pfbDNS() pfblockerng.DNS {
+	switch {
+	case r.d.DNS == nil:
+		return pfblockerng.DNSOff
+	case r.d.DNS.Mode != DNSForward:
+		return pfblockerng.DNSRecursive
+	case r.d.DNS.Upstreams[0].Protocol == "dot": // one protocol for all
+		return pfblockerng.DNSForwardTLS
+	}
+	return pfblockerng.DNSForward
+}
 
 // services renders the DHCP server, the DNS service and the host's resolver.
 func (r *renderer) services() {
@@ -127,7 +137,7 @@ func (r *renderer) services() {
 	if len(d.DHCP) > 0 && (!r.In.Facts.KeaTool || r.In.Facts.KeaHooks == "") {
 		r.find("error", "TOOL_MISSING", "/dhcp", msg.New(servicesKeaMissing))
 	}
-	if d.DNS != nil && !r.In.Facts.UnboundTool {
+	if r.pfbDNS() == pfblockerng.DNSRecursive && !r.In.Facts.UnboundTool {
 		r.find("error", "TOOL_MISSING", "/dns", msg.New(servicesUnboundMissing))
 	}
 	if d.DNS != nil && !r.In.Facts.ResolvedInCharge {
@@ -226,28 +236,16 @@ func (r *renderer) services() {
 	if d.DNS == nil {
 		return
 	}
-	// Unbound's own lines for its listeners and for who may ask: in forward mode it answers the clients itself.
-	listeners := []string{"\tinterface: 127.0.0.1", "\tinterface: ::1", "\t# Unbound may start before networkd has the addresses.", "\tip-freebind: yes"}
-	var acl []string
 	platform := pfblockerng.Platform{Domain: d.DNS.LocalDomain, Static: names}
-	listen := func(address string) {
-		listeners = append(listeners, "\tinterface: "+address)
-		platform.Listen = append(platform.Listen, address)
-	}
-	allow := func(network string) {
-		acl = append(acl, "\taccess-control: "+network+" allow")
-		platform.Clients = append(platform.Clients, network)
-	}
+	listen := func(address string) { platform.Listen = append(platform.Listen, address) }
+	allow := func(network string) { platform.Clients = append(platform.Clients, network) }
 	// open is a listener where every source the filter lets through may ask.
-	open := func(address string) {
-		acl = append(acl, "\tinterface-action: "+address+" allow")
-		platform.Open = append(platform.Open, address)
-	}
+	open := func(address string) { platform.Open = append(platform.Open, address) }
 	allow("127.0.0.0/8")
 	allow("::1/128")
 	for i, id := range d.DNS.Segments {
 		if own, ok := r.dnsV4(id); ok {
-			if r.pfbDNS() && own.Addr().IsLinkLocalUnicast() {
+			if own.Addr().IsLinkLocalUnicast() {
 				at := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == id })
 				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/segments/%d", i), msg.New(servicesDnsLinkLocal).With(map[string]any{"segment": d.Segments[at].Name}))
 			}
@@ -294,64 +292,33 @@ func (r *renderer) services() {
 			allow(e.PrefixDelegation.Prefix)
 		}
 	}
-	if r.pfbDNS() {
-		// pfB-DNS answers the clients and asks Unbound, with a header that names the client, whom Unbound judges too: pfB-DNS has
-		// done that already, and nothing else reaches this address.
-		backend := fmt.Sprintf("%s@%d", pfblockerng.UnboundAddress, pfblockerng.UnboundProxyPort)
-		listeners = []string{"\tinterface: " + backend, fmt.Sprintf("\tproxy-protocol-port: %d", pfblockerng.UnboundProxyPort)}
-		acl = []string{"\tinterface-action: " + backend + " allow"}
-	}
-	lines := slices.Concat([]string{"server:"}, listeners, acl)
-	lines = append(lines, fmt.Sprintf("\tlocal-zone: %q static", d.DNS.LocalDomain+"."))
-	for _, n := range names {
-		record, fqdn := "A", n.Hostname+"."+n.Domain+"."
-		if strings.Contains(n.Address, ":") {
-			record = "AAAA"
-		}
-		lines = append(lines, fmt.Sprintf("\tlocal-data: %q", fqdn+" 3600 IN "+record+" "+n.Address), fmt.Sprintf("\tlocal-data-ptr: %q", n.Address+" 3600 "+fqdn))
-	}
 	if d.DNS.Mode == DNSForward {
-		tls := d.DNS.Upstreams[0].Protocol == "dot"
-		if tls {
-			lines = append(lines, "\ttls-cert-bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem")
-		}
-		// Unbound's default do-not-query-localhost refuses all of 127/8 and ::1, so a loopback upstream needs it off.
-		for _, u := range d.DNS.Upstreams {
-			a, err := netip.ParseAddr(u.Address)
-			if ap, e := netip.ParseAddrPort(u.Address); err != nil && e == nil {
-				a = ap.Addr()
-			}
-			if a.Unmap().IsLoopback() {
-				lines = append(lines, "\tdo-not-query-localhost: no")
-				break
-			}
-		}
-		lines = append(lines, "forward-zone:", `	name: "."`)
 		for i, u := range d.DNS.Upstreams {
-			upstream := pfblockerng.Upstream{Address: u.Address}
-			addr := u.Address
+			at, err := netip.ParseAddrPort(u.Address)
+			if a, plain := netip.ParseAddr(u.Address); plain == nil {
+				port := uint16(pfblockerng.DNSPort)
+				if u.Protocol == "dot" {
+					port = pfblockerng.DNSTLSPort
+				}
+				at, err = netip.AddrPortFrom(a, port), nil
+			}
+			if err != nil {
+				continue // a save refuses it
+			}
+			at = netip.AddrPortFrom(at.Addr().Unmap(), at.Port())
 			// A save refuses the segment's first address. The one served instead is refused here, as a saved configuration has to load.
-			if own := strings.TrimSuffix(addr, ":53"); !tls && slices.Contains(listeners, "\tinterface: "+own) {
-				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": own}))
+			if at.Port() == pfblockerng.DNSPort && slices.Contains(platform.Listen, at.Addr().String()) {
+				r.find("error", "APPLY_UNSUPPORTED", fmt.Sprintf("/dns/upstreams/%d/address", i), msg.New(servicesDnsUpstreamSelf).With(map[string]any{"address": at.Addr().String()}))
 			}
-			if ap, err := netip.ParseAddrPort(u.Address); err == nil {
-				addr = fmt.Sprintf("%s@%d", ap.Addr(), ap.Port())
-			}
-			if tls {
-				addr += "#" + u.TLSName
+			upstream := pfblockerng.Upstream{Address: at.String()}
+			if u.Protocol == "dot" {
 				upstream.Host = u.TLSName
 			}
 			platform.Upstreams = append(platform.Upstreams, upstream)
-			lines = append(lines, "\tforward-addr: "+addr)
 		}
-		lines = append(lines, "\tforward-tls-upstream: "+yesNo(tls))
 	} else {
-		// IPv6 that leads nowhere would delay names, or fail them for a minute when a DNSSEC key is asked for over it
-		// (#791). The realizer knows recursive mode by this line, and there has Unbound leave IPv6 name servers alone
-		// while the box has no route for them.
-		lines = append(lines, "\tprefer-ip4: yes")
+		r.recursion(names)
 	}
-	r.file(unboundPath, "0644", strings.Join(lines, "\n")+"\n", []string{"/dhcp", "/dns"})
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.PlatformFile, Mode: "0640", Owner: "root:pfb-core",
 		Content: string(platform.Document()), Sources: []string{"/dhcp", "/dhcp6", "/dns"}})
 
@@ -361,6 +328,27 @@ func (r *renderer) services() {
 		resolve = append(resolve, "Domains="+strings.Join(d.DNS.SearchDomains, " "))
 	}
 	r.file(resolvedPath, "0644", ini(section{"Resolve", resolve}), []string{"/dns"})
+}
+
+// recursion renders the resolver that pfB-DNS asks in recursive mode, with the static leases' names.
+func (r *renderer) recursion(names []pfblockerng.Name) {
+	// pfB-DNS answers the clients and asks Unbound, with a header that names the client, whom Unbound judges too: pfB-DNS has
+	// done that already, and nothing else reaches this address.
+	backend := fmt.Sprintf("%s@%d", pfblockerng.UnboundAddress, pfblockerng.UnboundProxyPort)
+	lines := []string{"server:", "\tinterface: " + backend, fmt.Sprintf("\tproxy-protocol-port: %d", pfblockerng.UnboundProxyPort),
+		"\tinterface-action: " + backend + " allow", fmt.Sprintf("\tlocal-zone: %q static", r.d.DNS.LocalDomain+".")}
+	for _, n := range names {
+		record, fqdn := "A", n.Hostname+"."+n.Domain+"."
+		if strings.Contains(n.Address, ":") {
+			record = "AAAA"
+		}
+		lines = append(lines, fmt.Sprintf("\tlocal-data: %q", fqdn+" 3600 IN "+record+" "+n.Address), fmt.Sprintf("\tlocal-data-ptr: %q", n.Address+" 3600 "+fqdn))
+	}
+	// IPv6 that leads nowhere would delay names, or fail them for a minute when a DNSSEC key is asked for over it
+	// (#791). The realizer knows recursive mode by this line, and there has Unbound leave IPv6 name servers alone
+	// while the box has no route for them.
+	lines = append(lines, "\tprefer-ip4: yes")
+	r.file(unboundPath, "0644", strings.Join(lines, "\n")+"\n", []string{"/dhcp", "/dns"})
 }
 
 // subnetID is the served segment's Kea subnet ID. Kea's leases name their subnet by it, so it must not change

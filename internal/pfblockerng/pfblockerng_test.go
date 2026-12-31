@@ -61,7 +61,7 @@ func read(t *testing.T) *Settings {
 }
 
 func TestFileGolden(t *testing.T) {
-	content, shown := read(t).File(secrets, false)
+	content, shown := read(t).File(secrets, DNSOff)
 	golden := filepath.Join("testdata", "settings.json")
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(golden, []byte(content), 0o644); err != nil {
@@ -85,34 +85,39 @@ func TestFileGolden(t *testing.T) {
 	}
 }
 
-// What pfB-DNS does: it answers plain DNS and asks Unbound alone. Two of Core's defaults would do harm: it logs each answer,
-// which writes far too much to the disk, and it asks public servers while Unbound does not answer.
+// What pfB-DNS does: it answers plain DNS, and asks Unbound or the system's upstream servers alone. Two of Core's defaults would
+// do harm: it logs each answer, which writes far too much to the disk, and it asks public servers while Unbound does not answer.
 func TestDNSSettings(t *testing.T) {
 	for name, s := range map[string]*Settings{"for DNS alone": ForDNS(), "beside lists": read(t)} {
 		type file struct {
 			Revision    uint64
 			Projections map[string]struct{ Values map[string]any }
 		}
-		var on, off file
-		for dns, f := range map[bool]*file{true: &on, false: &off} {
+		var recursive, forward, forwardTLS, off file
+		for dns, f := range map[DNS]*file{DNSRecursive: &recursive, DNSForward: &forward, DNSForwardTLS: &forwardTLS, DNSOff: &off} {
 			content, _ := s.File(secrets, dns)
 			if err := json.Unmarshal([]byte(content), f); err != nil {
 				t.Fatal(err)
 			}
-			if state, err := ReadFile([]byte(content)); err != nil || state.ServesDNS != dns || state.Lists != (name == "beside lists") {
-				t.Errorf("%s: %+v %v, with DNS %v", name, state, err, dns)
+			if state, err := ReadFile([]byte(content)); err != nil || state.ServesDNS != (dns != DNSOff) || state.Lists != (name == "beside lists") {
+				t.Errorf("%s: %+v %v, with DNS %q", name, state, err, dns)
 			}
 		}
-		if on.Revision != off.Revision {
-			t.Errorf("%s: DNS changes the revision, which starts an Update of the lists", name)
+		for mode, c := range map[string]struct {
+			file            file
+			mode, transport string
+		}{"recursive": {recursive, "unbound", "normal"}, "forward": {forward, "standalone", "normal"}, "forward over TLS": {forwardTLS, "standalone", "dot"}} {
+			if c.file.Revision != off.Revision {
+				t.Errorf("%s, %s: DNS changes the revision, which starts an Update of the lists", name, mode)
+			}
+			if want := map[string]any{"pfbDnsEnabled": true, "replyLogging": false, "noAaaa": false, "control": false}; !reflect.DeepEqual(c.file.Projections["dns"].Values, want) {
+				t.Errorf("%s, %s: dns %v", name, mode, c.file.Projections["dns"].Values)
+			}
+			if got := c.file.Projections["pfbdns"].Values; got["mode"] != c.mode || got["transport"] != c.transport || got["servers"] != "system" || got["unboundFallback"] != false {
+				t.Errorf("%s, %s: pfbdns %v", name, mode, got)
+			}
 		}
-		if want := map[string]any{"pfbDnsEnabled": true, "replyLogging": false, "noAaaa": false, "control": false}; !reflect.DeepEqual(on.Projections["dns"].Values, want) {
-			t.Errorf("%s: dns %v", name, on.Projections["dns"].Values)
-		}
-		if got := on.Projections["pfbdns"].Values; got["mode"] != "unbound" || got["unboundFallback"] != false {
-			t.Errorf("%s: pfbdns %v", name, got)
-		}
-		if name == "for DNS alone" && on.Projections["schedule"].Values["scheduledUpdates"] != false {
+		if name == "for DNS alone" && recursive.Projections["schedule"].Values["scheduledUpdates"] != false {
 			t.Errorf("%s: Core updates lists", name)
 		}
 	}
@@ -128,7 +133,7 @@ func TestRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out [2]struct{ Revision uint64 }
-		content, shown := s.File(secrets, false)
+		content, shown := s.File(secrets, DNSOff)
 		for i, text := range []string{content, shown} {
 			if err := json.Unmarshal([]byte(text), &out[i]); err != nil || out[i].Revision == 0 || out[i].Revision > 1<<53 {
 				t.Fatal(out[i].Revision, err)
@@ -176,7 +181,7 @@ func TestRevisionFollowsWhatMakesTheLists(t *testing.T) {
 		t.Helper()
 		s := read(t)
 		change(s)
-		content, _ := s.File(secrets, false)
+		content, _ := s.File(secrets, DNSOff)
 		f, err := ReadFile([]byte(content))
 		if err != nil {
 			t.Fatal(err)
@@ -253,7 +258,7 @@ func TestFilterAndReputation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, _ := s.File(nil, false)
+	content, _ := s.File(nil, DNSOff)
 	var out struct {
 		Projections struct {
 			Ingest struct{ Values map[string]any }
@@ -274,7 +279,7 @@ func TestFilterAndReputation(t *testing.T) {
 // The pending token is the file's revision, so the same settings have the same one, whenever it is written, and the rest of
 // the file stays as it is.
 func TestWithToken(t *testing.T) {
-	content, _ := read(t).File(secrets, false)
+	content, _ := read(t).File(secrets, DNSOff)
 	was, err := ReadFile([]byte(content))
 	if err != nil || was.Token != "" || was.Revision == 0 {
 		t.Fatalf("a rendered file: %+v %v", was, err)
@@ -305,7 +310,7 @@ func TestExempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := s.document(func(string) string { return "" }, false)
+	doc := s.document(func(string) string { return "" }, DNSOff)
 	for family, action := range map[string]string{"ipv4": "Exempt", "ipv6": "Disabled"} {
 		if g := doc["feeds/"+family]["groups"].([]any)[0].(map[string]any); g["action"] != action || g["listClass"] != "none" {
 			t.Errorf("%s: %v", family, g)
@@ -442,7 +447,7 @@ func TestScripts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		content, _ := s.File(nil, false)
+		content, _ := s.File(nil, DNSOff)
 		var out struct{ Revision uint64 }
 		if err := json.Unmarshal([]byte(content), &out); err != nil {
 			t.Fatal(err)
@@ -480,7 +485,7 @@ func TestHooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		content, _ := s.File(nil, false)
+		content, _ := s.File(nil, DNSOff)
 		var out struct {
 			Revision    uint64
 			Projections struct {
@@ -668,11 +673,11 @@ func TestCheckSets(t *testing.T) {
 	if given("scripts") != "[]\n" {
 		t.Errorf("scripts %q", given("scripts"))
 	}
-	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets), false)) {
+	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets), DNSOff)) {
 		t.Error("another document was judged")
 	}
 	// The settings in force go in as the check takes them, whatever their size.
-	content, _ := read(t).File(secrets, false)
+	content, _ := read(t).File(secrets, DNSOff)
 	if err := os.WriteFile(c.File, []byte(strings.Replace(content, "198.51.100.0/24", strings.Repeat("198.51.100.0/24 ", 20000), 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1126,7 +1131,7 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
-	content, _ := s.File(secrets, false)
+	content, _ := s.File(secrets, DNSOff)
 	write := map[string]string{"settings": content}
 	for code, networks := range countries {
 		write["geoip/cc/"+code+"_v4.txt"] = networks
@@ -1260,7 +1265,7 @@ func TestDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := s.document(func(string) string { return "" }, false)
+	doc := s.document(func(string) string { return "" }, DNSOff)
 	rows := func(projection, list, field string) (out []any) {
 		for _, row := range doc[projection][list].([]any) {
 			out = append(out, row.(map[string]any)[field])

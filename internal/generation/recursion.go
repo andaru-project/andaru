@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	// recursiveSetting is a line that Unbound's settings hold only in recursive mode, written by the renderer.
+	// recursiveSetting is a line of the Unbound settings that the renderer writes. Those of a generation from before pfB-DNS
+	// forwarded, which has Unbound do it, lack it.
 	recursiveSetting = "\tprefer-ip4: yes\n"
 	// recursionFile says which name servers Unbound asks: all, or without a route to the IPv6 internet those with an
 	// IPv4 address only. Its clients may ask it over IPv6 either way.
@@ -34,7 +35,7 @@ const (
 // forgets the outage, up to 15 minutes later (#791).
 func (r Realizer) recursion(ctx context.Context, conf string) (string, error) {
 	if !strings.Contains(conf, recursiveSetting) {
-		return recursionAll, nil // forwarding may use an IPv6 server on the LAN, without a route to the internet
+		return recursionAll, nil // Unbound forwards, and may use an IPv6 server on the LAN, without a route to the internet
 	}
 	_, err := r.Run(ctx, "/usr/sbin/ip", "-6", "route", "get", rootServerIPv6)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == ipRefused {

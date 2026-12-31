@@ -67,24 +67,6 @@
   }
 }
 
-### /run/andaru-unbound/andaru.conf 0644 secret=false sources=/dhcp,/dns
-server:
-	interface: 127.0.0.1
-	interface: ::1
-	# Unbound may start before networkd has the addresses.
-	ip-freebind: yes
-	interface: 192.168.40.1
-	access-control: 127.0.0.0/8 allow
-	access-control: ::1/128 allow
-	access-control: 192.168.40.0/24 allow
-	local-zone: "lan.example." static
-	tls-cert-bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
-forward-zone:
-	name: "."
-	forward-addr: 9.9.9.9#dns.quad9.net
-	forward-addr: 2620:fe::fe@853#dns.quad9.net
-	forward-tls-upstream: yes
-
 ### /run/pfblockerng/dns_platform.json 0640 owner=root:pfb-core secret=false sources=/dhcp,/dhcp6,/dns
 {
   "version": 1,
@@ -110,9 +92,10 @@ forward-zone:
     "system": {
       "state": "loaded",
       "domain": "lan.example",
+      "domainLocal": true,
       "servers": [
         {
-          "address": "9.9.9.9",
+          "address": "9.9.9.9:853",
           "host": "dns.quad9.net"
         },
         {
@@ -170,6 +153,7 @@ forward-zone:
   }
 }
 
+### /run/pfblockerng/settings.json 0640 owner=root:pfb-core secret=true sources=/dns
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01

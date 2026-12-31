@@ -384,6 +384,8 @@
         "dot": false,
         "interfaces": "all",
         "mode": "unbound",
+        "servers": "system",
+        "transport": "normal",
         "unboundFallback": false,
         "vipOnly": false,
         "ztaMode": "off"
@@ -441,5 +443,5 @@
       }
     }
   },
-  "revision": 1249628247608224
+  "revision": 3247193372994510
 }
