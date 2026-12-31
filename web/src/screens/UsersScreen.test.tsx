@@ -255,3 +255,17 @@ it('says on the single sign-on settings why a save was refused while they were h
   await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   expect(screen.getByRole('textbox', { name: /^Issuer/ })).toHaveAccessibleDescription(/Not an issuer\./);
 });
+
+it('keeps the dialog open while a user is saved, so that its outcome is seen', async () => {
+  const api = new ApiClient('csrf');
+  fetchQueue(jsonResponse(200, userPage), jsonResponse(200, roles));
+  vi.spyOn(api, 'createUser').mockReturnValue(new Promise(() => {}));
+  render(<UsersScreen api={api} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Create user' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.type(dialog.getByLabelText(/^Login/), 'other');
+  await userEvent.click(dialog.getByRole('button', { name: 'Create user' }));
+  for (const name of ['Cancel', 'Close']) expect(dialog.getByRole('button', { name })).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});

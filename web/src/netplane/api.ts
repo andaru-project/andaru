@@ -490,6 +490,16 @@ function formatErrorMessage(status: number, text: string): string {
   return `HTTP ${status}`;
 }
 
+function errorCode(status: number, text: string): string {
+  try {
+    const code = (JSON.parse(text) as { error?: { code?: unknown } }).error?.code;
+    if (typeof code === 'string') return code;
+  } catch {
+    // Non-JSON body, of a proxy.
+  }
+  return `HTTP_${status}`;
+}
+
 const requestTimeoutMs = 30_000;
 
 // AbortSignal.timeout is missing from older browsers (Safari before 16): there, requests go without a deadline.
@@ -626,22 +636,23 @@ async function fetchJSON<T>(
   // In Andaru a 403 with this code says that the browser holds another session than this page: its own is over.
   if ((resp.status === 401 || (resp.status === 403 && text.includes('"CSRF_FAILED"'))) && cfg?.onUnauthorized) {
     if (sentGen === signInGen && sentToken === storedToken()) cfg.onUnauthorized();
-    throw new Error(t('netplane.api.authRequired'));
+    throw new ApiError(401, 'UNAUTHORIZED', t('netplane.api.authRequired'));
   }
   if (!resp.ok) {
-    throw new Error(formatErrorMessage(resp.status, text));
+    throw new ApiError(resp.status, errorCode(resp.status, text), formatErrorMessage(resp.status, text));
   }
   return resp.json() as Promise<T>;
 }
 
-// changeTarget bounds a write that a dialog waits for. One that ran out of time may still have been saved.
+// changeTarget bounds a write that a dialog waits for. Without an answer in time, it may still have been saved.
 async function changeTarget<T>(path: string, init: RequestInit): Promise<T> {
   const signal = deadline();
   try {
     return await fetchJSON<T>(path, { ...init, signal });
   } catch (err) {
-    if (signal?.aborted) throw new Error(t('netplane.api.changeTimeout'), { cause: err });
-    throw err;
+    // Anything but an answer that refuses it: no answer, or one that broke off.
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(0, 'DISCONNECTED', t('api.actionLost.text'));
   }
 }
 

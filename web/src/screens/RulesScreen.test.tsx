@@ -156,6 +156,13 @@ it('moves a rule by its grip with the keyboard, and sends the whole order with t
   expect(JSON.parse(String(init?.body))).toEqual(['rul_a', 'rul_c', 'rul_b']);
 });
 
+it('does not say that a rule was not changed when the answer was lost', async () => {
+  const user = userEvent.setup();
+  show({ 'PUT /api/v1/config/rules/rul_c': jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }) });
+  await user.click(await screen.findByRole('switch', { name: 'Enable rule 3, Old rule' }));
+  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toHaveTextContent('check before you try again');
+});
+
 it('reloads and says so when a rule changed underneath, and never guesses', async () => {
   const user = userEvent.setup();
   const { fetch } = show({ 'PUT /api/v1/config/rules/rul_c': jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The object changed.' } }) });

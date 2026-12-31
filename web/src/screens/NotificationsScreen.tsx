@@ -21,6 +21,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Notification, NotificationList, NotificationSeverity, Session } from '../types';
 import { useConnected, type Resource } from '../useResource';
 import { NotificationChannelsPanel } from './NotificationChannelsPanel';
+import { SaveAlert } from './SaveAlert';
 
 interface NotificationsScreenProps {
   api: ApiClient;
@@ -183,7 +184,7 @@ export function NotificationsScreen({ api, session, notifications, hostname, onS
     <Stack>
       <BrowserAlertsCard hostname={hostname} />
       <ReadFailed notifications={notifications} />
-      {dismissError && <Alert color="red" role="alert" title={t('notifications.dismissFailed')}>{dismissError}</Alert>}
+      {dismissError && <SaveAlert title={t('notifications.dismissFailed')}>{dismissError}</SaveAlert>}
       {notifications.data === undefined
         ? (!notifications.error && <Loader aria-label={t('notifications.loading')} />)
         : items.length === 0

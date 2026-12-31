@@ -48,3 +48,13 @@ it('says to wait after too many wrong passwords, and keeps the one given', async
   expect(current).not.toHaveAttribute('aria-invalid', 'true');
   expect(onSessionLost).not.toHaveBeenCalled();
 });
+
+it.each([
+  { whose: 'your own', self: 'u1', title: 'Your password may have been changed', text: 'try the new password. If that fails, try the old one.' },
+  { whose: 'another user’s', self: 'u2', title: 'The password may have been changed', text: 'then reset it again so you know which password works.' },
+])('says that $whose password may have been changed when the answer was lost', async ({ self, title, text }) => {
+  const onSave = vi.fn().mockRejectedValue(new ApiError(0, 'DISCONNECTED', 'No answer.', []));
+  render(<PasswordDialog api={new ApiClient('csrf')} user={user} selfAccountId={self} onClose={vi.fn()} onSessionLost={vi.fn()} onSave={onSave} />);
+  await fill('violet-lemur-session-key-2026');
+  expect(await screen.findByRole('alert', { name: title })).toHaveTextContent(text);
+});

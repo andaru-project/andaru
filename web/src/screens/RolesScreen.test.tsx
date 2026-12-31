@@ -84,3 +84,17 @@ it.each([
   }
   expect(Boolean(screen.queryByText('Changing roles also takes permission to manage users.'))).toBe(held === 'configuration.write');
 });
+
+it('keeps the dialog open while a role is saved, so that its outcome is seen', async () => {
+  const api = new ApiClient('csrf');
+  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, capabilities));
+  vi.spyOn(api, 'createRole').mockReturnValue(new Promise(() => {}));
+  render(<RolesScreen api={api} session={session} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await userEvent.type(dialog.getByLabelText(/^Role name/), 'Other');
+  await userEvent.click(dialog.getByRole('button', { name: 'Save role draft' }));
+  for (const name of ['Cancel', 'Close']) expect(dialog.getByRole('button', { name })).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
