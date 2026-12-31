@@ -4,8 +4,9 @@ Andaru's texts are in `web/src/locales`: `en.json` has every text, and each othe
 English of a text that a language lacks. This page says which words to use in French (`fr`) and Brazilian Portuguese
 (`pt-BR`).
 
-Use one word for one thing on every page, exactly as the tables have it, so that a later change of a word is one search. The words are those of a router's administrator, and those that pfBlockerNG
-uses in the same language, as its texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
+Use one word for one thing on every page, exactly as the tables have it, so that a later change of a word is one
+search. The words are those of a router's administrator, and those that pfBlockerNG uses in the same language, as its
+texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 [its glossary](https://github.com/pfBlockerNG/pfBlockerNG/blob/devel/docs/misc/interface-glossary.md).
 
 ## Rules for both languages
