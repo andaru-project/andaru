@@ -347,7 +347,7 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
       await resource.reload();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 401) return onSessionLost();
-      if (mounted.current) setError(saveFailure(requestError, new Map(), t('nat.outbound.noun')));
+      if (mounted.current) setError(saveFailure(requestError, new Map(), t('nat.outbound.noun'), 'reset'));
       if (requestError instanceof ApiError && requestError.status === 412) {
         await resource.reload();
       }

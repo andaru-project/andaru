@@ -228,7 +228,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
       const fields = dnsErrors(error, pruned.protocol);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
-      setFailure(saveFailure(error, fields, t('dns.noun')));
+      setFailure(saveFailure(error, fields, t('dns.noun'), 'page'));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -261,7 +261,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
       if (!mounted.current) return;
       const fields = dnsErrors(error, activeDraft.protocol);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, t('dns.noun')));
+      setFailure(saveFailure(error, fields, t('dns.noun'), 'page'));
     } finally {
       if (mounted.current) setBusy(false);
     }

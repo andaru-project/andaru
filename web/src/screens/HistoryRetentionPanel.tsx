@@ -72,7 +72,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
       await resource.reload();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionLost();
-      else setMessage(saveFailure(error, new Map(), t('changes.retention.what')));
+      else setMessage(saveFailure(error, new Map(), t('changes.retention.what'), 'page'));
       // Changed or deleted elsewhere: read it again, keeping the draft, so the next save names its version.
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) void resource.reload();
     } finally {

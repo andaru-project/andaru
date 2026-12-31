@@ -857,6 +857,7 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(match).toBe('"pfblockerng.ipSettings.4"'));
+    expect(await screen.findByText(/This group of settings was changed by someone else.*Click Reset to see what is saved, then make the change again\.$/)).toBeInTheDocument();
   });
 
   it('says on return to a tab that its save was refused meanwhile, and reads no unlocks while it is away', async () => {

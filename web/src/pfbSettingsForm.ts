@@ -127,7 +127,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, shown, on
         fields.set('', [fields.get(''), ...elsewhere.map(([, v]) => v)].filter(Boolean).join(' '));
       }
       setErrors(fields);
-      setFailure(saveFailure(error, fields, t('pfb.settings.what')));
+      setFailure(saveFailure(error, fields, t('pfb.settings.what'), 'reset'));
       setFocusTick((n) => n + 1); // a field, or the failure above the form
     } finally {
       if (mounted.current) setBusy(false);

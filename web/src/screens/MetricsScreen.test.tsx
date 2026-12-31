@@ -274,6 +274,19 @@ describe('MetricsScreen', () => {
     expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
   });
 
+  it('tells how to see what is saved when the listener changed elsewhere', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      '/api/v1/config/metrics': { state: 'saved', savedVersion: '9', version: '1', value: stored },
+      'PUT /api/v1/config/metrics': jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }),
+    });
+    renderMetrics();
+    fireEvent.click(await screen.findByRole('switch', { name: /Node metrics/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const notice = await screen.findByRole('alert', { name: 'The listener was not saved' });
+    expect(notice).toHaveTextContent('This listener was changed by someone else, or by an earlier save of yours, while it was open here. Reload this page in the browser');
+  });
+
   it('drops the saved notice when a new listener is set up after another session deleted the saved one', async () => {
     fetchRoutes({
       '/api/v1/config': snapshot,

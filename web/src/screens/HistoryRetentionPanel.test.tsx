@@ -81,7 +81,11 @@ it('reads the setting again when it changed elsewhere, keeping the draft', async
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
   await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('changed by someone else');
+  const notice = await screen.findByRole('alert');
+  expect(notice).toHaveTextContent('changed by someone else');
+  // It is a page: there is no panel to close.
+  expect(notice).toHaveTextContent('Reload this page in the browser to see what is saved');
+  expect(notice).not.toHaveTextContent('panel');
   await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => String(url) === '/api/v1/config/system' && !init?.method).length).toBe(2));
   expect(input).toHaveValue('60');
 });
