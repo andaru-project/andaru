@@ -106,19 +106,13 @@ func (r Record) write(dir string) error {
 	return errors.Join(d.Sync(), d.Close())
 }
 
-// ReadTrial reports whether an update is on trial.
-func ReadTrial(dir string) (bool, error) {
-	r, err := ReadRecord(dir)
-	return r.Trial != nil, err
-}
-
-// OnTrial is ReadTrial for who asks whether anything may change: nothing may while the record cannot be read.
+// OnTrial reports whether an update is on trial. A record that cannot be read counts as one: nothing may change then.
 func OnTrial(dir string) bool {
-	onTrial, err := ReadTrial(dir)
+	r, err := ReadRecord(dir)
 	if err != nil {
 		slog.Error("the record of the updates cannot be read; changes are refused", "error", err)
 	}
-	return err != nil || onTrial
+	return err != nil || r.Trial != nil
 }
 
 // Lock takes the lock every operation on the installed image holds, until the function it returns is called. During a

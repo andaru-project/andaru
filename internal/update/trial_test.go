@@ -56,9 +56,6 @@ func TestLockRefusesDuringATrial(t *testing.T) {
 			if c.record != "" {
 				putRecord(t, dir, c.record)
 			}
-			if onTrial, err := ReadTrial(dir); (err != nil) != (name == "half a record") || err == nil && onTrial != (c.want != nil) {
-				t.Errorf("ReadTrial: %v, %v", onTrial, err)
-			}
 			unlock, err := Lock(dir)
 			if !errors.Is(err, c.want) || (err == nil) != (c.want == nil) {
 				t.Fatalf("Lock: %v, want %v", err, c.want)

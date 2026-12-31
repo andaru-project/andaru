@@ -82,7 +82,7 @@
           "400": {"description": "A query string, a request body, or a session cookie together with an Authorization header"},
           "401": {"description": "Session is missing or invalid"},
           "403": {"$ref": "#/components/responses/OtherSession"},
-          "503": {"description": "Identity or authorization is unavailable, or the update record cannot be read (UPDATE_UNAVAILABLE), in which case changes are refused too"}
+          "503": {"description": "Identity or authorization is unavailable"}
         }
       }
     },

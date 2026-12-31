@@ -48,8 +48,8 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	// A session needs a live generation to take its authorization from.
 	liveGenerationFixture(t, ctx, stateDir, configuration)
 	const origin = "https://router.example"
-	onTrial, unreadable := false, error(nil)
-	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }, readTrial: func() (bool, error) { return onTrial, unreadable }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
+	onTrial := false
+	handler := &webAPI{identities: store, coordinator: &securityCoordinator{onTrial: func() bool { return onTrial }}, configuration: configuration, stateDir: stateDir, origins: map[string]struct{}{origin: {}}, hosts: map[string]struct{}{"router.example": {}}}
 	signIn := func(name string) identity.LoginResult {
 		t.Helper()
 		var login identity.LoginResult
@@ -120,9 +120,7 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	expect(call(http.MethodPut, `{}`), http.StatusConflict, "UPDATE_TRIAL")
 	trial := func(r *http.Request) { r.URL.Path = updateTrialPath }
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":true}`)
-	unreadable = errors.New("the record is damaged")
-	expect(call(http.MethodGet, "", trial), http.StatusServiceUnavailable, "UPDATE_UNAVAILABLE")
-	onTrial, unreadable = false, nil
+	onTrial = false
 	expect(call(http.MethodGet, "", trial), http.StatusOK, `{"onTrial":false}`)
 	expect(call(http.MethodGet, "", trial, without("Cookie")), http.StatusUnauthorized, "")
 	expect(call(http.MethodPost, `{}`, trial), http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED")

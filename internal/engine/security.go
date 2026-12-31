@@ -550,8 +550,6 @@ type securityCoordinator struct {
 	standby func() bool
 	// onTrial says that an update is on trial, during which no sign-in writes a provider account either; nil is never.
 	onTrial func() bool
-	// readTrial is the same for who shows it, with why it cannot be told; nil is never.
-	readTrial func() (bool, error)
 }
 
 type operationExecution struct {
