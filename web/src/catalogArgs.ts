@@ -1570,7 +1570,8 @@ export interface CatalogArgs {
   "dhcp.editor.network.ntpHint": Record<never, never>;
   "dhcp.editor.network.search": Record<never, never>;
   "dhcp.editor.network.searchHint4": Record<never, never>;
-  "dhcp.editor.network.searchHint6": { domain: string | number };
+  "dhcp.editor.network.searchHint6": Record<never, never>;
+  "dhcp.editor.network.searchHint6Local": { domain: string | number };
   "dhcp.editor.network.sntp": Record<never, never>;
   "dhcp.editor.noDns.text": Record<never, never>;
   "dhcp.editor.noDns.title": Record<never, never>;
