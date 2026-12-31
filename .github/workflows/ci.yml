@@ -45,7 +45,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if skopeo inspect --raw "docker://$REF" >/dev/null 2>&1; then
+          if skopeo inspect --retry-times 3 --raw "docker://$REF" >/dev/null 2>&1; then
             echo "::notice::$REF exists"
             exit 0
           fi
@@ -53,6 +53,7 @@ jobs:
             echo "::error::$REF does not exist and a fork cannot publish it: a maintainer must push this .github/ci change from a branch of this repository first"
             exit 1
           fi
+          sh scripts/ci/pull.sh .github/ci/Containerfile
           podman build -f .github/ci/Containerfile -t "$REF" .github/ci
           podman push "$REF"
 

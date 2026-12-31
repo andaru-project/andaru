@@ -51,6 +51,9 @@ EOF
     The error should include 'try 4 of 4 failed'
     The lines of contents of file "$LOG" should equal 4
     The contents of file "$LOG" should not include 'c/d'
+    The line 1 of contents of file "$SLEEPS" should equal 'sleep 10'
+    The line 3 of contents of file "$SLEEPS" should equal 'sleep 30'
+    The lines of contents of file "$SLEEPS" should equal 3
   End
 
   It 'leaves an image alone that is there'
@@ -71,6 +74,7 @@ EOF
   # The real files: a base that is added, or named in another way, must be counted here.
   Context 'with a Containerfile'
     Parameters
+      .github/ci/Containerfile 1 docker.io/library/alpine:
       image/Containerfile 3 quay.io/fedora/fedora-coreos:stable
       packaging/netplane/Containerfile 4 gcr.io/distroless/static-debian13:nonroot@sha256:
     End
