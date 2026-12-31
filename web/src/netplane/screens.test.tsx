@@ -538,7 +538,11 @@ describe('TopologyView', () => {
     const { unmount } = renderView({ type: 'edge', id: 'e1' });
     const links = () => screen.getAllByRole('button', { name: /^Inspect link/ });
     expect(links().map((link) => link.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
-    for (const link of links()) expect(link.querySelector(':scope > .np-lane-focus')).toHaveAttribute('d');
+    for (const link of links()) {
+      const halo = link.querySelector(':scope > .np-lane-focus')!;
+      expect(halo).toHaveAttribute('fill', 'none');
+      expect(halo).toHaveAttribute('d', link.querySelector('g path')!.getAttribute('d'));
+    }
     unmount();
     renderView();
     expect(links().map((link) => link.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
