@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { differences, referenceNames } from '../changes';
 import { render, screen, within } from '../test/render';
 import { ChangedObject } from './ChangedObject';
@@ -89,6 +89,25 @@ it('names an entry of a list whose secret changed, came or went', () => {
   ]);
 });
 
+it('says what the first entry of a list has, and the last one had', () => {
+  const secret = { secret: 'sec_1', isSet: true, version: '1' };
+  const tunnel = (peers?: unknown) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', ...(peers ? { peers } : {}) }] } });
+  // The engine leaves out an empty list.
+  show(tunnel(), tunnel([{ id: 'wgp_1', name: 'Phone', presharedKeyRef: secret }]), ['vpn.wireguard', 'wg_1']);
+  expect(rows('WireGuard interface Road, changed')).toEqual([['peers › Phone › name', 'Not set', 'Phone'], ['peers › Phone › presharedKeyRef', 'Set']]);
+});
+
+it('shows an entry that took the place of another of its name', () => {
+  const error = vi.spyOn(console, 'error');
+  const tunnel = (id: string, publicKey: string) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', peers: [{ id, name: 'Phone', publicKey }] }] } });
+  show(tunnel('wgp_1', 'old'), tunnel('wgp_2', 'new'), ['vpn.wireguard', 'wg_1']);
+  expect(rows('WireGuard interface Road, changed')).toEqual([
+    ['peers › Phone › name', 'Phone', 'Not set'], ['peers › Phone › publicKey', 'old', 'Not set'],
+    ['peers › Phone › name', 'Not set', 'Phone'], ['peers › Phone › publicKey', 'Not set', 'new'],
+  ]);
+  expect(error).not.toHaveBeenCalled();
+});
+
 it('says of a list whose entries only moved what it was and is', () => {
   const peers = (...ids: string[]) => ({ vpn: { wireguard: [{ id: 'wg_1', name: 'Road', peers: ids.map((id) => ({ id })) }] } });
   show(peers('a', 'b'), peers('b', 'a'), ['vpn.wireguard', 'wg_1']);
@@ -121,12 +140,13 @@ it('names what every kind of object refers to, now and after', () => {
   const named = (id: string) => ({ id, name: `Name of ${id}` });
   const base = { segments: [named('seg_a'), named('seg_b')], virtualAddresses: [named('vip_a')], pki: { certificates: [named('crt_a')], cas: [named('ca_a')], tlsCryptKeys: [named('tck_a')] }, vpn: { wireguard: [named('wg_a')], openvpn: [], ipsec: [] } };
   show(
-    { ...base, dns: { segments: ['seg_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'segment', id: 'seg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_a' }] },
-    { ...base, dns: { segments: ['seg_a', 'seg_b'], virtualAddresses: ['vip_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'wireguard', id: 'wg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_b' }] },
-    ['dns', 'dns'], ['routes', 'rte_1'], ['dhcp', 'dhp_1'],
+    { ...base, dns: { segments: ['seg_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'segment', id: 'seg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_a' }], management: {} },
+    { ...base, dns: { segments: ['seg_a', 'seg_b'], virtualAddresses: ['vip_a'] }, routes: [{ id: 'rte_1', name: 'R', target: { kind: 'wireguard', id: 'wg_a' } }], dhcp: [{ id: 'dhp_1', name: 'D', segment: 'seg_b' }], management: { certificate: 'crt_a' } },
+    ['dns', 'dns'], ['routes', 'rte_1'], ['dhcp', 'dhp_1'], ['management', 'management'],
   );
   expect(rows('DNS, changed')).toEqual([['segments', 'Name of seg_a', 'Name of seg_a, Name of seg_b'], ['virtualAddresses', 'Not set', 'Name of vip_a']]);
   expect(rows('Static route R, changed')).toEqual([['target › kind', 'segment', 'wireguard'], ['target › id', 'Name of seg_a', 'Name of wg_a']]);
+  expect(rows('Management access, changed')).toEqual([['certificate', 'Not set', 'Name of crt_a']]);
   expect(rows('DHCPv4 server D, changed')).toEqual([['segment', 'Name of seg_a', 'Name of seg_b']]);
 });
 

@@ -241,7 +241,9 @@ export interface FieldChange {
 // and into lists whose entries can be told apart. A value that it cannot go into is one change.
 export function fieldChanges(before: unknown, after: unknown, field = '', place: string[] = []): FieldChange[] {
   const whole = [{ field, place, before, after }];
-  const [a, b] = [entriesOf(before), entriesOf(after)];
+  // The engine leaves out an empty list.
+  const a = entriesOf(before ?? (entriesOf(after) && []));
+  const b = entriesOf(after ?? (entriesOf(before) && []));
   if (a && b) {
     const kept = (from: typeof a, other: typeof a) => JSON.stringify([...from.keys()].filter((key) => other.has(key)));
     if (kept(a, b) !== kept(b, a)) return whole;
@@ -326,7 +328,7 @@ const referencePaths: Record<string, Set<string>> = {
   'aliases.addresses': new Set(['members']),
   'aliases.ports': new Set(['members']),
   rules: new Set(['', 'from.zones', 'from.addresses', 'to.zones', 'to.addresses', 'ports']),
-  management: new Set(['segment', 'allowedSources', 'recoverySegments', 'zones', 'ssh.segments']),
+  management: new Set(['certificate', 'segment', 'allowedSources', 'recoverySegments', 'zones', 'ssh.segments']),
   virtualAddresses: new Set(['segment', 'hostSegment']),
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
@@ -340,6 +342,8 @@ const referencePaths: Record<string, Set<string>> = {
   routes: new Set(['target.id']),
   ddns: new Set(['ipv4.segment', 'ipv6.segment']),
   addons: new Set(['interfaces.zone', 'ports.listen']),
+  'pki.cas': new Set(['parentCaId']),
+  'pki.certificates': new Set(['caId']),
   'acme.orders': new Set(['accountId', 'certificateId', 'challenge.http01.listenSegments']),
   'vpn.wireguard': new Set(['zone', 'allowListenSegments']),
   'vpn.ipsec': new Set(['zone', 'localSegment', 'auth.localCertId', 'auth.caId']),

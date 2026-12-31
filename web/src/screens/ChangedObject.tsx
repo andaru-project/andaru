@@ -63,12 +63,12 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
         <Table withTableBorder className="data-table">
           <Table.Thead><Table.Tr>{!order && <Table.Th>{t('changes.column.field')}</Table.Th>}<Table.Th>{t('changes.column.now')}</Table.Th><Table.Th>{t('changes.column.after')}</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>
-            {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, place, before, after }) => {
+            {order ? <Table.Tr style={{ verticalAlign: 'top' }}>{sides(<Order names={shown(item.before)} />, <Order names={shown(item.after)} />)}</Table.Tr> : fieldChanges(item.before, item.after).map(({ field, place, before, after }, index) => {
               // Two values that read the same show as they are stored.
               const [now, next] = [shown(before, field), shown(after, field)];
               const same = now !== undefined && next !== undefined && text(now) === text(next);
               return (
-                <Table.Tr key={place.join('/')}>
+                <Table.Tr key={index}>
                   <Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'break-word' }}>{place.join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
                   {isSecret(before ?? after)
                     ? <Table.Td colSpan={2}><Text c="dimmed" size="sm">{secretChange(before, after)}</Text></Table.Td>
