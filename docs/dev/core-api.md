@@ -1002,8 +1002,9 @@ in `web/`, after `npm run build`, `npm install --no-save playwright-core@1.66.1`
 goes back and forward, reloads, checks the rows of tabs at a phone's width, signs out, and fails on a console or page error or a refused or failed request. It
 only reads: besides the sign-in, the sign-out and the requests the engine knows to change nothing it sends no request
 that could change the box, and a step that makes one fails, unless `--allow-changes` is given; it sends none to
-another address than the box's. It does not check the box's certificate, so it is for a box whose password is for
-tests, reached over a trusted network or tunnel. The top of the file lists its settings, among them the one for a box
+another address than the box's. With `ANDARU_FINGERPRINT`, the SHA-256 fingerprint of the box's certificate, it sends the
+password only to the box that has that certificate. Without it the walk checks no certificate, so it is then for a box
+whose password is for tests, reached over a trusted network or tunnel. The top of the file lists its settings, among them the one for a box
 behind a tunnel. The box's address, the password's file and the screenshots stay outside the repository.
 
 ### Earlier read-only Debian lab qualification

@@ -6,9 +6,10 @@
 // box. It signs in and out and reads: it saves nothing. The account's language must be English, its dashboard must
 // show the System card, and the box must have no upgrade question open, which would take the dashboard's place.
 //
-// The walk does not check the box's certificate, which an installation signs itself: the password goes to whoever
-// answers at the address. Walk a box whose password is for tests, over a network or a tunnel that is trusted. A pin
-// of the box's certificate is proposed in https://github.com/andaru-project/andaru/issues/845.
+// An installation signs its first certificate itself, and a browser cannot check that one. With ANDARU_FINGERPRINT the
+// walk talks only to the box that has that certificate, and sends the password to no other. Without it the password
+// goes to whoever answers at the address: walk a box whose password is for tests, over a network or a tunnel that is
+// trusted.
 //
 //   npm run build
 //   npm install --no-save playwright-core@1.66.1 && npx playwright-core install chromium
@@ -22,6 +23,7 @@
 // ANDARU_URL            the address the box's web interface answers at
 // ANDARU_PASSWORD_FILE  a file outside the repository that holds the password
 // ANDARU_LOGIN          the account; admin when absent
+// ANDARU_FINGERPRINT    the SHA-256 fingerprint of the box's certificate, as the box's console shows it; needs openssl
 // ANDARU_CONNECT        host:port to connect to in place of ANDARU_URL's, for a box behind a tunnel
 // ANDARU_DIST           the build to walk; web/dist when absent, and the box's own pages when empty
 // ANDARU_CHROMIUM       the browser to run, when it is not the one playwright-core installs
@@ -29,18 +31,22 @@
 // Each step waits for its address and heading, takes a screenshot, and fails on a console error or warning, a page
 // error, a request that failed or an answer of 400 or more. The screenshots show the box: they go to a new directory
 // for temporary files unless one is named, and a directory inside the repository is refused. Copy the file to add the steps of the screen you changed.
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import process from 'node:process';
+import { connect, createServer } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 
 const usage = `Usage: ANDARU_URL=https://<box>:8443 ANDARU_PASSWORD_FILE=<file> node scripts/walk.mjs [--allow-changes] [directory for screenshots]
 
 Walks a build of the web UI in a browser against the box at ANDARU_URL, which must be https. It only reads: besides
 the sign-in, the sign-out and the requests the engine knows to change nothing, a request that could change the box is
-not sent, and fails its step. It does not check the box's certificate: use a password that is for tests.
+not sent, and fails its step. It checks the box's certificate only with ANDARU_FINGERPRINT, the certificate's SHA-256
+fingerprint: without it, use a password that is for tests.
 
   --allow-changes  send such requests; only when the walk's steps are meant to change a box that may be changed
   --help           show this
@@ -48,7 +54,7 @@ not sent, and fails its step. It does not check the box's certificate: use a pas
 The top of the file lists the other settings.`;
 const flags = process.argv.slice(2).filter((a) => a.startsWith('-'));
 const [shotsArgument] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const { ANDARU_URL, ANDARU_PASSWORD_FILE, ANDARU_LOGIN = 'admin', ANDARU_CONNECT, ANDARU_CHROMIUM } = process.env;
+const { ANDARU_URL, ANDARU_PASSWORD_FILE, ANDARU_LOGIN = 'admin', ANDARU_CONNECT, ANDARU_FINGERPRINT, ANDARU_CHROMIUM } = process.env;
 if (flags.includes('--help')) {
   console.log(usage);
   process.exit(0);
@@ -125,8 +131,65 @@ async function serve(route) {
 
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1440, height: 900 };
+
+const bare = (name) => name.replace(/^\[|\]$/g, '');
+
+// relay stands between the browser and the box, as the browser cannot pin a certificate: Chromium's list of accepted
+// keys also takes a server that only sends the box's certificate along with its own. It checks the certificate of the
+// box on every connection before it passes anything on, and returns its port.
+async function relay(pin) {
+  const wanted = pin.replace(/[:\s]/g, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(wanted)) stop('ANDARU_FINGERPRINT must be a SHA-256 fingerprint: 64 hex digits, with or without colons.');
+  const [, host, port = box.port || '443'] = /^(\[.+\]|[^:]+)(?::(\d+))?$/.exec(ANDARU_CONNECT || box.host) ?? stop('ANDARU_CONNECT must be host:port, with an IPv6 address in brackets.');
+  const reach = () => new Promise((done, fail) => {
+    const socket = connect({ host: bare(host), port: Number(port), servername: isIP(bare(box.hostname)) ? '' : box.hostname, rejectUnauthorized: false, timeout: patience }, () => {
+      socket.setTimeout(0);
+      const { fingerprint256 } = socket.getPeerX509Certificate();
+      if (fingerprint256.replaceAll(':', '').toLowerCase() === wanted) return done(socket);
+      socket.destroy(new Error(`another certificate than ANDARU_FINGERPRINT says: ${fingerprint256}`));
+    });
+    socket.on('error', fail).on('timeout', () => socket.destroy(new Error('no answer')));
+  });
+  await reach().then((socket) => socket.destroy(), (e) => stop(`${host}:${port}: ${e.message}. No password was sent.`));
+
+  // The browser accepts any certificate, and reaches only this relay.
+  const own = mkdtempSync(join(tmpdir(), 'andaru-relay-'));
+  const [key, cert] = [join(own, 'key'), join(own, 'cert')];
+  let identity;
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=andaru-walk', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    identity = { key: readFileSync(key), cert: readFileSync(cert) };
+  } catch (e) {
+    problems.push(e.message);
+  }
+  rmSync(own, { recursive: true });
+  if (!identity) stop(`ANDARU_FINGERPRINT needs openssl: ${problems.join()}`);
+  const server = createServer(identity, (client) => {
+    client.on('error', () => {});
+    reach().then((socket) => {
+      socket.on('close', () => client.destroy());
+      client.on('close', () => socket.destroy());
+      client.pipe(socket).pipe(client);
+    }, (e) => {
+      problems.push(`${host}:${port}: ${e.message}`);
+      client.destroy();
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return server.address().port;
+}
+
+function stop(message) {
+  console.error(message);
+  process.exit(2);
+}
+
 const args = ['--ignore-certificate-errors'];
-if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.host} ${ANDARU_CONNECT}`);
+// An empty value is a pin that went missing on the way: relay refuses it. Every address leads to the relay, and a proxy
+// would look them up itself. Playwright's headless shell does not know --no-proxy-server.
+if (ANDARU_FINGERPRINT !== undefined) args.push(`--host-resolver-rules=MAP * 127.0.0.1:${await relay(ANDARU_FINGERPRINT)}`, '--proxy-server=direct://');
+// Without a port, Chromium knows an IPv6 address only without its brackets.
+else if (ANDARU_CONNECT) args.push(`--host-resolver-rules=MAP ${box.port ? box.host : bare(box.hostname)} ${ANDARU_CONNECT}`);
 const browser = await chromium.launch({ executablePath: ANDARU_CHROMIUM || undefined, args });
 const context = await browser.newContext({ viewport: desktop, ignoreHTTPSErrors: true });
 await context.route('**/*', serve);
