@@ -229,12 +229,12 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	return out
 }
 
-// realized says whether Core runs: a list is on.
+// realized says whether Core has the section: a list is on. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
 	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
 }
 
-// realizedSecrets are the secrets that Core's settings file holds while Core runs.
+// realizedSecrets are the secrets that Core's settings file holds.
 func (p *pfbSettings) realizedSecrets() []heldSecret {
 	if !p.realized() {
 		return nil

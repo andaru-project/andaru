@@ -2,10 +2,12 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -253,6 +255,15 @@ func TestVirtualDNSGate(t *testing.T) {
 	}
 	if got := gate(`{"management":{"segment":"seg_a"},` + plain + `,` + dns + `}`); len(got) != 0 {
 		t.Fatalf("with the filter: %+v", got)
+	}
+}
+
+// Unbound shares its port behind pfB-DNS with no other service.
+func TestUnboundPortGate(t *testing.T) {
+	in := taken()
+	in.Declaration = []byte(fmt.Sprintf(`{"management":{"ssh":{"enabled":true,"port":%d}},"dns":{"mode":"recursive"}}`, pfblockerng.UnboundProxyPort))
+	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/management/ssh/port" {
+		t.Errorf("a taken port: %+v", got)
 	}
 }
 

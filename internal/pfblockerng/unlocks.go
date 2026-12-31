@@ -45,7 +45,7 @@ var ErrUncertain = errors.New("Core may have made the change")
 func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, err error) {
 	var answer struct{ Queued bool }
 	err = c.call(ctx, "SetTemporaryIPUnlocks", map[string]any{"unlocks": append([]Unlock{}, unlocks...)}, &answer)
-	if err != nil && !errors.Is(err, Conflict) && !errors.Is(err, invalidArgument) {
+	if err != nil && !errors.Is(err, Conflict) && !errors.Is(err, InvalidArgument) {
 		err = fmt.Errorf("%w: %w", ErrUncertain, err)
 	}
 	return answer.Queued, err

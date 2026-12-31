@@ -1,10 +1,14 @@
 [Unit]
-Description=pfBlockerNG Core: decides what is blocked, downloads the lists and runs the Updates
+Description=pfBlockerNG Core: answers DNS, decides what is blocked, downloads the lists and runs the Updates
 # andaru-network-boot places the confirmed generation's settings file; without one, Core does not start. systemd does not
 # look again when Restart= starts it: whoever removes the file stops both units first.
 After=andaru-network-boot.service pfblockerng-outpost.service systemd-journald@dns.socket
 # The journal of what pfB-DNS answers, whose socket systemd closes when no unit wants it.
-Wants=systemd-journald@dns.socket
+Wants=systemd-journald@dns.socket nss-lookup.target
+# pfB-DNS is the firewall's own DNS server too.
+Before=nss-lookup.target
+# DNS is gone while Core is: it is started again however often it ends.
+StartLimitIntervalSec=0
 ConditionPathExists=/run/pfblockerng/settings.json
 
 [Service]
@@ -36,7 +40,7 @@ UMask=0077
 # An Update ends with this unit, but for sets the Outpost is already filling; Core records it as interrupted at its next
 # start.
 Restart=always
-RestartSec=5s
+RestartSec=1s
 # The network, with port 53 for pfB-DNS, and nothing else. No PrivateUsers=: the kernel would then give Core another number
 # for the Outpost.
 NoNewPrivileges=yes
