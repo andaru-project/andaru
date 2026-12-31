@@ -5,8 +5,15 @@ Describe 'pfBlockerNG packaging'
   core="$root/packaging/systemd/pfblockerng-core.service"
   outpost="$root/packaging/systemd/pfblockerng-outpost.service"
 
-  It 'builds the newest devel unless a build names a commit'
-    When call grep -cx 'ARG PFBLOCKERNG_COMMIT=refs/heads/devel' "$root/image/Containerfile"
+  # Both the image and the workflow that moves it read this one line, so no other place may name a commit.
+  It 'builds one fixed commit, named in one place'
+    pins() { grep -rnE 'PFBLOCKERNG_COMMIT=|refs/heads/devel' "$root/image" "$root/.github"; }
+    When call pins
+    The output should match pattern '*/image/Containerfile:*:ARG PFBLOCKERNG_COMMIT=*'
+    The lines of output should equal 1
+  End
+  It 'names it in full'
+    When call grep -cxE 'ARG PFBLOCKERNG_COMMIT=[0-9a-f]{40}' "$root/image/Containerfile"
     The output should equal 1
   End
 

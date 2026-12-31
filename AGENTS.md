@@ -36,6 +36,16 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
   refuses an agent's push to `main`:
   `git config core.hooksPath "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.githooks"`
 
+## pfBlockerNG
+
+The image is built from one commit of pfBlockerNG's `devel`: `ARG PFBLOCKERNG_COMMIT` in `image/Containerfile`, a full
+commit, named nowhere else. It moves only by a pull request, so a break shows there and not on `main` (#947):
+
+- **Every day** a workflow (`pfblockerng.yml`) opens "Move pfBlockerNG to …" when `devel` has moved, and nothing while
+  one is open. Green: triage and queue it like any other. Red: Andaru has to follow; fix it on that branch.
+- **A change that needs both sides** lands in pfBlockerNG first. Andaru's pull request then moves the pin itself, to a
+  commit that has it. Never take a pin to a branch or a commit that is not on `devel`.
+
 ## Release notes
 
 A pull request that changes what a user has to do before an update, or notices after it, adds that to "Next release" in

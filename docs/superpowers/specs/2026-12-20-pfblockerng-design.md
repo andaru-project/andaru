@@ -35,11 +35,10 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 
 - **Build.** A stage of `image/Containerfile` builds both from one commit of pfBlockerNG, and copies the data Core
   ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
-  for it. Until Andaru's first release that is the newest commit of `devel` (owner, 2026-12-24): Andaru assumes it, and
-  supports no older one. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in
-  Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
-  whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for
-  both architectures, and **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may
+  for it. `image/Containerfile` names that commit (`PFBLOCKERNG_COMMIT`), for every build, a release's too; Andaru
+  supports no older one. A daily workflow opens a pull request that moves it to the newest of `devel`, so a change there
+  that breaks Andaru shows on that pull request alone (#947; until 2026-12-31 each build took the newest). The build
+  prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in Core's version. Apache-2.0 code may
   be part of an AGPL-3.0-or-later image; the image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.

@@ -11,14 +11,12 @@ RUN npm run build
 
 FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS golang
 
-# pfBlockerNG's Core and its Outpost for nftables, from the newest commit of its devel until Andaru's first release, or from
-# the one that --build-arg PFBLOCKERNG_COMMIT names. Core's version, which it logs, and /usr/lib/pfblockerng/COMMIT say which.
+# pfBlockerNG's Core and its Outpost for nftables, from this commit of its devel: moved by a pull request of its own
+# (.github/workflows/pfblockerng.yml), or by one that needs a newer commit. Core's version, which it logs, and
+# /usr/lib/pfblockerng/COMMIT say which.
 FROM golang AS pfblockerng
-ARG PFBLOCKERNG_COMMIT=refs/heads/devel
+ARG PFBLOCKERNG_COMMIT=2dcc98cb4a783b9cf3169c1e15a81db4521908bf
 WORKDIR /src
-# The repository's refs and their commits: when any moved, a branch or a pull request's, a build fetches again instead of
-# taking its cached fetch.
-ADD https://github.com/pfBlockerNG/pfBlockerNG.git/info/refs?service=git-upload-pack /refs
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git "${PFBLOCKERNG_COMMIT}" && \
     git checkout -q FETCH_HEAD && \

@@ -1,0 +1,33 @@
+name: pfBlockerNG
+
+# Moves the commit of pfBlockerNG that the image is built from, by a pull request, once a day.
+# Needs the repository setting "Allow GitHub Actions to create and approve pull requests".
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: pfblockerng-pin
+
+jobs:
+  pin:
+    name: move the pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # to start ci.yml
+      contents: write # the branch and its commit
+      pull-requests: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Open a pull request when devel has moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci/move-pfblockerng-pin.sh
