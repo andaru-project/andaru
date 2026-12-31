@@ -207,7 +207,8 @@ type analyzer struct {
 	names    map[string]string
 	// routers holds the devices that route: gateway capability or a router/gateway/firewall role.
 	routers map[string]bool
-	// peerOf maps each wired infrastructure port (LAG members included) to the far end of its link.
+	// peerOf maps each port with a wired link (LAG members included) to its far end, also when one device alone
+	// reports the link.
 	peerOf map[portKey]portKey
 	// adj is the infrastructure graph: each device's peers with the index of the edge into edges.
 	adj map[string][]peerEdge
@@ -270,9 +271,12 @@ func Analyze(state *store.NetworkState, g topology.Graph) Flow {
 		a.edges = append(a.edges, e)
 		ends := []portKey{{e.FromID, e.FromLink}, {e.ToID, e.ToLink}}
 		for k, p := range ends {
-			a.infra[p] = true
+			// A port that only the other device calls a link may have clients: it stays an access port.
+			linked := e.ReportedBy == "" || e.ReportedBy == p.dev
 			for _, m := range a.portNames(p.dev, p.link) {
-				a.infra[portKey{p.dev, m}] = true
+				if linked {
+					a.infra[portKey{p.dev, m}] = true
+				}
 				if e.Kind != topology.EdgeWirelessUplink {
 					a.peerOf[portKey{p.dev, m}] = ends[1-k]
 				}
@@ -483,10 +487,11 @@ func (a *analyzer) trace(v int) (VLAN, []Finding) {
 	for _, l := range a.state.Links {
 		if l.PVID != nil && *l.PVID == v || slices.Contains(l.TaggedVLANs, v) {
 			configured[l.DeviceID] = true
-			// A trunk toward a device that reports no VLAN membership stands in for the use behind it.
+			// A trunk toward a device that reports no VLAN membership stands in for the use behind it. Any other
+			// trunk is no use, not even when one device alone reports the link.
 			k := portKey{l.DeviceID, l.IfName}
-			peer, toOpaque := a.peerOf[k]
-			if !a.infra[k] || toOpaque && a.port(peer.dev, peer.link).mode(v) == ModeUnknown {
+			peer, hasPeer := a.peerOf[k]
+			if !hasPeer && !a.infra[k] || hasPeer && a.port(peer.dev, peer.link).mode(v) == ModeUnknown {
 				using[l.DeviceID] = true
 			}
 		}
@@ -691,7 +696,8 @@ func hopState(from, to Mode) HopState {
 	return HopMismatch
 }
 
-// leaks flags wired links whose two ends both report a PVID and disagree.
+// leaks flags wired links whose two ends both report a PVID and disagree. It is a warning when one device alone
+// reports the link, as there may be none. Members of one LAG that disagree are critical all the same: that needs no link.
 func (a *analyzer) leaks() []Finding {
 	out := []Finding{}
 	pvidList := func(m membership) []int {
@@ -705,6 +711,10 @@ func (a *analyzer) leaks() []Finding {
 			continue
 		}
 		from, to := a.port(e.FromID, e.FromLink), a.port(e.ToID, e.ToLink)
+		severity := SeverityCrit
+		if e.ReportedBy != "" {
+			severity = SeverityWarn
+		}
 		type vlanPair struct{ lo, hi int }
 		seen := map[vlanPair]bool{}
 		for _, end := range []struct {
@@ -735,7 +745,7 @@ func (a *analyzer) leaks() []Finding {
 				}
 				seen[pair] = true
 				out = append(out, Finding{
-					Kind: FindingLeak, Severity: SeverityCrit, VLANs: []int{fp, tp}, EdgeID: e.ID,
+					Kind: FindingLeak, Severity: severity, VLANs: []int{fp, tp}, EdgeID: e.ID,
 					DeviceID: e.FromID, Link: e.FromLink, PeerID: e.ToID, PeerLink: e.ToLink, Stranded: []string{},
 				}.with(msg.New(vlanflowUntaggedLeak).
 					With(map[string]any{"vlan": fp, "device": a.name(e.FromID), "link": e.FromLink, "peerVlan": tp,

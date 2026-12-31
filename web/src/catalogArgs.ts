@@ -2916,6 +2916,7 @@ export interface CatalogArgs {
   "netplane.app.tokenRequired": Record<never, never>;
   "netplane.badge.deadEnd": Record<never, never>;
   "netplane.badge.leak": Record<never, never>;
+  "netplane.badge.leakWarn": Record<never, never>;
   "netplane.badge.mismatch": Record<never, never>;
   "netplane.clients.column.attachment": Record<never, never>;
   "netplane.clients.column.hostname": Record<never, never>;

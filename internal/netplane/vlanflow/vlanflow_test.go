@@ -165,6 +165,46 @@ func TestAnalyze(t *testing.T) {
 	}
 }
 
+func TestLinkOfOneReporter(t *testing.T) {
+	state, g := fixture()
+	ports := func(f Flow) (out []string) {
+		for _, p := range vlan(t, f, 20).AccessPorts {
+			out = append(out, p.DeviceID+":"+p.Link)
+		}
+		return out
+	}
+	leak := func(f Flow) Severity {
+		return f.Findings[slices.IndexFunc(f.Findings, func(x Finding) bool { return x.Kind == FindingLeak })].Severity
+	}
+	if f := Analyze(state, g); len(ports(f)) != 0 || leak(f) != SeverityCrit {
+		t.Errorf("both report it: access ports = %v, leak = %s", ports(f), leak(f))
+	}
+	g.Edges[2].ReportedBy = "core"
+	f := Analyze(state, g)
+	if !slices.Equal(ports(f), []string{"poe:port1"}) || leak(f) != SeverityWarn {
+		t.Errorf("only core reports it: access ports = %v, leak = %s", ports(f), leak(f))
+	}
+	// The port of the device that reports the link is no access port.
+	if p := vlan(t, f, 10).AccessPorts; len(p) != 1 || p[0].Link != "lan5" {
+		t.Errorf("access ports of VLAN 10 = %+v", p)
+	}
+	g.Edges[2].ReportedBy = "poe"
+	f = Analyze(state, g)
+	if p := vlan(t, f, 10).AccessPorts; len(ports(f)) != 0 || len(p) != 2 || p[0].Link != "lan2" {
+		t.Errorf("only poe reports it: access ports = %v and %+v", ports(f), p)
+	}
+	// Its trunk allows a VLAN that nobody behind it uses: no dead end.
+	state, g = chain([]model.Link{
+		{DeviceID: "fw", IfName: "p0", PVID: ip(1), TaggedVLANs: []int{10}},
+		{DeviceID: "a", IfName: "up", PVID: ip(1), TaggedVLANs: []int{10, 30}},
+	}, []model.Segment{{DeviceID: "fw", AdminUp: true, ID: "s", Name: "S", ParentLink: "wlan0", VLANID: ip(30)}})
+	g.Edges = g.Edges[:1]
+	g.Edges[0].ReportedBy = "fw"
+	if f := Analyze(state, g); len(f.Findings) != 0 {
+		t.Errorf("findings = %+v", f.Findings)
+	}
+}
+
 func TestHopState(t *testing.T) {
 	for _, c := range []struct {
 		from, to Mode
