@@ -423,6 +423,16 @@ describe('DhcpScreen', () => {
     });
   });
 
+  it('does not say that a static lease may have been saved when the read before the save got no answer', async () => {
+    fetchRoutes({ '/api/v1/config': sampleSnapshot, '/api/v1/status/leases': sampleLeases, '/api/v1/config/dhcp/dhp_lan': () => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }) });
+    renderDhcp();
+    fireEvent.click(await screen.findByRole('tab', { name: /Leases/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make 192.168.10.150 static' }));
+    const modal = await screen.findByRole('dialog', { name: 'Make static lease on lan' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save static lease' }));
+    expect(await within(modal).findByRole('alert', { name: 'Static lease was not saved' })).toHaveTextContent('Unavailable.');
+  });
+
   it('shows read-only leases view for status.read-only accounts without write actions', async () => {
     fetchRoutes({
       '/api/v1/status/leases': sampleLeases,

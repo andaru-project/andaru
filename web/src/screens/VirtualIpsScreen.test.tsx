@@ -512,7 +512,7 @@ describe('VirtualIpsScreen', () => {
 
   it('maps server-side field 422s, /id refusals, 412 conflicts, and 401 session loss on save', async () => {
     const user = userEvent.setup();
-    let mode: 'field' | 'id' | '412' | '401' = 'field';
+    let mode: 'field' | 'id' | '412' | '502' | '401' = 'field';
     fetchRoutes({
       '/api/v1/config/virtualAddresses': { state: 'saved', savedVersion: '9', items: fixtureVips },
       '/api/v1/config': sampleSnapshot,
@@ -538,6 +538,7 @@ describe('VirtualIpsScreen', () => {
         if (mode === '412') {
           return jsonResponse(412, { error: { code: 'CONFLICT', message: 'Precondition failed.' } });
         }
+        if (mode === '502') return jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
         return jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Session expired.' } });
       },
     });
@@ -560,6 +561,10 @@ describe('VirtualIpsScreen', () => {
     mode = '412';
     await user.click(within(editDrawer).getByRole('button', { name: 'Save virtual IP' }));
     expect(await within(editDrawer).findByRole('alert')).toHaveTextContent('changed by someone else');
+
+    mode = '502';
+    await user.click(within(editDrawer).getByRole('button', { name: 'Save virtual IP' }));
+    expect(await within(editDrawer).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
 
     mode = '401';
     await user.click(within(editDrawer).getByRole('button', { name: 'Save virtual IP' }));

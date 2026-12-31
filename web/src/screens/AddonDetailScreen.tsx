@@ -832,7 +832,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               <Card withBorder padding="md">
                 <Stack gap="sm">
                   <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
-                  {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.installFailed')}>{saveError}</Alert>}
+                  {saveError && <SaveAlert ref={saveErrorRef} title={t('addons.detail.installFailed')}>{saveError}</SaveAlert>}
                   {/* An uninstall lands here: its notice stays. */}
                   {noticeAlert}
                   <Text size="sm">{detail.settingsKept ? t('addons.detail.install.kept', { name: detail.name }) : t('addons.detail.install', { name: detail.name })}</Text>

@@ -143,6 +143,8 @@ export class ApiError extends Error {
     public readonly findings: Finding[] = [],
     // collection is that of the object that somebody else changed meanwhile (412).
     public readonly collection?: string,
+    // read says that the request asked for something and changed nothing.
+    public readonly read = false,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -176,7 +178,8 @@ export function fieldErrors(error: unknown, field: RegExp | ((path: string) => s
 // underneath keeps what was typed and says what happened; refusals beside their fields are also said once,
 // where the form begins, for whoever hears the page.
 export function saveFailure(error: unknown, fields: Map<string, string>, what: string) {
-  if (withoutAnswer(error)) return t('api.saveLost.text');
+  // An editor may read before it saves; such a read without an answer saved nothing.
+  if (withoutAnswer(error) && !(error as ApiError).read) return t('api.saveLost.text');
   if (error instanceof ApiError && error.status === 412) return t('api.changedElsewhere', { what });
   if (error instanceof ApiError && error.status === 404) return t('api.deletedElsewhere', { what });
   if (fields.size === 0 || fields.has('')) return fields.get('') ?? apiErrorMessage(error);
@@ -270,17 +273,17 @@ export class ApiClient {
     this.csrfToken = token;
   }
 
-  private disconnectedError() {
+  private disconnectedError(read: boolean) {
     this.onConnection?.(false);
-    return new ApiError(0, 'DISCONNECTED', t('api.disconnected'));
+    return new ApiError(0, 'DISCONNECTED', t('api.disconnected'), [], [], undefined, read);
   }
 
-  private toApiError(response: Response, body: unknown): ApiError {
+  private toApiError(response: Response, body: unknown, read: boolean): ApiError {
     const envelope = body as ErrorEnvelope | undefined;
     const code = envelope?.error?.code ?? `HTTP_${response.status}`;
     const message = engineText({ message: envelope?.error?.message ?? t('api.refused'), key: envelope?.error?.key, params: envelope?.error?.params });
     // The token is not that of the browser's session: the session this client is for is over, as with a 401.
-    return new ApiError(code === 'CSRF_FAILED' ? 401 : response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection);
+    return new ApiError(code === 'CSRF_FAILED' ? 401 : response.status, code, message, (envelope?.error?.details ?? []).map(localized), (envelope?.error?.findings ?? []).map(localized), envelope?.error?.current?.collection, read);
   }
 
   private async send(
@@ -317,7 +320,7 @@ export class ApiClient {
       // Most likely the engine never received it, so the input waits for the next request. A read that timed out
       // may have reached it, and restoring there would let one hung read keep the session alive.
       if (!signal?.aborted) input ||= carried;
-      throw this.disconnectedError();
+      throw this.disconnectedError(read);
     }
     this.onConnection?.(true);
     return { response, carried, callerSignal, signal, cleanup };
@@ -336,13 +339,13 @@ export class ApiClient {
           throw err;
         }
         // The limit can also pass while the body arrives; that is no answer, not an empty one.
-        if (signal?.aborted) throw this.disconnectedError();
+        if (signal?.aborted) throw this.disconnectedError(!init.method);
         body = undefined;
       }
     } finally {
       cleanup();
     }
-    if (!response.ok) throw this.toApiError(response, body);
+    if (!response.ok) throw this.toApiError(response, body, !init.method);
     return body as T;
   }
 
@@ -1474,10 +1477,10 @@ export class ApiClient {
             input ||= carried;
             throw err;
           }
-          if (signal?.aborted) throw this.disconnectedError();
+          if (signal?.aborted) throw this.disconnectedError(!init.method);
           body = undefined;
         }
-        throw this.toApiError(response, body);
+        throw this.toApiError(response, body, !init.method);
       }
       let data: T;
       try {
@@ -1487,7 +1490,7 @@ export class ApiClient {
           input ||= carried;
           throw err;
         }
-        throw this.disconnectedError();
+        throw this.disconnectedError(!init.method);
       }
       return { data, headers: response.headers };
     } finally {

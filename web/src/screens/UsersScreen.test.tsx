@@ -79,6 +79,16 @@ it('sends the edited user revision when updating a user', async () => {
   expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ displayName: 'Other Updated', expectedRevision: 9 });
 });
 
+it('says that a user may have been saved when the answer was lost', async () => {
+  fetchQueue(jsonResponse(200, userPage), jsonResponse(200, roles), jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }));
+  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Create user' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.type(within(dialog).getByLabelText(/^Login/), 'other');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+  expect(await within(dialog).findByRole('alert', { name: 'Your changes may have been saved' })).toBeInTheDocument();
+});
+
 it('keeps the password dialog open on a wrong current password', async () => {
   const onSessionLost = vi.fn();
   fetchQueue(
