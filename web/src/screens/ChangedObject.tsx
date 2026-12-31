@@ -17,18 +17,22 @@ function words(value: unknown): string | undefined {
 
 const text = (value: unknown) => words(value) ?? JSON.stringify(value);
 
+const Empty = () => <Text c="dimmed" size="sm">{t('changes.empty')}</Text>;
+
 function Value({ value, json, className }: { value: unknown; json: boolean; className: string }) {
-  if (value === undefined || (empty(value) && !json)) return <Text c="dimmed" size="sm">{value === undefined ? t('changes.notSet') : t('changes.empty')}</Text>;
+  if (value === undefined) return <Text c="dimmed" size="sm">{t('changes.notSet')}</Text>;
+  if (empty(value) && !json) return <Empty />;
   const plain = !json && words(value) !== undefined;
   return <Code className={className} style={wrap} ff={plain ? 'inherit' : undefined}>{plain ? text(value) : JSON.stringify(value)}</Code>;
 }
 
-const Order = ({ names }: { names: unknown }) => <List type="ordered" size="sm">{(names as string[]).map((name, index) => <List.Item key={index}>{name}</List.Item>)}</List>;
+const Order = ({ names }: { names: unknown }) => (empty(names) ? <Empty /> : <List type="ordered" size="sm">{(names as string[]).map((name, index) => <List.Item key={index} style={wrap}>{name}</List.Item>)}</List>);
 
 // What happened to a secret; its version tells that it changed, and nothing tells its value.
 function secretChange(before: unknown, after: unknown) {
   const set = (value: unknown) => isSecret(value) && value.isSet;
-  if (set(before) === set(after)) return t('changes.secret.changed');
+  if (set(before) && set(after)) return t('changes.secret.changed');
+  if (!set(before) && !set(after)) return t('changes.notSet');
   return set(after) ? t('changes.secret.set') : t('changes.secret.removed');
 }
 
@@ -65,7 +69,7 @@ export function ChangedObject({ item, names }: { item: ObjectDifference; names: 
               const same = now !== undefined && next !== undefined && text(now) === text(next);
               return (
                 <Table.Tr key={place.join('/')}>
-                  <Table.Td><Text ff="monospace" size="sm" style={wrap}>{place.join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
+                  <Table.Td><Text ff="monospace" size="sm" style={{ overflowWrap: 'break-word' }}>{place.join(' › ') || t('changes.wholeValue')}</Text></Table.Td>
                   {isSecret(before ?? after)
                     ? <Table.Td colSpan={2}><Text c="dimmed" size="sm">{secretChange(before, after)}</Text></Table.Td>
                     : sides(<Value className="diff-old" json={same} value={same ? before : now} />, <Value className="diff-new" json={same} value={same ? after : next} />)}

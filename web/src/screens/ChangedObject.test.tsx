@@ -64,11 +64,13 @@ it('shows a new order as numbered names', () => {
 it('says of a secret only that it changed', () => {
   const secret = (version: string, isSet = true) => ({ secret: 'sec_1', isSet, version, updatedAt: `2026-12-0${version}T00:00:00Z` });
   show(
-    { notifications: { channels: [{ id: 'chn_1', name: 'Mail', email: { password: secret('1'), host: 'a' }, ntfy: {}, telegram: { token: secret('1') } }] } },
-    { notifications: { channels: [{ id: 'chn_1', name: 'Mail', email: { password: secret('2'), host: 'b' }, ntfy: { token: secret('1') }, telegram: {} }] } },
+    { notifications: { channels: [{ id: 'chn_1', name: 'Mail', email: { password: secret('1'), host: 'a' }, ntfy: {}, telegram: { token: secret('1') }, webhook: {} }] } },
+    { notifications: { channels: [{ id: 'chn_1', name: 'Mail', email: { password: secret('2'), host: 'b' }, ntfy: { token: secret('1') }, telegram: {}, webhook: { url: secret('0', false) } }] } },
     ['notifications.channels', 'chn_1'],
   );
-  expect(rows('Notification channel Mail, changed')).toEqual([['email › password', 'Changed'], ['email › host', 'a', 'b'], ['ntfy › token', 'Set'], ['telegram › token', 'Removed']]);
+  expect(rows('Notification channel Mail, changed')).toEqual([['email › password', 'Changed'], ['email › host', 'a', 'b'], ['ntfy › token', 'Set'], ['telegram › token', 'Removed'],
+    // A backup restored without its secrets.
+    ['webhook › url', 'Not set']]);
 });
 
 it('names an entry of a list whose secret changed, came or went', () => {
@@ -106,6 +108,7 @@ it('says nothing of the order of one entry, and shows that of the first two', ()
   expect(screen.queryByRole('group')).not.toBeInTheDocument();
   show(nat(), nat('a', 'b'), order);
   expect(within(screen.getByRole('group', { name: 'Order of the port forwards, changed' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['A', 'B']);
+  expect(rows('Order of the port forwards, changed')).toEqual([['Empty', 'AB']]);
 });
 
 it('tells pfBlockerNG lists of one name apart by their family', () => {
