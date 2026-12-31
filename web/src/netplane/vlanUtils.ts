@@ -186,6 +186,7 @@ export function isEdgeStpBlocked(
   return isStpBlocked(fromLink?.stp_state) || isStpBlocked(toLink?.stp_state);
 }
 
+// What is connected to a port: a device rather than the clients behind it, which are seen on the same port.
 export function findPeerForLink(
   topology: TopologyGraph | null,
   devicesById: Map<string, Device>,
@@ -193,16 +194,13 @@ export function findPeerForLink(
   ifName: string,
   lagGroupId?: string,
 ): { edge: TopologyEdge; peerDevice: Device | undefined; peerId: string; peerLink: string } | null {
-  if (!topology) return null;
-  for (const e of topology.edges) {
-    if (e.from_id === deviceId && (e.from_link === ifName || (!!lagGroupId && e.from_link === lagGroupId))) {
-      return { edge: e, peerDevice: devicesById.get(e.to_id), peerId: e.to_id, peerLink: e.to_link ?? '' };
-    }
-    if (e.to_id === deviceId && (e.to_link === ifName || (!!lagGroupId && e.to_link === lagGroupId))) {
-      return { edge: e, peerDevice: devicesById.get(e.from_id), peerId: e.from_id, peerLink: e.from_link ?? '' };
-    }
-  }
-  return null;
+  const here = (id: string, link?: string) => id === deviceId && (link === ifName || (!!lagGroupId && link === lagGroupId));
+  const peers = (topology?.edges ?? []).flatMap((e) => {
+    if (here(e.from_id, e.from_link)) return [{ edge: e, peerDevice: devicesById.get(e.to_id), peerId: e.to_id, peerLink: e.to_link ?? '' }];
+    if (here(e.to_id, e.to_link)) return [{ edge: e, peerDevice: devicesById.get(e.from_id), peerId: e.from_id, peerLink: e.from_link ?? '' }];
+    return [];
+  });
+  return peers.find((peer) => peer.peerDevice) ?? peers[0] ?? null;
 }
 
 export function findWirelessSignal(

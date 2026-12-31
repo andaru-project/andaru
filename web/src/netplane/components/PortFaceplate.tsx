@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -93,7 +94,12 @@ export function PortFaceplate({
   const sortedLinks = useMemo(() => [...links].sort((a, b) => a.index - b.index), [links]);
   const [hlVlan, setHlVlan] = useState<number | null>(null);
 
-  const selected = sortedLinks.find((l) => l.if_name === selectedPort) ?? sortedLinks[0] ?? null;
+  // An address may name a group of ports, as the topology does for its members, or a port the device does not have. No
+  // other port stands in for that one unsaid: its state would pass for the state of the one that was asked for.
+  const exact = sortedLinks.find((l) => l.if_name === selectedPort);
+  const group = lagGroups.find((g) => g.name === selectedPort);
+  const member = sortedLinks.find((l) => group?.member_links.includes(l.if_name));
+  const selected = exact ?? member ?? (selectedPort ? null : sortedLinks[0] ?? null);
 
   const deviceVlans = useMemo(() => {
     const ids = new Set<number>();
@@ -271,6 +277,14 @@ export function PortFaceplate({
           </div>
         </div>
 
+        {selectedPort && !exact && (
+          <Alert color={selected ? 'blue' : 'yellow'} role="status" py="xs" style={{ overflowWrap: 'anywhere' }}>
+            {selected
+              ? t('netplane.port.groupShown', { group: selectedPort, members: new Intl.ListFormat(locale).format(group?.member_links ?? []), port: selected.if_name })
+              : t('netplane.port.missing', { device: device.name, port: selectedPort })}
+          </Alert>
+        )}
+
         {selected && (
           <Paper withBorder radius="md" p={0} style={{ background: 'var(--np-bg-subtle)' }}>
             <CardHeader
@@ -317,7 +331,12 @@ export function PortFaceplate({
                 </Stat>
                 <Stat label={t('netplane.port.peer')}>
                   <div style={{ marginTop: 2 }}>
-                    {selPeer ? (
+                    {selPeer && !selPeer.peerDevice ? (
+                      // A client is in the topology, but has no page.
+                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
+                        {topology?.nodes.find((n) => n.id === selPeer.peerId)?.label ?? selPeer.peerId}
+                      </Text>
+                    ) : selPeer ? (
                       <PortButton
                         devicesById={devicesById}
                         deviceId={selPeer.peerId}
