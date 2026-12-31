@@ -145,40 +145,35 @@ describe('DiagnosticsScreen', () => {
     expect(runDiagnostic).toHaveBeenCalledTimes(3);
   });
 
-  // Another operator points the target at another device, which is read under the same id and name.
-  it('runs on the chosen device or asks to choose again', async () => {
+  it('runs on the chosen device, and drops an error once something else is chosen', async () => {
     const runDiagnostic = vi.spyOn(api, 'runDiagnostic').mockRejectedValue(new Error('refused'));
-    const screenOf = (version?: string) => (
+    const capabilities = ['cap:diag_ping'];
+    render(
       <MantineProvider>
-        <DiagnosticsScreen devices={version ? [{ ...device, capabilities: ['cap:diag_ping'], target_version: version }] : []} events={[]} sseConnected />
-      </MantineProvider>
+        <DiagnosticsScreen devices={[{ ...device, capabilities }, { ...device, id: 'other', name: 'Other', capabilities }]} events={[]} sseConnected />
+      </MantineProvider>,
     );
     const choose = (label: string, option: string) => {
       fireEvent.click(screen.getByRole('combobox', { name: label }));
       fireEvent.click(screen.getByText(option)); // by text: a list that is opened again stays hidden in jsdom
     };
-    const { rerender } = render(screenOf('4'));
+    const run = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+      expect(await screen.findByText('refused')).toBeInTheDocument();
+    };
     choose('Type', 'Device ping');
     fireEvent.change(screen.getByLabelText('Target (IP or hostname)'), { target: { value: '192.0.2.1' } });
     choose('Device', 'Switch (openwrt)');
-    const run = screen.getByRole('button', { name: 'Run' });
-    fireEvent.click(run);
-    expect(await screen.findByText('refused')).toBeInTheDocument();
-    expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ device_id: device.id, target_version: '4' }));
+    await run();
+    expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'ping', device_id: device.id }));
 
-    rerender(screenOf()); // not read yet, which says nothing of a change
-    expect(run).toBeDisabled();
-    expect(screen.queryByText(/Choose it again/)).not.toBeInTheDocument();
-    rerender(screenOf('5'));
-    expect(screen.getByText('The device was changed since you chose it. Choose it again.')).toBeInTheDocument();
-    expect(run).toBeDisabled();
-    fireEvent.keyDown(screen.getByLabelText('Target (IP or hostname)'), { key: 'Enter' });
-    expect(runDiagnostic).toHaveBeenCalledTimes(1);
+    choose('Device', 'Other (openwrt)');
+    expect(screen.queryByText('refused')).not.toBeInTheDocument();
+    await run();
+    expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ device_id: 'other' }));
 
-    choose('Device', 'Switch (openwrt)');
-    for (const old of [/Choose it again/, 'refused']) expect(screen.queryByText(old)).not.toBeInTheDocument();
-    fireEvent.click(run);
-    await waitFor(() => expect(runDiagnostic).toHaveBeenLastCalledWith(expect.objectContaining({ target_version: '5' })));
+    choose('Type', 'FDB / MAC / IP lookup (cross-vendor)');
+    expect(screen.queryByText('refused')).not.toBeInTheDocument();
   });
 });
 

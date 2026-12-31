@@ -45,7 +45,6 @@ const (
 	diagnosticFdbNoMatch             msg.Key = "netplane.diagnostics.fdbNoMatch"
 	diagnosticFdbNoMatchKnown        msg.Key = "netplane.diagnostics.fdbNoMatchKnown"
 	diagnosticsDeviceRequired        msg.Key = "netplane.diagnostics.deviceRequired"
-	diagnosticsDeviceChanged         msg.Key = "netplane.diagnostics.deviceChanged"
 	diagnosticsDeviceTargetNotFound  msg.Key = "netplane.diagnostics.deviceTargetNotFound"
 	diagnosticsDriverNotRegistered   msg.Key = "netplane.diagnostics.driverNotRegistered"
 	diagnosticsKindAndTargetRequired msg.Key = "netplane.diagnostics.kindAndTargetRequired"
@@ -574,10 +573,6 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 		awaiting = awaiting || s.awaitingFirstRead() // as in loadState
 		s.noteRead()                                 // which reads the devices, so that asking again finds it
 		writeNoDevice(w, req.DeviceID, awaiting)
-		return
-	}
-	if req.TargetVersion != dev.TargetVersion {
-		writeKeyed(w, http.StatusConflict, "TARGET_CHANGED", msg.New(diagnosticsDeviceChanged))
 		return
 	}
 	cfg, hasTarget := targets[dev.TargetID]

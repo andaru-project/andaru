@@ -20,8 +20,6 @@ export interface Device {
   id: string;
   driver: string;
   target_id: string;
-  /** With another version, the same id may be another device. */
-  target_version?: string;
   name: string;
   hostname?: string;
   vendor?: string;
@@ -658,7 +656,7 @@ export const api = {
   saveTarget: (target: TargetWrite) => changeTarget<TargetConfig>('/targets', { method: 'POST', body: JSON.stringify(target) }),
   deleteTarget: ({ id, version }: TargetConfig) => changeTarget<unknown>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }),
   pollTarget: (id: string) => fetchJSON<unknown>(`/targets/${encodeURIComponent(id)}/poll`, { method: 'POST' }),
-  runDiagnostic: (req: { kind: string; device_id?: string; target_version?: string; target: string; params?: Record<string, string> }) =>
+  runDiagnostic: (req: { kind: string; device_id?: string; target: string; params?: Record<string, string> }) =>
     fetchJSON<DiagnosticResult>('/diagnostics', { method: 'POST', body: JSON.stringify(req) }),
 };
 

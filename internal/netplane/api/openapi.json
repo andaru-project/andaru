@@ -132,7 +132,6 @@
                 "properties": {
                   "kind": { "type": "string", "enum": ["fdb_lookup", "ping", "traceroute", "cable_test"] },
                   "device_id": { "type": "string", "description": "Required for every kind except fdb_lookup" },
-                  "target_version": { "type": "string", "description": "The target_version of the device when it was chosen; required if it had one. If the device has another one now, it may be another device under the same ID, and nothing runs" },
                   "target": { "type": "string", "description": "MAC, IP or hostname for fdb_lookup; the IP address or DNS name to ping or trace for device-side kinds" },
                   "params": { "type": "object", "additionalProperties": { "type": "string" }, "description": "ping: count (1 to 10, default 3)" }
                 }
@@ -147,7 +146,6 @@
           "200": { "description": "DiagnosticResult" },
           "400": { "description": "Invalid diagnostic request" },
           "404": { "description": "Device or target not found" },
-          "409": { "description": "target_version is not the one the device has now, or is missing (TARGET_CHANGED)" },
           "501": { "description": "The device's driver cannot run this kind" },
           "502": { "description": "The device-side diagnostic failed to run" }
         }
