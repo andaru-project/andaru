@@ -77,6 +77,10 @@ func (apiMockDriver) RunDiagnostic(_ context.Context, cfg driver.TargetConfig, r
 		return nil, fmt.Errorf("login failed for %s", cfg.ResolvedSecrets["password"])
 	case req.Target == "-echo":
 		return nil, fmt.Errorf("%w: login failed for %s", driver.ErrDiagnosticRequest, cfg.ResolvedSecrets["password"])
+	case req.Target == "result":
+		said := "login failed for " + cfg.ResolvedSecrets["password"]
+		return &model.DiagnosticResult{Kind: req.Kind, RawOutput: said, Structured: map[string]any{"last": said},
+			Error: msg.New(msg.Detail).With(map[string]any{"detail": said})}, nil
 	case req.Target == "overflow":
 		return &model.DiagnosticResult{Kind: req.Kind, Structured: math.Inf(1)}, nil
 	}
@@ -506,10 +510,11 @@ func TestDiagnosticResultThatDoesNotEncodeIsAnError(t *testing.T) {
 }
 
 // A device can repeat the credential it was sent.
-func TestDiagnosticErrorHoldsNoCredential(t *testing.T) {
+func TestDiagnosticAnswerHoldsNoCredential(t *testing.T) {
 	srv, _ := newTestServer(t, "")
 	for ask, want := range map[string]int{
 		`"kind":"ping","target":"echo"`:       http.StatusBadGateway,
+		`"kind":"ping","target":"result"`:     http.StatusOK,
 		`"kind":"ping","target":"-echo"`:      http.StatusBadRequest,
 		`"kind":"cable_test","target":"echo"`: http.StatusNotImplemented,
 	} {
