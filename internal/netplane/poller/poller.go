@@ -226,7 +226,7 @@ func (s *Scheduler) poll(ctx context.Context, cfg driver.TargetConfig, polls *ta
 		return ctx.Err() // shutdown or caller cancellation: no failure of the target, and what was read may lack parts
 	}
 	if err != nil {
-		err = withoutSecrets(err, cfg.ResolvedSecrets)
+		err = WithoutSecrets(err, cfg.ResolvedSecrets)
 	}
 	polls.began, polls.ended = began, time.Now()
 	s.commitMu.RLock()
@@ -326,7 +326,7 @@ func (s *Scheduler) IngestSnapshot(snap *driver.Snapshot, missing error) error {
 
 // RecordFailure notes that a target whose snapshots are ingested could not be read.
 func (s *Scheduler) RecordFailure(cfg driver.TargetConfig, err error) {
-	s.recordError(cfg, time.Now().UTC(), withoutSecrets(err, cfg.ResolvedSecrets), false)
+	s.recordError(cfg, time.Now().UTC(), WithoutSecrets(err, cfg.ResolvedSecrets), false)
 }
 
 // markOffline flags a failing target's devices and clients offline, publishes the resulting
@@ -496,10 +496,10 @@ func (s *Scheduler) recordError(cfg driver.TargetConfig, at time.Time, err error
 	return st.ConsecutiveFailures
 }
 
-// withoutSecrets is err's text, scrubbed of the target's credentials and then cleaned and cut short (cleaned first, a
+// WithoutSecrets is err's text, scrubbed of the target's credentials and then cleaned and cut short (cleaned first, a
 // credential could no longer be told): a device can echo what it was sent, and the text reaches the log and whoever may
-// read or poll targets.
-func withoutSecrets(err error, secrets map[string]string) error {
+// read or poll targets, or run a diagnostic.
+func WithoutSecrets(err error, secrets map[string]string) error {
 	// Andaru's own message (an address it refuses to connect to) holds nothing a device said: it is kept, so that the
 	// status can say it in the reader's language.
 	if own, ok := errors.AsType[*msg.Error](err); ok {

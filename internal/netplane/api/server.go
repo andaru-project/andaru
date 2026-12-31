@@ -594,16 +594,16 @@ func (s *Server) handleRunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	res, err := diagDrv.RunDiagnostic(r.Context(), cfg, req)
 	switch {
 	case errors.Is(err, driver.ErrDiagnosticRequest):
-		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.Wrap(apiDiagnosticInvalid, err))
+		writeKeyed(w, http.StatusBadRequest, "INVALID_REQUEST", msg.Wrap(apiDiagnosticInvalid, poller.WithoutSecrets(err, cfg.ResolvedSecrets)))
 		return
 	case errors.Is(err, driver.ErrDiagnosticUnsupported):
-		writeKeyed(w, http.StatusNotImplemented, "UNSUPPORTED", msg.Wrap(apiDiagnosticUnsupported, err))
+		writeKeyed(w, http.StatusNotImplemented, "UNSUPPORTED", msg.Wrap(apiDiagnosticUnsupported, poller.WithoutSecrets(err, cfg.ResolvedSecrets)))
 		return
 	case errors.Is(err, driver.ErrDiagnosticBusy):
 		writeKeyed(w, http.StatusServiceUnavailable, "DIAG_BUSY", msg.Wrap(apiDiagnosticBusy, err))
 		return
 	case err != nil:
-		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Keep(apiDiagnosticFailed, err))
+		writeKeyed(w, http.StatusBadGateway, "DIAG_FAILED", msg.Keep(apiDiagnosticFailed, poller.WithoutSecrets(err, cfg.ResolvedSecrets)))
 		return
 	}
 	if res.ID == "" {
