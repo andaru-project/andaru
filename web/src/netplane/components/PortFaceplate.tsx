@@ -98,8 +98,8 @@ export function PortFaceplate({
   // other port stands in for that one unsaid: its state would pass for the state of the one that was asked for.
   const exact = sortedLinks.find((l) => l.if_name === selectedPort);
   const group = lagGroups.find((g) => g.name === selectedPort);
-  const members = sortedLinks.filter((l) => group?.member_links.includes(l.if_name));
-  const selected = exact ?? members[0] ?? (selectedPort ? null : sortedLinks[0] ?? null);
+  const member = sortedLinks.find((l) => group?.member_links.includes(l.if_name));
+  const selected = exact ?? member ?? (selectedPort ? null : sortedLinks[0] ?? null);
 
   const deviceVlans = useMemo(() => {
     const ids = new Set<number>();
@@ -280,7 +280,7 @@ export function PortFaceplate({
         {selectedPort && !exact && (
           <Alert color={selected ? 'blue' : 'yellow'} role="status" py="xs" style={{ overflowWrap: 'anywhere' }}>
             {selected
-              ? t('netplane.port.groupShown', { group: selectedPort, members: new Intl.ListFormat(locale).format(members.map((l) => l.if_name)), port: selected.if_name })
+              ? t('netplane.port.groupShown', { group: selectedPort, members: new Intl.ListFormat(locale).format(group?.member_links ?? []), port: selected.if_name })
               : t('netplane.port.missing', { device: device.name, port: selectedPort })}
           </Alert>
         )}

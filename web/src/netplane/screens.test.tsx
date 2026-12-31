@@ -310,13 +310,13 @@ describe('PortFaceplate', () => {
   );
 
   const four = [1, 2, 3, 4].map((index) => port(10, { index, if_name: `lan${index}` }));
-  const lag2 = { device_id: 'sw1', id: 'bond0', name: 'lag2', mode: 'lacp', member_links: ['lan3', 'lan4', 'lan8'], link_up: true, speed_mbps: 2000 };
+  const lag2 = { device_id: 'sw1', id: 'bond0', name: 'lag2', mode: 'lacp', member_links: ['lan8', 'lan3', 'lan4'], link_up: true, speed_mbps: 2000 };
   const pressed = () => screen.queryAllByRole('button', { pressed: true, name: /^lan/ }).map((tile) => tile.querySelector('.np-port-name')?.textContent);
 
   it('shows a port of the group that was asked for, and says so', () => {
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lag2' }));
     expect(pressed()).toEqual(['lan3']);
-    expect(screen.getByRole('status')).toHaveTextContent('lag2 is a group of lan3 and lan4. Showing lan3.');
+    expect(screen.getByRole('status')).toHaveTextContent('lag2 is a group of lan8, lan3, and lan4. Showing lan3.');
   });
 
   it('shows no other port for one that the device does not have', () => {
