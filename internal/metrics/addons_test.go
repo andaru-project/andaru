@@ -143,8 +143,9 @@ func TestPfBlockerNG(t *testing.T) {
 		{false, runs, 200, series},
 		{false, down, 502, "pfBlockerNG did not answer\n"},
 	} {
+		var out bytes.Buffer
 		// Over a connection: a length that does not fit the answer cuts it there.
-		server := httptest.NewServer(Handler(Config{NodeExporter: c.node, Auth: Auth{Method: "bearer", Digest: digest("tok")}}, node.Listener.Addr().String(), c.engine, quiet))
+		server := httptest.NewServer(Handler(Config{NodeExporter: c.node, Auth: Auth{Method: "bearer", Digest: digest("tok")}}, node.Listener.Addr().String(), c.engine, slog.New(slog.NewTextHandler(&out, nil))))
 		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/metrics", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -167,6 +168,9 @@ func TestPfBlockerNG(t *testing.T) {
 			t.Errorf("without the credential: %d", response.StatusCode)
 		}
 		server.Close()
+		if logged := out.Len() > 0; logged != (c.engine.pfbErr != nil) {
+			t.Errorf("node metrics %v, %+v: logged %q", c.node, c.engine, &out)
+		}
 	}
 }
 
