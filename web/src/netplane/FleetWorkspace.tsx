@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import './styles.css';
-import { Alert, Badge, Button, Group, List, Stack, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, List, Loader, Stack, Text, Title } from '@mantine/core';
+import type { ReactElement } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { consumeUserActivity } from '../api';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { configureNetplaneApi } from './api';
+import { configureNetplaneApi, type NetworkState, type TopologyGraph, type VLANFlow } from './api';
 import { setRoutePrefix, vlanFlowPath } from './routing';
 import { ClientsScreen } from './screens/ClientsScreen';
 import { DeviceDetailScreen } from './screens/DeviceDetailScreen';
@@ -84,6 +85,17 @@ export function FleetWorkspace({
 
   const canPollTargets = canWrite && enabledTargets.length > 0;
 
+  // Before the first read has ended, or after it failed, nothing is known: a page would call the fleet empty and clean.
+  // So it is while the engine still reads the first device; early is for a page that says so itself: which devices failed, and where
+  // they are added and repaired.
+  const page = (title: string, show: (read: { state: NetworkState; topology: TopologyGraph; flow: VLANFlow }) => ReactElement, early = false) => {
+    const { state, topology, flow } = fleet;
+    const known = early || !state?.awaiting_first_read || state.devices.length > 0;
+    if (state && topology && flow && known) return show({ state, topology, flow });
+    // The alert above says what failed.
+    return fleet.errMsg ? <Title order={2} size="h3">{title}</Title> : <Loader aria-label={t('netplane.fleet.loading')} />;
+  };
+
   return (
     <Stack gap="md">
       <Group justify="flex-end" gap="xs" wrap="wrap">
@@ -161,59 +173,59 @@ export function FleetWorkspace({
         {overview && (
           <Route
             index
-            element={
+            element={page(t('netplane.overview.title'), (read) => (
               <OverviewScreen
-                state={fleet.state}
-                topology={fleet.topology}
-                flow={fleet.flow}
+                state={read.state}
+                topology={read.topology}
+                flow={read.flow}
                 events={fleet.events}
                 sseConnected={fleet.sseConnected}
                 devicesById={devicesById}
                 unreadTargets={unreadTargets}
               />
-            }
+            ), unreadTargets.length > 0)}
           />
         )}
         <Route
           path={`${base}topology`}
-          element={
+          element={page(t('netplane.topology.title'), (read) => (
             <TopologyScreen
-              graph={fleet.topology}
-              state={fleet.state}
-              flow={fleet.flow}
+              graph={read.topology}
+              state={read.state}
+              flow={read.flow}
               devicesById={devicesById}
               vlansById={vlansById}
               vlanColors={vlanColors}
             />
-          }
+          ))}
         />
         <Route
           path={`${base}vlans/flow`}
-          element={
+          element={page(t('nav.network.vlans.flow'), (read) => (
             <VlanFlowScreen
-              flow={fleet.flow}
-              state={fleet.state}
-              topology={fleet.topology}
+              flow={read.flow}
+              state={read.state}
+              topology={read.topology}
               devicesById={devicesById}
               vlansById={vlansById}
               vlanColors={vlanColors}
             />
-          }
+          ))}
         />
         <Route
           path={`${base}vlans`}
-          element={
+          element={page(t('nav.network.vlans'), (read) => (
             <VlansScreen
-              flow={fleet.flow}
-              state={fleet.state}
+              flow={read.flow}
+              state={read.state}
               devicesById={devicesById}
               vlanColors={vlanColors}
             />
-          }
+          ))}
         />
-        <Route path={`${base}devices`} element={(
+        <Route path={`${base}devices`} element={page(t('page.network.devices'), (read) => (
           <Stack gap="md">
-            <DevicesScreen state={fleet.state} flow={fleet.flow} />
+            <DevicesScreen state={read.state} flow={read.flow} />
             {/* Standalone Netplane's targets come from its configuration file. */}
             {overview && unreadTargets.length > 0 && (
               <Alert color="red" title={t('netplane.targets.state.failed')}>
@@ -222,9 +234,9 @@ export function FleetWorkspace({
                 ))}
               </Alert>
             )}
-            {!overview && canReadTargets && fleet.state && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
+            {!overview && canReadTargets && <TargetsPanel targets={fleet.targets} canWrite={canWrite} onChanged={fleet.refresh} />}
           </Stack>
-        )} />
+        ), true)} />
         <Route
           path={`${base}devices/:id`}
           element={
@@ -242,15 +254,15 @@ export function FleetWorkspace({
         />
         <Route
           path={`${base}clients`}
-          element={
+          element={page(t('page.network.clients'), (read) => (
             <ClientsScreen
               clients={clients}
-              flow={fleet.flow}
+              flow={read.flow}
               devicesById={devicesById}
               vlansById={vlansById}
               vlanColors={vlanColors}
             />
-          }
+          ))}
         />
         <Route
           path={`${base}diagnostics`}

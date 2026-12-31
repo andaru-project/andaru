@@ -357,6 +357,13 @@ describe('PortFaceplate', () => {
     expect(screen.queryByText('laptop')).not.toBeInTheDocument();
   });
 
+  it('says that a port leads to an endpoint only once the topology is known', () => {
+    const { rerender } = wrap(faceplate(four));
+    expect(screen.queryByText('Access / endpoint')).not.toBeInTheDocument();
+    rerender(<MantineProvider theme={testTheme}><MemoryRouter>{faceplate(four, { topology: emptyTopology })}</MemoryRouter></MantineProvider>);
+    expect(screen.getByText('Access / endpoint')).toBeInTheDocument();
+  });
+
   it('finds the peer of a group\'s port, whose link names the group', () => {
     const trunk = { ...laptop, from_link: 'lag2', to_id: 'sw2', to_link: 'lag7', evidence: 'lldp' };
     wrap(faceplate(four, { lagGroups: [lag2], selectedPort: 'lan4', topology: { ...topology, edges: [trunk] }, devicesById: new Map([['sw1', device], ['sw2', { ...device, id: 'sw2', name: 'Attic' }]]) }));
@@ -799,6 +806,96 @@ describe('App with a device that could not be read', () => {
     wrap(<App />);
     expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
     expect(screen.queryByText('Some readings could not be updated')).not.toBeInTheDocument();
+  });
+});
+
+describe('the first read of the fleet', () => {
+  const nothingKnown = /clean|No topology nodes|No VLAN|none|0 \/ 0|No .* yet/i;
+  const attic = { id: 't2', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60, status: { last_error: { message: 'connection refused' } } };
+  const mount = (path: string) => {
+    const read = {} as { resolve: (state: NetworkState) => void; reject: (error: Error) => void };
+    vi.spyOn(api, 'getState').mockReturnValue(new Promise((resolve, reject) => Object.assign(read, { resolve, reject })));
+    vi.spyOn(api, 'getTopology').mockResolvedValue(emptyTopology);
+    vi.spyOn(api, 'getVLANFlow').mockResolvedValue({ ...emptyFlow, vlans: [{ id: 10, name: 'LAN', devices: [], reached: [], gateways: [], access_ports: [], ssids: [], hops: [], clients: 0 }] });
+    vi.spyOn(api, 'listTargets').mockResolvedValue([]);
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('{"items":[]}', { status: 200 })));
+    wrap(<App />, path);
+    return read;
+  };
+
+  it.each([
+    ['/', 'Overview'],
+    ['/network/topology', 'Topology'],
+    ['/network/vlans', 'VLANs & segments'],
+    ['/network/vlans/flow', 'VLAN flow'],
+    ['/network/devices', 'Devices'],
+    ['/network/clients', 'Clients'],
+  ])('says nothing about the fleet on %s before it ends, nor after it failed', async (path, heading) => {
+    const read = mount(path);
+    expect(await screen.findByLabelText('Loading the network')).toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: heading, level: 2 })).not.toBeInTheDocument();
+    read.reject(new Error('The state could not be read.'));
+    expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toHaveTextContent('The state could not be read.');
+    expect(screen.getByRole('heading', { name: heading, level: 2 })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading the network')).not.toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+  });
+
+  it('goes on loading while the engine still reads the first device, and lets the devices be repaired', async () => {
+    const read = mount('/network/vlans/flow');
+    await screen.findByLabelText('Loading the network');
+    read.resolve({ ...emptyState, awaiting_first_read: true });
+    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Devices' }));
+    expect(await screen.findByRole('heading', { name: 'Devices', level: 2 })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a device was read', [device], []],
+    ['a device failed', [], [attic]],
+  ])('shows the page while the engine still reads another device, once %s', async (_, devices, targets) => {
+    const read = mount('/');
+    vi.spyOn(api, 'listTargets').mockResolvedValue(targets);
+    read.resolve({ ...emptyState, devices, awaiting_first_read: true });
+    expect(await screen.findByRole('heading', { name: 'Overview', level: 2 })).toBeInTheDocument();
+    expect(screen.queryAllByText('Attic is unreachable')).toHaveLength(targets.length);
+  });
+
+  it.each(['/network/topology', '/network/vlans', '/network/vlans/flow', '/network/clients'])('says nothing about the fleet on %s while a device is still being read and another failed', async (path) => {
+    const read = mount(path);
+    vi.spyOn(api, 'listTargets').mockResolvedValue([attic]);
+    read.resolve({ ...emptyState, awaiting_first_read: true });
+    expect(await screen.findByText(/Not every device has been read yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading the network')).toBeInTheDocument();
+    expect(screen.queryByText(nothingKnown)).not.toBeInTheDocument();
+  });
+
+  it('keeps the page, and what was typed on it, when a later read fails', async () => {
+    const read = mount('/network/clients');
+    await screen.findByLabelText('Loading the network');
+    read.resolve(emptyState);
+    const search = await screen.findByRole('textbox', { name: 'Search clients' });
+    fireEvent.change(search, { target: { value: 'printer' } });
+    vi.spyOn(api, 'getState').mockRejectedValue(new Error('The state could not be read.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert', { name: 'Fleet API error' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search clients' })).toBe(search);
+    expect(search).toHaveValue('printer');
+  });
+
+  it('calls nothing clean in a fleet without VLANs', () => {
+    wrap(<VlanFlowScreen flow={emptyFlow} state={emptyState} topology={emptyTopology} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
+    expect(screen.queryByText(/clean/i)).not.toBeInTheDocument();
+  });
+
+  it('calls a VLAN clean once it was read', async () => {
+    const read = mount('/network/vlans/flow');
+    await screen.findByLabelText('Loading the network');
+    read.resolve(emptyState);
+    expect(await screen.findByText('✓ Clean end-to-end')).toBeInTheDocument();
   });
 });
 
