@@ -181,11 +181,13 @@ func TestNodeMetricsAreProxied(t *testing.T) {
 	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "basic", Username: "prom", Digest: digest("pw")}}, upstream.Listener.Addr().String(), addonStub{}, quiet)
 	header := basic("prom", "pw")
 	header.Set("Cookie", "a=b")
+	header.Set("Connection", "Upgrade")
+	header.Set("Upgrade", "websocket")
 	w := get(t, h, "GET", "/metrics?collect[]=cpu", header)
 	if w.Code != 203 || w.Body.String() != "node_load1 0.5\n" || w.Header().Get("Content-Type") != "text/plain; version=0.0.4" {
 		t.Fatalf("proxied: %d %q %q", w.Code, w.Body, w.Header())
 	}
-	if seen.URL.Path != "/metrics" || seen.URL.RawQuery != "collect[]=cpu" || seen.Header.Get("Authorization") != "" || seen.Header.Get("Cookie") != "" {
+	if seen.URL.Path != "/metrics" || seen.URL.RawQuery != "collect[]=cpu" || seen.Header.Get("Authorization") != "" || seen.Header.Get("Cookie") != "" || seen.Header.Get("Upgrade") != "" {
 		t.Fatalf("upstream saw %s %q", seen.URL, seen.Header)
 	}
 }

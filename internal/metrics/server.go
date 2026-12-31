@@ -234,6 +234,9 @@ func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.L
 			r.Out.URL, r.Out.Host = target, ""
 			r.Out.Header.Del("Authorization")
 			r.Out.Header.Del("Cookie")
+			// An upgraded connection would escape the server's limits.
+			r.Out.Header.Del("Connection")
+			r.Out.Header.Del("Upgrade")
 		},
 		Transport:     transport,
 		FlushInterval: -1,
@@ -271,6 +274,9 @@ func authenticate(auth Auth, next http.Handler) http.Handler {
 		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", challenge)
+			// Else a client without the credential could keep one of maxConnections, also by a body it never sends.
+			w.Header().Set("Connection", "close")
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

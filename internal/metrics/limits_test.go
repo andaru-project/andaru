@@ -69,6 +69,26 @@ func TestARequestWithoutItsBodyEnds(t *testing.T) {
 	})
 }
 
+// A client without the credential loses its connection at once, so it holds no slot by asking again and again, nor by
+// never sending the body it announced.
+func TestARefusedClientLosesItsConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{}, quiet)
+		l, _ := inBubble(t, h.ServeHTTP)
+		for _, rest := range []string{"\r\n", "Content-Length: 1000\r\n\r\n"} {
+			c, from := l.ask(t, request+rest)
+			response, err := http.ReadResponse(from, nil)
+			if err != nil || response.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("%+v, %v", response, err)
+			}
+			_ = c.SetReadDeadline(time.Now().Add(time.Second)) // the server lingers half a second before it closes
+			if _, err := io.Copy(io.Discard, from); err != nil {
+				t.Fatalf("after %q the connection is still open: %v", rest, err)
+			}
+		}
+	})
+}
+
 // A client that never reads its answer loses its connection, which ends the scrape behind it.
 func TestAnAnswerNobodyReadsEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -125,7 +145,7 @@ func TestASlowScrapeIsAnswered(t *testing.T) {
 	})
 }
 
-// A header larger than Andaru's servers take is refused.
+// A header much larger than a scraper's is refused.
 func TestALargeHeaderIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l, _ := inBubble(t, func(http.ResponseWriter, *http.Request) {})
@@ -154,7 +174,8 @@ func TestConnectionsAreLimited(t *testing.T) {
 				first = c
 			}
 		}
-		_, server := net.Pipe()
+		client, server := net.Pipe()
+		defer client.Close()
 		accepted := make(chan struct{})
 		go func() { l.accept <- server; close(accepted) }()
 		synctest.Wait()
@@ -164,7 +185,12 @@ func TestConnectionsAreLimited(t *testing.T) {
 		default:
 		}
 		_ = first.Close()
-		<-accepted
+		synctest.Wait() // the clock stands still, so no idle connection ends instead
+		select {
+		case <-accepted:
+		default:
+			t.Fatal("the end of a connection let no other in")
+		}
 	})
 }
 
