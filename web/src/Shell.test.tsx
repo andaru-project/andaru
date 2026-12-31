@@ -247,8 +247,9 @@ it('suppresses duplicate connection-lost banners and stale Loaded errors when di
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('Could not check pending changes')).toBeInTheDocument();
   expect(await screen.findByText('Could not check upgrade status')).toBeInTheDocument();
-  // All four disconnect messages render while connected=true: changes, upgrade, actionError, and Loaded(update).
-  await waitFor(() => expect(screen.getAllByText(/Cannot reach the Andaru service/i)).toHaveLength(4));
+  // All four disconnect messages render while connected=true: changes, upgrade, Loaded(update), and that of the action.
+  await waitFor(() => expect(screen.getAllByText(/Cannot reach the Andaru service/i)).toHaveLength(3));
+  expect(screen.getByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
 
   // Once connected=false, only the header badge owns the offline state: redundant shell banners and Loaded error hide.
   view.rerender(shell(false));
@@ -257,7 +258,8 @@ it('suppresses duplicate connection-lost banners and stale Loaded errors when di
   expect(screen.queryByText('Could not check pending changes')).not.toBeInTheDocument();
   expect(screen.queryByText('Could not check upgrade status')).not.toBeInTheDocument();
   // The Loaded region on UpdatesScreen hides its disconnect error while cached data is visible.
-  expect(screen.queryAllByText(/Cannot reach the Andaru service/i)).toHaveLength(1); // only actionError from clicking Check
+  expect(screen.queryByText(/Cannot reach the Andaru service/i)).not.toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'This may have been done' })).toBeInTheDocument(); // from clicking Check
 
   // Reconnecting clears disconnect errors and refreshes applies, update, system, and upgrade exactly once each.
   const appliesReadsBefore = appliesReads(fetchMock);

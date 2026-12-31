@@ -16,7 +16,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, deleteFailure, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { localized, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -221,7 +221,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       if (error instanceof ApiError && error.status === 412) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(await withAddonNames(api, error), new Map(), t('certificates.what.object')));
+      setDeleteError(deleteFailure(await withAddonNames(api, error), t('certificates.what.object')));
     } finally {
       setDeleting(false);
     }

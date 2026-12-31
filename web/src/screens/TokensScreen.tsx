@@ -1,9 +1,10 @@
 import { Alert, Badge, Button, Group, Loader, Modal, ScrollArea, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiClient, ApiError, apiErrorMessage } from '../api';
+import { ApiClient, reportError } from '../api';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Page, Role, Session, Token, TokenIssueResponse, User } from '../types';
+import { SaveAlert } from './SaveAlert';
 import { TokenDialog } from './TokenDialog';
 
 interface TokensScreenProps { api: ApiClient; session: Session; onSessionLost(): void }
@@ -29,8 +30,7 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
   const [error, setError] = useState('');
 
   const handleError = useCallback((requestError: unknown) => {
-    if (requestError instanceof ApiError && requestError.status === 401) onSessionLost();
-    else setError(apiErrorMessage(requestError));
+    reportError(requestError, onSessionLost, setError);
   }, [onSessionLost]);
 
   const loadTokens = useCallback(async (target: string) => {
@@ -113,11 +113,14 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   async function revokeToken() {
     if (!revoke) return;
+    setError('');
     try {
       await api.revokeToken(revoke.selector);
       setRevoke(null);
       await loadTokens(accountId);
     } catch (requestError) {
+      // Its notice is on the page, behind the question.
+      setRevoke(null);
       handleError(requestError);
     }
   }
@@ -136,7 +139,7 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
   return (
     <Stack>
       <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div>{!target.external && <Button disabled={!canCreate} onClick={() => setCreating(true)}>{t('tokens.create')}</Button>}</Group>
-      {error && <Alert color="red" role="alert" title={t('tokens.failed')}>{error}</Alert>}
+      {error && <SaveAlert title={t('tokens.failed')}>{error}</SaveAlert>}
       {canManageAll && <Group align="flex-end"><Select data={users.map((user) => ({ value: user.id, label: t('tokens.ownerOption', { name: user.displayName || user.login, login: user.login }) }))} label={t('tokens.owner')} searchable value={accountId} onChange={(value) => void selectAccount(value)} />{nextUsers && <Button variant="default" onClick={() => void loadMoreUsers()}>{t('users.loadMore')}</Button>}</Group>}
       {loading ? <Loader aria-label={t('tokens.loading')} /> : tokens?.length === 0 ? <Alert role="status">{t(target.external ? 'tokens.singleSignOn' : 'tokens.empty')}</Alert> : tokens && (
         <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>{t('tokens.column.name')}</Table.Th><Table.Th>{t('tokens.column.scope')}</Table.Th><Table.Th>{t('tokens.column.expiration')}</Table.Th><Table.Th>{t('tokens.column.lastUsed')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{tokens.map((token) => <Table.Tr key={token.selector}><Table.Td data-label={t('tokens.column.name')}><Text fw={600}>{token.name}</Text><Text c="dimmed" size="xs">{token.selector}</Text></Table.Td><Table.Td data-label={t('tokens.column.scope')}>{token.scope.join(', ') || t('roles.noCapabilities')}</Table.Td><Table.Td data-label={t('tokens.column.expiration')} className="tabular">{token.noExpiry ? <Badge color="yellow">{t('tokens.noExpiry')}</Badge> : token.expiresAt ? formatTimestamp(token.expiresAt, timeZone) : '—'}</Table.Td><Table.Td data-label={t('tokens.column.lastUsed')} className="tabular">{token.lastUsedAt ? formatTimestamp(token.lastUsedAt, timeZone) : t('tokens.never')}</Table.Td><Table.Td data-label={t('common.actions')}>{token.revokedAt ? <Badge color="gray">{t('tokens.revoked')}</Badge> : <Button aria-label={t('tokens.revokeLabel', { name: token.name })} color="red" size="xs" variant="subtle" onClick={() => setRevoke(token)}>{t('tokens.revoke')}</Button>}</Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea>

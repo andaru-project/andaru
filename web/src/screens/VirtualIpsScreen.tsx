@@ -464,7 +464,7 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
         </Group>
       </Group>
 
-      {error && <Alert color="red" role="alert" title={t('virtualIps.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <SaveAlert title={t('virtualIps.notChanged')} withCloseButton onClose={() => setError('')}>{error}</SaveAlert>}
 
       <Loaded resource={resource} what={t('virtualIps.what')}>
         {({ virtualAddresses, snapshot }) => {

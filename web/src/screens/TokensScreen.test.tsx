@@ -294,3 +294,34 @@ it("says nothing of an earlier owner's late failure", async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Loading tokens')).toBeInTheDocument();
 });
+
+it('says that the token may have been created when the answer was lost, and what to do with it', async () => {
+  const create = await administratorScreen();
+  create.mockRejectedValueOnce(new ApiError(0, 'DISCONNECTED', 'No answer.', []));
+  const { dialog, submit } = await openDialog(['status.read']);
+  await submit();
+  const notice = await dialog.findByRole('alert', { name: 'The token may have been created' });
+  expect(notice).toHaveTextContent('check all tokens for admin. If a new token named "automation" is there, revoke it before you try again. Its secret cannot be shown again.');
+
+  // The next try starts without it, and a refusal is said as one.
+  create.mockRejectedValueOnce(new ApiError(422, 'VALIDATION_FAILED', 'That name is taken.', []));
+  await submit();
+  expect(await dialog.findByText('That name is taken.')).toBeInTheDocument();
+  expect(dialog.queryByRole('alert', { name: 'The token may have been created' })).not.toBeInTheDocument();
+});
+
+it('closes the question of a revoke whose answer was lost, and drops its notice when the next one is answered', async () => {
+  const revoke = vi.spyOn(ApiClient.prototype, 'revokeToken').mockRejectedValueOnce(new ApiError(0, 'DISCONNECTED', 'No answer.', [])).mockResolvedValue(undefined as never);
+  await ownerScreen();
+  const press = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke mine' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Revoke token' })).getByRole('button', { name: /^Revoke/ }));
+  };
+  await press();
+  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  await press();
+  await waitFor(() => expect(revoke).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});

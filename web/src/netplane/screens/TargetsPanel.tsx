@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -20,7 +19,9 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { use, useEffect, useRef, useState, type FormEvent } from 'react';
+import { actionFailure, changeLost } from '../../api';
 import { engineText, t } from '../../i18n';
+import { SaveAlert } from '../../screens/SaveAlert';
 import { formatTimestamp, useTimeZone } from '../../timezone';
 import { api, type TargetConfig } from '../api';
 import { DriverBadge } from '../components/Badges';
@@ -42,7 +43,6 @@ import {
 } from '../targets';
 
 const nameOf = (target: TargetConfig) => target.name || target.id;
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 interface Props {
   /** Null before they are read. */
@@ -151,7 +151,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
       await api.saveTarget(targetWrite(draft, saved));
       onClose();
     } catch (error) {
-      setFailure(errorText(error));
+      setFailure(changeLost(error) ? t('api.saveLost.text') : actionFailure(error));
       setBusy(false);
     } finally {
       onSaved(); // after a failure too: the change may have been made though its answer was lost
@@ -163,7 +163,7 @@ function TargetDialog({ saved, onClose, onSaved }: { saved?: TargetConfig; onClo
       title={saved ? t('netplane.targets.editTitle', { name: nameOf(saved) }) : t('netplane.targets.add')} centered size="lg">
       <form ref={form} onSubmit={(event) => void submit(event)} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert">{failure}</Alert>}
+          {failure && <SaveAlert>{failure}</SaveAlert>}
           <TextInput data-autofocus required maxLength={128} label={t('common.name')} disabled={busy} error={errors.name} value={draft.name} onChange={(event) => patch({ name: event.currentTarget.value })} />
           <Select required label={t('netplane.targets.field.driver')} description={t('netplane.targets.field.driver.description')} allowDeselect={false} disabled={busy} error={errors.driver}
             data={drivers} value={draft.driver || null}
@@ -222,7 +222,7 @@ function RemoveDialog({ target, onClose, onRemoved }: { target: TargetConfig; on
       await api.deleteTarget(target);
       onClose();
     } catch (error) {
-      setFailure(errorText(error));
+      setFailure(actionFailure(error));
       setBusy(false);
     } finally {
       onRemoved(); // as after a save
@@ -232,7 +232,7 @@ function RemoveDialog({ target, onClose, onRemoved }: { target: TargetConfig; on
   return (
     <Modal opened onClose={onClose} closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy} closeButtonProps={{ 'aria-label': t('common.close') }} title={t('netplane.targets.removeTitle', { name: nameOf(target) })} centered>
       <Stack>
-        {failure && <Alert color="red" role="alert">{failure}</Alert>}
+        {failure && <SaveAlert>{failure}</SaveAlert>}
         <Text size="sm">{t('netplane.targets.removeText')}</Text>
         <Group justify="flex-end">
           <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>

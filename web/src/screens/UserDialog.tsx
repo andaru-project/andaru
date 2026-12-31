@@ -48,7 +48,7 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
   }
 
   return (
-    <Modal opened onClose={onClose} title={user ? t('users.editLabel', { login: user.login }) : t('users.create')} centered closeButtonProps={{ 'aria-label': t('common.close') }}>
+    <Modal opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy} title={user ? t('users.editLabel', { login: user.login }) : t('users.create')} centered closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form onSubmit={submit}>
         <Stack>
           {error && <SaveAlert title={t('users.dialog.failed')}>{error}</SaveAlert>}
@@ -62,7 +62,7 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
           )}
           <Checkbox checked={enabled} label={t('users.dialog.enabled')} onChange={(event) => setEnabled(event.currentTarget.checked)} />
           <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
             <Button loading={busy} type="submit">{user ? t('users.dialog.save') : t('users.create')}</Button>
           </Group>
         </Stack>

@@ -143,7 +143,7 @@ export class ApiError extends Error {
     public readonly findings: Finding[] = [],
     // collection is that of the object that somebody else changed meanwhile (412).
     public readonly collection?: string,
-    // read says that the request asked for something and changed nothing.
+    // read says that the request changed nothing, or does no harm when it is sent again.
     public readonly read = false,
   ) {
     super(message);
@@ -176,27 +176,46 @@ export function fieldErrors(error: unknown, field: RegExp | ((path: string) => s
 
 // saveFailure is what a side panel says above its form, in a SaveAlert, when a save was refused or its answer was lost. Someone else's change
 // underneath keeps what was typed and says what happened; refusals beside their fields are also said once,
-// where the form begins, for whoever hears the page.
-export function saveFailure(error: unknown, fields: Map<string, string>, what: string) {
+// where the form begins, for whoever hears the page. where says how the form shows what
+// is saved: once its panel is closed, once its page is reloaded, or with Reset, on a page that read again.
+export function saveFailure(error: unknown, fields: Map<string, string>, what: string, where: 'panel' | 'page' | 'reset' = 'panel') {
   // An editor may read before it saves; such a read without an answer saved nothing.
-  if (withoutAnswer(error) && !(error as ApiError).read) return t('api.saveLost.text');
+  if (changeLost(error)) return t('api.saveLost.text');
+  if (where !== 'panel' && error instanceof ApiError && [404, 412].includes(error.status)) return t(where === 'page' ? 'api.changedElsewhere.page' : 'api.changedElsewhere.reset', { what });
   if (error instanceof ApiError && error.status === 412) return t('api.changedElsewhere', { what });
   if (error instanceof ApiError && error.status === 404) return t('api.deletedElsewhere', { what });
   if (fields.size === 0 || fields.has('')) return fields.get('') ?? apiErrorMessage(error);
   return t('api.fieldsRefused');
 }
 
-// withoutAnswer says that the engine itself did not answer, so the request may have worked. It is only for requests that
-// the engine never answers with 502 itself, such as a sign-out: the web proxy answers 502 when the engine has not
-// answered for three minutes, while the request goes on. A proxy in front of the box may give up with 504.
-export function withoutAnswer(error: unknown) {
-  return error instanceof ApiError && [0, 502, 504].includes(error.status);
+// deleteFailure is what a dialog that deletes or revokes says, in a SaveAlert.
+export function deleteFailure(error: unknown, what: string) {
+  return changeLost(error) ? t('api.actionLost.text') : saveFailure(error, new Map(), what);
 }
 
-// reportError signs the session out on a 401 and shows any other error's message.
+// withoutAnswer says that the engine itself did not answer, so the request may have worked. The web proxy answers 502
+// when the engine has not answered for three minutes, while the request goes on, and a proxy in front of the box may
+// give up with 502 or 504. The engine's own 502, for something it tried and could not do, has a code of its own.
+export function withoutAnswer(error: unknown) {
+  return error instanceof ApiError && ([0, 504].includes(error.status) || (error.status === 502 && ['BACKEND_UNAVAILABLE', 'HTTP_502'].includes(error.code)));
+}
+
+// changeLost says that a request that changes something got no answer, so the change may have been made.
+export function changeLost(error: unknown) {
+  return withoutAnswer(error) && !(error as ApiError).read;
+}
+
+// actionFailure is what a page says, in a SaveAlert, of an action that failed or whose answer was lost.
+export function actionFailure(error: unknown) {
+  if (changeLost(error)) return t('api.actionLost.text');
+  // A proxy's words for it, such as "refused", would be wrong.
+  return withoutAnswer(error) ? t('api.disconnected') : apiErrorMessage(error);
+}
+
+// reportError signs the session out on a 401 and shows what actionFailure says of any other error.
 export function reportError(error: unknown, onSessionLost: () => void, setMessage: (message: string) => void) {
   if (error instanceof ApiError && error.status === 401) onSessionLost();
-  else setMessage(apiErrorMessage(error));
+  else setMessage(actionFailure(error));
 }
 
 // An unbound segment, one settings sync shares that this node has no link for, has neither link nor addressing. The
@@ -210,6 +229,10 @@ const pfbListOperation = (list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIP
   const value = { ...list, id: undefined };
   return saved ? { op: 'replace', collection: 'pfblockerng.ipLists', id: saved.value.id, expectedVersion: saved.version, value } : { op: 'create', collection: 'pfblockerng.ipLists', value };
 };
+
+// onlyAsks says that a request can be sent again without a look at what the first one did: a GET, or a POST that has an
+// answer worked out. So can Confirm and Roll back, where a look first would also cost the time left to confirm.
+const onlyAsks = (path: string, init: RequestInit) => !init.method || /\/(?:preview|keypair|applies\/[^/]+\/(?:confirmation|rollback))$/.test(path);
 
 function operationID() {
   return crypto.randomUUID();
@@ -297,6 +320,7 @@ export class ApiClient {
     init: RequestInit = {},
     csrf = false,
     accept = 'application/json',
+    asks = onlyAsks(path, init),
   ): Promise<{ response: Response; carried: boolean; callerSignal?: AbortSignal; signal?: AbortSignal; cleanup(): void }> {
     const headers = new Headers(init.headers);
     headers.set('Accept', accept);
@@ -326,7 +350,7 @@ export class ApiClient {
       // Most likely the engine never received it, so the input waits for the next request. A read that timed out
       // may have reached it, and restoring there would let one hung read keep the session alive.
       if (!signal?.aborted) input ||= carried;
-      throw this.disconnectedError(read);
+      throw this.disconnectedError(asks);
     }
     this.onConnection?.(true);
     return { response, carried, callerSignal, signal, cleanup };
@@ -345,13 +369,13 @@ export class ApiClient {
           throw err;
         }
         // The limit can also pass, or the connection drop, while the body arrives; that is no answer, not an empty one.
-        if (signal?.aborted || !(err instanceof SyntaxError)) throw this.disconnectedError(!init.method);
+        if (signal?.aborted || !(err instanceof SyntaxError)) throw this.disconnectedError(onlyAsks(path, init));
         body = undefined;
       }
     } finally {
       cleanup();
     }
-    if (!response.ok) throw this.toApiError(response, body, !init.method);
+    if (!response.ok) throw this.toApiError(response, body, onlyAsks(path, init));
     return body as T;
   }
 
@@ -1011,7 +1035,7 @@ export class ApiClient {
     if (action === 'rollback') return answer;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ApiError(0, 'DISCONNECTED', t('api.disconnected'))), 10_000);
+      timer = setTimeout(() => reject(new ApiError(0, 'DISCONNECTED', t('api.disconnected'), [], [], undefined, true)), 10_000);
     });
     return Promise.race([answer, limit]).finally(() => clearTimeout(timer));
   }
@@ -1465,6 +1489,7 @@ export class ApiClient {
     return { text: data, filename: filenameFromDisposition(headers.get('Content-Disposition'), 'client.ovpn') };
   }
 
+  // requestRaw gets a file. Making one changes no setting, and asking for it again does no harm.
   private async requestRaw<T>(
     path: string,
     init: RequestInit,
@@ -1472,7 +1497,7 @@ export class ApiClient {
     accept: string,
     read: (response: Response) => Promise<T>,
   ): Promise<{ data: T; headers: Headers }> {
-    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf, accept);
+    const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf, accept, true);
     try {
       if (!response.ok) {
         let body: unknown;
@@ -1483,10 +1508,10 @@ export class ApiClient {
             input ||= carried;
             throw err;
           }
-          if (signal?.aborted) throw this.disconnectedError(!init.method);
+          if (signal?.aborted) throw this.disconnectedError(true);
           body = undefined;
         }
-        throw this.toApiError(response, body, !init.method);
+        throw this.toApiError(response, body, true);
       }
       let data: T;
       try {
@@ -1496,7 +1521,7 @@ export class ApiClient {
           input ||= carried;
           throw err;
         }
-        throw this.disconnectedError(!init.method);
+        throw this.disconnectedError(true);
       }
       return { data, headers: response.headers };
     } finally {

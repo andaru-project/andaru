@@ -621,3 +621,18 @@ it('reloads the list when turning an add-on off is refused', async () => {
   expect(await screen.findByText('Add-on action failed')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('heading', { name: id })).not.toBeInTheDocument());
 });
+
+it('does not call a check of the catalog failed whose answer was lost', async () => {
+  fetchRoutes({
+    '/api/v1/addons': { items: [] },
+    '/api/v1/addons/catalog': { running: false, checkedAt: '2026-12-03T10:00:00Z' },
+    'POST /api/v1/addons/catalog/refresh': jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } }),
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'addons.manage'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByRole('alert', { name: 'This may have been done' })).toBeInTheDocument();
+});
