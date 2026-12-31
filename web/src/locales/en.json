@@ -1171,6 +1171,7 @@
   "changes.live.title": "What is live",
   "changes.loading": "Loading changes",
   "changes.notApplied": "Saved version {version} could not be applied",
+  "changes.notLive": "Apply {id} of saved version {version} is not live.",
   "changes.notSet": "Not set",
   "changes.preview.clean": "The network preview of saved version {version} found nothing to report.",
   "changes.preview.errors": "These problems block the apply",

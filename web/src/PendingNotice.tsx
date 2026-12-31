@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from './api';
 import { t } from './i18n';
-import { clock, pendingNotice, useCountdown, useSecondsLeft, type ChangeState } from './changes';
+import { askedFor, clock, pendingNotice, useCountdown, useSecondsLeft, type ChangeState } from './changes';
 import { useTimeZone } from './timezone';
 import type { Session } from './types';
 
@@ -54,7 +54,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
   }
   if (notice.kind === 'activating') return <Alert color="blue" role="status" title={t('pending.activating', { version: notice.apply.savedVersion })} />;
   if (notice.kind === 'failed' || notice.kind === 'rolled_back') {
-    return <Alert color="red" role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
+    return <Alert color={askedFor(notice.apply) ? 'blue' : 'red'} role="status" title={notice.kind === 'failed' ? t('pending.failed') : t('pending.rolledBack')}><Group><Anchor component={Link} to="/changes">{t('pending.details')}</Anchor></Group></Alert>;
   }
   const { apply } = notice;
   const busy = busyID === apply.id;
