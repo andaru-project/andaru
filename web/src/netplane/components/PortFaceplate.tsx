@@ -13,7 +13,7 @@ import {
   VisuallyHidden,
   useComputedColorScheme,
 } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { locale, t } from '../../i18n';
 import {
   type Device,
@@ -31,12 +31,13 @@ import {
   type ColorPair,
   describeFinding,
   findingKey,
-  findPeerForLink,
+  findPeersForLink,
   findingsForPort,
   getVlanColor,
   isStpBlocked,
   lagGroupOf,
   modeShort,
+  type PortPeer,
 } from '../vlanUtils';
 import { unreadForLinks, unreadOf, useUnread } from '../reading';
 import { VlanChip } from './Badges';
@@ -59,6 +60,44 @@ function hardwareCounters(c: NonNullable<Link['counters']>) {
     [c.symbol_errors, 'netplane.port.hw.symbolErrors', damaged],
   ] as const).flatMap(([value, key, hint]) =>
     value == null ? [] : [{ key, text: t(key, { value: number.format(value) }), hint: value > 0 ? hint : null }]);
+}
+
+// Up to this many entries on a port all show. Of more, only the first few do until the rest is asked for.
+const peersUnfolded = 3;
+const peersFolded = 2;
+
+/** What is seen on a port. A client is in the topology, but has no page. */
+function PortPeers({ peers, none, devicesById, onOpenDevice }: { peers: PortPeer[]; none: string } & Pick<Props, 'devicesById' | 'onOpenDevice'>) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (peers.length === 0) return <Text size="xs" c="dimmed" ff="monospace" mt={2}>{none}</Text>;
+  const folds = peers.length > peersUnfolded;
+  return (
+    <Stack gap={4} mt={2} align="flex-start">
+      <Stack component="ul" role="list" aria-label={t('netplane.port.peer')} id={id} gap={4} m={0} p={0} maw="100%" style={{ listStyle: 'none' }}>
+        {(folds && !open ? peers.slice(0, peersFolded) : peers).map((peer) => (
+          <li key={peer.edge.id}>
+            {peer.peerDevice ? (
+              <PortButton
+                devicesById={devicesById}
+                deviceId={peer.peerId}
+                link={peer.peerLink}
+                suffix={` (${peer.edge.evidence.toUpperCase()})`}
+                onClick={() => onOpenDevice(peer.peerId, peer.peerLink || null)}
+              />
+            ) : (
+              <Text size="xs" style={{ overflowWrap: 'anywhere' }}>{peer.name}</Text>
+            )}
+          </li>
+        ))}
+      </Stack>
+      {folds && (
+        <Button size="compact-xs" variant="subtle" px={0} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? t('netplane.port.peersFewer') : t('netplane.port.peersMore', { count: peers.length - peersFolded })}
+        </Button>
+      )}
+    </Stack>
+  );
 }
 
 interface Props {
@@ -201,12 +240,9 @@ export function PortFaceplate({
     );
   };
 
-  const selPeer = selected
-    ? findPeerForLink(topology, devicesById, device.id, selected.if_name, groupOf(selected))
-    : null;
   const selHardware = selected?.counters ? hardwareCounters(selected.counters) : [];
   const selAnoms: VLANFlowFinding[] = selected
-    ? findingsForPort(findings, device.id, selected.if_name, groupOf(selected))
+    ? findingsForPort(findings, device.id, selected.if_name, selectedGroup)
     : [];
 
   return (
@@ -334,26 +370,13 @@ export function PortFaceplate({
                   </Text>
                 </Stat>
                 <Stat label={t('netplane.port.peer')}>
-                  <div style={{ marginTop: 2 }}>
-                    {selPeer && !selPeer.peerDevice ? (
-                      // A client is in the topology, but has no page.
-                      <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-                        {topology?.nodes.find((n) => n.id === selPeer.peerId)?.label ?? selPeer.peerId}
-                      </Text>
-                    ) : selPeer ? (
-                      <PortButton
-                        devicesById={devicesById}
-                        deviceId={selPeer.peerId}
-                        link={selPeer.peerLink}
-                        suffix={` (${selPeer.edge.evidence.toUpperCase()})`}
-                        onClick={() => onOpenDevice(selPeer.peerId, selPeer.peerLink || null)}
-                      />
-                    ) : (
-                      <Text size="xs" c="dimmed" ff="monospace">
-                        {selected.label || (topology ? t(farEndRead ? 'netplane.port.endpoint' : 'netplane.port.endpointUnknown') : '—')}
-                      </Text>
-                    )}
-                  </div>
+                  <PortPeers
+                    key={`${device.id}|${selected.if_name}`}
+                    peers={findPeersForLink(topology, devicesById, device.id, selected.if_name, selectedGroup)}
+                    none={topology ? t(farEndRead ? 'netplane.port.endpoint' : 'netplane.port.endpointUnknown') : '—'}
+                    devicesById={devicesById}
+                    onOpenDevice={onOpenDevice}
+                  />
                 </Stat>
                 <Stat label={t('netplane.port.eeeFc')}>
                   <Text size="xs" ff="monospace" mt={2}>
