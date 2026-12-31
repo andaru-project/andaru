@@ -338,6 +338,27 @@ it('sends the addresses in the order typed, and says what to do about a DHCP ser
   expect(JSON.parse(String(sent.mock.calls[0][0]?.body)).operations[0].value.addressing.ipv4.addresses).toEqual(['192.168.2.1/24', '192.168.1.1/24']);
 });
 
+it('says what to do about each DHCP server left behind, on the page too when the panel was closed', async () => {
+  const user = userEvent.setup();
+  let answer: (response: Response) => void = () => {};
+  const behind = (path: string, name: string) => ({ path, message: 'x', key: 'config.dhcp.outsideServed', params: { name, value: 'v', subnet: 's' } });
+  routes({ extra: { ...lanObjects, 'POST /api/v1/config/changes': () => new Promise<Response>((resolve) => { answer = resolve; }) } });
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  const panel = await screen.findByRole('dialog');
+  const addresses = within(panel).getByLabelText('IPv4 addresses', { exact: false });
+  await user.clear(addresses);
+  await user.type(addresses, '192.168.2.1/24');
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+  await user.keyboard('{Escape}');
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [
+    behind('/dhcp/0/ranges/0', 'LAN'), behind('/dhcp/0/ranges/1', 'LAN'), behind('/dhcp/1/ranges/0', 'Lab'), behind('/dhcp6/0/ranges/0', 'LAN6')] } }));
+
+  const said = (await screen.findByText(/disable the DHCP server on the DHCP page/)).textContent ?? '';
+  expect(said.match(/The DHCP server "[^"]+"/g)).toEqual(['The DHCP server "LAN"', 'The DHCP server "Lab"', 'The DHCP server "LAN6"']);
+});
+
 const lanObjects = {
   [`/api/v1/config/links/${lanPort}`]: { version: '4', value: ethernet(lanPort, 'LAN port', '52:54:00:aa:bb:01') },
   '/api/v1/config/segments/seg_lan': { version: '6', value: { id: 'seg_lan', name: 'LAN', link: lanPort, zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'none' } } } },

@@ -114,10 +114,10 @@ func decodeSavedWith(raw []byte, answers map[string]string) (d declaration, stor
 	return d, head.SchemaVersion, origin, questions, err
 }
 
-// dropNeverMatching removes the rules upgradeLegacy added that can never match from m. A zone on a legacy side stood for both families, so "from lan or an IPv4 host, to an IPv6
-// network" was a valid rule; its host half matches nothing, which a rule of the current form may not, and the
-// engine before rendered no line for it. The half that keeps the legacy rule's ID is never such a half: it is
-// the one with the zones.
+// dropNeverMatching removes the rules upgradeLegacy added that can never match from m. A zone on a legacy side
+// stood for both families, so "from lan or an IPv4 host, to an IPv6 network" was a valid rule; its host half
+// matches nothing, which a rule of the current form may not, and the engine before rendered no line for it.
+// The half that keeps the legacy rule's ID is never such a half: it is the one with the zones.
 func dropNeverMatching(m map[string]any, origin map[string]string) error {
 	upgraded, err := canonical(m)
 	if err != nil {

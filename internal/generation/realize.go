@@ -651,8 +651,8 @@ func changedIPv4(to []placed, ran ...[]placed) []placed {
 // link the primary may differ from its file's until that boot, and an apply of something else is no reason to move it. The
 // others of the subnet go, which makes the first one the primary, and come back behind it. networkd takes them for its
 // own; its reconfigure would do the same, but drops the link's DHCPv6 lease and IPv6 default route for it, so it is only
-// asked for an address that did not come back. A failure is only logged: where these commands fail just after a reload that
-// worked, the steps that follow fail too, and an order is no reason to undo an apply or to give up a boot.
+// asked for an address that did not come back. A failure is only logged: an order that the next boot sets anyway is no
+// reason to undo an apply or to give up a boot.
 func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
 	if len(files) == 0 {
 		return

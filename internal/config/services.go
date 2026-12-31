@@ -122,7 +122,7 @@ func servedV6(d *declaration, id string) (netip.Prefix, bool) {
 // outsideServed refuses value, an address or a range of the DHCP server called name, as outside the network it serves: that
 // of the segment's first address DHCP can serve. It names both, for a user who changed that address and not the server.
 func outsideServed(value, name string, subnet netip.Prefix) *msg.Error {
-	return msg.New(dhcpOutsideServed).With(map[string]any{"value": value, "name": name, "subnet": subnet.String()})
+	return msg.New(dhcpOutsideServed).With(map[string]any{"value": value, "name": name, "subnet": subnet.Masked().String()})
 }
 
 // ownAddresses are a static segment's IPv4 addresses, none of which DHCP may hand out.
