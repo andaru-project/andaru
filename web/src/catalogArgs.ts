@@ -552,7 +552,6 @@ export interface CatalogArgs {
   "app.replaced.title": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
-  "app.signOutUnknown": Record<never, never>;
   "app.signedOut": Record<never, never>;
   "app.unavailable.retry": Record<never, never>;
   "app.unavailable.title": Record<never, never>;

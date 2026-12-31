@@ -560,7 +560,6 @@
   "app.replaced.title": "This page belongs to an earlier sign-in",
   "app.rootMissing": "Application root is missing.",
   "app.sessionLost": "Your session expired or was revoked. Any unsaved changes were lost. Sign in again to continue.",
-  "app.signOutUnknown": "Andaru did not confirm that you signed out",
   "app.signedOut": "You signed out.",
   "app.unavailable.retry": "Try again",
   "app.unavailable.title": "Andaru could not be opened",
