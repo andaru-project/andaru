@@ -5,8 +5,9 @@ name: Release
 # An installed box tracks its channel's moving tag: stable for a release's ISO, next for a prerelease's, which every
 # prerelease and release moves. Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
 # Standalone Netplane's image and its Home Assistant add-on's go the same way, tagged with the version (and latest, for
-# a release); Netplane's binaries, with their licenses, go into the release beside the ISOs. Nothing is tagged or
-# published before the gate.
+# a release); Netplane's binaries, with their licenses, go into the release beside the ISOs. None of these tags
+# moves and no release is published before the gate; a build that fails it does have signatures and attestations, under
+# its digest.
 on:
   push:
     tags: ['v*']
@@ -230,9 +231,79 @@ jobs:
           done
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
-  # Only a signed digest the install gate passed gets the names boxes follow.
+  # Per image, one SBOM for each architecture, and the provenance of its index and of both architectures: the commit and
+  # the workflow that built it. GitHub signs and keeps them by digest, so the copy at Quay has them too. Boxes do not
+  # check them; docs/dev/core-api.md says how a person does. No tag moves without them.
+  attest:
+    needs: [sign, netplane-sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - image: andaru
+            index: ${{ needs.sign.outputs.digest }}
+          - image: netplane
+            index: ${{ needs.netplane-sign.outputs.netplane }}
+          - image: netplane-ha
+            index: ${{ needs.netplane-sign.outputs.netplane-ha }}
+    env:
+      NAME: ghcr.io/andaru-project/${{ matrix.image }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Syft
+        run: |
+          set -eu
+          curl -fsSLo syft.tar.gz https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz
+          echo "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  syft.tar.gz" | sha256sum -c -
+          sudo tar -xzf syft.tar.gz -C /usr/local/bin syft
+
+      - name: Write the SBOMs
+        id: sbom
+        env:
+          INDEX: ${{ matrix.index }}
+        run: |
+          set -eu
+          echo "${INDEX#sha256:}  $NAME" >subjects
+          # The signed index says which images are its own, not what a build job uploaded.
+          skopeo inspect --retry-times 3 --raw "docker://$NAME@$INDEX" >index
+          for arch in amd64 arm64; do
+            digest=$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.architecture == $arch).digest' index)
+            sh scripts/ci/sbom.sh "$NAME@$digest" "sbom-$arch.json"
+            echo "${digest#sha256:}  $NAME" >>subjects
+            echo "$arch=$digest" >>"$GITHUB_OUTPUT"
+          done
+
+      - name: Attest the SBOM for amd64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.NAME }}
+          subject-digest: ${{ steps.sbom.outputs.amd64 }}
+          sbom-path: sbom-amd64.json
+
+      - name: Attest the SBOM for arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.NAME }}
+          subject-digest: ${{ steps.sbom.outputs.arm64 }}
+          sbom-path: sbom-arm64.json
+
+      - name: Attest the provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: subjects
+
+  # Only a signed and attested digest gets the names boxes follow and users pull, once the install gate has passed.
   tag:
-    needs: [version, sign, gate, sources]
+    needs: [version, sign, netplane-sign, attest, gate, sources]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -244,16 +315,29 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
           DIGEST: ${{ needs.sign.outputs.digest }}
+          NETPLANE_DIGEST: ${{ needs.netplane-sign.outputs.netplane }}
+          NETPLANE_HA_DIGEST: ${{ needs.netplane-sign.outputs.netplane-ha }}
           TOKEN: ${{ github.token }}
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          tags="$VERSION next"
-          [ "$PRERELEASE" = true ] || tags="$tags stable"
-          for tag in $tags; do
-            skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"
-          done
-          echo "$IMAGE@$DIGEST: $tags" >>"$GITHUB_STEP_SUMMARY"
+          tag() { # IMAGE DIGEST TAG...
+            source=$1@$2 image=$1
+            shift 2
+            for tag; do
+              skopeo copy --all --preserve-digests "docker://$source" "docker://$image:$tag"
+            done
+            echo "$source: $*" >>"$GITHUB_STEP_SUMMARY"
+          }
+          stable='' latest=''
+          [ "$PRERELEASE" = true ] || stable=stable latest=latest
+          # Andaru's last: a failure before it moves no tag that boxes follow. Home Assistant pulls the add-on's version.
+          # shellcheck disable=SC2086 # no argument for a prerelease
+          {
+            tag "$NETPLANE_IMAGE" "$NETPLANE_DIGEST" "$VERSION" $latest
+            tag "$NETPLANE_HA_IMAGE" "$NETPLANE_HA_DIGEST" "$VERSION" $latest
+            tag "$IMAGE" "$DIGEST" "$VERSION" next $stable
+          }
 
   # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes resolve
   # stable and next at Quay: until this job succeeds, they see the previous release there. A failure is a release to rerun.
@@ -357,8 +441,7 @@ jobs:
           if-no-files-found: error
 
   netplane-sign:
-    # After the install gate and the sources, as nothing of the release is published before them.
-    needs: [version, netplane-image, gate, sources]
+    needs: [version, netplane-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The cosign key is a secret of this environment, which admits only v* tags.
@@ -366,6 +449,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      netplane: ${{ steps.sign.outputs.netplane }}
+      netplane-ha: ${{ steps.sign.outputs.netplane-ha }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -386,10 +472,10 @@ jobs:
           echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  cosign" | sha256sum -c -
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
-      - name: Assemble, sign, then tag
+      - name: Assemble and sign
+        id: sign
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          PRERELEASE: ${{ needs.version.outputs.prerelease }}
           TOKEN: ${{ github.token }}
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
@@ -414,17 +500,11 @@ jobs:
             for arch in amd64 arm64; do
               cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$(cat "$short-digest-$arch")" >/dev/null
             done
-            # Only a signed digest gets the names users pull; Home Assistant pulls the add-on's version.
-            tags=$VERSION
-            [ "$PRERELEASE" = true ] || tags="$tags latest"
-            for tag in $tags; do
-              skopeo copy --all --preserve-digests "docker://$image@$digest" "docker://$image:$tag"
-            done
-            echo "$image@$digest: $tags" >>"$GITHUB_STEP_SUMMARY"
+            echo "$short=$digest" >>"$GITHUB_OUTPUT"
           done
 
-  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As nothing
-  # is published before the gate, which needs this whole job, a failed ISO of either architecture holds the release
+  # The ISOs are built from the signed index before it is tagged: the install gate tests the x86_64 one first. As no tag
+  # moves before the gate, which needs this whole job, a failed ISO of either architecture holds the release
   # (boxes' tags included) until it is rerun.
   iso:
     needs: [version, sign]
@@ -623,7 +703,7 @@ jobs:
   publish:
     # After the mirror: boxes resolve stable and next at Quay first, so until it moves them a box installed from the new
     # ISO would be offered the previous image as its update.
-    needs: [version, iso, tag, mirror, netplane-sign]
+    needs: [version, iso, tag, mirror]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The cosign key is a secret of this environment, which admits only v* tags.

@@ -242,6 +242,9 @@ cosign verify --key image/cosign.pub ghcr.io/andaru-project/netplane-ha:<version
 Only `<version>` and `latest` are set after the signature is verified. The per-architecture tags the release pushes
 on the way (`<version>-amd64`, `<version>-arm64`, `staging-<version>`) are unsigned until then: pull the version.
 
+Both images also have an SBOM and a provenance statement:
+[how to check them](../../docs/dev/core-api.md), under "SBOM and provenance", with the image's name in `image`.
+
 ## Build and check from source
 
 From the repository root:
