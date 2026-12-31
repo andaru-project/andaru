@@ -115,7 +115,11 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
     ? describeFinding(activeFinding, flow, state, devicesById)
     : null;
   const oneSided = topology?.edges.filter((e) => e.reported_by
-    && (activeFinding ? e.id === activeFinding.edge_id : activeVlan?.hops.some((h) => h.edge_id === e.id))) ?? [];
+    && (activeFinding ? e.id === activeFinding.edge_id : activeVlan?.hops.some((h) => h.edge_id === e.id))).map((e) => (
+      <Text key={e.id} size="xs" className="np-callout warn">
+        {portLabel(devicesById, e.from_id, e.from_link)} ↔ {portLabel(devicesById, e.to_id, e.to_link)}: {t('netplane.topology.link.reportedBy', { device: deviceName(devicesById, e.reported_by!) })}
+      </Text>
+    ));
   const activeFindingHop = activeFinding ? findHopForFinding(flow, activeFinding) : null;
 
   const hopMatchesOrder = activeFinding && activeFindingHop
@@ -240,6 +244,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
               <>
                 <Text fw={700} size="sm">{activeFindingDesc.title}</Text>
                 <Text size="sm">{activeFinding.message}</Text>
+                {oneSided}
 
                 {/* Side-by-side port comparison from API hop ends */}
                 <div className="np-grid-2-xs">
@@ -303,6 +308,7 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
                     ? ` ${t('netplane.vlanFlow.inspector.unverifiedHops')}`
                     : ''}
                 </Text>
+                {oneSided}
                 <Group gap="md" wrap="wrap">
                   <Stat label={t('netplane.vlanFlow.inspector.gateways')}>
                     <Text size="xs" ff="monospace">
@@ -331,11 +337,6 @@ export function VlanFlowScreen({ flow, state, topology, devicesById, vlansById, 
             ) : (
               <Text size="sm" c="dimmed">{t('netplane.vlanFlow.inspector.select')}</Text>
             )}
-            {oneSided.map((e) => (
-              <Text key={e.id} size="xs" className="np-callout warn">
-                {portLabel(devicesById, e.from_id, e.from_link)} ↔ {portLabel(devicesById, e.to_id, e.to_link)}: {t('netplane.topology.link.reportedBy', { device: deviceName(devicesById, e.reported_by!) })}
-              </Text>
-            ))}
           </Stack>
         </Card>
 

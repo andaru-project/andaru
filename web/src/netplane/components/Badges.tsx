@@ -60,7 +60,9 @@ export function VlanChip({
 
 export function FindingBadge({ finding }: { finding: Pick<VLANFlowFinding, 'kind' | 'severity'> }) {
   if (finding.kind === 'leak') {
-    return <Badge size="xs" variant="light" color="red">{t('netplane.badge.leak')}</Badge>;
+    return finding.severity === 'crit'
+      ? <Badge size="xs" variant="light" color="red">{t('netplane.badge.leak')}</Badge>
+      : <Badge size="xs" variant="light" color="yellow">{t('netplane.badge.leakWarn')}</Badge>;
   }
   if (finding.kind === 'tag_mismatch') {
     return <Badge size="xs" variant="light" color="orange">{t('netplane.badge.mismatch')}</Badge>;

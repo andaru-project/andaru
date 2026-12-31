@@ -1200,6 +1200,9 @@ describe('the first read of the fleet', () => {
     expect(show([edge, other])).toEqual(['a:p1 ↔ b:p5: Only a reports this link.']);
     const leak: VLANFlowFinding = { kind: 'leak', severity: 'warn', vlans: [10, 20], edge_id: 'e2', device_id: 'a', link: 'p2', peer_id: 'b', peer_link: 'p6', message: 'They mix', stranded: [] };
     expect(show([edge, other], [leak])).toEqual(['a:p2 ↔ b:p6: Only a reports this link.']);
+    expect(screen.getAllByText('WARN · LEAK')).toHaveLength(2);
+    show([], [{ ...leak, severity: 'crit' }]);
+    expect(screen.getAllByText('CRIT · LEAK')).toHaveLength(2);
   });
 
   it('calls a VLAN clean once it was read', async () => {

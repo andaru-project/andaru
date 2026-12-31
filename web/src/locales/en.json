@@ -4926,6 +4926,7 @@
   "netplane.app.tokenRequired": "This Netplane server requires an API token.",
   "netplane.badge.deadEnd": "WARN · DEAD-END",
   "netplane.badge.leak": "CRIT · LEAK",
+  "netplane.badge.leakWarn": "WARN · LEAK",
   "netplane.badge.mismatch": "WARN · MISMATCH",
   "netplane.clients.column.attachment": "Attachment",
   "netplane.clients.column.hostname": "Hostname",
