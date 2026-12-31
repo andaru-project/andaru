@@ -33,14 +33,16 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 | Writes | `/var/lib/andaru/pfblockerng/core` | `/var/lib/andaru/pfblockerng/sets` |
 | Reached by | the engine and the Outpost, over a Unix socket | Core, over a Unix socket |
 
-- **Build.** A stage of `image/Containerfile` builds both from one commit of pfBlockerNG, and copies the data Core
-  ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
-  for it. Until Andaru's first release that is the newest commit of `devel` (owner, 2026-12-24): Andaru assumes it, and
-  supports no older one. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in
-  Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
-  whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for
-  both architectures, and **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may
-  be part of an AGPL-3.0-or-later image; the image carries its licence file.
+- **Build.** A stage of `image/Containerfile` builds Core and Outpost from `ARG PFBLOCKERNG_COMMIT`, and Andaru's Go
+  stage links pfBlockerNG's shared Go packages from that same checkout via a Go workspace (`GOWORK`), copying the data
+  Core ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core
+  looks for it. On `main` and in nightlies `PFBLOCKERNG_COMMIT` is `refs/heads/devel`; on release branches it is a
+  pinned 40-hex commit. `image/Containerfile` is the single source: `ci.yml`, `vulnerabilities.yml` and `release.yml`
+  all read it through `scripts/ci/pfblockerng-work.sh`, and `go.mod` holds only a fallback for plain local builds. The
+  build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in Core's version. A build
+  fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's, whatever its cache holds;
+  `--build-arg PFBLOCKERNG_COMMIT` names another commit. Apache-2.0 code may be part of an AGPL-3.0-or-later image; the
+  image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
