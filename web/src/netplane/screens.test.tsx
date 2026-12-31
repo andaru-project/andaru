@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createTheme, MantineProvider } from '@mantine/core';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi, onTestFinished } from 'vitest';
@@ -8,7 +8,7 @@ import { api } from './api';
 import type { Device, DiagnosticResult, Link, NetplaneEvent, NetworkState, TargetConfig, TopologyEdge, VLANFlow, VLANFlowFinding, VLANFlowHop } from './api';
 import { App } from './App';
 import { PortFaceplate } from './components/PortFaceplate';
-import { TopologyView } from './components/TopologyView';
+import { TopologyView, type TopologySelection } from './components/TopologyView';
 import { VlanFlowCanvas } from './components/VlanFlowCanvas';
 import { FindingCallout } from './components/ui';
 import { DiagnosticsScreen } from './screens/DiagnosticsScreen';
@@ -498,7 +498,7 @@ describe('TopologyView', () => {
     ],
     findings: [],
   };
-  const renderView = () =>
+  const renderView = (selection: TopologySelection | null = null) =>
     wrap(
       <TopologyView
         graph={graph}
@@ -508,10 +508,23 @@ describe('TopologyView', () => {
         vlanOverlay={10}
         showClients={false}
         showEvidence
-        selection={null}
+        selection={selection}
         onSelect={() => {}}
       />,
     );
+
+  it('tells which device is chosen by its frame, and draws a ring of its own for the focus', () => {
+    renderView({ type: 'device', id: 'a' });
+    const chosen = screen.getByRole('button', { name: 'Select a', pressed: true });
+    const other = screen.getByRole('button', { name: 'Select b', pressed: false });
+    const frame = (device: HTMLElement) => device.querySelector('rect')!.getAttribute('stroke');
+    const plain = frame(other);
+    expect(frame(chosen)).not.toBe(plain);
+    act(() => other.focus());
+    // The frame says what is chosen, and nothing about the focus: that is the ring's, which the stylesheet shows.
+    expect(frame(other)).toBe(plain);
+    for (const button of screen.getAllByRole('button')) expect(button.querySelectorAll('.np-focus-ring')).toHaveLength(1);
+  });
 
   it('keeps discovery evidence on links with a VLAN overlay badge', () => {
     renderView();

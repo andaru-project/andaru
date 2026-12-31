@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Text, useComputedColorScheme } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   type Device,
   formatSpeed,
@@ -55,7 +55,6 @@ export function TopologyView({
   onSelect,
 }: Props) {
   const isDark = useComputedColorScheme('light') === 'dark';
-  const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const overlayHopByEdge = useMemo(() => {
     const map = new Map<string, VLANFlowHop>();
@@ -410,6 +409,7 @@ export function TopologyView({
               >
                 {pillText}
               </text>
+              <rect className="np-focus-ring" x={midX - pillW / 2 - 4} y={midY - 14} width={pillW + 8} height={28} rx={7} />
             </g>
           </g>
         );
@@ -472,25 +472,24 @@ export function TopologyView({
               ? C.violet
               : C.teal;
         const stroke =
-          isSel || focusedId === n.id
+          isSel
             ? '#ffb21c'
             : !n.online || hasLeak
               ? C.red
               : C.border;
-        const strokeW = isSel || focusedId === n.id ? 2.5 : !n.online || hasLeak ? 1.8 : 1.2;
+        const strokeW = isSel ? 2.5 : !n.online || hasLeak ? 1.8 : 1.2;
 
         return (
           <g
             key={n.id}
             transform={`translate(${p.x}, ${p.y})`}
-            style={{ cursor: 'pointer', outline: 'none' }}
+            style={{ cursor: 'pointer' }}
             role="button"
+            aria-pressed={isSel}
             tabIndex={0}
             aria-label={t('netplane.topology.selectDevice', { device: n.label })}
             onClick={() => onSelect({ type: 'device', id: n.id })}
             onKeyDown={onActivate(() => onSelect({ type: 'device', id: n.id }))}
-            onFocus={() => setFocusedId(n.id)}
-            onBlur={() => setFocusedId(null)}
           >
             <rect
               width={layout.nodeW}
@@ -500,6 +499,7 @@ export function TopologyView({
               stroke={stroke}
               strokeWidth={strokeW}
             />
+            <rect className="np-focus-ring" x={-5} y={-5} width={layout.nodeW + 10} height={layout.nodeH + 10} rx={10} />
             <rect width={5} height={layout.nodeH} rx={2} fill={accent} />
             <g transform="translate(14, 12)" style={{ color: accent }}>
               <RoleSvgIcon role={role} size={20} />
