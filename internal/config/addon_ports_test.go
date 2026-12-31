@@ -327,6 +327,8 @@ func TestAddonEndpointPortsTaken(t *testing.T) {
 		"without a DHCPv6 server":               {nil, addon.EndpointSpec{Protocol: "udp", Port: 547, Exposure: addon.ExposureManaged}, ""},
 		"a DHCP client":                         {nil, addon.EndpointSpec{Protocol: "udp", Port: 68, Exposure: addon.ExposureManaged}, "/addons/0: Port 68/udp is taken by DHCP."},
 		"beside a DHCP client":                  {nil, addon.EndpointSpec{Protocol: "udp", Port: 68, Exposure: addon.ExposureInternal}, ""},
+		"DNS over TCP":                          {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "tcp", Port: 53, Exposure: addon.ExposureInternal}, "/addons/0: Port 53/tcp is taken by DNS."},
+		"a DHCPv6 client":                       {nil, addon.EndpointSpec{Protocol: "udp", Port: 546, Exposure: addon.ExposureManaged}, "/addons/0: Port 546/udp is taken by DHCPv6."},
 		"beside a DHCPv6 client":                {nil, addon.EndpointSpec{Protocol: "udp", Port: 546, Exposure: addon.ExposureInternal}, ""},
 		"UPnP":                                  {func(d *declaration) { d.UPnP = &upnpService{Enabled: true, UPnP: true, NATPMP: true} }, addon.EndpointSpec{Protocol: "tcp", Port: 2869, Exposure: addon.ExposureInternal}, "/addons/0: Port 2869/tcp is taken by UPnP."},
 		"NAT-PMP":                               {func(d *declaration) { d.UPnP = &upnpService{Enabled: true, UPnP: true, NATPMP: true} }, addon.EndpointSpec{Protocol: "udp", Port: 5351, Exposure: addon.ExposureManaged}, "/addons/0: Port 5351/udp is taken by NAT-PMP."},
@@ -334,6 +336,7 @@ func TestAddonEndpointPortsTaken(t *testing.T) {
 		"the metrics":                           {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureManaged}, "/addons/0: Port 9100/tcp is taken by the metrics listener."},
 		"beside the metrics":                    {func(d *declaration) { d.Metrics = &metricsService{Enabled: true, Port: 9100} }, addon.EndpointSpec{Protocol: "http", Port: 9100, Exposure: addon.ExposureInternal}, ""},
 		"Unbound":                               {func(d *declaration) { d.DNS = defaultDNS("seg_lan") }, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, "/addons/0: Port 10053/tcp is taken by the DNS service, which uses it inside the firewall in recursive mode. Choose another port."},
+		"without Unbound there, forwarding":     {func(d *declaration) { d.DNS = defaultDNS("seg_lan"); d.DNS.Mode = render.DNSForward }, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, ""},
 		"without Unbound there":                 {nil, addon.EndpointSpec{Protocol: "tcp", Port: pfblockerng.UnboundProxyPort, Exposure: addon.ExposureInternal}, ""},
 		"a disabled add-on":                     {func(d *declaration) { d.Addons[0].Enabled = false }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
 		"an uninstalled add-on":                 {func(d *declaration) { off := false; d.Addons[0].Installed = &off }, addon.EndpointSpec{Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}, ""},
@@ -356,16 +359,22 @@ func TestAddonEndpointPortsTaken(t *testing.T) {
 			t.Errorf("%s: %q, not %q", name, got, c.want)
 		}
 	}
-	// Every endpoint is looked at.
+	// Every endpoint of every add-on is looked at, but for an add-on whose own manifest does not load.
+	free := addon.EndpointSpec{Name: "free", Protocol: "http", Port: 8080, Exposure: addon.ExposureManaged}
 	taken := addon.EndpointSpec{Name: "a", Protocol: "udp", Port: 51820, Exposure: addon.ExposureManaged}
 	second := addon.EndpointSpec{Name: "b", Protocol: "udp", Port: 51820, PortSetting: "/port", Exposure: addon.ExposureManaged}
-	raw, err := json.Marshal(portsDeclaration())
+	d := portsDeclaration()
+	d.Addons = append([]addonConfig{{ID: "org.example.off"}, {ID: "org.example.unknown", Enabled: true}}, d.Addons...)
+	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog := addon.ComposeCatalog(map[string]*addon.Manifest{id: {ID: id, Slug: "proxy", Endpoints: []addon.EndpointSpec{taken, second}}}, nil, nil)
-	if got := AddonEndpointPortsTaken(raw, catalog); len(got) != 2 || got[0].Path != "/addons/0" || got[1].Path != "/addons/0/settings/port" {
+	manifests := map[string]*addon.Manifest{id: {ID: id, Slug: "proxy", Endpoints: []addon.EndpointSpec{free, taken, second}}, "org.example.off": {ID: "org.example.off", Slug: "off"}}
+	if got := AddonEndpointPortsTaken(raw, addon.ComposeCatalog(manifests, nil, nil)); len(got) != 2 || got[0].Path != "/addons/2" || got[1].Path != "/addons/2/settings/port" {
 		t.Errorf("two endpoints: %v", got)
+	}
+	if got := AddonEndpointPortsTaken(raw, addon.ComposeCatalog(nil, map[string]bool{id: true}, addon.ComposeCatalog(manifests, nil, nil))); len(got) != 0 {
+		t.Errorf("a manifest that does not load: %v", got)
 	}
 }
 

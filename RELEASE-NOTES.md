@@ -18,7 +18,7 @@ In recursive mode, Unbound now uses port 10053 inside the firewall. No change ca
 
 In recursive mode, no change can be applied either while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add an IPv4 address outside 169.254.x.x to the segment, uncheck it under Network > DNS, or choose "Forward to upstreams".
 
-Changes are no longer applied while an enabled add-on listens on a port that a service of the firewall uses, such as SSH, WireGuard or the metrics. The message names the service. Choose another port where one can be set, or disable the add-on.
+Changes are no longer applied while an enabled add-on listens on a port that Andaru keeps for a service of the firewall on the same addresses, such as SSH or WireGuard. The message names the service. Choose another port where one can be set, or disable the add-on.
 
 Some settings that Andaru 0.5.0-a.6 took are now refused. A port forward or a 1:1 NAT entry cannot take over the ports or addresses that the web interface and SSH use, and an OpenVPN server cannot use a port that another service of the firewall uses.
 

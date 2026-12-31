@@ -198,7 +198,7 @@ func (d *declaration) unboundBehindPfB() bool { return d.DNS != nil && d.DNS.Mod
 
 // AddonEndpointPortsTaken are the endpoints of enabled add-ons in value, a saved configuration as RealizationInput has it,
 // on a port that one of the firewall's own services has where the endpoint listens. As with UnboundPortTaken, an apply is
-// refused for them, not a save. An add-on that catalog does not have is the renderer's to refuse.
+// refused for them, not a save. An add-on without its manifest in catalog is the renderer's to refuse.
 func AddonEndpointPortsTaken(value []byte, catalog *addon.Catalog) (out []FieldError) {
 	var d declaration
 	if json.Unmarshal(value, &d) != nil {
@@ -208,7 +208,7 @@ func AddonEndpointPortsTaken(value []byte, catalog *addon.Catalog) (out []FieldE
 	listeners := hostListeners(&d)
 	for i, a := range d.Addons {
 		m, ok := catalog.ByID(a.ID)
-		if !ok || !a.Enabled || !a.installed() {
+		if !ok || catalog.PinUnavailable(a.ID) || !a.Enabled || !a.installed() {
 			continue
 		}
 		for _, ep := range m.Endpoints {
@@ -266,8 +266,8 @@ func hostListeners(d *declaration) []hostListener {
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
-	// The web interface listens on the management segment's addresses only, or everywhere when it has none; in
-	// management recovery, on a recovery segment's.
+	// The web interface listens on the management segment's addresses only; in management recovery, on a recovery
+	// segment's.
 	web := every("tcp", 8443, webListener)
 	if d.Management != nil {
 		for _, s := range d.Segments {

@@ -125,7 +125,7 @@ func TestPreviewAddonEndpointPort(t *testing.T) {
 	}
 	w := configCall(h, "GET", "/api/v1/preview/network", "", "")
 	var body previewBody
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 {
 		t.Fatalf("preview: %d %v %s", w.Code, err, w.Body)
 	}
 	if !slices.ContainsFunc(body.Findings, func(f previewFinding) bool { return f.Code == "ADDON_PORT_TAKEN" && f.Path == "/addons/0" }) {
