@@ -852,6 +852,17 @@ describe('the first read of the fleet', () => {
     expect(await screen.findByRole('heading', { name: 'Devices', level: 2 })).toBeInTheDocument();
   });
 
+  it.each([
+    ['a device was read', [device], []],
+    ['a device failed', [], [{ id: 't2', name: 'Attic', driver: 'openwrt', endpoint: 'x', enabled: true, poll_interval: 60, status: { last_error: { message: 'connection refused' } } }]],
+  ])('shows the page while the engine still reads another device, once %s', async (_, devices, targets) => {
+    const read = mount('/');
+    vi.spyOn(api, 'listTargets').mockResolvedValue(targets);
+    read.resolve({ ...emptyState, devices, awaiting_first_read: true });
+    expect(await screen.findByRole('heading', { name: 'Overview', level: 2 })).toBeInTheDocument();
+    expect(screen.queryAllByText('Attic is unreachable')).toHaveLength(targets.length);
+  });
+
   it('keeps the page, and what was typed on it, when a later read fails', async () => {
     const read = mount('/network/clients');
     await screen.findByLabelText('Loading the network');
