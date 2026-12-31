@@ -19,6 +19,7 @@ import { CountryPicker } from './PfbCountries';
 import { PfbFeedEditor } from './PfbFeedEditor';
 import { Toggle } from './PfbSettingsForm';
 import { ReloadButton } from './ReloadButton';
+import { SaveAlert } from './SaveAlert';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -181,7 +182,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
       title={saved ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: saved.value.name }) : t('pfb.list.add', { family: familyName[draft.family] })} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
+          {failure && <SaveAlert title={t('pfb.list.notSaved')}>{failure}</SaveAlert>}
           {!saved && !readOnly && (
             <Alert role="status" color="blue" title={t(initial ? 'pfb.list.added.title' : 'pfb.list.new.title')}>
               <Stack gap={4}>{[...(initial?.notice ?? []), t('pfb.list.new.text')].map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack>

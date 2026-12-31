@@ -183,13 +183,16 @@ describe('ZonesScreen', () => {
 
   it('binds collection-indexed 422 errors, supports keyboard colour selection, and handles 412 and 401', async () => {
     const user = userEvent.setup();
-    let putMode: '422' | '412' | '401' = '422';
+    let putMode: '422' | '412' | '401' | '502' = '422';
     fetchRoutes({
       '/api/v1/config/zones': { state: 'saved', savedVersion: '9', items: savedZones },
       '/api/v1/config': sampleSnapshot,
       'PUT /api/v1/config/zones/zon_dmz': () => {
         if (putMode === '422') {
           return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/zones/0/name', message: 'Name already exists in this collection.' }] } });
+        }
+        if (putMode === '502') {
+          return jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.' } });
         }
         if (putMode === '412') {
           return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Stale.' } });
@@ -219,6 +222,11 @@ describe('ZonesScreen', () => {
     putMode = '412';
     await user.click(within(drawer).getByRole('button', { name: 'Save zone' }));
     expect(await within(drawer).findByText(/changed by someone else/i)).toBeInTheDocument();
+
+    // An answer lost on the way may be that of a save that worked.
+    putMode = '502';
+    await user.click(within(drawer).getByRole('button', { name: 'Save zone' }));
+    expect(await within(drawer).findByRole('alert', { name: 'Your changes may have been saved' })).toHaveTextContent('reload this page');
 
     // 401 triggers onSessionLost.
     putMode = '401';

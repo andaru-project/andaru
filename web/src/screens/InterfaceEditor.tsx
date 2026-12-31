@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
 import type { BondMode, ConfigBatchOperation, LacpRate, LinkStatus, LldpEmitMode, LldpReceiveMode, OffloadKey, RaMode, RaPriority, SavedLink, SavedObject, Segment, Snapshot, TransmitHashPolicy, VirtualLinkKind } from '../types';
 import { useResource } from '../useResource';
+import { SaveAlert } from './SaveAlert';
 import { ZonePill } from './ZoneBadge';
 
 interface InterfaceEditorProps {
@@ -367,7 +368,7 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
     <Drawer opened onClose={onClose} position="right" size="md" title={title} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('interfaces.editor.failure')}>{failure}</Alert>}
+          {failure && <SaveAlert ref={failureRef} title={t('interfaces.editor.failure')}>{failure}</SaveAlert>}
           {/* Focus starts on the warning, so whoever hears the page hears it before the fields. */}
           {managed && (
             <Alert color="yellow" title={t('interfaces.editor.managed.title')} tabIndex={-1} data-autofocus>

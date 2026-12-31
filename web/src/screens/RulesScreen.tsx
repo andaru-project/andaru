@@ -17,6 +17,7 @@ import { CounterFigures, PolicyFigures } from './FirewallCounters';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { RuleEditor } from './RuleEditor';
+import { SaveAlert } from './SaveAlert';
 import { ZoneBadge } from './ZoneBadge';
 
 interface RulesScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -284,7 +285,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           </Group>
         )}
       </Group>
-      {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {error && <SaveAlert title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</SaveAlert>}
       {countersRead.error && firewallCounters && <Alert color="orange" role="alert" title={t('common.countersStale')}>{countersRead.error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
         {({ list, snapshot }) => {

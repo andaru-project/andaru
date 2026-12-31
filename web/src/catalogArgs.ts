@@ -533,6 +533,8 @@ export interface CatalogArgs {
   "api.fieldsRefused": Record<never, never>;
   "api.refused": Record<never, never>;
   "api.requestFailed": Record<never, never>;
+  "api.saveLost": Record<never, never>;
+  "api.saveLost.text": Record<never, never>;
   "app.connecting": Record<never, never>;
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
