@@ -26,21 +26,25 @@ it.each([
   ['/management/ssh/port', 'Network › Interfaces', '/network/interfaces'],
   ['/dns/segments/0', 'Network › DNS › WAN', '/network/dns'],
   ['/dhcp/0/dnsServers', 'Network › DHCP › WAN', '/network/dhcp'],
+  ['/dhcp6/0/pool', 'Network › DHCP', '/network/dhcp'],
   ['/virtualAddresses/0/address', 'Network › Virtual IPs › Shop', '/network/virtual-ips'],
   ['/dns/upstreams/0/address', 'Network › DNS › 192.0.2.53', '/network/dns'],
   ['/vpn/wireguard/0/peers/0/presharedKeyRef', 'VPN › WireGuard › Road › Phone', '/vpn/wireguard'],
   ['/nat/portForwards/0', 'Firewall › NAT › Web', '/firewall/nat'],
   ['/addons/0/settings/rows/0/name', 'System › Add-ons › org.andaru.adguard-home', '/system/addons'],
   ['/pfblockerng/ipSettings/proxy/password', 'pfBlockerNG › General', '/pfblockerng/general'],
-  ['/pfblockerng/ipSettings/updateAt', 'pfBlockerNG › General', '/pfblockerng/general'],
+  ...['allowedHosts/0', 'blockPrivateHosts', 'checkText', 'maxFailures', 'scheduledUpdates', 'updateAt']
+    .map((setting) => [`/pfblockerng/ipSettings/${setting}`, 'pfBlockerNG › General', '/pfblockerng/general']),
   ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/ipSettings/maxmind/licenseKey', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip'],
   ['/pfblockerng/ipSettings/reputation/excludedCountries/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=reputation'],
   ['/pfblockerng/ipLists/0/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv4'],
   ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],
   ['/pfblockerng/ipFeeds/0/credential', 'pfBlockerNG › Feeds › Feed', '/pfblockerng/feeds?family=ipv6'],
+  ['/pfblockerng/scripts/0/content', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
   ['/pfblockerng/credentials/0', 'pfBlockerNG › Feeds', '/pfblockerng/feeds?tab=credentials'],
   ['/pfblockerng', 'pfBlockerNG › General', '/pfblockerng/general'],
+  ['/vpn/ipsec/0/caId', 'VPN › IPsec', '/vpn/ipsec'],
   ['/vpn/openvpn/0/caId', 'VPN › OpenVPN', '/vpn/openvpn'],
   ['/upnp', 'Services › UPnP & NAT-PMP', '/services/upnp'],
   ['/metrics/certificate', 'System › Metrics', '/system/metrics'],
@@ -65,6 +69,7 @@ it('says nothing for what no page has, and links to no page that the account can
   expect(at('nftables.service')).toBeUndefined();
   expect(at('/constructor/0')).toBeUndefined();
   expect(at('/pfblockerng/hooks/0/content')).toBeUndefined();
-  expect(at('/links/0', 'X', saved, ['configuration.read'])).toEqual({ text: 'Network › Interfaces › WAN', to: undefined });
-  for (const path of ['/segments/0', '/management/ssh', '/addons/0']) expect(at(path, 'X', saved, ['configuration.read'])?.to).toBeUndefined();
+  for (const [path, text] of [['/links/0', 'Network › Interfaces › WAN'], ['/segments/0', 'Network › Interfaces › WAN'], ['/management/ssh', 'Network › Interfaces'], ['/addons/0', 'System › Add-ons › org.andaru.adguard-home']]) {
+    expect(at(path, 'X', saved, ['configuration.read'])).toEqual({ text, to: undefined });
+  }
 });

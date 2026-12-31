@@ -26,6 +26,8 @@ The web interface now accepts 128 open connections and 256 open requests from on
 
 Without signing in, one address can no longer keep others from using the web interface with requests that it sends slowly or never completely.
 
+Problems and warnings on Review and apply now link to the page of their setting. Before, they ended in a path such as /dns/segments/1. While Andaru says why an apply was refused, the notice of an older apply that failed or was rolled back is hidden, so that it does not look like a second failure. The older apply is still in the History table.
+
 A scrape of the firewall's metrics now ends after about a minute, even when the answer is not complete. Each address that serves metrics answers 128 connections at once, and more connections wait.
 
 A request to the firewall's metrics with a wrong username, password or token now leaves a warning in the log, with the address it came from. While more follow, one line a minute says how many.
