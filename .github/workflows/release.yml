@@ -195,10 +195,11 @@ jobs:
       - name: Install cosign
         run: |
           set -eu
-          # cosign 2.6 stores the signature as a .sig attachment, the form containers/image verifies.
+          # Images are signed with --new-bundle-format=false: podman, skopeo and bootc read only the .sig attachments it
+          # writes. cosign 4 no longer writes them, so stay on 3 until they read bundles (#1080).
           # The publish and netplane-sign jobs install the same release: bump all three together.
-          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
-          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  cosign" | sha256sum -c -
+          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+          echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  cosign" | sha256sum -c -
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
       - name: Assemble and sign
@@ -220,11 +221,11 @@ jobs:
           podman manifest push --all --digestfile digest andaru:index "docker://$IMAGE:staging-$VERSION"
           digest=$(cat digest)
           # Recursive: a box pulls its own architecture's manifest, which needs a signature of its own.
-          cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"
+          cosign sign --yes --recursive --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"
           # The key in the image must verify what boxes will pull.
-          cosign verify --key image/cosign.pub "$IMAGE@$digest" >/dev/null
+          cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$digest" >/dev/null
           for arch in amd64 arm64; do
-            cosign verify --key image/cosign.pub "$IMAGE@$(cat "digest-$arch")" >/dev/null
+            cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$(cat "digest-$arch")" >/dev/null
           done
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
@@ -380,8 +381,8 @@ jobs:
         run: |
           set -eu
           # The sign and publish jobs install the same release: bump all three together.
-          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
-          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  cosign" | sha256sum -c -
+          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+          echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  cosign" | sha256sum -c -
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
       - name: Assemble, sign, then tag
@@ -406,11 +407,11 @@ jobs:
             podman manifest push --all --digestfile digest "$short:index" "docker://$image:staging-$VERSION"
             digest=$(cat digest)
             # Recursive: a pull of one architecture fetches its own manifest, which needs a signature of its own.
-            cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "$image@$digest"
+            cosign sign --yes --recursive --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$image@$digest"
             # The published key must verify what users pull.
-            cosign verify --key image/cosign.pub "$image@$digest" >/dev/null
+            cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$digest" >/dev/null
             for arch in amd64 arm64; do
-              cosign verify --key image/cosign.pub "$image@$(cat "$short-digest-$arch")" >/dev/null
+              cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$(cat "$short-digest-$arch")" >/dev/null
             done
             # Only a signed digest gets the names users pull; Home Assistant pulls the add-on's version.
             tags=$VERSION
@@ -659,8 +660,8 @@ jobs:
         run: |
           set -eu
           # The sign jobs install the same release: bump all three together.
-          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
-          echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  cosign" | sha256sum -c -
+          curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+          echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  cosign" | sha256sum -c -
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
       - name: Sum and sign
