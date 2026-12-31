@@ -304,8 +304,9 @@ when --force-parse is given. A feed that is downloaded once, or never
 updated, has no scheduled check: only --force-download feeds or all gets it
 again.
 The groups are the configuration collection pfblockerng/ipLists, and the feeds
-that they hold are pfblockerng/ipFeeds. The hooks,
-pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
+that they hold are pfblockerng/ipFeeds. The JSON calls the groups
+lists. The hooks, pfblockerng/hooks, are Starlark scripts that pfBlockerNG
+runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
 it applies them (hook_post_*.star). They run only while a group is on: pre
 hooks when an Update builds something, post hooks after an apply that

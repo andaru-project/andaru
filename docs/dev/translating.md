@@ -73,6 +73,11 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Match (column) | Critères | Critérios | What a rule applies to |
 | No match | Aucune correspondance | Nenhuma correspondência | |
 | Default policy | Politique par défaut | Política padrão | What happens when no rule matches |
+| Target (of a port forward) | Cible | Alvo | Never the word for the destination: a rule matches that |
+| Masquerade, NAT reflection | Masquerade, réflexion NAT | Masquerade, reflexão NAT | |
+| Anti-lockout | Anti-verrouillage | Anti-lockout | |
+| Mapping (UPnP, 1:1 NAT) | Mappage | Mapeamento | |
+| Fetch (a list) | Récupérer | Obter | |
 | Traffic simulator | Simulateur de trafic | Simulador de tráfego | |
 
 ## Network
@@ -106,7 +111,6 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Plain HTTP, plain DNS, cleartext | HTTP en clair, DNS en clair, en clair | HTTP sem criptografia, DNS sem criptografia, sem criptografia | |
 | Placeholder (in a request) | Variable | Variável | |
 | Prefix delegation, router advertisement | Délégation de préfixe, annonce de routeur | Delegação de prefixo, anúncio de roteador | |
-| ACME order, challenge, directory | Commande, défi, répertoire | Pedido, desafio, diretório | |
 | Search domain | Domaine de recherche | Domínio de pesquisa | |
 | Dynamic DNS | DNS dynamique | DNS dinâmico | |
 | Mapping (UPnP) | Mappage | Mapeamento | |
@@ -140,7 +144,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Self-signed | Autosigné | Autoassinado | |
 | Subject | Sujet | Assunto | Of a certificate |
 | Revoke | Révoquer | Revogar | |
-| ACME order, challenge | Commande ACME, défi | Pedido ACME, desafio | |
+| ACME order, challenge, directory | Commande ACME, défi, répertoire | Pedido ACME, desafio, diretório | |
 
 ## Accounts
 
@@ -166,7 +170,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Box, this device | Appareil | Dispositivo | The machine that Andaru runs on. Not a device that Netplane asks |
 | Dashboard | Tableau de bord | Painel | |
 | Update | Mise à jour | Atualização | |
-| Upgrade | Mise à niveau | Atualização | Answering the questions that a new version has about the saved settings |
+| Upgrade | Mise à niveau | Atualização das configurações | Answering the questions that a new version has about the saved settings |
 | Stage an update | Préparer une mise à jour | Preparar uma atualização | It is downloaded, and starts with the next reboot |
 | Deployment | Image système | Imagem do sistema | One of the system versions that the box can start |
 | Reboot | Redémarrer | Reiniciar | |
@@ -174,10 +178,38 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Factory reset | Réinitialisation d'usine | Redefinição de fábrica | |
 | Safe mode | Mode sans échec | Modo de segurança | Andaru starts without its add-ons |
 | Active, standby | Actif, de secours | Ativo, standby | The two firewalls of a settings sync |
+| Node, repository (settings sync) | Nœud, dépôt | Nó, repositório | |
+| Join (a repository) | Rejoindre, l'adhésion | Ingressar, o ingresso | |
+| Commit, push, pull | Commit, envoi, récupération | Commit, envio, pull | |
+| Allowed signers, deploy key, host key | Signataires autorisés, clé de déploiement, clé d'hôte | Signatários permitidos, chave de implantação, chave do host | |
+| Passphrase | Phrase secrète | Frase secreta | |
+| Store (what a backup holds) | Données | Dados | Not the secret store |
+| Head (of the settings repository) | Dernier commit | Commit mais recente | |
+| Management LAN | LAN d'administration | LAN de gerenciamento | |
+| Preview | Aperçu, prévisualiser | Prévia, visualizar | |
+| Invalid | Invalide | Inválido | |
+| Live (roles, permissions, configuration) | En vigueur | Em vigor | Never "actif", "ativo", which is the active node |
+| Live (state of a device) | En direct | Em tempo real | |
+| Carries a segment | Porte un segment | Transporta um segmento | |
+| Unresolved, not realized (an interface) | Introuvable, non créée | Não encontrada, não criada | |
+| Stored (a secret, a key) | Enregistré | Armazenado | |
+| Regular file | Fichier ordinaire | Arquivo comum | |
+| IP check service (dynamic DNS) | Service de détection d'IP | Serviço de verificação de IP | |
+| Wildcard, loopback, URL query | Wildcard, loopback, paramètres de requête | Curinga, loopback, query | |
+| Fed from a URL (an alias) | Obtenu depuis une URL | Obtido de uma URL | |
+| Link-local | Lien local | Link-local | |
+| LACP rate | Fréquence LACP | Taxa LACP | |
+| Widget, layout | Widget, disposition | Widget, layout | |
 | Audit log, logs | Journal d'audit, journaux | Log de auditoria, logs | |
 | Scrape | Collecte | Coleta | Prometheus reads the metrics |
 | Add-on | Extension | Extensão | |
 | Event bus, topic | Bus d'événements, topic | Barramento de eventos, tópico | |
+| Privileged (add-on), health | Privilégiée; saine, défaillante | Privilegiada; saudável, com falha | |
+| Catalog, manifest, release notes | Catalogue, manifeste, notes de version | Catálogo, manifesto, notas de versão | |
+| Deprecated | Obsolète | Em desuso | |
+| Notification channel, severity | Canal de notification, gravité | Canal de notificação, severidade | |
+| Retention, remote forwarding (logs) | Conservation, transfert distant | Retenção, encaminhamento remoto | |
+| Authorization (header), chat ID | Authorization, ID de chat | Authorization, ID do chat | |
 
 ## pfBlockerNG
 
@@ -185,7 +217,11 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | --- | --- | --- | --- |
 | Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
 | Group | Groupe | Grupo | Feeds and other entries with one action |
-| Custom List | (as pfBlockerNG has it, once its translation is there) | (the same) | Entries that the user types |
+| Custom List | Liste personnalisée | Lista personalizada | Entries that the user types |
+| List (the entries that an Update builds) | Table, entrées | Lista | In French "liste" is the feed |
+| List script | Script de liste | Script de feed | |
+| Direction, narrowed | Sens, restreint | Sentido, restrito | Of a group's rule |
+| Discontinued, put off | Abandonnée, reportée | Descontinuado, adiada | A feed; an Update |
 | Predefined feed, own version | Liste prédéfinie, version personnelle | Feed predefinido, versão própria | |
 | Credential set | Jeu d'identifiants | Conjunto de credenciais | |
 | Match (action) | Détection | Detecção | Only counts and logs |
@@ -210,3 +246,10 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | VLAN flow | Parcours VLAN | Percurso da VLAN | |
 | Dead end | Impasse | Sem saída | A VLAN that the other side does not carry |
 | Leak, mismatch | Fuite, incohérence | Vazamento, divergência | |
+| Finding | Anomalie | Anomalia | |
+| Tagged, untagged | Étiqueté, non étiqueté | Marcada, não marcada | |
+| Speed, throughput | Vitesse, débit | Velocidade, vazão | Of a link; of its traffic |
+| Endpoint | Terminal | Endpoint | What stands at the end of the path. WireGuard's Endpoint stays |
+| VLAN overlay | Calque VLAN | Sobreposição de VLAN | |
+| Driver, transceiver | Pilote, module optique | Driver, transceptor | |
+| Fleet | Parc | Rede | |
