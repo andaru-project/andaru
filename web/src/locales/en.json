@@ -7570,6 +7570,8 @@
   "wireguard.live.noHandshake": "No handshake yet",
   "wireguard.live.notApplied": "Not applied",
   "wireguard.live.online": "Online",
+  "wireguard.live.received": "Received",
+  "wireguard.live.sent": "Sent",
   "wireguard.live.stale": "Stale",
   "wireguard.live.unavailable": "Status unavailable",
   "wireguard.manualRoutes": "Manual routes",

@@ -5522,6 +5522,8 @@ export interface CatalogArgs {
   "wireguard.live.noHandshake": Record<never, never>;
   "wireguard.live.notApplied": Record<never, never>;
   "wireguard.live.online": Record<never, never>;
+  "wireguard.live.received": Record<never, never>;
+  "wireguard.live.sent": Record<never, never>;
   "wireguard.live.stale": Record<never, never>;
   "wireguard.live.unavailable": Record<never, never>;
   "wireguard.manualRoutes": Record<never, never>;
