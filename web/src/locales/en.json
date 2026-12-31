@@ -2441,6 +2441,7 @@
   "engine.api.ipsec.statusUnavailable": "The IPsec status is unavailable; inspect the engine journal.",
   "engine.api.ipsec.terminateFailed": "strongSwan could not terminate the connection; inspect the journal.",
   "engine.api.logs.queryInvalid": "The log query is invalid.",
+  "engine.api.logs.tooSlow": "The search took longer than 10 seconds. Choose a shorter period or add a filter.",
   "engine.api.logs.unavailable": "The logs are unavailable; inspect the engine journal.",
   "engine.api.notifications.secretsUnresolved": "The channel's secrets have no value, as after a restore without secrets; set them, then send a test.",
   "engine.api.notifications.unavailable": "Notifications are temporarily unavailable.",

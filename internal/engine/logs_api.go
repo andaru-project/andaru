@@ -6,13 +6,16 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +33,7 @@ import (
 const (
 	logsQueryInvalid msg.Key = "api.logs.queryInvalid"
 	logsUnavailable  msg.Key = "api.logs.unavailable"
+	logsTooSlow      msg.Key = "api.logs.tooSlow"
 )
 
 const (
@@ -136,6 +140,9 @@ type firewallEntry struct {
 const firewallFields = ",ANDARU_ACTION,ANDARU_RULE,ANDARU_DIRECTION,ANDARU_DEVICE,ANDARU_DEVICE_OUT,ANDARU_SOURCE,ANDARU_DESTINATION," +
 	"ANDARU_PROTOCOL,ANDARU_SOURCE_PORT,ANDARU_DESTINATION_PORT,ANDARU_LOST"
 
+// firewallRulePattern is the ID of a rule, a port forward or a default policy.
+var firewallRulePattern = regexp.MustCompile(`^[a-z]+[_:][a-z0-9_-]{1,64}$`)
+
 type logsPage struct {
 	Items      []logEntry `json:"items"`
 	NextCursor string     `json:"nextCursor,omitempty"`
@@ -159,7 +166,11 @@ var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntr
 	if parseErr != nil {
 		_ = cmd.Process.Kill()
 	}
-	if err := cmd.Wait(); err != nil && parseErr == nil {
+	err = cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, "", fmt.Errorf("journalctl: %w", ctx.Err())
+	}
+	if err != nil && parseErr == nil {
 		return nil, "", fmt.Errorf("journalctl: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return entries, cursor, parseErr
@@ -259,6 +270,11 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 	for key, values := range query {
 		switch key {
 		case "source", "since", "until", "limit", "cursor":
+		case "action", "address", "port", "rule":
+			if query.Get("source") != "firewall" {
+				invalid()
+				return
+			}
 		default:
 			invalid()
 			return
@@ -269,6 +285,11 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		}
 	}
 	matches, ok := logSources[query.Get("source")]
+	if !ok {
+		invalid()
+		return
+	}
+	filters, ok := firewallFilters(query)
 	if !ok {
 		invalid()
 		return
@@ -313,10 +334,14 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		// With --reverse, after the cursor is older than it.
 		args = append(args, "--after-cursor="+cursor)
 	}
-	args = append(args, matches...)
+	args = append(append(args, matches...), filters...)
 	ctx, cancel := context.WithTimeout(r.Context(), logsTimeout)
 	defer cancel()
 	entries, cursor, err := readJournal(ctx, args, limit)
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeMessage(w, r, http.StatusServiceUnavailable, "LOGS_TOO_SLOW", msg.New(logsTooSlow))
+		return
+	}
 	if err != nil {
 		if r.Context().Err() == nil {
 			slog.ErrorContext(r.Context(), "logs unavailable", "error", err)
@@ -347,6 +372,41 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 		page.NextCursor = cursor
 	}
 	writeJSON(w, r, http.StatusOK, page)
+}
+
+// firewallFilters are journalctl's matches for the filters of the firewall log, all of which must hold; false if a value
+// is not valid. The journal has an index of its fields, so a search of a full journal of 1 GiB takes about a second.
+func firewallFilters(query url.Values) ([]string, bool) {
+	var matches []string
+	if action := query.Get("action"); action != "" {
+		if !slices.Contains([]string{"accept", "drop", "reject", "translate"}, action) {
+			return nil, false
+		}
+		matches = append(matches, "ANDARU_ACTION="+action)
+	}
+	if port := query.Get("port"); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || strconv.FormatUint(n, 10) != port {
+			return nil, false
+		}
+		matches = append(matches, "ANDARU_DESTINATION_PORT="+port)
+	}
+	if rule := query.Get("rule"); rule != "" {
+		if !firewallRulePattern.MatchString(rule) {
+			return nil, false
+		}
+		matches = append(matches, "ANDARU_RULE="+rule)
+	}
+	if raw := query.Get("address"); raw != "" {
+		address, err := netip.ParseAddr(raw)
+		if err != nil || address.Zone() != "" {
+			return nil, false
+		}
+		// "+" separates alternatives, each with all of its matches.
+		source := append(slices.Clone(matches), "ANDARU_SOURCE="+address.String(), "+")
+		matches = append(append(source, matches...), "ANDARU_DESTINATION="+address.String())
+	}
+	return matches, true
 }
 
 // savedRuleNames are the names the saved configuration gives its rules and port forwards, by ID.
