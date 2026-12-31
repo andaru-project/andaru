@@ -301,6 +301,12 @@ func TestOneToOneLearnedAddress(t *testing.T) {
 	if r.Realizable || !findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/2/external") || findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/1/external") {
 		t.Fatalf("findings %+v", r.Findings)
 	}
+	r = render(t, change(t, in, func(d map[string]any) {
+		d["nat"].(map[string]any)["oneToOne"].([]any)[0].(map[string]any)["internal"] = "192.0.2.17"
+	}))
+	if !r.Realizable || findingAt(r, "ONE_TO_ONE_OWN_ADDRESS", "/nat/oneToOne/2/external") {
+		t.Fatalf("an exclusion leaves the address out: findings %+v", r.Findings)
+	}
 }
 
 // The outbound masquerade leaves from the first address whose subnet holds the gateway, which 1:1 NAT may not take over.
