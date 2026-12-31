@@ -955,7 +955,7 @@ SIGINT/SIGTERM cancels request contexts, gives HTTP shutdown up to 3 seconds, th
 ## Verification
 
 GitHub Actions runs the native test job on `ubuntu-24.04` (amd64) for pull
-requests targeting `main` and pushes to `main`. CI runs no arm64 job: arm64 is
+requests targeting `main`, the merge queue and pushes to `main`. CI runs no arm64 job: arm64 is
 built only by the release workflow.
 The workflow fails when `gofmt -l` lists any tracked Go file.
 The workflow verifies the native architecture, runs `go vet`, ordinary and race
