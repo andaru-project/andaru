@@ -43,7 +43,7 @@ export function PendingNotice({ api, session, state, onChanged, onSessionLost }:
     return (
       <Alert color="yellow" role="status" aria-label={t('pending.unapplied')} py="xs">
         <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" fw={700}>{t('pending.unapplied')}</Text>
+          <Text className="alert-line" size="sm" fw={700}>{t('pending.unapplied')}</Text>
           <Button component={Link} to="/changes" size="xs" flex="none">{review}</Button>
         </Group>
       </Alert>

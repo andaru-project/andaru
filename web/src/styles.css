@@ -38,6 +38,14 @@
   --andaru-diff-old: #4a2326;
   --andaru-diff-new: #1f3d27;
   --mantine-color-dimmed: #9a9a9a;
+  /* Mantine's orange ground is nearly its red one, and its yellow one a loud brown. The text's colour tells orange
+     from yellow on a small badge too. */
+  --mantine-color-orange-light: #5a3208;
+  --mantine-color-orange-light-hover: #75420c;
+  --mantine-color-orange-light-color: #ffc078;
+  --mantine-color-yellow-light: #483e0c;
+  --mantine-color-yellow-light-hover: #5f5211;
+  --mantine-color-yellow-light-color: #ffe066;
 }
 
 /* The scrollbar's room is kept whether it shows or not. The dashboard counts its columns from its width: a
@@ -922,9 +930,14 @@ path.traffic-sent {
   border-left: 3px solid var(--mantine-color-green-7);
 }
 
-/* An alert's tint and title carry its state; the title stays ink so it reads on every tint. */
-.mantine-Alert-title {
+/* An alert's tint and title carry its state; on a light tint the title stays ink so it reads on every one. */
+:root[data-mantine-color-scheme="light"] .mantine-Alert-title {
   color: var(--mantine-color-text);
+}
+
+/* The one line of an alert without a title, which does a title's work. */
+:root[data-mantine-color-scheme="dark"] .alert-line {
+  color: var(--alert-color);
 }
 
 /* The link past the menu shows only while it has the focus. */
