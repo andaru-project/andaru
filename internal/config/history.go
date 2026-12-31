@@ -731,8 +731,9 @@ func realized(value json.RawMessage) []byte {
 			return value
 		}
 		delete(d, "pfblockerng")
-		// With no list on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
-		if p.DNSSettings.blocks() || slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
+		// With no list and no CrowdSec on and no setting that blocks by itself, pfBlockerNG has no settings file and does not run.
+		crowdsec, _ := p.IPSettings["crowdsec"].(map[string]any)
+		if p.DNSSettings.blocks() || slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) || crowdsec["enabled"] == true {
 			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
 			}
@@ -743,6 +744,7 @@ func realized(value json.RawMessage) []byte {
 			if proxy, ok := p.IPSettings["proxy"].(map[string]any); ok {
 				references = append(references, proxy["password"])
 			}
+			references = append(references, crowdsec["key"])
 			for _, c := range p.Credentials {
 				secrets, _ := c["secrets"].(map[string]any)
 				references = slices.AppendSeq(references, maps.Values(secrets))

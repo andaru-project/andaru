@@ -11286,6 +11286,28 @@
               ],
               "additionalProperties": false
             },
+            "crowdsec": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "key": {
+                  "$ref": "#/$defs/secretRef"
+                }
+              },
+              "required": [
+                "enabled",
+                "url",
+                "key"
+              ],
+              "additionalProperties": false
+            },
             "ipinfoToken": {
               "$ref": "#/$defs/secretRef"
             }
@@ -11378,6 +11400,47 @@
               ],
               "additionalProperties": false
             },
+            "crowdsec": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "key": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/secretWrite"
+                        },
+                        {
+                          "properties": {
+                            "set": {
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 0
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "enabled",
+                "url",
+                "key"
+              ],
+              "additionalProperties": false
+            },
             "ipinfoToken": {
               "oneOf": [
                 {
@@ -11448,6 +11511,28 @@
               "required": [
                 "account",
                 "licenseKey"
+              ],
+              "additionalProperties": false
+            },
+            "crowdsec": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "key": {
+                  "$ref": "#/$defs/secretView"
+                }
+              },
+              "required": [
+                "enabled",
+                "url",
+                "key"
               ],
               "additionalProperties": false
             },

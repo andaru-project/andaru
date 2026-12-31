@@ -222,6 +222,7 @@ type pfbIPSettings struct {
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
 	MaxMind           *pfbMaxMind      `json:"maxmind,omitempty"`
+	CrowdSec          *pfbCrowdSec     `json:"crowdsec,omitempty"`
 	// ReservedFilter keeps private and reserved addresses out of every list's feeds, and holds feeds to the limits: a wider
 	// network becomes the address it was written with. 0 is no limit.
 	ReservedFilter bool           `json:"reservedFilter"`
@@ -247,6 +248,13 @@ type pfbReputation struct {
 type pfbMaxMind struct {
 	Account    string           `json:"account"`
 	LicenseKey *secretReference `json:"licenseKey"`
+}
+
+// pfbCrowdSec is the access to a CrowdSec server, whose decisions Core's bouncer keeps in two sets of their own.
+type pfbCrowdSec struct {
+	Enabled bool             `json:"enabled"`
+	URL     string           `json:"url"`
+	Key     *secretReference `json:"key"`
 }
 
 type pfbProxy struct {
@@ -311,13 +319,17 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	if s != nil && s.Proxy != nil && s.Proxy.Password != nil {
 		out = append(out, channelSecret{"/proxy/password", s.Proxy.Password})
 	}
+	if s != nil && s.CrowdSec != nil && s.CrowdSec.Key != nil {
+		out = append(out, channelSecret{"/crowdsec/key", s.CrowdSec.Key})
+	}
 	return out
 }
 
-// realized says whether Core has the section: a list is on, or a setting that blocks by itself. Core may run without, for DNS alone.
+// realized says whether Core has the section: a list or CrowdSec is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
 	return p.DNSSettings.blocks() || slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
-		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled })
+		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
+		p.IPSettings != nil && p.IPSettings.CrowdSec != nil && p.IPSettings.CrowdSec.Enabled
 }
 
 // pfbFeeds says whether c holds feeds, whose IDs their creator may give.
@@ -552,6 +564,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			if a, e2 := netip.ParseAddr(h); e1 != nil && (e2 != nil || a.Zone() != "") {
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
 			}
+		}
+		if c := s.IPSettings.CrowdSec; c != nil && !aliasURL(c.URL) {
+			bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(policyURLInvalid))
 		}
 	}
 }
