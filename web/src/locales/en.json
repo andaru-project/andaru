@@ -5264,6 +5264,7 @@
   "netplane.topology.link.evidence": "Evidence:",
   "netplane.topology.link.findings": "Findings on this link",
   "netplane.topology.link.lagMembers": "LAG members:",
+  "netplane.topology.link.reportedBy": "Only {device} reports this link.",
   "netplane.topology.link.signal": "{dbm} dBm",
   "netplane.topology.link.speed": "Speed:",
   "netplane.topology.link.title": "Link inspector",

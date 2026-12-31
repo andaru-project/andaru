@@ -2,7 +2,9 @@
 package topology
 
 import (
+	"cmp"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -315,6 +317,99 @@ func TestSolveFindsAnnouncedPort(t *testing.T) {
 			}, time.Unix(0, 0))
 			if len(g.Edges) != 1 || *side(&g.Edges[0], "b") != tc.want {
 				t.Fatalf("edges = %+v, want one that ends at %q", g.Edges, tc.want)
+			}
+		})
+	}
+}
+
+// Anything can send LLDP: a link that only one side reports must not hide the clients on the port it names.
+func TestSolveOneSidedLLDP(t *testing.T) {
+	const macA, macB, macC, laptop = "00:00:00:00:00:0a", "00:00:00:00:00:0b", "00:00:00:00:00:0c", "bb:00:00:00:00:01"
+	fromA := model.LldpNeighbor{DeviceID: "a", LocalLink: "p1", ChassisID: macB, RemotePort: "q1"}
+	fromB := model.LldpNeighbor{DeviceID: "b", LocalLink: "q1", ChassisID: macA, RemotePort: "p1"}
+	other := model.LldpNeighbor{DeviceID: "b", LocalLink: "q9", ChassisID: "00:00:00:00:00:99"}
+	onB := func(mac string) model.FdbEntry { return model.FdbEntry{DeviceID: "b", LinkName: "q1", MAC: mac} }
+	for name, tc := range map[string]struct {
+		lldp       []model.LldpNeighbor
+		fdb        []model.FdbEntry
+		reportedBy string
+		client     string // the port of the laptop
+		edges      int
+	}{
+		"both report it":                       {[]model.LldpNeighbor{fromA, other, fromB}, []model.FdbEntry{onB(laptop)}, "", "", 1},
+		"the other reports nothing":            {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(laptop)}, "", "b:q1", 2},
+		"the other reports others only":        {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop)}, "a", "b:q1", 2},
+		"reported by the second device":        {[]model.LldpNeighbor{fromB, {DeviceID: "a", LocalLink: "p9", ChassisID: "00:00:00:00:00:99"}}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}}, "b", "a:p1", 2},
+		"its address was seen there":           {[]model.LldpNeighbor{fromA, other}, []model.FdbEntry{onB(laptop), onB(macA)}, "a", "", 1},
+		"and that of a device behind it":       {[]model.LldpNeighbor{fromA}, []model.FdbEntry{onB(macA), onB(macC)}, "", "", 1},
+		"the client shows behind the reporter": {[]model.LldpNeighbor{fromB}, []model.FdbEntry{{DeviceID: "a", LinkName: "p1", MAC: laptop}, {DeviceID: "b", LinkName: "q5", MAC: laptop}}, "", "b:q5", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := Solve(&store.NetworkState{
+				Devices: []model.Device{
+					{ID: "a", Name: "a", PrimaryMAC: macA, Online: true},
+					{ID: "b", Name: "b", PrimaryMAC: macB, Online: true},
+					{ID: "0", Name: "0", PrimaryMAC: macC, Online: true},
+				},
+				LLDP: tc.lldp,
+				FDB:  tc.fdb,
+			}, time.Unix(0, 0))
+			client := ""
+			for _, e := range g.Edges {
+				if e.ToID == "client:"+laptop {
+					client = e.FromID + ":" + e.FromLink
+					continue
+				}
+				want := 1.0
+				if tc.reportedBy != "" {
+					want = confidenceOneSided
+				}
+				if e.ID != "a:p1->b:q1" || e.ReportedBy != tc.reportedBy || e.Confidence != want {
+					t.Errorf("link = %+v, want one reported by %q alone, with confidence %v", e, tc.reportedBy, want)
+				}
+			}
+			if client != tc.client || len(g.Edges) != tc.edges {
+				t.Errorf("the client is on %q, want %q; edges %+v", client, tc.client, g.Edges)
+			}
+		})
+	}
+}
+
+func TestSolveOneSidedAmongOthers(t *testing.T) {
+	macs := map[string]string{"a": "00:00:00:00:00:0a", "b": "00:00:00:00:00:0b", "c": "00:00:00:00:00:0c"}
+	says := func(dev, port, peer, peerPort string) model.LldpNeighbor {
+		return model.LldpNeighbor{DeviceID: dev, LocalLink: port, ChassisID: cmp.Or(macs[peer], "00:00:00:00:00:99"), RemotePort: peerPort}
+	}
+	sees := func(dev, port, mac string) model.FdbEntry {
+		return model.FdbEntry{DeviceID: dev, LinkName: port, MAC: cmp.Or(macs[mac], mac)}
+	}
+	both := []model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "a", "p1")}
+	for name, tc := range map[string]struct {
+		lldp []model.LldpNeighbor
+		fdb  []model.FdbEntry
+		lags []model.LagGroup
+		want []string // each link, and who alone reports it
+	}{
+		"one more beside a real link":            {append([]model.LldpNeighbor{says("a", "p9", "b", "q7")}, both...), nil, nil, []string{"a:p1->b:q1 ", "a:p9->b:q7 a"}},
+		"one more after a real link":             {append(slices.Clone(both), says("a", "p9", "b", "q7")), nil, nil, []string{"a:p1->b:q1 ", "a:p9->b:q7 a"}},
+		"two links under other names":            {[]model.LldpNeighbor{says("a", "p1", "b", "x1"), says("a", "p2", "b", "x2"), says("b", "q1", "a", "y1"), says("b", "q2", "a", "y2")}, nil, nil, []string{"a:p1->b:x1 ", "a:p2->b:x2 ", "a:y1->b:q1 ", "a:y2->b:q2 "}},
+		"a group that only one side knows":       {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("a", "p2", "b", "q2"), says("b", "q1", "a", "p1"), says("b", "q2", "a", "p2")}, nil, []model.LagGroup{{DeviceID: "a", Name: "bond0", MemberLinks: []string{"p1", "p2"}}}, []string{"a:bond0->b:q1 ", "a:bond0->b:q2 "}},
+		"the other hears one it does not know":   {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "?", "p1")}, nil, nil, []string{"a:p1->b:q1 "}},
+		"the other hears another one there":      {[]model.LldpNeighbor{says("a", "p1", "b", "q1"), says("b", "q1", "c", "r1")}, nil, nil, []string{"a:p1->b:q1 a", "b:q1->c:r1 "}},
+		"a device behind the one that reports":   {[]model.LldpNeighbor{says("b", "q1", "a", "p1")}, []model.FdbEntry{sees("a", "p1", "c"), sees("b", "q5", "c")}, nil, []string{"a:p1->b:q1 ", "b:q5->c: "}},
+		"a silent device on the port of another": {[]model.LldpNeighbor{says("b", "q1", "a", "p1")}, []model.FdbEntry{sees("a", "p1", "c")}, nil, []string{"a:p1->b:q1 ", "a:p1->c: "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := &store.NetworkState{LLDP: tc.lldp, FDB: tc.fdb, LagGroups: tc.lags}
+			for _, id := range []string{"a", "b", "c"} {
+				state.Devices = append(state.Devices, model.Device{ID: id, Name: id, PrimaryMAC: macs[id], Online: true})
+			}
+			var got []string
+			for _, e := range Solve(state, time.Unix(0, 0)).Edges {
+				got = append(got, e.ID+" "+e.ReportedBy)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("links = %q, want %q", got, tc.want)
 			}
 		})
 	}

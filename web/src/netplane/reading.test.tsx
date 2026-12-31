@@ -261,11 +261,11 @@ describe('the pages while not every device was read', () => {
     expect(screen.getByText('1 issue')).toBeInTheDocument();
   });
 
-  it('calls no link to a failed device carried', async () => {
+  it('calls no link to a failed device carried, and says which device alone reports a link', async () => {
     const hop = { edge_id: 'e', from_id: 'router', from_link: 'a', to_id: 'attic', to_link: 'b', from_mode: 'tagged' as const, to_mode: 'tagged' as const, from_tagged: [], to_tagged: [], state: 'carried' as const, kind: 'ethernet' as const };
     const report = { ...flow, vlans: [{ ...vlan(20, 'router', 'attic'), hops: [hop] }] } as unknown as VLANFlow;
-    const show = async (unread: NetworkState['unread']) => {
-      const topology = { ...emptyTopology, nodes: [router, attic].map(({ id, name }) => ({ id, label: name, kind: 'device', online: true })), edges: [{ id: 'e', from_id: 'router', from_link: 'a', to_id: 'attic', to_link: 'b', kind: 'ethernet', evidence: 'lldp', confidence: 1, member_links: [] }] };
+    const show = async (unread: NetworkState['unread'], reported_by?: string) => {
+      const topology = { ...emptyTopology, nodes: [router, attic].map(({ id, name }) => ({ id, label: name, kind: 'device', online: true })), edges: [{ id: 'e', from_id: 'router', from_link: 'a', to_id: 'attic', to_link: 'b', kind: 'ethernet', evidence: 'lldp', confidence: 1, reported_by, member_links: [] }] };
       await open('/network/devices', {});
       vi.spyOn(api, 'getTopology');
       cleanup();
@@ -277,7 +277,9 @@ describe('the pages while not every device was read', () => {
     };
     await show([]);
     expect(screen.getByText(/· carried/)).toBeInTheDocument();
-    await show([{ ...failed, device_ids: ['attic'] }]);
+    expect(screen.queryByText(/^Only/)).not.toBeInTheDocument();
+    await show([{ ...failed, device_ids: ['attic'] }], 'router');
+    expect(screen.getByText(`Only ${router.name} reports this link.`)).toBeInTheDocument();
     expect(screen.getByText(/· unverified/)).toBeInTheDocument();
   });
 });
