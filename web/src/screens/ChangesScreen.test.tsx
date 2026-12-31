@@ -749,6 +749,7 @@ it('shows an apply that failed beside the Apply button', async () => {
   const failed = await screen.findByRole('alert', { name: 'The last apply was rolled back' });
   expect(failed).toHaveTextContent('Apply 2 of saved version 5 is not live. Nobody confirmed the apply in time, so it was rolled back.');
   expect(failed).toHaveFocus();
+  expect(failed.parentElement).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
   expect(failed.getAttribute('style')).toContain('--mantine-color-red-light');
   expect(screen.queryByText('The network preview of saved version 5 found nothing to report.')).not.toBeInTheDocument();
   // The one at the top stays, for whoever opens the page later, and is not announced too.
@@ -1026,6 +1027,9 @@ it.each(['generation.requested', 'generation.requestedLastKnownGood'])('rolls ba
   expect(screen.getAllByText('The last apply was rolled back')).toHaveLength(2);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByText(/^Apply 2: Rolled back/)).not.toBeInTheDocument();
+  // The shell has yet to hear of it, and the review was read during the wait.
+  await act(async () => { await Promise.all(fetchMock.mock.results.map((result) => result.value)); });
+  expect(screen.queryByText('Nothing to apply: every saved change is live.')).not.toBeInTheDocument();
 });
 
 it('keeps the notice of a lost apply when the shell hears of an older one that the review knew', async () => {

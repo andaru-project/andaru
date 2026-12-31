@@ -365,7 +365,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       </Paper>
 
       {/* Not while an apply waits: that every change is live would sound finished. Nor when an outdated review says so. */}
-      {!awaiting && (detail ? changes || !stale : review.loading) && (
+      {!awaiting && (detail ? changes || (!stale && !endAlert) : review.loading) && (
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.review.title')}</Title>
