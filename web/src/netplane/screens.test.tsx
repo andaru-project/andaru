@@ -459,6 +459,13 @@ describe('PortFaceplate', () => {
       expect(matching.filter((name) => name?.startsWith('lan'))).toEqual(['lan3', 'lan4']);
     });
 
+    it('has just what the group reports, as in the VLAN flow', () => {
+      const ownVlans = own('lan3', 3, { pvid: 30, tagged_vlans: [40] });
+      for (const vlans of [{ pvid: undefined, tagged_vlans: [10] }, { pvid: 20, tagged_vlans: [] }]) {
+        expect(withGroupVlans([ownVlans, own('lag2', 9, vlans)], [lag2])[0]).toEqual({ ...ownVlans, ...vlans });
+      }
+    });
+
     it('keeps its own when the group reports none, or is of another device', () => {
       const links = [own('lan3', 3, { pvid: 30 }), own('lag2', 9)];
       expect(withGroupVlans(links, [lag2])).toEqual(links);
@@ -484,11 +491,17 @@ describe('PortFaceplate', () => {
       cleanup();
       vlansPage([bond]);
       expect(counts()).toEqual(['0 U · 1 T', '1 U · 0 T']);
+      cleanup();
+      vlansPage([...members, bond, { ...bond, device_id: 'sw3' }]);
+      expect(counts()).toEqual(['0 U · 3 T', '3 U · 0 T']);
     });
 
     it('is marked when the untagged VLAN of the group does not reach its gateway', () => {
-      vlansPage([port(10), ...members, bond], false);
-      expect(screen.getAllByTitle('Access port cannot reach VLAN 20 gateway')).toHaveLength(3);
+      vlansPage([port(10), ...members, bond, { ...bond, device_id: 'sw3' }], false);
+      fireEvent.click(screen.getByRole('switch', { name: 'Anomalies only' }));
+      const marked = screen.getAllByTitle('Access port cannot reach VLAN 20 gateway').map((mark) => mark.closest('tr')?.querySelector('td')?.textContent);
+      expect(marked).toEqual(['Switch:lan3lag2', 'Switch:lan4lag2', 'Switch:lag2']);
+      expect(screen.queryByText(':lan1')).not.toBeInTheDocument();
     });
   });
 
