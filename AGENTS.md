@@ -42,7 +42,8 @@ The image is built from one commit of pfBlockerNG's `devel`: `ARG PFBLOCKERNG_CO
 commit, named nowhere else. It moves only by a pull request, so a break shows there and not on `main` (#947):
 
 - **Every day** a workflow (`pfblockerng.yml`) opens "Move pfBlockerNG to …" when `devel` has moved, and nothing while
-  one is open. Green: triage and queue it like any other. Red: Andaru has to follow; fix it on that branch.
+  one is open. Its checks start when a person clicks "Approve workflows to run". Green: triage and queue it like any
+  other. Red: Andaru has to follow; fix it on that branch.
 - **A change that needs both sides** lands in pfBlockerNG first. Andaru's pull request then moves the pin itself, to a
   commit that has it. Never take a pin to a branch or a commit that is not on `devel`.
 

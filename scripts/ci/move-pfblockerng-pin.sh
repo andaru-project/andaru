@@ -39,6 +39,6 @@ sed "s/^ARG PFBLOCKERNG_COMMIT=.*/ARG PFBLOCKERNG_COMMIT=$new/" "$file" | base64
 	}' | gh api graphql --input - >/dev/null
 gh pr create --base main --head "$branch" --title "$title" --body "The changes in pfBlockerNG: https://github.com/pfBlockerNG/pfBlockerNG/compare/$old...$new
 
+First click **Approve workflows to run**: GitHub starts no checks by itself on a pull request that a workflow opened.
+
 Green: review it and add it to the merge queue. Red: Andaru has to follow a change in pfBlockerNG; do that on this branch or in a pull request that moves the pin itself (\`AGENTS.md\`, \"pfBlockerNG\")."
-# GitHub starts no checks by itself for a pull request that a workflow opened: a person would have to approve them.
-gh workflow run ci.yml --ref "$branch"

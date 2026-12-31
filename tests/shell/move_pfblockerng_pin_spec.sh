@@ -23,30 +23,30 @@ EOF
 #!/bin/sh
 echo "gh $*" >>"$LOG"
 case "$1 $2" in
-"pr list") printf '%s' "$OPEN" ;;
+"pr list") while [ "$1" != --jq ]; do shift; done; echo "$OPEN" | jq -r "$2" ;;
 "api graphql") cat >"$LOG.commit" ;;
-"api -X") [ "$3" != DELETE ] ;; # no branch is left over
+"api -X") case $3 in # LEFT: a branch is left over, which has to go before a new one can come
+  DELETE) [ -e "$LEFT" ] && rm "$LEFT" ;;
+  POST) [ ! -e "$LEFT" ] ;;
+  esac ;;
 esac
 EOF
     chmod +x "$work/bin/git" "$work/bin/gh"
-    PATH=$work/bin:$PATH LOG=$work/log OPEN='' DEVEL="$new\trefs/heads/devel\n" GITHUB_REPOSITORY=o/r
-    export PATH LOG OPEN DEVEL GITHUB_REPOSITORY
+    PATH=$work/bin:$PATH LOG=$work/log OPEN='[]' LEFT=$work/left DEVEL="$new\trefs/heads/devel\n" GITHUB_REPOSITORY=o/r
+    export PATH LOG OPEN LEFT DEVEL GITHUB_REPOSITORY
     : >"$LOG"
   }
   cleanup() { rm -rf "$work"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
-  last() { tail -n 1 "$LOG"; }
   move() { (cd "$work/repo" && sh "$root/scripts/ci/move-pfblockerng-pin.sh"); }
 
-  It 'opens a pull request with the newest commit, and starts its CI'
+  It 'opens a pull request with the newest commit'
     When call move
     The status should be success
     The contents of file "$LOG" should include 'gh api -X POST repos/o/r/git/refs -f ref=refs/heads/pfblockerng-pin -f sha=base0'
     The contents of file "$LOG" should include 'gh pr create --base main --head pfblockerng-pin --title Move pfBlockerNG to 222222222222'
     The contents of file "$LOG" should include "compare/$old...$new"
-    # The last call: before the pull request exists, its page would not show the run.
-    The result of function last should equal 'gh workflow run ci.yml --ref pfblockerng-pin'
   End
 
   It 'commits the file with nothing but the pin changed'
@@ -66,11 +66,19 @@ EOF
   End
 
   It 'does nothing while its pull request is open'
-    OPEN=12
+    OPEN='[{"number":12,"isCrossRepository":false}]'
     When call move
     The status should be success
     The output should include '#12 is open'
     The lines of contents of file "$LOG" should equal 1
+  End
+
+  It 'is not stopped by a branch left over, nor by a pull request of a fork whose branch has the same name'
+    : >"$LEFT"
+    OPEN='[{"number":13,"isCrossRepository":true}]'
+    When call move
+    The status should be success
+    The contents of file "$LOG" should include 'gh pr create'
   End
 
   It 'does nothing when the pin is the newest commit'

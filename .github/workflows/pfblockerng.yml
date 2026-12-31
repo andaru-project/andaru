@@ -2,6 +2,7 @@ name: pfBlockerNG
 
 # Moves the commit of pfBlockerNG that the image is built from, by a pull request, once a day.
 # Needs the repository setting "Allow GitHub Actions to create and approve pull requests".
+# GitHub starts the checks of such a pull request only after a person clicked "Approve workflows to run" on it.
 on:
   schedule:
     - cron: '43 4 * * *'
@@ -17,7 +18,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write # to start ci.yml
       contents: write # the branch and its commit
       pull-requests: write
     steps:
