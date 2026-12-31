@@ -83,7 +83,7 @@ uses in the same language, as its texts stand beside Andaru's. What pfBlockerNG'
 | Uplink | Uplink | Uplink | A connection towards the internet |
 | Gateway | Passerelle | Gateway | |
 | Virtual IP | IP virtuelle | IP virtual | |
-| Held address | Adresse détenue | Endereço vinculado | A virtual IP that the firewall has itself. Proxy ARP only answers for one |
+| Held address | Adresse attribuée | Endereço atribuído | A virtual IP that the firewall has itself. Proxy ARP only answers for one. An address from DHCP is "obtenue par DHCP", "obtido por DHCP", never this word |
 | Bond | Agrégation | Bond | |
 | Bridge | Pont | Bridge | |
 | Delegated prefix | Préfixe délégué | Prefixo delegado | |
@@ -128,7 +128,10 @@ uses in the same language, as its texts stand beside Andaru's. What pfBlockerNG'
 | Username | Nom d'utilisateur | Nome de usuário | The name for another service |
 | Sign in, sign out | Se connecter, se déconnecter | Entrar, sair | |
 | Role | Rôle | Função | |
-| Capability (of a role) | Droit | Permissão | What an account may do |
+| Capability (of a role, a session or a token) | Droit | Permissão | What an account may do |
+| Capability (of a device, as LLDP reports it) | Capacité | Capacidade | What a device is or can do, such as bridge or router |
+| Capability (of an add-on's container) | Capacité | Capacidade | A Linux capability that its manifest asks for |
+| Capability (what a version or a build offers) | Fonctionnalité | Funcionalidade | No text of Andaru has it yet |
 | Permission (of an add-on) | Autorisation | Permissão | What an add-on may do |
 | API token, scope | Jeton d'API, portée | Token de API, escopo | |
 | Single sign-on | Authentification unique | Autenticação única | |
@@ -155,18 +158,15 @@ uses in the same language, as its texts stand beside Andaru's. What pfBlockerNG'
 
 | English | French | Brazilian Portuguese | Meaning, where it is not obvious |
 | --- | --- | --- | --- |
-| Feed | Flux | Feed | A list that is downloaded. pfBlockerNG says "liste" in French, which is Andaru's List |
-| List | Liste | Lista | Feeds and other entries with one action |
+| Feed | Liste | Feed | What pfBlockerNG downloads, in pfBlockerNG's own words |
+| List | Groupe | Lista | Feeds and other entries with one action. pfBlockerNG calls it a group, and "liste" is a feed in French |
 | Custom Source | Source personnalisée | Fonte personalizada | Entries that the user types |
-| Predefined feed, own version | Flux prédéfini, version personnelle | Feed predefinido, versão própria | |
+| Predefined feed, own version | Liste prédéfinie, version personnelle | Feed predefinido, versão própria | |
 | Credential set | Jeu d'identifiants | Conjunto de credenciais | |
 | Match (action) | Détection | Detecção | Only counts and logs |
 | Exempt (action) | Exempter | Isentar | |
 | Unlock | Débloquer, déblocage | Desbloquear, desbloqueio | Lets an address through for a time |
 | Update | Mise à jour | Atualização | Downloads the feeds and builds the lists |
-
-Andaru shows the names and descriptions of pfBlockerNG's feeds catalog as they come, so a French one can say "liste" for a
-feed. Andaru's own texts say "flux" on that page too: labels, buttons, messages and the sentences around the catalog's.
 
 ## Netplane
 
