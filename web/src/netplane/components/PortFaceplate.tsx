@@ -35,6 +35,7 @@ import {
   findingsForPort,
   getVlanColor,
   isStpBlocked,
+  lagGroupOf,
   modeShort,
 } from '../vlanUtils';
 import { unreadForLinks, unreadOf, useUnread } from '../reading';
@@ -125,9 +126,8 @@ export function PortFaceplate({
     );
   }
 
-  // The topology and the findings name a group of ports, not its members. The firewall's own ports do not say which group
-  // they belong to.
-  const groupOf = (l: Link) => lagGroups.find((g) => g.member_links.includes(l.if_name))?.name ?? l.lag_group_id;
+  const groupOf = (l: Link) => lagGroupOf(l, lagGroups);
+  const selectedGroup = selected ? groupOf(selected) : undefined;
   const lagMemberSet = new Set(lagGroups.flatMap((g) => g.member_links));
   const copperLinks = sortedLinks.filter((l) => !l.is_fiber && !lagMemberSet.has(l.if_name));
   const standaloneFiber = sortedLinks.filter((l) => l.is_fiber && !lagMemberSet.has(l.if_name));
@@ -307,9 +307,9 @@ export function PortFaceplate({
                 </Badge>
                 <Badge size="xs" variant="outline" color="gray" ff="monospace">{selected.media}</Badge>
                 {selected.is_fiber && <Badge size="xs" color="cyan" variant="light">{t('netplane.port.fiber')}</Badge>}
-                {selected.lag_group_id && (
+                {selectedGroup && (
                   <Badge size="xs" color="blue" variant="light" ff="monospace">
-                    {t('netplane.port.lag', { id: selected.lag_group_id })}
+                    {t('netplane.port.lag', { id: selectedGroup })}
                   </Badge>
                 )}
                 {selected.stp_state && (
