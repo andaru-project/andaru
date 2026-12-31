@@ -14,6 +14,7 @@
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh);
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
+#   - pfB-DNS answers a client's DNS question over UDP and TCP with what Unbound, behind it, says (#803);
 #   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
 #     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
@@ -31,8 +32,8 @@
 #   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
 #     management LAN and with the new password (#688, reset.sh); not with GATE_KEEP set, as the VM that stays has the
 #     services' configuration.
-#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo, xorriso, socat and
-#   procps, and Docker Hub, for a registry)
+#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, dig, openssl, jq, tar, skopeo, xorriso, socat
+#   and procps, and Docker Hub, for a registry)
 # GATE_FS names the file system the installer is told to use: xfs, the default, or btrfs, with lzo as its compression.
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
@@ -332,6 +333,15 @@ services() {
 	apply "the services' configuration" "$changes"
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
+	# No server on the internet is reached here. Unbound has a zone of its own that says that no name under invalid exists;
+	# pfB-DNS has none, and answers SERVFAIL without Unbound.
+	for transport in +notcp +tcp; do
+		dns=$(dig "$transport" +ignore +tries=3 +time=5 "@$MGMT" gate.invalid 2>&1) || :
+		case $dns in
+		*'status: NXDOMAIN'*) ;;
+		*) fail "the box does not answer DNS from Unbound ($transport): $dns" ;;
+		esac
+	done
 	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
 	# in the log once, as a try sends one of each kind: the reset ends the refused connection at once, and nothing sends a
 	# datagram again, where a connection that gets no answer would send its SYN again.
@@ -576,6 +586,9 @@ device=$!
 (services && other_device) || api_failed=true
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
+
+as_root dns 60 "ss -Hlnptu 'sport = :53' | grep pfb-core && ! ss -Hlnptu 'sport = :53' | grep unbound && ss -Hlnptu 'sport = :10053' | grep unbound" ||
+	fail "pfB-DNS is not alone on port 53, or Unbound is not on port 10053: $(echo "$out" | tail -n 20)"
 
 as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2' && journalctl --sync &&
 	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel &&

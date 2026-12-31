@@ -1,6 +1,6 @@
 import { fieldErrors } from './api';
 import { t } from './i18n';
-import { newRowKey, parseDecimalInt, parseIpv6Groups, servedIpv4 } from './dhcpEdit';
+import { newRowKey, parseDecimalInt, parseIpv6Groups, staticIpv4 } from './dhcpEdit';
 import { isIpv6Uplink, isUplink } from './trafficFlow';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, Segment, Snapshot } from './types';
 
@@ -45,10 +45,11 @@ export function servedDnsIpv6(segment: Segment): string | null {
   return null;
 }
 
-// Addresses the DNS service will listen on for a segment (first static IPv4 and/or first non-link-local IPv6).
+// Addresses the DNS service will listen on for a segment (first static IPv4, link-local only when there is no other, and/or first non-link-local IPv6).
 export function dnsListenAddresses(segment: Segment): string[] {
   const out: string[] = [];
-  const v4 = servedIpv4(segment);
+  const all = staticIpv4(segment);
+  const v4 = all.find((a) => !a.own.startsWith('169.254.')) ?? all[0];
   if (v4) out.push(v4.own);
   const v6 = servedDnsIpv6(segment);
   if (v6) out.push(v6);

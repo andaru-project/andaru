@@ -160,7 +160,7 @@ func TestFullLoginsLeaveTheSourcesOpen(t *testing.T) {
 		fillSources(t, s, "exact", MaxSourceLimitRows-1)
 		now := time.Now().Unix()
 		fillRows(t, s, "INSERT INTO login_limits(bucket_hash,bucket_kind,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until) VALUES(?,?,1,?,?,?,0,0)",
-			MaxLoginLimitRows-1, "login", encodeFailureTimes(failureTimes{now}), now, now+3600)
+			MaxLoginLimitRows-1, "login", encodeFailureTimes(failureTimes{now}), now, now+loginWindowSeconds)
 		if _, err := s.AuthenticatePassword(ctx, AdminLogin, "wrong", known, 1); !errors.Is(err, ErrAuthentication) {
 			t.Fatal(err)
 		}

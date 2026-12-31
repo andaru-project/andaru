@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -269,7 +270,7 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 
 // boxDefaults gives a reset box the install seed's defaults: an empty WAN zone unless a zone has that name, the default
 // rules from the management segment's zone (validation gives every segment one), automatic outbound NAT and the DNS
-// resolver.
+// resolver, unless the segment has no address that it can answer on: the first apply would be refused.
 func boxDefaults(d *declaration) error {
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
 	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return strings.EqualFold(z.Name, "WAN") }) {
@@ -292,6 +293,9 @@ func boxDefaults(d *declaration) error {
 		}
 	}
 	d.NAT.Outbound = outbound{Mode: "automatic"}
+	if !slices.ContainsFunc(ownAddresses(d, seg.ID), func(p netip.Prefix) bool { return !p.Addr().IsLinkLocalUnicast() }) {
+		return nil
+	}
 	d.DNS = defaultDNS(seg.ID)
 	// The resolver answers for the firewall itself: a segment's own servers would contradict it (dnsSegmentServersMove).
 	seg.Addressing.DNS = nil

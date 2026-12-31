@@ -478,6 +478,17 @@ describe('PfbFeedsScreen', () => {
     expect(within(section('PRI1')).getByRole('button', { name: 'Add CINS_army' })).toBeEnabled();
   });
 
+  it('opens the list made of a group whose feed was replaced there by a version of one\'s own', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'copy', name: 'My block', catalogFeed: 'id-isc' }),
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, name: 'PRI1', entries: has('copy') }),
+    });
+    renderFeeds();
+    await screen.findByRole('region', { name: 'PRI1' });
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
+  });
+
   it('shows a viewer the catalog and the lists, and offers no change', async () => {
     routes();
     renderFeeds(['configuration.read']);

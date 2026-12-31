@@ -85,6 +85,38 @@ func TestTabsOfOneSessionCanAllSave(t *testing.T) {
 	wantStatus(t, "a save after it", second.send(http.MethodPut, ownPreferences, `{"tab":2}`), http.StatusUnauthorized)
 }
 
+// A sign-out changes the cookie only if it ended the session: the answer to one that came second may arrive after
+// somebody has signed in again, whose cookie it would clear.
+func TestALateSignOutLeavesTheNextSessionsCookie(t *testing.T) {
+	f := newSignInFixture(t)
+	first := f.signedIn(t)
+	second := first.open(t)
+	done := first.send(http.MethodDelete, "/api/v1/session", "")
+	wantStatus(t, "signing out", done, http.StatusNoContent)
+	if cookieNamed(done, webSessionCookie) == nil {
+		t.Error("a sign-out leaves its session's cookie")
+	}
+	late := second.send(http.MethodDelete, "/api/v1/session", "")
+	wantStatus(t, "signing out again", late, http.StatusNoContent)
+	if cookieNamed(late, webSessionCookie) != nil {
+		t.Error("a sign-out of a session that was over changes the cookie")
+	}
+
+	// Both sign-outs are past their checks when the first ends the session.
+	first = f.signedIn(t)
+	second = first.open(t)
+	store := f.web.identities
+	f.web.identities = &duringSave{Store: store, checked: func() {
+		f.web.identities = store
+		wantStatus(t, "signing out", first.send(http.MethodDelete, "/api/v1/session", ""), http.StatusNoContent)
+	}}
+	late = second.send(http.MethodDelete, "/api/v1/session", "")
+	wantStatus(t, "signing out at the same time", late, http.StatusNoContent)
+	if cookieNamed(late, webSessionCookie) != nil {
+		t.Error("a sign-out that another came before changes the cookie")
+	}
+}
+
 // A page whose browser now holds another session gets and saves nothing with it, whoever signed in.
 func TestAPageOfAnEndedSessionGetsNothingFromTheNextOne(t *testing.T) {
 	f := newSignInFixture(t)

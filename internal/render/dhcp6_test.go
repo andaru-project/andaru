@@ -3,6 +3,8 @@ package render
 import (
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 func contains(t *testing.T, body string, want ...string) {
@@ -25,8 +27,9 @@ func TestDHCPv6Rendering(t *testing.T) {
 		`"valid-lifetime": 7200`, `"preferred-lifetime": 4500`, `"service-sockets-max-retries": 30`,
 		`"socket-name": "/var/run/kea/kea6-ctrl-socket"`, `libdhcp_lease_cmds.so`, `/usr/share/kea/scripts/andaru-lease-event`)
 	contains(t, fileContent(t, result, "/run/andaru-unbound/andaru.conf"),
-		`local-data: "nas.home.arpa. 3600 IN AAAA fd00:1::10"`, `local-data-ptr: "fd00:1::10 3600 nas.home.arpa."`,
-		"\taccess-control: fd00:beef:1::/48 allow")
+		`local-data: "nas.home.arpa. 3600 IN AAAA fd00:1::10"`, `local-data-ptr: "fd00:1::10 3600 nas.home.arpa."`)
+	contains(t, fileContent(t, result, pfblockerng.PlatformFile), `"fd00:beef:1::/48"`)
+	contains(t, fileContent(t, render(t, change(t, fixture(t, "dhcp6"), forwards)), "/run/andaru-unbound/andaru.conf"), "\taccess-control: fd00:beef:1::/48 allow")
 	lines(t, networkFile(t, result, "ens19"), "[Route]", "Destination=fd00:beef:1::/48", "Type=unreachable", "Managed=yes")
 	contains(t, fileContent(t, result, nftPath), `iifname "ens19" ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept`)
 	if !result.Realizable {

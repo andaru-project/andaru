@@ -217,7 +217,7 @@ function ZoneEditor({
                           style={{
                             padding: 2,
                             borderRadius: 999,
-                            outline: selected ? `2px solid var(--mantine-color-${shade}-filled)` : '2px solid transparent',
+                            outline: selected ? `2px solid var(--mantine-color-${shade}-filled)` : 'none',
                             outlineOffset: 2,
                           }}
                         >
