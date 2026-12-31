@@ -214,7 +214,7 @@ describe('Reload', () => {
   // Opens the page, whose own read of failing answers as answer() says, and hands out what the tests press and count.
   async function open(path: string, failing: string, name = 'Reload', tab?: string) {
     const page = { answer: notNow as () => Response | Error | Promise<Response> };
-    const fetch = fetchRoutes({ ...routes, '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } }, '/api/v1/users': { items: [] }, '/api/v1/roles': { items: [] }, '/api/v1/config/roles': { items: [] }, [failing]: () => page.answer() });
+    const fetch = fetchRoutes({ ...routes, '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } }, '/api/v1/users': { items: [] }, '/api/v1/roles': { items: [] }, '/api/v1/config/roles': { items: [] }, '/api/v1/config/system': { state: 'saved', version: '1', value: { history: { keepSavedVersions: 100 } } }, [failing]: () => page.answer() });
     window.history.pushState({}, '', '/network/clients');
     window.history.pushState({}, '', path);
     onTestFinished(() => { window.history.pushState({}, '', '/'); });
@@ -240,6 +240,7 @@ describe('Reload', () => {
     ['/services/upnp', '/api/v1/config/upnp', unsetSingleton],
     ['/system/users', '/api/v1/config/oidc', unsetSingleton, 'Reload', 'SSO'],
     ['/system/upgrade', 'POST /api/v1/config/upgrade/preview', () => jsonResponse(200, { savedVersion: '1', questions: [] }), 'Try again'],
+    ['/changes', '/api/v1/versions?limit=100', () => jsonResponse(200, { state: 'saved', items: [] })],
   ])('gets the focus again while %s cannot be read, and the heading gets it once it can', async (path, failing, read, name?, tab?) => {
     const { page, reload, press } = await open(path, failing, name, tab);
     await press();

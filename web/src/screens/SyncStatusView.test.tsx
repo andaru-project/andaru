@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
-import { render, screen, within } from '../test/render';
+import { act, fireEvent, render, screen, within } from '../test/render';
 import type { SyncImportPreview, SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
 
@@ -234,6 +234,27 @@ describe('SyncStatusView', () => {
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
     await vi.waitFor(() => expect(keeps).toEqual([{ password: 'hunter22', expectedHead: head }]));
+  });
+
+  it('gives the button that loads the change again the focus back, and the heading of the page once it is loaded', async () => {
+    let previews = 0;
+    let answer = () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Not now.' } });
+    fetchRoutes({
+      '/api/v1/sync': enabled({ held: held() }),
+      '/api/v1/sync/import/preview': () => { previews += 1; return answer(); },
+    });
+    render(<main><h2>Backups</h2><SyncPanel api={new ApiClient('csrf-tok')} session={session(allCaps)} onRestored={vi.fn()} onSessionLost={vi.fn()} /></main>);
+    const again = await screen.findByRole('button', { name: 'Load the change again' });
+    // The button is there before its effects have run; nobody presses it that fast.
+    await act(async () => {});
+    // A browser takes the focus from a button that is disabled; jsdom does not.
+    const press = async () => { const before = previews; act(() => again.focus()); fireEvent.click(again); act(() => again.blur()); await vi.waitFor(() => expect(previews).toBeGreaterThan(before)); };
+    await press();
+    await vi.waitFor(() => expect(again).toHaveFocus());
+    answer = () => jsonResponse(200, preview());
+    await press();
+    await screen.findByRole('table', { name: 'Objects the change saves' });
+    await vi.waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Backups' })).toHaveFocus());
   });
 
   it('leaves the review of a held head to the time sync is enabled', async () => {

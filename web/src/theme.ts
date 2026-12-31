@@ -25,6 +25,10 @@ export const theme = createTheme({
   components: {
     // The button that closes a notice has only a cross: this is its name, unless the notice gives a better one.
     Alert: Alert.extend({ defaultProps: { closeButtonLabel: t('common.dismissNotice') } }),
+    // The same for a dialog. The default is on the button, not on Modal and Drawer: a dialog's own closeButtonProps, such
+    // as one that disables the button, would replace theirs whole.
+    ModalCloseButton: { defaultProps: { 'aria-label': t('common.close') } },
+    DrawerCloseButton: { defaultProps: { 'aria-label': t('common.close') } },
     // Every row of tabs, on every page.
     TabsList: TabsList.extend({ defaultProps: { ref: tabRow } }),
   },
