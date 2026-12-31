@@ -197,7 +197,7 @@ feed by its name or its address:
 | --- | --- | --- |
 | `name` | `name` | 1 to 128 of `0-9A-Za-z_`, once for each family |
 | `kind` | `typed` | `download`, or `custom` for a Custom Source |
-| `state` | `state` | `enabled`, `hold`. Whether a list uses a feed is said by the list's entry. A configuration saved before the next two fields may hold `flex`, which is read as `enabled` with both of them, or with neither for a feed with a `credential`; one of them that is given stands ([#945](https://github.com/andaru-project/andaru/issues/945)) |
+| `state` | `state` | `enabled`, `hold`. Whether a list uses a feed is said by the list's entry. Schema 4 also had `flex`, which the migration to schema 5 saves as `enabled` with the next two fields on, or with neither for a feed with a `credential`; one of them that is given stands ([#891](https://github.com/andaru-project/andaru/issues/891)) |
 | `skipCertificateCheck`, `allowOldTls` | the same | For a server without a valid certificate, and for one without TLS 1.2. Each works alone. Refused with a `credential` |
 | `update` | `updateFrequency`, `ownTime` and its slot | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box, IPv4 or IPv6. `0.0.0.0` and `::` are refused. Core uses it for every download, of `rsync` too. `bindAddressV6`, a second one for the other family, is left out |

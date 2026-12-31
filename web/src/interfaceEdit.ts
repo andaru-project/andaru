@@ -1,4 +1,4 @@
-import { fieldErrors } from './api';
+import { ApiError, fieldErrors } from './api';
 import { parseIpv6Groups, raModeFrom } from './dhcpEdit';
 import { t } from './i18n';
 import type { BondMode, ConfigBatchOperation, LacpRate, LinkStatus, LldpEmitMode, LldpReceiveMode, OffloadKey, RaConfig, RaMode, RaPriority, SavedLink, SavedObject, Segment, Snapshot, TransmitHashPolicy, VirtualLinkKind } from './types';
@@ -689,6 +689,20 @@ const fieldOf: Record<string, Array<[RegExp, string]>> = {
     [/^\/addressing\/dns\/searchDomains/, 'searchDomains'], [/^\/addressing\/dns/, 'dns'],
   ],
 };
+
+const outsideServed = 'config.dhcp.outsideServed';
+
+// serversLeftBehind is an engine refusal with one detail for each DHCP server that a new primary address leaves behind,
+// rather than one for each of its ranges and leases, and whether there is such a server.
+export function serversLeftBehind(error: unknown): { error: unknown; behind: boolean } {
+  if (!(error instanceof ApiError)) return { error, behind: false };
+  const servers = new Set<string>();
+  const details = error.details.filter((d) => {
+    const server = d.path?.split('/', 3).join('/') ?? '';
+    return d.key !== outsideServed || (!servers.has(server) && servers.add(server));
+  });
+  return { error: new ApiError(error.status, error.code, error.message, details, error.findings, error.collection), behind: servers.size > 0 };
+}
 
 // interfaceErrors puts each of the engine's refusals of a batch beside its field; the rest go above the form.
 export function interfaceErrors(error: unknown, operations: ConfigBatchOperation[]) {

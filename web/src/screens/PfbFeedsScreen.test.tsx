@@ -278,7 +278,7 @@ describe('PfbFeedsScreen', () => {
     const status = { feeds: [{ id: 'id-isc', checkedAt: '2026-12-21T08:00:00Z' }], failures: [{ kind: 'feed', id: 'id-own', name: 'own', family: 'ipv4', since: '2026-12-20T08:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.hostUnknown' } }] } as unknown as PfbStatus;
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Off', enabled: false }, { ...isc, id: 'ipl_3', name: 'Without', entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }),
-      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold', skipCertificateCheck: true }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', state: 'flex' },
+      '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-own', name: 'own', state: 'hold', skipCertificateCheck: true }, { ...feed, id: 'id-version', name: 'version', catalogFeed: 'id-isc', skipCertificateCheck: true, allowOldTls: true },
         { id: 'id-names', name: 'names', family: 'ipv4', kind: 'custom', text: 'example.com', update: { every: 'weekly' } }, { id: 'id-typed', name: 'typed', family: 'ipv4', kind: 'custom', text: '192.0.2.1' }, { ...feed, id: 'id-six', name: 'six', family: 'ipv6' }),
       '/api/v1/pfblockerng/status': status,
     });

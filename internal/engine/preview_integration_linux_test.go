@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
@@ -82,18 +83,23 @@ type previewBody struct {
 	Findings []previewFinding `json:"findings"`
 }
 
+// lanWithSSH is a management LAN with SSH on port, and one more operation.
+func lanWithSSH(port int, operation string) string {
+	return fmt.Sprintf(`{"operations":[
+{"op":"create","collection":"zones","localId":"zl","value":{"name":"lan"}},
+{"op":"create","collection":"links","localId":"lan0","value":{"name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}},
+{"op":"create","collection":"segments","localId":"sl","value":{"name":"lan","link":"@lan0","zone":"@zl","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.1/24"]},"ipv6":{"mode":"none"}}}},
+{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"@sl","ssh":{"enabled":true,"port":%d,"passwords":true}}},
+%s
+]}`, port, operation)
+}
+
 // A service on the port that Unbound has behind pfB-DNS blocks the apply in the preview too, not only once it is asked for.
 func TestPreviewUnboundPort(t *testing.T) {
 	_, store, box := previewFixture(t)
 	facts := func() (host.RealizerFacts, error) { return standbyFacts, nil } // no finding of its own
 	h := newHandler(box.links, newSavedHandler(store, box.links, facts, http.NotFoundHandler(), nil))
-	changes := fmt.Sprintf(`{"operations":[
-{"op":"create","collection":"zones","localId":"zl","value":{"name":"lan"}},
-{"op":"create","collection":"links","localId":"lan0","value":{"name":"lan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}},
-{"op":"create","collection":"segments","localId":"sl","value":{"name":"lan","link":"@lan0","zone":"@zl","addressing":{"ipv4":{"mode":"static","addresses":["192.0.2.1/24"]},"ipv6":{"mode":"none"}}}},
-{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"@sl","ssh":{"enabled":true,"port":%d,"passwords":true}}},
-{"op":"replace","collection":"dns","expectedVersion":"0","value":{"mode":"recursive","segments":["@sl"]}}
-]}`, pfblockerng.UnboundProxyPort)
+	changes := lanWithSSH(pfblockerng.UnboundProxyPort, `{"op":"replace","collection":"dns","expectedVersion":"0","value":{"mode":"recursive","segments":["@sl"]}}`)
 	if w := configCall(h, "POST", "/api/v1/config/changes", changes, ""); w.Code != 200 {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
@@ -105,6 +111,25 @@ func TestPreviewUnboundPort(t *testing.T) {
 	refusals := slices.DeleteFunc(body.Findings, func(f previewFinding) bool { return f.Severity != "error" })
 	if len(refusals) != 1 || refusals[0].Code != "DNS_PORT_TAKEN" || refusals[0].Path != "/management/ssh/port" || !strings.HasSuffix(refusals[0].Message, "Choose another port.") {
 		t.Errorf("findings: %+v", refusals)
+	}
+}
+
+// So does an add-on's endpoint on a port of the firewall's own services.
+func TestPreviewAddonEndpointPort(t *testing.T) {
+	_, store, box := previewFixture(t)
+	store.SetCatalog(addon.NewCatalogSource(testAPIAddonCatalog(t))) // its endpoint has port 8080
+	h := newHandler(box.links, newSavedHandler(store, box.links, box.facts, http.NotFoundHandler(), nil))
+	changes := lanWithSSH(8080, `{"op":"create","collection":"addons","value":{"id":"org.andaru.sample","enabled":true}}`)
+	if w := configCall(h, "POST", "/api/v1/config/changes", changes, ""); w.Code != 200 {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	w := configCall(h, "GET", "/api/v1/preview/network", "", "")
+	var body previewBody
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 200 {
+		t.Fatalf("preview: %d %v %s", w.Code, err, w.Body)
+	}
+	if !slices.ContainsFunc(body.Findings, func(f previewFinding) bool { return f.Code == "ADDON_PORT_TAKEN" && f.Path == "/addons/0" }) {
+		t.Errorf("findings: %+v", body.Findings)
 	}
 }
 

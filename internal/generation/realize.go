@@ -519,8 +519,8 @@ func (r Realizer) changedWireGuard(from, to []placed) []string {
 }
 
 // settle removes the devices only from holds (plus changed WireGuard devices) and makes networkd read the files. from is
-// what the box held before place, never an assumed generation.
-func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string) error {
+// what the box held before place, never an assumed generation. reordered are the files of to whose IPv4 addresses changed.
+func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string, reordered []placed) error {
 	// networkctl reload keeps an existing WireGuard netdev's stale peers/keys; delete it so reload recreates it.
 	gone := slices.Clone(recreateWG)
 	for _, f := range from {
@@ -549,6 +549,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	}
 	r.applyOffloads(ctx, to)
 	r.dropStaleIPv6(ctx, to)
+	r.orderIPv4(ctx, reordered)
 	if err := r.sessions(ctx, from, to); err != nil {
 		return err
 	}
@@ -597,56 +598,178 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 // alike, until its lifetime ends (#45). It removes addresses it did not configure itself, so on such a link any dynamic
 // address the file does not declare is stale. A failure is only logged: the address still expires.
 func (r Realizer) dropStaleIPv6(ctx context.Context, to []placed) {
-	data, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
-	var managed []host.Managed
-	if err == nil {
-		managed, err = host.ParseManaged(data)
+	links, err := r.addressed(ctx, to, "-6", "address", "show", "scope", "global", "dynamic")
+	if err != nil {
+		slog.Warn("find stale IPv6 addresses", "error", err)
+		return
 	}
-	if err == nil {
-		data, err = r.Run(ctx, "/usr/bin/ip", "-j", "-6", "address", "show", "scope", "global", "dynamic")
+	for _, l := range links {
+		if takesDynamicIPv6(l.file) {
+			continue
+		}
+		declared, declaredRoutes := declaredPrefixes(l.file)
+		routes := map[netip.Prefix]bool{}
+		for _, a := range l.addresses {
+			address := a.Prefix
+			if slices.ContainsFunc(declared, func(p netip.Prefix) bool { return p.Addr() == address.Addr() }) { // networkd may not have made it static yet
+				continue
+			}
+			r.ip(ctx, l.name, address, "address", "del", address.String(), "dev", l.name)
+			// A /128 has no prefix route, and the prefix of an address the new file declares keeps its own.
+			if route := address.Masked(); route.Bits() < 128 && !routes[route] && !slices.Contains(declaredRoutes, route) {
+				routes[route] = true
+				r.ip(ctx, l.name, address, "route", "del", route.String(), "dev", l.name)
+			}
+		}
+	}
+}
+
+// changedIPv4 lists the .network files of to that declare other IPv4 addresses, or another order of them, than one of ran has.
+func changedIPv4(to []placed, ran ...[]placed) []placed {
+	declared := func(f placed) []netip.Prefix {
+		all, _ := declaredPrefixes(f.data)
+		return slices.DeleteFunc(all, func(p netip.Prefix) bool { return !p.Addr().Is4() })
+	}
+	var out []placed
+	for _, f := range to {
+		if !strings.HasSuffix(f.path, ".network") {
+			continue
+		}
+		if slices.ContainsFunc(ran, func(set []placed) bool {
+			before, _ := find(set, f.path)
+			return !slices.Equal(declared(before), declared(f))
+		}) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// orderIPv4 makes the first address each of files declares in a subnet the one that the kernel holds as its primary there,
+// which the firewall's own traffic and the masquerade leave from. A reload leaves the addresses a link has in the order
+// they were added, so a new order would hold only from the next boot. files are those whose addresses changed: on another
+// link the primary may differ from its file's until that boot, and an apply of something else is no reason to move it. The
+// others of the subnet go, which makes the first one the primary, and come back behind it. networkd takes them for its
+// own; its reconfigure would do the same, but drops the link's DHCPv6 lease and IPv6 default route for it, so it is only
+// asked for an address that did not come back. A failure is only logged: an order that the next boot sets anyway is no
+// reason to undo an apply or to give up a boot.
+func (r Realizer) orderIPv4(ctx context.Context, files []placed) {
+	if len(files) == 0 {
+		return
+	}
+	links, err := r.addressed(ctx, files, "-4", "address", "show")
+	if err != nil {
+		slog.Warn("find the order of IPv4 addresses", "error", err)
+		return
+	}
+	ctx = context.WithoutCancel(ctx) // an address taken away comes back, even when time is up
+	for _, l := range links {
+		holds := func(p netip.Prefix) bool {
+			return slices.ContainsFunc(l.addresses, func(a liveAddress) bool { return a.Prefix == p })
+		}
+		run := func(tool string, argv ...string) bool {
+			_, err := r.Run(ctx, tool, argv...)
+			if err != nil {
+				slog.Warn("order IPv4 addresses", "interface", l.name, "error", err)
+			}
+			return err == nil
+		}
+		declared, _ := declaredPrefixes(l.file)
+		for _, live := range l.addresses {
+			var subnet []netip.Prefix // the declared addresses of the same subnet, in the file's order
+			for _, p := range declared {
+				if p.Masked() == live.Masked() {
+					subnet = append(subnet, p)
+				}
+			}
+			if live.secondary || len(subnet) == 0 || subnet[0] == live.Prefix {
+				continue
+			}
+			replace := func(p netip.Prefix) bool {
+				argv := []string{"-4", "address", "replace", p.String()}
+				if live.broadcast { // a /31, a /32 and a WireGuard link have none
+					argv = append(argv, "broadcast", "+")
+				}
+				return run("/usr/bin/ip", append(argv, "dev", l.name)...)
+			}
+			// networkd may not have added a new first address yet, and a subnet without any address loses its routes.
+			if !holds(subnet[0]) && !replace(subnet[0]) {
+				continue
+			}
+			behind := slices.DeleteFunc(subnet[1:], func(p netip.Prefix) bool { return !holds(p) })
+			for _, p := range behind {
+				run("/usr/bin/ip", "-4", "address", "del", p.String(), "dev", l.name)
+			}
+			back := true
+			for _, p := range behind {
+				back = replace(p) && back
+			}
+			if !back {
+				run("/usr/bin/networkctl", "reconfigure", l.name)
+			}
+		}
+	}
+}
+
+// liveAddress is an address a link has. An IPv4 one is secondary behind another of its subnet.
+type liveAddress struct {
+	netip.Prefix
+	secondary, broadcast bool
+}
+
+// addressedLink is a link networkd manages by one of the placed files, with the addresses it has.
+type addressedLink struct {
+	name      string
+	file      []byte
+	addresses []liveAddress
+}
+
+// addressed lists the links networkd manages by the files of to, with the addresses that the ip command query shows.
+func (r Realizer) addressed(ctx context.Context, to []placed, query ...string) ([]addressedLink, error) {
+	data, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
+	if err != nil {
+		return nil, err
+	}
+	managed, err := host.ParseManaged(data)
+	if err != nil {
+		return nil, err
+	}
+	if data, err = r.Run(ctx, "/usr/bin/ip", append([]string{"-j"}, query...)...); err != nil {
+		return nil, err
 	}
 	var links []struct {
 		Name      string `json:"ifname"`
 		Addresses []struct {
 			Local        string `json:"local"`
 			PrefixLength int    `json:"prefixlen"`
+			Secondary    bool   `json:"secondary"`
+			Broadcast    string `json:"broadcast"`
 		} `json:"addr_info"`
 	}
-	if err == nil && len(data) > 0 {
-		err = json.Unmarshal(data, &links)
+	if len(data) > 0 {
+		if err = json.Unmarshal(data, &links); err != nil {
+			return nil, err
+		}
 	}
-	if err != nil {
-		slog.Warn("find stale IPv6 addresses", "error", err)
-		return
-	}
+	var out []addressedLink
 	for _, l := range links {
 		i := slices.IndexFunc(managed, func(m host.Managed) bool { return m.Name == l.Name })
 		if i < 0 {
 			continue
 		}
 		f := slices.IndexFunc(to, func(f placed) bool { return f.path == managed[i].NetworkFile })
-		if f < 0 || takesDynamicIPv6(to[f].data) {
+		if f < 0 {
 			continue
 		}
-		declared, declaredRoutes := declaredPrefixes(to[f].data)
-		routes := map[netip.Prefix]bool{}
+		found := addressedLink{name: l.Name, file: to[f].data}
 		for _, a := range l.Addresses {
-			ip, err := netip.ParseAddr(a.Local)
-			if err != nil { // ip lists an empty object for each address the filter left out
-				continue
-			}
-			address := netip.PrefixFrom(ip, a.PrefixLength)
-			if slices.ContainsFunc(declared, func(p netip.Prefix) bool { return p.Addr() == ip }) { // networkd may not have made it static yet
-				continue
-			}
-			r.ip(ctx, l.Name, address, "address", "del", address.String(), "dev", l.Name)
-			// A /128 has no prefix route, and the prefix of an address the new file declares keeps its own.
-			if route := address.Masked(); route.Bits() < 128 && !routes[route] && !slices.Contains(declaredRoutes, route) {
-				routes[route] = true
-				r.ip(ctx, l.Name, address, "route", "del", route.String(), "dev", l.Name)
+			if ip, err := netip.ParseAddr(a.Local); err == nil { // ip lists an empty object for each address the filter left out
+				found.addresses = append(found.addresses, liveAddress{netip.PrefixFrom(ip, a.PrefixLength), a.Secondary, a.Broadcast != ""})
 			}
 		}
+		out = append(out, found)
 	}
+	return out, nil
 }
 
 // ip runs one ip -6 command of dropStaleIPv6 and logs its failure.

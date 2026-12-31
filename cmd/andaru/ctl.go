@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
@@ -617,7 +618,7 @@ func validDeclarationView(raw json.RawMessage) bool {
 		SchemaVersion          int
 		Links, Segments, Zones []json.RawMessage
 	}
-	return json.Unmarshal(raw, &d) == nil && d.SchemaVersion == 4 && d.Links != nil && d.Segments != nil && d.Zones != nil
+	return json.Unmarshal(raw, &d) == nil && d.SchemaVersion == backup.MaximumConfigSchema && d.Links != nil && d.Segments != nil && d.Zones != nil
 }
 func validEnvelope(kind string, body []byte) bool {
 	if !jsontext.Value(body).IsValid() {

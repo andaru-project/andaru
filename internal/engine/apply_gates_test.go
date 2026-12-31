@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
@@ -263,6 +265,24 @@ func TestUnboundPortGate(t *testing.T) {
 	in := taken()
 	in.Declaration = []byte(fmt.Sprintf(`{"management":{"ssh":{"enabled":true,"port":%d}},"dns":{"mode":"recursive"}}`, pfblockerng.UnboundProxyPort))
 	if got := applyFindings(in); len(got) != 1 || got[0].Code != "DNS_PORT_TAKEN" || got[0].Path != "/management/ssh/port" {
+		t.Errorf("a taken port: %+v", got)
+	}
+}
+
+// An add-on's endpoint has no port of the firewall's own services.
+func TestAddonEndpointPortGate(t *testing.T) {
+	read := hostReader{
+		Links:    func(context.Context) ([]host.LinkStatus, error) { return nil, nil },
+		Facts:    func() (host.RealizerFacts, error) { return standbyFacts, nil },
+		Managed:  func(context.Context) ([]host.Managed, error) { return nil, nil },
+		BootUnit: func() bool { return true },
+	}
+	value := json.RawMessage(`{"management":{"ssh":{"enabled":true,"port":8080}},"addons":[{"id":"org.andaru.sample","enabled":true}]}`)
+	in, err := gatherGate(t.Context(), read, "", generation.Pointers{}, value, nil, nil, nil, testAPIAddonCatalog(t)) // its endpoint has port 8080
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := applyFindings(in); !slices.ContainsFunc(got, func(f render.Finding) bool { return f.Code == "ADDON_PORT_TAKEN" && f.Path == "/addons/0" }) {
 		t.Errorf("a taken port: %+v", got)
 	}
 }

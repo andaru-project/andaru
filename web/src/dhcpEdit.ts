@@ -119,15 +119,15 @@ function intToIpv4(n: number): string {
   return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
 }
 
-// First canonical static IPv4 CIDR on a segment, matching the engine's servedPrefix().
+// The primary address of a segment, its first static IPv4 CIDR, matching the engine's servedPrefix().
 export function servedIpv4(segment: Segment): { own: string; subnet: string; bits: number; ip: number; net: number } | null {
   return staticIpv4(segment)[0] ?? null;
 }
 
-// The static IPv4 CIDRs of a segment, in the engine's order.
+// The static IPv4 CIDRs of a segment, in the order the user gave them.
 export function staticIpv4(segment: Segment): NonNullable<ReturnType<typeof parseIpv4Cidr>>[] {
   if (segment.addressing.ipv4.mode !== 'static') return [];
-  return [...(segment.addressing.ipv4.addresses ?? [])].sort().flatMap((raw) => parseIpv4Cidr(raw) ?? []);
+  return (segment.addressing.ipv4.addresses ?? []).flatMap((raw) => parseIpv4Cidr(raw) ?? []);
 }
 
 function freeIntervals(lo: number, hi: number, blocked: number[]): Array<{ first: number; last: number }> {
@@ -172,8 +172,7 @@ export function suggestedIpv4Range(segment: Segment): DhcpRange {
 // First non-link-local static IPv6 /64 on a segment, matching the engine's servedV6Static().
 export function servedIpv6Static(segment: Segment): { own: string; prefix: string } | null {
   if (segment.addressing.ipv6.mode !== 'static') return null;
-  const sorted = [...(segment.addressing.ipv6.addresses ?? [])].sort();
-  for (const raw of sorted) {
+  for (const raw of segment.addressing.ipv6.addresses ?? []) {
     const [addr, bitsRaw] = raw.split('/');
     if (!addr || bitsRaw !== '64' || !addr.includes(':')) continue;
     if (/^fe[89ab][0-9a-f]:/i.test(addr)) continue;

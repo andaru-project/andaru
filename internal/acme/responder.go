@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/connlimit"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -30,14 +31,19 @@ func startResponder(addr string) (*responder, error) {
 	if err != nil {
 		return nil, msg.New(listenFailed).With(map[string]any{"address": addr, "detail": err.Error()})
 	}
+	return serveResponder(l), nil
+}
+
+func serveResponder(l net.Listener) *responder {
 	r := &responder{answers: map[string]string{}}
 	r.srv = &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
+	r.srv.SetKeepAlivesEnabled(false) // else a client keeps its connection for as long as it asks for anything
 	go func() {
-		if err := r.srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := r.srv.Serve(connlimit.Connections().Listener(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			_ = l.Close()
 		}
 	}()
-	return r, nil
+	return r
 }
 
 func (r *responder) add(token, answer string) bool {

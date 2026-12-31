@@ -183,7 +183,7 @@ it('sends the DHCP server off when it is turned off', async () => {
 it('says a range the kept LAN does not take beside it, focused', async () => {
   const api = newApi();
   vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'The request is not valid.', [
-    { path: '/dhcp/0/ranges/0', message: "The range must lie inside the segment's subnet." },
+    { path: '/dhcp/0/ranges/0', message: 'Refused range.' },
   ]));
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
@@ -192,7 +192,7 @@ it('says a range the kept LAN does not take beside it, focused', async () => {
   await waitFor(() => expect(first).toHaveFocus());
   for (const field of [first, within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' })]) {
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(field).toHaveAccessibleErrorMessage("The range must lie inside the segment's subnet.");
+    expect(field).toHaveAccessibleErrorMessage('Refused range.');
   }
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   expect(onStarted).not.toHaveBeenCalled();
