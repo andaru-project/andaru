@@ -204,10 +204,6 @@ jobs:
           go test ./...
           go test -race ./...
 
-      # vulnerabilities.yml runs the same version daily: bump both together.
-      - name: Look for known vulnerabilities that the Go code reaches
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-
       - name: Build and run root integration suites
         shell: bash
         run: |
@@ -238,6 +234,10 @@ jobs:
           sudo sh scripts/ci/pull.sh registry.fedoraproject.org/fedora:45
           sudo podman run --rm --privileged --network host -v "$art:$art" -v "$PWD/scripts/ci:/ci:ro" \
             registry.fedoraproject.org/fedora:45 sh /ci/root-tests.sh "$art"
+
+      # vulnerabilities.yml runs the same version daily: bump both together.
+      - name: Look for known vulnerabilities that the Go code reaches
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   image:
     name: image ${{ matrix.arch }}

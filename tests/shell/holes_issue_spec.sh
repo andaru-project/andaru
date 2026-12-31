@@ -9,7 +9,11 @@ Describe 'the issue with the list of vulnerabilities'
     bin=$(mktemp -d)
     cat >"$bin/gh" <<'EOF'
 #!/bin/sh
-[ "$2" != list ] || { printf '%s' "$ISSUES"; exit "${LIST_STATUS:-0}"; }
+case "$*" in
+# Without --state all it would miss a closed one.
+'issue list --author github-actions[bot] --state all '*) printf '%s' "$ISSUES"; exit "${LIST_STATUS:-0}" ;;
+'issue list'*) exit 2 ;;
+esac
 echo "gh $1 $2 $3"
 while [ $# -gt 0 ]; do
 	[ "$1" != --body-file ] || cat "$2"

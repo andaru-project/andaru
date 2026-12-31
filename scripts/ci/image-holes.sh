@@ -6,6 +6,9 @@
 # as does data older than a week. A failure is never "nothing found".
 set -eu
 
+# The project's own Go programs in the images. Fedora's advisories cover the Go modules in its packages.
+own='^/usr/(bin/(andaru|netplane)|lib/pfblockerng/)'
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -19,34 +22,33 @@ grype db update >&2
 grype db providers -o json >"$work/providers"
 
 for image; do
-	grype -q "registry:$image" --only-fixed -o "json=$work/found" -o "cyclonedx-json=$work/packages"
+	grype "registry:$image" --only-fixed -o "json=$work/found" -o "cyclonedx-json=$work/packages"
 
 	distro=$(jq -r '.distro.name // ""' "$work/found")
 	# Alpine's data knows no patch version.
 	release=$(jq -r '.distro.version // "" | split(".")[:2] | join(".")' "$work/found")
-	# It fails for a distribution, or a release of it, that the data does not have.
+	# It fails for a distribution that the data does not have, and for a release of Fedora or Debian.
 	grype db search -q --distro "$distro@$release" --pkg openssl -o json >/dev/null ||
 		fail "$image: no advisories for its distribution: ${distro:-unknown} $release"
-	jq -e --arg distro "$distro" 'all($distro, "github", "govulndb"; . as $name | any($providers[0][];
-			.name == $name and (.dateCaptured[:19] + "Z" | fromdateiso8601) > now - 7 * 86400))' \
-		-n --slurpfile providers "$work/providers" >/dev/null ||
+	jq -e --arg distro "$distro" '
+		[.[] | select((.dateCaptured[:19] + "Z" | fromdateiso8601) > now - 7 * 86400) | .name] as $fresh |
+		[$distro, "github", "govulndb"] - $fresh == []' "$work/providers" >/dev/null ||
 		fail "$image: advisories of $distro or Go are missing or older than a week"
-	for kind in '(rpm|deb|apk)' golang; do
-		jq -e --arg kind "^pkg:$kind/" 'any(.components[]; .purl // "" | test($kind))' "$work/packages" >/dev/null ||
-			fail "$image: found no $kind packages in it"
-	done
+	jq -e 'any(.components[]; .purl // "" | test("^pkg:(rpm|deb|apk)/"))' "$work/packages" >/dev/null ||
+		fail "$image: found no packages of its distribution in it"
+	jq -e --arg own "$own" 'any(.components[] | select(.purl // "" | startswith("pkg:golang/")) | .properties[]?;
+			.name == "syft:location:0:path" and (.value | test($own)))' "$work/packages" >/dev/null ||
+		fail "$image: found no Go modules of our own programs in it"
 
-	# Go modules count in the project's own programs alone: Fedora's advisories cover those of its packages.
-	jq -r --arg image "$image" '
+	jq -r --arg image "$image" --arg own "$own" '
 		["Critical", "High", "Unknown"] as $severities |
 		[.matches[] | .artifact as $package | .vulnerability as $hole |
 			select($severities | index($hole.severity)) |
 			($package.locations[0].path // "") as $path |
-			select($package.type != "go-module" or
-				($path | test("^/usr/(bin/(andaru|netplane)|lib/pfblockerng/)"))) |
-			select($package.type | IN("rpm", "deb", "apk", "go-module")) |
+			($package.type == "go-module") as $go |
+			select(if $go then $path | test($own) else $package.type | IN("rpm", "deb", "apk") end) |
 			{
-				package: (if $package.type == "go-module" then "`\($package.name)` in `\($path)`" else "`\($package.name)`" end),
+				package: ("`\($package.name)`" + if $go then " in `\($path)`" else "" end),
 				installed: $package.version,
 				fixed: ($hole.fix.versions | join(", ")),
 				advisory: (if $hole.id | startswith("GO-") then "[\($hole.id)](https://pkg.go.dev/vuln/\($hole.id))"

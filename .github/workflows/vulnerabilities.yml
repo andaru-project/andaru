@@ -41,8 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           tag=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
-          mapped=$(sh scripts/ci/version.sh "$tag")
-          version=${mapped% *}
+          version=$(sh scripts/ci/version.sh "$tag" | cut -d' ' -f1)
           sh scripts/ci/image-holes.sh "ghcr.io/andaru-project/andaru:$version" "ghcr.io/andaru-project/netplane:$version" \
             "ghcr.io/andaru-project/netplane-ha:$version" | tee holes.md
           cat holes.md >>"$GITHUB_STEP_SUMMARY"

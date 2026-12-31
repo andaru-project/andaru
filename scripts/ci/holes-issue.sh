@@ -7,15 +7,15 @@ title='Known vulnerabilities with a fix in the newest release'
 list=$1
 [ -f "$list" ] || { echo "holes-issue.sh: no list $list" >&2; exit 1; }
 
-# Anybody can open an issue with this title; only the workflow's own counts.
-issues=$(gh issue list --app github-actions --state all --limit 100 --json number,title,state)
+# Anybody can open an issue with this title; only the workflow's own counts. GitHub finds none of them for --app.
+issues=$(gh issue list --author 'github-actions[bot]' --state all --limit 100 --json number,title,state)
 issue=$(printf '%s' "$issues" |
 	jq -r --arg title "$title" '[.[] | select(.title == $title)][0] // empty | "\(.number) \(.state)"')
 number=${issue% *}
 state=${issue#* }
 
 if [ ! -s "$list" ]; then
-	[ "$state" != OPEN ] || gh issue close "$number" --comment 'The newest release has none any more.'
+	[ "$state" != OPEN ] || gh issue close "$number" --comment 'The newest release has no known high, critical or unrated vulnerability with a fix any more.'
 	exit 0
 fi
 
