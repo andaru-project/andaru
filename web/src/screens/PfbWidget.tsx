@@ -8,6 +8,7 @@ import { endOf, failed, partsDown, state, useUnlocks } from '../pfbState';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { usePolledResource } from '../useResource';
+import { Address } from './Address';
 import { Loaded } from './Loaded';
 import { LastUpdate } from './PfbUpdateScreen';
 
@@ -31,7 +32,7 @@ function LastState({ api, onSessionLost }: WidgetProps) {
   return (
     <Loaded resource={status} what={t('pfb.update.what')}>
       {(s) => {
-        if (!s.enabled) return <Text size="sm">{t('dashboard.pfb.off')}</Text>;
+        if (!s.enabled) return <Text size="sm">{t('pfb.unlocks.off')}</Text>;
         const down = partsDown(s);
         const failures = s.failures ?? [];
         return (
@@ -51,9 +52,9 @@ function OpenUnlocks({ api, alone, onSessionLost }: WidgetProps & { alone: boole
   const resource = useUnlocks(api, onSessionLost);
   return (
     <Loaded resource={resource} what={t('pfb.unlocks.what')}>
-      {({ unlocks: all, queued, sent }) => {
+      {({ enabled, unlocks: all, queued, sent }) => {
         const unlocks = (all ?? []).filter((u) => u?.address);
-        if (unlocks.length === 0 && !queued) return alone ? <Text size="sm">{t('pfb.unlocks.none')}</Text> : null;
+        if (unlocks.length === 0 && !queued) return alone && !resource.error ? <Text size="sm">{t(enabled ? 'pfb.unlocks.none' : 'pfb.unlocks.off')}</Text> : null;
         return (
           <Stack gap={4}>
             {/* While the last change is not finished, an address in the list may still be blocked. */}
@@ -72,5 +73,5 @@ function UnlockLine({ address, end }: { address: string; end: number }) {
   // One unit, rounded down, so that it never shows time that is not left.
   const [value, unit] = seconds < 60 ? [seconds, 'second'] : seconds < 3600 ? [seconds / 60, 'minute'] : [seconds / 3600, 'hour'];
   const time = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(Math.floor(value));
-  return <li><Group gap="xs" justify="space-between"><Text span size="sm" ff="monospace">{address}</Text><Text span size="sm" c="dimmed" className="tabular">{t('dashboard.pfb.left', { time })}</Text></Group></li>;
+  return <li><Group gap="xs" justify="space-between"><Address value={address} /><Text span size="sm" c="dimmed" className="tabular">{t('dashboard.pfb.left', { time })}</Text></Group></li>;
 }

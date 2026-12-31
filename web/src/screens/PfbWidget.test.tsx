@@ -47,14 +47,16 @@ describe('PfbWidget', () => {
     expect(screen.getByText('The last Update ended with failures.')).toBeInTheDocument();
   });
 
-  it('says only that pfBlockerNG is not running while it is off', async () => {
-    mount({ enabled: false, core: false, outpost: false }, { enabled: false });
-    expect(await screen.findByText('pfBlockerNG is not running.')).toBeInTheDocument();
-    expect(screen.queryByText(/Core|Outpost|Update|Started/)).toBeNull();
+  // Without a list, Core may still run and answer DNS, so nothing says that pfBlockerNG is off.
+  it.each([[undefined], [['configuration.read']]])('says only that no list is on while none is (%s)', async (capabilities) => {
+    mount({ enabled: false, core: false, outpost: false }, { enabled: false }, capabilities);
+    expect(await screen.findByText('No list is on in the running configuration, so no list blocks an address.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText(/^Loading/)).toBeNull());
+    expect(screen.queryByText(/running\.|Core|Outpost|Update|Started|unlocked/)).toBeNull();
   });
 
   it('names the part that does not answer, beside how the last Update ended', async () => {
-    mount({ core: false }, () => jsonResponse(503, { error: { code: 'CORE_UNAVAILABLE', message: 'Core does not answer.', details: [] } }));
+    mount({ core: false }, () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'Core does not answer.', details: [] } }));
     expect(await screen.findByText('Core is not answering.')).toBeInTheDocument();
     expect(screen.getByText('Last Update: scheduled, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
@@ -75,7 +77,7 @@ describe('PfbWidget', () => {
     expect(screen.queryByText('Succeeded')).toBeNull();
   });
 
-  it('says how long each unlock lasts, in one unit, and drops one that ended', async () => {
+  it('says how long each unlock lasts, in one unit, and drops those that the box no longer lists', async () => {
     fakeClock();
     let open = [59, 60, 299, 3599, 3600, 86399].map((left, i) => unlock(`198.51.100.${i}`, left));
     mount({}, () => jsonResponse(200, { enabled: true, queued: false, unlocks: open }));
@@ -121,5 +123,28 @@ describe('PfbWidget', () => {
     cleanup();
     mount({}, {}, ['configuration.read']);
     expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
+  });
+
+  it('does not say that none is unlocked once a later read failed', async () => {
+    fakeClock();
+    let answer = () => jsonResponse(200, { enabled: true, queued: false, unlocks: [] });
+    mount({}, () => answer(), ['configuration.read']);
+    expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
+    answer = () => jsonResponse(503, { error: { code: 'PFBLOCKERNG_UNAVAILABLE', message: 'pfBlockerNG did not answer.', details: [] } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('pfBlockerNG did not answer.');
+    expect(screen.queryByText('No address is unlocked.')).toBeNull();
+  });
+
+  it('counts what is left from when it asked, so that a slow answer never shows too much', async () => {
+    fakeClock();
+    let answer: (r: Response) => void = () => {};
+    fetchRoutes({ '/api/v1/pfblockerng/unlocks': () => new Promise<Response>((resolve) => { answer = resolve; }) });
+    render(<MemoryRouter><PfbWidget api={new ApiClient('csrf')} session={session(['configuration.read'])} onSessionLost={vi.fn()} /></MemoryRouter>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    answer(jsonResponse(200, { enabled: true, queued: false, unlocks: [unlock('2001:db8:1234:5678:9abc:def0:1234:5678', 59)] }));
+    expect(await screen.findByText('54 seconds left')).toBeInTheDocument();
+    // An address breaks only after a colon.
+    expect(screen.getByRole('listitem').querySelectorAll('wbr')).toHaveLength(7);
   });
 });
