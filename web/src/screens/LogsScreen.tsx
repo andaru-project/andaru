@@ -2,9 +2,10 @@ import { Alert, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, Scro
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { logFilterNames, type LogFilters } from '../firewallLog';
+import { groupOfSet, logFilterNames, type LogFilters } from '../firewallLog';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { feedTitle } from '../pfbCatalog';
 import { familyName } from '../pfblockerng';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
@@ -57,16 +58,25 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
   );
 }
 
+// What the filter calls a group that only an entry names, by its set: deleted, if the account may read the configuration.
+function seenGroup(set: string, canReadConfig: boolean) {
+  const name = t('logs.filter.group', { name: groupOfSet(set), family: familyName[set.endsWith('_v6') ? 'ipv6' : 'ipv4'] });
+  return canReadConfig ? t('logs.filter.deletedGroup', { name }) : name;
+}
+
 const noNames = new Map<string, string>();
-// The names the user gave the interfaces, by the kernel's, and those of the rules, port forwards and pfBlockerNG groups, by ID. Until they are
+// The names the user gave the interfaces, by the kernel's, those of pfBlockerNG's feeds, by Core's, and those of the rules, port forwards and pfBlockerNG groups, by ID. Until they are
 // read, and if they cannot be, there are none.
 function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
   const load = useCallback(async () => {
     if (!wanted) return undefined;
     const snapshot = await api.config();
     const { rules = [], nat, pfblockerng } = snapshot.value;
+    const ipFeeds = pfblockerng?.ipFeeds ?? [];
+    const [network, catalog] = await Promise.all([api.previewNetwork(snapshot.savedVersion), ipFeeds.length > 0 ? api.pfbCatalog().catch(() => undefined) : undefined]);
     return {
-      interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
+      interfaces: namesByInterface(snapshot, network),
+      feeds: new Map(ipFeeds.map((feed) => [`${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])),
       rules: new Map([
         ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
         // An IPv4 and an IPv6 group may have the same name.
@@ -136,7 +146,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
         <Select label={t('logs.period.label')} allowDeselect={false} value={period} data={(Object.keys(periods) as Period[]).map((value) => ({ value, label: periodLabels[value] }))} onChange={(value) => value && show({ source, period: value as Period, ...filters })} />
         <Button variant="default" loading={loading && entries.length > 0} onClick={() => void load()}>{t('common.refresh')}</Button>
       </Group>
-      {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName ?? (firewall.list && (canReadConfig ? t('logs.filter.deletedGroup', { name: firewall.list }) : firewall.list))]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
+      {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName ?? (firewall.list && seenGroup(firewall.list, canReadConfig))]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
       {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}{canReadConfig && ` ${t('logs.source.firewallNames')}`}</Text>}
       {error && <Alert color="red" role="alert" title={t('logs.failed')}>{error}</Alert>}
       {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{filterText ? t('logs.filter.none') : t('logs.empty')}</Alert>) : source === 'firewall' ? (
@@ -144,7 +154,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
           <Table className="data-table compact" striped>
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} canReadConfig={canReadConfig} />)}
+              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} />)}
             </Table.Tbody>
           </Table>
         </ScrollArea>

@@ -1,6 +1,6 @@
 import { Badge, Button, Table, Text } from '@mantine/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
-import { packetActions } from '../firewallLog';
+import { groupOfSet, packetActions, withoutFamily } from '../firewallLog';
 import { t } from '../i18n';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
@@ -19,7 +19,8 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
   if (!rule) return undefined;
   if (rule.startsWith('ipl_')) {
     if (ruleName) return <Linked text={(name) => t('logs.packet.group', { name })} to={`/pfblockerng/ip?family=${list?.endsWith('_v6') ? 'ipv6' : 'ipv4'}&list=${rule}`} place={ruleName} />;
-    return canReadConfig ? t('logs.packet.deletedGroup', { name: list ?? rule }) : t('logs.packet.group', { name: list ?? rule });
+    const name = list ? groupOfSet(list) : rule;
+    return canReadConfig ? t('logs.packet.deletedGroup', { name }) : t('logs.packet.group', { name });
   }
   if (rule.startsWith('policy:')) return t('logs.packet.defaultPolicy');
   const portForward = rule.startsWith('pfw_');
@@ -28,8 +29,9 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
   return ruleName ? <Linked text={text} to={portForward ? '/firewall/nat' : '/firewall/rules'} place={ruleName} /> : text(rule);
 }
 
-function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; canReadConfig: boolean }) {
-  const { action = '', source, destination, protocol, destinationPort, feed, entry, client } = packet;
+function Packet({ packet, interfaces, feeds, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean }) {
+  const { action = '', source, destination, protocol, destinationPort, entry, client } = packet;
+  const feed = packet.feed && (feeds.get(packet.feed) ?? withoutFamily(packet.feed));
   const known = packetActions[action];
   const parts = [
     source && destination && t('logs.packet.addresses', { source, destination }),
@@ -48,7 +50,8 @@ function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntr
 }
 
 // An entry of the firewall log: what happened in words, with the raw line behind a button.
-export function FirewallLogRow({ entry, time, interfaces, canReadConfig }: { entry: LogEntry; time: string; interfaces: Map<string, string>; canReadConfig: boolean }) {
+// interfaces and feeds are their names now, by the kernel's and Core's.
+export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig }: { entry: LogEntry; time: string; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean }) {
   const [open, setOpen] = useState(false);
   const rawId = useId();
   const raw = <Text size="sm" ff="monospace" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.message}</Text>;
@@ -59,7 +62,7 @@ export function FirewallLogRow({ entry, time, interfaces, canReadConfig }: { ent
       <Table.Td data-label={t('logs.column.happened')}>
         {!firewall ? raw : firewall.lost ? (
           <Text size="sm" component="div"><Badge size="sm" className="plain-badge" variant="light" color="yellow" mr="xs">{t('logs.priority.warning')}</Badge>{t('logs.packet.lost', { count: firewall.lost })}</Text>
-        ) : <Packet packet={firewall} interfaces={interfaces} canReadConfig={canReadConfig} />}
+        ) : <Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} />}
         {open && <div id={rawId}>{raw}</div>}
       </Table.Td>
       <Table.Td className="row-actions">
