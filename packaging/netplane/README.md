@@ -9,8 +9,13 @@ binary in the release, in `netplane-<version>-linux-<architecture>-licenses.tar.
 
 ## Run
 
-In a directory of its own, outside any repository: it holds the token. For `<version>`, take the newest one of the
-[releases](https://github.com/andaru-project/andaru/releases), without its `v`.
+In a directory of its own, outside any repository: it holds the token. For `<version>`, take the newest of the
+[releases](https://github.com/andaru-project/andaru/releases), without its `v`; a prerelease only while there is no other.
+
+This page is about versions after 0.5.0-a.6. That one and earlier ones keep a database in `/data`, read the devices all
+the time, and have no `backup` and `restore`: follow the page of their tag, such as
+[v0.5.0-a.6](https://github.com/andaru-project/andaru/blob/v0.5.0-a.6/packaging/netplane/README.md), with the version in
+place of `latest`.
 
 ```sh
 mkdir -p ~/netplane && cd ~/netplane
@@ -61,7 +66,7 @@ host with SELinux enforcing (Fedora, RHEL, CoreOS), mount the config with `:ro,Z
 `netplane backup` writes the targets of `netplane.yaml`, with their secrets, to a file encrypted with a passphrase of
 at least 12 characters. `netplane restore` turns such a file back into a configuration file and an env file. Andaru
 uses the same format, so a backup made here can be restored on an Andaru firewall (**System › Backups**), and `restore`
-reads an Andaru backup that includes the Netplane devices. Both commands need a version after 0.5.0-a.6.
+reads an Andaru backup that includes the Netplane devices.
 
 ```sh
 # From the directory of the steps above. The passphrase is typed, and read from the environment.
