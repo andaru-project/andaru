@@ -632,7 +632,7 @@ func TestRollingFailureWindowBoundaryTimestamps(t *testing.T) {
 	}
 	for _, test := range tests {
 		now := base + test.offset
-		if err := s.beginLogin(ctx, loginHash, sources, 0, now); err != nil {
+		if err := s.beginLogin(ctx, loginHash, sources, 0, at(now)); err != nil {
 			t.Fatalf("begin at %d: %v", test.offset, err)
 		}
 		if err := s.recordLoginFailure(ctx, loginHash, sources, 0, now); err != nil {
@@ -656,7 +656,7 @@ func TestRollingFailureWindowBoundaryTimestamps(t *testing.T) {
 		}
 	}
 	expiredAt := base + 1803
-	if err := s.beginLogin(ctx, loginHash, sources, 0, expiredAt); err != nil {
+	if err := s.beginLogin(ctx, loginHash, sources, 0, at(expiredAt)); err != nil {
 		t.Fatalf("expired window begin: %v", err)
 	}
 	if err := s.recordLoginFailure(ctx, loginHash, sources, 0, expiredAt); err != nil {
@@ -757,7 +757,7 @@ func TestRollingFailureWindowOutOfOrderTimestamps(t *testing.T) {
 		t.Fatalf("stale source failure regressed activity: last_seen=%d expires=%d", lastSeen, sourceExpiry)
 	}
 
-	if err := s.beginLogin(ctx, loginHash, sources, sourceCount, base+112); err != nil {
+	if err := s.beginLogin(ctx, loginHash, sources, sourceCount, at(base+112)); err != nil {
 		t.Fatalf("expired backoff boundary stayed locked: %v", err)
 	}
 	record(base + 113)

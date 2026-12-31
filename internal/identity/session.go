@@ -115,7 +115,7 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 	if err != nil {
 		return LoginResult{}, ErrAuthentication
 	}
-	if err = s.beginLogin(ctx, loginHash, sources, sourceCount, time.Now().Unix()); err != nil {
+	if err = s.beginLogin(ctx, loginHash, sources, sourceCount, time.Now); err != nil {
 		return LoginResult{}, err
 	}
 	canonical, canonicalErr := canonicalLogin(login)

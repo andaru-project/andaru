@@ -100,11 +100,11 @@ func TestAClockSetBackEndsTheLimits(t *testing.T) {
 		begin func(now int64) error
 	}{
 		{"sign-in", func(now int64) error { return s.recordLoginFailure(ctx, login, sources, count, now) },
-			func(now int64) error { return s.beginLogin(ctx, login, sources, count, now) }},
+			func(now int64) error { return s.beginLogin(ctx, login, sources, count, at(now)) }},
 		{"source", func(now int64) error { return s.recordLoginFailure(ctx, login, sources, count, now) },
-			func(now int64) error { return s.beginLogin(ctx, s.loginBucketHash("another"), sources, count, now) }},
+			func(now int64) error { return s.beginLogin(ctx, s.loginBucketHash("another"), sources, count, at(now)) }},
 		{"prompt", func(now int64) error { return s.recordPrompt(ctx, account, false, now) },
-			func(now int64) error { return s.beginPrompt(ctx, account, now) }},
+			func(now int64) error { return s.beginPrompt(ctx, account, at(now)) }},
 	} {
 		now := before
 		for _, back := range []int64{0, 3 * 24 * 60 * 60} {
@@ -126,6 +126,67 @@ func TestAClockSetBackEndsTheLimits(t *testing.T) {
 		if _, err := s.db.ExecContext(ctx, "DELETE FROM login_limits; DELETE FROM source_limits"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func at(now int64) func() time.Time { return func() time.Time { return time.Unix(now, 0) } }
+
+func TestAClockSetBackEndsTheLimitsOfTheProvidersSignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const source = "192.0.2.10"
+		s, _ := openTestStore(t)
+		for range failureWindowSlots {
+			if err := s.ProviderSignInFailed(t.Context(), source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.BeginProviderSignIn(t.Context(), source); !errors.Is(err, ErrRateLimited) {
+			t.Fatalf("after the failures: %v", err)
+		}
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE source_limits SET backoff_until=backoff_until+86400,expires_at=expires_at+86400"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.BeginProviderSignIn(t.Context(), source); err != nil {
+			t.Fatalf("a day back: %v", err)
+		}
+	})
+}
+
+// A sign-in or prompt that waited for the database takes the limits that came meanwhile for what they are.
+func TestABeginThatWaitsEndsNoLimit(t *testing.T) {
+	for name, begin := range map[string]func(ctx context.Context, s *store) error{
+		"sign-in": func(ctx context.Context, s *store) error {
+			return s.beginLogin(ctx, s.loginBucketHash("another"), [2]sourceBucket{}, 0, time.Now)
+		},
+		"prompt": func(ctx context.Context, s *store) error {
+			return s.beginPrompt(ctx, s.bucketHash("prompt", []byte("another")), time.Now)
+		},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := openTestStore(t)
+			login := s.loginBucketHash("rootadmin")
+			tx, err := s.db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			began := make(chan error, 1)
+			go func() { began <- begin(ctx, s) }()
+			synctest.Wait()
+			time.Sleep(90 * time.Second)
+			for range failureWindowSlots {
+				if err = recordLoginBucketFailure(ctx, tx, login, "login", time.Now().Unix()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err = errors.Join(tx.Commit(), <-began); err != nil {
+				t.Fatal(err)
+			}
+			if err = s.beginLogin(ctx, login, [2]sourceBucket{}, 0, time.Now); !errors.Is(err, ErrRateLimited) {
+				t.Errorf("%s: the limit ended: %v", name, err)
+			}
+		})
 	}
 }
 
