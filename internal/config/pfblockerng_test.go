@@ -864,9 +864,13 @@ func TestPfBlockerNGCrowdSec(t *testing.T) {
 	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 1 || refs[0].ref.Secret != "ck" || refs[0].path != "/pfblockerng/ipSettings/crowdsec/key" || s.Secrets.Scopes["core"]["ck"].Kind != "pfblockerng" {
 		t.Fatalf("realized with CrowdSec alone %+v", refs)
 	}
-	// It runs for CrowdSec alone, so the change waits for an apply.
-	if raw, err := json.Marshal(map[string]any{"pfblockerng": s.Config.PfBlockerNG}); err != nil || bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))) {
+	// It runs for CrowdSec alone, so the change waits for an apply. When the key was written does not.
+	raw, err := json.Marshal(map[string]any{"pfblockerng": s.Config.PfBlockerNG})
+	if err != nil || bytes.Equal(realized(raw), realized(json.RawMessage(`{}`))) {
 		t.Errorf("CrowdSec alone waits for no apply: %v", err)
+	}
+	if later := bytes.Replace(raw, []byte(`"secret":"ck"`), []byte(`"secret":"ck","version":"7","updatedAt":"2026-12-31T00:00:00Z"`), 1); bytes.Equal(later, raw) || !bytes.Equal(realized(later), realized(raw)) {
+		t.Errorf("the key's version waits for an apply: %s", raw)
 	}
 	mustRun(t, &s, `{"operations":[`+settings(crowdsec(false, map[string]any{}))+`]}`)
 	if c := s.Config.PfBlockerNG.IPSettings.CrowdSec; c.Enabled || s.Secrets.Scopes["core"]["ck"].Value != "hunter2" {

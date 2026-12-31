@@ -1395,6 +1395,13 @@ func TestCrowdSec(t *testing.T) {
 	if parse(with).Revision != parse(plain).Revision {
 		t.Error("the revision follows CrowdSec's settings")
 	}
+	other, err := Read(json.RawMessage(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"crowdsec":{"enabled":true,"url":"http://other.example","key":{"secret":"ck","version":"9"}},`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, _ := other.File(secrets, DNSOff); parse(changed).Revision != parse(plain).Revision || changed == with {
+		t.Error("another address or key is another revision, or no other file")
+	}
 	// One that is saved and off gives Core neither its address nor its key, and waits for no secret.
 	off, err := Read(json.RawMessage(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"crowdsec":{"enabled":false,"url":"http://c.example","key":{"secret":"ck"}},`, 1)))
 	if err != nil {

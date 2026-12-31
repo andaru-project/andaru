@@ -1280,6 +1280,12 @@ describe('PfbIPScreen', () => {
     expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
     const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
     const url = () => screen.getByRole('textbox', { name: 'Server address' });
+    // A key alone is not dropped without a word.
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: 'hunter2' } });
+    save();
+    await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
+    fireEvent.change(screen.getByLabelText('Bouncer key'), { target: { value: '' } });
+    expect(screen.getByText(/^A Permit group wins over CrowdSec/)).toBeInTheDocument();
     fireEvent.click(on);
     save();
     await waitFor(() => expect(url()).toHaveAccessibleDescription(expect.stringContaining('Enter the server\'s address.')));
@@ -1306,10 +1312,10 @@ describe('PfbIPScreen', () => {
     crowdsec = { running: true, pulledAt: null, failedAt: null, bannedV4: 0, bannedV6: 0 };
     refresh();
     expect(await screen.findByText('Nothing was read from the server yet.')).toBeInTheDocument();
-    crowdsec = { running: true, pulledAt: '2026-12-21T09:00:00Z', failedAt: '2026-12-21T08:30:00Z', bannedV4: 12, bannedV6: 3 };
+    crowdsec = { running: true, pulledAt: '2026-12-21T09:00:00Z', failedAt: '2026-12-21T08:30:00Z', bannedV4: 1204, bannedV6: 3 };
     refresh();
     expect(await screen.findByText(/^The banned addresses were last read from the server at 2026-12-21 09:00/)).toBeInTheDocument();
-    expect(screen.getByText('Blocked now: 12 IPv4 and 3 IPv6 entries.')).toBeInTheDocument();
+    expect(screen.getByText('Entries blocked now: 1,204 IPv4, 3 IPv6.')).toBeInTheDocument();
     expect(screen.queryByText(/failed/)).toBeNull(); // a failure before the last read is over
     crowdsec = { ...crowdsec, failedAt: '2026-12-21T09:30:00Z' };
     refresh();

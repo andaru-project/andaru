@@ -4148,6 +4148,7 @@ export interface CatalogArgs {
   "pfb.crowdsec.key": Record<never, never>;
   "pfb.crowdsec.on": Record<never, never>;
   "pfb.crowdsec.onAlone": { place: string | number };
+  "pfb.crowdsec.order": Record<never, never>;
   "pfb.crowdsec.save": Record<never, never>;
   "pfb.crowdsec.state.banned": { v4: string | number; v6: string | number };
   "pfb.crowdsec.state.failed": { time: string | number };

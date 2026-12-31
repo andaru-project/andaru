@@ -549,6 +549,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
             <Title order={3} size="h5" id="pfb-crowdsec">{t('pfb.crowdsec.title')}</Title>
             <Text size="sm" c="dimmed">{t('pfb.crowdsec.intro')}</Text>
             <Text size="sm">{t('pfb.crowdsec.elsewhere')}</Text>
+            <Text size="sm" c="dimmed">{t('pfb.crowdsec.order')}</Text>
             <Toggle readOnly={!canWrite} label={t('pfb.crowdsec.on')} checked={draft.enabled} error={err('crowdsec/enabled') ?? err('crowdsec')} onChange={(enabled) => patch({ enabled })} />
             <TextInput label={t('pfb.crowdsec.url')} description={t('pfb.crowdsec.url.help')} type="url" autoComplete="off" maxLength={512} classNames={{ input: 'mono-input' }} value={draft.url} error={err('crowdsec/url')}
               onChange={(e) => patch({ url: e.currentTarget.value })} />
