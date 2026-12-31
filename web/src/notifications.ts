@@ -365,7 +365,7 @@ export function resumeNotificationToast(id: number | string) {
   scheduleToastDismiss(toast.id, toast.severity);
 }
 
-// holdNotificationToasts stops the time of the toasts there are, as a panel or a dialog now hides them.
+// holdNotificationToasts stops the time of the toasts there are, as a panel, a dialog or a phone's navigation now hides them.
 export function holdNotificationToasts() {
   for (const toast of currentToasts) clearToastTimer(toast.id);
 }

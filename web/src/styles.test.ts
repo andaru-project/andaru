@@ -110,13 +110,17 @@ it('shows no toast over a side panel, a dialog or a phone\'s navigation', () => 
 
 // At the top right a toast would cover the open account menu, and a phone's navigation.
 it('shows a toast below the header, and under its menus and the navigation', () => {
-  const stack = /\n\.notification-toast-stack \{[^}]*\}/.exec(read('src/styles.css'))?.[0];
+  const rule = (name: string) => new RegExp(String.raw`\n\.${name} \{[^}]*\}`).exec(read('src/styles.css'))?.[0];
+  const stack = rule('notification-toast-stack');
+  const place = rule('notification-toasts');
   expect(stack).toMatch(/margin-left: auto;\s*max-width: 24rem;/);
-  expect(stack).toMatch(/\n  left: var\(--mantine-spacing-md\);/);
-  expect(stack).toMatch(/\n  right: var\(--mantine-spacing-md\);/);
-  expect(stack).toMatch(/top: calc\(var\(--app-shell-header-height\)/);
+  expect(stack).toMatch(/\n  left: 0;[^}]*\n  position: absolute;\n  right: 0;/);
+  expect(read('src/styles.css')).toMatch(/\n@media \(max-width: 37\.4375em\) \{\s*\.notification-toast-stack \{\s*max-width: none;/);
+  // Beside the link, a press does nothing.
+  expect(rule('notification-toast-open')).toMatch(/align-self: flex-start;/);
+  expect(place).toMatch(/\n  height: 0;[^}]*\n  position: sticky;\n  top: calc\(var\(--app-shell-header-height\)/);
   const app = /--mantine-z-index-app: (\d+)/.exec(readFileSync('node_modules/@mantine/core/styles.css', 'utf8'))?.[1];
-  expect(Number(/z-index: (\d+)/.exec(stack ?? '')?.[1])).toBeLessThan(Number(app));
+  expect(Number(/z-index: (\d+)/.exec(place ?? '')?.[1])).toBeLessThan(Number(app));
 });
 
 // Mantine gives the scrollbar of a table the layer 1001, above a panel's header and its Cancel and Save.

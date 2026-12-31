@@ -1083,20 +1083,33 @@ main h2:focus-visible {
   white-space: pre-wrap;
 }
 
-/* Live notification toast stack: strict-CSP safe, below the header, severity accent along the left edge. */
+/* Live notification toast stack: strict-CSP safe, severity accent along the left edge. It has no height and
+   takes no gap in the page, and stays below the header when the page is scrolled. */
+.notification-toasts {
+  height: 0;
+  margin-bottom: calc(-1 * var(--mantine-spacing-md));
+  position: sticky;
+  top: calc(var(--app-shell-header-height) + var(--mantine-spacing-xs));
+  /* Below the header and its menus, which are at 100 and above. */
+  z-index: 95;
+}
+
 .notification-toast-stack {
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
-  left: var(--mantine-spacing-md);
+  left: 0;
   margin-left: auto;
   max-width: 24rem;
   pointer-events: none;
-  position: fixed;
-  right: var(--mantine-spacing-md);
-  top: calc(var(--app-shell-header-height) + var(--mantine-spacing-xs));
-  /* Below the header and its menus, which are at 100 and above. */
-  z-index: 95;
+  position: absolute;
+  right: 0;
+}
+
+@media (max-width: 37.4375em) {
+  .notification-toast-stack {
+    max-width: none;
+  }
 }
 
 /* Not over a side panel or a dialog, whose buttons it would cover (andaru#954). */

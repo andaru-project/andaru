@@ -177,7 +177,7 @@ it('dismisses toasts via close button, auto-dismiss timeout (pausing on hover/fo
   act(() => { pushNotificationToast({ id: 'test-1', severity: 'info', subject: 'Manual close test', link: '/changes' }); });
   fireEvent.click(screen.getByRole('button', { name: 'Close notification: Manual close test' }));
   expect(screen.queryByRole('region', { name: 'Live notifications' })).not.toBeInTheDocument();
-  expect(screen.getByTestId('location')).toHaveTextContent('/');
+  expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
 
   // A blank subject names the toast by its severity.
   act(() => { pushNotificationToast({ id: 'test-2', severity: 'warning', subject: ' \n ', detail: '  ' }); });
@@ -216,7 +216,7 @@ it('keeps toasts for after an open side panel, with their whole time', async () 
 
 it('keeps toasts for after a phone\'s open navigation, which covers them', async () => {
   const nav = document.body.appendChild(document.createElement('div'));
-  onTestFinished(() => { nav.remove(); vi.unstubAllGlobals(); });
+  onTestFinished(() => { nav.remove(); });
   nav.className = 'app-shell';
   const wide = window.matchMedia('');
   let phone = true;
@@ -235,8 +235,9 @@ it('keeps toasts for after a phone\'s open navigation, which covers them', async
   act(() => { vi.advanceTimersByTime(6_000); });
   expect(document.querySelector('.notification-toast-stack')).toBeNull();
   // A turned tablet keeps the mark of the open navigation, which covers nothing on a wide screen.
-  act(() => { pushNotificationToast({ id: 31, severity: 'info', subject: 'On a tablet' }); });
   await act(async () => { nav.dataset.navOpen = 'true'; });
+  act(() => { pushNotificationToast({ id: 31, severity: 'info', subject: 'On a tablet' }); });
+  act(() => { vi.advanceTimersByTime(60_000); });
   turn(false);
   act(() => { vi.advanceTimersByTime(5_000); });
   turn(true);

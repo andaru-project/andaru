@@ -153,7 +153,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
 
     if (!useBrowser && !prefs.toasts) return;
 
-    // The critical ones go into the capped batch first. Iterate it oldest-to-newest so newest lands last in the toast stack.
+    // The critical ones go into the capped batch first. Iterate it oldest-to-newest: the stack shows the newest first.
     const limit = useBrowser ? maxBrowserBatch : maxVisibleToasts;
     const isCritical = (item: Notification) => item.severity === 'critical';
     const chosen = [...changed.filter(isCritical), ...changed.filter((item) => !isCritical(item))].slice(0, limit);
@@ -185,7 +185,7 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
   const shownToasts = [...politeToasts, ...assertiveToasts].reverse();
 
   return (
-    <>
+    <div className="notification-toasts">
       {/* Persistent visually-hidden live regions ensure AT announces every new toast without reading CloseButton labels. */}
       <VisuallyHidden component="div" aria-live="polite" aria-atomic="false">
         {politeToasts.map((toast) => <div key={toast.id}>{toastAnnouncement(toast)}</div>)}
@@ -253,6 +253,6 @@ export function NotificationToaster({ notifications, hostname }: NotificationToa
           ))}
         </section>
       )}
-    </>
+    </div>
   );
 }
