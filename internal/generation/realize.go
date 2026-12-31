@@ -1245,7 +1245,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		}
 	}
 	// Each candidate fallback tries has a verb's time of its own: a slow previous generation leaves last-known-good
-	// its chance. Both fit in realize's RuntimeMaxSec.
+	// its chance. Both fit in the engine's rollbackRuntime.
 	ctx, cancel := context.WithTimeout(ctx, 2*verbLimit)
 	defer cancel()
 	dir := r.dir()

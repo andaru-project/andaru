@@ -349,7 +349,11 @@ func (h *appliesHandler) stageAuthorizationTransition(ctx context.Context, id in
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	return generation.Observe(ctx, h.dir, func(generation.Observation) error {
+	return generation.Observe(ctx, h.dir, func(observed generation.Observation) error {
+		// The deadline's rollback may have ended the apply since the caller read it: nothing would remove the transition.
+		if phase == authz.TransitionConfirm && !sameGenerationPointer(observed.Pending, &id) {
+			return fmt.Errorf("stage the confirmation of %d: %w", id, generation.ErrWrongState)
+		}
 		lock, err := authz.Acquire(ctx, h.stateDir)
 		if err != nil {
 			return err
@@ -903,7 +907,8 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 				writeMessage(w, r, http.StatusForbidden, "NEW_ADMIN_SESSION_REQUIRED", msg.New(applyNewAdminSessionRequired))
 				return
 			}
-			if err != nil {
+			// The apply is over: the helper changes nothing then, and the answer below says how it ended.
+			if err != nil && !errors.Is(err, generation.ErrWrongState) {
 				h.unavailable(w, r, "authorize generation confirmation", err)
 				return
 			}

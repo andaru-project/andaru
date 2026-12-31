@@ -292,7 +292,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "confirm":
 		err = verbs.Confirm(ctx, id)
 	case "boot":
-		// Past the privilege check; a failed move never fails boot.
+		// Past the privilege check; a failed move never fails boot. First, as a boot cut short must not leave the engine
+		// without its administrator: on a box that was set up, this is one lookup.
 		if err := moveSeed(*stateDir); err != nil {
 			fmt.Fprintln(stderr, "install seed not moved:", err)
 		}
