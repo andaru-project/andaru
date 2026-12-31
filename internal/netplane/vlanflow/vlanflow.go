@@ -270,9 +270,15 @@ func Analyze(state *store.NetworkState, g topology.Graph) Flow {
 		a.edges = append(a.edges, e)
 		ends := []portKey{{e.FromID, e.FromLink}, {e.ToID, e.ToLink}}
 		for k, p := range ends {
-			a.infra[p] = true
+			// A port that only the other device calls a link may have clients: it stays an access port.
+			linked := e.ReportedBy == "" || e.ReportedBy == p.dev
+			if linked {
+				a.infra[p] = true
+			}
 			for _, m := range a.portNames(p.dev, p.link) {
-				a.infra[portKey{p.dev, m}] = true
+				if linked {
+					a.infra[portKey{p.dev, m}] = true
+				}
 				if e.Kind != topology.EdgeWirelessUplink {
 					a.peerOf[portKey{p.dev, m}] = ends[1-k]
 				}
@@ -691,7 +697,8 @@ func hopState(from, to Mode) HopState {
 	return HopMismatch
 }
 
-// leaks flags wired links whose two ends both report a PVID and disagree.
+// leaks flags wired links whose two ends both report a PVID and disagree. It is a warning when one device alone
+// reports the link, as there may be none.
 func (a *analyzer) leaks() []Finding {
 	out := []Finding{}
 	pvidList := func(m membership) []int {
@@ -705,6 +712,10 @@ func (a *analyzer) leaks() []Finding {
 			continue
 		}
 		from, to := a.port(e.FromID, e.FromLink), a.port(e.ToID, e.ToLink)
+		severity := SeverityCrit
+		if e.ReportedBy != "" {
+			severity = SeverityWarn
+		}
 		type vlanPair struct{ lo, hi int }
 		seen := map[vlanPair]bool{}
 		for _, end := range []struct {
@@ -735,7 +746,7 @@ func (a *analyzer) leaks() []Finding {
 				}
 				seen[pair] = true
 				out = append(out, Finding{
-					Kind: FindingLeak, Severity: SeverityCrit, VLANs: []int{fp, tp}, EdgeID: e.ID,
+					Kind: FindingLeak, Severity: severity, VLANs: []int{fp, tp}, EdgeID: e.ID,
 					DeviceID: e.FromID, Link: e.FromLink, PeerID: e.ToID, PeerLink: e.ToLink, Stranded: []string{},
 				}.with(msg.New(vlanflowUntaggedLeak).
 					With(map[string]any{"vlan": fp, "device": a.name(e.FromID), "link": e.FromLink, "peerVlan": tp,

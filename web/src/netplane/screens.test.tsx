@@ -1186,6 +1186,22 @@ describe('the first read of the fleet', () => {
     expect(screen.getByText('All VLANs clean')).toBeInTheDocument();
   });
 
+  it('says on the VLAN flow page which device alone reports a link of the VLAN, or of the finding', () => {
+    const hop: VLANFlowHop = { edge_id: 'e1', from_id: 'a', to_id: 'b', kind: 'ethernet', from_mode: 'tagged', to_mode: 'tagged', state: 'carried', from_tagged: [], to_tagged: [] };
+    const vlan = { id: 10, name: '', gateways: [], devices: ['a', 'b'], reached: [], access_ports: [], ssids: [], clients: 0, hops: [hop] };
+    const edge: TopologyEdge = { id: 'e1', from_id: 'a', from_link: 'p1', to_id: 'b', to_link: 'p5', kind: 'ethernet', evidence: 'lldp', confidence: 0.7, reported_by: 'a', member_links: [] };
+    const show = (edges: TopologyEdge[], findings: VLANFlowFinding[] = []) => {
+      cleanup();
+      wrap(<VlanFlowScreen flow={{ ...emptyFlow, vlans: [vlan], findings }} state={emptyState} topology={{ ...emptyTopology, edges }} devicesById={new Map()} vlansById={new Map()} vlanColors={new Map()} />);
+      return screen.queryAllByText(/reports this link/).map((e) => e.textContent);
+    };
+    const other = { ...edge, id: 'e2', from_link: 'p2', to_link: 'p6' };
+    expect(show([{ ...edge, reported_by: undefined }, other])).toEqual([]);
+    expect(show([edge, other])).toEqual(['a:p1 ↔ b:p5: Only a reports this link.']);
+    const leak: VLANFlowFinding = { kind: 'leak', severity: 'warn', vlans: [10, 20], edge_id: 'e2', device_id: 'a', link: 'p2', peer_id: 'b', peer_link: 'p6', message: 'They mix', stranded: [] };
+    expect(show([edge, other], [leak])).toEqual(['a:p2 ↔ b:p6: Only a reports this link.']);
+  });
+
   it('calls a VLAN clean once it was read', async () => {
     const read = mount('/network/vlans/flow');
     await screen.findByLabelText('Loading the network');

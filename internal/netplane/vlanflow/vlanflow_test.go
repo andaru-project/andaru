@@ -165,6 +165,31 @@ func TestAnalyze(t *testing.T) {
 	}
 }
 
+func TestLinkOfOneReporter(t *testing.T) {
+	state, g := fixture()
+	ports := func(f Flow) (out []string) {
+		for _, p := range vlan(t, f, 20).AccessPorts {
+			out = append(out, p.DeviceID+":"+p.Link)
+		}
+		return out
+	}
+	leak := func(f Flow) Severity {
+		return f.Findings[slices.IndexFunc(f.Findings, func(x Finding) bool { return x.Kind == FindingLeak })].Severity
+	}
+	if f := Analyze(state, g); len(ports(f)) != 0 || leak(f) != SeverityCrit {
+		t.Errorf("both report it: access ports = %v, leak = %s", ports(f), leak(f))
+	}
+	g.Edges[2].ReportedBy = "core"
+	f := Analyze(state, g)
+	if !slices.Equal(ports(f), []string{"poe:port1"}) || leak(f) != SeverityWarn {
+		t.Errorf("only core reports it: access ports = %v, leak = %s", ports(f), leak(f))
+	}
+	// The port of the device that reports the link is still one.
+	if p := vlan(t, f, 10).AccessPorts; len(p) != 1 || p[0].Link != "lan5" {
+		t.Errorf("access ports of VLAN 10 = %+v", p)
+	}
+}
+
 func TestHopState(t *testing.T) {
 	for _, c := range []struct {
 		from, to Mode
