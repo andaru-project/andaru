@@ -1,0 +1,16 @@
+# Release notes
+
+What a user has to know before updating, or notices after it: something to check or change first, an apply that is now
+refused, a feature that is new, gone or works differently since the last release. Pull requests add it under
+"Next release". For a release, a pull request gives that section the release's version as its heading (`## 1.2.3`), and
+the release workflow publishes the section.
+
+## Next release
+
+**Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
+
+In recursive mode, pfBlockerNG's pfB-DNS now answers DNS, and Unbound resolves for it. DNS in this mode does not answer while pfblockerng-core.service is not running, and a notification says so. Forward mode still uses Unbound alone.
+
+In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
+
+In recursive mode, no change can be applied either while a segment of the DNS service has only link-local (169.254.x.x) IPv4 addresses. Add another IPv4 address to the segment, uncheck it under Network > DNS, or choose "Forward to upstreams".

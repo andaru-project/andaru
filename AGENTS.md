@@ -23,6 +23,12 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
   Checks still running, so not queued yet: `gh pr merge N --disable-auto`.
 - **Never pass `--admin`:** it lands past the queue. Only the owner does that, in an emergency.
 
+## Release notes
+
+A pull request that changes what a user has to do before an update, or notices after it, adds that to "Next release" in
+`RELEASE-NOTES.md`, in plain sentences for users, and creates the section when the last release took it. What only
+exists since the last release has no note when it changes again.
+
 ## Localization
 
 Every text a person reads is translatable ([design](docs/superpowers/specs/2026-12-01-localization-design.md)).
