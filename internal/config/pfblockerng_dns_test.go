@@ -45,7 +45,7 @@ func pfbDNSFixture(t *testing.T, feeds []any, lists ...any) map[string]any {
 }
 
 func TestPfBlockerNGDNSAccepted(t *testing.T) {
-	feeds := []any{pfbTypedMap(nil), pfbNamesMap(map[string]any{"credential": pfbCreds, "passwordField": "token", "script": pfbPre})}
+	feeds := []any{pfbTypedMap(nil), pfbNamesMap(map[string]any{"credential": pfbCreds, "passwordField": "token", "script": "dnsbl_pre_pfB_PhishTank.star"})}
 	got := accepted(t, pfbDNSFixture(t, feeds,
 		pfbDNSListMap(map[string]any{"id": pfbDNSList2, "name": strings.Repeat("a", 64), "entries": []any{pfbDNSEntryMap(pfbTyped, "noAaaa"), pfbDNSEntryMap(pfbNames, "permit")}}),
 		// One feed may be in several lists, and a list that is off may be empty.
@@ -92,7 +92,12 @@ func TestPfBlockerNGDNSRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { refusedKey(t, pfbDNSFixture(t, c.feeds, c.lists...), c.path, c.key) })
 	}
+	// Core has the scripts of the two kinds of feed apart.
+	refusedKey(t, pfbDNSFixture(t, []any{pfbNamesMap(map[string]any{"script": pfbPre})}), feed+"/script", pfblockerngScriptKind)
 	d := pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["ipFeeds"] = []any{pfbFeedMap(map[string]any{"script": "dnsbl_pre_pfB_PhishTank.star"})}
+	refusedKey(t, d, "/pfblockerng/ipFeeds/0/script", pfblockerngScriptKind)
+	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["scripts"].([]any)[0].(map[string]any)["name"] = "dnsbl_pre_PFB_mine.star"
 	_, err := decodeMap(t, d)
 	if ve, _ := err.(validationError); !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Key == string(pfblockerngScriptReserved) }) {
@@ -101,7 +106,7 @@ func TestPfBlockerNGDNSRefused(t *testing.T) {
 }
 
 // A batch makes a DNS list with a feed of its own, in a place of the order, and neither the feed nor its credentials go while they
-// are used. A change that only a list that is on makes waits for an apply.
+// are used.
 func TestPfBlockerNGDNSChanges(t *testing.T) {
 	s := seededState(t)
 	value := func(v map[string]any) string {

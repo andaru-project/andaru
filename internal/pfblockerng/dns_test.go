@@ -193,3 +193,44 @@ func TestRealCoreDNSLists(t *testing.T) {
 		}
 	}
 }
+
+// The credentials and scripts of a feed of a DNS list are Core's as those of an IP list's are, and an Update follows them.
+func TestDNSFeedCredentialsAndScripts(t *testing.T) {
+	const d = `{"pfblockerng":{"dnsFeeds":[{"id":"1","name":"a","kind":"download","source":"https://x.example/{key}","state":"enabled","credential":"fcr_1","script":"lsc_1"}],
+		"dnsLists":[{"id":"dnl_1","name":"A","enabled":true,"entries":[{"kind":"feed","ref":"1","enabled":true,"action":"deny"}]}],
+		"credentials":[{"id":"fcr_1","name":"mine","secrets":{"key":{"secret":"k","version":"1"}}}],
+		"scripts":[{"id":"lsc_1","name":"dnsbl_pre_mine.star","content":"first"}]}}`
+	file := func(d string) (*Settings, uint64) {
+		s, err := Read(json.RawMessage(d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, _ := s.File(nil, DNSForward)
+		f, err := ReadFile([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, f.Revision
+	}
+	s, was := file(d)
+	doc := s.document(func(string) string { return "" }, DNSForward)
+	if f := doc["feeds/dnsbl"]["feeds"].([]any)[0].(map[string]any); f["credential"] != "mine" || f["preScript"] != "dnsbl_pre_mine.star" {
+		t.Errorf("%v", f)
+	}
+	if len(doc["credentials"]["sets"].([]any)) != 1 || len(s.Refs()) != 1 {
+		t.Errorf("%v %v", doc["credentials"], s.Refs())
+	}
+	for _, change := range [][2]string{{`"first"`, `"second"`}, {`"version":"1"`, `"version":"2"`}} {
+		if _, now := file(strings.Replace(d, change[0], change[1], 1)); now == was {
+			t.Errorf("the revision does not follow %s", change[0])
+		}
+	}
+}
+
+// No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
+func TestDNSFailuresAreNotShared(t *testing.T) {
+	why := msg.New(failedOther)
+	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+		t.Errorf("%+v", failed)
+	}
+}

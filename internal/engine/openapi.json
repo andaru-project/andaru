@@ -10393,7 +10393,7 @@
     "/api/v1/config/pfblockerng/scripts": {
       "get": {
         "operationId": "listPfBlockerNGScripts",
-        "description": "The administrator's own list scripts, in Starlark. The name is a script's file name: ip_pre_….star, and not ip_pre_pfB_…, which is kept for the scripts that pfBlockerNG ships. It reads a feed as it is downloaded. A feed of a list names a script by its ID, and another script loads it by its name. At most 32, of 64 Ki characters each.",
+        "description": "The administrator's own list scripts, in Starlark. The name is a script's file name: ip_pre_….star for the feeds of IP lists and dnsbl_pre_….star for those of DNS lists, and neither ip_pre_pfB_… nor dnsbl_pre_pfB_…, which are kept for the scripts that pfBlockerNG ships. It reads a feed as it is downloaded. A feed of a list names a script by its ID, and another script loads it by its name. At most 32, of 64 Ki characters each.",
         "responses": {
           "400": {
             "description": "Structured failure; no secret values",

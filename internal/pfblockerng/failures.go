@@ -255,6 +255,9 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	}
 	var out []ListFailure
 	for _, f := range failures {
+		if f.resource == "dnsbl/feeds" || f.resource == "dnsbl/snapshot" {
+			continue // of the DNS lists, which the status does not have yet
+		}
 		of, ok := lists[f.resource]
 		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "ip-aggregate", "ip-set"}, kind) {
 			continue // of a list, a feed or a class that is off or gone, which the next Update sees

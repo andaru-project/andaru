@@ -554,21 +554,26 @@ func (s *Settings) path(field string) string {
 	const section = "/pfblockerng"
 	if m := coreItem.FindStringSubmatch(field); m != nil {
 		// The document has the feeds and the lists of each family apart.
-		kind, families, fields, itemFields := "ipFeeds", []string{}, feedFields, headerFields
-		feeds := s.IPFeeds
-		if m[1] == familyDNS {
-			kind, feeds = "dnsFeeds", s.DNSFeeds
-		}
-		for _, f := range feeds {
-			families = append(families, f.Family)
-		}
+		var kind string
+		var families []string
+		fields, itemFields := feedFields, headerFields
 		if m[2] == "groups" {
-			kind, families, fields, itemFields = "ipLists", nil, groupFields, entryFields
+			fields, itemFields = groupFields, entryFields
+		}
+		switch dns := m[1] == familyDNS; {
+		case dns && m[2] == "groups":
+			kind, families = "dnsLists", slices.Repeat([]string{familyDNS}, len(s.DNSLists))
+		case dns:
+			kind, families = "dnsFeeds", slices.Repeat([]string{familyDNS}, len(s.DNSFeeds))
+		case m[2] == "groups":
+			kind = "ipLists"
 			for _, l := range s.IPLists {
 				families = append(families, l.Family)
 			}
-			if m[1] == familyDNS {
-				kind, families = "dnsLists", slices.Repeat([]string{familyDNS}, len(s.DNSLists))
+		default:
+			kind = "ipFeeds"
+			for _, f := range s.IPFeeds {
+				families = append(families, f.Family)
 			}
 		}
 		left, err := strconv.Atoi(m[3])

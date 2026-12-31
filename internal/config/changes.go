@@ -1451,15 +1451,6 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 			}
 		}
 	}
-	resolveEntries := func() {
-		if entries, ok := v["entries"].([]any); ok {
-			for _, e := range entries {
-				if m, ok := e.(map[string]any); ok {
-					resolve(m, "ref")
-				}
-			}
-		}
-	}
 	switch col {
 	case CollectionAddressAliases, CollectionPortAliases:
 		resolveAll(v, "members")
@@ -1505,7 +1496,7 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 				resolve(family, "segment")
 			}
 		}
-	case CollectionPfBlockerNGIPLists:
+	case CollectionPfBlockerNGIPLists, CollectionPfBlockerNGDNSLists:
 		for _, side := range []string{"inbound", "outbound"} {
 			if m, ok := v[side].(map[string]any); ok {
 				resolveAll(m, "zones")
@@ -1513,9 +1504,13 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 				resolveAll(m, "ports")
 			}
 		}
-		resolveEntries()
-	case CollectionPfBlockerNGDNSLists:
-		resolveEntries()
+		if entries, ok := v["entries"].([]any); ok {
+			for _, e := range entries {
+				if m, ok := e.(map[string]any); ok {
+					resolve(m, "ref")
+				}
+			}
+		}
 	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGDNSFeeds:
 		resolve(v, "credential")
 		resolve(v, "script")

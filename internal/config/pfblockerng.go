@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -36,6 +37,7 @@ const (
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
+	pfblockerngScriptKind         msg.Key = "config.pfblockerng.scriptKind"
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
 	pfblockerngScriptByID         msg.Key = "config.pfblockerng.scriptByID"
 	pfblockerngASNRange           msg.Key = "config.pfblockerng.asnRange"
@@ -366,10 +368,10 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		sets[c.ID] = c
 	}
 	clear(seen)
-	scripts := map[string]bool{}
+	scripts := map[string]string{} // the file names, by ID and by themselves
 	for i, s := range s.Scripts {
 		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
-		scripts[s.ID], scripts[s.Name] = true, true
+		scripts[s.ID], scripts[s.Name] = s.Name, s.Name
 		if name := strings.ToLower(s.Name); strings.HasPrefix(name, "ip_pre_pfb_") || strings.HasPrefix(name, "dnsbl_pre_pfb_") { // Core refuses to save it
 			bad(fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(pfblockerngScriptReserved))
 		}
@@ -385,7 +387,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		p := fmt.Sprintf("/pfblockerng/ipFeeds/%d", i)
 		unique(p, f.identity, f.Family+" "+f.Name)
 		feeds[f.ID] = f
-		validatePfbFeed(p, f, scripts, sets, bad)
+		validatePfbFeed(p, f, "ip_pre_", scripts, sets, bad)
 	}
 	clear(seen)
 	for i := range s.IPLists {
@@ -455,13 +457,13 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		}
 	}
 	clear(seen)
-	clear(feeds)
+	dnsFeeds := map[string]bool{}
 	for i := range s.DNSFeeds {
 		f := &s.DNSFeeds[i]
 		p := fmt.Sprintf("/pfblockerng/dnsFeeds/%d", i)
 		unique(p, f.identity, f.Name)
-		feeds[f.ID] = f
-		validatePfbFeed(p, f, scripts, sets, bad)
+		dnsFeeds[f.ID] = true
+		validatePfbFeed(p, f, "dnsbl_pre_", scripts, sets, bad)
 	}
 	clear(seen)
 	for i, l := range s.DNSLists {
@@ -474,7 +476,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		for j, e := range l.Entries {
 			if held[e.Ref] {
 				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngEntryTwice))
-			} else if feeds[e.Ref] == nil {
+			} else if !dnsFeeds[e.Ref] {
 				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngFeedUnknown))
 			}
 			held[e.Ref] = true
@@ -491,7 +493,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 }
 
 // validatePfbFeed checks a feed's own fields against the scripts and the sets of credentials that there are.
-func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[string]*pfbCredentials, bad func(string, *msg.Error)) {
+func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]string, sets map[string]*pfbCredentials, bad func(string, *msg.Error)) {
 	if a, err := netip.ParseAddr(f.DownloadFrom); f.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 		bad(p+"/downloadFrom", msg.New(policyAddressExpected))
 	} else if a.IsValid() && a.Unmap().IsUnspecified() {
@@ -504,10 +506,12 @@ func validatePfbFeed(p string, f *pfbFeed, scripts map[string]bool, sets map[str
 		bad(p+"/allowOldTls", msg.New(pfblockerngCredentialNeedsTLS))
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
-	case own && scripts[f.Script]:
+	case own && scripts[f.Script] != "":
 		bad(p+"/script", msg.New(pfblockerngScriptByID).With(map[string]any{"script": f.Script}))
-	case f.Script != "" && !own && !scripts[f.Script]:
+	case f.Script != "" && !own && scripts[f.Script] == "":
 		bad(p+"/script", msg.New(pfblockerngScriptUnknown))
+	case f.Script != "" && !strings.HasPrefix(cmp.Or(scripts[f.Script], f.Script), prefix): // Core has the scripts of each kind apart
+		bad(p+"/script", msg.New(pfblockerngScriptKind).With(map[string]any{"prefix": prefix}))
 	}
 	if f.Credential != "" && sets[f.Credential] == nil {
 		bad(p+"/credential", msg.New(pfblockerngCredentialUnknown))

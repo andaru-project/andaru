@@ -4904,6 +4904,12 @@
           "$ref": "#/$defs/pfbListStored"
         },
         {
+          "$ref": "#/$defs/pfbDNSFeedStored"
+        },
+        {
+          "$ref": "#/$defs/pfbDNSListStored"
+        },
+        {
           "$ref": "#/$defs/pfbScriptStored"
         },
         {

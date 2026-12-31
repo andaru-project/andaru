@@ -287,7 +287,6 @@ func TestListsSettingsFile(t *testing.T) {
 	finding("no management segment", open, "MANAGEMENT_REQUIRED", "/management")
 }
 
-// A section with no list that is on renders what no section does.
 // A DNS list works only while pfB-DNS answers DNS. Without it the configuration still applies, with a warning.
 func TestDNSListsWithoutDNS(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -311,6 +310,7 @@ func TestDNSListsWithoutDNS(t *testing.T) {
 	}
 }
 
+// A section with no list that is on renders what no section does.
 func TestListsOff(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{}}]}`)
 	if in.Lists != nil || !reflect.DeepEqual(render(t, in), render(t, fixture(t, "filter-two-zones"))) {

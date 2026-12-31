@@ -360,15 +360,12 @@ func (s *Settings) File(secrets map[string]secret.SecretValue, dns DNS) (content
 	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
 	// a feed that no list has and the hooks, Core reads at each Update. What pfB-DNS does, it follows at once, but Core makes
 	// the DNS lists only while it answers DNS.
-	used, answers := s.inUse(), DNSOff
-	if dns != DNSOff && s.blocksNames() {
-		answers = DNSRecursive // or any other mode: the lists are the same
-	}
+	used, blocks := s.inUse(), dns != DNSOff && s.blocksNames()
 	scripts := map[string]string{}
 	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, answers), used.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, DNSOff), blocks, used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
