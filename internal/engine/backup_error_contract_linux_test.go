@@ -206,3 +206,31 @@ func TestRestoreOptionsContract(t *testing.T) {
 		}
 	}
 }
+
+// The API's description states the limits of a restore that the engine holds it to.
+func TestDescribedRestoreLimits(t *testing.T) {
+	var document struct {
+		Components struct {
+			Schemas struct {
+				RestoreMultipart struct {
+					Properties struct {
+						Archive struct {
+							MaxLength int `json:"maxLength"`
+						} `json:"archive"`
+					} `json:"properties"`
+					Description string `json:"description"`
+				}
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
+		t.Fatal(err)
+	}
+	described := document.Components.Schemas.RestoreMultipart
+	if n := described.Properties.Archive.MaxLength; n != backup.MaxArchiveSize {
+		t.Errorf("an archive of %d bytes, not %d", n, backup.MaxArchiveSize)
+	}
+	if want := fmt.Sprintf(" %d bytes", MaxRestoreBody); !strings.Contains(described.Description, want) {
+		t.Errorf("%q does not state%s", described.Description, want)
+	}
+}

@@ -13279,10 +13279,10 @@
         "additionalProperties": false,
         "required": ["archive", "options"],
         "properties": {
-          "archive": {"type": "string", "contentEncoding": "binary", "maxLength": 18874368},
+          "archive": {"type": "string", "contentEncoding": "binary", "maxLength": 23068672},
           "options": {"$ref": "#/components/schemas/RestoreOptions", "description": "JSON part, at most 65536 bytes"}
         },
-        "description": "Exactly these two parts. Total HTTP body limit is 18956288 bytes; parts are held only in bounded memory."
+        "description": "Exactly these two parts. Total HTTP body limit is 23150592 bytes; parts are held only in bounded memory."
       },
       "BackupManifest": {
         "type": "object",

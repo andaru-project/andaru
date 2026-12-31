@@ -43,8 +43,9 @@ The writer creates a ZIP containing only:
 - `config.json`, always;
 - `users.json`, always;
 - `configuration-secrets.json` when the configuration-secret scope is included;
-- `user-credentials.json` when the user-credential scope is included (amended 2026-12-14 to match
-  `internal/backup/archive.go`, which writes five members at most).
+- `user-credentials.json` when the user-credential scope is included;
+- `netplane.json` when the devices that Netplane polls are included (amended 2026-12-31 to match
+  `internal/backup/archive.go`, which writes six members at most).
 
 Every archive includes the configuration and the users. `--include-secrets` adds configuration secrets and `--include-credentials` user credentials; either makes the entire ZIP an age-encrypted `.zip.age` file. Creation without them produces a secret-free `.zip`; do not add a separate encryption-options framework in this stage. Restore selects any of the included stores.
 
