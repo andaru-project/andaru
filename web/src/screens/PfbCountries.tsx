@@ -4,6 +4,7 @@ import type { ApiClient } from '../api';
 import { t } from '../i18n';
 import { continentName, countryGroups, countryName, countryNames } from '../pfbCountries';
 import { useResource } from '../useResource';
+import { ReloadButton } from './ReloadButton';
 
 // CountryPicker chooses countries: whole continents at once, or one by one below a continent or in a search. What is
 // chosen are always countries: a continent is only a way to them.
@@ -28,7 +29,7 @@ export function CountryPicker({ api, label, value, readOnly, error, onChange, on
         <Alert color="orange" role="alert" title={t('pfb.countries.unavailable')}>
           <Stack gap="xs" align="flex-start">
             {table.error}
-            <Button size="xs" variant="default" loading={table.loading} onClick={() => void table.reload()}>{t('pfb.countries.retry')}</Button>
+            <ReloadButton resource={table}>{t('pfb.countries.retry')}</ReloadButton>
           </Stack>
         </Alert>
       )}

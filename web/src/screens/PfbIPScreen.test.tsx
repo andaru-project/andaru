@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -1119,9 +1119,15 @@ describe('PfbIPScreen', () => {
     expect(drawer.getByText('No country chosen.')).toBeInTheDocument();
     // Nothing to search in.
     expect(drawer.queryByRole('searchbox', { name: 'Search countries' })).toBeNull();
+    // A browser takes the focus from a button that is disabled; jsdom does not.
+    const press = () => { const retry = drawer.getByRole('button', { name: 'Try again' }); act(() => retry.focus()); fireEvent.click(retry); act(() => retry.blur()); };
+    press();
+    await waitFor(() => expect(drawer.getByRole('button', { name: 'Try again' })).toHaveFocus());
     broken = false;
-    fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+    press();
     expect(await drawer.findByRole('button', { name: 'Europe (0 of 1)' })).toBeInTheDocument();
+    // The button is gone with its message: the drawer's title, not that of the page behind it.
+    await waitFor(() => expect(drawer.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 
   it('completes a continent without a code twice, and neither saves on Enter nor closes on Escape in the search', async () => {

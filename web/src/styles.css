@@ -1538,6 +1538,11 @@ main h2:focus-visible {
     position: relative;
   }
 
+  /* Its drop marker is a shadow, which goes. */
+  .widget[data-over] {
+    outline: 2px dashed Highlight;
+  }
+
   .np-alert-row:not(.crit, .warn) {
     border-left-color: Canvas;
   }

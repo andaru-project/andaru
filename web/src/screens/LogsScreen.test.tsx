@@ -5,7 +5,7 @@ import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { render, screen, waitFor, within } from '../test/render';
+import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
 import type { Session } from '../types';
 import { LogsScreen } from './LogsScreen';
@@ -463,6 +463,29 @@ it('reads the CAs again on a reload after they failed', async () => {
   const panel = screen.getByRole('region', { name: /Remote forwarding/ });
   await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Logging CA (CN=Logging CA)'));
   expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
+});
+
+it('keeps a failed read of the settings, and the focus on its Reload, until a read succeeds', async () => {
+  let answer: () => Response | Promise<Response> = () => jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } });
+  fetchRoutes({ '/api/v1/config/logs': () => answer() });
+  render(<main><MemoryRouter><LogsScreen api={new ApiClient()} session={session(['configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter></main>);
+  const failure = await screen.findByRole('alert', { name: 'Log settings request failed' });
+  // A browser takes the focus from a button that is disabled; jsdom does not.
+  const press = () => { const reload = within(failure).getByRole('button', { name: 'Reload' }); act(() => reload.focus()); fireEvent.click(reload); act(() => reload.blur()); };
+
+  let refuse: (response: Response) => void = () => {};
+  answer = () => new Promise<Response>((resolve) => { refuse = resolve; });
+  press();
+  await waitFor(() => expect(within(failure).getByRole('button', { name: 'Reload' })).toBeDisabled());
+  expect(failure).toBeInTheDocument();
+  refuse(jsonResponse(500, { error: { code: 'INTERNAL', message: 'Still unavailable.' } }));
+  await waitFor(() => expect(within(failure).getByRole('button', { name: 'Reload' })).toHaveFocus());
+  expect(failure).toHaveTextContent('Still unavailable.');
+
+  answer = () => jsonResponse(200, { value: {}, version: '2' });
+  press();
+  await waitFor(() => expect(failure).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
 });
 
 it('reads the CAs again on Try again, keeping the draft', async () => {

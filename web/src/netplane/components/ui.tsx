@@ -223,6 +223,7 @@ export function AlertRow({
       className={cls}
       style={onClick ? { cursor: 'pointer', ...style } : style}
       role={onClick ? 'button' : undefined}
+      aria-pressed={onClick ? selected : undefined}
       tabIndex={onClick ? 0 : undefined}
       onClick={onClick}
       onKeyDown={onClick ? onActivate(onClick) : undefined}

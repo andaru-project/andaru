@@ -204,6 +204,9 @@ describe('ZonesScreen', () => {
 
     // Keyboard ArrowRight moves selection from Violet to Indigo.
     const violetRadio = within(drawer).getByRole('radio', { name: 'Violet' });
+    // The mark of the chosen colour leaves the outline to the focus.
+    expect(violetRadio.style.boxShadow).not.toBe('');
+    expect(violetRadio.style.outline).toBe('');
     violetRadio.focus();
     await user.keyboard('{ArrowRight}');
     expect(within(drawer).getByRole('radio', { name: 'Indigo' })).toHaveAttribute('aria-checked', 'true');

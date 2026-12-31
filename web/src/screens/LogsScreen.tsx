@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
+import { ReloadButton } from './ReloadButton';
 import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
 import { trustableCertificates } from '../x509';
 
@@ -159,8 +160,8 @@ function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSe
   const read = useCallback(() => {
     const id = ++readId.current;
     setReading(true);
-    setReadFailure('');
-    api.logSettings().then((result) => { if (id === readId.current) setSaved(result); },
+    // What failed stays said until the answer, with its button and the focus on it.
+    api.logSettings().then((result) => { if (id === readId.current) { setSaved(result); setReadFailure(''); } },
       (error) => { if (id === readId.current) reportError(error, onSessionLost, setReadFailure); })
       .finally(() => { if (id === readId.current) setReading(false); });
     readCAs();
@@ -173,7 +174,7 @@ function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSe
     <>
       {readFailure && (
         <Alert color="red" role="alert" title={t('logs.settings.readFailed')}>
-          <Stack gap="xs"><Text size="sm">{readFailure}</Text><Group><Button size="xs" variant="default" loading={reading} onClick={read}>{t('common.reload')}</Button></Group></Stack>
+          <Stack gap="xs"><Text size="sm">{readFailure}</Text><Group><ReloadButton resource={{ loading: reading, reload: read }} /></Group></Stack>
         </Alert>
       )}
       <RetentionSettings {...panel} />
@@ -197,7 +198,7 @@ interface PanelProps {
 function ChangedElsewhere({ reading, onReload }: Pick<PanelProps, 'reading' | 'onReload'>) {
   return (
     <Alert color="yellow" role="alert" title={t('logs.settings.changedTitle')}>
-      <Stack gap="xs"><Text size="sm">{t('logs.settings.changedBody')}</Text><Group><Button size="xs" variant="default" loading={reading} onClick={onReload}>{t('common.reload')}</Button></Group></Stack>
+      <Stack gap="xs"><Text size="sm">{t('logs.settings.changedBody')}</Text><Group><ReloadButton resource={{ loading: reading, reload: onReload }} /></Group></Stack>
     </Alert>
   );
 }
@@ -568,7 +569,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
                       {casFailed && (
                         <Group gap="xs" wrap="nowrap">
                           <Text size="xs" c="dimmed" role="status">{t('logs.forwarding.casUnavailable')}</Text>
-                          <Button size="compact-xs" variant="default" loading={readingCAs} onClick={onRetryCAs}>{t('logs.forwarding.casRetry')}</Button>
+                          <ReloadButton size="compact-xs" resource={{ loading: readingCAs, reload: onRetryCAs }}>{t('logs.forwarding.casRetry')}</ReloadButton>
                         </Group>
                       )}
                     </Stack>
