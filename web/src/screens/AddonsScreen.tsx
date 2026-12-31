@@ -276,7 +276,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       })()}
 
       {catalogFailure && (
-        <Alert color="red" role="alert" title={t('addons.catalog.failed')}>{catalogFailure}</Alert>
+        <SaveAlert title={t('addons.catalog.failed')}>{catalogFailure}</SaveAlert>
       )}
       {actionError && <SaveAlert title={t('addons.action.failed')}>{actionError}</SaveAlert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}
