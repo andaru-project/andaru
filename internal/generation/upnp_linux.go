@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"syscall"
@@ -11,15 +12,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// FollowUPnPUplink calls lost each time the interface whose address miniupnpd offers loses an IPv4 address, until ctx
+// FollowUPnPUplink restarts miniupnpd each time the interface whose address it offers loses an IPv4 address, until ctx
 // ends. miniupnpd refuses every mapping from then on, also once the address is back, until it is restarted; its unit
 // holds the start until there is an address (UPnPListenWait).
-func FollowUPnPUplink(ctx context.Context, lost func(context.Context)) error {
+func FollowUPnPUplink(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	f, err := addressSocket()
 	if err != nil {
 		return err
 	}
-	return followUPnPUplink(ctx, f, lost)
+	return followUPnPUplink(ctx, f, run)
 }
 
 // addressSocket hears of every change of an IPv4 address.
@@ -35,7 +36,7 @@ func addressSocket() (*os.File, error) {
 	return os.NewFile(uintptr(s), "rtnetlink"), nil
 }
 
-func followUPnPUplink(ctx context.Context, f *os.File, lost func(context.Context)) error {
+func followUPnPUplink(ctx context.Context, f *os.File, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	defer f.Close()
 	defer context.AfterFunc(ctx, func() { _ = f.Close() })()
 	b := make([]byte, 1<<16)
@@ -54,7 +55,10 @@ func followUPnPUplink(ctx context.Context, f *os.File, lost func(context.Context
 			continue // no miniupnpd to restart
 		}
 		if uplink := upnpUplink(conf); uplink != "" && lostAddress(b[:n], uplink) {
-			lost(ctx)
+			// try-restart also restarts a unit that is still starting, and leaves a stopped one alone.
+			if _, err := run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", upnpUnit); err != nil && ctx.Err() == nil {
+				slog.Warn("miniupnpd is not restarted after its uplink lost an address", "component", "upnp", "error", err)
+			}
 		}
 	}
 }

@@ -7,6 +7,7 @@ After=andaru-network-boot.service systemd-networkd.service
 ConditionPathExists=/run/andaru-upnp/miniupnpd.conf
 # miniupnpd reads a listen interface's address once, as it starts. upnp-ready refuses the start until each interface has
 # exactly the addresses the file names, so a start races neither networkd nor an old address; it is tried again.
+# It also waits for an IPv4 address on the uplink: a miniupnpd started without one maps nothing, also once it is there.
 StartLimitIntervalSec=0
 
 [Service]

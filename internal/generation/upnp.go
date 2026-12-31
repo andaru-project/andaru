@@ -249,7 +249,7 @@ func upnpActive(ctx context.Context, run func(ctx context.Context, name string, 
 }
 
 // ClearUPnP restarts a running miniupnpd, which drops every mapping; its clients ask again. The restart is queued, not
-// waited for: a start that fails, or that its unit holds back for listen addresses (UPnPListenWait), shows in the
+// waited for: a start that fails, or that its unit holds back for addresses (UPnPListenWait), shows in the
 // status.
 func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) error {
 	if active, err := upnpActive(ctx, run); err != nil {
@@ -257,7 +257,7 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 	} else if !active {
 		return errors.New("miniupnpd is not running")
 	}
-	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for listen
+	// Queued, systemd sees the restart through whatever becomes of the caller, and a start its unit holds back for
 	// addresses is tried again by the unit itself.
 	if _, err := run(ctx, "/usr/bin/systemctl", "restart", "--no-block", upnpUnit); err != nil {
 		return fmt.Errorf("restart miniupnpd: %w", err)
@@ -269,9 +269,10 @@ func ClearUPnP(ctx context.Context, run func(ctx context.Context, name string, a
 var upnpConfFile = upnpConf
 
 // UPnPListenWait says what miniupnpd waits for before it may start, or nothing, also when no file is placed:
-// the uplink must have an IPv4 address, unless the file names the one to offer: a miniupnpd that starts without one maps
-// nothing, also once it is there. And each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names. miniupnpd
-// reads an interface's address once, as it starts, so one started too early keeps serving an address that is gone.
+//   - the uplink must have an IPv4 address, unless the file names the one to offer: a miniupnpd that starts without one
+//     maps nothing, also once it is there;
+//   - each listen interface must have exactly the IPv4 addresses its "# <ifname> serves <addresses>" line names:
+//     miniupnpd reads them once, as it starts, so one started too early keeps serving an address that is gone.
 func UPnPListenWait() ([]*msg.Error, error) {
 	conf, err := os.ReadFile(upnpConfFile)
 	if errors.Is(err, fs.ErrNotExist) {

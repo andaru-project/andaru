@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -41,16 +42,21 @@ func TestFollowUPnPUplinkInNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	lost, done := make(chan struct{}, 8), make(chan error, 1)
+	lost, done := make(chan string, 8), make(chan error, 1)
 	go func() {
-		done <- followUPnPUplink(ctx, f, func(context.Context) { lost <- struct{}{} })
+		done <- followUPnPUplink(ctx, f, func(_ context.Context, name string, args ...string) ([]byte, error) {
+			lost <- name + " " + strings.Join(args, " ")
+			return nil, nil
+		})
 	}()
 	ip("addr", "add", "81.2.69.2/24", "dev", "wan0", "valid_lft", "600", "preferred_lft", "600")
 	ip("addr", "change", "81.2.69.2/24", "dev", "wan0", "valid_lft", "900", "preferred_lft", "900")
 	ip("addr", "add", "192.0.2.1/24", "dev", "lan0")
 	ip("addr", "del", "192.0.2.1/24", "dev", "lan0")
 	ip("addr", "del", "81.2.69.2/24", "dev", "wan0")
-	<-lost
+	if got := <-lost; got != "/usr/bin/systemctl try-restart --no-block andaru-upnp.service" {
+		t.Fatalf("ran %q", got)
+	}
 	ip("addr", "add", "81.2.69.2/24", "dev", "wan0")
 	ip("link", "del", "wan0")
 	<-lost // the second loss, so nothing between the two was taken for one

@@ -370,12 +370,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	followed := make(chan struct{})
 	go func() {
 		defer close(followed)
-		if err := generation.FollowUPnPUplink(lifetime, func(ctx context.Context) {
-			// It fails when miniupnpd does not run, which its unit sees to.
-			if err := runner.Realize(ctx, "upnp-ctl", 0, "clear"); err != nil {
-				slog.Info("miniupnpd is not restarted after its uplink lost an address", "component", "upnp", "error", err)
-			}
-		}); err != nil {
+		if err := generation.FollowUPnPUplink(lifetime, runCommand); err != nil {
 			slog.Warn("miniupnpd is not restarted when its uplink loses its address", "component", "upnp", "error", err)
 		}
 	}()

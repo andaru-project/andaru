@@ -143,7 +143,8 @@ Verbs:
                        reboots
   upnp-ctl clear       Restart miniupnpd, dropping every port mapping
   upnp-ready           Check that each UPnP listen interface has exactly the
-                       IPv4 addresses listed for it in miniupnpd's file
+                       IPv4 addresses listed for it in miniupnpd's file, and
+                       that the uplink has an IPv4 address
   openvpn-status F     Write the OpenVPN instances' state and connected clients
                        into file F
   openvpn-ctl disconnect I C

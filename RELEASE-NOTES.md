@@ -49,3 +49,5 @@ A segment's addresses now stay in the order in which you enter them, and the fir
 Behind another router, UPnP can now find the public address by itself: choose "Find it" under Services > UPnP & NAT-PMP. The firewall then asks stun.nextcloud.com for it.
 
 UPnP and NAT-PMP map ports again after the uplink lost its address for a moment, for example when the modem restarted. Before, they mapped nothing until the mappings were cleared or the firewall restarted.
+
+UPnP and NAT-PMP map ports again after the uplink lost its address for a moment, for example when the modem restarted. Before, they mapped nothing until the mappings were cleared or the firewall restarted. The mappings made before the loss are dropped, and devices ask for them again. While the uplink has no address, a warning says that UPnP waits for it.
