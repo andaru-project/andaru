@@ -197,9 +197,10 @@ func newServer(handler http.Handler, getCertificate func(*tls.ClientHelloInfo) (
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 		// What one connection may ask at once, and send before anything reads it; the defaults are 250 and 1 MiB. The
-		// first also bounds the requests that HTTP/2 itself refuses, which the limit on open requests does not see.
-		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: 100, MaxReceiveBufferPerConnection: 64 << 10},
-		// handler sees every other request, so that the limit counts it.
+		// first alone bounds, for each connection, the requests that HTTP/2 itself refuses: the limit on open requests does
+		// not see them. A browser waits with what is over it.
+		HTTP2: &http.HTTP2Config{MaxConcurrentStreams: 50, MaxReceiveBufferPerConnection: 64 << 10},
+		// net/http else answers "OPTIONS *" itself, past the limit on open requests.
 		DisableGeneralOptionsHandler: true,
 		ErrorLog:                     log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{

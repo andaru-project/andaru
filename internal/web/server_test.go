@@ -475,7 +475,7 @@ func TestServerOffersHTTP2(t *testing.T) {
 		t.Errorf("OPTIONS * did not reach the handler: %q", answer)
 	}
 
-	// Requests that HTTP/2 itself refuses never reach that limit: only this one bounds them.
+	// Requests that HTTP/2 itself refuses never reach that limit: only this one, for each connection, bounds them.
 	peer, err = tls.Dial("tcp", listener.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
 	if err != nil {
 		t.Fatal(err)
@@ -488,8 +488,8 @@ func TestServerOffersHTTP2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := frame.(*http2.SettingsFrame).Value(http2.SettingMaxConcurrentStreams); n != 100 {
-		t.Errorf("%d requests at once on a connection, want 100", n)
+	if n, _ := frame.(*http2.SettingsFrame).Value(http2.SettingMaxConcurrentStreams); n != 50 {
+		t.Errorf("%d requests at once on a connection, want 50", n)
 	}
 }
 
@@ -653,7 +653,13 @@ func TestUnfinishedRequestsHoldNoEngineConnection(t *testing.T) {
 		})}
 		go func() { _ = backend.Serve(engineListener) }()
 		end := make(chan struct{})
-		defer func() { close(end); synctest.Wait(); _ = backend.Close(); synctest.Wait(); dialBackend = previous }()
+		defer func() {
+			close(end)
+			synctest.Wait()
+			_ = backend.Close()
+			time.Sleep(time.Second) // on the bubble's clock: net/http waits half of it before it closes a connection
+			dialBackend = previous
+		}()
 		h := newProxy("/unused")
 		ask := func(path string, body io.Reader, length int64) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(http.MethodPost, "https://box/api/v1/"+path, body)
