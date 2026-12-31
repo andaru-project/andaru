@@ -1,0 +1,85 @@
+import { referenceNames } from './changes';
+import { t } from './i18n';
+import type { Finding, SavedLink } from './types';
+import { kernelName } from './zones';
+
+const network = t('nav.group.network');
+const firewall = t('nav.group.firewall');
+const pfBlockerNG = t('nav.group.pfblockerng');
+const vpn = t('nav.group.vpn');
+const services = t('nav.group.services');
+const system = t('nav.group.system');
+
+// The page of each part of the configuration: its group and name in the navigation, and its address. The first row that a
+// path starts with counts. The last column is the capability the page needs beyond configuration.read, which findings need.
+const pages: Array<[part: string, group: string, page: string, to: string, need?: string]> = [
+  ['links', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
+  ['segments', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
+  ['management', network, t('nav.network.interfaces'), '/network/interfaces', 'status.read'],
+  ['dhcp', network, t('nav.network.dhcp'), '/network/dhcp'],
+  ['dhcp6', network, t('nav.network.dhcp'), '/network/dhcp'],
+  ['dns', network, t('nav.network.dns'), '/network/dns'],
+  ['virtualAddresses', network, t('nav.network.virtual_ips'), '/network/virtual-ips'],
+  ['routes', network, t('nav.network.routes'), '/network/routes'],
+  ['rules', firewall, t('nav.firewall.rules'), '/firewall/rules'],
+  ['nat', firewall, t('nav.firewall.nat'), '/firewall/nat'],
+  ['aliases', firewall, t('nav.firewall.aliases'), '/firewall/aliases'],
+  ['zones', firewall, t('nav.firewall.zones'), '/firewall/zones'],
+  ['pfblockerng/ipLists', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip'],
+  ['pfblockerng/ipFeeds', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds'],
+  ['pfblockerng/credentials', pfBlockerNG, t('nav.pfblockerng.feeds'), '/pfblockerng/feeds?tab=credentials'],
+  ['pfblockerng/scripts', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
+  ['pfblockerng/ipSettings/proxy', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
+  ['pfblockerng/ipSettings/allowedHosts', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],
+  ['pfblockerng/ipSettings', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
+  ['vpn/wireguard', vpn, t('nav.vpn.wireguard'), '/vpn/wireguard'],
+  ['vpn/ipsec', vpn, t('nav.vpn.ipsec'), '/vpn/ipsec'],
+  ['vpn/openvpn', vpn, t('nav.vpn.openvpn'), '/vpn/openvpn'],
+  ['ddns', services, t('nav.services.ddns'), '/services/ddns'],
+  ['upnp', services, t('nav.services.upnp'), '/services/upnp'],
+  ['addons', system, t('nav.system.addons'), '/system/addons', 'addons.read'],
+  ['pki', system, t('nav.system.certificates'), '/system/certificates'],
+  ['acme', system, t('nav.system.certificates'), '/system/certificates'],
+  ['metrics', system, t('nav.system.metrics'), '/system/metrics'],
+  ['logs', system, t('nav.system.logs'), '/system/logs'],
+  ['notifications', system, t('nav.system.notifications'), '/system/notifications'],
+  ['oidc', system, t('nav.system.users'), '/system/users', 'users.read'],
+];
+
+const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+
+// objectNames names the objects on the way to a path, from the outside in: a WireGuard interface, then its peer.
+function objectNames(declaration: Record<string, unknown>, parts: string[]) {
+  const names = referenceNames({}, declaration);
+  const found: string[] = [];
+  let node: unknown = declaration;
+  for (const part of parts) {
+    if (!node || typeof node !== 'object') break;
+    const list = Array.isArray(node);
+    node = (node as Record<string, unknown>)[part];
+    if (!list) continue;
+    if (typeof node === 'string') found.push(names.get(node) ?? '');
+    if (!node || typeof node !== 'object') break;
+    const item = node as Record<string, unknown>;
+    // What is in the settings of an add-on is its own: only its ID is known here.
+    if (parts[0] === 'addons') return [text(item.id) ?? ''];
+    found.push(text(item.name) ?? names.get(text(item.segment) ?? '') ?? text(item.address) ?? '');
+  }
+  return found.filter(Boolean);
+}
+
+// findingPlace says where the setting is that a finding is about, as the interface calls it, and which page changes it.
+// declaration is the configuration that was checked: a path only counts its objects. There is no place for what no page
+// has, and no page (to) that these capabilities do not open.
+export function findingPlace({ code, path }: Finding, declaration: Record<string, unknown> | undefined, capabilities: string[]) {
+  let parts = path.startsWith('/') ? path.slice(1).split('/') : [];
+  // These two are about an interface of the firewall: its name, or the file that makes it.
+  const device = code === 'WOULD_UNCONFIGURE' ? path : code === 'NETDEV_CHANGE_UNSUPPORTED' ? /-andaru-(.+)\.netdev$/.exec(path)?.[1] : undefined;
+  if (device) parts = ['links'];
+  const place = pages.find(([part]) => `${parts.join('/')}/`.startsWith(`${part}/`));
+  if (!place) return undefined;
+  const [, group, page, to, need] = place;
+  const links = (declaration?.links ?? []) as SavedLink[];
+  const names = device ? [links.find((link) => kernelName(link, links) === device)?.name ?? device] : declaration ? objectNames(declaration, parts) : [];
+  return { text: [group, page, ...names].join(' › '), to: need && !capabilities.includes(need) ? undefined : to };
+}

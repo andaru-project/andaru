@@ -1123,7 +1123,7 @@ export interface CatalogArgs {
   "changes.apply": { version: string | number };
   "changes.applyLost.text": Record<never, never>;
   "changes.applyLost.title": Record<never, never>;
-  "changes.applyOf": { id: string | number; version: string | number };
+  "changes.applyOf": { id: string | number; time: string | number; version: string | number };
   "changes.applyResult": { id: string | number; state: string | number };
   "changes.applying.text": { version: string | number };
   "changes.applying.title": Record<never, never>;

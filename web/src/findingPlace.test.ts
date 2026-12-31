@@ -1,0 +1,52 @@
+import { expect, it } from 'vitest';
+import { findingPlace } from './findingPlace';
+import type { Finding } from './types';
+
+const saved = {
+  links: [{ id: 'lnk_wan', name: 'WAN', kind: 'ethernet', permanentMac: '02:00:00:00:00:01' }, { id: 'lnk_00000000-0000-0000-0000-0000000000ab', name: 'Trunk', kind: 'bridge', members: ['lnk_wan'] }],
+  segments: [{ id: 'seg_lan', name: 'LAN' }],
+  dns: { segments: ['seg_lan'] },
+  dhcp: [{ segment: 'seg_lan' }],
+  virtualAddresses: [{ id: 'vip_a', address: '192.0.2.7' }],
+  vpn: { wireguard: [{ id: 'wg_a', name: 'Road', peers: [{ id: 'peer_a', name: 'Phone' }] }] },
+  nat: { portForwards: [{ id: 'nat_a', name: 'Web' }] },
+  addons: [{ id: 'org.andaru.adguard-home', settings: { rows: [{ name: 'typed by the user' }] } }],
+};
+const all = ['configuration.read', 'status.read', 'addons.read', 'users.read'];
+const at = (path: string, code = 'X', declaration: Record<string, unknown> | undefined = saved, capabilities = all) =>
+  findingPlace({ severity: 'error', code, path, message: '' } as Finding, declaration, capabilities);
+
+it.each([
+  ['/links/0/permanentMac', 'Network › Interfaces › WAN', '/network/interfaces'],
+  ['/links/1/members/0', 'Network › Interfaces › Trunk › WAN', '/network/interfaces'],
+  ['/segments/0/addressing/ipv6/ra/mode', 'Network › Interfaces › LAN', '/network/interfaces'],
+  ['/management/ssh/port', 'Network › Interfaces', '/network/interfaces'],
+  ['/dns/segments/0', 'Network › DNS › LAN', '/network/dns'],
+  ['/dhcp/0/dnsServers', 'Network › DHCP › LAN', '/network/dhcp'],
+  ['/virtualAddresses/0/address', 'Network › Virtual IPs › 192.0.2.7', '/network/virtual-ips'],
+  ['/vpn/wireguard/0/peers/0/presharedKeyRef', 'VPN › WireGuard › Road › Phone', '/vpn/wireguard'],
+  ['/nat/portForwards/0', 'Firewall › NAT › Web', '/firewall/nat'],
+  ['/addons/0/settings/rows/0/name', 'System › Add-ons › org.andaru.adguard-home', '/system/addons'],
+  ['/pfblockerng/ipSettings/proxy/password', 'pfBlockerNG › General', '/pfblockerng/general'],
+  ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
+])('says where the setting %s is', (path, text, to) => {
+  expect(at(path)).toEqual({ text, to });
+});
+
+it('names the page alone when it cannot name the object', () => {
+  expect(at('/links/7')).toEqual({ text: 'Network › Interfaces', to: '/network/interfaces' });
+  expect(findingPlace({ severity: 'error', code: 'X', path: '/links/0', message: '' }, undefined, all)).toEqual({ text: 'Network › Interfaces', to: '/network/interfaces' });
+});
+
+it('names the device that a finding about none of the settings is for', () => {
+  expect(at('enp1s0', 'WOULD_UNCONFIGURE')).toEqual({ text: 'Network › Interfaces › enp1s0', to: '/network/interfaces' });
+  expect(at('/run/systemd/network/50-andaru-br000000000000.netdev', 'NETDEV_CHANGE_UNSUPPORTED')).toEqual({ text: 'Network › Interfaces › Trunk', to: '/network/interfaces' });
+  expect(at('/run/systemd/network/50-andaru-br12.netdev', 'NETDEV_CHANGE_UNSUPPORTED')).toEqual({ text: 'Network › Interfaces › br12', to: '/network/interfaces' });
+});
+
+it('says nothing for what no page has, and links to no page that the account cannot open', () => {
+  expect(at('')).toBeUndefined();
+  expect(at('nftables.service')).toBeUndefined();
+  expect(at('/constructor/0')).toBeUndefined();
+  expect(at('/links/0', 'X', saved, ['configuration.read'])).toEqual({ text: 'Network › Interfaces › WAN', to: undefined });
+});
