@@ -70,20 +70,24 @@ func TestARequestWithoutItsBodyEnds(t *testing.T) {
 }
 
 // A client without the credential loses its connection at once, so it holds no slot by asking again and again, nor by
-// never sending the body it announced.
+// never sending the body it announced, nor by OPTIONS *, which net/http answers itself by default.
 func TestARefusedClientLosesItsConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{}, quiet)
 		l, _ := inBubble(t, h.ServeHTTP)
-		for _, rest := range []string{"\r\n", "Content-Length: 1000\r\n\r\n"} {
-			c, from := l.ask(t, request+rest)
+		for _, text := range []string{
+			request + "\r\n",
+			request + "Content-Length: 1000\r\n\r\n",
+			"OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n",
+		} {
+			c, from := l.ask(t, text)
 			response, err := http.ReadResponse(from, nil)
 			if err != nil || response.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("%+v, %v", response, err)
 			}
 			_ = c.SetReadDeadline(time.Now().Add(time.Second)) // the server lingers half a second before it closes
 			if _, err := io.Copy(io.Discard, from); err != nil {
-				t.Fatalf("after %q the connection is still open: %v", rest, err)
+				t.Fatalf("after %q the connection is still open: %v", text, err)
 			}
 		}
 	})

@@ -159,11 +159,12 @@ func newServer(handler http.Handler) *http.Server {
 			defer cancel()
 			handler.ServeHTTP(w, r.WithContext(ctx))
 		}),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       requestLimit,
-		WriteTimeout:      requestLimit,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    32 << 10,
+		ReadHeaderTimeout:            10 * time.Second,
+		ReadTimeout:                  requestLimit,
+		WriteTimeout:                 requestLimit,
+		IdleTimeout:                  60 * time.Second,
+		MaxHeaderBytes:               32 << 10,
+		DisableGeneralOptionsHandler: true, // else OPTIONS * is answered without the credential
 	}
 }
 
