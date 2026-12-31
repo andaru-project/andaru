@@ -81,9 +81,9 @@ function useAnswerFocus<T extends HTMLElement>(may = true) {
 // byApply marks Apply, the wait and what answers them.
 const byApply = { 'data-by-apply': true };
 
-// RefusalAlert stands by the Apply button.
-function RefusalAlert({ refusal, canChangeRole }: { refusal: Refusal; canChangeRole: boolean }) {
-  const { ref } = useAnswerFocus<HTMLDivElement>();
+// RefusalAlert stands by the Apply button. may is false when it moves while newer news appears, which takes the focus.
+function RefusalAlert({ refusal, may, canChangeRole }: { refusal: Refusal; may: boolean; canChangeRole: boolean }) {
+  const { ref } = useAnswerFocus<HTMLDivElement>(may);
   return (
     <Alert {...byApply} ref={ref} tabIndex={-1} color="red" role="alert" title={refusal.lost ? t('changes.applyLost.title') : t('changes.notApplied', { version: refusal.version })}>
       <Stack gap="xs">
@@ -326,9 +326,11 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       setRan(answered.id);
     }
   }
-  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} canChangeRole={canChangeRole} />;
   const unsuccessful = latest?.state === 'failed' || latest?.state === 'rolled_back';
-  const endAlert = unsuccessful && latest.id === ran && !(refusalAlert && refusal.version === latest.savedVersion) && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
+  // The refusal of a version says it for a failed apply of that version too, but not for one of the standby configuration.
+  const refusalSaysIt = Boolean(refusal) && !answered && refusal?.version === latest?.savedVersion && !latest?.standby;
+  const endAlert = unsuccessful && latest.id === ran && !refusalSaysIt && <EndAlert key={latest.id} apply={latest} wasHere={() => here.current} />;
+  const refusalAlert = refusal && !answered && <RefusalAlert refusal={refusal} may={!endAlert} canChangeRole={canChangeRole} />;
   const awaiting = latest?.state === 'awaiting_confirmation';
   // Not while the request of Apply is out: the apply may have cut its connection, and must be confirmed all the same.
   const finishing = busy === 'confirmation' || busy === 'rollback';
@@ -355,7 +357,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
       {/* Unless the refusal of the same version says it, below. */}
-      {unsuccessful && !(refusalAlert && refusal.version === latest.savedVersion && !latest.standby) && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {unsuccessful && !refusalSaysIt && <Alert color={askedFor(latest) ? 'blue' : 'red'} role={endAlert ? 'note' : 'status'} title={endTitle(latest)}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
       {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}

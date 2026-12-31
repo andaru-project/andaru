@@ -593,7 +593,7 @@ it('keeps a refusal when the standby configuration of its version goes live', as
   expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   // It does not say that the standby configuration was rolled back.
   rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'rolled_back', standby: true })));
-  expect(screen.getByRole('status', { name: 'The last apply was rolled back' })).toBeInTheDocument();
+  expect(screen.getByRole('alert', { name: 'The last apply was rolled back' })).toBeInTheDocument();
 });
 
 it('asks nobody to confirm who may not', async () => {
@@ -749,7 +749,7 @@ it('shows an apply that failed beside the Apply button', async () => {
   const failed = await screen.findByRole('alert', { name: 'The last apply was rolled back' });
   expect(failed).toHaveTextContent('Apply 2 of saved version 5 is not live. Nobody confirmed the apply in time, so it was rolled back.');
   expect(failed).toHaveFocus();
-  expect(failed.parentElement).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
+  expect(failed.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Apply saved version 5' }));
   expect(failed.getAttribute('style')).toContain('--mantine-color-red-light');
   expect(screen.queryByText('The network preview of saved version 5 found nothing to report.')).not.toBeInTheDocument();
   // The one at the top stays, for whoever opens the page later, and is not announced too.
@@ -827,7 +827,7 @@ describe('an apply that ends while the page shows its wait', () => {
 
   it.each([
     ['the wait for the answer', () => new Promise(() => {}), 'Applying'],
-    ['the wait while it starts', apply({ id: '2', savedVersion: '5', state: 'activating', reason: { message: 'fallback', key: 'generation.requested' } }), 'Activating'],
+    ['the wait while it starts', apply({ id: '2', savedVersion: '5', state: 'activating' }), 'Activating'],
   ])('takes the focus of whoever applied, and then clicked %s', async (_, answer, title) => {
     routes({ 'POST /api/v1/applies': answer });
     const { rerender } = show(unapplied);
@@ -847,14 +847,17 @@ describe('an apply that ends while the page shows its wait', () => {
     expect(notice).not.toHaveTextContent('is not live');
   });
 
-  it('is said beside an older refusal, which was about another version', async () => {
+  it.each([['another version', { savedVersion: '6' }], ['the standby configuration', { savedVersion: '5', standby: true }]])('is said beside an older refusal when it is of %s, and takes the focus of whoever was at its wait', async (_, other) => {
     routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied.') });
     const { rerender } = show(unapplied);
     await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
     await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
-    rerender(heardOf(apply({ id: '2', savedVersion: '4', state: 'activating' })));
-    rerender({ ...unapplied, applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'failed' }), apply({})] } });
-    expect(screen.getByRole('alert', { name: 'The last apply failed' })).toHaveTextContent('Apply 2 of saved version 4 is not live.');
+    rerender(heardOf(apply({ id: '2', ...other, state: 'awaiting_confirmation' })));
+    act(() => screen.getByRole('button', { name: 'Roll back' }).focus());
+    rerender({ ...unapplied, applies: { ...live, items: [apply({ id: '2', ...other, state: 'rolled_back' }), apply({})] } });
+    const notice = screen.getByRole('alert', { name: 'The last apply was rolled back' });
+    expect(notice).toHaveTextContent(`Apply 2 of saved version ${other.savedVersion} is not live.`);
+    expect(notice).toHaveFocus();
     expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toBeInTheDocument();
   });
 
