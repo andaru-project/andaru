@@ -90,6 +90,56 @@ describe('DnsScreen', () => {
     vi.restoreAllMocks();
   });
 
+  it('says DHCP default only for a ticked segment with an address that DHCP can hand out', async () => {
+    const dhcp6 = [{ id: 'd6', name: 'guest', segment: 'seg_guest', ranges: [] }];
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dhcp6 } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: { ...existingDns, segments: ['seg_lan', 'seg_guest'] } },
+    });
+    renderDns();
+    const lan = await screen.findByRole('checkbox', { name: /lan/ });
+    // The guest segment has no fixed IPv6 address, so its DHCPv6 server has none to hand out.
+    expect(screen.getAllByText('DHCP default')).toHaveLength(1);
+    fireEvent.click(lan);
+    expect(screen.queryByText('DHCP default')).not.toBeInTheDocument();
+  });
+
+  it('does not say DHCP default for a segment that this node has no link for', async () => {
+    const segments = sampleSnapshot.value.segments.map((s) => (s.id === 'seg_lan' ? { ...s, link: undefined, addressing: undefined } : s));
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, segments } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByRole('checkbox', { name: /lan/ })).toBeChecked();
+    expect(screen.queryByText('DHCP default')).not.toBeInTheDocument();
+  });
+
+  it('says DHCP default for a ticked segment that only DHCPv6 hands the address out on', async () => {
+    const dhcp6 = [{ id: 'd6', name: 'lan', segment: 'seg_lan', ranges: [] }];
+    fetchRoutes({
+      '/api/v1/config': { ...sampleSnapshot, value: { ...sampleSnapshot.value, dhcp: [], dhcp6 } },
+      '/api/v1/config/dns': { state: 'saved', savedVersion: '8', version: '1', value: existingDns },
+    });
+    renderDns();
+    expect(await screen.findByText('DHCP default')).toBeInTheDocument();
+  });
+
+  it('reads again when the first read failed', async () => {
+    let fails = true;
+    fetchRoutes({
+      '/api/v1/config': sampleSnapshot,
+      '/api/v1/config/dns': () => (fails
+        ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Temporary read error.', details: [] } })
+        : jsonResponse(200, { state: 'saved', savedVersion: '8', version: '1', value: existingDns })),
+    });
+    renderDns();
+    expect(await screen.findByText('Temporary read error.')).toBeInTheDocument();
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText('Enabled')).toBeInTheDocument();
+  });
+
   it('enables DNS service from off state in recursive mode with If-Match dns.0', async () => {
     let putBody: Record<string, unknown> | undefined;
     let putHeaders: HeadersInit | undefined;
