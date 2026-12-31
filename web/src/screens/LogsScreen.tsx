@@ -72,11 +72,9 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
     if (!wanted) return undefined;
     const snapshot = await api.config();
     const { rules = [], nat, pfblockerng } = snapshot.value;
-    const ipFeeds = pfblockerng?.ipFeeds ?? [];
-    const [network, catalog] = await Promise.all([api.previewNetwork(snapshot.savedVersion), ipFeeds.length > 0 ? api.pfbCatalog().catch(() => undefined) : undefined]);
     return {
-      interfaces: namesByInterface(snapshot, network),
-      feeds: new Map(ipFeeds.map((feed) => [`${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])),
+      interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
+      ipFeeds: pfblockerng?.ipFeeds,
       rules: new Map([
         ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
         // An IPv4 and an IPv6 group may have the same name.
@@ -84,7 +82,11 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
       ]),
     };
   }, [api, wanted]);
-  return useResource(load, onSessionLost).data;
+  const names = useResource(load, onSessionLost).data;
+  // On its own, as a Core that hangs holds it up for 10 s; until then a feed has its own name.
+  const ipFeeds = names?.ipFeeds;
+  const catalog = useResource(useCallback(async () => (ipFeeds?.length ? api.pfbCatalog() : undefined), [api, ipFeeds]), onSessionLost).data;
+  return names && { ...names, feeds: new Map(ipFeeds?.map((feed) => [`${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])) };
 }
 
 function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }) {

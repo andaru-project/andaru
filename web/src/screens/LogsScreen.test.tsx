@@ -111,8 +111,8 @@ it('says which pfBlockerNG group and which feed had the address of a packet', as
   expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
 });
 
-it('names a feed as the configuration does when there is no catalog', async () => {
-  const [row] = await firewallRows([packet(listed)], undefined, new Response('{}', { status: 503 }));
+it.each<[string, () => Response | Promise<Response>]>([['fails', () => new Response('{}', { status: 503 })], ['does not answer', () => new Promise(() => {})]])('names a feed as the configuration does while the catalog %s', async (_, catalog) => {
+  const [row] = await firewallRows([packet(listed)], undefined, catalog);
   expect(row).toHaveTextContent('· on WAN · group Abuse · feed ET_Block (198.51.100.0/24)');
 });
 
