@@ -4,9 +4,9 @@ import { t } from '../i18n';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
 
-const actions: Record<string, { label(): string; color: string; variant?: string }> = {
+const actions: Record<string, { label(): string; color: string }> = {
   drop: { label: () => t('logs.packet.blocked'), color: 'gray' },
-  reject: { label: () => t('logs.packet.rejected'), color: 'gray', variant: 'outline' },
+  reject: { label: () => t('logs.packet.rejected'), color: 'gray' },
   accept: { label: () => t('logs.packet.allowed'), color: 'green' },
   translate: { label: () => t('logs.packet.redirected'), color: 'blue' },
 };
@@ -42,7 +42,7 @@ function Packet({ packet, interfaces, canReadConfig }: { packet: FirewallLogEntr
   ].filter(Boolean);
   return (
     <Text size="sm" component="div">
-      {action && <Badge size="sm" className="plain-badge" variant={known?.variant ?? 'light'} color={known?.color ?? 'gray'} mr="xs">{known?.label() ?? action}</Badge>}
+      {action && <Badge size="sm" className="plain-badge" variant="light" color={known?.color ?? 'gray'} mr="xs">{known?.label() ?? action}</Badge>}
       {parts.map((part, index) => <Fragment key={index}>{index > 0 && ' · '}{part}</Fragment>)}
     </Text>
   );
@@ -56,7 +56,7 @@ export function FirewallLogRow({ entry, time, interfaces, canReadConfig }: { ent
   const { firewall } = entry;
   return (
     <Table.Tr>
-      <Table.Td data-label={t('logs.column.time')} className="tabular">{time}</Table.Td>
+      <Table.Td data-label={t('logs.column.time')} className="tabular" style={{ whiteSpace: 'nowrap' }}>{time}</Table.Td>
       <Table.Td data-label={t('logs.column.happened')}>
         {!firewall ? raw : firewall.lost ? (
           <Text size="sm" component="div"><Badge size="sm" className="plain-badge" variant="light" color="yellow" mr="xs">{t('logs.priority.warning')}</Badge>{t('logs.packet.lost', { count: firewall.lost })}</Text>
