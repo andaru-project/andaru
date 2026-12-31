@@ -7377,7 +7377,7 @@
   "users.password.lost": "The password may have been changed",
   "users.password.lost.own": "Your password may have been changed",
   "users.password.lost.own.text": "The connection was lost before the firewall answered. Next time you sign in, try the new password. If that fails, try the old one.",
-  "users.password.lost.text": "The connection was lost before the firewall answered. Once the connection is back, reload this page in the browser, then reset it again so you know which password works.",
+  "users.password.lost.text": "The connection was lost before the firewall answered. Once the connection is back, reload this page in the browser, then reset the password again so you know which one works.",
   "users.password.mismatch": "The new passwords do not match.",
   "users.password.new": "New password",
   "users.password.rules": "Passwords allow spaces and password-manager paste. They must contain 8–128 Unicode characters, use at most 512 UTF-8 bytes, and cannot contain the account's login or display name or be a blocked common password.",
