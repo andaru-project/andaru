@@ -25,8 +25,8 @@ const (
 	nodeExporterListener = "node_exporter"
 )
 
-// metricsService is the listener scrapers reach node_exporter and the add-ons' metrics through, on the segments and
-// virtual addresses it names.
+// metricsService is the listener scrapers reach the metrics of node_exporter, pfBlockerNG and the add-ons through, on
+// the segments and virtual addresses it names.
 type metricsService struct {
 	Enabled          bool        `json:"enabled"`
 	NodeExporter     bool        `json:"nodeExporter"`

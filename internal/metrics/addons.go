@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 )
 
@@ -117,12 +118,32 @@ func (e EngineClient) figures(ctx context.Context, path string, wait time.Durati
 	return io.ReadAll(response.Body)
 }
 
+// logged is ask, whose error is logged when it is not the one before: a scrape repeats it every few seconds, and pfBlockerNG
+// does not run at all on a box without lists and DNS.
+func logged(ask func(context.Context) ([]byte, error), who string, log *slog.Logger) func(context.Context) ([]byte, error) {
+	var last atomic.Value
+	last.Store("")
+	return func(ctx context.Context) ([]byte, error) {
+		text, err := ask(ctx)
+		if ctx.Err() != nil { // the scraper left
+			return text, err
+		}
+		failure := ""
+		if err != nil {
+			failure = err.Error()
+		}
+		if last.Swap(failure) != failure && err != nil {
+			log.Warn("andaru-metrics: "+who+" did not answer", "error", err)
+		}
+		return text, err
+	}
+}
+
 // figures serves the metrics that ask gets from the engine; 502 when who does not answer.
-func figures(ask func(context.Context) ([]byte, error), who string, log *slog.Logger) http.Handler {
+func figures(ask func(context.Context) ([]byte, error), who string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := ask(r.Context())
 		if err != nil {
-			log.Warn("andaru-metrics: engine lookup failed", "path", r.URL.Path, "error", err)
 			http.Error(w, who+" did not answer", http.StatusBadGateway)
 			return
 		}

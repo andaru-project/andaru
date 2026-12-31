@@ -1,16 +1,21 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // addonStub is the engine: each add-on metric's endpoint, by addon and name, and the resource figures; err fails
@@ -162,6 +167,70 @@ func TestPfBlockerNG(t *testing.T) {
 			t.Errorf("without the credential: %d", response.StatusCode)
 		}
 		server.Close()
+	}
+}
+
+// A refusal of node_exporter's stays as it is.
+func TestPfBlockerNGNotAfterARefusal(t *testing.T) {
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "missing collector", http.StatusBadRequest)
+	}))
+	defer node.Close()
+	h := Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, node.Listener.Addr().String(), addonStub{pfb: "up 1\n"}, quiet)
+	if w := get(t, h, "GET", "/metrics?collect[]=none", nil); w.Code != 400 || w.Body.String() != "missing collector\n" {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+// A failure is logged once until it changes or ends, and not when the scraper left.
+func TestAFailureIsLoggedOnce(t *testing.T) {
+	var out bytes.Buffer
+	var failure error
+	ask := logged(func(context.Context) ([]byte, error) { return nil, failure }, "pfBlockerNG", slog.New(slog.NewTextHandler(&out, nil)))
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	down, slow := errors.New("down"), errors.New("slow")
+	for i, step := range []struct {
+		ctx   context.Context
+		err   error
+		lines int
+	}{{t.Context(), nil, 0}, {left, down, 0}, {t.Context(), down, 1}, {t.Context(), down, 1}, {t.Context(), slow, 2}, {t.Context(), nil, 2}, {t.Context(), slow, 3}} {
+		failure = step.err
+		if _, err := ask(step.ctx); !errors.Is(err, step.err) {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if n := strings.Count(out.String(), "\n"); n != step.lines {
+			t.Fatalf("step %d: %d lines, not %d: %s", i, n, step.lines, &out)
+		}
+	}
+}
+
+type hung struct{}
+
+func (hung) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// An engine that hangs is given up, by the bubble's clock, in time for Prometheus's default limit.
+func TestAHungEngineIsGivenUp(t *testing.T) {
+	e := EngineClient{client: &http.Client{Transport: hung{}}}
+	for name, c := range map[string]struct {
+		ask  func(context.Context) error
+		wait time.Duration
+	}{
+		"metric":      {func(ctx context.Context) error { _, err := e.Metric(ctx, "stats", "/"); return err }, EngineWait},
+		"resources":   {func(ctx context.Context) error { _, err := e.Resources(ctx); return err }, EngineWait},
+		"pfBlockerNG": {func(ctx context.Context) error { _, err := e.PfBlockerNG(ctx); return err }, pfBlockerNGWait},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			if err := c.ask(ctx); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != c.wait || c.wait >= 10*time.Second {
+				t.Errorf("%s: given up after %s: %v", name, time.Since(start), err)
+			}
+		})
 	}
 }
 

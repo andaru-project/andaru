@@ -62,7 +62,7 @@ func pfbMetrics(core pfblockerng.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		text, err := core.Metrics(r.Context())
 		if failed.news(err) {
-			slog.ErrorContext(r.Context(), "pfBlockerNG's metrics cannot be read", "error", err)
+			slog.WarnContext(r.Context(), "pfBlockerNG's metrics cannot be read", "error", err)
 		}
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)

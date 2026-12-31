@@ -201,18 +201,19 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	// A GET pattern also answers HEAD; other methods get 405 with Allow.
 	mux := http.NewServeMux()
 	index := "Andaru metrics\n"
+	pfb := logged(engine.PfBlockerNG, "pfBlockerNG", log)
 	if config.NodeExporter {
-		mux.Handle("GET /metrics", nodeProxy(nodeExporter, engine, log))
+		mux.Handle("GET /metrics", nodeProxy(nodeExporter, pfb, log))
 		index += "/metrics  the host's metrics, from node_exporter, and pfBlockerNG's\n"
 	} else {
-		mux.Handle("GET /metrics", figures(engine.PfBlockerNG, "pfBlockerNG", log))
+		mux.Handle("GET /metrics", figures(pfb, "pfBlockerNG"))
 		index += "/metrics  pfBlockerNG's metrics\n"
 	}
 	addons := addonProxy(engine, log)
 	mux.Handle("GET /addons/{slug}/metrics", addons)
 	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
 	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
-	mux.Handle("GET /addons/metrics", figures(engine.Resources, "the engine", log))
+	mux.Handle("GET /addons/metrics", figures(logged(engine.Resources, "the engine", log), "the engine"))
 	index += "/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -221,10 +222,10 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	return authenticate(config.Auth, mux, log)
 }
 
-// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters), and adds pfBlockerNG's
-// metrics to its answer. When pfBlockerNG does not answer, node_exporter's are served alone: its systemd collector says
+// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters), and adds what pfb
+// answers, pfBlockerNG's metrics, to its answer. When pfBlockerNG does not answer, node_exporter's are served alone: its systemd collector says
 // whether the service runs.
-func nodeProxy(address string, engine Engine, log *slog.Logger) http.Handler {
+func nodeProxy(address string, pfb func(context.Context) ([]byte, error), log *slog.Logger) http.Handler {
 	transport := proxyTransport()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.URL.RawQuery}
@@ -240,16 +241,14 @@ func nodeProxy(address string, engine Engine, log *slog.Logger) http.Handler {
 			if node.StatusCode != http.StatusOK {
 				return nil
 			}
-			text, err := engine.PfBlockerNG(r.Context())
+			text, err := pfb(r.Context())
 			if err != nil {
-				log.Warn("andaru-metrics: pfBlockerNG did not answer", "error", err)
 				return nil
 			}
 			node.Body = struct {
 				io.Reader
 				io.Closer
 			}{io.MultiReader(node.Body, bytes.NewReader(text)), node.Body}
-			node.ContentLength = -1
 			node.Header.Del("Content-Length")
 			return nil
 		}

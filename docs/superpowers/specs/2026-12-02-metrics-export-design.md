@@ -20,7 +20,7 @@ Key user outcomes:
 1. **Settings (`metrics`):** one singleton at **System → Metrics** (`/system/metrics`): enable, node metrics on or off,
    the segments and virtual addresses to listen on, the port (9100 by default), HTTP or HTTPS with a certificate from
    System → Certificates, and how scrapers authenticate (basic auth by default, a bearer token, or none).
-2. **Scrape targets:** `/metrics` (node_exporter), `/addons/metrics` (each add-on's CPU, memory, I/O, pressure, tasks
+2. **Scrape targets:** `/metrics` (node_exporter and pfBlockerNG), `/addons/metrics` (each add-on's CPU, memory, I/O, pressure, tasks
    and network), `/addons/<slug>/metrics/<name>` (each metric an add-on declares) and `/`, an index of these paths.
 
 Out of scope, as in the issue: log shipping, and a built-in scraper, time-series store or dashboards.
@@ -181,8 +181,8 @@ An `https` endpoint is reached without verifying its certificate: it is the add-
 certificate is usually self-signed.
 
 The engine answers on a dedicated socket, `/run/andaru-metrics/engine.sock` (`0660`, in a `0710 root:andaru-metrics`
-directory, as the web interface's), which accepts only the `andaru-metrics` user and serves only these lookups and
-`/addons/metrics`.
+directory, as the web interface's), which accepts only the `andaru-metrics` user and serves only these lookups,
+`/addons/metrics` and pfBlockerNG's metrics.
 
 **Exposure.** Every declared metric of an enabled add-on is exposed while the listener runs, with no per-metric
 setting: the listener's credential is the one gate, so whoever holds it reads every path. The manifest's `permission`
@@ -230,7 +230,7 @@ Additive to `schemaVersion: 4`; a singleton versioned and written like `upnp` (`
 ```text
 metrics: {
   enabled,              // bool: the listener runs
-  nodeExporter,         // bool: node_exporter runs and /metrics answers
+  nodeExporter,         // bool: node_exporter runs, and /metrics has its metrics beside pfBlockerNG's
   segments[],           // segmentIDs to listen on, 0..64, as the DNS service's
   virtualAddresses[],   // virtualAddressIDs to listen on, 0..64, as the DNS service's
   port,                 // 1..65535; the page proposes 9100
