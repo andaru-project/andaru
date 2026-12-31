@@ -380,6 +380,118 @@ it('says at the top of a page opened during the wait that an apply waits, and le
   expect(heading).toHaveFocus();
 });
 
+const waiting = apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' });
+const heardOf = (...items: Array<ReturnType<typeof apply>>): ChangeState => ({ applies: { ...live, unapplied: false, items: [...items, apply({})] }, head: '5' });
+const accept = async (state = unapplied, answer: unknown = waiting) => {
+  routes({ 'POST /api/v1/applies': answer });
+  const shown = show(state);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await screen.findByRole('heading', { name: 'Awaiting confirmation' });
+  return shown;
+};
+
+it('says the wait once: by the focus, and not as a status too', async () => {
+  await accept();
+  expect(screen.getByRole('heading', { name: 'Awaiting confirmation' }).closest('[role=status]')).toBeNull();
+});
+
+it('offers Confirm although the shell last read that the apply activates', async () => {
+  const { rerender } = await accept();
+  rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'activating' })));
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
+  // A restore that failed is newer than the wait, though its state is called the same.
+  rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'activating', reason: { message: 'fallback', key: 'generation.requested' } })));
+  expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+});
+
+it('follows the shell when the apply it accepted was rolled back', async () => {
+  const { rerender } = await accept();
+  rerender(heardOf(apply({ id: '2', savedVersion: '5', state: 'rolled_back' })));
+  expect(screen.queryByRole('heading', { name: 'Awaiting confirmation' })).not.toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'The last apply was rolled back' })).toBeInTheDocument();
+});
+
+it('counts down from the answer until the shell has read of the apply', async () => {
+  vi.spyOn(performance, 'now').mockReturnValue(1000);
+  await accept(unapplied, { ...waiting, remainingSeconds: 90 });
+  expect(screen.getByText(/goes back to its previous settings at/)).toHaveTextContent('(1:30 left)');
+});
+
+it('shows the wait in place of Applying when the shell hears of it before the answer', async () => {
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  rerender(heardOf(waiting));
+  expect(screen.getByRole('heading', { name: 'Awaiting confirmation' })).toHaveFocus();
+  expect(screen.queryByRole('status', { name: 'Applying' })).not.toBeInTheDocument();
+});
+
+it('does not say that live moved when only the shell is behind', async () => {
+  const { rerender } = await accept();
+  routes({ '/api/v1/applies': { ...live, pointers: { ...pointers, live: '2', pending: '2' }, items: [waiting, apply({})] } });
+  rerender({ ...unapplied, head: '6' });
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  rerender(unapplied);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument());
+  expect(screen.queryByText('The live configuration changed since this review.')).not.toBeInTheDocument();
+});
+
+it('keeps the answer to Confirm in place, with the focus, when the shell has read it too', async () => {
+  const { rerender } = await accept();
+  const confirmed = apply({ id: '2', savedVersion: '5', state: 'confirmed' });
+  routes({ 'POST /api/v1/applies/2/confirmation': confirmed });
+  secondLater();
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  const answer = await screen.findByText('Apply 2: Confirmed.');
+  const notice = answer.closest('[role=status]');
+  expect(notice).toHaveFocus();
+  // The wait is over with the answer, not only once the shell has read it.
+  expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+  rerender(heardOf(confirmed));
+  expect(notice).toBeInTheDocument();
+  expect(notice).toHaveFocus();
+  // It goes with its apply.
+  rerender(heardOf(apply({ id: '3', savedVersion: '5', state: 'awaiting_confirmation' }), confirmed));
+  expect(notice).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Awaiting confirmation' })).not.toHaveFocus();
+});
+
+it('keeps a refusal while the apply it waits for runs, and drops it for good when that ends', async () => {
+  routes({ 'POST /api/v1/applies': failure(409, 'APPLY_IN_PROGRESS', 'Apply 2 is awaiting confirmation; confirm it or roll it back first.') });
+  const { rerender } = show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
+  const other = apply({ id: '2', savedVersion: '4', state: 'awaiting_confirmation' });
+  rerender(heardOf(other));
+  // It moved out of the preview, and the focus went with it.
+  expect(screen.getByRole('alert', { name: 'Saved version 5 could not be applied' })).toHaveFocus();
+  const ended = apply({ id: '2', savedVersion: '4', state: 'rolled_back' });
+  rerender({ ...heardOf(ended), applies: { ...live, items: [ended, apply({})] } });
+  expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+  rerender(heardOf(apply({ id: '3', savedVersion: '4', state: 'awaiting_confirmation' }), ended));
+  expect(screen.queryByRole('alert', { name: 'Saved version 5 could not be applied' })).not.toBeInTheDocument();
+});
+
+it('keeps the wait in view as the page above it changes, until the person scrolls', async () => {
+  let top = 100;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top, 0, 0));
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+  const { rerender } = await accept();
+  rerender(heardOf(waiting));
+  scroll.mockClear();
+  // The shell reads the same again: nothing moved, so nothing scrolls.
+  rerender(heardOf(waiting));
+  expect(scroll).not.toHaveBeenCalled();
+  top = -200;
+  rerender(heardOf(waiting));
+  expect(scroll).toHaveBeenCalledTimes(1);
+  act(() => { window.dispatchEvent(new Event('wheel')); });
+  top = 300;
+  rerender(heardOf(waiting));
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
+
 it('shows an apply that failed beside the Apply button', async () => {
   routes({ 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
   show(unapplied);
@@ -387,6 +499,7 @@ it('shows an apply that failed beside the Apply button', async () => {
   const failed = await screen.findByRole('alert', { name: 'Saved version 5 could not be applied' });
   expect(failed).toHaveTextContent('Apply 2: Rolled back.');
   expect(failed).toHaveFocus();
+  expect(screen.queryByRole('status', { name: 'The last apply was rolled back' })).not.toBeInTheDocument();
 });
 
 // secondLater moves the clock past the second in which Confirm ignores presses.
@@ -409,6 +522,16 @@ it('ignores a press on Confirm in the first second after it appears', async () =
   now.mockReturnValue(6000);
   await userEvent.click(confirm);
   expect(confirmations()).toHaveLength(1);
+});
+
+it('ignores a press meant for one apply when the next one took its place', async () => {
+  const fetchMock = routes({ '/api/v1/applies': awaitingApplies });
+  const { rerender } = show(awaiting);
+  await screen.findByRole('button', { name: 'Confirm' });
+  secondLater();
+  rerender({ ...awaiting, applies: { ...awaitingApplies, items: [apply({ id: '3', savedVersion: '5', state: 'awaiting_confirmation' }), ...awaitingApplies.items] } });
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/confirmation'))).toHaveLength(0);
 });
 
 it('confirms an apply awaiting confirmation and reports the server answer', async () => {
