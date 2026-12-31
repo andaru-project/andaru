@@ -659,6 +659,8 @@ describe('dnsEdit helpers', () => {
 
   it('computes eligible segments and listen addresses strictly matching engine rules', () => {
     expect(isDnsEligibleSegment(wanSeg)).toBe(false);
+    const unserved: Segment = { ...lanSeg, addressing: { ipv4: { mode: 'static', addresses: ['169.254.7.1/24'] }, ipv6: { mode: 'none' } } };
+    expect(defaultDnsSegments({ ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [unserved] } })).toEqual([]);
     expect(dnsListenAddresses(lanSeg)).toEqual(['192.168.10.1', 'fd00:10::1']);
     const linkLocal = (...addresses: string[]) => dnsListenAddresses({ ...lanSeg, addressing: { ipv4: { mode: 'static', addresses }, ipv6: { mode: 'none' } } });
     expect(linkLocal('192.168.10.1/24', '169.254.7.1/24')).toEqual(['192.168.10.1']);

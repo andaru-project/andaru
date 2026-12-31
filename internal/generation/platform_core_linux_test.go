@@ -269,7 +269,10 @@ func TestRealCoreForwards(t *testing.T) {
 
 	b.until("an unknown local name", client, listener, "laptop.lan.example.", dns.TypeA, "NXDOMAIN")
 	b.until("an unknown local address", client, listener, mustReverse(t, "192.168.40.77"), dns.TypePTR, "NXDOMAIN")
-	if got := asked(); !slices.Contains(got, "checked.example.") || slices.ContainsFunc(got, func(name string) bool {
+	if answer, err := b.ask(client, listener, "intranet.", dns.TypeA); err != nil || answer.Rcode != dns.RcodeSuccess || len(answer.Answer) > 0 {
+		t.Errorf("a name without a dot: %v %v", err, answer)
+	}
+	if got := asked(); !slices.Contains(got, "checked.example.") || slices.Contains(got, "intranet.") || slices.ContainsFunc(got, func(name string) bool {
 		return strings.HasSuffix(name, ".lan.example.") || strings.HasSuffix(name, ".arpa.")
 	}) {
 		t.Errorf("the upstream server was asked %q", got)
@@ -332,14 +335,8 @@ func standInUnbound(t *testing.T) (asked func() []string, silence func()) {
 	}
 	t.Cleanup(func() { conn.Close() })
 	const header = 16 // the signature, the version, the family and the length of the addresses, whose first is the client's
-	var mu sync.Mutex
-	var questions []string
 	var silent atomic.Bool
-	record := func(question string) {
-		mu.Lock()
-		defer mu.Unlock()
-		questions = append(questions, question)
-	}
+	record, asked := questionLog()
 	go func() {
 		packet := make([]byte, 4096)
 		for {
@@ -368,13 +365,24 @@ func standInUnbound(t *testing.T) (asked func() []string, silence func()) {
 			_, _ = conn.WriteTo(answer, from)
 		}
 	}()
-	return func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		since := questions
-		questions = nil
-		return since
-	}, func() { silent.Store(true) }
+	return asked, func() { silent.Store(true) }
+}
+
+// questionLog keeps what a stand-in was asked; asked gives it since its last call.
+func questionLog() (record func(string), asked func() []string) {
+	var mu sync.Mutex
+	var questions []string
+	return func(question string) {
+			mu.Lock()
+			defer mu.Unlock()
+			questions = append(questions, question)
+		}, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			since := questions
+			questions = nil
+			return since
+		}
 }
 
 // standInUpstream is an upstream server at address, where every name has the address answer: it checked checked.example, and
@@ -385,15 +393,12 @@ func standInUpstream(t *testing.T, address, answer string) (asked func() []strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mu sync.Mutex
-	var names []string
+	record, asked := questionLog()
 	server := &dns.Server{PacketConn: conn, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, q *dns.Msg) {
 		name := q.Question[0].Name
-		mu.Lock()
-		names = append(names, name)
-		mu.Unlock()
+		record(name)
 		m := new(dns.Msg).SetReply(q)
-		m.RecursionAvailable, m.AuthenticatedData = true, name == "checked.example."
+		m.RecursionAvailable, m.AuthenticatedData = true, q.AuthenticatedData && name == "checked.example."
 		if name == "bogus.example." {
 			m.Rcode = dns.RcodeServerFailure
 		} else if q.Question[0].Qtype == dns.TypeA {
@@ -403,11 +408,5 @@ func standInUpstream(t *testing.T, address, answer string) (asked func() []strin
 	})}
 	go func() { _ = server.ActivateAndServe() }()
 	t.Cleanup(func() { conn.Close() })
-	return func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		since := names
-		names = nil
-		return since
-	}
+	return asked
 }

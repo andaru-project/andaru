@@ -12,7 +12,7 @@ the release workflow publishes the section, up to the next line that starts with
 
 **Check devices with a DNS server typed in by hand.** DNS is no longer answered on a segment's 169.254.x.x address when the segment has another IPv4 address. Change a device that uses such an address. Network > DNS shows the addresses that answer on each segment.
 
-pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for it. In forward mode, pfB-DNS asks the upstream servers and Unbound does not run. The firewall therefore no longer checks DNSSEC in forward mode. pfB-DNS does not check DNSSEC itself, relying on the upstream servers for that. In recursive mode, Unbound still checks it. DNS does not answer while pfblockerng-core.service is not running, and a notification says so.
+pfBlockerNG's pfB-DNS now answers DNS. In recursive mode, Unbound resolves for it. In forward mode, pfB-DNS asks the upstream servers and Unbound does not run. The firewall therefore no longer checks DNSSEC in forward mode. pfB-DNS does not check DNSSEC itself, relying on the upstream servers for that. In recursive mode, Unbound still checks it. In forward mode, a name without a dot, such as `intranet`, is no longer sent to the upstream servers. DNS does not answer while pfblockerng-core.service is not running, and a notification says so.
 
 In recursive mode, Unbound now uses port 10053 inside the firewall. No change can be applied while SSH, WireGuard, OpenVPN or an add-on is set to that port. Give that service another port.
 

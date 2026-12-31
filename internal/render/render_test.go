@@ -567,16 +567,26 @@ func TestDNSAvoidsLinkLocal(t *testing.T) {
 
 // The address served instead of a link-local one is no upstream of the DNS service that has it.
 func TestDNSUpstreamIsNotItself(t *testing.T) {
-	for upstream, refused := range map[string]bool{"192.168.40.1": true, "192.168.40.1:53": true, "192.168.40.1:5353": false, "192.168.40.2": false} {
+	for _, c := range []struct {
+		protocol, upstream string
+		refused            bool
+	}{
+		{"do53", "192.168.40.1", true},
+		{"do53", "192.168.40.1:53", true},
+		{"do53", "192.168.40.1:5353", false},
+		{"do53", "192.168.40.2", false},
+		{"dot", "192.168.40.1", false}, // on port 853, where pfB-DNS does not listen
+		{"dot", "192.168.40.1:53", true},
+	} {
 		got := render(t, change(t, fixture(t, "services-recursive"), func(d map[string]any) {
 			item(d, "segments", 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["addresses"] = []any{"169.254.7.1/24", "192.168.40.1/24"}
 			delete(item(d, "dhcp", 0), "ranges")
 			forwards(d)
-			d["dns"].(map[string]any)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": "do53"}, map[string]any{"address": upstream, "protocol": "do53"}}
+			d["dns"].(map[string]any)["upstreams"] = []any{map[string]any{"address": "192.0.2.53", "protocol": c.protocol, "tlsName": "dns.example"}, map[string]any{"address": c.upstream, "protocol": c.protocol, "tlsName": "dns.example"}}
 		}))
 		i := slices.IndexFunc(got.Findings, func(f Finding) bool { return f.Severity == "error" })
-		if (i >= 0) != refused || i >= 0 && got.Findings[i].Path != "/dns/upstreams/1/address" {
-			t.Errorf("%s: %+v", upstream, got.Findings)
+		if (i >= 0) != c.refused || i >= 0 && got.Findings[i].Path != "/dns/upstreams/1/address" {
+			t.Errorf("%s %s: %+v", c.protocol, c.upstream, got.Findings)
 		}
 	}
 }

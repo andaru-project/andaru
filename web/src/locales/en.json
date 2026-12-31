@@ -3504,7 +3504,7 @@
   "engine.notify.pfblockerng.lists.subject": "Some of pfBlockerNG's lists could not be updated",
   "engine.notify.pfblockerng.refused.detail": "For at least 30 minutes, pfBlockerNG has not answered or has refused a request. Changes to the lists may not be in effect until it works again. Andaru keeps trying. System › Logs may say why.",
   "engine.notify.pfblockerng.refused.subject": "pfBlockerNG's lists cannot be updated",
-  "engine.notify.pfblockerng.units.detail": "While pfblockerng-core.service is not running, the DNS service does not answer, and devices that use it cannot look up names. The firewall keeps using the IP lists as they were last loaded, but they are no longer updated. System › Logs may say why.",
+  "engine.notify.pfblockerng.units.detail": "If the DNS service is on, it does not answer while pfblockerng-core.service is not running, and devices cannot look up names. The firewall keeps using the IP lists as they were last loaded, but they are no longer updated. System › Logs may say why.",
   "engine.notify.pfblockerng.units.down": "{unit} is not running",
   "engine.notify.pfblockerng.units.subject": "pfBlockerNG is not running",
   "engine.notify.pfblockerng.update.detail": "The lists may be out of date, and changes to them may not be in effect. pfBlockerNG tries again on the quarter hour to put a change into effect. System › Logs may say why this Update failed.",

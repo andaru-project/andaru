@@ -670,16 +670,16 @@ func TestPfBlockerNGLeavesDNSToUnbound(t *testing.T) {
 // where it forwarded itself is restored. Between the modes of pfB-DNS Core goes on.
 func TestPfBlockerNGForwards(t *testing.T) {
 	const (
-		unbound, told = "restart Unbound", "GetVersion with DNS; SettingsChanged with DNS; GetDNSStatus with DNS"
-		start         = "restart " + bothUnits + " with the file; "
+		stops, starts, told = "restart Unbound without settings", "restart Unbound", "GetVersion with DNS; SettingsChanged with DNS; GetDNSStatus with DNS"
+		start               = "restart " + bothUnits + " with the file; "
 	)
 	byUnbound := map[string]string{"50-andaru-eth0.network": uplinkStatic, unboundFile: "server:\n\tinterface: 127.0.0.1\n"}
 	for name, c := range map[string]struct {
 		before, after     map[string]string
 		applied, restored string
 	}{
-		"after Unbound did":    {byUnbound, withForwarding(), unbound + "; " + start + told, "stop " + coreUnit + " " + OutpostUnit + " with the file; " + unbound},
-		"after recursive mode": {withDNS(), withForwarding(), unbound + "; " + told, unbound + "; " + told},
+		"after Unbound did":    {byUnbound, withForwarding(), stops + "; " + start + told, "stop " + coreUnit + " " + OutpostUnit + " with the file; " + starts},
+		"after recursive mode": {withDNS(), withForwarding(), stops + "; " + told, starts + "; " + told},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -689,8 +689,12 @@ func TestPfBlockerNGForwards(t *testing.T) {
 			run := b.r.Run
 			b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				if slices.Equal(args, []string{"restart", unboundUnit}) {
+					call := starts
+					if !b.exists(unboundFile[1:]) { // its unit does not start then
+						call = stops
+					}
 					f.mu.Lock()
-					f.calls = append(f.calls, unbound)
+					f.calls = append(f.calls, call)
 					f.mu.Unlock()
 				}
 				return run(ctx, name, args...)
@@ -698,9 +702,6 @@ func TestPfBlockerNGForwards(t *testing.T) {
 			id := b.applied(c.after)
 			if got, want := f.took(), c.applied+"; GetDNSStatus with DNS"; got != want { // the last is the check of the whole apply
 				t.Errorf("applied: %q, not %q", got, want)
-			}
-			if b.exists(unboundFile[1:]) {
-				t.Error("Unbound keeps its settings, by which it starts")
 			}
 			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 				t.Fatal(err)

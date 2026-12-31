@@ -32,7 +32,7 @@ type RealizerFacts struct {
 	NftTool bool
 	// FilterUnits are the enabled services that would replace or override Andaru's filter.
 	FilterUnits []string
-	// KeaTool and UnboundTool report the DHCP server and the DNS service, which Debian packages separately.
+	// KeaTool and UnboundTool report the DHCP server and the resolver of recursive DNS, which Debian packages separately.
 	KeaTool, UnboundTool bool
 	// Kea6Tool reports the DHCPv6 server, a package of its own.
 	Kea6Tool bool

@@ -5,7 +5,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { newRowKey, servedIpv4 } from '../dhcpEdit';
 import {
-  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
+  checkDns, dnsDraftOf, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, linkLocalOnly, pruneDnsDraft, servedDnsIpv6, type DnsDraft,
 } from '../dnsEdit';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
@@ -458,7 +458,6 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                       <Stack gap="xs">
                         {selectableSegments.map((segment) => {
                           const addrs = dnsListenAddresses(segment);
-                          const linkLocalOnly = addrs[0]?.startsWith('169.254.');
                           const checked = selectedSegmentSet.has(segment.id);
                           const hasDefaultDhcp = checked && ((dhcp4Served.has(segment.id) && servedIpv4(segment) !== null) || (dhcp6Served.has(segment.id) && servedDnsIpv6(segment) !== null));
                           return (
@@ -474,7 +473,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: DnsScreenPro
                                 }
                               />
                               <Group gap="xs" wrap="wrap">
-                                {linkLocalOnly
+                                {linkLocalOnly(segment)
                                   ? <Text size="xs" className="warning-text">{t('dns.segments.linkLocalOnly')}</Text>
                                   : addrs.length > 0
                                   ? <Text size="xs" c="dimmed">{checked && `${t('dns.segments.address')} `}<Text span inherit ff="monospace">{addrs.join(', ')}</Text></Text>

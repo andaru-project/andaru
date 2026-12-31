@@ -685,7 +685,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   UDP.
 - **An unknown name of the local domain stays on the box.** `domainLocal` in the platform document has pfB-DNS answer "no such
   name" itself ([pfBlockerNG#4357](https://github.com/pfBlockerNG/pfBlockerNG/issues/4357)).
-- **pfB-DNS does not check DNSSEC itself**, relying on the upstream servers for that. A server's verdict reaches the client.
+- **pfB-DNS does not check DNSSEC itself**, relying on the upstream servers for that. A server's verdict reaches the client. After a
+  `SERVFAIL` the next server is asked, so a name that fails the check stays refused only if every server checks it.
+- **A name without a dot** gets no address from pfB-DNS, and is not sent to the upstream servers.
 - **Recursive mode never asks a public server.** Core falls back to Quad9, Cloudflare and Google when Unbound does not
   answer. Andaru's recursive mode promises that no outside resolver is used, so this has to be off.
 
