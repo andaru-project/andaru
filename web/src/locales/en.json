@@ -6121,7 +6121,7 @@
   "pfb.feeds.held.credentials": "Cannot be added until its credentials are complete",
   "pfb.feeds.held.discontinued": "Cannot be added: discontinued",
   "pfb.feeds.held.fields": "Credentials {credentials} have no field {fields}: add it to them to use this feed",
-  "pfb.feeds.help": "Adding a feed or a group opens an editor, filled in. Nothing changes until you save. A new list blocks nothing until you apply the change and an Update has filled it. A group leaves out discontinued feeds and feeds whose credentials are not saved yet.",
+  "pfb.feeds.help": "Adding a feed or a group opens an editor, filled in. Nothing changes until you save. A new list blocks nothing until you apply the change and an Update has filled it. A group uses your own version of a feed if you have one. For the rest, it leaves out discontinued feeds and feeds whose credentials are not saved yet.",
   "pfb.feeds.inNone": "None",
   "pfb.feeds.inUse": "Lists have this feed: {lists}. Remove it from those lists first.",
   "pfb.feeds.intro": "Each feed is there once, for any number of lists. Add your own, or take one from pfBlockerNG's catalog.",

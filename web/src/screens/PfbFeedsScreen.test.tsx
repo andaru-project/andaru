@@ -515,12 +515,18 @@ describe('PfbFeedsScreen', () => {
     const variant = (id: string, name: string) => ({ id, name, source: `https://bambenek.example/${name}` });
     const own: PfbFeed = { ...feed, id: 'copy', name: 'Mine_Agr', catalogFeed: 'id-b' };
     // What a new list of the group is made of, with the variant shown first.
-    const added = async (feeds: PfbFeed[], choose?: string) => {
+    const added = async (feeds: PfbFeed[], choose?: string, add: () => void = () => fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add as list' }))) => {
       let body: Partial<PfbIPList> = {};
+      let created: string[] = [];
       routes({
         '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', description: { i18n: 'group.new' }, action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('id-a', 'BBC_C2'), variant('id-b', 'BBC_C2_Agr')] }] }] },
         '/api/v1/config/pfblockerng/ipFeeds': saved(...feeds),
-        'POST /api/v1/config/changes': (init: RequestInit) => { body = JSON.parse(String(init.body)).operations.at(-1).value; return jsonResponse(200, { savedVersion: '9', results: [] }); },
+        'POST /api/v1/config/changes': (init: RequestInit) => {
+          const values = JSON.parse(String(init.body)).operations.map((o: { value: { id: string } }) => o.value);
+          body = values.pop();
+          created = values.map((v: { id: string }) => v.id);
+          return jsonResponse(200, { savedVersion: '9', results: [] });
+        },
         // Without a feed to create, the list is saved alone.
         'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: body, version: '9' }); },
       });
@@ -529,16 +535,17 @@ describe('PfbFeedsScreen', () => {
       const choice = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Feed of Bambenek' });
       const shown = choice.selectedOptions[0].text;
       if (choose) fireEvent.change(choice, { target: { value: choose } });
-      fireEvent.click(within(section('PRI3')).getByRole('button', { name: 'Add as list' }));
+      add();
       const drawer = await screen.findByRole('dialog');
       const notice = within(drawer).getByRole('status', { name: 'Not saved yet' }).textContent;
       fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
       await waitFor(() => expect(body.entries).toBeDefined());
-      return { shown, notice, entries: body.entries };
+      return { shown, notice, entries: body.entries, created };
     };
 
     it('shows the one first that you have your own version of, and adds that version', async () => {
-      const { shown, notice, entries } = await added([own]);
+      const { shown, notice, entries, created } = await added([own]);
+      expect(created).toEqual([]);
       expect(shown).toBe('BBC_C2_Agr');
       expect(notice).toContain('Your own version was added: Mine_Agr instead of BBC_C2_Agr.');
       expect(notice).not.toContain('more than one version');
@@ -561,9 +568,19 @@ describe('PfbFeedsScreen', () => {
     });
 
     it('adds the one that you choose', async () => {
-      const { notice, entries } = await added([own], '0');
+      const { notice, entries, created } = await added([own], '0');
       expect(notice).not.toContain('Your own version');
       expect(entries).toEqual(has('id-a'));
+      expect(created).toEqual(['id-a']);
+    });
+
+    it('adds the original from its row, which names it', async () => {
+      const { entries, created } = await added([own], undefined, () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Add BBC_C2_Agr' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'To a new list' }));
+      });
+      expect(entries).toEqual(has('id-b'));
+      expect(created).toEqual(['id-b']);
     });
   });
 
