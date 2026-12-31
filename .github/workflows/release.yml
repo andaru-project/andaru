@@ -196,7 +196,8 @@ jobs:
         run: |
           set -eu
           # Images are signed with --new-bundle-format=false: podman, skopeo and bootc read only the .sig attachments it
-          # writes. cosign 4 no longer writes them, so stay on 3 until they read bundles (#1080).
+          # writes, which cosign 3 does not do with a signing config. cosign 4 no longer writes them, so stay on 3 until
+          # they read bundles (#1080).
           # The publish and netplane-sign jobs install the same release: bump all three together.
           curl -fsSLo cosign https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
           echo "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe  cosign" | sha256sum -c -
@@ -680,7 +681,8 @@ jobs:
           # A release without them fails here, on the pattern itself.
           [ "$PRERELEASE" = true ] || set -- "$@" "andaru-$VERSION-sources.tar."*
           sha256sum "$@" >SHA256SUMS
-          cosign sign-blob --yes --key env://COSIGN_PRIVATE_KEY --bundle SHA256SUMS.cosign.bundle SHA256SUMS
+          # Without a signing config, which would make the release need Sigstore's timestamp server too.
+          cosign sign-blob --yes --use-signing-config=false --key env://COSIGN_PRIVATE_KEY --bundle SHA256SUMS.cosign.bundle SHA256SUMS
           # The published key must verify what users download.
           cosign verify-blob --key ../image/cosign.pub --bundle SHA256SUMS.cosign.bundle SHA256SUMS
 

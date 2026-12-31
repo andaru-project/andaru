@@ -115,7 +115,8 @@ flowchart LR
    ```sh
    curl -fsSLO https://raw.githubusercontent.com/andaru-project/andaru/main/image/cosign.pub
    ```
-2. **Verify** the signed checksum manifest and the ISO you are installing:
+2. **Verify** the signed checksum manifest and the ISO you are installing, with cosign 2.4.2
+   or newer:
    ```sh
    cosign verify-blob \
      --key cosign.pub \
