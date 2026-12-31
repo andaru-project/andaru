@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title, type ButtonProps } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError, withoutAnswer } from '../api';
@@ -81,6 +81,13 @@ function MessageAlert({ message }: { message: string }) {
   return <Alert ref={ref} tabIndex={-1} color="blue" role="status">{message}</Alert>;
 }
 
+// ConfirmButton ignores presses in its first second: it can appear right under the second tap of a double tap on Apply.
+function ConfirmButton({ onConfirm, ...props }: ButtonProps & { onConfirm(): void }) {
+  const shown = useRef(Infinity);
+  useEffect(() => { shown.current = performance.now(); }, []);
+  return <Button size="xs" {...props} onClick={() => { if (performance.now() - shown.current >= 1000) onConfirm(); }}>{t('pending.confirm')}</Button>;
+}
+
 // AwaitingCard stands where the Apply button was while an apply waits to be confirmed. pressed says that it was applied
 // here: the heading then takes the focus, not Confirm, where a stray Enter would give up the way back.
 function AwaitingCard({ pressed, connected, id, review, state, children }: { pressed: boolean; connected: boolean; id: string; review: unknown; state: unknown; children: ReactNode }) {
@@ -94,7 +101,7 @@ function AwaitingCard({ pressed, connected, id, review, state, children }: { pre
     <Alert color={connected ? 'orange' : 'red'} role="group" aria-labelledby={id}>
       <Stack gap="xs">
         {/* A screen reader hears it once: with the focus, or as a status when the person is elsewhere. */}
-        <div role={takes ? undefined : 'status'}><Title ref={ref} id={id} tabIndex={-1} order={3} size="h4">{t('changes.state.awaiting_confirmation')}</Title></div>
+        <div role={takes ? undefined : 'status'}><Title ref={ref} id={id} tabIndex={-1} order={3} size="h4" style={{ scrollMarginTop: '1rem' }}>{t('changes.state.awaiting_confirmation')}</Title></div>
         {children}
       </Stack>
     </Alert>
@@ -271,7 +278,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         {live ? <Text>{t('changes.live.text', { id: live.id, version: live.savedVersion, state: stateLabels[live.state] })}</Text> : <Text>{t('changes.live.none')}</Text>}
       </Paper>
 
-      {(detail || review.loading) && (
+      {/* Not while an apply waits: that every change is live would sound finished. */}
+      {!awaiting && (detail || review.loading) && (
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.review.title')}</Title>
@@ -305,10 +313,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {awaiting && (
         <AwaitingCard key={latest.id} id={awaitingId} review={detail} state={state} connected={connected} pressed={accepted?.id === latest.id || latest.savedVersion === applying}>
           {connected
-            ? <Text size="sm">{t('changes.awaiting.live', { id: latest.id, version: latest.savedVersion, deadline: remaining ? t('changes.awaiting.deadlineLeft', { deadline, remaining }) : deadline })}</Text>
+            ? <Text size="sm">{t('changes.awaiting.live', { version: latest.savedVersion, deadline: remaining ? t('changes.awaiting.deadlineLeft', { deadline, remaining }) : deadline })}</Text>
             : <Alert color="red" p={0} title={t('changes.connectionLost')}>{t('changes.awaiting.lost', { deadline })}</Alert>}
           <Group>
-            {canConfirm && <Button size="xs" loading={busy === 'confirmation'} disabled={Boolean(busy) || over} onClick={() => void finish(latest.id, 'confirmation')}>{t('pending.confirm')}</Button>}
+            {canConfirm && <ConfirmButton loading={busy === 'confirmation'} disabled={Boolean(busy) || over} onConfirm={() => void finish(latest.id, 'confirmation')} />}
             {canApply && <Button size="xs" color="red" variant="default" loading={busy === 'rollback'} disabled={Boolean(busy)} onClick={() => void finish(latest.id, 'rollback')}>{t('pending.rollBack')}</Button>}
           </Group>
           {messageAlert}

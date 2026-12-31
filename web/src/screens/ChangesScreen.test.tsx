@@ -333,7 +333,7 @@ it('names the version it sent while the apply runs, after a reload reviews a new
   rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '6' });
   await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
   expect(await screen.findByText('Saved version 6 by admin', { exact: false })).toBeInTheDocument();
-  expect(screen.getByRole('status', { name: 'Applying' })).toHaveTextContent('Applying saved version 5.');
+  expect(screen.getByRole('status', { name: 'Applying' })).toHaveTextContent('Saved version 5 is going live.');
   expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
 
@@ -372,9 +372,11 @@ it('says at the top of a page opened during the wait that an apply waits, and le
   show(awaiting);
   const heading = await screen.findByRole('heading', { name: 'Awaiting confirmation' });
   expect(heading).not.toHaveFocus();
+  // "Every saved change is live" would sound finished.
+  expect(screen.queryByRole('heading', { name: 'What would change' })).not.toBeInTheDocument();
   // The countdown ticks outside of every status, or a screen reader would hear each second.
-  expect(screen.getByText(/The firewall rolls back at/).closest('[role=status], [role=alert]')).toBeNull();
-  await userEvent.click(within(screen.getByRole('note')).getByRole('button', { name: 'Go to it' }));
+  expect(screen.getByText(/goes back to its previous settings at/).closest('[role=status], [role=alert]')).toBeNull();
+  await userEvent.click(within(screen.getByRole('note')).getByRole('button', { name: 'Go to confirmation' }));
   expect(heading).toHaveFocus();
 });
 
@@ -387,13 +389,35 @@ it('shows an apply that failed beside the Apply button', async () => {
   expect(failed).toHaveFocus();
 });
 
+// secondLater moves the clock past the second in which Confirm ignores presses.
+function secondLater() {
+  const now = performance.now() + 1000;
+  vi.spyOn(performance, 'now').mockReturnValue(now);
+}
+
+it('ignores a press on Confirm in the first second after it appears', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(5000);
+  const fetchMock = routes({ 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' }), 'POST /api/v1/applies/2/confirmation': apply({ id: '2', savedVersion: '5', state: 'confirmed' }) });
+  const confirmations = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/confirmation'));
+  show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm' });
+  now.mockReturnValue(5999);
+  await userEvent.click(confirm);
+  expect(confirmations()).toHaveLength(0);
+  expect(confirm).toBeEnabled();
+  now.mockReturnValue(6000);
+  await userEvent.click(confirm);
+  expect(confirmations()).toHaveLength(1);
+});
+
 it('confirms an apply awaiting confirmation and reports the server answer', async () => {
   const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/confirmation': apply({ id: '2', savedVersion: '5', state: 'confirmed' }) });
   const { onChanged } = show(awaiting);
 
-  expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(clock('2026-11-21T12:05:00Z'));
+  expect(screen.getByText(/goes back to its previous settings at/)).toHaveTextContent(clock('2026-11-21T12:05:00Z'));
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
-  expect(await screen.findByText('Nothing to apply: every saved change is live.')).toBeInTheDocument();
+  secondLater();
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
   expect(await screen.findByText('Apply 2: Confirmed.')).toBeInTheDocument();
@@ -405,7 +429,7 @@ it('shows the time left to confirm beside the time of day', () => {
   vi.spyOn(performance, 'now').mockReturnValue(1000);
   show({ ...awaiting, windowEnd: 91_000 });
 
-  expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(`${clock('2026-11-21T12:05:00Z')} (1:30 left)`);
+  expect(screen.getByText(/goes back to its previous settings at/)).toHaveTextContent(`${clock('2026-11-21T12:05:00Z')} (1:30 left)`);
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
 });
 
@@ -550,6 +574,7 @@ it('drops the findings of a refused apply on confirm or roll back', async () => 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   expect(await screen.findByText('Applying would unconfigure enp1s0.')).toBeInTheDocument();
   rerender(awaiting);
+  secondLater();
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(await screen.findByText('Apply 2: Confirmed.')).toBeInTheDocument();
   expect(screen.queryByText('Applying would unconfigure enp1s0.')).not.toBeInTheDocument();
