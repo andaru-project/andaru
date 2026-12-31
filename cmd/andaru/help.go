@@ -282,30 +282,31 @@ Commands:
           last update asked for the entry, the engine refuses with
           RATE_LIMITED and says how long to wait
 `},
-	{"pfblockerng", "Show pfBlockerNG's state, update lists, add unlocks",
+	{"pfblockerng", "Show pfBlockerNG's state, update groups, add unlocks",
 		`usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update [--force-parse] [--force-download WHAT]
        andaru ctl pfblockerng unlocks
        andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
        andaru ctl pfblockerng lock ADDRESS
 `, `
-Without a command, prints as JSON on stdout whether a list is on and, while
+Without a command, prints as JSON on stdout whether a group is on and, while
 one is, whether pfBlockerNG runs, its last Update, whether a confirmed change
 still waits for one, each feed's last successful check and that of the
-country data, and the lists, feeds, countries and AS numbers that failed,
-with why and since when. Without a list that is on, core and outpost are
+country data, and the groups, feeds, countries and AS numbers that failed,
+with why and since when. Without a group that is on, core and outpost are
 false whether they run or not.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
-due. A feed whose source or script changed keeps its entries until its next
+due. A feed whose address or script changed keeps its entries until its next
 scheduled check, or until a forced download. A changed script is also used
-when --force-parse is given. A feed on hold, or that is never updated, has
-no scheduled check: only --force-download feeds or all gets it again.
-The lists are the configuration collection pfblockerng/ipLists, and the feeds
+when --force-parse is given. A feed that is downloaded once, or never
+updated, has no scheduled check: only --force-download feeds or all gets it
+again.
+The groups are the configuration collection pfblockerng/ipLists, and the feeds
 that they hold are pfblockerng/ipFeeds. The hooks,
 pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
-it applies them (hook_post_*.star). They run only while a list is on: pre
+it applies them (hook_post_*.star). They run only while a group is on: pre
 hooks when an Update builds something, post hooks after an apply that
 put them in place, so none runs when the lists were not applied. One that
 fails or runs out of time does not fail the Update. A hook can make web
@@ -323,24 +324,24 @@ Commands:
           wait for the next Update without it.
           --force-download also downloads again, whether due or not:
           none       nothing, which is the default
-          scheduled  every feed, but one that has its list and is on hold or
-                     never updated
+          scheduled  every feed, but one that has its list and is downloaded
+                     once or never updated
           feeds      every feed
           all        every feed, and the country data
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
-          its confirmation (APPLY_PENDING) and while no list is on
+          its confirmation (APPLY_PENDING) and while no group is on
           (PFBLOCKERNG_OFF)
-  unlocks Print as JSON the addresses that a list blocks and that are let
-          through for a while, each with the lists and its end. queued says
+  unlocks Print as JSON the addresses that a group blocks and that are let
+          through for a while, each with the groups and its end. queued says
           that the last change is not carried out yet: it takes seconds with
           very large lists, and waits while an Update runs or Outpost does
           not. It happens by itself, but an unlock that ends before that
           never opens anything
   unlock  Let one blocked address through for a while, 5m if no duration is
-          given, in every list that blocks it. It acts at once and changes
-          no list. Refused while no list is on (PFBLOCKERNG_OFF), when no
-          list that blocks holds the address (NOT_BLOCKED), when a Custom
-          Source holds it, also as part of a network (CUSTOM_SOURCE), and
+          given, in every group that blocks it. It acts at once and changes
+          no group. Refused while no group is on (PFBLOCKERNG_OFF), when no
+          group that blocks holds the address (NOT_BLOCKED), when a Custom
+          List holds it, also as part of a network (CUSTOM_SOURCE), and
           when the lists have just changed (LISTS_CHANGE: see whether it is
           unlocked, and try again in a few minutes)
   lock    End an unlock before its time: the address is blocked again.

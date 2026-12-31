@@ -4069,6 +4069,7 @@ export interface CatalogArgs {
   "pfb.credentials.unresolved": { field: string | number };
   "pfb.credentials.valuePlaceholder": Record<never, never>;
   "pfb.credentials.what": Record<never, never>;
+  "pfb.credentials.whatOne": Record<never, never>;
   "pfb.delete.confirm": { name: string | number };
   "pfb.delete.failed": Record<never, never>;
   "pfb.every.12h": Record<never, never>;

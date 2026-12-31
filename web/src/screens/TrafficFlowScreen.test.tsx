@@ -177,7 +177,7 @@ describe('TrafficFlowScreen', () => {
     fetchRoutes({ '/api/v1/config': { ...savedSnapshot, value: { ...savedSnapshot.value, pfblockerng: { ipLists: [{ ...list, enabled: false }] } } }, '/api/v1/applies': { pointers, unapplied: false, items: [] }, '/api/v1/status/links': { items: [] } });
     renderSimulator();
     await screen.findByText('Saved (v5)');
-    expect(screen.queryByText(/pfBlockerNG's lists/)).toBeNull();
+    expect(screen.queryByText(/pfBlockerNG's groups/)).toBeNull();
   });
 
   it('says it does not know the lists of pfBlockerNG with no segments too', async () => {

@@ -454,7 +454,7 @@ describe('PfbFeedsScreen', () => {
     });
     renderFeeds();
     const table = await screen.findByRole('table', { name: 'Feeds of PRI1' });
-    const inLists = (edit: string) => within(table).getByRole('button', { name: edit }).closest('tr')!.querySelector('[data-label="In groups"]')!.textContent;
+    const inLists = (edit: string) => within(table).getByRole('button', { name: edit }).closest('tr')!.querySelector('[data-label="Used by groups"]')!.textContent;
     expect(inLists('Edit CINS_army')).toBe('None');
     expect(inLists('Edit Copy')).toBe('ISC_BlockIn no groupCopyIn no group');
   });

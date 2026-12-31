@@ -289,12 +289,12 @@ func (p *pfbSettings) searchable(family string) []address {
 			out = append(out, address{ID: l.ID, Name: l.Name, Description: l.Description, Kind: listKind})
 		}
 	}
-	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Other.
+	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Alias Native.
 	if p.IPSettings != nil && p.realized() {
 		for _, class := range p.IPSettings.Combined {
 			name := "pfBlockerNG " + class
 			if class == "native" {
-				name += " Other"
+				name = "pfBlockerNG Alias Native"
 			}
 			out = append(out, address{ID: "combined:" + class, Name: name, Kind: listKind})
 		}

@@ -141,7 +141,7 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
         mapped.set(field !== undefined ? `secrets/${field}/value` : k, v);
       }
       setErrors(mapped);
-      setFailure(saveFailure(error, mapped, t('pfb.credentials.what')));
+      setFailure(saveFailure(error, mapped, t('pfb.credentials.whatOne')));
       setFocusTick((n) => n + 1);
     } finally {
       setBusy(false);
@@ -340,7 +340,7 @@ export function CredentialsSection({ api, items, feeds, canWrite, onChanged, onS
           onClose={() => setEditing(undefined)} onConflict={onChanged} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
       <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.credentials.delete')} kept={usedBy(deleting).length > 0 ? t('pfb.credentials.inUse', { feeds: usedBy(deleting).join(', ') }) : undefined} onCancel={() => setDeleting(undefined)}
-        onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbCredentials(d.value.id, d.version), t('pfb.credentials.what')).then(() => setDeleting(undefined)); }} />
+        onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbCredentials(d.value.id, d.version), t('pfb.credentials.whatOne')).then(() => setDeleting(undefined)); }} />
     </Stack>
   );
 }

@@ -679,8 +679,8 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 	if six := s.searchable("ipv6"); len(six) != 3 || six[1].ID != "combined:deny" || !six[1].dynamic() || six[1].Name == "" {
 		t.Fatalf("%+v", six)
 	}
-	// Native is Other in the web UI, so the word finds it.
-	if four := s.searchable("ipv4"); len(four) != 3 || four[2].ID != "combined:native" || !strings.Contains(four[2].Name, "Other") {
+	// Native is Alias Native in the web UI, so those words find it.
+	if four := s.searchable("ipv4"); len(four) != 3 || four[2].ID != "combined:native" || !strings.Contains(four[2].Name, "Alias Native") {
 		t.Fatalf("%+v", four)
 	}
 	// While every list is off, no combined list is made.
