@@ -143,7 +143,7 @@ export interface PfbFailure {
   kind: 'list' | 'combined' | 'feed' | 'country' | 'asn' | 'shared';
   id: string;
   name: string;
-  family: PfbFamily | '';
+  family: PfbFamily | 'dns' | '';
   // The country codes or AS numbers that failed, when it is they.
   refs?: string[];
   since: string | null;

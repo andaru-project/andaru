@@ -6379,7 +6379,6 @@
   "pfb.update.now.pending": "Vous pourrez lancer une mise à jour une fois l'application confirmée ou annulée par retour en arrière.",
   "pfb.update.now.running": "Impossible pendant qu'une mise à jour est en cours.",
   "pfb.update.off.link": "Ouvrir les groupes IP.",
-  "pfb.update.off.text": "Les mises à jour ne s'exécutent que lorsqu'un groupe est activé dans la configuration en vigueur.",
   "pfb.update.off.title": "Aucun groupe en vigueur",
   "pfb.update.result.failed": "Échec",
   "pfb.update.result.failedText": "Les tables conservent leur contenu précédent. Système › Journaux peut indiquer la cause.",

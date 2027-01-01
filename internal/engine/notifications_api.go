@@ -75,6 +75,7 @@ const (
 	noticePfbListsMatch      msg.Key = "notify.pfblockerng.lists.combined.match"
 	noticePfbListsNative     msg.Key = "notify.pfblockerng.lists.combined.native"
 	noticePfbListsPermit     msg.Key = "notify.pfblockerng.lists.combined.permit"
+	noticePfbListsNames      msg.Key = "notify.pfblockerng.lists.sharedDNS"
 	noticePfbListsShared     msg.Key = "notify.pfblockerng.lists.shared"
 	noticePfbListsMore       msg.Key = "notify.pfblockerng.lists.more"
 	noticeAliasKept          msg.Key = "notify.alias.kept"

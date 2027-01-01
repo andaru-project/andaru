@@ -264,10 +264,10 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 	}
 }
 
-// No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
-func TestDNSFailuresAreNotShared(t *testing.T) {
-	why := msg.New(failedOther)
-	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"extra/top1m", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+// What failed of the DNS lists is not shown once none is on and no setting blocks by itself.
+func TestDNSFailuresOfWhatWasOn(t *testing.T) {
+	s := read(t)
+	if failed := s.Failed([]Failure{{"dnsbl/snapshot", 1, msg.New(failedDNSLists)}, {"extra/top1m", 1, msg.New(failedTop1M)}, {"feed/dnsbl:" + feedID(1), 1, msg.New(failedOther)}}); len(failed) != 0 {
 		t.Errorf("%+v", failed)
 	}
 }

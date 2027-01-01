@@ -99,6 +99,16 @@ describe('PfbUpdateScreen', () => {
     expect(await screen.findByRole('link', { name: '2 failures' })).toBeInTheDocument();
   });
 
+  it('names what failed of the DNS groups, without a link while no page has their feeds', async () => {
+    const feed = { ...status.failures[0], id: 'id-names', name: 'Ads', family: 'dns' };
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [feed, { ...status.failures[1], family: 'dns' }] } });
+    renderUpdate();
+    const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('Feed Ads (DNS)');
+    expect(within(rows[0]!).queryByRole('link')).toBeNull();
+    expect(rows[1]).toHaveTextContent('Data that all DNS groups use');
+  });
+
   it('counts a feed once, whatever failed of it', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [status.failures[0], { ...status.failures[0], since: '2026-12-21T07:30:00Z' }] } });
     renderUpdate();
@@ -368,7 +378,7 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': off });
     renderUpdate(['status.read']);
     expect(await screen.findByText('No group is in effect')).toBeInTheDocument();
-    expect(screen.getByText('Updates run only while a group is on in the running configuration.')).toBeInTheDocument();
+    expect(screen.getByText('Updates run only while a group, or a DNS setting that blocks by itself, is on in the running configuration.')).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     expect(screen.queryByText(/scheduled feed updates/i)).toBeNull();

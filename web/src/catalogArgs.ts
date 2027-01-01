@@ -4181,6 +4181,7 @@ export interface CatalogArgs {
   "pfb.failure.feed": { family: string | number; feed: string | number };
   "pfb.failure.list": { family: string | number; list: string | number };
   "pfb.failure.shared": Record<never, never>;
+  "pfb.failure.sharedDns": Record<never, never>;
   "pfb.failures.column.checked": Record<never, never>;
   "pfb.failures.column.reason": Record<never, never>;
   "pfb.failures.column.since": Record<never, never>;

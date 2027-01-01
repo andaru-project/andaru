@@ -604,8 +604,8 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 	}
 }
 
-// Countries and AS numbers are named, or counted when they are many, for each reason.
-func TestPfbListLinesOfCountries(t *testing.T) {
+// Countries and AS numbers are named, or counted when they are many, for each reason. What the DNS lists have says so.
+func TestPfbListLinesOfEachKind(t *testing.T) {
 	reason := msg.New("pfblockerng.failed.unreadable")
 	lines := pfbListLines([]pfblockerng.ListFailure{
 		{Kind: "country", Family: "ipv4", Refs: []string{"BR", "DE"}, Reason: reason},
@@ -614,13 +614,14 @@ func TestPfbListLinesOfCountries(t *testing.T) {
 		{Kind: "country", Family: "ipv6", Refs: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: reason},
 		{Kind: "asn", Family: "ipv4", Refs: []string{"AS64500", "AS64501"}, Reason: reason},
 		{Kind: "asn", Family: "ipv4", Refs: []string{"AS1", "AS2", "AS3", "AS4", "AS5", "AS6"}, Reason: reason},
+		{Kind: "feed", Name: "Ads", Family: "dns", Reason: reason}, {Kind: "shared", Family: "dns", Reason: reason}, {Kind: "shared", Reason: reason},
 	})
 	var got []string
 	for _, line := range lines {
 		text, _, _ := strings.Cut(line.Error(), ":")
 		got = append(got, text)
 	}
-	if want := []string{"Countries BR, DE (IPv4)", "Countries FR (IPv4)", "Countries BR, DE, FR, JP, NL (IPv6)", "6 countries (IPv6)", "AS numbers AS64500, AS64501 (IPv4)", "6 AS numbers (IPv4)"}; !slices.Equal(got, want) {
+	if want := []string{"Countries BR, DE (IPv4)", "Countries FR (IPv4)", "Countries BR, DE, FR, JP, NL (IPv6)", "6 countries (IPv6)", "AS numbers AS64500, AS64501 (IPv4)", "6 AS numbers (IPv4)", "Feed Ads (DNS)", "Data that all DNS groups use", "Data that all groups use"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

@@ -6379,7 +6379,6 @@
   "pfb.update.now.pending": "Você pode iniciar uma atualização depois que a aplicação for confirmada ou revertida.",
   "pfb.update.now.running": "Não disponível enquanto uma atualização está em andamento.",
   "pfb.update.off.link": "Abrir os grupos IP.",
-  "pfb.update.off.text": "As atualizações só rodam quando há um grupo ativado na configuração em vigor.",
   "pfb.update.off.title": "Nenhum grupo em vigor",
   "pfb.update.result.failed": "Falhou",
   "pfb.update.result.failedText": "As listas mantêm o que tinham. Sistema › Logs pode indicar o motivo.",

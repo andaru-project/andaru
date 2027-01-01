@@ -365,8 +365,8 @@ publish. A Custom List says in `content` what its `text` is: `domains`, `regex` 
   revision, so that an Update follows. How pfB-DNS asks changes nothing of the lists, nor the revision.
 - **No block is logged,** as no answer is: `logBlocks` is stated `false` for all lists and for each, where Core's default is
   on. The DNS log waits for [#841](https://github.com/andaru-project/andaru/issues/841).
-- **What fails of a DNS feed or of TOP1M is not shown yet:** the status and the notifications have the IP lists alone. This comes with the
-  status of the DNS lists, later in slice 9.
+- **What fails of them is beside what fails of the IP lists,** in the status and the notification, with the family `dns`: their
+  feeds, and what they share, such as TOP1M and the new lists that could not be put in use.
 
 **The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
 SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. Left out, they are those of a fresh install there:
@@ -879,11 +879,11 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   Core's `GetUpdateFailures` at each look, at most a minute apart, since country data gets old with no Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
   AS numbers resolved, a name taken, a set the firewall may not have taken). Each of Core's codes for an
-  IP list has a text, and codes that mean the same to a person share one (`failures` in
+  list has a text, and codes that mean the same to a person share one (`failures` in
   `internal/pfblockerng/failures.go`). The reason holds no URL, no header and no text of Core's or a server's, neither in
   the message nor in its arguments, because a feed's URL can hold a key: of Core's params only `status`, `kind`, `lines`
   and `skipped` are taken, as whole numbers in range or a known kind; one that does not read gives the code's text
-  without it. `member_refused`, `rows_left_out` and `regex_feed_heavy` are no failure: the
+  without it. `member_refused`, `rows_left_out`, `regex_feed_heavy` and `safesearch_row_refused` are no failure: the
   list is made and in force, and a person can do nothing about them; neither shows them. The notification is said again only
   when a line changes, not when only the time of a failure does.
 
