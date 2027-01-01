@@ -115,6 +115,13 @@ func TestBasicAuth(t *testing.T) {
 	if w := get(t, h, "GET", "/", basic("prom", "pw")); w.Code != 200 {
 		t.Fatalf("right credential: %d", w.Code)
 	}
+	// The saved password was trimmed when it was written, so a scraper's copy with the line break of a file still fits.
+	if w := get(t, h, "GET", "/", basic("prom", "pw\n")); w.Code != 200 {
+		t.Fatalf("right credential with a line break: %d", w.Code)
+	}
+	if w := get(t, Handler(Config{Auth: Auth{Method: "basic", Username: "prom", Digest: digest("")}}, "", addonStub{}, quiet), "GET", "/", basic("prom", " ")); w.Code != 401 {
+		t.Fatalf("an empty password: %d", w.Code)
+	}
 	var bodies []string
 	for _, header := range []http.Header{basic("other", "pw"), basic("prom", "bad"), nil, {"Authorization": {"Bearer pw"}}} {
 		w := get(t, h, "GET", "/", header)
@@ -130,7 +137,7 @@ func TestBasicAuth(t *testing.T) {
 
 func TestBearerAuth(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("tok")}}, "", addonStub{}, quiet)
-	for _, value := range []string{"Bearer tok", "Bearer   tok"} {
+	for _, value := range []string{"Bearer tok", "Bearer   tok "} {
 		if w := get(t, h, "GET", "/", http.Header{"Authorization": {value}}); w.Code != 200 {
 			t.Fatalf("%q: %d", value, w.Code)
 		}
@@ -140,6 +147,14 @@ func TestBearerAuth(t *testing.T) {
 		if w.Code != 401 || w.Header().Get("WWW-Authenticate") != `Bearer realm="Andaru metrics"` {
 			t.Fatalf("%v: %d %q", header, w.Code, w.Header())
 		}
+	}
+}
+
+// A blank token, which could be saved once, lets nobody in.
+func TestEmptyBearerToken(t *testing.T) {
+	h := Handler(Config{Auth: Auth{Method: "bearer", Digest: digest("")}}, "", addonStub{}, quiet)
+	if w := get(t, h, "GET", "/", http.Header{"Authorization": {"Bearer "}}); w.Code != 401 {
+		t.Fatalf("an empty token: %d", w.Code)
 	}
 }
 

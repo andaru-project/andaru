@@ -34,12 +34,17 @@ func pkiBody(t *testing.T, name string, issued pki.Issued, extra map[string]any)
 // selfSignedLeaf is a self-signed leaf certificate and its key, which a trust reference may name.
 func selfSignedLeaf(t *testing.T, usage ...x509.ExtKeyUsage) pki.Issued {
 	t.Helper()
+	return selfSignedLeafNamed(t, "client.example.com", usage...)
+}
+
+func selfSignedLeafNamed(t *testing.T, name string, usage ...x509.ExtKeyUsage) pki.Issued {
+	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client.example.com"}, DNSNames: []string{"client.example.com"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0), ExtKeyUsage: usage}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0), ExtKeyUsage: usage}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	if err != nil {
 		t.Fatal(err)
@@ -222,9 +227,10 @@ func TestPKILifecycle(t *testing.T) {
 }
 
 // A rename that leaves the key out keeps it, and a client may not invent an unresolved key.
+// The CA's subject ends with a space, as an imported one may, and has to stay as the certificate has it.
 func TestPKIReplaceKeepsKey(t *testing.T) {
 	s := seededState(t)
-	ca, _ := pki.NewCA(pki.CARequest{CommonName: "Andaru CA", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
+	ca, _ := pki.NewCA(pki.CARequest{CommonName: "Andaru CA ", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
 	caID, p, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "root", ca, map[string]any{"keyRef": keyWrite("pki_root", ca.KeyPEM)}), "8")
 	if err != nil {
 		t.Fatal(faultText(err))
@@ -279,6 +285,17 @@ func TestPKIReplaceKeepsKey(t *testing.T) {
 	s = mustSave(t, s, c, "13")
 	if s.Config.PKI.Certificates[0].Name != "web-renamed" || s.Config.PKI.Certificates[0].KeyRef.Secret != "pki_leaf" {
 		t.Fatalf("certificate after rename: %+v", s.Config.PKI.Certificates[0])
+	}
+}
+
+// Another authority's certificate may hold a space at the end of its subject and of a name, and both stay as it has them.
+func TestPKICertificateWithSpaces(t *testing.T) {
+	leaf := selfSignedLeafNamed(t, "a.example ")
+	s := seededState(t)
+	if _, _, err := pkiCreate(t, &s, "pki.certificates", pkiBody(t, "web", leaf, map[string]any{
+		"sans": leaf.Info.SANs, "keyAlgorithm": leaf.Info.KeyAlgorithm, "keyRef": keyWrite("pki_web", leaf.KeyPEM),
+	}), "8"); err != nil {
+		t.Fatal(faultText(err))
 	}
 }
 

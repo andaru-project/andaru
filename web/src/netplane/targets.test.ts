@@ -48,6 +48,7 @@ describe('targetErrors', () => {
   it('names what is missing', () => {
     expect(Object.keys(targetErrors(targetDraft()))).toEqual(['name', 'driver']);
     expect(Object.keys(targetErrors(draftOf('opnsense', '')))).toEqual(['endpoint', 'api_key', 'api_secret']);
+    expect(Object.keys(targetErrors(draftOf('opnsense', 'https://192.0.2.1', { api_key: ' ', api_secret: 's' })))).toEqual(['api_key']);
     expect(targetErrors(draftOf('opnsense', 'https://192.0.2.1', { api_key: 'k', api_secret: 's' }))).toEqual({});
   });
 
@@ -72,6 +73,7 @@ describe('targetErrors', () => {
   it('takes a UniFi API key, or a user name and password', () => {
     const errors = (values: TargetDraft['values']) => targetErrors(draftOf('unifi', 'https://192.0.2.1', values));
     expect(errors({ username: 'reader' })).toHaveProperty('api_key');
+    expect(errors({ username: 'reader', password: ' ' })).toHaveProperty('api_key');
     expect(errors({ username: 'reader', password: 'p' })).toEqual({});
     expect(errors({ api_key: 'k' })).toEqual({});
   });

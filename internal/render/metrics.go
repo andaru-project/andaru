@@ -1,6 +1,7 @@
 package render
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -172,7 +173,8 @@ func (r *renderer) metrics() {
 }
 
 // passwordDigest is the hex SHA-256 of the metrics password or token, which the exporter compares requests against.
+// Trimmed, as one written today is: an older one may have white space around it.
 func passwordDigest(value secret.SecretValue) string {
-	sum := sha256.Sum256([]byte(value))
+	sum := sha256.Sum256(bytes.TrimSpace([]byte(value)))
 	return hex.EncodeToString(sum[:])
 }

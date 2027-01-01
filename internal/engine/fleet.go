@@ -425,6 +425,8 @@ func (f *fleetService) handleUpsertTarget(w http.ResponseWriter, r *http.Request
 	req.Name = strings.TrimSpace(req.Name)
 	req.Driver = strings.TrimSpace(req.Driver)
 	req.Endpoint = strings.TrimSpace(req.Endpoint)
+	req.PollInterval = strings.TrimSpace(req.PollInterval)
+	config.TrimTexts(req.Settings)
 	device := config.NetplaneDevice{ID: req.ID, Name: req.Name, Driver: req.Driver, Endpoint: req.Endpoint, Enabled: req.Enabled == nil || *req.Enabled,
 		PollInterval: defaultFleetInterval, Settings: req.Settings, Version: req.ExpectedVersion}
 	if req.PollInterval != "" {

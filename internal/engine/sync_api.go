@@ -265,6 +265,7 @@ func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor request
 	if !ok {
 		return
 	}
+	in.RepositoryURL, in.HostKey = strings.TrimSpace(in.RepositoryURL), strings.TrimSpace(in.HostKey)
 	if !validRepositoryURL(in.RepositoryURL) {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRepositoryInvalid))
 		return

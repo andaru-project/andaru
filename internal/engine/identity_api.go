@@ -455,7 +455,7 @@ func (h *identityAPI) createUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	input := identity.CreateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: *request.Enabled, RoleIDs: request.RoleIDs}
+	input := identity.CreateAccountInput{Login: strings.TrimSpace(request.Login), DisplayName: strings.TrimSpace(request.DisplayName), Kind: request.Kind, Enabled: *request.Enabled, RoleIDs: request.RoleIDs}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionAccountCreated, audit.CategoryProtected, "", func(ctx context.Context) (string, any, error) {
 		account, _, err := h.identities.CreateAccount(ctx, input, *request.ExpectedRevision)
 		return account.ID, nil, err
@@ -494,6 +494,12 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 	action := audit.ActionAccountUpdated
 	if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil {
 		action = audit.ActionAccountDisabled
+	}
+	if request.Login != nil {
+		*request.Login = strings.TrimSpace(*request.Login)
+	}
+	if request.DisplayName != nil {
+		*request.DisplayName = strings.TrimSpace(*request.DisplayName)
 	}
 	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
@@ -783,6 +789,7 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 	if !noQuery(w, r) {
 		return
 	}
+	request.Name = strings.TrimSpace(request.Name)
 	if !validAccountActorID(request.AccountID) || request.Name == "" || request.Scope == nil || request.NoExpiry && request.ExpiresAt != nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityTokenRequestInvalid))
 		return

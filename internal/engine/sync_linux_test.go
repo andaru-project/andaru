@@ -508,7 +508,7 @@ func TestSyncAPIRefusals(t *testing.T) {
 	expect(call(http.MethodPost, "/api/v1/sync/identity", password, all...), http.StatusOK, "")
 	expect(call(http.MethodPost, "/api/v1/sync/identity/export", export, authz.BackupsCreate), http.StatusForbidden, string(backupSecretExportForbidden))
 	expect(call(http.MethodPost, "/api/v1/sync/identity/export", `{"passphrase":"correct horse battery staple"}`, all...), http.StatusForbidden, string(backupSecretExportForbidden))
-	expect(call(http.MethodPut, "/api/v1/sync/settings", `{"repositoryUrl":"git@example.com:settings.git","nodeName":"a"}`, all...), http.StatusOK, "")
+	expect(call(http.MethodPut, "/api/v1/sync/settings", `{"repositoryUrl":" git@example.com:settings.git\n","nodeName":"a "}`, all...), http.StatusOK, "")
 	expect(call(http.MethodPost, "/api/v1/sync/enable", password, all...), http.StatusConflict, string(syncHostKeyRequired))
 	expect(call(http.MethodPut, "/api/v1/sync/settings", `{"repositoryUrl":"git@example.com:settings.git","nodeName":"a","hostKey":"`+syncTestHostKey+`"}`, all...), http.StatusOK, "")
 	expect(call(http.MethodPost, "/api/v1/sync/enable", password, all...), http.StatusConflict, string(syncIdentityNotExported))

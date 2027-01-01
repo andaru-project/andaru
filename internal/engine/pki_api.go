@@ -727,6 +727,7 @@ func (a *pkiAPI) generateCA(raw []byte) func(context.Context, string) (map[strin
 	if !strictJSON(raw, &req, "name", "commonName", "organization", "keyAlgorithm", "validDays", "parentCaId") {
 		return nil
 	}
+	req.Name, req.CommonName, req.Organization = strings.TrimSpace(req.Name), strings.TrimSpace(req.CommonName), strings.TrimSpace(req.Organization)
 	return func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
@@ -767,6 +768,10 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 	}
 	if !strictJSON(raw, &req, "name", "caId", "commonName", "sans", "usage", "keyAlgorithm", "validDays") {
 		return nil
+	}
+	req.Name, req.CommonName = strings.TrimSpace(req.Name), strings.TrimSpace(req.CommonName)
+	for i := range req.SANs {
+		req.SANs[i] = strings.TrimSpace(req.SANs[i])
 	}
 	return func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
@@ -836,6 +841,7 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 	if !strictJSON(raw, &req, "name", "certPem", "chainPem", "privateKeyPem") {
 		return nil
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	return func(_ context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
@@ -863,6 +869,7 @@ func (a *pkiAPI) importCA(raw []byte) func(context.Context, string) (map[string]
 	if !strictJSON(raw, &req, "name", "certPem") {
 		return nil
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	return func(ctx context.Context, _ string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
@@ -897,6 +904,7 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 	if !strictJSON(raw, &req, "name") {
 		return nil
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	return func(_ context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
@@ -920,6 +928,7 @@ func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any
 	if !strictJSON(raw, &req, "name", "key") {
 		return nil
 	}
+	req.Name = strings.TrimSpace(req.Name)
 	return func(_ context.Context, id string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f

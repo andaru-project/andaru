@@ -195,11 +195,11 @@ export function targetErrors(draft: TargetDraft, saved?: TargetConfig): Record<s
   const seconds = Number(draft.pollSeconds);
   if (!(Number.isInteger(seconds) && seconds >= pollSecondsRange.minimum && seconds <= pollSecondsRange.maximum)) errors.pollSeconds = t('netplane.targets.error.pollInterval', pollSecondsRange);
   const fields = visibleFields(draft, saved);
+  const blank = (key: string) => String(draft.values[key] ?? '').trim() === '';
   for (const { key, required } of fields) {
-    if (required && draft.values[key] === '') errors[key] = t('netplane.targets.error.required');
+    if (required && blank(key)) errors[key] = t('netplane.targets.error.required');
   }
-  const { api_key: key, username: user, password: pass } = draft.values;
-  if (draft.driver === 'unifi' && fields.some((field) => field.secret) && !key && !(user && pass)) {
+  if (draft.driver === 'unifi' && fields.some((field) => field.secret) && blank('api_key') && (blank('username') || blank('password'))) {
     errors.api_key = t('netplane.targets.error.unifiCredentials');
   }
   // A required credential is sent whether typed now or saved before; the form cannot know that of an optional one.

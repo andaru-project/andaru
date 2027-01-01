@@ -741,24 +741,6 @@ func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) boo
 		slices.ContainsFunc(after.coreSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
 }
 
-// trimFeed removes the white space around a written feed's addresses and header values: Core's check would miss a login behind
-// it, which the download would send (pfBlockerNG#6809).
-func trimFeed(value map[string]any) {
-	trimText(value, "source")
-	mirrors, _ := value["mirrors"].([]any)
-	for i, mirror := range mirrors {
-		if text, ok := mirror.(string); ok {
-			mirrors[i] = strings.TrimSpace(text)
-		}
-	}
-	headers, _ := value["headers"].([]any)
-	for _, header := range headers {
-		if h, ok := header.(map[string]any); ok {
-			trimText(h, "value")
-		}
-	}
-}
-
 func normalizePfBlockerNG(s *pfbSettings) {
 	if len(s.IPFeeds) == 0 {
 		s.IPFeeds = nil

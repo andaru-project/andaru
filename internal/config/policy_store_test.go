@@ -225,7 +225,7 @@ func TestDynamicAliases(t *testing.T) {
 		"a trailing dot":                {create(`{"name":"x","kind":"hostnames","names":["a.example."],"refreshSeconds":60}`), "/operations/0/value/names/0"},
 		"a numeric name":                {create(`{"name":"x","kind":"hostnames","names":["127.1"],"refreshSeconds":60}`), "/operations/0/value/names/0"},
 		"a hex name":                    {create(`{"name":"x","kind":"hostnames","names":["0x7f.1"],"refreshSeconds":60}`), "/operations/0/value/names/0"},
-		"a URL with a space":            {create(`{"name":"x","kind":"url","url":"https://lists.example/v4 ","refreshSeconds":60}`), "/operations/0/value/url"},
+		"a URL with a space":            {create(`{"name":"x","kind":"url","url":"https://lists.example/v 4","refreshSeconds":60}`), "/operations/0/value/url"},
 		"a URL with a format character": {create(`{"name":"x","kind":"url","url":"https://lists.example/\u202etxt","refreshSeconds":60}`), "/operations/0/value/url"},
 		"a URL that does not parse":     {create(`{"name":"x","kind":"url","url":"http://[::1","refreshSeconds":60}`), "/operations/0/value/url"},
 		"left out of a forward's destination": {`{"operations":[{"op":"create","collection":"nat.portForwards","value":{"name":"n","enabled":true,"ingressZones":["` + s.Config.Zones[0].ID + `"],"protocol":"tcp","from":[],"to":{"address":"` + cf + `"},"toNegated":true,"ports":"8443","target":{"address":"192.0.2.10"}}}]}`,

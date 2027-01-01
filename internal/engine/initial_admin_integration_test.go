@@ -71,7 +71,7 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 	const password = "violet-lemur-session-key-2026"
 	signIn := func() *httptest.ResponseRecorder {
 		t.Helper()
-		return call(http.MethodPost, "/api/v1/session", `{"login":"admin","password":"`+password+`"}`, nil, "")
+		return call(http.MethodPost, "/api/v1/session", `{"login":" admin ","password":"`+password+`"}`, nil, "")
 	}
 
 	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
