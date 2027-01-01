@@ -237,7 +237,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                       const feed = feedOf(entry.ref);
                       const item = savedFeeds.find((f) => f.value.id === entry.ref);
                       return (
-                        <EntryRow key={entry.ref} {...row} enabled={entry.enabled} readOnly={readOnly} name={feed ? feedTitle(catalog.data, feed) : t('pfb.list.unknownFeed')} note={feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined}
+                        <EntryRow key={entry.ref} {...row} stackActionsOnPhone enabled={entry.enabled} readOnly={readOnly} name={feed ? feedTitle(catalog.data, feed) : t('pfb.list.unknownFeed')} note={feed?.kind === 'custom' ? t('pfb.feeds.kind.custom') : undefined}
                           onEdit={item && (() => setEditingFeed({ feed: item.value, saved: item }))} />
                       );
                     })}
