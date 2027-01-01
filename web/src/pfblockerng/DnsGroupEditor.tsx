@@ -167,7 +167,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
                         <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: 'dns', kind: 'download' } })}>{t('pfb.feed.add')}</Button>
                         <Button size="xs" variant="light" onClick={() => setEditingFeed({ feed: { family: 'dns', kind: 'custom' } })}>{t('pfb.feed.addCustom')}</Button>
                       </Group>
-                      <Select label={t('pfb.dns.group.pickCategory')} description={t('pfb.dns.group.pickCategory.help')} placeholder={t('common.search')} searchable value={null} nothingFoundMessage={t('pfb.dns.group.pickCategory.none')} maxDropdownHeight={320}
+                      <Select label={t('pfb.dns.group.pickCategory')} description={t('pfb.dns.group.pickCategory.help')} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} placeholder={t('common.search')} searchable value={null} nothingFoundMessage={t('pfb.dns.group.pickCategory.none')} maxDropdownHeight={320}
                         data={categories().filter((c) => !held(c.value))} onChange={(ref) => { if (ref) setEntries((all) => [...all, { kind: 'category', ref, enabled: true, action: 'deny' }]); }} />
                     </>
                   )}

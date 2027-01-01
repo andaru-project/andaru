@@ -53,10 +53,10 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
 
-function renderDns(caps = allCaps) {
+function renderDns(caps = allCaps, at = '/pfblockerng/dns') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<MemoryRouter><DnsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[at]}><DnsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 const rowOf = (name: string) => screen.getByText(name, { selector: 'p' }).closest('tr')!;
 const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`[data-label="${label}"]`)!;
@@ -253,6 +253,7 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     const editor = await editorOf('Edit group 2, Mine');
     fireEvent.click(editor.getByRole('combobox', { name: 'Choose a category' }));
+    expect(fireEvent.keyDown(editor.getByRole('combobox', { name: 'Choose a category' }), { key: 'Enter' })).toBe(false);
     fireEvent.click(await screen.findByRole('option', { name: 'Gambling' }));
     expect(editor.getByRole('combobox', { name: 'Action of Gambling' })).toHaveValue('deny');
     fireEvent.click(editor.getByRole('button', { name: 'More options' }));
@@ -292,6 +293,13 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, tldAllow: true, tlds: ['com', 'org', 'co.uk'] });
     expect(new Headers(mock.mock.calls.find(([, init]) => init?.method === 'PUT')![1]!.headers).get('If-Match')).toBe('"pfblockerng.dnsSettings.0"');
     expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
+  it('opens at the settings from a link to them, and asks for a token only with Cloudflare as the source', async () => {
+    routes(stored({ top1m: true, top1mTlds: ['com'] }));
+    renderDns(allCaps, '/pfblockerng/dns?tab=settings');
+    expect(await screen.findByLabelText('Source')).toHaveValue('tranco');
+    expect(screen.queryByLabelText('Cloudflare API token')).toBeNull();
   });
 
   it('keeps what it does not show: lists of switches that are off, and the servers', async () => {
@@ -335,10 +343,11 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]!.cloudflareToken).toEqual(sent);
   });
 
-  it('refuses a number of domains that the list cannot have', async () => {
+  it.each(['', '2000000'])('refuses a number of domains that the list cannot have: %j', async (count) => {
     const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
     await openSettings();
-    fireEvent.change(screen.getByLabelText('Number of domains'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Number of domains'), { target: { value: count } });
+    fireEvent.blur(screen.getByLabelText('Number of domains'));
     save();
     expect(await screen.findByText('Enter a number from 1 to 1,000,000.')).toBeInTheDocument();
     expect(written(mock)).toEqual([]);
