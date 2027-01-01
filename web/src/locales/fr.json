@@ -2830,7 +2830,6 @@
   "engine.config.pfblockerng.listEmpty": "Le groupe {list} est activé et nécessite au moins une entrée activée. Ajoutez une liste, un pays ou un numéro d'AS, ou désactivez le groupe.",
   "engine.config.pfblockerng.placeholderNotTaken": "pfBlockerNG s'authentifie sur cette liste uniquement avec un nom d'utilisateur et un mot de passe. Retirez le champ {field} de son adresse.",
   "engine.config.pfblockerng.scriptByID": "Le script {script} est l'un de vos propres scripts de liste. Choisissez ce script, que l'API désigne par son ID.",
-  "engine.config.pfblockerng.scriptReserved": "Les noms commençant par ip_pre_pfB_, quelle que soit la casse, sont réservés aux scripts fournis avec pfBlockerNG. Choisissez un autre nom.",
   "engine.config.pfblockerng.scriptUnknown": "Indiquez un script de liste existant.",
   "engine.config.pfblockerng.usedByFeed": "La liste {feed} l'utilise. Modifiez d'abord cette liste.",
   "engine.config.pfblockerng.usedByList": "Le groupe {list} utilise cette liste. Retirez-la d'abord de ce groupe.",

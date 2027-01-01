@@ -77,7 +77,7 @@ func (u *pfbUpdates) unlocks(ctx context.Context) (pfbUnlocksView, error) {
 	ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 	defer cancel()
 	out := pfbUnlocksView{Unlocks: []pfbUnlockView{}}
-	if file, err := u.file(); err != nil || !file.Lists {
+	if file, err := u.file(); err != nil || !file.IPLists {
 		return out, err
 	}
 	held, err := u.core.Unlocks(ctx)
@@ -192,7 +192,7 @@ func (u *pfbUpdates) blockAgain(ctx context.Context, address netip.Addr) (queued
 func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, change func(held pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error)) (queued bool, err error) {
 	if file, err := u.file(); err != nil {
 		return false, err
-	} else if !file.Lists {
+	} else if !file.IPLists {
 		return false, errPfbOff
 	}
 	u.unlocking.Lock()

@@ -30,7 +30,7 @@ const (
 
 // Why there is no Update now, besides pfblockerng.Conflict while one runs.
 var (
-	errPfbOff     = errors.New("no IP list is on")
+	errPfbOff     = errors.New("no group is on")
 	errPfbPending = errors.New("an apply waits for its confirmation")
 )
 

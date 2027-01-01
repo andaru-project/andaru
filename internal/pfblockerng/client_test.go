@@ -156,7 +156,7 @@ func TestClientFailures(t *testing.T) {
 		{"geoip", "country_lookup_failed", nil, "shared  : The country database cannot be opened. Until it can, dMax blocks no whole /24, and Max blocks no whole /24 while countries are excluded on IP › Reputation. System › Logs may say why."},
 		{"geoip", "country_database_missing", nil, "shared  : There is no country database. It comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP. Until it is there, dMax blocks no whole /24, and Max blocks no whole /24 while countries are excluded on IP › Reputation."},
 		{"feed/ipv4:" + feed, "bind_address_family_missing", nil, "feed a ipv4: The feed's Download from address has the wrong kind of address for this feed: IPv4 where the server or the proxy has only IPv6, or the other way around. Enter one of the other kind, or leave it empty."},
-		{"dnsbl/ip-holes", "ip_unlocks_unreadable", nil, "shared  : Some of the unlocked addresses could not be read, so they are blocked again. If you still need them, unlock them again on pfBlockerNG › IP."},
+		{"ip-holes", "ip_unlocks_unreadable", nil, "shared  : Some of the unlocked addresses could not be read, so they are blocked again. If you still need them, unlock them again on pfBlockerNG › IP."},
 		{"feed/ipv4:" + off, "curl_incomplete", nil, ""}, {"feed/ipv4:" + unused, "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:" + feed, "rows_left_out", nil, ""},
 	} {

@@ -134,7 +134,7 @@ export const listLabel = (name: string, family: 'ipv4' | 'ipv6' | undefined) => 
 export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => {
   const pfb = snapshot.value.pfblockerng;
   // A combined list is made while it is chosen and pfBlockerNG runs, which it does with a list on.
-  const runs = Boolean(pfb?.ipLists?.some((l) => l.enabled));
+  const runs = [...(pfb?.ipLists ?? []), ...(pfb?.dnsLists ?? [])].some((l) => l.enabled);
   return [
     ...(pfb?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
     ...pfbClasses.map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: runs && Boolean(pfb?.ipSettings?.combined?.includes(list)) })),

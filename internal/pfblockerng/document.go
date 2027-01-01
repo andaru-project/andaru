@@ -24,6 +24,8 @@ import (
 type Settings struct {
 	IPFeeds     []Feed        `json:"ipFeeds"`
 	IPLists     []IPList      `json:"ipLists"`
+	DNSFeeds    []Feed        `json:"dnsFeeds"`
+	DNSLists    []DNSList     `json:"dnsLists"`
 	Scripts     []Script      `json:"scripts"`
 	Hooks       []Hook        `json:"hooks"`
 	Credentials []Credentials `json:"credentials"`
@@ -46,6 +48,36 @@ type IPList struct {
 	// Log is the administrator's part, as a ListRule is: the firewall's rules log, and Core does not know it.
 	Log bool `json:"log"`
 }
+
+// familyDNS is the family of the feeds of DNS lists, as Core names their projection. The declaration does not state it.
+const familyDNS = "dnsbl"
+
+// DNSList is one list of what pfB-DNS blocks.
+type DNSList struct {
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Enabled bool       `json:"enabled"`
+	Entries []DNSEntry `json:"entries"`
+}
+
+// DNSEntry is a feed of a DNS list, by its ID, and what is done with the names in it.
+type DNSEntry struct {
+	Kind    string    `json:"kind"`
+	Ref     string    `json:"ref"`
+	Enabled bool      `json:"enabled"`
+	Action  DNSAction `json:"action"`
+}
+
+type DNSAction string
+
+const (
+	DNSDeny   DNSAction = "deny"
+	DNSPermit DNSAction = "permit"
+	DNSNoAAAA DNSAction = "noAaaa" // hides the IPv6 addresses of the names
+)
+
+// core is Core's word for the action.
+func (a DNSAction) core() string { return strings.ToLower(string(a)) }
 
 // Entry is one source of a list's addresses. Its kinds and what each refers to are Core's: the ID of a feed, the code of a
 // country, or an AS number such as AS64500.
@@ -78,8 +110,8 @@ type FeedState string
 
 const feedEnabled FeedState = "enabled"
 
-// Feed is a feed, which any list of its family may refer to. Core takes the source and the script of one whose ID its catalog
-// has from there.
+// Feed is a feed, which any list of its family, or any DNS list, may refer to. Core takes the source and the script of one whose
+// ID its catalog has from there.
 type Feed struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
@@ -100,6 +132,7 @@ type Feed struct {
 	Headers              []Header `json:"headers"`
 	Script               string   `json:"script"` // the ID of one of Scripts or the name of one of Core's own
 	Text                 string   `json:"text"`
+	Content              string   `json:"content"` // what Text is, in a DNS list: domains, regex or tlds
 }
 
 type Header struct {
@@ -211,8 +244,16 @@ func ForDNS() *Settings {
 }
 
 func (s *Settings) on() bool {
-	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled })
+	return slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) || s.blocksNames()
 }
+
+// blocksNames says that a DNS list is on. It works only while pfB-DNS answers DNS.
+func (s *Settings) blocksNames() bool {
+	return slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
+}
+
+// feeds are the feeds of all lists.
+func (s *Settings) feeds() []Feed { return slices.Concat(s.IPFeeds, s.DNSFeeds) }
 
 func section(declaration json.RawMessage) (*Settings, error) {
 	var d struct {
@@ -222,6 +263,9 @@ func section(declaration json.RawMessage) (*Settings, error) {
 		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
 	}
 	s := &d.PfBlockerNG
+	for i := range s.DNSFeeds {
+		s.DNSFeeds[i].Family = familyDNS
+	}
 	if s.IPSettings == nil {
 		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
 		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, ReservedFilter: true,
@@ -234,7 +278,7 @@ func section(declaration json.RawMessage) (*Settings, error) {
 // credentials and scripts of those feeds. A script may load any other, so with one of the administrator's own all are in use.
 func (s *Settings) inUse() *Settings {
 	used := *s
-	used.IPLists, used.IPFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil
+	used.IPLists, used.IPFeeds, used.DNSLists, used.DNSFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil, nil, nil
 	refs := map[string]bool{}
 	for _, l := range s.IPLists {
 		if !l.Enabled {
@@ -246,17 +290,25 @@ func (s *Settings) inUse() *Settings {
 		}
 		used.IPLists = append(used.IPLists, l)
 	}
-	for _, f := range s.IPFeeds {
-		if refs[f.ID] {
-			used.IPFeeds = append(used.IPFeeds, f)
+	named := map[string]bool{}
+	for _, l := range s.DNSLists {
+		if !l.Enabled {
+			continue
 		}
+		l.Entries = slices.DeleteFunc(slices.Clone(l.Entries), func(e DNSEntry) bool { return !e.Enabled })
+		for _, e := range l.Entries {
+			named[e.Ref] = true
+		}
+		used.DNSLists = append(used.DNSLists, l)
 	}
+	used.IPFeeds = slices.DeleteFunc(slices.Clone(s.IPFeeds), func(f Feed) bool { return !refs[f.ID] })
+	used.DNSFeeds = slices.DeleteFunc(slices.Clone(s.DNSFeeds), func(f Feed) bool { return !named[f.ID] })
 	for _, c := range s.Credentials {
 		if used.uses(c.ID) {
 			used.Credentials = append(used.Credentials, c)
 		}
 	}
-	if !slices.ContainsFunc(used.IPFeeds, func(f Feed) bool { return s.script(f.Script) != f.Script }) {
+	if !slices.ContainsFunc(used.feeds(), func(f Feed) bool { return s.script(f.Script) != f.Script }) {
 		used.Scripts = nil
 	}
 	return &used
@@ -295,7 +347,7 @@ func (s *Settings) Refs() map[string]Secret {
 }
 
 func (s *Settings) uses(credential string) bool {
-	return slices.ContainsFunc(s.IPFeeds, func(f Feed) bool { return f.Credential == credential })
+	return slices.ContainsFunc(s.feeds(), func(f Feed) bool { return f.Credential == credential })
 }
 
 // File is the content of the file that Core reads its settings from, and the content as it may be shown.
@@ -308,13 +360,14 @@ func (s *Settings) File(secrets map[string]secret.SecretValue, dns DNS) (content
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It is the pending
 	// token too, by which Core starts an Update (WithToken), so it follows only what the lists are made from. The rest, such as
-	// a feed that no list has and the hooks, Core reads at each Update. What pfB-DNS does, it follows at once.
-	used := s.inUse()
+	// a feed that no list has and the hooks, Core reads at each Update. What pfB-DNS does, it follows at once, but Core makes
+	// the DNS lists only while it answers DNS.
+	used, blocks := s.inUse(), dns != DNSOff && s.blocksNames()
 	scripts := map[string]string{}
 	for _, own := range used.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, DNSOff), used.Refs(), scripts})))
+	sum := sha256.Sum256([]byte(encode([]any{used.document(hide, DNSOff), blocks, used.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -334,8 +387,8 @@ type FileState struct {
 	Token string `json:"pendingToken"`
 	// ServesDNS says that Core answers DNS by the file.
 	ServesDNS bool `json:"-"`
-	// Lists says that a list is on.
-	Lists bool `json:"-"`
+	// Lists says that a list is on, and IPLists that an IP list is.
+	Lists, IPLists bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -349,15 +402,17 @@ func ReadFile(content []byte) (FileState, error) {
 			DNS struct {
 				Values struct{ PfbDNSEnabled bool }
 			}
-			IPv4 lists `json:"feeds/ipv4"`
-			IPv6 lists `json:"feeds/ipv6"`
+			IPv4  lists `json:"feeds/ipv4"`
+			IPv6  lists `json:"feeds/ipv6"`
+			Names lists `json:"feeds/dnsbl"`
 		}
 	}
 	if json.Unmarshal(content, &f) != nil || f.Revision == 0 {
 		return FileState{}, errors.New("pfBlockerNG's settings file does not read")
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
-	f.Lists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
+	f.IPLists = len(f.Projections.IPv4.Values.Groups)+len(f.Projections.IPv6.Values.Groups) > 0
+	f.Lists = f.IPLists || len(f.Projections.Names.Values.Groups) > 0
 	return f.FileState, nil
 }
 
@@ -444,7 +499,7 @@ func (s Slot) fields() map[string]any {
 }
 
 // document is Core's settings document: the fields of each of its projections. It states every field that Core reads for
-// IP lists, also one at Core's default, which could change, and that the other parts of Core are off, but for pfB-DNS with dns.
+// the lists, also one at Core's default, which could change, and that the other parts of Core are off, but for pfB-DNS with dns.
 // value gives a secret.
 func (s *Settings) document(value func(name string) string, dns DNS) map[string]map[string]any {
 	mode, transport := "unbound", DNSForward
@@ -452,8 +507,8 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		mode, transport = "standalone", dns
 	}
 	ip := s.IPSettings
-	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}}, map[string][]any{"ipv4": {}, "ipv6": {}}
-	for _, f := range s.IPFeeds {
+	feeds, groups := map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}, map[string][]any{"ipv4": {}, "ipv6": {}, familyDNS: {}}
+	for _, f := range s.feeds() {
 		feeds[f.Family] = append(feeds[f.Family], s.feed(f, value))
 	}
 	for i := range s.IPLists {
@@ -463,6 +518,18 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			g["cidrLimit"] = l.CIDRLimit
 		}
 		groups[l.Family] = append(groups[l.Family], g)
+	}
+	answers := []any{} // to the names that each DNS list blocks
+	for _, l := range s.DNSLists {
+		action, entries := "Disabled", []any{}
+		if l.Enabled {
+			action = "unbound" // Core's word for on
+		}
+		for _, e := range l.Entries {
+			entries = append(entries, map[string]any{"kind": e.Kind, "ref": e.Ref, "enabled": e.Enabled, "action": e.Action.core()})
+		}
+		groups[familyDNS] = append(groups[familyDNS], map[string]any{"name": l.Name, "action": action, "entries": entries})
+		answers = append(answers, map[string]any{"name": l.Name, "blockResponse": "null", "logBlocks": false, "primary": false, "top1mFilter": false})
 	}
 	sets := []any{}
 	for _, c := range s.Credentials {
@@ -499,11 +566,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"feeds": feeds["ipv4"], "groups": groups["ipv4"]},
 		"feeds/ipv6":  {"feeds": feeds["ipv6"], "groups": groups["ipv6"]},
-		"feeds/dnsbl": {"feeds": []any{}, "groups": []any{}},
+		"feeds/dnsbl": {"feeds": feeds[familyDNS], "groups": groups[familyDNS]},
 		"credentials": {"sets": sets},
 		"schedule":    schedule,
 		"ingest": {
-			"reservedFilter": ip.ReservedFilter, "cidrLimitV4": ip.CIDRLimitV4, "cidrLimitV6": ip.CIDRLimitV6, "dnsblIp": false,
+			"reservedFilter": ip.ReservedFilter, "cidrLimitV4": ip.CIDRLimitV4, "cidrLimitV6": ip.CIDRLimitV6, "dnsblIp": false, "dnsblParseMode": "ports",
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
 			"scheduledWorkDisabled": false, "packageDisabled": false,
@@ -527,10 +594,11 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 		// no other: Core's default is to ask public servers while Unbound does not answer.
 		"pfbdns": {"mode": mode, "servers": "system", "transport": transport, "unboundFallback": false, "interfaces": "all", "vipOnly": false, "dot": false, "doh": false, "doq": false,
 			"ddr": false, "ztaMode": "off"},
+		// A blocked name has the address 0.0.0.0 or ::. No block is logged, as no answer is (#841).
+		"policy/dnsbl": {"enabled": s.blocksNames(), "blockResponse": "null", "logBlocks": false, "groups": answers},
 		// The parts of Core that Andaru does not use yet.
-		"policy/dnsbl": {"enabled": false},
-		"crowdsec":     {"enabled": false},
-		"spoa":         {"enabled": false},
+		"crowdsec": {"enabled": false},
+		"spoa":     {"enabled": false},
 	}
 }
 
@@ -600,6 +668,9 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 		"format": cmp.Or(f.Format, "auto"), "url": f.Source, "credentials": "", "credential": s.setID(f.Credential), "basicUser": f.UserField, "basicPassword": f.PasswordField,
 		"headers": headers, "preScript": s.script(f.Script), "postScript": "", "updateFrequency": every[update.Every], "ownTime": update.At != nil,
 		"bindAddress": f.DownloadFrom, "bindAddressV6": ""})
+	if f.Family == familyDNS {
+		out["content"] = cmp.Or(f.Content, "domains")
+	}
 	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Source) {
 		return out
 	}

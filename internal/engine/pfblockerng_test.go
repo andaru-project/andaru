@@ -64,7 +64,7 @@ func (b *pfbBench) restart() {
 // save is an apply of settings with another revision, confirmed unless run.pending says otherwise.
 func (b *pfbBench) save(revision uint64) {
 	b.run.id++
-	b.set = pfblockerng.FileState{Revision: revision, Lists: true}
+	b.set = pfblockerng.FileState{Revision: revision, Lists: true, IPLists: true}
 }
 
 // after moves the clock, looks, and is what was done then.

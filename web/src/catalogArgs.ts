@@ -1187,6 +1187,8 @@ export interface CatalogArgs {
   "changes.object.notifications.channels": Record<never, never>;
   "changes.object.oidc": Record<never, never>;
   "changes.object.pfblockerng.credentials": Record<never, never>;
+  "changes.object.pfblockerng.dnsFeeds": Record<never, never>;
+  "changes.object.pfblockerng.dnsLists": Record<never, never>;
   "changes.object.pfblockerng.hooks": Record<never, never>;
   "changes.object.pfblockerng.ipFeeds": { family: string | number };
   "changes.object.pfblockerng.ipLists": { family: string | number };
@@ -1209,6 +1211,7 @@ export interface CatalogArgs {
   "changes.object.zones": Record<never, never>;
   "changes.order.nat.oneToOne": Record<never, never>;
   "changes.order.nat.portForwards": Record<never, never>;
+  "changes.order.pfblockerng.dnsLists": Record<never, never>;
   "changes.order.pfblockerng.hooks": Record<never, never>;
   "changes.order.pfblockerng.ipLists": Record<never, never>;
   "changes.order.rules": Record<never, never>;

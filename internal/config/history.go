@@ -720,6 +720,8 @@ func realized(value json.RawMessage) []byte {
 		var p struct {
 			IPFeeds     []map[string]any `json:"ipFeeds,omitempty"`
 			IPLists     []map[string]any `json:"ipLists,omitempty"`
+			DNSFeeds    []map[string]any `json:"dnsFeeds,omitempty"`
+			DNSLists    []map[string]any `json:"dnsLists,omitempty"`
 			Scripts     []map[string]any `json:"scripts,omitempty"`
 			Hooks       []map[string]any `json:"hooks,omitempty"`
 			Credentials []map[string]any `json:"credentials,omitempty"`
@@ -730,8 +732,8 @@ func realized(value json.RawMessage) []byte {
 		}
 		delete(d, "pfblockerng")
 		// With no list on, pfBlockerNG has no settings file and does not run.
-		if slices.ContainsFunc(p.IPLists, func(l map[string]any) bool { return l["enabled"] == true }) {
-			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.Scripts, p.Hooks, p.Credentials) {
+		if slices.ContainsFunc(slices.Concat(p.IPLists, p.DNSLists), func(l map[string]any) bool { return l["enabled"] == true }) {
+			for _, o := range slices.Concat(p.IPFeeds, p.IPLists, p.DNSFeeds, p.DNSLists, p.Scripts, p.Hooks, p.Credentials) {
 				delete(o, "description")
 			}
 			references := []any{p.IPSettings["ipinfoToken"]}
@@ -922,6 +924,10 @@ func orderedIDs(d *declaration, collection Collection) []string {
 		}
 	case CollectionPfBlockerNGIPLists:
 		for _, l := range d.PfBlockerNG.IPLists {
+			ids = append(ids, l.ID)
+		}
+	case CollectionPfBlockerNGDNSLists:
+		for _, l := range d.PfBlockerNG.DNSLists {
 			ids = append(ids, l.ID)
 		}
 	case CollectionPfBlockerNGHooks:
