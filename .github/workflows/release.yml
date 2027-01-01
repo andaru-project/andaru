@@ -193,8 +193,7 @@ jobs:
           # Recursive: a box pulls its own architecture's manifest, which needs a signature of its own.
           cosign sign --yes --recursive --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "$IMAGE@$digest"
           # The key in the image must verify what boxes will pull.
-          cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$digest" >/dev/null
-          for built in "$AMD64" "$ARM64"; do
+          for built in "$digest" "$AMD64" "$ARM64"; do
             cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$built" >/dev/null
           done
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
