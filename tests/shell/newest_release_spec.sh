@@ -32,7 +32,7 @@ EOF
     Parameters
       'release/0.6' 'release/0.6'
       'release/0.10 release/0.6 release/0.9' 'release/0.10'
-      'release/0.6 release/0.6-notes release/x/0.9' 'release/0.6'
+      'release/0.6 release/0.6-notes release/x/0.9 release/x/refs/heads/release/0.9' 'release/0.6'
       '' ''
     End
     It "is '$2' of '$1'"
