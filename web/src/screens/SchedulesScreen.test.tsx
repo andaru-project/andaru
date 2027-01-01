@@ -132,6 +132,11 @@ it('asks for the time zone of a box that has none, and offers the browser\'s fir
   await user.clear(input);
   await user.type(input, 'New_York');
   await user.click(await screen.findByRole('option', { name: 'America/New_York' }));
+  await user.click(within(panel).getByRole('button', { name: 'Use this browser\'s: Europe/Lisbon' }));
+  expect(input).toHaveValue('Europe/Lisbon');
+  await user.clear(input);
+  await user.type(input, 'New_York');
+  await user.click(await screen.findByRole('option', { name: 'America/New_York' }));
   await user.click(within(panel).getByRole('button', { name: 'Save time zone' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(fetch, 'PUT')).toEqual([{ path: '/api/v1/config/clock', match: '"clock.0"', body: { timeZone: 'America/New_York' } }]);
@@ -170,6 +175,8 @@ it('takes the errors of times away with them', async () => {
   expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Remove times 1' }));
   expect(within(panel).queryByText('Choose at least one day.')).not.toBeInTheDocument();
+  expect(within(panel).getByText('Sat, all day')).toBeInTheDocument();
+  expect(within(panel).queryByRole('button', { name: /^Remove times/ })).not.toBeInTheDocument();
 });
 
 it('leaves the next panel open when a save of a closed one is answered, and reports its refusal', async () => {
@@ -212,4 +219,17 @@ it('works with a time zone that the browser does not know', async () => {
   show({ '/api/v1/config/clock': { value: { timeZone: 'Europe/Nowhere' }, version: '4' } });
   expect(within(await row('Work')).getByText('Unknown')).toBeInTheDocument();
   expect(screen.getByText('Schedules follow Europe/Nowhere. This browser does not know that time zone, so this page cannot tell which schedules are active now.')).toBeInTheDocument();
+});
+
+it('names the rule that began to use a schedule while its delete was asked', async () => {
+  const user = userEvent.setup();
+  let rules: object[] = [];
+  show({ '/api/v1/config': () => jsonResponse(200, config(rules)), 'DELETE /api/v1/config/schedules/sch_work': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/rules/0/schedule', message: 'Expected an existing schedule.' }] } }) });
+  await user.click(await screen.findByRole('button', { name: 'Delete the schedule Work' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Work?' });
+  rules = [{ id: 'rul_b', name: 'Office hours', schedule: 'sch_work' }];
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(dialog).toHaveTextContent('The firewall rule Office hours uses this schedule.'));
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
 });

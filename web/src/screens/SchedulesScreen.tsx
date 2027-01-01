@@ -266,7 +266,8 @@ function DeleteSchedule({ schedule, rules, ...panel }: PanelProps & { schedule: 
   return (
     <Modal opened onClose={onClose} centered lockScroll={false} title={t('schedules.delete.title', { name })} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <Stack>
-        {alert}
+        {/* A rule may have begun to use it: once the page has read that, the text below says so. */}
+        {rules.length === 0 && alert}
         <Text size="sm">{rules.length > 0 ? t('schedules.delete.used', { count: rules.length, names: ruleNames(rules) }) : t('schedules.delete.text')}</Text>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>{t(rules.length > 0 ? 'common.close' : 'common.cancel')}</Button>
