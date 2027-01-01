@@ -180,7 +180,7 @@ texts stand beside Andaru's. What pfBlockerNG's own terms mean is in
 | Node, repository (settings sync) | Nœud, dépôt | Nó, repositório | |
 | Join (a repository) | Rejoindre, l'adhésion | Ingressar, o ingresso | |
 | Commit, push, pull | Commit, envoi, récupération | Commit, envio, pull | |
-| Allowed signers, deploy key, host key | Signataires autorisés, clé de déploiement, clé d'hôte | Signatários permitidos, chave de implantação, chave do host | |
+| Allowed signers, deploy key, host key | Signataires autorisés, clé de déploiement, clé d'hôte | Signatários permitidos, chave de implantação, chave de host | |
 | Passphrase | Phrase secrète | Frase secreta | |
 | Store (what a backup holds) | Données | Dados | Not the secret store |
 | Head (of the settings repository) | Dernier commit | Commit mais recente | |
