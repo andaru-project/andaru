@@ -6437,7 +6437,7 @@
   "pfb.list.added.feedNew": "{name} is in this new group.",
   "pfb.list.added.included": "This group already has its entries, from {feeds}.",
   "pfb.list.added.permit": "The group is off. It allows traffic to the addresses on the list: decide first what your devices may reach there.",
-  "pfb.list.added.permitsBad": "Check the action: this feed lists addresses to block, and this group allows traffic with them.",
+  "pfb.list.added.permitsBad": "Check the action: this feed lists addresses to block, and this group keeps them from being blocked.",
   "pfb.list.added.review": "Review the group, then save.",
   "pfb.list.added.title": "Not saved yet",
   "pfb.list.addressesHelp": "None: every address on the other side.",

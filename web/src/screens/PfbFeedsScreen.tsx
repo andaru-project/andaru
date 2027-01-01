@@ -159,7 +159,7 @@ function additionOf(catalog: PfbCatalog, feed: PfbCatalogFeed, target: FeedTarge
   const notice = [
     t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: feed.name }), ...(feed.info ?? []).filter((i) => i.warning).map((i) => i.text),
     ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []), ...(!draft.enabled && !saved ? [t('pfb.list.added.permit')] : []),
-    ...(feed.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!feed.permit && draft.action === 'permit' ? [t('pfb.list.added.permitsBad')] : []), t('pfb.list.added.review'),
+    ...(feed.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!feed.permit && (draft.action === 'permit' || draft.action === 'exempt') ? [t('pfb.list.added.permitsBad')] : []), t('pfb.list.added.review'),
   ];
   return { saved, family, initial: { ...addToList(draft, feed, data.feeds.map((f) => f.value), data.credentials), notice } };
 }

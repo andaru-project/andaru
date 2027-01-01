@@ -459,8 +459,8 @@ describe('PfbFeedsScreen', () => {
     expect(sent.operations![1]).toMatchObject({ op: 'replace', id: 'ipl_1', value: { name: 'Mine', entries: has('id-isc', 'id-cins') } });
   });
 
-  it('warns when the group does the opposite of what a feed is for', async () => {
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Partners', action: 'permit', outbound: {}, inbound: undefined, entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }) });
+  it.each(['permit', 'exempt'] as const)('warns when the group does the opposite of what a feed is for: %s', async (action) => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Partners', action, inbound: undefined, entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }) });
     renderFeeds();
     const noticeOf = async (from: string, feedName: string, group: RegExp) => {
       fireEvent.click(within(await category(from)).getByRole('button', { name: `Add ${feedName}` }));
@@ -472,7 +472,7 @@ describe('PfbFeedsScreen', () => {
     };
     expect(await noticeOf('Allow lists', 'Somebody', /^Mine/)).toContain('this feed lists addresses to allow, and this group blocks them');
     const block = await noticeOf('Attackers', 'CINS Army', /^Partners/);
-    expect(block).toContain('this feed lists addresses to block, and this group allows traffic with them');
+    expect(block).toContain('this feed lists addresses to block, and this group keeps them from being blocked');
     // The feed that has its entries too is off in that group.
     expect(block).not.toContain('already has its entries');
     fireEvent.click(screen.getByRole('button', { name: /^Attackers/ }));
