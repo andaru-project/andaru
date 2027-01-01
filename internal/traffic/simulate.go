@@ -46,12 +46,18 @@ func Simulate(ctx context.Context, in Input, req Request) (Response, error) {
 		}
 	}
 
+	c := changer{ctx: ctx, mode: mode, d: &d, in: in, targetPfb: targetPfb, livePfb: livePfb, req: req, src: src}
 	if targetKind == TargetAddress {
 		trace, err := simulateAddress(ctx, mode, &d, in, targetPfb, livePfb, req, src, dst, nil)
 		if err != nil {
 			return Response{}, err
 		}
+		changes, err := c.ofAddress(trace, nil)
+		if err != nil {
+			return Response{}, err
+		}
 		return Response{
+			Changes:       changes,
 			Mode:          mode,
 			TargetKind:    TargetAddress,
 			Target:        target,
@@ -67,10 +73,10 @@ func Simulate(ctx context.Context, in Input, req Request) (Response, error) {
 		}, nil
 	}
 
-	return simulateDomain(ctx, mode, &d, in, targetPfb, livePfb, req, src, target)
+	return simulateDomain(ctx, mode, &d, in, targetPfb, livePfb, req, src, target, c)
 }
 
-func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb, livePfb *pfblockerng.Settings, req Request, src netip.Addr, target string) (Response, error) {
+func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, targetPfb, livePfb *pfblockerng.Settings, req Request, src netip.Addr, target string, c changer) (Response, error) {
 	qtype := "A"
 	if src.Is6() {
 		qtype = "AAAA"
@@ -178,7 +184,10 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 				Params: map[string]any{"target": resp.Target, "qtype": qtype},
 			})
 		}
-		return resp, nil
+		if dnsRes.Blocked {
+			resp.Changes, err = c.ofDomain(resp.Verdict, dnsRes, nil)
+		}
+		return resp, err
 	}
 
 	// Share Core Update + LookupListed cache across resolved targets.
@@ -296,7 +305,8 @@ func simulateDomain(ctx context.Context, mode Mode, d *declaration, in Input, ta
 			resp.VerdictCode = "label.dropped"
 		}
 	}
-	return resp, nil
+	resp.Changes, err = c.ofDomain(resp.Verdict, dnsRes, traces)
+	return resp, err
 }
 
 func replaceVerdictStep(resp *Response, step Step) {

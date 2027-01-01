@@ -1,0 +1,228 @@
+package traffic
+
+import (
+	"context"
+	"net/netip"
+	"reflect"
+	"slices"
+
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/render"
+)
+
+// The firewall's own rules are a layer beside Core's, and a new rule is the one change there.
+const (
+	changeRules   pfblockerng.ChangeLayer = "rules"
+	changeAddRule pfblockerng.ChangeCode  = "add_rule"
+)
+
+// The actions of a rule that a change adds.
+const (
+	ruleAccept pfblockerng.ChangeAction = "accept"
+	ruleDrop   pfblockerng.ChangeAction = "drop"
+)
+
+// The collections that the references of a change name, beside those of the steps.
+const (
+	collectionFeeds    = "pfblockerng.feeds"
+	collectionIPLists  = "pfblockerng.ipLists"
+	collectionDNSLists = "pfblockerng.dnsLists"
+	collectionPolicies = "pfblockerng.policies"
+	collectionRules    = "rules"
+	collectionDefault  = "policy"
+)
+
+// dnsFamily is the kind of a reference to a feed of domain names, as the web UI names it.
+const dnsFamily = "dns"
+
+// Change is one change of the configuration that turns the result around.
+type Change struct {
+	Layer  pfblockerng.ChangeLayer  `json:"layer"`
+	Code   pfblockerng.ChangeCode   `json:"code"`
+	Action pfblockerng.ChangeAction `json:"action,omitempty"`
+	// Entry is what to add to a Custom List or to take out of it, or the client that a new rule is for.
+	Entry string `json:"entry,omitempty"`
+	// Feed is the Custom List; without it one has to be made, in Group where there is one.
+	Feed  *ObjectRef `json:"feed,omitempty"`
+	Group *ObjectRef `json:"group,omitempty"`
+	// Policy is where Feature is turned off; without it, in the settings of all clients.
+	Policy  *ObjectRef `json:"policy,omitempty"`
+	Feature string     `json:"feature,omitempty"`
+	// Policies are those whose clients it affects; none is every client.
+	Policies []ObjectRef `json:"policies,omitempty"`
+	// Above is the rule that a new rule goes above; without it, the new rule can be the last.
+	Above *ObjectRef `json:"above,omitempty"`
+}
+
+// changer finds the changes for the traffic of a request.
+type changer struct {
+	ctx                context.Context
+	mode               Mode
+	d                  *declaration
+	in                 Input
+	targetPfb, livePfb *pfblockerng.Settings
+	req                Request
+	src                netip.Addr
+}
+
+// ofAddress are the changes for the traffic to one address. Each was tried out: the traffic that is blocked gets through with
+// it, and the other way round. listed are those that Core has for the address; nil asks it.
+func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Change, error) {
+	if c.mode != ModeSaved || trace.DecidedBy == nil || trace.Verdict == VerdictUnknown || trace.Verdict == VerdictNoRoute {
+		return nil, nil // a change is made in the saved configuration
+	}
+	accepted := trace.Verdict == VerdictAccept
+	var out []Change
+	if at := trace.DecidedBy.Collection; at == collectionRules || at == collectionDefault {
+		rule := Change{Layer: changeRules, Code: changeAddRule, Action: ruleAccept, Entry: c.src.String()}
+		place := len(c.d.Rules)
+		if at == collectionRules {
+			place, rule.Above = trace.DecidedBy.Number-1, trace.DecidedBy
+		}
+		if accepted {
+			rule.Action = ruleDrop
+		}
+		d := *c.d
+		added := firewallRule{Enabled: true, Action: string(rule.Action), From: ruleSide{Addresses: []string{rule.Entry}}}
+		if trace.Chain == ChainInput {
+			added.To.Zones = []string{firewallZone}
+		}
+		d.Rules = slices.Insert(slices.Clone(d.Rules), place, added)
+		if ok, err := c.turns(trace, &d, c.in); err != nil {
+			return nil, err
+		} else if ok {
+			out = append(out, rule)
+		}
+	}
+	dst, err := netip.ParseAddr(trace.Address)
+	if err != nil || !c.coreKnows() || !accepted && trace.DecidedBy.Collection != collectionIPLists {
+		return out, nil
+	}
+	if listed == nil {
+		if listed, err = c.in.Core.AddressChanges(c.ctx, c.src, dst); err != nil {
+			return out, nil // the result stands without them
+		}
+	}
+	for _, l := range listed {
+		in := c.in
+		in.heldAddr, in.held = dst, c.heldAfter(l, dst)
+		if l.Layer != pfblockerng.ChangeIP || in.held == nil {
+			continue
+		}
+		if ok, err := c.turns(trace, c.d, in); err != nil {
+			return nil, err
+		} else if ok {
+			out = append(out, c.named(l, dst))
+		}
+	}
+	return out, nil
+}
+
+// ofDomain are the changes for the traffic to a domain, whose addresses have these traces. There are none when its addresses
+// do not all end alike, and none when one of two layers that block it has no change.
+func (c changer) ofDomain(verdict Verdict, dns pfblockerng.DNSSimulateResult, traces []TargetTrace) ([]Change, error) {
+	if verdict == VerdictUnknown {
+		return nil, nil
+	}
+	reached := !slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict != VerdictAccept })
+	var out []Change
+	if (dns.Blocked || reached) && c.mode == ModeSaved && c.coreKnows() {
+		for _, l := range dns.Changes {
+			if l.Layer == pfblockerng.ChangeDNS {
+				out = append(out, c.named(l, netip.Addr{}))
+			}
+		}
+	}
+	if reached || len(traces) != 1 || dns.Blocked && len(out) == 0 {
+		if !reached {
+			return nil, nil
+		}
+		return out, nil
+	}
+	more, err := c.ofAddress(traces[0], append([]pfblockerng.Change{}, dns.Changes...))
+	if err != nil || len(more) == 0 {
+		return nil, err
+	}
+	return append(out, more...), nil
+}
+
+// coreKnows says whether Core answers by the pfBlockerNG settings that are simulated.
+func (c changer) coreKnows() bool {
+	return c.in.Core != nil && !c.in.PfbWaiting && c.targetPfb != nil && reflect.DeepEqual(c.targetPfb, c.livePfb)
+}
+
+// turns says whether the traffic of trace is blocked instead of accepted with another declaration or other sets, or the
+// other way round.
+func (c changer) turns(trace TargetTrace, d *declaration, in Input) (bool, error) {
+	dst, err := netip.ParseAddr(trace.Address)
+	if err != nil {
+		return false, err
+	}
+	after, err := simulateAddress(c.ctx, c.mode, d, in, c.targetPfb, c.livePfb, c.req, c.src, dst, nil)
+	if trace.Verdict == VerdictAccept {
+		return after.Verdict == VerdictDrop || after.Verdict == VerdictReject, err
+	}
+	return after.Verdict == VerdictAccept, err
+}
+
+// heldAfter says which sets hold the address dst after a change of the lists, for those whose answer it changes; nil for a
+// change that names a group Andaru does not have.
+func (c changer) heldAfter(l pfblockerng.Change, dst netip.Addr) map[string]bool {
+	family := ipFamily(dst)
+	held := map[string]bool{}
+	for i := range c.targetPfb.IPLists {
+		list := &c.targetPfb.IPLists[i]
+		if list.Family != family || !list.HasSet() || list.Action != string(render.ListDeny) {
+			continue
+		}
+		if l.Action == pfblockerng.ChangeExempt || list.Name == l.Group {
+			held[list.Table()] = l.Action == pfblockerng.ChangeDeny
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	return held
+}
+
+func ipFamily(a netip.Addr) string {
+	if a.Is6() {
+		return "ipv6"
+	}
+	return "ipv4"
+}
+
+// named is Core's change with Andaru's objects: dst is the address that it is about, or none for a domain.
+func (c changer) named(l pfblockerng.Change, dst netip.Addr) Change {
+	out := Change{Layer: l.Layer, Code: l.Code, Action: l.Action, Entry: l.Entry, Feature: l.Feature}
+	feeds, kind := c.targetPfb.DNSFeeds, dnsFamily
+	if l.Layer == pfblockerng.ChangeIP {
+		feeds, kind = c.targetPfb.IPFeeds, ipFamily(dst)
+		for _, g := range c.targetPfb.IPLists {
+			if g.Name == l.Group && g.Family == kind {
+				out.Group = &ObjectRef{Collection: collectionIPLists, ID: g.ID, Name: g.Name, Kind: kind}
+			}
+		}
+	} else {
+		for _, g := range c.targetPfb.DNSLists {
+			if g.Name == l.Group {
+				out.Group = &ObjectRef{Collection: collectionDNSLists, ID: g.ID, Name: g.Name}
+			}
+		}
+	}
+	for _, f := range feeds {
+		if f.ID == l.List {
+			out.Feed = &ObjectRef{Collection: collectionFeeds, ID: f.ID, Name: f.Name, Kind: kind}
+		}
+	}
+	for _, p := range c.targetPfb.Policies {
+		ref := ObjectRef{Collection: collectionPolicies, ID: p.ID, Name: p.Name}
+		if p.ID == l.Policy {
+			out.Policy = &ref
+		}
+		if slices.Contains(l.Policies, p.ID) {
+			out.Policies = append(out.Policies, ref)
+		}
+	}
+	return out
+}

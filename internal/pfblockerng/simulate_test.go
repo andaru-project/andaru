@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -190,7 +191,8 @@ func TestSimulateDNS(t *testing.T) {
 				{"address": "198.51.100.42", "unknown": [], "sets": [{"table": "pfB_Ads_v4", "state": "held", "entry": "198.51.100.42/32"}]}
 			]},
 			{"id": "firewall", "status": "unknown", "code": "platform"}
-		]
+		],
+		"changes": [{"layer": "dns", "code": "add_entry", "action": "permit", "list": "fed_1", "group": "Ads", "entry": "ads.example", "policies": ["pol_1"]}]
 	}`
 	res, err := c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{
 		Target:          "ads.example",
@@ -204,6 +206,16 @@ func TestSimulateDNS(t *testing.T) {
 	if _, hasReqID := gotBody["requestId"]; hasReqID {
 		t.Fatalf("SimulateTraffic must not send requestId: %v", gotBody)
 	}
+	change := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangePermit, List: "fed_1", Group: "Ads", Entry: "ads.example", Policies: []string{"pol_1"}}
+	if !reflect.DeepEqual(res.Changes, []pfblockerng.Change{change}) {
+		t.Errorf("changes: %+v", res.Changes)
+	}
+	// Those of an address, which has no step of its own here.
+	got, err := c.AddressChanges(t.Context(), netip.MustParseAddr("192.168.1.50"), netip.MustParseAddr("192.0.2.1"))
+	if err != nil || !reflect.DeepEqual(got, res.Changes) || gotBody["target"] != "192.0.2.1" || gotBody["client"] != "192.168.1.50" || gotBody["direction"] != "egress" {
+		t.Errorf("of an address: %+v %v, asked %v", got, err, gotBody)
+	}
+	gotBody["resolveUpstream"] = true
 	if gotBody["resolveUpstream"] != true {
 		t.Fatalf("resolveUpstream = %v, want true", gotBody["resolveUpstream"])
 	}

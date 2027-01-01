@@ -476,6 +476,55 @@ type DNSSimulateResult struct {
 	Addresses      []netip.Addr
 	AddressesKnown bool
 	Listed         []ListedAddress
+	Changes        []Change
+}
+
+// ChangeLayer is what a change works on: the answer to a name, or what the lists say of an address.
+type ChangeLayer string
+
+const (
+	ChangeDNS ChangeLayer = "dns"
+	ChangeIP  ChangeLayer = "ip"
+)
+
+// ChangeCode is what a change does.
+type ChangeCode string
+
+const (
+	ChangeAdd     ChangeCode = "add_entry"
+	ChangeRemove  ChangeCode = "remove_entry"
+	ChangeTurnOff ChangeCode = "turn_off"
+)
+
+// ChangeAction is the action of the group that ChangeAdd adds an entry to.
+type ChangeAction string
+
+const (
+	ChangePermit ChangeAction = "permit"
+	ChangeDeny   ChangeAction = "deny"
+	ChangeExempt ChangeAction = "exempt"
+)
+
+// Change is one change of the settings that turns around what Core says of a target, as SimulateTraffic names it.
+type Change struct {
+	Layer    ChangeLayer  `json:"layer"`
+	Code     ChangeCode   `json:"code"`
+	Action   ChangeAction `json:"action"`
+	List     string       `json:"list"`     // the ID of the Custom List; "" when one has to be made
+	Group    string       `json:"group"`    // the name of its group; "" when that has to be made too
+	Policy   string       `json:"policy"`   // of ChangeTurnOff: its ID, "" for the settings of all clients
+	Feature  string       `json:"feature"`  // of ChangeTurnOff
+	Entry    string       `json:"entry"`    // what to add or remove
+	Policies []string     `json:"policies"` // the IDs of those whose clients it affects; none is every client
+}
+
+// AddressChanges asks Core which changes of the settings let client reach target, which the lists block, or block it.
+func (c Client) AddressChanges(ctx context.Context, client, target netip.Addr) ([]Change, error) {
+	var answer struct {
+		Changes []Change `json:"changes"`
+	}
+	err := c.call(ctx, "SimulateTraffic", map[string]any{"target": target.String(), "client": client.String(), "direction": "egress"}, &answer)
+	return answer.Changes, err
 }
 
 // SimulateDNS asks Core's SimulateTraffic for a domain/URL and maps Core's codes into Andaru's own vocabulary.
@@ -516,6 +565,7 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 			Params  map[string]string `json:"params"`
 			Details json.RawMessage   `json:"details"`
 		} `json:"segments"`
+		Changes []Change `json:"changes"`
 	}
 	if err := c.call(ctx, "SimulateTraffic", params, &raw); err != nil {
 		return DNSSimulateResult{}, err
@@ -525,8 +575,9 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 	}
 
 	out := DNSSimulateResult{
-		Target: raw.Input.Target,
-		Qtype:  raw.Input.Qtype,
+		Target:  raw.Input.Target,
+		Qtype:   raw.Input.Qtype,
+		Changes: raw.Changes,
 	}
 	if out.Target == "" {
 		out.Target = req.Target

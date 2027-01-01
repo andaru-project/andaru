@@ -19,6 +19,12 @@ type fakeCore struct {
 	dnsErr      error
 	dnsCalls    []pfblockerng.DNSSimulateRequest
 	lookupCalls int
+	changes     []pfblockerng.Change
+	changesErr  error
+}
+
+func (f *fakeCore) AddressChanges(context.Context, netip.Addr, netip.Addr) ([]pfblockerng.Change, error) {
+	return f.changes, f.changesErr
 }
 
 func (f *fakeCore) Update(context.Context) (pfblockerng.UpdateState, error) {

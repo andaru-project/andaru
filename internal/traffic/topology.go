@@ -698,6 +698,12 @@ func (sc *simContext) Holds(set string, a netip.Addr, _ string) fwsim.Holding {
 }
 
 func (sc *simContext) holdsPfb(table string, a netip.Addr) fwsim.Holding {
+	if held, ok := sc.in.held[table]; ok && a.Unmap() == sc.in.heldAddr {
+		if held {
+			return fwsim.Holding{Is: fwsim.Yes}
+		}
+		return fwsim.Holding{Is: fwsim.No}
+	}
 	// Saved mode: only query Core for sets that exist unchanged in both saved and live.
 	if !sc.unchangedTables[table] {
 		return fwsim.Holding{Is: fwsim.Maybe, Why: whySavedDiffers}

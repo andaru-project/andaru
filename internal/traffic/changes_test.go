@@ -1,0 +1,142 @@
+package traffic_test
+
+import (
+	"errors"
+	"net/netip"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/traffic"
+)
+
+const client = "192.168.1.50"
+
+// says are the changes in short, each with what it is about.
+func says(changes []traffic.Change) (out []string) {
+	for _, c := range changes {
+		text := string(c.Layer) + " " + string(c.Code) + " " + string(c.Action) + " " + c.Entry + c.Feature
+		for _, ref := range []*traffic.ObjectRef{c.Feed, c.Group, c.Policy, c.Above} {
+			if ref != nil {
+				text += " " + ref.ID
+			}
+		}
+		for _, p := range c.Policies {
+			text += " for " + p.Name
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+// denying is a configuration whose group denies what goes out to its feed, and with an empty group for exceptions.
+func denying(place string) map[string]any {
+	feed := []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}
+	return pfbConfig(place, []any{
+		map[string]any{"id": "ipl_bad", "name": "BadIPs", "enabled": true, "family": "ipv4", "action": "deny", "outbound": map[string]any{}, "entries": feed},
+		map[string]any{"id": "ipl_free", "name": "Free", "enabled": true, "family": "ipv4", "action": "exempt", "entries": []any{}},
+	})
+}
+
+func TestChangesOfRules(t *testing.T) {
+	to := func(destination string, port int) traffic.Request {
+		return traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: destination, DstPort: &port}
+	}
+	live := to("198.51.100.7", 443)
+	live.Mode = traffic.ModeLive
+	for name, test := range map[string]struct {
+		req  traffic.Request
+		want []string
+	}{
+		"blocked by a rule":                   {to("198.51.100.7", 443), []string{"rules add_rule accept " + client + " rul_block_tcp_https"}},
+		"blocked by no rule":                  {to("1.1.1.1", 80), []string{"rules add_rule accept " + client}},
+		"allowed by a rule":                   {to("1.1.1.1", 443), []string{"rules add_rule drop " + client + " rul_lan_out"}},
+		"to the firewall, blocked by no rule": {to("192.168.1.1", 9999), []string{"rules add_rule accept " + client}},
+		"a fixed rule decides, before any":    {to("192.168.1.1", 22), nil},
+		"the live configuration":              {live, nil},
+	} {
+		if got := says(sim(t, baseConfig(), test.req).Changes); !slices.Equal(got, test.want) {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+	}
+}
+
+func TestChangesOfIPLists(t *testing.T) {
+	bad := netip.MustParseAddr("1.1.1.1")
+	listed := map[netip.Addr]pfblockerng.ListedAddress{bad: {Address: bad, Sets: []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1/32"}}}}
+	exempt := pfblockerng.Change{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Group: "Free", Entry: "1.1.1.1"}
+	remove := pfblockerng.Change{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeRemove, List: "fed_1", Group: "BadIPs", Entry: "1.1.1.0/24"}
+	deny := pfblockerng.Change{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeDeny, List: "fed_1", Group: "BadIPs", Entry: "8.8.8.8"}
+	differs := denying("listsFirst")
+	differs["pfblockerng"].(map[string]any)["ipLists"].([]any)[1].(map[string]any)["name"] = "Other"
+	for name, test := range map[string]struct {
+		place       string
+		destination string
+		port        int
+		core        *fakeCore
+		live        map[string]any
+		want        []string
+	}{
+		"blocked by a feed":         {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, nil, []string{"ip add_entry exempt 1.1.1.1 ipl_free"}},
+		"blocked by a Custom List":  {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{remove}}, nil, []string{"ip remove_entry  1.1.1.0/24 fed_1 ipl_bad"}},
+		"a rule would block it too": {"listsFirst", "1.1.1.1", 80, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, nil, nil},
+		"allowed":                   {"listsFirst", "8.8.8.8", 443, &fakeCore{changes: []pfblockerng.Change{deny}}, nil, []string{"rules add_rule drop " + client + " rul_lan_out", "ip add_entry deny 8.8.8.8 fed_1 ipl_bad"}},
+		"allowed by a rule that comes before the lists": {"ownFirst", "8.8.8.8", 443, &fakeCore{changes: []pfblockerng.Change{deny}}, nil, []string{"rules add_rule drop " + client + " rul_lan_out"}},
+		"Core does not say":                             {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changesErr: errors.New("down")}, nil, nil},
+		"Core has other settings":                       {"listsFirst", "1.1.1.1", 443, &fakeCore{listed: listed, changes: []pfblockerng.Change{exempt}}, differs, nil},
+	} {
+		cfg := denying(test.place)
+		live := test.live
+		if live == nil {
+			live = cfg
+		}
+		got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: test.destination, DstPort: &test.port},
+			func(in *traffic.Input) { in.Core, in.LiveDeclaration = test.core, mustJSON(t, live) })
+		if !slices.Equal(says(got.Changes), test.want) {
+			t.Errorf("%s (%s): %q, want %q", name, got.VerdictCode, says(got.Changes), test.want)
+		}
+	}
+}
+
+func TestChangesOfDomains(t *testing.T) {
+	cfg := denying("listsFirst")
+	section := cfg["pfblockerng"].(map[string]any)
+	section["dnsFeeds"] = []any{map[string]any{"id": "fed_2", "name": "Mine", "kind": "custom", "content": "domains", "text": "a.example"}}
+	section["dnsLists"] = []any{map[string]any{"id": "dnl_1", "name": "Kids", "enabled": true, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_2", "enabled": true, "action": "permit"}}}}
+	section["policies"] = []any{map[string]any{"id": "pol_1", "name": "School", "enabled": true}}
+	bad, good, closed := netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("198.51.100.7")
+	permit := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangePermit, List: "fed_2", Group: "Kids", Entry: "ads.example", Policies: []string{"pol_1"}}
+	off := pfblockerng.Change{Layer: pfblockerng.ChangeDNS, Code: pfblockerng.ChangeTurnOff, Policy: "pol_1", Feature: "safeSearch", Policies: []string{"pol_1"}}
+	exempt := pfblockerng.Change{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Entry: "1.1.1.1"}
+	const permits, exempts = "dns add_entry permit ads.example fed_2 dnl_1 for School", "ip add_entry exempt 1.1.1.1"
+	for name, test := range map[string]struct {
+		blocked   bool
+		addresses []netip.Addr
+		changes   []pfblockerng.Change
+		want      []string
+	}{
+		"blocked":                       {true, []netip.Addr{good}, []pfblockerng.Change{permit}, []string{permits}},
+		"blocked, address not told":     {true, nil, []pfblockerng.Change{permit}, []string{permits}},
+		"blocked by a setting":          {true, []netip.Addr{good}, []pfblockerng.Change{off}, []string{"dns turn_off  safeSearch pol_1 for School"}},
+		"blocked there and by a list":   {true, []netip.Addr{bad}, []pfblockerng.Change{permit, exempt}, []string{permits, exempts}},
+		"the list has no change":        {true, []netip.Addr{bad}, []pfblockerng.Change{permit}, nil},
+		"the name has no change":        {true, []netip.Addr{bad}, []pfblockerng.Change{exempt}, nil},
+		"blocked there and by a rule":   {true, []netip.Addr{closed}, []pfblockerng.Change{permit}, []string{permits, "rules add_rule accept " + client + " rul_block_tcp_https"}},
+		"only its address is blocked":   {false, []netip.Addr{bad}, []pfblockerng.Change{exempt}, []string{exempts}},
+		"allowed":                       {false, []netip.Addr{good}, []pfblockerng.Change{permit}, []string{permits}},
+		"its addresses end differently": {false, []netip.Addr{good, bad}, []pfblockerng.Change{exempt}, nil},
+	} {
+		core := &fakeCore{
+			listed:     map[netip.Addr]pfblockerng.ListedAddress{bad: {Address: bad, Sets: []pfblockerng.ListedSet{{Table: "pfB_BadIPs_v4", State: pfblockerng.SetHeld}}}},
+			changesErr: errors.New("a domain's are in its answer"),
+			dnsResult:  pfblockerng.DNSSimulateResult{Target: "ads.example", Qtype: "A", Blocked: test.blocked, Addresses: test.addresses, AddressesKnown: true, Changes: test.changes},
+		}
+		port := 443
+		got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: "ads.example", DstPort: &port, ResolveUpstream: true},
+			func(in *traffic.Input) { in.Core, in.LiveDeclaration = core, mustJSON(t, cfg) })
+		if !reflect.DeepEqual(says(got.Changes), test.want) {
+			t.Errorf("%s (%s): %q, want %q", name, got.VerdictCode, says(got.Changes), test.want)
+		}
+	}
+}
