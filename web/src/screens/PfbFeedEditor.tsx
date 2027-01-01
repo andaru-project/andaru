@@ -396,7 +396,7 @@ function MirrorFields({ readOnly, feed, errors, onChange }: { readOnly: boolean;
         const refused = isSentMirror(m) ? errors.get(`mirrors/${mirrors.slice(0, i).filter(isSentMirror).length}`) : undefined;
         return (
           <Group key={m.key} align="flex-start" gap="xs" wrap="nowrap">
-            <TextInput className="grow" variant={readOnly ? 'filled' : undefined} readOnly={readOnly} classNames={mono} maxLength={2048} aria-label={t('pfb.feed.mirror', { number: i + 1 })} value={m.url} error={refused} aria-invalid={refused ? true : undefined}
+            <TextInput className="grow" variant={readOnly ? 'filled' : undefined} readOnly={readOnly} classNames={mono} maxLength={2048} aria-label={t('pfb.feed.mirror', { number: i + 1 })} value={m.url} error={refused}
               onChange={(e) => { const url = e.currentTarget.value; onChange({ mirrors: mirrors.map((x, j) => (j === i ? { ...x, url } : x)) }); }} />
             {!readOnly && <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.feed.removeMirror', { number: i + 1 })}
               onClick={() => onChange({ mirrors: mirrors.filter((_, j) => j !== i) })}>{t('common.remove')}</Button>}

@@ -221,8 +221,11 @@ export const localFeeds = 'file:///var/lib/andaru/pfblockerng/feeds/';
 // A feed Core signs in to: rsync takes no credentials, nor does a local file.
 export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
 
+// authenticates says whether Authentication is on in the form of a feed that can sign in. Such a feed has no mirrors.
+export const authenticates = (d: PfbFeedDraft) => signsIn(d) && d.signIn;
+
 // hasCredentials says whether the feed of a form is saved with credentials.
-export const hasCredentials = (d: PfbFeedDraft) => signsIn(d) && d.signIn && d.credential !== '';
+export const hasCredentials = (d: PfbFeedDraft) => authenticates(d) && d.credential !== '';
 
 // latestCheck is the last time a feed that is on in the list was checked with success, as the status says, or ''.
 export function latestCheck(status: PfbStatus | undefined, list: PfbGroup): string {
@@ -430,9 +433,6 @@ export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.na
 // isSentMirror says the same for the row of a mirror.
 export const isSentMirror = (m: PfbMirrorDraft) => Boolean(m.url.trim());
 
-// authenticates says whether Authentication is on in the form of a feed that can sign in. Such a feed has no mirrors.
-export const authenticates = (d: PfbFeedDraft) => signsIn(d) && d.signIn;
-
 // feedPayload is the feed to write, with its ID. What does not apply to its kind or format is left out.
 export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description.trim() } : {}), family: d.family, kind: d.kind };
@@ -486,7 +486,7 @@ export function checkFeed(d: PfbFeedDraft): Map<string, string> {
   if (!(d.family === 'dns' ? dnsFeedName : feedName).test(d.name.trim())) found.set('name', t('pfb.feed.check.name'));
   if (d.kind === 'custom' && !d.text.trim()) found.set('text', t(d.family === 'dns' ? 'pfb.dns.feed.check.text' : 'pfb.feed.check.text'));
   if (d.kind === 'download' && !d.source.trim()) found.set('source', t('pfb.feed.check.source'));
-  if (d.kind === 'download' && signsIn(d) && d.signIn && !d.credential) found.set('credential', t('pfb.feed.check.credential'));
+  if (d.kind === 'download' && authenticates(d) && !d.credential) found.set('credential', t('pfb.feed.check.credential'));
   if (d.shipped && !d.script) found.set('script', t('pfb.feed.check.script'));
   return found;
 }

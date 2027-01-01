@@ -100,7 +100,7 @@ export function followCatalog(feed: PfbFeed, v: PfbCatalogFeed, credentials: Arr
   if (feed.source && v.source.includes('_API_KEY_')) return { ...feed, script };
   const credential = storedCredentials(v.credential, credentials)?.value.id;
   return {
-    ...feed, source: v.source, mirrors: credential ? undefined : v.mirrors, script, credential,
+    ...feed, source: v.source, mirrors: v.mirrors, script, credential,
     userField: credential && v.userField, passwordField: credential && v.passwordField, headers: credential ? v.headers : undefined,
   };
 }

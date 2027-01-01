@@ -80,7 +80,7 @@ describe('PfbFeedEditor', () => {
     expect(operations[1].value.entries).toEqual([{ kind: 'feed', ref: 'id-drop', enabled: true }, { kind: 'feed', ref: 'id-new', enabled: true }]);
   });
 
-  it.each(['ipv4', 'dns'] as const)('keeps the mirrors of a feed (%s) that is renamed, and saves those added and removed, without the blank ones', async (family) => {
+  it.each(['ipv4', 'ipv6', 'dns'] as const)('keeps the mirrors of a feed (%s) that is renamed, and saves those added and removed, without the blank ones', async (family) => {
     const operations = saves();
     const mirrors = ['https://one.example/drop.txt', 'https://two.example/drop.txt'];
     const feed: PfbFeed = { ...drop, family, mirrors };
@@ -109,7 +109,8 @@ describe('PfbFeedEditor', () => {
     save(editor);
     await waitFor(() => expect(editor.getByRole('textbox', { name: 'Mirror 3' })).toHaveAccessibleDescription('This address is there already.'));
     expect(editor.getByRole('textbox', { name: 'Mirror 2' })).not.toBeInvalid();
-    fireEvent.click(editor.getByRole('button', { name: 'Remove mirror 1' }));
+    // The blank row counts from now on, so the place that was refused is its own.
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 2' }), { target: { value: 'https://two.example/drop.txt' } });
     expect(editor.queryByText('This address is there already.')).toBeNull();
   });
 
@@ -125,9 +126,18 @@ describe('PfbFeedEditor', () => {
     const operations = saves();
     const feed: PfbFeed = { ...drop, mirrors: ['https://one.example/drop.txt'] };
     const { editor, onSaved } = await renderEditor({ feed, saved: item(feed), credentials: [item({ id: 'pfc_1', name: 'mine', secrets: { key } })] });
+    const warning = 'A feed with Authentication on has no mirrors. Saving removes them.';
     fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
-    expect(editor.getByText('A feed with Authentication on has no mirrors. Saving removes them.')).toBeInTheDocument();
+    expect(editor.getByText(warning)).toBeInTheDocument();
     expect(editor.queryByRole('group', { name: 'Mirrors' })).toBeNull();
+    // Without a mirror there is nothing to lose.
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 1' }), { target: { value: ' ' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    expect(editor.queryByText(warning)).toBeNull();
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
+    fireEvent.change(editor.getByRole('textbox', { name: 'Mirror 1' }), { target: { value: 'https://one.example/drop.txt' } });
+    fireEvent.click(editor.getByRole('switch', { name: /Authentication/ }));
     fireEvent.change(editor.getByRole('combobox', { name: 'Credential set' }), { target: { value: 'pfc_1' } });
     save(editor);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -191,7 +201,7 @@ describe('PfbFeedEditor', () => {
   });
 
   it('takes what the catalog has now when that changes while it is open, but not in a version of one\'s own', async () => {
-    const variant = { source: 'https://new.example/block.txt', script: 'ip_pre_new.star' };
+    const variant = { source: 'https://new.example/block.txt', mirrors: ['https://mirror.example/block.txt'], script: 'ip_pre_new.star' };
     const newer = read(inCatalog(variant));
     const operations = saves();
     const first = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
@@ -200,7 +210,7 @@ describe('PfbFeedEditor', () => {
     expect(first.editor.getByRole('textbox', { name: 'Address' })).toHaveValue(variant.source);
     save(first.editor);
     await waitFor(() => expect(first.onSaved).toHaveBeenCalled());
-    expect(operations[0].value).toMatchObject({ description: 'mine', source: variant.source, script: variant.script });
+    expect(operations[0].value).toMatchObject({ description: 'mine', ...variant });
     cleanup();
     const second = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
     fireEvent.click(second.editor.getByRole('button', { name: 'Make my own version' }));
