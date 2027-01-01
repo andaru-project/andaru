@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -215,8 +216,8 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	return out, nil
 }
 
-// pfbAPI shows pfBlockerNG's state, its catalog of known feeds and the countries it knows, asks for an Update now, and
-// shows, adds and ends temporary unlocks.
+// pfbAPI shows pfBlockerNG's state, its catalog of known feeds and the countries it knows, asks for an Update now,
+// shows, adds and ends temporary unlocks, and says what holds an address.
 type pfbAPI struct {
 	updates *pfbUpdates
 	// bundle is the file of the feeds bundle that came with the image, and countries that of the countries.
@@ -287,6 +288,10 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"countries": countries})
 	default:
+		if strings.HasPrefix(r.URL.Path, pfbAddressPath) {
+			a.address(w, r)
+			return
+		}
 		a.lockAgain(w, r)
 	}
 }

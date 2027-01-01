@@ -134,6 +134,28 @@ it.each<[string, () => Response | Promise<Response>]>([['fails', () => new Respo
   expect(row).toHaveTextContent('· on WAN · group Abuse · feed ET_Block (198.51.100.0/24)');
 });
 
+it('asks about the address of an entry, and only while a group is on', async () => {
+  const on = { ipLists: [{ id: 'ipl_1', name: 'Abuse', family: 'ipv4', action: 'deny', enabled: true }] };
+  for (const [pfblockerng, rights] of [[on, ['logs.read', 'configuration.read']], [{ ipLists: [{ ...on.ipLists[0], enabled: false }] }, ['logs.read', 'configuration.read']], [on, ['logs.read']]] as const) {
+    fetchRoutes({
+      '/api/v1/logs': { items: [packet(tcp)] },
+      '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng } },
+      '/api/v1/preview/network': { resolved: [], findings: [] },
+      '/api/v1/config/pki/cas': { items: [] },
+      '/api/v1/pfblockerng/addresses/198.51.100.7': { enabled: true, known: true, country: 'NL', asn: '', asName: '', groups: [] },
+    });
+    const { unmount } = render(<MemoryRouter initialEntries={['/system/logs?source=firewall']}><LogsScreen api={new ApiClient()} session={session([...rights])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    const row = (await screen.findAllByRole('row'))[1];
+    await answered();
+    expect(row).toHaveTextContent('198.51.100.7 to 203.0.113.9 · TCP 22');
+    if (pfblockerng === on && rights.length === 2) {
+      await userEvent.click(within(row).getByRole('button', { name: '198.51.100.7' }));
+      expect(await screen.findByRole('dialog', { name: 'Address 198.51.100.7' })).toHaveTextContent('Netherlands');
+    } else expect(within(row).queryByRole('button', { name: '198.51.100.7' })).not.toBeInTheDocument();
+    unmount();
+  }
+});
+
 it('opens the raw line of one firewall entry under what it says', async () => {
   setTimeZone('UTC');
   const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);

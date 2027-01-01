@@ -535,6 +535,26 @@ export const pfbUnlockDefault: PfbUnlockDuration = '5m';
 // A blocked address that is let through until remainingSeconds have passed, by the lists that would block it.
 export interface PfbUnlock { address: string; expiresAt: string; remainingSeconds: number; lists: Array<{ id: string; name: string }> }
 
+// What GET /api/v1/pfblockerng/addresses/{address} says.
+export interface PfbAddress {
+  enabled: boolean;
+  known: boolean;
+  country: string;
+  asn: string;
+  asName: string;
+  groups: Array<{
+    id: string;
+    name: string;
+    action: Exclude<PfbAction, 'exempt'>;
+    state: 'held' | 'unlocked' | 'exempt' | 'unknown';
+    unlockedUntil?: string;
+    pending: boolean;
+    feeds: Array<{ feed: string; entry?: string }>;
+    // The network that Reputation blocks as a whole, if it has the address. feeds are then those that list the address itself.
+    reputation?: string;
+  }>;
+}
+
 // The temporary unlocks, the one that ends first at the top. queued: Core has not carried out the last
 // change yet.
 export interface PfbUnlocks { enabled: boolean; queued: boolean; unlocks: PfbUnlock[] }

@@ -6,6 +6,7 @@ import { locale, t } from '../i18n';
 import type { RuleCount } from '../types';
 import { usePolledResource } from '../useResource';
 import { Loaded } from './Loaded';
+import { LoggedPackets } from './LoggedPackets';
 
 const number = new Intl.NumberFormat(locale);
 const none: RuleCount = { packets: 0, bytes: 0 };
@@ -73,8 +74,8 @@ export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessi
   );
 }
 
-// What each default policy dropped: what no rule decided on, to this firewall and between networks.
-export function PolicyFigures({ policies }: { policies: Record<string, RuleCount> }) {
+// What each default policy dropped: what no rule decided on, to this firewall and between networks. logged: with a link to its packets in the log.
+export function PolicyFigures({ policies, logged }: { policies: Record<string, RuleCount>; logged?: boolean }) {
   return (
     <section aria-labelledby="policy-counters">
       <Text size="sm" fw={600} id="policy-counters">{t('rules.policy.title')}</Text>
@@ -83,7 +84,7 @@ export function PolicyFigures({ policies }: { policies: Record<string, RuleCount
           {(['input', 'forward'] as const).map((chain) => (
             <Table.Tr key={chain}>
               <Table.Th scope="row"><Text size="sm" c="dimmed">{t(`rules.policy.${chain}`)}</Text></Table.Th>
-              <Table.Td><CounterFigures count={policies?.[chain]} blocked /></Table.Td>
+              <Table.Td><CounterFigures count={policies?.[chain]} blocked />{logged && <LoggedPackets id={`policy:${chain}`} name={t(chain === 'input' ? 'logs.filter.policyInput' : 'logs.filter.policyForward')} />}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

@@ -332,7 +332,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     '/services/ddns': <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/services/upnp': <UpnpScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/vpn/openvpn': <OpenVPNScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />,
-    '/diagnostics/connections': <ConnectionsScreen api={api} onSessionLost={onSessionLost} />,
+    '/diagnostics/connections': <ConnectionsScreen api={api} canReadConfig={canReadChanges} onSessionLost={onSessionLost} />,
     '/diagnostics/traffic-flow': <TrafficFlowScreen api={api} session={session} onSessionLost={onSessionLost} />,
     '/changes': <ChangesScreen api={api} session={session} state={changes.data} stateError={changes.error} connected={connected} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />,
     '/system/details': <SystemDetailsScreen system={system} api={api} canRename={capabilities.has('configuration.apply')} onSessionLost={onSessionLost} />,

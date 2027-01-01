@@ -5,7 +5,8 @@ import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../a
 import { groupOfSet, logFilterNames, type LogFilters } from '../firewallLog';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { feedTitle } from '../pfbCatalog';
+import { useAddressBox } from '../pfblockerng/useAddressBox';
+import { useFeedNames } from '../pfblockerng/feedNames';
 import { familyName } from '../pfblockerng';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
@@ -75,6 +76,7 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
     return {
       interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
       ipFeeds: pfblockerng?.ipFeeds,
+      groups: Boolean(pfblockerng?.ipLists?.some((list) => list.enabled)),
       rules: new Map([
         ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
         // An IPv4 and an IPv6 group may have the same name.
@@ -83,10 +85,8 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
     };
   }, [api, wanted]);
   const names = useResource(load, onSessionLost).data;
-  // On its own, as a Core that hangs holds it up for 10 s; until then a feed has its own name.
-  const ipFeeds = names?.ipFeeds;
-  const catalog = useResource(useCallback(async () => (ipFeeds?.length ? api.pfbCatalog() : undefined), [api, ipFeeds]), onSessionLost).data;
-  return names && { ...names, feeds: new Map(ipFeeds?.map((feed) => [`${feed.name}_${feed.family.replace('ip', '')}`, feedTitle(catalog, feed)])) };
+  const feeds = useFeedNames(api, names?.ipFeeds, onSessionLost);
+  return names && { ...names, feeds };
 }
 
 function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }) {
@@ -107,6 +107,8 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
   const requestId = useRef(0);
   useEffect(() => () => { requestId.current += 1; }, []);
   const names = useSavedNames(api, source === 'firewall' && canReadConfig, onSessionLost);
+  // An address can be asked about while an IP group is on: a saved one, as a reader of the log may not read the status.
+  const { ask, box } = useAddressBox(api, Boolean(names?.groups), onSessionLost);
 
   const read = useCallback(async (cursor: string, from: string | undefined) => {
     const id = ++requestId.current;
@@ -156,7 +158,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
           <Table className="data-table compact" striped>
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} />)}
+              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} ask={ask} />)}
             </Table.Tbody>
           </Table>
         </ScrollArea>
@@ -177,6 +179,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
           </Table>
         </ScrollArea>
       )}
+      {box}
       {nextCursor && <Button loading={loading} variant="default" onClick={() => void read(nextCursor, since)}>{t('logs.loadMore')}</Button>}
     </Stack>
   );

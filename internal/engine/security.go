@@ -149,6 +149,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationRead, pfbCatalogPath, read...)
 	add(authz.ConfigurationRead, pfbCountriesPath, read...)
 	add(authz.ConfigurationRead, pfbUnlocksPath, read...)
+	add(authz.ConfigurationRead, pfbAddressPath+"{address}", read...)
 	add(authz.ConfigurationApply, pfbUnlocksPath, http.MethodPost)
 	add(authz.ConfigurationApply, pfbUnlockPath+"{address}", http.MethodDelete)
 	add(authz.ConfigurationWrite, "/api/v1/ddns/{id}/update", http.MethodPost)

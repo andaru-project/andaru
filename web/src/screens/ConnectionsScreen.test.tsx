@@ -1,7 +1,8 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchQueue, jsonResponse } from '../test/fetch';
+import { MemoryRouter } from 'react-router';
+import { answered, fetchQueue, fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen, waitFor } from '../test/render';
 import { ConnectionsScreen } from './ConnectionsScreen';
 
@@ -17,7 +18,7 @@ it('lists the tracked connections and asks the engine for those the filter match
     jsonResponse(200, { matched: 0, items: [] }),
   );
   const fetchMock = globalThis.fetch;
-  render(<ConnectionsScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
+  render(<ConnectionsScreen api={new ApiClient()} canReadConfig={false} onSessionLost={vi.fn()} />);
 
   expect(await screen.findByText('192.168.1.100:46592')).toBeInTheDocument();
   expect(screen.getByText('192.0.2.7:443')).toBeInTheDocument();
@@ -41,6 +42,41 @@ it('lists the tracked connections and asks the engine for those the filter match
 
 it('says when the kernel tracks no connections at all', async () => {
   fetchQueue(jsonResponse(200, { matched: 0, items: [] }));
-  render(<ConnectionsScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
+  render(<ConnectionsScreen api={new ApiClient()} canReadConfig={false} onSessionLost={vi.fn()} />);
   expect(await screen.findByText('No connections are tracked.')).toBeInTheDocument();
+});
+
+const one = { matched: 1, items: [{ family: 'ipv6', protocol: 'tcp', state: 'ESTABLISHED', source: 'fd00::1', sourcePort: 5353, destination: '2001:db8::3', destinationPort: 443, sentBytes: 1, receivedBytes: 1 }] };
+
+it('asks about an address at a press, and only then', async () => {
+  const fetchMock = fetchRoutes({
+    '/api/v1/status/connections': one,
+    '/api/v1/pfblockerng/status': { enabled: true, lists: [{ id: 'ipl_1' }] },
+    '/api/v1/pfblockerng/addresses/fd00%3A%3A1': { enabled: true, known: true, country: 'BE', asn: '', asName: '', groups: [] },
+    '/api/v1/pfblockerng/addresses/2001%3Adb8%3A%3A3': { enabled: true, known: true, country: 'NL', asn: '', asName: '', groups: [] },
+  });
+  render(<MemoryRouter><ConnectionsScreen api={new ApiClient()} canReadConfig onSessionLost={vi.fn()} /></MemoryRouter>);
+  const button = await screen.findByRole('button', { name: '[2001:db8::3]:443' });
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/addresses/')).length;
+  expect(asked()).toBe(0);
+  await userEvent.click(button);
+  expect(await screen.findByRole('dialog', { name: 'Address 2001:db8::3' })).toHaveTextContent('Netherlands');
+  expect(asked()).toBe(1);
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(button).toHaveFocus());
+  await userEvent.click(screen.getByRole('button', { name: '[fd00::1]:5353' }));
+  expect(await screen.findByRole('dialog', { name: 'Address fd00::1' })).toHaveTextContent('Belgium');
+});
+
+it.each([
+  ['no group is on', { enabled: false, lists: [] }, true],
+  ['only a DNS group is on', { enabled: true, lists: [] }, true],
+  ['the account may not read the configuration', { enabled: true, lists: [{ id: 'ipl_1' }] }, false],
+])('offers no question while %s', async (_, status, canReadConfig) => {
+  fetchRoutes({ '/api/v1/status/connections': one, '/api/v1/pfblockerng/status': status });
+  render(<MemoryRouter><ConnectionsScreen api={new ApiClient()} canReadConfig={canReadConfig} onSessionLost={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText('[2001:db8::3]:443')).toBeInTheDocument();
+  await answered();
+  expect(screen.queryByRole('button', { name: /2001/ })).not.toBeInTheDocument();
 });

@@ -656,6 +656,7 @@ path.traffic-sent {
   }
 
   .data-table td {
+    overflow-wrap: anywhere;
     padding-block: 0.25rem;
   }
 
@@ -718,7 +719,6 @@ path.traffic-sent {
 
   .compact td {
     grid-column: 1 / -1;
-    overflow-wrap: anywhere;
     padding-block: 0.1rem;
   }
 

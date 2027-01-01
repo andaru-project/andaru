@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, locale, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
+import type { PfbAddress, PfbCredentials, PfbCredentialsWrite, PfbFeed, PfbForced, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -792,6 +792,11 @@ export class ApiClient {
   pfbUpdateNow(forced?: PfbForced) {
     const body = forced && JSON.stringify(forced === 'parse' ? { forceParse: true } : { forceDownload: forced });
     return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST', body }, true);
+  }
+
+  // pfbAddress is what pfBlockerNG's Core says now of one address.
+  pfbAddress(address: string) {
+    return this.request<PfbAddress>(`/api/v1/pfblockerng/addresses/${encodeURIComponent(address)}`);
   }
 
   pfbUnlocks() {

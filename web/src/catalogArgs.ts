@@ -4089,6 +4089,17 @@ export interface CatalogArgs {
   "pfb.action.match.help": Record<never, never>;
   "pfb.action.permit": Record<never, never>;
   "pfb.action.permit.help": Record<never, never>;
+  "pfb.address.exempt": Record<never, never>;
+  "pfb.address.first": Record<never, never>;
+  "pfb.address.none": Record<never, never>;
+  "pfb.address.now": Record<never, never>;
+  "pfb.address.pending": Record<never, never>;
+  "pfb.address.reputation": { network: string | number };
+  "pfb.address.title": { address: string | number };
+  "pfb.address.unknown": Record<never, never>;
+  "pfb.address.unlocked": { time: string | number };
+  "pfb.address.unsure": Record<never, never>;
+  "pfb.address.what": Record<never, never>;
   "pfb.class.deny": Record<never, never>;
   "pfb.class.match": Record<never, never>;
   "pfb.class.native": Record<never, never>;
@@ -4933,6 +4944,8 @@ export interface CatalogArgs {
   "rules.lists.ownConnections": Record<never, never>;
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
+  "rules.packets": Record<never, never>;
+  "rules.packetsOf": { name: string | number };
   "rules.policy.forward": Record<never, never>;
   "rules.policy.input": Record<never, never>;
   "rules.policy.title": Record<never, never>;
