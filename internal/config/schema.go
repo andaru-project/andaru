@@ -222,7 +222,6 @@ func decodeDeclaration(raw []byte) (declaration, error) {
 	if e = json.Unmarshal(raw, &d); e != nil {
 		return d, validationError{fieldError("", msg.New(schemaIntegerFieldsInvalid))}
 	}
-	trimPfBlockerNG(&d.PfBlockerNG)
 	if details := slices.Concat(validateRoles(&d), validateTopology(&d), validatePolicy(&d, 100), validateNAT(&d), validateServices(&d), validateAddons(&d), validatePKI(&d), validateACME(&d), validateRoutes(&d), validateSchedules(&d), validateWireGuard(&d), validateIPsec(&d), validateUPnP(&d), validateMetrics(&d), validateSSH(&d), validateLogs(&d), validateOpenVPN(&d), validateDDNS(&d), validateOIDC(&d), validateNetplane(&d)); len(details) > 0 {
 		return declaration{}, validationError(details)
 	}

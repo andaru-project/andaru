@@ -154,26 +154,40 @@ func fixtureZone(t *testing.T) string {
 	return fixtureMap(t)["zones"].([]any)[0].(map[string]any)["id"].(string)
 }
 
-// White space around the addresses of a feed goes before any check, so a login behind it does not pass Core's.
+// White space around what is written goes before any check: a login or a repeated mirror behind it is found.
 func TestPfBlockerNGTrimmed(t *testing.T) {
-	d := pfbFixture(t)
-	section := d["pfblockerng"].(map[string]any)
-	dns := pfbFeedMap(map[string]any{"id": pfbFeed6, "source": "\thttps://y.example/a ", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": " k {token}\n"}}})
-	delete(dns, "family")
-	section["dnsFeeds"] = []any{dns}
-	section["ipFeeds"] = []any{pfbFeedMap(map[string]any{"source": " https://u:p@x.example/a\n", "mirrors": []any{"\u00a0https://m.example/a", "https://n.example/a\t"}})}
-	got := accepted(t, d).PfBlockerNG
-	if f := got.IPFeeds[0]; f.Source != "https://u:p@x.example/a" || !slices.Equal(f.Mirrors, []string{"https://m.example/a", "https://n.example/a"}) {
-		t.Errorf("%+v", f)
-	}
-	if f := got.DNSFeeds[0]; f.Source != "https://y.example/a" || f.Headers[0].Value != "k {token}" {
-		t.Errorf("%+v", f)
-	}
-	// So does that around a secret from a provider's page.
 	s := seededState(t)
-	mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.credentials","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":" hunter2\r\n","expectedVersion":"0"}}}}]}`)
-	if got := s.Secrets.Scopes["core"]["ft"].Value; got != "hunter2" {
-		t.Errorf("%q", got)
+	feed := func(fields string) string {
+		return `{"operations":[{"op":"create","collection":"pfblockerng.ipFeeds","value":{"name":"a","family":"ipv4","kind":"download","format":"auto","state":"enabled","update":{"every":"daily"},` + fields + `}}]}`
+	}
+	mustRun(t, &s, feed(`"source":" https://u:p@x.example/a\n","mirrors":["\u00a0https://m.example/a","https://n.example/a\t"]`))
+	if f := s.Config.PfBlockerNG.IPFeeds[0]; f.Source != "https://u:p@x.example/a" || !slices.Equal(f.Mirrors, []string{"https://m.example/a", "https://n.example/a"}) {
+		t.Errorf("%+v", f)
+	}
+	for path, fields := range map[string]string{
+		"/value/mirrors/0": `"source":"https://x.example/a","mirrors":["https://x.example/a "]`,
+		"/value/mirrors/1": `"source":"https://x.example/a","mirrors":["https://m.example/a"," https://m.example/a"]`,
+		"/value/mirrors/2": `"source":"https://x.example/a","mirrors":["https://m.example/a","https://n.example/a","  "]`,
+	} {
+		refused := seededState(t)
+		if _, err := run(t, &refused, feed(fields)); !strings.Contains(faultText(err), path) {
+			t.Errorf("%s: %s", path, faultText(err))
+		}
+	}
+	mustRun(t, &s, `{"operations":[
+		{"op":"create","collection":"pfblockerng.credentials","localId":"c","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":" hunter2\r\n","expectedVersion":"0"}}}},
+		{"op":"create","collection":"pfblockerng.dnsFeeds","value":{"name":"b","kind":"download","format":"auto","state":"enabled","update":{"every":"daily"},"source":"https://y.example/a ","credential":"@c","headers":[{"name":"X-Key","value":" k {token}\n"}]}}]}`)
+	if f, secret := s.Config.PfBlockerNG.DNSFeeds[0], s.Secrets.Scopes["core"]["ft"].Value; f.Source != "https://y.example/a" || f.Headers[0].Value != "k {token}" || secret != "hunter2" {
+		t.Errorf("%+v %q", f, secret)
+	}
+	if _, err := run(t, &s, `{"operations":[{"op":"replace","collection":"oidc","expectedVersion":"0","value":{"issuer":"https://id.example","clientId":"a","clientSecret":{"secret":"oc","set":"  ","expectedVersion":"0"},"roles":[]}}]}`); !strings.Contains(faultText(err), "/clientSecret") {
+		t.Errorf("a secret of spaces: %s", faultText(err))
+	}
+	// What was saved with white space, before it was trimmed, reads back as it was: the store compares the bytes.
+	d := pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["ipFeeds"] = []any{pfbFeedMap(map[string]any{"source": " https://x.example/a", "mirrors": []any{"https://x.example/a"}})}
+	if f := accepted(t, d).PfBlockerNG.IPFeeds[0]; f.Source != " https://x.example/a" {
+		t.Errorf("%q", f.Source)
 	}
 }
 
@@ -241,9 +255,6 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"the source as a mirror":  {map[string]any{"source": "https://x.example/a", "mirrors": []any{"https://m.example/a", "https://x.example/a"}}, "/mirrors/1"},
 		"a mirror twice":          {map[string]any{"mirrors": []any{"https://m.example/a", "https://n.example/a", "https://m.example/a"}}, "/mirrors/2"},
 		"too many mirrors":        {map[string]any{"mirrors": slices.Repeat([]any{"https://m.example/a"}, 17)}, "/mirrors"},
-		"the source and a space":  {map[string]any{"source": " https://x.example/a", "mirrors": []any{"https://x.example/a\t"}}, "/mirrors/0"},
-		"a mirror twice, spaced":  {map[string]any{"mirrors": []any{"https://m.example/a", "\u00a0https://m.example/a"}}, "/mirrors/1"},
-		"a mirror of spaces":      {map[string]any{"mirrors": []any{"  "}}, "/mirrors/0"},
 		"an empty mirror":         {map[string]any{"mirrors": []any{""}}, "/mirrors/0"},
 		"feed name with a hyphen": {map[string]any{"name": "a-b"}, "/name"},
 		"a prefixed ID":           {map[string]any{"id": pfbList1}, "/id"},

@@ -629,9 +629,7 @@ func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]str
 	}
 	for i, mirror := range f.Mirrors {
 		path := fmt.Sprintf("%s/mirrors/%d", p, i)
-		if mirror == "" { // spaces alone, before they were trimmed
-			bad(path, msg.New(schemaValueInvalid))
-		} else if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
+		if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
 			bad(path, msg.New(pfblockerngMirrorTwice))
 		}
 	}
@@ -728,18 +726,20 @@ func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) boo
 		slices.ContainsFunc(after.coreSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
 }
 
-// trimPfBlockerNG removes the white space around the addresses and the header values of feeds, before any check: Core's check would
-// miss a login behind it, which the download would send (pfBlockerNG#6809).
-func trimPfBlockerNG(s *pfbSettings) {
-	for _, feeds := range [][]pfbFeed{s.IPFeeds, s.DNSFeeds} {
-		for i := range feeds {
-			feeds[i].Source = strings.TrimSpace(feeds[i].Source)
-			for j, mirror := range feeds[i].Mirrors {
-				feeds[i].Mirrors[j] = strings.TrimSpace(mirror)
-			}
-			for j, header := range feeds[i].Headers {
-				feeds[i].Headers[j].Value = strings.TrimSpace(header.Value)
-			}
+// trimFeed removes the white space around a written feed's addresses and header values: Core's check would miss a login behind
+// it, which the download would send (pfBlockerNG#6809).
+func trimFeed(value map[string]any) {
+	trimText(value, "source")
+	mirrors, _ := value["mirrors"].([]any)
+	for i, mirror := range mirrors {
+		if text, ok := mirror.(string); ok {
+			mirrors[i] = strings.TrimSpace(text)
+		}
+	}
+	headers, _ := value["headers"].([]any)
+	for _, header := range headers {
+		if h, ok := header.(map[string]any); ok {
+			trimText(h, "value")
 		}
 	}
 }
