@@ -1,8 +1,8 @@
 import { Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { t } from '../i18n';
+import { parseIp } from '../networkHelpers';
 import { categoryName } from '../pfblockerng/categories';
-import { parseIp } from '../trafficFlow';
 import type { DNSLogEntry, LogEntry } from '../types';
 import { LogRow, LogWords } from './LogRow';
 import { Linked } from './PfbSettingsForm';
