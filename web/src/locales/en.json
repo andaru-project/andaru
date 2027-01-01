@@ -6568,7 +6568,7 @@
   "pfb.haproxy.state.errors": "Connection errors",
   "pfb.haproxy.state.listening": "pfBlockerNG listens for HAProxy.",
   "pfb.haproxy.state.notApplied": "HAProxy cannot ask yet. It can when the change is applied.",
-  "pfb.haproxy.state.nothingOn": "HAProxy gets no answer yet: no IP group and no CrowdSec is on in the running configuration.",
+  "pfb.haproxy.state.nothingOn": "HAProxy gets no answer yet: neither an IP group nor CrowdSec is on in the running configuration.",
   "pfb.haproxy.state.refused": "Refused",
   "pfb.haproxy.state.since": "Since pfBlockerNG last started to listen",
   "pfb.haproxy.state.title": "State",

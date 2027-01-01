@@ -1349,7 +1349,7 @@ describe('PfbIPScreen', () => {
     onTestFinished(() => { status.lists = lists; });
     view = renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
-    expect(await screen.findByText('HAProxy gets no answer yet: no IP group and no CrowdSec is on in the running configuration.')).toBeInTheDocument();
+    expect(await screen.findByText('HAProxy gets no answer yet: neither an IP group nor CrowdSec is on in the running configuration.')).toBeInTheDocument();
     view.unmount();
     status.lists = lists;
 
