@@ -76,4 +76,4 @@ Spaces and line breaks around what you type or paste into a setting are now remo
 
 An add-on that asks for access to the system, to the logs or to pfBlockerNG can be installed and updated only on System > Add-ons, where you confirm that access. `andaru ctl config` and an API client that sends no confirmation are refused.
 
-After a backup is restored, or settings arrive by sync, an add-on that asks for such access does not run until you confirm the access on that firewall, on System > Add-ons. The rest of the restore is applied as usual.
+A backup now carries the access that you confirmed for each add-on. After a restore, or when settings arrive by sync, an add-on that asks for more than that does not run until you confirm it on that firewall, on System > Add-ons. The rest is applied as usual.
