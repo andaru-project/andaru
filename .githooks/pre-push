@@ -1,6 +1,7 @@
 #!/bin/sh
-# Only the owner pushes to main and the release branches (AGENTS.md, "Landing"). Agents use the owner's account, so GitHub cannot refuse them;
-# this refuses the push of an agent session. It guards against mistakes, not against a deliberate bypass.
+# Only the owner pushes to main and the release branches (AGENTS.md, "Landing"). Agents use the owner's
+# account, so GitHub cannot refuse them; this refuses the push of an agent session. It guards against mistakes, not
+# against a deliberate bypass.
 # The variables that mark an agent session are those of pfBlockerNG's hooks: keep the two alike.
 [ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${COPILOT_CLI:-}${COPILOT_AGENT_PROMPT:-}${GROK_SESSION_ID:-}${GROK_AGENT:-}${OMP_CLI:-}${PI_CLI:-}" ] || exit 0
 
@@ -12,7 +13,8 @@ esac
 
 while read -r _ _ remote_ref _; do
 	case $remote_ref in refs/heads/main | refs/heads/release/*) ;; *) continue ;; esac
-	echo "error: agents never push to '${remote_ref#refs/heads/}' (AGENTS.md, \"Landing\"): the right is the owner's alone." >&2
-	echo "       Open a pull request from your branch, then: gh pr merge N --squash --match-head-commit <reviewed SHA>" >&2
+	branch=${remote_ref#refs/heads/}
+	echo "error: agents never push to '$branch' (AGENTS.md, \"Landing\"): the right is the owner's alone." >&2
+	echo "       Open a pull request to '$branch' from your own, then: gh pr merge N --squash --match-head-commit <reviewed SHA>" >&2
 	exit 1
 done

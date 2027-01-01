@@ -44,6 +44,7 @@ Describe 'an agent does not push to main or a release branch'
     When call push CLAUDECODE=1 andaru-project release/0.6
     The status should not equal 0
     The error should include "agents never push to 'release/0.6'"
+    The error should include "pull request to 'release/0.6'"
   End
 
   Context 'allowed'
@@ -51,6 +52,7 @@ Describe 'an agent does not push to main or a release branch'
       "the owner's push to main"     OWNER=1      andaru-project main
       "the owner's push to a branch" OWNER=1      andaru-project release/0.6
       "an agent's own branch"        CLAUDECODE=1 andaru-project fix/release/main
+      "an agent's release-notes"     CLAUDECODE=1 andaru-project release-notes
       "an agent's push to a fork"    CLAUDECODE=1 someone        main
     End
 
