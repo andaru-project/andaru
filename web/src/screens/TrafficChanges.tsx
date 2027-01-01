@@ -19,7 +19,7 @@ const ipGroupLink = (family: string, group?: TrafficObjectRef) => `/pfblockerng/
 function ruleLine({ action, entry = '', above }: TrafficChange): ReactNode {
   const accept = action === 'accept';
   if (!above) return <Linked text={(place) => t(accept ? 'traffic.change.rule.accept' : 'traffic.change.rule.drop', { client: entry, place })} to="/firewall/rules" place={t('pfb.page.rules')} />;
-  return <Linked text={(place) => t(accept ? 'traffic.change.rule.acceptAbove' : 'traffic.change.rule.dropAbove', { client: entry, place })} to={`/firewall/rules#${above.id}`} place={t('traffic.ref.rule', { number: above.number ?? 0, name: above.name ?? '' })} />;
+  return <Linked text={(place) => t(accept ? 'traffic.change.rule.acceptAbove' : 'traffic.change.rule.dropAbove', { client: entry, place })} to={`/firewall/rules#${encodeURIComponent(above.id ?? '')}`} place={t('traffic.ref.rule', { number: above.number ?? 0, name: above.name ?? '' })} />;
 }
 
 // lineOf is the sentence of a change with its link; undefined for one that this page does not know.

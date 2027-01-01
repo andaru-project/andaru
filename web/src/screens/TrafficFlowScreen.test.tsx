@@ -111,16 +111,32 @@ function savedAndLiveRoutes(onSimulate: (body: Record<string, unknown>) => Respo
   });
 }
 
-function renderSimulator(onSessionLost = vi.fn()) {
+function renderSimulator(onSessionLost = vi.fn(), canWrite = false) {
   render(
     <MemoryRouter>
-      <TrafficFlowScreen api={new ApiClient('csrf')} onSessionLost={onSessionLost} />
+      <TrafficFlowScreen api={new ApiClient('csrf')} onSessionLost={onSessionLost} canWrite={canWrite} />
     </MemoryRouter>,
   );
   return { onSessionLost };
 }
 
 describe('TrafficFlowScreen', () => {
+  it.each([true, false])('shows change advice only for writers (canWrite=%s)', async (canWrite) => {
+    const user = userEvent.setup();
+    savedAndLiveRoutes(() => jsonResponse(200, {
+      ...allowedResponse,
+      changes: [{ layer: 'rules', code: 'add_rule', action: 'drop', entry: '192.168.1.50', above: allowedResponse.decidedBy }],
+    }));
+    renderSimulator(vi.fn(), canWrite);
+    await screen.findByText('Connection to test');
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await screen.findByText('Allowed');
+    const advice = screen.queryByRole('button', { name: 'Not what you expected? Click here.' });
+    expect(Boolean(advice)).toBe(canWrite);
+  });
+
   // Guest has an IPv6 network. WAN is the uplink for IPv4, and LAN for IPv6.
   const ingressSnapshot = (change: (segments: Snapshot['value']['segments']) => Snapshot['value']['segments'] = (all) => all): Snapshot => ({ ...savedSnapshot, value: { ...savedSnapshot.value,
     segments: change(savedSnapshot.value.segments.map((s) => ({ ...s, addressing: { ...s.addressing, ipv6: { seg_lan: { mode: 'slaac' }, seg_wan: { mode: 'none' }, seg_guest: { mode: 'static', addresses: ['fd00:50::1/64'] } }[s.id]! } }))),
@@ -347,7 +363,7 @@ describe('TrafficFlowScreen', () => {
     const diagram = screen.getByRole('region', { name: 'Flow diagram' });
     const items = within(diagram).getAllByRole('listitem');
     expect(items).toHaveLength(6);
-    expect(within(diagram).getAllByRole('link', { name: 'Rule #1 (Allow LAN HTTPS)' })[0]).toHaveAttribute('href', '/firewall/rules');
+    expect(within(diagram).getAllByRole('link', { name: 'Rule #1 (Allow LAN HTTPS)' })[0]).toHaveAttribute('href', '/firewall/rules#rul_allow');
     expect(diagram).toHaveTextContent('Outbound NAT masqueraded source address to 203.0.113.2 on WAN.');
     // Ingress and Routing show only the interface link without "Decided by".
     expect(items[0]).not.toHaveTextContent('Decided by');

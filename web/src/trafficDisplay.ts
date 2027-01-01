@@ -117,24 +117,25 @@ export function verdictLabel(code: string): string {
 export function refDisplay(ref: TrafficObjectRef, chain: TrafficChain, isFirewall = false): DisplayRef | undefined {
   const name = ref.name ?? ref.id ?? '';
   const number = ref.number ?? 0;
+  const fragment = ref.id ? `#${encodeURIComponent(ref.id)}` : '';
   switch (ref.collection) {
     case 'rules':
-      return { label: t('traffic.ref.rule', { number, name }), to: '/firewall/rules' };
+      return { label: t('traffic.ref.rule', { number, name }), to: `/firewall/rules${fragment}` };
     case 'policy':
       return { label: t('traffic.ref.defaultPolicy', { chain: ref.id ?? chain }), to: '/firewall/rules' };
     case 'fixed':
-      return { label: t('traffic.ref.fixedRules'), to: '/firewall/rules' };
+      return { label: t('traffic.ref.fixedRules'), to: '/firewall/rules#fixed-rules' };
     case 'nat.portForwards':
       return {
         label: ref.kind === 'portForwardAuto'
           ? t('traffic.ref.portForwardAuto', { number, name })
           : t('traffic.ref.portForward', { number, name }),
-        to: '/firewall/nat',
+        to: `/firewall/nat?tab=port-forwards${fragment}`,
       };
     case 'nat.oneToOne':
-      return { label: t('traffic.ref.oneToOne', { number, name }), to: '/firewall/nat' };
+      return { label: t('traffic.ref.oneToOne', { number, name }), to: `/firewall/nat?tab=one-to-one${fragment}` };
     case 'nat.outbound':
-      return { label: t('traffic.ref.outbound'), to: '/firewall/nat' };
+      return { label: t('traffic.ref.outbound'), to: '/firewall/nat?tab=outbound' };
     case 'nat.reflection':
       return { label: t('traffic.ref.reflection'), to: '/firewall/nat' };
     case 'pfblockerng.ipLists': {

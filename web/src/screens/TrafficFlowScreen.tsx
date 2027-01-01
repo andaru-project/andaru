@@ -22,11 +22,13 @@ import type {
 import { useResource } from '../useResource';
 import { linksByInterface } from '../zones';
 import { Loaded } from './Loaded';
+import { TrafficChanges } from './TrafficChanges';
 import { ZoneBadge, ZonePill } from './ZoneBadge';
 
 interface TrafficFlowScreenProps {
   api: ApiClient;
   prefill?: TrafficPrefill;
+  canWrite?: boolean;
   onSessionLost(): void;
 }
 
@@ -174,7 +176,7 @@ function FlowStepCard({ item, index }: { item: RenderedStep; index: number }) {
   );
 }
 
-function VerdictSummaryCard({ completed, isMultiTarget }: { completed: CompletedSimulation; isMultiTarget: boolean }) {
+function VerdictSummaryCard({ completed, isMultiTarget, canWrite }: { completed: CompletedSimulation; isMultiTarget: boolean; canWrite: boolean }) {
   const { response: simulation, versionLabel } = completed;
   const lastOverallStep = simulation.steps.at(-1);
   const overallDecided = simulation.decidedBy && (!isMultiTarget || simulation.verdict === 'unknown' || simulation.decidedBy.collection === 'dns')
@@ -209,6 +211,7 @@ function VerdictSummaryCard({ completed, isMultiTarget }: { completed: Completed
               )}
             </>
           )}
+          {canWrite && <TrafficChanges result={simulation} />}
         </Stack>
         {overallDecided && (
           <Text size="sm">
@@ -355,7 +358,7 @@ function SimulationDetails({
 }
 
 // Diagnostics traffic simulator: submits a hypothetical packet or domain to the engine and renders the returned trace.
-export function TrafficFlowScreen({ api, prefill, onSessionLost }: TrafficFlowScreenProps) {
+export function TrafficFlowScreen({ api, prefill, canWrite = false, onSessionLost }: TrafficFlowScreenProps) {
   // Take the session's pending packet once. The user starts the check.
   const [linked] = useState(prefill);
   const recordedInterface = linked?.ingressInterface;
@@ -751,6 +754,7 @@ export function TrafficFlowScreen({ api, prefill, onSessionLost }: TrafficFlowSc
                   <VerdictSummaryCard
                     completed={completed}
                     isMultiTarget={hasSelectableTargets(completed.response)}
+                    canWrite={canWrite}
                   />
                 )}
               </div>
