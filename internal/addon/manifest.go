@@ -148,6 +148,7 @@ const (
 	manifestPortsNeedRootless                   msg.Key = "addon.manifest.portsNeedRootless"
 	manifestJournalAccessNeedsRootless          msg.Key = "addon.manifest.journalAccessNeedsRootless"
 	manifestPfBlockerNGAccessNeedsRootless      msg.Key = "addon.manifest.pfblockerngAccessNeedsRootless"
+	manifestPfBlockerNGAccessNeedsAPI           msg.Key = "addon.manifest.pfblockerngAccessNeedsAPI"
 	manifestReasonCount                         msg.Key = "addon.manifest.reasonCount"
 	manifestReasonDuplicate                     msg.Key = "addon.manifest.reasonDuplicate"
 	manifestReasonInvalid                       msg.Key = "addon.manifest.reasonInvalid"
@@ -905,15 +906,20 @@ func checkCompatibility(top map[string]json.RawMessage) error {
 		if req.Name != ExtensionAPIName {
 			return fmt.Errorf("%w: unknown requirement %q", ErrUnsupportedManifestVersion, req.Name)
 		}
-		if !compatibleAPI1(req.Version) {
-			return fmt.Errorf("%w: %s %q is not satisfied by 1.0.0", ErrUnsupportedManifestVersion, req.Name, req.Version)
+		if !apiInRange(req.Version, extensionAPI) {
+			return fmt.Errorf("%w: %s %q is not satisfied by %d.%d.%d", ErrUnsupportedManifestVersion, req.Name, req.Version, extensionAPI[0], extensionAPI[1], extensionAPI[2])
 		}
 	}
 	return nil
 }
 
-// compatibleAPI1 checks simple semver range clauses (e.g. ">=1.0.0 <2.0.0" or "1.0.0") against API version 1.0.0.
-func compatibleAPI1(expr string) bool {
+// extensionAPI is the version of andaru.extension-api this Andaru has. 1.1.0 added pfblockerngAccess. A new manifest
+// key raises it, and Validate refuses the key with a range that an older version meets: an Andaru that does not know
+// a key refuses the whole catalog, unless the entry's range leaves that Andaru out.
+var extensionAPI = [3]int{1, 1, 0}
+
+// apiInRange checks simple semver range clauses (e.g. ">=1.0.0 <2.0.0" or "1.0.0") against an API version.
+func apiInRange(expr string, api [3]int) bool {
 	fields := strings.Fields(expr)
 	if len(fields) == 0 {
 		return false
@@ -932,7 +938,7 @@ func compatibleAPI1(expr string) bool {
 		if !ok {
 			return false
 		}
-		cmp := slices.Compare([]int{1, 0, 0}, v[:])
+		cmp := slices.Compare(api[:], v[:])
 		switch op {
 		case "=":
 			if cmp != 0 {
@@ -1498,6 +1504,9 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	}
 	if m.PfBlockerNGAccess != nil {
 		checkReasons(bad, "pfblockerngAccess", m.PfBlockerNGAccess.Reasons)
+		if slices.ContainsFunc(m.Requires, func(r Requirement) bool { return apiInRange(r.Version, [3]int{1, 0, 0}) }) {
+			bad("/pfblockerngAccess", msg.New(manifestPfBlockerNGAccessNeedsAPI))
+		}
 	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.

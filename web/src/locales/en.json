@@ -2102,6 +2102,7 @@
   "engine.addon.manifest.permissionNameInvalid": "invalid permission name",
   "engine.addon.manifest.permissionTitleRequired": "permission title is required",
   "engine.addon.manifest.permissionUndeclared": "undeclared permission",
+  "engine.addon.manifest.pfblockerngAccessNeedsAPI": "pfblockerngAccess needs andaru.extension-api 1.1.0 or newer: the range of requires must not allow 1.0.0",
   "engine.addon.manifest.pfblockerngAccessNeedsRootless": "only a rootless add-on takes pfblockerngAccess",
   "engine.addon.manifest.portLastPortInvalid": "lastPort must be above port, at most 65535, and the range at most {max} ports",
   "engine.addon.manifest.portNameDuplicate": "duplicate port name",
