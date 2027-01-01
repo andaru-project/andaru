@@ -729,16 +729,25 @@ func withPfbAccess(s, reasons string) string {
 
 // Andaru's extension API is 1.1.0: a range that starts there is met, and one that needs more is for a newer Andaru.
 func TestExtensionAPIVersion(t *testing.T) {
-	for _, r := range []string{">=1.0.0 <2.0.0", ">=1.1.0 <2.0.0", "1.1.0", ">1.0.0"} {
+	for _, r := range []string{">=1.1.0 <2.0.0", "1.1.0", ">1.0.0"} {
 		if _, err := ParseManifest([]byte(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `"`+r+`"`, 1))); err != nil {
 			t.Errorf("range %q: %v", r, err)
 		}
 	}
-	for _, r := range []string{">=1.2.0 <2.0.0", "1.0.0", "<1.1.0", ">=2.0.0", ">=1.0.0 <1.1.0"} {
+	for _, r := range []string{">=1.2.0 <2.0.0", "1.0.0", "<1.1.0", ">=1.0.0 <1.1.0"} {
 		_, err := ParseManifest([]byte(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `"`+r+`"`, 1)))
 		if !errors.Is(err, ErrUnsupportedManifestVersion) || !strings.Contains(err.Error(), "is not satisfied by 1.1.0") {
 			t.Errorf("range %q: err = %v, want it left to another Andaru", r, err)
 		}
+	}
+	// A range for a newer API counts before a key that this Andaru does not know, which is what lets an older Andaru
+	// leave out an entry with a new key and keep the rest of the catalog.
+	newer := strings.Replace(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `">=1.2.0 <2.0.0"`, 1), `"interfaces": [`, `"laterAccess": {}, "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(newer)); !errors.Is(err, ErrUnsupportedManifestVersion) {
+		t.Errorf("a newer range with an unknown key: err = %v, want it left to another Andaru", err)
+	}
+	if _, err := ParseManifest([]byte(strings.Replace(newer, `">=1.2.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1))); err == nil || errors.Is(err, ErrUnsupportedManifestVersion) || !strings.Contains(err.Error(), "laterAccess") {
+		t.Errorf("a met range with an unknown key: err = %v, want the key refused", err)
 	}
 }
 
@@ -750,7 +759,7 @@ func TestPfBlockerNGAccess(t *testing.T) {
 	if m.PfBlockerNGAccess == nil || len(m.PfBlockerNGAccess.Reasons) != 1 || m.PfBlockerNGAccess.Reasons[0] != (Text{Literal: "Refuses listed clients."}) {
 		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
 	}
-	// Any range that leaves API 1.0.0 out will do.
+	// Any range that leaves API 1.0.0 out and has 1.1.0 will do.
 	if _, err := ParseManifest([]byte(strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">1.0.0"`, 1))); err != nil {
 		t.Fatalf("with the range >1.0.0: %v", err)
 	}
