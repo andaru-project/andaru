@@ -234,7 +234,7 @@ while True: s.sendto(b"more", peer); time.sleep(0.05)
 }
 
 // An ICMP error belongs to the connection it is about: a rule that accepts it does not bring back one that is over.
-func TestSchedulesHoldAgainstICMPErrors(t *testing.T) {
+func TestSchedulesHoldAgainstICMPErrorsInNamespace(t *testing.T) {
 	icmp := lanRule(2, "accept", "1", "", false)
 	icmp["ports"] = []any{"icmp"}
 	l, set := scheduleLab(t, nil, lanRule(1, "accept", "5001", nightID, true), icmp)

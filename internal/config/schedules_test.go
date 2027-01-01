@@ -132,8 +132,8 @@ func TestClock(t *testing.T) {
 
 // Only a Schedule that an enabled rule names, and the time zone with it, are part of a generation.
 func TestScheduleSameRealization(t *testing.T) {
-	doc := func(rule, zone, used, unused string) RealizationInput {
-		return RealizationInput{Value: json.RawMessage(`{"links":[],"rules":[` + rule + `],"schedules":[{"id":"a","name":"` + used + `","ranges":[]},{"id":"b","name":"x","ranges":[` + unused + `]}],"clock":{"timeZone":"` + zone + `"}}`)}
+	doc := func(rule, zone, used, unused string, times ...string) RealizationInput {
+		return RealizationInput{Value: json.RawMessage(`{"links":[],"rules":[` + rule + `],"schedules":[{"id":"a","name":"` + used + `","ranges":[` + strings.Join(times, ",") + `]},{"id":"b","name":"x","ranges":[` + unused + `]}],"clock":{"timeZone":"` + zone + `"}}`)}
 	}
 	const on, off, always = `{"id":"r","enabled":true,"schedule":"a"}`, `{"id":"r","enabled":false,"schedule":"a"}`, `{"id":"r","enabled":true}`
 	for _, c := range []struct {
@@ -145,6 +145,7 @@ func TestScheduleSameRealization(t *testing.T) {
 		{"the zone for a rule that is off", doc(off, "UTC", "x", ""), doc(off, "Europe/Amsterdam", "x", ""), true},
 		{"the zone without a Schedule", doc(always, "UTC", "x", ""), doc(always, "Europe/Amsterdam", "x", ""), true},
 		{"a Schedule's name", doc(on, "UTC", "x", ""), doc(on, "UTC", "y", ""), true},
+		{"the times of a Schedule in use", doc(on, "UTC", "x", ""), doc(on, "UTC", "x", "", "1"), false},
 		{"a Schedule no rule names", doc(on, "UTC", "x", ""), doc(on, "UTC", "x", "1"), true},
 	} {
 		if got := SameRealization(c.a, c.b); got != c.same {
