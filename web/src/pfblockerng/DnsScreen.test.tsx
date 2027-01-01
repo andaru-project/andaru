@@ -379,13 +379,13 @@ describe('the DNS settings', () => {
   });
 
   it('drops a change that a switch hides again, and says what the engine has against a hidden setting', async () => {
-    const mock = routes({ ...stored({ idn: 'confusable', wildcardExclusions: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/wildcardExclusions/0', message: 'Bad domain.' }] } }) });
+    const mock = routes({ ...stored({ idn: 'confusable', tlds: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/tlds/0', message: 'Bad domain.' }] } }) });
     await openSettings();
     fireEvent.click(screen.getByRole('switch', { name: /^Block suspicious names too/ }));
     fireEvent.change(screen.getByLabelText('IDN Blocking'), { target: { value: 'off' } });
     save();
     expect(await screen.findByText(/Bad domain\./)).toBeInTheDocument();
-    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, wildcardExclusions: ['a.example'] });
+    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, tlds: ['a.example'] });
   });
 
   it.each([['dns.google', ['a.example', 'dns.google']], ['a.example', undefined]])('blocks the DNS over HTTPS servers that are chosen, or all: %s', async (clicked, servers) => {
