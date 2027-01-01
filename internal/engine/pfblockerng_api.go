@@ -193,8 +193,17 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 			used[e.Ref] = used[e.Ref] || e.Enabled
 		}
 	}
-	for i := range seen.live.settings.IPFeeds {
-		if f := &seen.live.settings.IPFeeds[i]; used[f.ID] {
+	for _, l := range seen.live.settings.DNSLists {
+		if !l.Enabled {
+			continue
+		}
+		out.Lists = append(out.Lists, pfbListView{l.ID, l.Name, pfblockerng.StatusFamilyDNS})
+		for _, e := range l.Entries {
+			used[e.Ref] = used[e.Ref] || e.Enabled
+		}
+	}
+	for _, f := range slices.Concat(seen.live.settings.IPFeeds, seen.live.settings.DNSFeeds) {
+		if used[f.ID] {
 			out.Feeds = append(out.Feeds, pfbFeedView{f.ID, unixTime(checked[f.CoreID()])})
 		}
 	}

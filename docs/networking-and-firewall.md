@@ -54,6 +54,12 @@ Andaru models networking in three clean layers:
   or the configured SSH port) on management interfaces are rejected at validation time.
 - **Aliases (`Firewall › Aliases`):** Reusable address and port groups, plus dynamic
   alias feeds refreshed on a schedule.
+- **Schedules (`Firewall › Schedules`):** Named times of the week, such as Sun–Thu 21:00 to
+  07:00, in the time zone set on that page. A rule with a schedule applies only while the
+  schedule is active, and by default the open connections it decides on are closed with it.
+  The pages go by the browser's clock. They can say that a schedule is active when it is not,
+  or the reverse, while that clock is wrong, and around a clock change when a schedule starts or
+  ends in the time that is skipped or repeated. The firewall itself has it right.
 - **Diagnostics (`Diagnostics › Traffic simulator`, `Diagnostics › Connections`):**
   Inspect live conntrack connections and simulate how routes, NAT, and firewall rules
   handle a packet before or after applying changes.

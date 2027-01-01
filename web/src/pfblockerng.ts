@@ -1,6 +1,7 @@
 import { fieldErrors } from './api';
 import type { EngineMessage } from './i18n';
 import { locale, t } from './i18n';
+import { weekdayName, weekdays } from './schedules';
 import { newSecretName } from './secrets';
 import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './types';
 
@@ -158,7 +159,7 @@ export interface PfbFailure {
   kind: 'list' | 'combined' | 'feed' | 'country' | 'asn' | 'shared';
   id: string;
   name: string;
-  family: PfbFamily | '';
+  family: PfbFamily | 'dns' | '';
   // The country codes or AS numbers that failed, when it is they.
   refs?: string[];
   since: string | null;
@@ -531,18 +532,13 @@ export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings',
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-// weekdayName is the name of a weekday, 1 for Monday, in the reader's language: 2024-01-01 was a Monday.
-export function weekdayName(weekday: number): string {
-  return new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, weekday)));
-}
-
 // slotLabel is a quarter hour of the week as a person reads it.
 export function slotLabel(slot: PfbSlot | undefined): string {
   const s = slot && slot.weekday >= 1 && slot.weekday <= 7 ? slot : { weekday: 7, hour: 0, minute: 0 };
-  return t('pfb.slot', { weekday: weekdayName(s.weekday), time: `${pad(s.hour)}:${pad(s.minute)}` });
+  return t('pfb.slot', { weekday: weekdayName(s.weekday, 'long'), time: `${pad(s.hour)}:${pad(s.minute)}` });
 }
 
-export const weekdayOptions = () => [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: weekdayName(d) }));
+export const weekdayOptions = () => weekdays.map((d) => ({ value: String(d), label: weekdayName(d, 'long') }));
 export const hourOptions = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: pad(h) }));
 export const minuteOptions = [0, 15, 30, 45].map((m) => ({ value: String(m), label: pad(m) }));
 

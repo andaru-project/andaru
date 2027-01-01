@@ -20,7 +20,7 @@ const triggerLabel = (trigger: string) => ((triggers as readonly string[]).inclu
 
 // What a failure is about: a list, a feed, countries, AS numbers, the set of all lists of a class, or what all lists share.
 function failureSubject(f: PfbFailure): string {
-  const family = f.family === 'ipv4' || f.family === 'ipv6' ? familyName[f.family] : '';
+  const family = f.family === 'ipv4' || f.family === 'ipv6' ? familyName[f.family] : f.family === 'dns' ? 'DNS' : '';
   switch (f.kind) {
     case 'list': return t('pfb.failure.list', { list: f.name, family });
     case 'feed': return t('pfb.failure.feed', { feed: f.name, family });
@@ -28,7 +28,7 @@ function failureSubject(f: PfbFailure): string {
     case 'asn': return t('pfb.failure.asns', { numbers: someNames(f.refs ?? [], 3), family });
     // A combined list is named by its class.
     case 'combined': return t('pfb.failure.combined', { name: pfbClasses.includes(f.name as PfbClass) ? t(`aliases.list.combined.${f.name as PfbClass}`) : f.name, family });
-    default: return t('pfb.failure.shared');
+    default: return t(f.family === 'dns' ? 'pfb.failure.sharedDns' : 'pfb.failure.shared');
   }
 }
 
@@ -47,7 +47,7 @@ function FailuresTable({ status, timeZone, links }: { status: PfbStatus; timeZon
         <Table.Tbody>
           {status.failures.map((f, i) => (
             <Table.Tr key={`${f.kind}/${f.id}/${f.name}/${f.family}/${i}`}>
-              <Table.Td data-label={t('pfb.failures.column.what')}>{links && f.kind === 'feed' ? <Anchor component={Link} to={feedPath(f)} size="sm" fw={600}>{failureSubject(f)}</Anchor> : <Text size="sm" fw={600}>{failureSubject(f)}</Text>}</Table.Td>
+              <Table.Td data-label={t('pfb.failures.column.what')}>{links && f.kind === 'feed' && f.family !== 'dns' ? <Anchor component={Link} to={feedPath(f)} size="sm" fw={600}>{failureSubject(f)}</Anchor> : <Text size="sm" fw={600}>{failureSubject(f)}</Text>}</Table.Td>
               <Table.Td className="labelled" data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td className="labelled" data-label={t('pfb.failures.column.checked')}><Text size="sm" className="tabular">{lastCheck(status, f, timeZone)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>

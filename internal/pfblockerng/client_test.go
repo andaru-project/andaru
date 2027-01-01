@@ -89,13 +89,17 @@ func TestClientSyncScripts(t *testing.T) {
 // Core's failures in Andaru's names. Its message is in none, nor a param of another type or name.
 func TestClientFailures(t *testing.T) {
 	const feed, off, unused = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b", "00000000-0000-4000-8000-00000000000c"
+	const names = "00000000-0000-4000-8000-00000000000d"
 	core := pfbtest.New(t)
 	c := pfblockerng.Client{Socket: core.Socket}
-	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipSettings":{"combined":["deny"]},"ipLists":[
+	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipSettings":{"combined":["deny"]},"dnsSettings":{"top1m":true},"ipLists":[
 		{"id":"ipl_4","name":"Bad","enabled":true,"family":"ipv4","entries":[{"kind":"country","ref":"DE","enabled":true},{"kind":"feed","ref":"` + feed + `","enabled":true},
 			{"kind":"asn","ref":"AS64500","enabled":true},{"kind":"feed","ref":"` + off + `","enabled":false}]},
 		{"id":"ipl_6","name":"Bad","enabled":true,"family":"ipv6"},{"id":"ipl_7","name":"Off","family":"ipv4","entries":[{"kind":"feed","ref":"` + unused + `","enabled":true}]}],
-		"ipFeeds":[{"id":"` + feed + `","name":"a","family":"ipv4"},{"id":"` + off + `","name":"off","family":"ipv4"},{"id":"` + unused + `","name":"z","family":"ipv4"}]}}`))
+		"ipFeeds":[{"id":"` + feed + `","name":"a","family":"ipv4"},{"id":"` + off + `","name":"off","family":"ipv4"},{"id":"` + unused + `","name":"z","family":"ipv4"}],
+		"dnsLists":[{"id":"dnl_1","name":"Ads","enabled":true,"entries":[{"kind":"feed","ref":"` + names + `","enabled":true,"action":"deny"},{"kind":"feed","ref":"` + off + `","enabled":false,"action":"deny"}]},
+			{"id":"dnl_2","name":"Off","entries":[{"kind":"feed","ref":"` + unused + `","enabled":true,"action":"deny"}]}],
+		"dnsFeeds":[{"id":"` + names + `","name":"n"},{"id":"` + off + `","name":"off"},{"id":"` + unused + `","name":"z"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +167,19 @@ func TestClientFailures(t *testing.T) {
 		{"geoip", "country_database_missing", nil, "shared  : There is no country database. It comes from MaxMind, with the access set in pfBlockerNG › IP › GeoIP. Until it is there, dMax blocks no whole /24, and Max blocks no whole /24 while countries are excluded on IP › Reputation."},
 		{"feed/ipv4:" + feed, "bind_address_family_missing", nil, "feed a ipv4: The feed's Download from address has the wrong kind of address for this feed: IPv4 where the server or the proxy has only IPv6, or the other way around. Enter one of the other kind, or leave it empty."},
 		{"ip-holes", "ip_unlocks_unreadable", nil, "shared  : Some of the unlocked addresses could not be read, so they are blocked again. If you still need them, unlock them again on pfBlockerNG › IP."},
+		{"feed/dnsbl:" + names, "http_status", map[string]any{"status": 404}, "feed n dns: The server sent no list. It answered with HTTP status 404."},
+		{"feed/dnsbl:" + names, "dnsbl_parse_failed", nil, "feed n dns: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
+		{"feed/dnsbl:" + names, "converter_script_needed", map[string]any{"kind": "csv", "script": "hunter2"}, "feed n dns: The download is CSV, not a plain list. Choose a script for the feed that reads it, or use an address that has the list as plain text."},
+		{"dnsbl/feeds", "feed_lists_not_kept", nil, "shared  dns: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
+		{"feed/dnsbl:" + names, "no_usable_entry", map[string]any{"lines": 0}, "feed n dns: pfBlockerNG could not read the download as a list of domains."},
+		{"feed/dnsbl:" + names, "feed_waits_for_ram", nil, "feed n dns: The new list does not fit in memory beside the others. The feed's last list stays in use, if it has one. Turn off a large feed, or give the firewall more memory."},
+		{"feed/dnsbl:" + names, "regex_cap_exceeded", nil, "feed n dns: The list has more regular expressions, or larger ones, than pfBlockerNG allows for one feed. Either its last list stays in use, or the new one is used without its regular expressions. Shorten the list, or use another one."},
+		{"dnsbl/snapshot", "dnsbl_snapshot_failed", nil, "shared  dns: The new DNS lists could not be put in use. If there are earlier ones, they stay in use. The lists may be too large for the memory of this firewall. System › Logs may say why."},
+		{"extra/top1m", "http_status", map[string]any{"status": 503}, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded: its server answered with HTTP status 503. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until the download works or TOP1M is turned off."},
+		{"extra/top1m", "extra_failed", nil, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded or prepared. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until that works or TOP1M is turned off. System › Logs may say why."},
+		{"dnsbl/top1m", "top1m_whitelist_failed", nil, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded or prepared. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until that works or TOP1M is turned off. System › Logs may say why."},
+		{"feed/dnsbl:" + off, "curl_incomplete", nil, ""}, {"feed/dnsbl:" + unused, "curl_incomplete", nil, ""}, {"feed/dnsbl:" + feed, "curl_incomplete", nil, ""},
+		{"feed/dnsbl:" + names, "regex_feed_heavy", nil, ""}, {"dnsbl/safesearch", "safesearch_row_refused", nil, ""},
 		{"feed/ipv4:" + off, "curl_incomplete", nil, ""}, {"feed/ipv4:" + unused, "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:" + feed, "rows_left_out", nil, ""},
 	} {

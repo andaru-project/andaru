@@ -264,10 +264,28 @@ func TestDNSFeedCredentialsAndScripts(t *testing.T) {
 	}
 }
 
-// No status has the DNS lists yet: what fails of them must not show as data that the IP lists share.
-func TestDNSFailuresAreNotShared(t *testing.T) {
-	why := msg.New(failedOther)
-	if failed := read(t).Failed([]Failure{{"dnsbl/snapshot", 1, why}, {"dnsbl/feeds", 1, why}, {"dnsbl/manifest", 1, why}, {"extra/top1m", 1, why}, {"feed/dnsbl:" + feedID(1), 1, why}}); len(failed) != 0 {
+// What failed of TOP1M is one failure, and none once TOP1M is off.
+func TestTop1MFailures(t *testing.T) {
+	s := read(t)
+	s.DNSLists = []DNSList{{Enabled: true}}
+	failures := []Failure{{"dnsbl/top1m", 1, msg.New(failedTop1M)}, {"extra/top1m", 1, msg.New(failedTop1MStatus)}}
+	for on, want := range map[bool]int{true: 1, false: 0} {
+		s.DNSSettings.Top1M = on
+		if failed := s.Failed(failures); len(failed) != want || want == 1 && failed[0].Reason.Key != failedTop1MStatus {
+			t.Errorf("%v: %+v", on, failed)
+		}
+	}
+}
+
+// What failed of the DNS lists is not shown once none is on and no setting blocks by itself.
+func TestDNSFailuresOfWhatWasOn(t *testing.T) {
+	s := read(t)
+	if failed := s.Failed([]Failure{{"dnsbl/snapshot", 1, msg.New(failedDNSLists)}, {"extra/top1m", 1, msg.New(failedTop1M)}, {"feed/dnsbl:" + feedID(1), 1, msg.New(failedOther)}}); len(failed) != 0 {
+		t.Errorf("%+v", failed)
+	}
+	// A setting that blocks by itself has the lists made too.
+	s.DNSSettings.SafeSearch = true
+	if failed := s.Failed([]Failure{{"dnsbl/snapshot", 1, msg.New(failedDNSLists)}}); len(failed) != 1 || failed[0].Family != StatusFamilyDNS {
 		t.Errorf("%+v", failed)
 	}
 }

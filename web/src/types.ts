@@ -1440,6 +1440,8 @@ export interface Snapshot {
       ports: Array<Partial<PortAlias> & { id: string; name: string }>;
     };
     rules?: Rule[];
+    schedules?: Schedule[];
+    clock?: Clock;
     nat?: {
       outbound?: OutboundNat;
       portForwards?: PortForward[];
@@ -1576,6 +1578,26 @@ export interface Rule {
   log: boolean;
   schedule?: string;
   cutConnections?: boolean;
+}
+
+// A range of a Schedule: from start to end, "HH:MM", on each of its weekdays, 1 for Monday to 7 for Sunday. An end that
+// is not after the start is on the next day.
+export interface ScheduleRange {
+  weekdays: number[];
+  start: string;
+  end: string;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  description?: string;
+  ranges: ScheduleRange[];
+}
+
+// The firewall's time zone, which Schedules follow; UTC while it is not set.
+export interface Clock {
+  timeZone: string;
 }
 
 // An ordered list as the engine serves it: its items in order, and the version that guards the order.

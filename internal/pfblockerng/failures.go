@@ -36,6 +36,7 @@ const (
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
 	failedDisk         msg.Key = "pfblockerng.failed.diskFull"
 	failedBindFamily   msg.Key = "pfblockerng.failed.downloadFromFamily"
+	failedDNSLists     msg.Key = "pfblockerng.failed.dnsLists"
 	failedDownload     msg.Key = "pfblockerng.failed.download"
 	failedEmpty        msg.Key = "pfblockerng.failed.empty"
 	failedFiles        msg.Key = "pfblockerng.failed.files"
@@ -46,6 +47,8 @@ const (
 	failedHTTPStatus   msg.Key = "pfblockerng.failed.httpStatus"
 	failedIncomplete   msg.Key = "pfblockerng.failed.incomplete"
 	failedLocalFile    msg.Key = "pfblockerng.failed.localFile"
+	failedMemory       msg.Key = "pfblockerng.failed.memory"
+	failedNames        msg.Key = "pfblockerng.failed.unreadableNames"
 	failedNameTaken    msg.Key = "pfblockerng.failed.nameTaken"
 	failedNoEntry      msg.Key = "pfblockerng.failed.noEntry"
 	failedNoEntryCheck msg.Key = "pfblockerng.failed.noEntryChecked"
@@ -53,6 +56,7 @@ const (
 	failedProxy        msg.Key = "pfblockerng.failed.proxy"
 	failedRedirect     msg.Key = "pfblockerng.failed.redirect"
 	failedResolve      msg.Key = "pfblockerng.failed.resolve"
+	failedRegex        msg.Key = "pfblockerng.failed.tooManyRegex"
 	failedRsync        msg.Key = "pfblockerng.failed.rsync"
 	failedScript       msg.Key = "pfblockerng.failed.script"
 	failedScriptUnused msg.Key = "pfblockerng.failed.scriptUnused"
@@ -60,6 +64,8 @@ const (
 	failedSource       msg.Key = "pfblockerng.failed.source"
 	failedStopped      msg.Key = "pfblockerng.failed.stopped"
 	failedTooLarge     msg.Key = "pfblockerng.failed.tooLarge"
+	failedTop1M        msg.Key = "pfblockerng.failed.top1m"
+	failedTop1MStatus  msg.Key = "pfblockerng.failed.top1mStatus"
 	failedUnlocks      msg.Key = "pfblockerng.failed.unlocks"
 	failedUnreadable   msg.Key = "pfblockerng.failed.unreadable"
 	failedWebPage      msg.Key = "pfblockerng.failed.webPage"
@@ -73,8 +79,8 @@ const (
 	ofASNs      sourceOf = "asns"
 )
 
-// failures are the texts of Core's codes of an Update's failures, but those that reason fills in. Every other code, which an
-// IP list cannot end with or which is an error in Core, is failedOther.
+// failures are the texts of Core's codes of an Update's failures, but those that reason fills in. Every other code, which a
+// list cannot end with or which is an error in Core, is failedOther.
 var failures = func() map[string]*msg.Error {
 	out := map[string]*msg.Error{}
 	for codes, m := range map[string]*msg.Error{
@@ -105,6 +111,10 @@ var failures = func() map[string]*msg.Error {
 		"cancelled":                                                           msg.New(failedStopped),
 		"download_too_large local_too_large rsync_too_large xlsx_too_many_addresses": msg.New(failedTooLarge),
 		"ip_parse_failed":       msg.New(failedUnreadable),
+		"dnsbl_parse_failed":    msg.New(failedFiles), // what cannot be read in a list of domains ends it with no_usable_entry
+		"dnsbl_snapshot_failed": msg.New(failedDNSLists),
+		"feed_waits_for_ram":    msg.New(failedMemory),
+		"regex_cap_exceeded":    msg.New(failedRegex),
 		"ip_unlocks_unreadable": msg.New(failedUnlocks),
 		"html_error_page":       msg.New(failedWebPage),
 		"baseline_commit_failed baseline_unavailable custom_source_unavailable":                                      msg.New(failedFiles),
@@ -120,8 +130,8 @@ var failures = func() map[string]*msg.Error {
 	return out
 }()
 
-// noFailure are the codes of a list that was made and is in force: some of its rows are no address, or are slow.
-var noFailure = []string{"member_refused", "rows_left_out", "regex_feed_heavy"}
+// noFailure are the codes of a list that was made and is in force: some of its rows are left out, or are slow.
+var noFailure = []string{"member_refused", "rows_left_out", "regex_feed_heavy", "safesearch_row_refused"}
 
 // Failure is what Core's Updates left failed. Its reason holds none of Core's words, nor of a server's.
 type Failure struct {
@@ -222,6 +232,12 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 			return msg.New(failedASNStatus).With(map[string]any{"status": status})
 		}
 	}
+	if resource == top1mDownload || resource == top1mList {
+		if code == "http_status" && answered {
+			return msg.New(failedTop1MStatus).With(map[string]any{"status": status})
+		}
+		return msg.New(failedTop1M)
+	}
 	switch code {
 	case "http_status":
 		if answered {
@@ -230,7 +246,7 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		return msg.New(failedDownload)
 	case "converter_script_needed":
 		kind, _ := params["kind"].(string)
-		if slices.Contains([]string{"html", "xml", "json"}, kind) {
+		if slices.Contains([]string{"csv", "html", "xml", "json"}, kind) {
 			return msg.New(failedScriptWanted).With(map[string]any{"kind": strings.ToUpper(kind)})
 		}
 	case "no_usable_entry":
@@ -238,6 +254,9 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		skipped, read, absent := number("skipped")
 		switch {
 		case !ok || lines == 0 || !read && !absent || skipped > lines:
+			if strings.HasPrefix(resource, "feed/"+familyDNS+":") {
+				return msg.New(failedNames)
+			}
 			return msg.New(failedUnreadable)
 		case skipped > 0:
 			return msg.New(failedNoEntryCheck).With(map[string]any{"count": lines, "skipped": skipped})
@@ -249,6 +268,15 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 	}
 	return msg.New(failedOther)
 }
+
+// Core's work for TOP1M: its download, and the names that it takes from that.
+const (
+	top1mDownload = "extra/top1m"
+	top1mList     = "dnsbl/top1m"
+)
+
+// StatusFamilyDNS stands for the family of what the DNS lists have.
+const StatusFamilyDNS = "dns"
 
 // The kinds of what failed.
 const (
@@ -263,7 +291,8 @@ const (
 // ListFailure is a failure in Andaru's names.
 type ListFailure struct {
 	Kind string
-	// ID and Name are the list's or the feed's. Of a combined list, Name is the class.
+	// ID and Name are the list's or the feed's. Of a combined list, Name is the class. Family is ipv4, ipv6 or StatusFamilyDNS, and
+	// "" for data that all lists share.
 	ID, Name, Family string
 	// Refs are the codes of the countries, or the AS numbers, of any list of the family that failed for this reason.
 	Refs   []string
@@ -297,10 +326,26 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 			lists["ip-aggregate/"+class+"/"+family] = ListFailure{Kind: FailedCombined, Name: class, Family: family}
 		}
 	}
+	for _, l := range s.DNSLists {
+		if !l.Enabled {
+			continue
+		}
+		for _, e := range l.Entries {
+			if i := slices.IndexFunc(s.DNSFeeds, func(f Feed) bool { return f.ID == e.Ref }); e.Enabled && i >= 0 {
+				f := &s.DNSFeeds[i]
+				lists["feed/"+f.CoreID()] = ListFailure{Kind: FailedFeed, ID: f.ID, Name: f.Name, Family: StatusFamilyDNS}
+			}
+		}
+	}
 	var out []ListFailure
 	for _, f := range failures {
-		if strings.HasPrefix(f.resource, "dnsbl/") || f.resource == "extra/top1m" {
-			continue // of the DNS lists, which the status does not have yet
+		names := strings.HasPrefix(f.resource, "dnsbl/") || f.resource == top1mDownload
+		top1m := f.resource == top1mDownload || f.resource == top1mList
+		if names && !s.blocksNames() || top1m && !s.DNSSettings.Top1M {
+			continue // of what was on before
+		}
+		if f.resource == top1mList && slices.ContainsFunc(failures, func(o Failure) bool { return o.resource == top1mDownload }) {
+			continue // it only follows from the download
 		}
 		of, ok := lists[f.resource]
 		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "ip-aggregate", "ip-set"}, kind) {
@@ -308,6 +353,9 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		}
 		if !ok {
 			of.Kind = FailedShared
+			if names {
+				of.Family = StatusFamilyDNS
+			}
 		}
 		f.reason = s.IPSettings.named(f.reason)
 		// All countries mostly fail together, as do the files of the country data: once is enough.

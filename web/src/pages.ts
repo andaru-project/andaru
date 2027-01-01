@@ -20,6 +20,7 @@ export const pageTitles: Record<string, string> = {
   '/firewall/rules': t('page.firewall.rules'),
   '/firewall/nat': t('page.firewall.nat'),
   '/firewall/aliases': t('page.firewall.aliases'),
+  '/firewall/schedules': t('page.firewall.schedules'),
   '/firewall/zones': t('page.firewall.zones'),
   '/pfblockerng/general': t('page.pfblockerng.general'),
   '/pfblockerng/ip': t('page.pfblockerng.ip'),

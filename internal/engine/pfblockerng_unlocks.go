@@ -23,6 +23,7 @@ const (
 	pfbUnlockAddress      msg.Key = "api.pfblockerng.unlock.address"
 	pfbUnlockDuration     msg.Key = "api.pfblockerng.unlock.duration"
 	pfbUnlockNotBlocked   msg.Key = "api.pfblockerng.unlock.notBlocked"
+	pfbUnlockOff          msg.Key = "api.pfblockerng.unlock.off"
 	pfbUnlockCustomSource msg.Key = "api.pfblockerng.unlock.customSource"
 	pfbUnlockListsChange  msg.Key = "api.pfblockerng.unlock.listsChange"
 	pfbUnlockEnded        msg.Key = "api.pfblockerng.unlock.ended"
@@ -319,7 +320,7 @@ func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action aud
 	own, isOwn := errors.AsType[errPfbCustomSource](err)
 	switch {
 	case errors.Is(err, errPfbOff):
-		writeMessage(w, r, http.StatusConflict, "PFBLOCKERNG_OFF", msg.New(pfbOff))
+		writeMessage(w, r, http.StatusConflict, "PFBLOCKERNG_OFF", msg.New(pfbUnlockOff))
 	case errors.Is(err, errPfbNotUnlocked):
 		writeMessage(w, r, http.StatusNotFound, "NOT_UNLOCKED", msg.New(pfbUnlockEnded).With(named))
 	case errors.Is(err, errPfbNotBlocked):
