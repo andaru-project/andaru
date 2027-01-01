@@ -101,6 +101,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbFeedMap(map[string]any{"id": id(13), "name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
 		pfbFeedMap(map[string]any{"id": id(14), "name": "r", "source": "rsync://x.example/a", "format": "rsync"}),
 		pfbFeedMap(map[string]any{"id": id(18), "name": "s", "skipCertificateCheck": true}),
+		pfbFeedMap(map[string]any{"id": id(20), "name": "m", "mirrors": []any{"https://n.example/a", "https://m.example/a"}}),
 		pfbFeedMap(map[string]any{"id": id(19), "name": "t", "state": "hold", "allowOldTls": true}),
 		pfbFeedMap(map[string]any{"id": id(15), "name": "e", "source": "file:///var/lib/andaru/pfblockerng/feeds/a.txt", "script": "ip_pre_pfB_AWS_EU.star"}),
 		pfbCustomMap(map[string]any{"id": id(16), "name": "f"}),
@@ -114,6 +115,9 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	got := accepted(t, d).PfBlockerNG
 	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
 		t.Fatalf("CrowdSec %+v", c)
+	}
+	if i := slices.IndexFunc(got.IPFeeds, func(f pfbFeed) bool { return f.Name == "m" }); i < 0 || strings.Join(got.IPFeeds[i].Mirrors, ",") != "https://n.example/a,https://m.example/a" {
+		t.Fatalf("the mirrors are in another order: %+v", got.IPFeeds)
 	}
 	// Kill States is on for a list unless it says no.
 	if got.IPLists[0].KillStates != nil || got.IPLists[1].KillStates == nil || *got.IPLists[1].KillStates {
@@ -209,6 +213,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"mirrors with a set":      {map[string]any{"credential": pfbCreds, "mirrors": []any{"https://m.example/a"}}, "/mirrors"},
 		"the source as a mirror":  {map[string]any{"source": "https://x.example/a", "mirrors": []any{"https://m.example/a", "https://x.example/a"}}, "/mirrors/1"},
 		"a mirror twice":          {map[string]any{"mirrors": []any{"https://m.example/a", "https://n.example/a", "https://m.example/a"}}, "/mirrors/2"},
+		"too many mirrors":        {map[string]any{"mirrors": slices.Repeat([]any{"https://m.example/a"}, 17)}, "/mirrors"},
 		"an empty mirror":         {map[string]any{"mirrors": []any{""}}, "/mirrors/0"},
 		"feed name with a hyphen": {map[string]any{"name": "a-b"}, "/name"},
 		"a prefixed ID":           {map[string]any{"id": pfbList1}, "/id"},

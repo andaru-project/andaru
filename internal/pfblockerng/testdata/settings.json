@@ -169,10 +169,10 @@
             "minute": 0,
             "mirrors": [
               {
-                "url": "https://m.example/a"
+                "url": "rsync://m.example/a"
               },
               {
-                "url": "https://n.example/a"
+                "url": "rsync://n.example/a"
               }
             ],
             "name": "sync",
