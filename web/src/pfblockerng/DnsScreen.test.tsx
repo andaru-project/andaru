@@ -312,6 +312,12 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
   });
 
+  it('says why it has no list of servers', async () => {
+    routes({ ...stored({ blockDoh: true }), '/api/v1/pfblockerng/doh-servers': () => jsonResponse(503, { error: { code: 'DOH_SERVERS_UNAVAILABLE', message: 'No list.' } }) });
+    await openSettings();
+    expect(await screen.findByText('No list.')).toBeInTheDocument();
+  });
+
   it('keeps the saved servers when their switch goes off after a change', async () => {
     const mock = routes({ ...stored({ blockDoh: true, dohServers: ['a.example'] }), '/api/v1/pfblockerng/doh-servers': { servers: ['a.example', 'dns.google'] } });
     await openSettings();
