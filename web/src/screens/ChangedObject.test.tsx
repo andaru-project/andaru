@@ -233,3 +233,11 @@ it('names a collection it does not know by its path', () => {
   show({ later: { things: [] } }, { later: { things: [{ id: 'x', name: 'X' }] } }, ['later.things', 'x']);
   expect(screen.getByRole('group', { name: 'later.things X, new' })).toBeInTheDocument();
 });
+
+it('shows the times of a Schedule as a person says them, and the Schedule of a rule by its name', () => {
+  const night = (start: string) => ({ id: 'sch_1', name: 'Night', ranges: [{ weekdays: [1, 2, 3], start, end: '06:00' }] });
+  show({ schedules: [night('22:00')], rules: [{ id: 'rul_1', name: 'Web' }] }, { schedules: [night('21:00')], rules: [{ id: 'rul_1', name: 'Web', schedule: 'sch_1' }] }, ['schedules', 'sch_1'], ['rules', 'rul_1']);
+  expect(screen.getByRole('group', { name: /Schedule Night/ })).toHaveTextContent('Mon–Wed 22:00–06:00 the next day');
+  expect(screen.getByRole('group', { name: /Schedule Night/ })).toHaveTextContent('Mon–Wed 21:00–06:00 the next day');
+  expect(screen.getByRole('group', { name: /Rule Web/ })).toHaveTextContent('Night');
+});

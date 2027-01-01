@@ -12,6 +12,7 @@ import { locale, t } from '../i18n';
 import { entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
 import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
+import { scheduleActive, useMinute } from '../schedules';
 import { usePolledResource, useResource } from '../useResource';
 import { CounterFigures, PolicyFigures } from './FirewallCounters';
 import { Loaded } from './Loaded';
@@ -29,9 +30,10 @@ interface Names {
   addressSummary: Map<string, string>;
   ports: Map<string, string>;
   portSummary: Map<string, string>;
+  schedules: Map<string, { name: string; active: boolean }>;
 }
 
-function names(snapshot: Snapshot): Names {
+function names(snapshot: Snapshot, now: Date): Names {
   const byID = (items: Array<{ id: string; name: string }> = []) => new Map(items.map((item) => [item.id, item.name]));
   const addressAliases = snapshot.value.aliases?.addresses ?? [];
   const portAliases = snapshot.value.aliases?.ports ?? [];
@@ -47,7 +49,8 @@ function names(snapshot: Snapshot): Names {
     const summary = formatPortAlias(alias, ports);
     if (summary) portSummary.set(alias.id, summary);
   }
-  return { zones: byID(snapshot.value.zones), zoneColors: zoneColorMap(snapshot.value.zones), addresses, addressSummary, ports, portSummary };
+  return { zones: byID(snapshot.value.zones), zoneColors: zoneColorMap(snapshot.value.zones), addresses, addressSummary, ports, portSummary,
+    schedules: new Map((snapshot.value.schedules ?? []).map(({ id, name, ranges }) => [id, { name, active: scheduleActive(ranges, snapshot.value.clock?.timeZone ?? 'UTC', now) }])) };
 }
 
 // A mark beside each action's word: the word says it, the mark and the colour help the eye down the column.
@@ -110,6 +113,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
   const rule = item.value;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: rule.id, disabled: !unlocked || busy });
   // Names may repeat, so a control says the rule's place as well.
+  const schedule = known.schedules.get(rule.schedule ?? '');
   const title = t('rules.row.title', { position, name: rule.name });
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!rule.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
@@ -134,7 +138,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       <Table.Td data-label={t('rules.column.from')}><Side side={rule.from} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.to')}><Side side={rule.to} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.ports')}><Ports ports={rule.ports} names={known} /></Table.Td>
-      <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
+      <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}{schedule && <Text size="sm" c="dimmed">{t(schedule.active ? 'rules.row.scheduleActive' : 'rules.row.scheduleOver', { schedule: schedule.name })}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
       {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
       {canWrite && (
@@ -229,6 +233,7 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
 
 export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
+  const now = useMinute();
   // The rules with their versions, and the configuration they name things from. They are two reads: when a save
   // landed between them they are read again, twice at most, so a rule seldom names an alias the page has not got.
   const resource = useResource(useCallback(async () => {
@@ -288,7 +293,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
       {countersRead.error && firewallCounters && <Alert color="orange" role="alert" title={t('common.countersStale')}>{countersRead.error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
         {({ list, snapshot }) => {
-          const known = names(snapshot);
+          const known = names(snapshot, now);
           // While a move is being saved the list shows it at once; a rule saved meanwhile comes after.
           const saved = list.items.map((item) => item.value.id);
           const order = moved ? [...moved, ...saved.filter((id) => !moved.includes(id))] : saved;
@@ -297,7 +302,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // Every word of the filter must be somewhere in what the row shows.
           const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
           const matches = (rule: Rule) => {
-            const row = [rule.name, rule.description ?? '', rule.action, t(`rules.action.${rule.action}`), rule.log ? t('rules.row.logs') : '', rule.from.not || rule.to.not ? t('common.not') : '',
+            const row = [rule.name, rule.description ?? '', rule.action, t(`rules.action.${rule.action}`), rule.log ? t('rules.row.logs') : '', known.schedules.get(rule.schedule ?? '')?.name ?? '', rule.from.not || rule.to.not ? t('common.not') : '',
               ...[...rule.from.zones, ...rule.to.zones].map((id) => (id === firewallZone ? t('common.thisFirewall') : known.zones.get(id) ?? t('common.unknownZone'))),
               ...[...rule.from.addresses, ...rule.to.addresses].map((id) => formatAddressRef(id, known.addresses)),
               ...rule.ports.map((id) => formatPortRef(id, known.ports))].join(' ').toLowerCase();

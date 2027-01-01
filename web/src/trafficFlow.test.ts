@@ -218,6 +218,19 @@ describe('simulateTrafficFlow', () => {
     expect(admin.verdict).toBe('accept');
   });
 
+  it('judges a rule that follows a Schedule by the time in the time zone, and says so', () => {
+    const probe = { ingressSegmentId: 'seg_lan', protocol: 'tcp' as const, srcIp: '192.168.1.50', srcPort: 54321, dstIp: '1.1.1.1', dstPort: 443 };
+    const rule = (id: string, name: string, action: 'accept' | 'drop', schedule?: string) => ({ id, name, enabled: true, action, schedule, from: { zones: ['zon_lan'], addresses: [] }, to: { zones: [], addresses: [] }, ports: [], log: false });
+    const config = { ...baseConfig, rules: [rule('rul_night', 'Bedtime', 'drop', 'sch_night'), rule('rul_any', 'LAN out', 'accept')], clock: { timeZone: 'Europe/Amsterdam' },
+      schedules: [{ id: 'sch_night', name: 'Night', ranges: [{ weekdays: [5], start: '22:00', end: '06:00' }] }] };
+    const night = simulateTrafficFlow(probe, config, [], { now: new Date('2026-12-18T21:00:00Z') });
+    expect(night.decidedBy).toEqual({ label: 'Rule #1 (Bedtime)', to: '/firewall/rules' });
+    expect(night.warnings).toContain('Rule #1 "Bedtime" applies because its Schedule Night is active now.');
+    const evening = simulateTrafficFlow(probe, config, [], { now: new Date('2026-12-18T20:59:00Z') });
+    expect(evening.decidedBy).toEqual({ label: 'Rule #2 (LAN out)', to: '/firewall/rules' });
+    expect(evening.warnings).toContain('Rule #1 "Bedtime" would match, but its Schedule Night is not active now.');
+  });
+
   it('distinguishes TCP RST reject (TCP port alias) from plain reject (empty ports)', () => {
     const tcpReset = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', dstIp: '198.51.100.25', dstPort: 443 },

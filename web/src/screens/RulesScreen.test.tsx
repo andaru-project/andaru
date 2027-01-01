@@ -670,3 +670,42 @@ it('says an inbound Permit list only lets traffic through, and that the firewall
   expect(within(after).getByRole('row', { name: /Partners/ })).toHaveTextContent("it never opens the firewall's own services");
   expect(after).toHaveTextContent(/Connections this firewall opens itself meet the outbound groups first/);
 });
+
+const schedules = [{ id: 'sch_night', name: 'Night', ranges: [{ weekdays: [1, 2, 3, 4, 5, 6, 7], start: '22:00', end: '06:00' }] }, { id: 'sch_day', name: 'Day', ranges: [{ weekdays: [1, 2, 3, 4, 5, 6, 7], start: '06:00', end: '22:00' }] }];
+
+it('says which Schedule a rule follows and whether it is active now, and finds the rule by it', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-18T21:30:00Z'), toFake: ['Date'] });
+  try {
+    const user = userEvent.setup();
+    show({ '/api/v1/config': config({ schedules, clock: { timeZone: 'Europe/Amsterdam' } }), '/api/v1/config/rules': list([rule('rul_a', 'Bedtime', { schedule: 'sch_night' }), rule('rul_b', 'Homework', { schedule: 'sch_day' }), rule('rul_c', 'LAN out')]) });
+    await screen.findByText('Bedtime');
+    expect(rows()[0]).toHaveTextContent('Schedule: Night, active now');
+    expect(rows()[1]).toHaveTextContent('Schedule: Day, not active now');
+    expect(rows()[2]).not.toHaveTextContent('Schedule');
+    await user.type(screen.getByRole('textbox', { name: 'Filter rules' }), 'night');
+    expect(rows()).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('gives a rule a Schedule, keeps its connections, and takes the Schedule away', async () => {
+  const user = userEvent.setup();
+  const { fetch } = show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), 'PUT /api/v1/config/rules/rul_a': () => jsonResponse(200, { value: rule('rul_a', 'LAN out'), version: '10' }) });
+  const edit = async (schedule: string, more?: (panel: HTMLElement) => Promise<void>) => {
+    await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
+    const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
+    expect(within(panel).queryByRole('switch', { name: /^End open connections too/ })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('combobox', { name: 'Schedule' }));
+    await user.click(await screen.findByRole('option', { name: schedule }));
+    await more?.(panel);
+    await user.click(within(panel).getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit rule: LAN out' })).not.toBeInTheDocument());
+    return JSON.parse(String(sent(fetch, 'PUT').at(-1)![1]?.body)) as unknown;
+  };
+  const plain = { ...rule('rul_a', 'LAN out'), id: undefined };
+  // Connections end with the Schedule unless the person says no.
+  expect(await edit('Night', async (panel) => { expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked(); })).toEqual({ ...plain, schedule: 'sch_night' });
+  expect(await edit('Day', (panel) => user.click(within(panel).getByRole('switch', { name: /^End open connections too/ })))).toEqual({ ...plain, schedule: 'sch_day', cutConnections: false });
+  expect(await edit('Always')).toEqual(plain);
+});

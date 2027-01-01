@@ -1,0 +1,130 @@
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { ApiClient } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { act, render, screen, waitFor, within } from '../test/render';
+import type { Session } from '../types';
+import { SchedulesScreen } from './SchedulesScreen';
+
+// Friday 22:30 in Amsterdam.
+beforeEach(() => { vi.useFakeTimers({ now: new Date('2026-12-18T21:30:00Z'), toFake: ['Date'] }); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+const admin: Session = { account: { id: 'usr_1', login: 'admin', displayName: 'Administrator' }, capabilities: ['configuration.read', 'configuration.write'], csrfToken: 'csrf', expiresAt: '2026-12-29T00:00:00Z', idleTimeoutSeconds: 900 };
+const night = { id: 'sch_night', name: 'School nights', description: 'No games', ranges: [{ weekdays: [5, 7], start: '22:00', end: '06:00' }] };
+const work = { id: 'sch_work', name: 'Work', ranges: [{ weekdays: [1, 2, 3, 4, 5], start: '09:00', end: '17:00' }, { weekdays: [6], start: '00:00', end: '00:00' }] };
+const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
+const config = (rules: object[] = []) => ({ state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], rules } });
+const clock = { value: { timeZone: 'Europe/Amsterdam' }, version: '4' };
+
+function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
+  const fetch = fetchRoutes({ '/api/v1/config/schedules': list(work, night), '/api/v1/config/clock': clock, '/api/v1/config': config([{ id: 'rul_a', name: 'Games off', schedule: 'sch_night' }]), ...routes });
+  const onSaved = vi.fn();
+  render(<MemoryRouter><SchedulesScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return { fetch, onSaved };
+}
+const row = async (name: string) => (await screen.findByText(name)).closest('tr')!;
+const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([path, init]) => ({ path, match: new Headers(init?.headers).get('If-Match'), body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined }));
+
+it('shows each Schedule with its times, whether it is active in the time zone, and the rules that use it', async () => {
+  show();
+  const first = await row('School nights');
+  expect(first).toHaveTextContent('Fri, Sun 22:00–06:00 the next day');
+  expect(within(first).getByText('Active')).toBeInTheDocument();
+  expect(within(first).getByRole('link', { name: 'Rule Games off' })).toHaveAttribute('href', '/firewall/rules');
+  const second = await row('Work');
+  expect(second).toHaveTextContent('Mon–Fri 09:00–17:00');
+  expect(second).toHaveTextContent('Sat, all day');
+  expect(within(second).getByText('Not active')).toBeInTheDocument();
+  expect(within(second).getByText('No rule')).toBeInTheDocument();
+  expect(screen.getByText('Schedules follow Europe/Amsterdam, where it is now Friday 22:30.')).toBeInTheDocument();
+});
+
+it('looks again at the full minute', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-19T04:59:30Z'), toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  show();
+  expect(within(await row('School nights')).getByText('Active')).toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(within(await row('School nights')).getByText('Not active')).toBeInTheDocument();
+});
+
+it('adds a Schedule past midnight, after it asked for what is missing', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ 'POST /api/v1/config/schedules': () => jsonResponse(201, { value: night, version: '6' }) });
+  await user.click(await screen.findByRole('button', { name: 'Add Schedule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add Schedule' });
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  expect(within(panel).getByText('Enter a name.')).toBeInTheDocument();
+  expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
+  expect(within(panel).getAllByText('Enter a time.')).toHaveLength(2);
+  expect(sent(fetch, 'POST')).toEqual([]);
+
+  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'Nights');
+  await user.click(within(panel).getByRole('checkbox', { name: 'Sunday' }));
+  await user.click(within(panel).getByRole('checkbox', { name: 'Monday' }));
+  await user.type(within(panel).getByLabelText(/Start/), '21:00');
+  await user.type(within(panel).getByLabelText(/End/), '07:00');
+  expect(within(panel).getByText('Sun, Mon 21:00–07:00 the next day')).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Add more times' }));
+  const second = within(panel).getByRole('group', { name: 'Times 2' });
+  await user.click(within(second).getByRole('checkbox', { name: 'Saturday' }));
+  await user.click(within(second).getByRole('switch', { name: 'All day' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'POST')).toEqual([expect.objectContaining({ path: '/api/v1/config/schedules', body: { name: 'Nights', ranges: [{ weekdays: [1, 7], start: '21:00', end: '07:00' }, { weekdays: [6], start: '00:00', end: '00:00' }] } })]);
+  expect(await screen.findByRole('status')).toHaveTextContent('The Schedule Nights is saved.');
+});
+
+it('edits a Schedule against its version and shows a refusal beside its field', async () => {
+  const user = userEvent.setup();
+  const answers = [
+    jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/name', message: 'Name already exists.' }] } }),
+    jsonResponse(200, { value: night, version: '6' }),
+  ];
+  const { fetch, onSaved } = show({ 'PUT /api/v1/config/schedules/sch_night': () => answers.shift()! });
+  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  expect(await within(panel).findByText('Name already exists.')).toBeInTheDocument();
+  expect(onSaved).not.toHaveBeenCalled();
+  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT')[1]).toEqual({ path: '/api/v1/config/schedules/sch_night', match: '"sch_night.5"', body: { ...night, id: undefined } });
+});
+
+it('deletes a Schedule that no rule uses, and only such a one', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ 'DELETE /api/v1/config/schedules/sch_work': { savedVersion: '6' } });
+  await user.click(await screen.findByRole('button', { name: 'Delete the Schedule School nights' }));
+  const used = await screen.findByRole('dialog', { name: 'Delete School nights?' });
+  expect(used).toHaveTextContent('The firewall rule Games off uses this Schedule.');
+  expect(within(used).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  await user.click(within(used).getAllByRole('button', { name: 'Close' }).at(-1)!);
+  await user.click(await screen.findByRole('button', { name: 'Delete the Schedule Work' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Delete Work?' })).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'DELETE')).toEqual([{ path: '/api/v1/config/schedules/sch_work', match: '"sch_work.5"', body: undefined }]);
+});
+
+it('sets the time zone of a box that has none', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ '/api/v1/config/clock': { value: null, version: '0' }, 'PUT /api/v1/config/clock': { value: { timeZone: 'America/New_York' }, version: '6' } });
+  expect(await screen.findByText('Schedules follow UTC, where it is now Friday 21:30.')).toBeInTheDocument();
+  expect(screen.getByText('No time zone is set, so it is UTC.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Change time zone' }));
+  const panel = await screen.findByRole('dialog', { name: 'Time zone' });
+  const input = within(panel).getByRole('combobox', { name: 'Time zone' });
+  await user.clear(input);
+  await user.type(input, 'New_York');
+  await user.click(await screen.findByRole('option', { name: 'America/New_York' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save time zone' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT')).toEqual([{ path: '/api/v1/config/clock', match: '"clock.0"', body: { timeZone: 'America/New_York' } }]);
+});
+
+it('offers a reader no change', async () => {
+  show({}, { ...admin, capabilities: ['configuration.read'] });
+  await row('Work');
+  expect(screen.queryAllByRole('button')).toEqual([]);
+});
