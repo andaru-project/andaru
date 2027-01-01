@@ -1380,6 +1380,33 @@ describe('PfbIPScreen', () => {
     expect(bodies[1]).toEqual(base);
   });
 
+  it('logs what CrowdSec blocks only when its switch is on', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const key = { secret: 'pfb_crowdsec_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' };
+    let stored: Record<string, unknown> = { value: { ...base, crowdsec: { enabled: true, url: 'http://192.0.2.10:8080', key } }, version: '4' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, status),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        stored = { value: { ...body, crowdsec: { ...body.crowdsec, key } }, version: '5' };
+        return jsonResponse(200, stored);
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'CrowdSec' }));
+    // The help is part of the switch's name, as for a group's log.
+    const name = /^Log what CrowdSec blocks/;
+    expect(await screen.findByText("Write each packet that CrowdSec's rules block to the firewall log in System › Logs.")).toBeInTheDocument();
+    const log = await screen.findByRole('switch', { name });
+    expect(log).not.toBeChecked();
+    fireEvent.click(log);
+    fireEvent.click(screen.getByRole('button', { name: 'Save CrowdSec' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].crowdsec).toEqual({ enabled: true, url: 'http://192.0.2.10:8080', key: {}, log: true });
+    await waitFor(() => expect(screen.getByRole('switch', { name })).toBeChecked());
+  });
+
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     let stored: Record<string, unknown> = { value: base, version: '4' };

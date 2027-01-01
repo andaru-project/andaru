@@ -64,6 +64,7 @@ Check a download with a current cosign, at least 3.1.3, or 2.6.5 of version 2. O
 
 The firewall's metrics at `/metrics` now include pfBlockerNG's, while pfBlockerNG runs: with one of its lists or CrowdSec on, or the DNS service. With node metrics off, `/metrics` now answers with pfBlockerNG's alone, and with an error while pfBlockerNG does not run.
 
-pfBlockerNG can now block the addresses that a CrowdSec server bans, in both directions. Andaru runs no CrowdSec server itself: enter the address of one that runs elsewhere, and a bouncer key from it, under pfBlockerNG > IP > CrowdSec.
+pfBlockerNG can now block the addresses that a CrowdSec server bans, in both directions. Andaru runs no CrowdSec server itself: enter the address of one that runs elsewhere, and a bouncer key from it, under pfBlockerNG > IP > CrowdSec. Its blocks are in the firewall log when "Log what CrowdSec blocks" is on, which it is not at first.
+
 
 The HAProxy add-on can ask pfBlockerNG about each client and refuse one that is in a Deny group or that CrowdSec bans. Turn on "Let HAProxy ask pfBlockerNG" under pfBlockerNG > IP > HAProxy, then "Ask pfBlockerNG about each client" for a frontend in the add-on's settings, which needs a version of the add-on that has it. While pfBlockerNG does not answer, HAProxy lets requests pass. An add-on that asks pfBlockerNG says so when it is installed.

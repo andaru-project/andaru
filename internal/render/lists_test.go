@@ -462,6 +462,16 @@ func TestCrowdSecSets(t *testing.T) {
 			t.Errorf("no line %s in\n%s", line, f.Content)
 		}
 	}
+	// CrowdSec's blocks are logged only when its setting says so, as on pfSense.
+	if strings.Contains(f.Content, "pfB block crowdsec") {
+		t.Errorf("CrowdSec logs without its setting:\n%s", f.Content)
+	}
+	logged := listsFixture(t, "filter-two-zones", `{`+strings.Replace(crowdsec, `"enabled":true`, `"enabled":true,"log":true`, 1)+`}`)
+	logged.Secrets["CK"] = "bouncer-key"
+	if f, ok := nftFile(t, render(t, logged)); !ok || !strings.Contains(f.Content,
+		`iifname @uplinks ip saddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 source crowdsec" group 2 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`) {
+		t.Errorf("CrowdSec with its log on does not log:\n%s", f.Content)
+	}
 	const group = `"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{}}]`
 	with := listsFixture(t, "filter-two-zones", `{`+group+`,`+crowdsec+`}`, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"})
 	if names := []string{with.Lists.Sets[0].Name, with.Lists.Sets[1].Name, with.Lists.Sets[2].Name}; !slices.Equal(names, []string{"crowdsec_v4", "crowdsec_v6", "pfB_Deny_v4"}) {

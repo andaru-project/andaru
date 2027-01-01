@@ -579,7 +579,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
 // --- CrowdSec: a server elsewhere whose banned addresses the firewall blocks
 
 const number = new Intl.NumberFormat(locale);
-const crowdsecDraftOf = (s: PfbIPSettings | null) => ({ enabled: Boolean(s?.crowdsec?.enabled), url: s?.crowdsec?.url ?? '', key: '', dropKey: false, storedKey: s?.crowdsec?.key });
+const crowdsecDraftOf = (s: PfbIPSettings | null) => ({ enabled: Boolean(s?.crowdsec?.enabled), log: Boolean(s?.crowdsec?.log), url: s?.crowdsec?.url ?? '', key: '', dropKey: false, storedKey: s?.crowdsec?.key });
 
 function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, onRefused, onSaved, onConflict, onSessionLost }: FormOnTab & {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
@@ -604,7 +604,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
   const state = status?.crowdsec ?? (status && saved?.crowdsec?.enabled ? null : undefined);
   const failing = state?.failedAt && (!state.pulledAt || state.failedAt > state.pulledAt) ? state.failedAt : undefined;
   return (
-    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key } : undefined }))}>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.crowdsec.save')} onSubmit={(e) => void form.submit(e, check, () => ({ crowdsec: url && key ? { enabled: draft.enabled, url, key, ...(draft.log ? { log: true } : {}) } : undefined }))}>
       <Stack>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-crowdsec">
           <Stack gap="sm">
@@ -617,6 +617,8 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
               onChange={(e) => patch({ url: e.currentTarget.value })} />
             <SecretField label={t('pfb.crowdsec.key')} stored={stored} value={draft.key} dropped={draft.dropKey} error={err('crowdsec/key')}
               onChange={(value) => patch({ key: value, dropKey: false })} onDrop={() => patch({ dropKey: !draft.dropKey, key: '' })} />
+            <Toggle readOnly={!canWrite} label={t('pfb.crowdsec.log')} description={t('pfb.crowdsec.logHelp', { place: t('pfb.page.logs') })}
+              checked={draft.log} error={err('crowdsec/log')} onChange={(log) => patch({ log })} />
             <Text size="sm" c="dimmed">{t('pfb.crowdsec.when')}</Text>
           </Stack>
         </Paper>

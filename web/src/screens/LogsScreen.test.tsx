@@ -91,6 +91,12 @@ it('says in words what the firewall did with a packet', async () => {
   expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
 });
 
+it('names CrowdSec for a packet that its rules blocked, with a link to its tab', async () => {
+  const rows = await firewallRows([packet({ ...listed, rule: 'crowdsec', ruleName: undefined, list: 'crowdsec_v4', feed: undefined, entry: undefined, client: undefined })]);
+  expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent(/^Blocked198.51.100.7 to 192.0.2.10 · TCP 22 · on WAN · CrowdSec$/);
+  expect(within(rows[0]).getByRole('link', { name: 'CrowdSec' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
+});
+
 const listed: FirewallLogEntry = { action: 'drop', rule: 'ipl_1', ruleName: 'Abuse', list: 'pfB_Abuse_v4', feed: 'ET_Block_v4', entry: '198.51.100.0/24', client: 'nas', interface: 'ens18', source: '198.51.100.7', destination: '192.0.2.10', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
 
 it('says which pfBlockerNG group and which feed had the address of a packet', async () => {

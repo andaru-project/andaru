@@ -263,6 +263,8 @@ type IPSettings struct {
 		Enabled bool   `json:"enabled"`
 		URL     string `json:"url"`
 		Key     Secret `json:"key"`
+		// Log is the administrator's part, as a list's is: the firewall's rules log, and Core does not know it.
+		Log bool `json:"log"`
 	} `json:"crowdsec"`
 }
 

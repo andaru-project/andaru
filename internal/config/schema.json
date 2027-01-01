@@ -12091,6 +12091,9 @@
                 "enabled": {
                   "type": "boolean"
                 },
+                "log": {
+                  "type": "boolean"
+                },
                 "url": {
                   "type": "string",
                   "maxLength": 512,
@@ -12206,6 +12209,9 @@
               "type": "object",
               "properties": {
                 "enabled": {
+                  "type": "boolean"
+                },
+                "log": {
                   "type": "boolean"
                 },
                 "url": {
@@ -12342,6 +12348,9 @@
               "type": "object",
               "properties": {
                 "enabled": {
+                  "type": "boolean"
+                },
+                "log": {
                   "type": "boolean"
                 },
                 "url": {

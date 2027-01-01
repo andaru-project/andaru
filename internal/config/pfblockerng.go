@@ -277,6 +277,8 @@ type pfbCrowdSec struct {
 	Enabled bool             `json:"enabled"`
 	URL     string           `json:"url"`
 	Key     *secretReference `json:"key"`
+	// Log says whether CrowdSec's rules write what they block to the firewall log; off unless set, as on pfSense.
+	Log bool `json:"log,omitempty"`
 }
 
 type pfbProxy struct {

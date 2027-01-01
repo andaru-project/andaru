@@ -107,7 +107,7 @@ export interface PfbIPSettings extends PfbIPSettingsBase {
   ip2locationToken?: SecretView;
   maxmind?: { account: string; licenseKey: SecretView };
   // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
-  crowdsec?: { enabled: boolean; url: string; key: SecretView };
+  crowdsec?: { enabled: boolean; url: string; key: SecretView; log?: boolean };
   // haproxy lets the HAProxy add-on ask pfBlockerNG about each client.
   haproxy?: boolean;
 }
@@ -117,7 +117,7 @@ export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   ipinfoToken?: KeepOrSet;
   ip2locationToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
-  crowdsec?: { enabled: boolean; url: string; key: KeepOrSet };
+  crowdsec?: { enabled: boolean; url: string; key: KeepOrSet; log?: boolean };
   haproxy?: boolean;
 }
 
@@ -529,12 +529,12 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
     ...(ipinfoToken ? { ipinfoToken: {} } : {}),
     ...(ip2locationToken ? { ip2locationToken: {} } : {}),
     ...(maxmind ? { maxmind: { account: maxmind.account, licenseKey: {} } } : {}),
-    ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {} } } : {}),
+    ...(crowdsec ? { crowdsec: { enabled: crowdsec.enabled, url: crowdsec.url, key: {}, ...(crowdsec.log ? { log: true } : {}) } } : {}),
     ...change,
   };
 }
 
-const settingsField = /^(haproxy|place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(haproxy|place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key|log)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

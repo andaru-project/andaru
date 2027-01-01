@@ -4179,6 +4179,8 @@ export interface CatalogArgs {
   "pfb.crowdsec.elsewhere": Record<never, never>;
   "pfb.crowdsec.intro": Record<never, never>;
   "pfb.crowdsec.key": Record<never, never>;
+  "pfb.crowdsec.log": Record<never, never>;
+  "pfb.crowdsec.logHelp": { place: string | number };
   "pfb.crowdsec.on": Record<never, never>;
   "pfb.crowdsec.onAlone": { place: string | number };
   "pfb.crowdsec.order": Record<never, never>;
