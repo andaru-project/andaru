@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Drawer, Fieldset, Group, Modal, MultiSelect, ScrollArea, Stack, Table, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Drawer, Fieldset, Group, Modal, MultiSelect, ScrollArea, Stack, Table, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { isAliasLiteral } from '../aliasLiteral';
 import { ApiError, type ApiClient } from '../api';
@@ -7,7 +7,7 @@ import { usePanelSave, type PanelProps } from '../panelSave';
 import type { PfbUser, PfbUserGroup } from '../pfblockerng';
 import { AliasMultiSelect, type AliasOption } from '../screens/AliasPicker';
 import { Loaded } from '../screens/Loaded';
-import type { LeaseView, SavedList, SavedObject, Session } from '../types';
+import type { LeaseState, LeaseView, SavedList, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
 
 interface PfbUsersScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -84,17 +84,14 @@ export function PfbUsersScreen({ api, session, onSaved, onSessionLost }: PfbUser
               <Section id="pfb-groups" title={t('pfb.groups.title')} text={t('pfb.groups.help')} add={canWrite && <Button size="xs" onClick={() => setOpen({ what: 'group' })}>{t('pfb.groups.add')}</Button>}>
                 {groups.length === 0 ? <Alert role="status" title={t('pfb.groups.empty')}>{t(canWrite ? 'pfb.groups.empty.add' : 'pfb.empty.readOnly')}</Alert> : (
                   <Rows label={t('pfb.groups.title')} columns={[t('common.name'), t('pfb.groups.members'), t('pfb.groups.usedBy')]} actions={canWrite}>
-                    {groups.map((item) => {
-                      const who = members(item.value);
-                      return (
-                        <Table.Tr key={item.value.id}>
-                          <Name {...item.value} />
-                          <Table.Td className="labelled" data-label={t('pfb.groups.members')}>{who.length > 0 ? <Names of={who} /> : <Badge variant="light" color="gray">{t('pfb.groups.nobody')}</Badge>}</Table.Td>
-                          <Table.Td className="labelled" data-label={t('pfb.groups.usedBy')}><Names of={policiesOf(item.value.id)} none={t('pfb.groups.noPolicy')} /></Table.Td>
-                          {actions('group', item)}
-                        </Table.Tr>
-                      );
-                    })}
+                    {groups.map((item) => (
+                      <Table.Tr key={item.value.id}>
+                        <Name {...item.value} />
+                        <Table.Td className="labelled" data-label={t('pfb.groups.members')}><Names of={members(item.value)} none={t('pfb.groups.nobody')} /></Table.Td>
+                        <Table.Td className="labelled" data-label={t('pfb.groups.usedBy')}><Names of={policiesOf(item.value.id)} none={t('pfb.groups.noPolicy')} /></Table.Td>
+                        {actions('group', item)}
+                      </Table.Tr>
+                    ))}
                   </Rows>
                 )}
               </Section>
@@ -136,7 +133,7 @@ function Name({ name, description }: { name: string; description?: string }) {
   return <Table.Td data-label={t('common.name')}><Text size="sm" fw={600}>{name}</Text>{description && <Text size="sm" c="dimmed">{description}</Text>}</Table.Td>;
 }
 
-function Names({ of, none }: { of: string[]; none?: string }) {
+function Names({ of, none }: { of: string[]; none: string }) {
   return of.length > 0 ? <Text size="sm">{names(of)}</Text> : <Text size="sm" c="dimmed">{none}</Text>;
 }
 
@@ -153,10 +150,11 @@ const without = (errors: Map<string, string>, ...lists: string[]) => new Map([..
 
 interface Device { mac: string; name: string; address: string }
 
-// devicesOf is each device that has a lease, once: an IPv4 lease also tells its address.
+// devicesOf is each device that has a lease, once, with its IPv4 address when it has one: active leases go before old ones.
 function devicesOf({ v4, v6 }: LeaseView) {
   const devices = new Map<string, Device>();
-  for (const { mac, hostname, address } of [...v4, ...v6]) {
+  const old = ({ state }: { state: LeaseState }) => Number(state !== 'active');
+  for (const { mac, hostname, address } of [...v4, ...v6].toSorted((a, b) => old(a) - old(b))) {
     if (!mac) continue;
     const known = devices.get(mac.toLowerCase());
     if (!known) devices.set(mac.toLowerCase(), { mac: mac.toLowerCase(), name: hostname, address });
@@ -174,7 +172,7 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
   const [identifiers, setIdentifiers] = useState(saved?.value.identifiers ?? []);
   const [member, setMember] = useState(() => groups.filter(({ value }) => saved && has(value, saved.value.id)).map(({ value }) => value.id));
   const [devices, setDevices] = useState(new Map<string, Device>());
-  const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(/^\/operations\/0\/value\/(name|description|identifiers(?:\/\d+)?)$/, t('pfb.users.noun'), panel);
+  const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(/^\/operations\/0\/value\/(name|description|identifiers(?:\/\d+)?)$/, (error) => t(error instanceof ApiError && error.collection === 'pfblockerng.userGroups' ? 'pfb.groups.noun' : 'pfb.users.noun'), panel);
 
   // The leases only suggest: without them an address is typed.
   const canSuggest = session.capabilities.includes('status.read');
@@ -186,7 +184,14 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
     // Once, as the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const free = (device: Device) => !taken.has(device.mac) && !taken.has(device.address);
   const taken = new Set(users.filter(({ value }) => value.id !== saved?.value.id).flatMap(({ value }) => value.identifiers));
+
+  // An entry may hold several addresses, as pasted or left in the field, or be part of the name of one device.
+  const read = (entries: string[]) => [...new Set(entries.flatMap((entry) => entry.split(/[\s,]+/)).filter(Boolean).map((entry) => {
+    const named = /[.:]/.test(entry) ? [] : [...devices.values()].filter((device) => free(device) && device.name.toLowerCase().includes(entry.toLowerCase()));
+    return named.length === 1 ? named[0].mac : entry;
+  }))];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -209,7 +214,7 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
         required
         clearable
         splitChars={[',', ' ', '\t', '\n', '\r']}
-        data={[...devices.keys()].filter((mac) => !taken.has(mac))}
+        data={[...devices.values()].filter(free).map(({ mac }) => mac)}
         filter={({ options, search }) => options.filter((option) => {
           const device = 'value' in option && devices.get(option.value);
           return device && !identifiers.includes(device.mac) && `${device.name} ${device.mac} ${device.address}`.toLowerCase().includes(search.trim().toLowerCase());
@@ -220,7 +225,7 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
         }}
         value={identifiers}
         error={listErrors(errors, 'identifiers', identifiers)}
-        onChange={(next) => { setIdentifiers(next); setErrors(without(errors, 'identifiers')); }}
+        onChange={(next) => { setIdentifiers(read(next)); setErrors(without(errors, 'identifiers')); }}
       />
       <MultiSelect label={t('pfb.groups.title')} description={t('pfb.users.groups.help')} searchable clearable data={groups.map(({ value }) => ({ value: value.id, label: value.name }))} nothingFoundMessage={t('pfb.groups.noneFound')} value={member} onChange={setMember} />
     </EditorDrawer>
@@ -253,6 +258,8 @@ function GroupEditor({ saved, users, aliases, ...panel }: PanelProps & { saved?:
       <AliasMultiSelect
         api={api}
         aliasType="addresses"
+        excludeRanges
+        nothingFoundMessage={t('pfb.groups.addresses.none')}
         label={t('pfb.groups.addresses')}
         description={t('pfb.groups.addresses.help')}
         initialOptions={aliases}
@@ -290,11 +297,11 @@ function DeletePanel({ what, saved, usedBy, ...panel }: PanelProps & { what: Ope
   const used = usedBy.length > 0;
   const remove = () => (what === 'user' ? api.deletePfbUser(id, saved.version) : api.deletePfbUserGroup(id, saved.version));
   return (
-    <Modal opened onClose={onClose} centered lockScroll={false} title={t('pfb.users.delete.title', { name })} closeButtonProps={{ 'aria-label': t('common.close') }}>
+    <Modal opened onClose={onClose} centered lockScroll={false} title={t(used ? 'pfb.users.delete.cannot' : 'pfb.users.delete.title', { name })} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <Stack>
         {/* A group or a policy may have begun to use it: once the page has read that, the text below says so. */}
         {!used && alert}
-        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, names: names(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
+        <Text size="sm">{used ? t(`pfb.${what}s.delete.used`, { count: usedBy.length, name, names: names(usedBy) }) : t(`pfb.${what}s.delete.text`)}</Text>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>{t(used ? 'common.close' : 'common.cancel')}</Button>
           {!used && <Button color="red" loading={busy} onClick={() => void save(remove, t(`pfb.${what}s.deleted`, { name }))}>{t('common.delete')}</Button>}

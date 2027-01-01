@@ -9,7 +9,7 @@ import { useFocusRefused } from './pfbSettingsForm';
 export interface PanelProps { api: ApiClient; onClose(): void; onSaved(message: string): void; onRefused(): void; onAbandoned(message: string): void; onSessionLost(): void }
 
 // usePanelSave runs a save and closes its panel: a refusal goes beside the fields it names, the rest above the form.
-export function usePanelSave(field: RegExp, noun: string, { onClose, onSaved, onRefused, onAbandoned, onSessionLost }: PanelProps) {
+export function usePanelSave(field: RegExp, noun: string | ((error: unknown) => string), { onClose, onSaved, onRefused, onAbandoned, onSessionLost }: PanelProps) {
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -19,6 +19,7 @@ export function usePanelSave(field: RegExp, noun: string, { onClose, onSaved, on
   // Closing the panel during a save does not stop the save: an answer after that closes no other panel.
   const open = useRef(true);
   useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const what = (error: unknown) => (typeof noun === 'string' ? noun : noun(error));
   async function save(run: () => Promise<unknown>, message: string) {
     setBusy(true);
     setErrors(new Map());
@@ -30,10 +31,10 @@ export function usePanelSave(field: RegExp, noun: string, { onClose, onSaved, on
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       onRefused();
-      if (!open.current) return onAbandoned(saveFailure(error, new Map(), noun));
+      if (!open.current) return onAbandoned(saveFailure(error, new Map(), what(error)));
       const fields = fieldErrors(error, field);
       setErrors(fields);
-      setFailure(saveFailure(error, fields, noun));
+      setFailure(saveFailure(error, fields, what(error)));
       setBusy(false);
       setRefusals((count) => count + 1);
     }

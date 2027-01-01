@@ -4344,6 +4344,7 @@ export interface CatalogArgs {
   "pfb.groups.add": Record<never, never>;
   "pfb.groups.addresses": Record<never, never>;
   "pfb.groups.addresses.help": Record<never, never>;
+  "pfb.groups.addresses.none": Record<never, never>;
   "pfb.groups.delete.text": Record<never, never>;
   "pfb.groups.delete.used": { count: number; names: string | number };
   "pfb.groups.deleted": { name: string | number };
@@ -4695,9 +4696,10 @@ export interface CatalogArgs {
   "pfb.users.addressRequired": Record<never, never>;
   "pfb.users.addresses": Record<never, never>;
   "pfb.users.addresses.help": Record<never, never>;
+  "pfb.users.delete.cannot": { name: string | number };
   "pfb.users.delete.text": Record<never, never>;
   "pfb.users.delete.title": { name: string | number };
-  "pfb.users.delete.used": { count: number; names: string | number };
+  "pfb.users.delete.used": { count: number; name: string | number; names: string | number };
   "pfb.users.deleted": { name: string | number };
   "pfb.users.empty": Record<never, never>;
   "pfb.users.empty.add": Record<never, never>;
