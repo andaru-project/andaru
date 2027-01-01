@@ -63,6 +63,8 @@ Andaru models networking in three clean layers:
 - **Diagnostics (`Diagnostics › Traffic simulator`, `Diagnostics › Connections`):**
   Inspect live conntrack connections and simulate how routes, NAT, and firewall rules
   handle a packet before or after applying changes.
+  The simulator does not know VPN connections yet: where a WireGuard, OpenVPN or IPsec connection
+  may take a packet or send it, its answer is "unknown".
 
 ## VPNs and certificates
 

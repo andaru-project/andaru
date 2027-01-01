@@ -33,6 +33,7 @@ const (
 	whySetsUnknown     = "sets_unknown"
 	whyRedirectDynamic = "redirect_dynamic"
 	whyDynamicAlias    = "dynamic_alias"
+	whyVPN             = "vpn"
 )
 
 // ruleMeta describes how a fwsim Rule.ID or Route.ID renders as structured codes/refs.

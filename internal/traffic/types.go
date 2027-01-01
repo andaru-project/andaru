@@ -280,6 +280,7 @@ type declaration struct {
 	DHCP6            []dhcp6Entry     `json:"dhcp6"`
 	VirtualAddresses []virtualAddress `json:"virtualAddresses"`
 	Routes           []staticRoute    `json:"routes"`
+	VPN              vpnSettings      `json:"vpn"`
 	Logs             *struct {
 		Firewall *struct {
 			DefaultPolicy bool `json:"defaultPolicy"`
