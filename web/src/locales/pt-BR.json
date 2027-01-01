@@ -5979,7 +5979,6 @@
   "pfb.feed.state": "Modo de download",
   "pfb.feed.text": "Conteúdo",
   "pfb.feed.textHelp": "Um endereço, rede, faixa ou nome de domínio {family} por linha, com faixas sem espaços. Texto após # é comentário. Números de AS vão no próprio grupo. Enquanto o filtro de endereços privados e reservados estiver ativado, endereços privados e reservados resolvidos a partir de nomes de domínio são ignorados.",
-  "pfb.feed.unsure.text": "Um feed predefinido obtém formato, endereço, conjunto de credenciais e script do catálogo de feeds. Enquanto o catálogo não for lido, esses campos são exibidos como foram salvos e não podem ser alterados.",
   "pfb.feed.unsure.title": "O catálogo de feeds não foi lido",
   "pfb.feed.userField": "Campo do nome de usuário",
   "pfb.feed.version": "Sua versão própria de {name}. Ela não segue o catálogo de feeds.",

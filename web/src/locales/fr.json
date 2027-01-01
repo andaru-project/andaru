@@ -5979,7 +5979,6 @@
   "pfb.feed.state": "Mode de téléchargement",
   "pfb.feed.text": "Contenu",
   "pfb.feed.textHelp": "Une adresse, un réseau, une plage ou un nom de domaine {family} par ligne, une plage sans espaces. Le texte après # est un commentaire. Les numéros d'AS s'ajoutent directement dans un groupe. Tant que le filtre des adresses privées et réservées est activé, les adresses privées et réservées issues de la résolution d'un nom de domaine sont ignorées.",
-  "pfb.feed.unsure.text": "Une liste prédéfinie tire son format, son adresse, son jeu d'identifiants et son script du catalogue des listes. Tant que le catalogue n'est pas lu, ces champs sont affichés tels qu'ils ont été enregistrés et ne peuvent pas être modifiés.",
   "pfb.feed.unsure.title": "Le catalogue des listes n'est pas lu",
   "pfb.feed.userField": "Champ du nom d'utilisateur",
   "pfb.feed.version": "Votre version personnelle de {name}. Elle ne suit pas le catalogue des listes.",

@@ -6615,7 +6615,7 @@
   "pfb.feed.text": "Content",
   "pfb.feed.text.moreWrong": "More lines are wrong. The list marks up to 20 at a time.",
   "pfb.feed.textHelp": "One {family} address, network, range or domain name on each line, a range without spaces. Text after # is a comment. AS numbers go into a group itself. While the private and reserved address filter is on, private and reserved addresses that a domain name resolves to are left out.",
-  "pfb.feed.unsure.text": "A predefined feed takes its format, address, credential set and script from the feeds catalog. Until the catalog is read, these are shown as they were saved and cannot be changed.",
+  "pfb.feed.unsure.text": "A predefined feed takes its format, address, mirrors, credential set and script from the feeds catalog. Until the catalog is read, these are shown as they were saved and cannot be changed.",
   "pfb.feed.unsure.title": "The feeds catalog is not read",
   "pfb.feed.userField": "User name field",
   "pfb.feed.version": "Your own version of {name}. It does not follow the feeds catalog.",

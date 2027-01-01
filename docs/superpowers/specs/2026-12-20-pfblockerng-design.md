@@ -769,7 +769,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   there. Above the catalog, the page shows the feeds that are there: what each is (of the catalog, a version of one's own, one's
   own, or a Custom Source), how often it updates, its last check or why it failed, and the lists that have it, each of which
   it opens. A feed is edited once for all its lists, in an editor that chooses them too, or from the editor of a list, which
-  names the other lists that the change acts on. Of a feed of the catalog, the address, the credentials and the script are
+  names the other lists that the change acts on. Of a feed of the catalog, the address, the mirrors, the credentials and the script are
   shown and not changed; "Make my own version" makes a feed that takes its place in the lists chosen. While the catalog
   is not there, a feed that may be the catalog's keeps those fields as they are and says why, and takes them from the
   catalog once it reads. A feed that lists have is not deleted: the dialog names them. The catalog's
