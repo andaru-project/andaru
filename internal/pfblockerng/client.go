@@ -217,13 +217,14 @@ func (f *Feed) CoreID() string { return f.Family + ":" + f.ID }
 // English.
 func (c Client) Catalog(ctx context.Context, locale string) (*Catalog, error) {
 	var answer struct {
-		Catalog json.RawMessage
-		Texts   map[string]string
+		Catalog    json.RawMessage
+		Categories catalogCategories
+		Texts      map[string]string
 	}
 	if err := c.call(ctx, "GetFeedCatalog", map[string]any{"locale": locale}, &answer); err != nil {
 		return nil, err
 	}
-	return newCatalog(answer.Catalog, map[string]map[string]string{locale: answer.Texts})
+	return newCatalog(answer.Catalog, answer.Categories, map[string]map[string]string{locale: answer.Texts})
 }
 
 // SyncScripts makes the scripts that Core keeps the administrator's: it saves each that differs and deletes the others.

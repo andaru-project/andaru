@@ -16,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/pfblockerng/pfbtest"
 )
 
 func TestPfbAPI(t *testing.T) {
@@ -272,9 +273,9 @@ func TestPfbCountries(t *testing.T) {
 // gives none.
 func TestPfbCatalog(t *testing.T) {
 	b := newPfbBench(t)
-	const group = `{"ipv4":{"%s":{"description":{"i18n":"about"},"action":"block","cron":"Weekly","feeds":[{"feed":"X","url":"https://x.example/","header":"X"}]}},"ipv6":{},"credentials":{}}`
+	const group = `{"ipv4":{"PRI1":{"action":"block","cron":"Weekly","feeds":[{"feed":"%s","url":"https://x.example/","header":"X"}]}},"ipv6":{},"dnsbl":{},"credentials":{}}`
 	bundle := filepath.Join(t.TempDir(), "feeds.bundle")
-	if err := os.WriteFile(bundle, []byte("signature\n"+`{"catalog":`+strings.Replace(group, "%s", "Shipped", 1)+`,"texts":{"en":{"about":"English"},"pt_BR":{"about":"Português"}}}`), 0o600); err != nil {
+	if err := os.WriteFile(bundle, []byte("signature\n"+`{"catalog":`+strings.Replace(group, "%s", "Shipped", 1)+`,"categories":`+pfbtest.Categories+`,"texts":{"en":{"about":"English"},"pt_BR":{"about":"Português"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	a := &pfbAPI{updates: b.pfbUpdates, bundle: bundle}
@@ -309,7 +310,7 @@ func TestPfbCatalog(t *testing.T) {
 	answers("", 503, "CATALOG_UNAVAILABLE")
 	// A catalog of another form is no catalog either, rather than one that lacks a group.
 	a.bundle = filepath.Join(t.TempDir(), "other.bundle")
-	if err := os.WriteFile(a.bundle, []byte("signature\n"+`{"catalog":{"ipv4":{"TOR":{"action":"redirect","feeds":[]}}},"texts":{}}`), 0o600); err != nil {
+	if err := os.WriteFile(a.bundle, []byte("signature\n"+`{"catalog":{"ipv4":{"TOR":{"action":"redirect","feeds":[]}}},"categories":`+pfbtest.Categories+`,"texts":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	answers("", 503, `"api.pfblockerng.catalogUnavailable"`)

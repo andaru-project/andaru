@@ -15,6 +15,9 @@ import (
 )
 
 // Core answers as pfBlockerNG's Core does. Its fields are under Mu.
+// Categories are those of Catalog, as a bundle of feeds has them too.
+const Categories = `{"ip":[{"id":"cat.ip.malware","label":{"i18n":"about"},"description":{"i18n":"about"}}],"dnsbl":[{"id":"cat.dnsbl.ads","label":{"i18n":"about"},"description":{"i18n":"about"}}]}`
+
 type Core struct {
 	Socket string
 	Mu     sync.Mutex
@@ -157,7 +160,7 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			refuse("unavailable")
 			return
 		}
-		answer = map[string]any{"version": "v2026-12-23.2.1115aa8", "catalog": json.RawMessage(c.Catalog), "texts": map[string]string{"about": "in " + p.Locale}}
+		answer = map[string]any{"version": "v2026-12-23.2.1115aa8", "catalog": json.RawMessage(c.Catalog), "categories": json.RawMessage(Categories), "texts": map[string]string{"about": "in " + p.Locale}}
 	case "GetUpdateFailures":
 		answer = map[string]any{"failures": c.Failures}
 	case "StartUpdate":
