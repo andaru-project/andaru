@@ -46,7 +46,8 @@ function Packet({ packet, interfaces, feeds, canReadConfig, ask }: { packet: Fir
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
     place(packet, interfaces),
     decided(packet, canReadConfig),
-    feed && holderText(feed, entry, feeds),
+    // CrowdSec's rules go by no feed: the one Core names for them is CrowdSec again.
+    feed && packet.rule !== crowdsecID && holderText(feed, entry, feeds),
     client && t('logs.packet.device', { name: client }),
   ].filter(Boolean);
   return (
