@@ -932,6 +932,12 @@ path.traffic-sent {
   opacity: 0.7;
 }
 
+/* A link of another page leads to it: the ring says which one. */
+.rule:focus {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
 .rule[data-dragging] {
   background: var(--mantine-color-body);
   box-shadow: var(--mantine-shadow-md);

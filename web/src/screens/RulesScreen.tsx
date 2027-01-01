@@ -117,7 +117,7 @@ function Row({ item, position, names: known, counters, canWrite, canReadLogs, un
   const schedule = known.schedules.get(rule.schedule ?? '');
   const title = t('rules.row.title', { position, name: rule.name });
   return (
-    <Table.Tr ref={setNodeRef} className="rule" data-disabled={!rule.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <Table.Tr ref={setNodeRef} id={rule.id} className="rule" data-disabled={!rule.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       <Table.Td data-label={t('rules.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {/* While a save is out the grip stays, so the keyboard keeps its place, and looks as idle as it is. */}

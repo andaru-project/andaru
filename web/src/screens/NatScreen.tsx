@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Alert, Anchor, Badge, Button, Group, Modal, Paper, ScrollArea, SegmentedControl, Stack, Switch, Table, Tabs, Text, TextInput, Title, VisuallyHidden } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { formatAddressRef, isAddressLiteral } from '../aliasLiteral';
 import { ApiError, reportError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
@@ -23,6 +23,8 @@ interface NatScreenProps {
   onSaved(): void;
   onSessionLost(): void;
 }
+
+const tabs = ['port-forwards', 'one-to-one', 'outbound'];
 
 const protocolLabel = (protocol: PortForward['protocol']) => t(protocol === 'tcp-udp' ? 'common.protocol.tcpUdp' : `common.protocol.${protocol}`);
 
@@ -93,7 +95,7 @@ function PortForwardRow({
   const title = t('nat.forward.rowTitle', { position, name: pf.name });
 
   return (
-    <Table.Tr ref={setNodeRef} className="rule" data-disabled={!pf.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <Table.Tr ref={setNodeRef} id={pf.id} className="rule" data-disabled={!pf.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       <Table.Td data-label={t('nat.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
@@ -189,7 +191,7 @@ function OneToOneRow({
   const title = t('nat.oneToOne.rowTitle', { position, name: entry.name });
 
   return (
-    <Table.Tr ref={setNodeRef} className="rule" data-disabled={!entry.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <Table.Tr ref={setNodeRef} id={entry.id} className="rule" data-disabled={!entry.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       <Table.Td data-label={t('nat.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
@@ -273,7 +275,9 @@ export function NatScreen({ api, session, onSaved, onSessionLost }: NatScreenPro
 
   const resource = useResource(load, onSessionLost);
 
-  const [tab, setTab] = useState<string>('port-forwards');
+  // Another page links to an entry as ?tab=<tab>#<id>.
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<string>(() => tabs.find((name) => name === search.get('tab')) ?? 'port-forwards');
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [editingForward, setEditingForward] = useState<SavedObject<PortForward> | 'new'>();
