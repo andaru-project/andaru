@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import type { PfbCatalog } from '../pfbCatalog';
+import type { PfbCatalog, PfbCatalogFeed } from '../pfbCatalog';
 import type { PfbFeed, PfbIPList } from '../pfblockerng';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render } from '../test/render';
@@ -15,7 +15,8 @@ const isc: PfbFeed = { id: 'id-isc', name: 'ISC_Block', family: 'ipv4', kind: 'd
 const drop: PfbFeed = { ...isc, id: 'id-drop', name: 'drop', source: 'https://example.com/drop.txt' };
 const list = (id: string, name: string, ...refs: string[]): PfbIPList => ({ id, name, enabled: true, family: 'ipv4', action: 'deny', inbound: {}, entries: refs.map((ref) => ({ kind: 'feed', ref, enabled: true })) });
 const lists = [list('ipl_1', 'One', 'id-drop', 'id-isc'), list('ipl_2', 'Two', 'id-isc'), list('ipl_3', 'Three')].map(item);
-const known = { ipv4: [{ name: 'PRI1', description: '', action: 'deny', every: '1h', feeds: [{ provider: 'ISC', variants: [{ id: 'id-isc', name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt' }] }] }], ipv6: [], credentials: {} } as unknown as PfbCatalog;
+const inCatalog = (feed: Partial<PfbCatalogFeed>): PfbCatalog => ({ categories: { ip: [], dnsbl: [] }, ipv4: [{ id: 'id-isc', name: 'Internet Storm Center', shortName: 'ISC_Block', categories: [], source: 'https://isc.sans.edu/block.txt', every: '1h', ...feed }], ipv6: [], dnsbl: [], credentials: {} });
+const known = inCatalog({});
 
 // The catalog as the page has it: read, still being read, or not readable.
 const read = (data?: PfbCatalog, error = '') => ({ data, error, loading: !data && !error, reload: vi.fn(() => Promise.resolve()) });
@@ -68,7 +69,7 @@ describe('PfbFeedEditor', () => {
     expect(editor.getByRole('textbox', { name: 'Address' })).toHaveAttribute('readonly');
     expect(editor.queryByRole('combobox', { name: /^Format/ })).toBeNull();
     fireEvent.click(editor.getByRole('button', { name: 'Make my own version' }));
-    expect(editor.getByText('Your own version of ISC_Block. It does not follow the feeds catalog.')).toBeInTheDocument();
+    expect(editor.getByText('Your own version of Internet Storm Center. It does not follow the feeds catalog.')).toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: /^Name/ })).toHaveValue('ISC_Block_2');
     fireEvent.change(editor.getByRole('textbox', { name: 'Address' }), { target: { value: 'https://mirror.example/block.txt' } });
     save(editor);
@@ -122,8 +123,8 @@ describe('PfbFeedEditor', () => {
   });
 
   it('takes what the catalog has now when that changes while it is open, but not in a version of one\'s own', async () => {
-    const variant = { id: 'id-isc', name: 'ISC_Block', source: 'https://new.example/block.txt', script: 'ip_pre_new.star' };
-    const newer = read({ ipv4: [{ name: 'PRI1', description: '', action: 'deny', feeds: [{ provider: 'ISC', variants: [variant] }] }], ipv6: [], credentials: {} });
+    const variant = { source: 'https://new.example/block.txt', script: 'ip_pre_new.star' };
+    const newer = read(inCatalog(variant));
     const operations = saves();
     const first = await renderReread({ feed: isc, saved: item(isc) }, { catalog: newer });
     fireEvent.change(first.editor.getByRole('textbox', { name: 'Description' }), { target: { value: 'mine' } });

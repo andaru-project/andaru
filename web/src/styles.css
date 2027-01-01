@@ -1192,6 +1192,8 @@ body:has([aria-modal="true"]) .notification-toast-stack {
 }
 
 .feed-name .mantine-ActionIcon-root {
+  /* On a phone it is taller than the line, which stays as high as the others. */
+  margin-block: -1rem;
   vertical-align: middle;
 }
 

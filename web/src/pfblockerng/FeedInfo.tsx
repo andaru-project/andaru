@@ -6,7 +6,7 @@ import { external, names, namesOf } from './catalogText';
 
 // FeedName is the name of a feed of the catalog, with the button that tells about it on the line of its last word.
 export function FeedName({ children, ...about }: { feed: PfbCatalogFeed; title: string; feeds: PfbCatalogFeed[]; children: ReactNode }) {
-  return <Text component="div" size="sm" fw={600} className="feed-name">{children}<span>&nbsp;<FeedInfo {...about} /></span></Text>;
+  return <Text component="div" size="sm" fw={600} className="feed-name">{children}<span>{'\u00a0'}<FeedInfo {...about} /></span></Text>;
 }
 
 // FeedInfo is the button after the name of a feed of the catalog, and what it opens: the name that the logs have, and what
