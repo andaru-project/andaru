@@ -1187,6 +1187,8 @@ export interface CatalogArgs {
   "changes.object.notifications.channels": Record<never, never>;
   "changes.object.oidc": Record<never, never>;
   "changes.object.pfblockerng.credentials": Record<never, never>;
+  "changes.object.pfblockerng.dnsFeeds": Record<never, never>;
+  "changes.object.pfblockerng.dnsLists": Record<never, never>;
   "changes.object.pfblockerng.hooks": Record<never, never>;
   "changes.object.pfblockerng.ipFeeds": { family: string | number };
   "changes.object.pfblockerng.ipLists": { family: string | number };
@@ -1209,6 +1211,7 @@ export interface CatalogArgs {
   "changes.object.zones": Record<never, never>;
   "changes.order.nat.oneToOne": Record<never, never>;
   "changes.order.nat.portForwards": Record<never, never>;
+  "changes.order.pfblockerng.dnsLists": Record<never, never>;
   "changes.order.pfblockerng.hooks": Record<never, never>;
   "changes.order.pfblockerng.ipLists": Record<never, never>;
   "changes.order.rules": Record<never, never>;
@@ -2448,8 +2451,11 @@ export interface CatalogArgs {
   "logs.filter.addressWrong": Record<never, never>;
   "logs.filter.any": Record<never, never>;
   "logs.filter.clear": Record<never, never>;
+  "logs.filter.deletedGroup": { name: string | number };
   "logs.filter.deletedPortForward": { id: string | number };
   "logs.filter.deletedRule": { id: string | number };
+  "logs.filter.group": { family: string | number; name: string | number };
+  "logs.filter.groups": Record<never, never>;
   "logs.filter.noMatch": Record<never, never>;
   "logs.filter.none": Record<never, never>;
   "logs.filter.policies": Record<never, never>;
@@ -2514,11 +2520,19 @@ export interface CatalogArgs {
   "logs.packet.allowed": Record<never, never>;
   "logs.packet.between": { from: string | number; to: string | number };
   "logs.packet.blocked": Record<never, never>;
+  "logs.packet.country": { country: string | number };
   "logs.packet.defaultPolicy": Record<never, never>;
+  "logs.packet.deletedGroup": { name: string | number };
   "logs.packet.deletedPortForward": { id: string | number };
   "logs.packet.deletedRule": { id: string | number };
+  "logs.packet.device": { name: string | number };
+  "logs.packet.entry": { entry: string | number; held: string | number };
+  "logs.packet.feed": { feed: string | number };
   "logs.packet.from": { from: string | number };
+  "logs.packet.group": { name: string | number };
   "logs.packet.lost": { count: number };
+  "logs.packet.matched": Record<never, never>;
+  "logs.packet.on": { interface: string | number };
   "logs.packet.portForward": { name: string | number };
   "logs.packet.protocol": { number: string | number };
   "logs.packet.raw": Record<never, never>;
@@ -4436,6 +4450,8 @@ export interface CatalogArgs {
   "pfb.list.killStates.narrowed": Record<never, never>;
   "pfb.list.killStatesHelp": { place: string | number };
   "pfb.list.lessOptions": Record<never, never>;
+  "pfb.list.log": Record<never, never>;
+  "pfb.list.logHelp": { place: string | number };
   "pfb.list.moreOptions": Record<never, never>;
   "pfb.list.nameHelp": Record<never, never>;
   "pfb.list.narrow.hide": Record<never, never>;
@@ -4521,6 +4537,7 @@ export interface CatalogArgs {
   "pfb.page.feedsCredentials": Record<never, never>;
   "pfb.page.geoip": Record<never, never>;
   "pfb.page.ipGeneral": Record<never, never>;
+  "pfb.page.logs": Record<never, never>;
   "pfb.page.rules": Record<never, never>;
   "pfb.place.listsFirst": Record<never, never>;
   "pfb.place.listsFirst.help": Record<never, never>;
@@ -4855,6 +4872,7 @@ export interface CatalogArgs {
   "rules.lists.intro": Record<never, never>;
   "rules.lists.link": { family: string | number; name: string | number };
   "rules.lists.match": Record<never, never>;
+  "rules.lists.notLogged": Record<never, never>;
   "rules.lists.outbound.by": Record<never, never>;
   "rules.lists.outbound.other": Record<never, never>;
   "rules.lists.ownConnections": Record<never, never>;

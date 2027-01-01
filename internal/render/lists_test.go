@@ -212,9 +212,9 @@ const wanZone = "zon_00000001-0000-4000-8000-000000000001"
 // The options of each direction's rule: its interfaces, the other side's addresses and the ports.
 func TestListOptions(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[
-		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
+		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","log":true,"inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
 		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]}},
-		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
+		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","log":false,"outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
 		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias"},
 		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{}},
 		{"id":"ipl_5","name":"Open","enabled":true,"family":"ipv4","action":"exempt"}],
@@ -287,10 +287,71 @@ func TestListsSettingsFile(t *testing.T) {
 	finding("no management segment", open, "MANAGEMENT_REQUIRED", "/management")
 }
 
+// A DNS list works only while pfB-DNS answers DNS. Without it the configuration still applies, with a warning.
+func TestDNSListsWithoutDNS(t *testing.T) {
+	for name, c := range map[string]struct {
+		fixture string
+		enabled bool
+		warns   bool
+	}{
+		"DNS off":              {"nat-port-forwards", true, true},
+		"DNS on":               {"services-recursive", true, false},
+		"DNS and the list off": {"nat-port-forwards", false, false},
+	} {
+		in := change(t, fixture(t, c.fixture), func(d map[string]any) {
+			d["pfblockerng"] = map[string]any{"dnsLists": []any{map[string]any{"id": "dnl_1", "name": "Off"}, map[string]any{"id": "dnl_2", "name": "Ads", "enabled": c.enabled}}}
+		})
+		in.Lists = ListsOf(in.Declaration, &pfblockerng.Report{}, nil)
+		got := render(t, in)
+		i := slices.IndexFunc(got.Findings, func(f Finding) bool { return f.Code == "DNS_LISTS_WITHOUT_DNS" })
+		if (i >= 0) != c.warns || c.warns && (got.Findings[i].Severity != "warning" || got.Findings[i].Path != "/pfblockerng/dnsLists/1") {
+			t.Errorf("%s: %+v", name, got.Findings)
+		}
+	}
+}
+
 // A section with no list that is on renders what no section does.
 func TestListsOff(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{}}]}`)
 	if in.Lists != nil || !reflect.DeepEqual(render(t, in), render(t, fixture(t, "filter-two-zones"))) {
 		t.Fatal("lists that are off changed the render")
+	}
+}
+
+// A list with its log on has each of its lines tell pfBlockerNG's Outpost what was done, by which list and which address
+// is in it. The log comes after the match and before the verdict.
+func TestListsLog(t *testing.T) {
+	lists := testLists(ListsFirst)
+	for i := range lists.Sets {
+		lists.Sets[i].Log = lists.Sets[i].Name != "pfB_Abuse_v6"
+	}
+	script := listsScript(t, "nat-port-forwards", lists)
+	for chain, want := range map[string][]string{
+		"input": {
+			`ip saddr @pfB_Seen_v4 log prefix "pfB match pfB_Seen_v4 source ipl_seen" group 2 counter name "pfB_Seen_v4"`,
+			`ip saddr @pfB_Abuse_v4 log prefix "pfB block pfB_Abuse_v4 source ipl_abuse4" group 2 counter name "pfB_Abuse_v4" counter goto block_drop comment "list:ipl_abuse4"`,
+			`ip saddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 source ipl_crowdsec" group 2 counter name "crowdsec_v4" counter goto block_drop comment "list:ipl_crowdsec"`,
+		},
+		"forward": {
+			`ip daddr @pfB_Seen_v4 log prefix "pfB match pfB_Seen_v4 destination ipl_seen" group 2 counter name "pfB_Seen_v4"`,
+			`ip saddr @pfB_Office_v4 log prefix "pfB permit pfB_Office_v4 source ipl_office4" group 2 counter name "pfB_Office_v4" counter accept comment "list:ipl_office4"`,
+			`ip6 daddr @pfB_Office_v6 log prefix "pfB permit pfB_Office_v6 destination ipl_office6" group 2 counter name "pfB_Office_v6" counter accept comment "list:ipl_office6"`,
+			`ip daddr @pfB_Abuse_v4 meta l4proto tcp log prefix "pfB block pfB_Abuse_v4 destination ipl_abuse4" group 2 counter name "pfB_Abuse_v4" counter goto block_reset comment "list:ipl_abuse4"`,
+			`ip daddr @pfB_Abuse_v4 log prefix "pfB block pfB_Abuse_v4 destination ipl_abuse4" group 2 counter name "pfB_Abuse_v4" counter goto block_reject comment "list:ipl_abuse4"`,
+		},
+		"output": {`ip daddr @pfB_Abuse_v4 log prefix "pfB block pfB_Abuse_v4 destination ipl_abuse4" group 2 counter`},
+	} {
+		lines := chainLines(t, script, chain)
+		for _, line := range want {
+			at(t, lines, line)
+		}
+	}
+	if strings.Contains(script, "pfB block pfB_Abuse_v6") {
+		t.Error("a list with its log off logs")
+	}
+	// The kernel keeps 127 bytes of a prefix, with the longest name and ID there are.
+	id := "ipl_00000000-0000-4000-8000-000000000001"
+	if p := listPrefix(List{Name: "pfB_" + strings.Repeat("a", 24) + "_v4", Action: ListPermit, ID: id}, "daddr"); len(p) > 127 || !strings.HasSuffix(p, " destination "+id) {
+		t.Errorf("prefix %q of %d bytes", p, len(p))
 	}
 }

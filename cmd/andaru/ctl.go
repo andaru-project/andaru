@@ -45,13 +45,13 @@ type applyReply struct {
 }
 
 // objectIDPattern is an object's ID. That of a feed of pfBlockerNG's is a UUID alone.
-var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|sch|wg|ips|ovp|ddn|ipl|lsc|hok|fcr|ca|crt|tck|aca|aco)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^((lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|sch|wg|ips|ovp|ddn|ipl|dnl|lsc|hok|fcr|ca|crt|tck|aca|aco)_)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
 var errUsage = errors.New("invalid arguments")
 
-var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "schedules", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/ipFeeds", "pfblockerng/scripts", "pfblockerng/hooks", "pfblockerng/credentials"}
+var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "schedules", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/ipFeeds", "pfblockerng/dnsLists", "pfblockerng/dnsFeeds", "pfblockerng/scripts", "pfblockerng/hooks", "pfblockerng/credentials"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
 var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng/ipSettings"}
@@ -154,7 +154,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		chain := ""
 		settings := ""
 		if verb == "order" && len(leaf) > 0 {
-			// andaru ctl config order rules|nat/port-forwards|nat/one-to-one|pfblockerng/ipLists|pfblockerng/hooks --version V <id>...: the list comes before the flags.
+			// andaru ctl config order rules|nat/port-forwards|nat/one-to-one|pfblockerng/ipLists|pfblockerng/dnsLists|pfblockerng/hooks --version V <id>...: the list comes before the flags.
 			chain, leaf = leaf[0], leaf[1:]
 		}
 		if verb == "replace" || verb == "delete" || verb == "order" {
@@ -175,7 +175,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			}
 		}
 		if verb == "order" {
-			prefix := map[string]string{"rules": "rul_", "nat/port-forwards": "pfw_", "nat/one-to-one": "oto_", "pfblockerng/ipLists": "ipl_", "pfblockerng/hooks": "hok_"}[chain]
+			prefix := map[string]string{"rules": "rul_", "nat/port-forwards": "pfw_", "nat/one-to-one": "oto_", "pfblockerng/ipLists": "ipl_", "pfblockerng/dnsLists": "dnl_", "pfblockerng/hooks": "hok_"}[chain]
 			if prefix == "" {
 				return req, errUsage
 			}

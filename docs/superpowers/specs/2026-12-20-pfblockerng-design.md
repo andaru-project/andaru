@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, and slices 5 and 6 are built.
+Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, and slices 5 to 8 are built.
 
 ## Decision
 
@@ -33,14 +33,16 @@ no switch to turn pfBlockerNG off, two log spaces, and settings that take effect
 | Writes | `/var/lib/andaru/pfblockerng/core` | `/var/lib/andaru/pfblockerng/sets` |
 | Reached by | the engine and the Outpost, over a Unix socket | Core, over a Unix socket |
 
-- **Build.** A stage of `image/Containerfile` builds both from one commit of pfBlockerNG, and copies the data Core
-  ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
-  for it. Until Andaru's first release that is the newest commit of `devel` (owner, 2026-12-24): Andaru assumes it, and
-  supports no older one. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT` and in
-  Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
-  whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. The release workflow chooses one for
-  both architectures, and **the first release has to pin it there** (`.github/workflows/release.yml`). Apache-2.0 code may
-  be part of an AGPL-3.0-or-later image; the image carries its licence file.
+- **Build.** A stage of `image/Containerfile` builds Core and Outpost from `ARG PFBLOCKERNG_COMMIT`, and Andaru's Go
+  stage links pfBlockerNG's shared Go packages from that same checkout via a Go workspace (`GOWORK`), copying the data
+  Core ships (`share`, with the feeds bundle) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core
+  looks for it. On `main` and in nightlies `PFBLOCKERNG_COMMIT` is `refs/heads/devel`; **a release has to pin a 40-hex
+  commit there** (on its release branch, `#1101`). `image/Containerfile` is the single source: `ci.yml` and
+  `vulnerabilities.yml` read it through `scripts/ci/pfblockerng-work.sh`, and `go.mod` holds only
+  a fallback for plain local builds. The build prints the commit, and the image names it in `/usr/lib/pfblockerng/COMMIT`
+  and in Core's version. A build fetches again when any ref of pfBlockerNG has moved, a branch or a pull request's,
+  whatever its cache holds; `--build-arg PFBLOCKERNG_COMMIT` names another commit. Apache-2.0 code may be part of an
+  AGPL-3.0-or-later image; the image carries its licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
@@ -158,7 +160,8 @@ file has to be one that everybody may read.
 
 ### The configuration of the IP lists
 
-The section `pfblockerng` of the saved configuration holds five collections and one object. Each has the API, the rights,
+The section `pfblockerng` of the saved configuration holds seven collections and one object. Those of the DNS lists are
+[below](#the-configuration-of-the-dns-lists), the others here. Each has the API, the rights,
 the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/ipFeeds`, `…/scripts`,
 `…/hooks`, `…/credentials` and `…/ipSettings`.
 
@@ -175,6 +178,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` or `exempt` |
 | `cidrLimit` | `cidrLimit` | Of an IPv4 list only, with any action but `exempt`: the widest network its feeds may bring, 1 to 32, in place of `cidrLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below). An `exempt` list takes no `false` |
+| `log` | None: Andaru's own | Whether the list's rules log what they match. Left out: yes, as every group and GeoIP on pfSense (decided 2026-12-31). An `exempt` list takes no `false`, and an `alias` list has no rule that could log |
 | `entries` | `entries` | In order, each with a `kind` (`feed`, `country`, `asn`), a `ref` (the ID of a feed of the list's family, a two-letter code, or a number such as `AS64496`) and `enabled` |
 
 The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
@@ -213,7 +217,7 @@ entry of a list for it. It has an `update` only while it holds a domain name, wh
 refused.
 
 **A script** (`pfblockerng.scripts`) is a list script of the administrator's own, in Starlark: a `name`, which is its file
-name (`ip_pre_….star`), a `description` and its `content`. Up to 32 of at
+name (`ip_pre_….star`, or `dnsbl_pre_….star` for a feed of names), a `description` and its `content`. Up to 32 of at
 most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a feed names cannot be
 deleted. No script runs on a list's countries and AS numbers.
 
@@ -221,7 +225,7 @@ deleted. No script runs on a list's countries and AS numbers.
   the download, which it drops afterwards: a Starlark one cannot add to the list (tried in slice 4b-1). It can only empty
   it: when its copy holds no line but comments, and the list has no entry, Core publishes the list empty where it would
   have kept the last one. The document states each feed's `postScript` empty.
-- **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
+- **A name that starts with `ip_pre_pfB_` or `dnsbl_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
 - **The script of a feed that is on has to exist.** `--check-settings` gets the names of the scripts there are (`--list-scripts`), pfBlockerNG's
@@ -329,6 +333,40 @@ Without this object each of these fields has Core's own default, and the lists c
   in it.
 - **Inverting a list** (pfSense's "Invert Source/Destination") is left out: the negation of a list that no Update has filled
   yet is every address.
+
+### The configuration of the DNS lists
+
+What pfB-DNS blocks is in two collections beside those of the IP lists: `/api/v1/config/pfblockerng/dnsLists` and
+`…/dnsFeeds`. Core has both in its projection `feeds/dnsbl`. They have no page yet.
+
+**A DNS list** (`pfblockerng.dnsLists`, IDs `dnl_…`) is one group of Core's. The lists have an order, as Core names the first
+one that blocks a name:
+
+| Field | Core's | Notes |
+| --- | --- | --- |
+| `name` | `name` | 1 to 64 of `0-9A-Za-z_`, once |
+| `description` | None | For the administrator |
+| `enabled` | `action`: `unbound` or `Disabled` | A list that is on needs an entry that is on |
+| `entries` | `entries` | In order, but Core puts the Custom Lists after the feeds it downloads. Each with a `kind` (`feed`), a `ref` (the ID of a DNS feed), `enabled` and an `action` |
+
+The `action` of an entry is `deny`, `permit`, which wins over `deny`, or `noAaaa`, which hides the IPv6 addresses of the
+names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only with whole names in it.
+
+**A DNS feed** (`pfblockerng.dnsFeeds`) is as a feed of the IP lists, with the catalog's ID or a random one, but has no
+`family`, and its `format` is `auto` or `rsync`. A Custom List says in `content` what its `text` is: `domains`, `regex` or
+`tlds`. It has no `update`, as nothing in it is looked up.
+
+- **The credentials, the scripts and the hooks are the same** for both kinds of list, and so are the settings of the downloads
+  in `ipSettings`: the schedule, the proxy, the allowed hosts and what happens to a feed that fails.
+- **Core runs while a list of either kind is on.** It makes the combined sets then too: with DNS lists alone they are empty.
+- **The DNS lists work only while the DNS service is on.** Without it Core does not make them, and a preview and an apply
+  warn (`DNS_LISTS_WITHOUT_DNS`). Turning the service on or off while a DNS list is on therefore changes the
+  revision, so that an Update follows. How pfB-DNS asks changes nothing of the lists, nor the revision.
+- **A blocked name has the address `0.0.0.0` or `::`** (`blockResponse` is `null`).
+- **No block is logged,** as no answer is: `logBlocks` is stated `false` for all lists and for each, where Core's default is
+  on. The DNS log waits for [#841](https://github.com/andaru-project/andaru/issues/841).
+- **What fails of a DNS feed is not shown yet:** the status and the notifications have the IP lists alone. This comes with the
+  status of the DNS lists, later in slice 9.
 
 ### Countries
 
@@ -519,8 +557,8 @@ the script.
   keeps them, and a new list given a deleted one's name starts from nothing. Its refusals
   count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
   ID and count in the set's counter alone.
-- **Each list with a rule has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
-  from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
+- **Each list with a rule has the rule options it has on pfSense:** protocol, ports, the other side's addresses, the interfaces
+  and whether it logs. They are in Andaru's configuration, as Core does not know them.
 - **A rule's `addresses` and `ports` are compared with the packet after NAT,** as those of own rules are: an inbound rule
   for a forwarded port names the internal address and port. Source NAT comes later, so an outbound rule names the sender's own
   address.
@@ -546,8 +584,8 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
   accept port forwards, so **Deny lists do not filter forwarded ports**. The page (slice 5) says so beside the setting.
 - With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
   accepted is dropped by the default policy anyway. It still counts, and it still refuses the firewall's own
-  outgoing traffic. The page says so beside the setting.
-- Match rules only count, and log from slice 8 on, so they stand first with every setting.
+  outgoing traffic. The page says beside the setting what is filtered and what is not; it does not mention the counting.
+- Match rules only count and log, so they stand first with every setting.
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 
@@ -783,7 +821,16 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   units. Both names join `AndaruServices`, so that the Logs page and the forwarding have them with Andaru's own.
 - Core writes firewall entries to the `firewall` journal namespace and DNS entries to a new `dns` namespace, as designed
   in [log spaces](2026-12-19-log-spaces-design.md). The Logs page and the forwarding read both.
-- The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
+- The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1. The log
+  prefix names the action, the set, the side and the list's ID. A packet is logged by each Match list that matches it, and
+  once by the list that decides on it.
+- An entry has the feed and the entry of it that held the address when the packet came, from Core. The page calls a list by the name it
+  has now, as it does a rule, and a deleted one by its set's. Core says `block` for what the list's rule drops (inbound) and
+  for what it rejects (outbound). The API tells them apart by the entry's `PFB_DIRECTION`.
+- **The names of clients** are in the platform document, those of static leases and DHCP clients, so entries have them only
+  while a DNS service is configured (Core keeps the last ones until it restarts when that is removed). Interfaces have none there: the page names them itself.
+- **Losses:** events that the kernel, the Outpost or Core drops in a flood are counted in Core's own messages (the source
+  Andaru), not in the firewall log; what comes while the Outpost does not run is counted nowhere. What journald's rate limit drops shows there, as for Andaru's rules.
 - The metrics listener adds pfBlockerNG's metrics to `/metrics`, as it is a part of the firewall (owner, 2026-12-31). The
   engine asks Core on each scrape. When Core does not answer, node_exporter's are served alone, and with node
   metrics off the answer is 502. The unit list of node_exporter's systemd collector gets both services then: it is a

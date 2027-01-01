@@ -33,6 +33,8 @@ const (
 	CollectionDDNS                   Collection = "ddns"
 	CollectionPfBlockerNGIPFeeds     Collection = "pfblockerng.ipFeeds"
 	CollectionPfBlockerNGIPLists     Collection = "pfblockerng.ipLists"
+	CollectionPfBlockerNGDNSFeeds    Collection = "pfblockerng.dnsFeeds"
+	CollectionPfBlockerNGDNSLists    Collection = "pfblockerng.dnsLists"
 	CollectionPfBlockerNGScripts     Collection = "pfblockerng.scripts"
 	CollectionPfBlockerNGHooks       Collection = "pfblockerng.hooks"
 	CollectionPfBlockerNGCredentials Collection = "pfblockerng.credentials"

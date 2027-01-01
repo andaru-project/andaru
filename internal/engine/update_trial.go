@@ -17,6 +17,7 @@ var changesNothing = map[string]bool{
 	"/api/v1/restores/preview":       true,
 	"/api/v1/config/upgrade/preview": true,
 	"/api/v1/vpn/wireguard/keypair":  true,
+	trafficSimulatePath:              true,
 }
 
 // refusedInTrial answers a request that would change something while an update is on trial: the change would be lost, or a

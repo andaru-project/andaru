@@ -144,7 +144,8 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/config/{collection}/{id}": {"get", "head", "put", "delete"}, "/api/v1/config/changes": {"post"},
 		"/api/v1/config/upgrade": {"post"}, "/api/v1/config/upgrade/preview": {"post"},
 		"/api/v1/versions": {"get", "head"}, "/api/v1/versions/{id}": {"get", "head"}, "/api/v1/versions/retention": {"get", "head"}, "/api/v1/preview/network": {"get", "head"},
-		"/api/v1/applies": {"get", "head", "post"}, "/api/v1/applies/{id}": {"get", "head"},
+		"/api/v1/traffic/simulate": {"post"},
+		"/api/v1/applies":          {"get", "head", "post"}, "/api/v1/applies/{id}": {"get", "head"},
 		"/api/v1/applies/{id}/confirmation": {"post"}, "/api/v1/applies/{id}/rollback": {"post"},
 		"/api/v1/config/rules": {"get", "head", "post"}, "/api/v1/config/rules/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/aliases/search": {"get", "head"},
@@ -202,7 +203,10 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/status/ddns": {"get", "head"}, "/api/v1/ddns/{id}/update": {"post"},
 		"/api/v1/config/pfblockerng/ipFeeds": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipFeeds/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/ipLists": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipLists/{id}": {"get", "head", "put", "delete"},
-		"/api/v1/config/pfblockerng/scripts": {"get", "head", "post"}, "/api/v1/config/pfblockerng/scripts/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/dnsFeeds": {"get", "head", "post"}, "/api/v1/config/pfblockerng/dnsFeeds/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/dnsLists": {"get", "head", "post"}, "/api/v1/config/pfblockerng/dnsLists/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/dnsLists/order": {"put"},
+		"/api/v1/config/pfblockerng/scripts":        {"get", "head", "post"}, "/api/v1/config/pfblockerng/scripts/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks": {"get", "head", "post"}, "/api/v1/config/pfblockerng/hooks/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/hooks/order": {"put"},
 		"/api/v1/config/pfblockerng/credentials": {"get", "head", "post"}, "/api/v1/config/pfblockerng/credentials/{id}": {"get", "head", "put", "delete"},
@@ -664,10 +668,12 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/v1/config/rules": rule, "/api/v1/config/aliases/addresses": `{"name":"nas","kind":"host","address":"192.0.2.10"}`,
-		"/api/v1/config/aliases/ports":       `{"name":"dns","protocol":"udp","ports":["53"]}`,
-		"/api/v1/config/schedules":           `{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`,
-		"/api/v1/config/pfblockerng/hooks":   `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
-		"/api/v1/config/pfblockerng/scripts": `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
+		"/api/v1/config/aliases/ports":        `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/pfblockerng/hooks":    `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
+		"/api/v1/config/pfblockerng/dnsFeeds": `{"name":"Typed","kind":"custom","content":"domains","text":"ads.example\n"}`,
+		"/api/v1/config/pfblockerng/dnsLists": `{"name":"Ads","enabled":false}`,
+		"/api/v1/config/pfblockerng/scripts":  `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
+		"/api/v1/config/schedules":            `{"name":"Night","ranges":[{"weekdays":[1],"start":"22:00","end":"06:00"}]}`,
 	} {
 		w := configCall(h, "POST", path, body, "")
 		if w.Code != 201 {
@@ -882,11 +888,13 @@ func TestNATListRoutes(t *testing.T) {
 	if !strings.HasPrefix(o, "oto_") {
 		t.Fatalf("1:1 id %q", o)
 	}
-	// The firewall log names a port forward and a rule as they are saved.
+	// The firewall log names a port forward, a rule and a list as they are saved.
 	w = configCall(h, "POST", "/api/v1/config/rules", `{"name":"Allow in","enabled":true,"action":"accept","from":{"zones":["`+zone+`"],"addresses":[]},"to":{"zones":["zon_firewall"],"addresses":[]},"ports":[],"log":true}`, "")
 	expect(w, 201)
+	list := configCall(h, "POST", "/api/v1/config/pfblockerng/ipLists", `{"name":"Abuse","enabled":false,"family":"ipv4","action":"deny","inbound":{},"log":true}`, "")
+	expect(list, 201)
 	names, e := savedRuleNames(store)(t.Context())
-	if want := map[string]string{a: "a", b: "b", valueID(t, apiObject(t, w)): "Allow in"}; e != nil || !maps.Equal(names, want) {
+	if want := map[string]string{a: "a", b: "b", valueID(t, apiObject(t, w)): "Allow in", valueID(t, apiObject(t, list)): "Abuse"}; e != nil || !maps.Equal(names, want) {
 		t.Fatalf("names %v %v, want %v", names, e, want)
 	}
 	// The whole snapshot, NAT lists included, still matches the served schema.

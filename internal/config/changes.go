@@ -307,6 +307,7 @@ var (
 		CollectionPortForwards,
 		CollectionOneToOneNAT,
 		CollectionPfBlockerNGIPLists,
+		CollectionPfBlockerNGDNSLists,
 		CollectionPfBlockerNGHooks,
 	}
 	singletons = []Collection{
@@ -345,6 +346,7 @@ var (
 		CollectionOpenVPN,
 		CollectionDDNS,
 		CollectionPfBlockerNGIPFeeds,
+		CollectionPfBlockerNGDNSFeeds,
 		CollectionPfBlockerNGScripts,
 		CollectionPfBlockerNGCredentials,
 		CollectionNetplaneDevices,
@@ -401,6 +403,7 @@ var idPrefixes = map[Collection]string{
 	CollectionOpenVPN:                "ovp",
 	CollectionDDNS:                   "ddn",
 	CollectionPfBlockerNGIPLists:     "ipl",
+	CollectionPfBlockerNGDNSLists:    "dnl",
 	CollectionPfBlockerNGScripts:     "lsc",
 	CollectionPfBlockerNGHooks:       "hok",
 	CollectionPfBlockerNGCredentials: "fcr",
@@ -547,6 +550,12 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.PfBlockerNG.IPLists {
 		m[objectKey{CollectionPfBlockerNGIPLists, d.PfBlockerNG.IPLists[i].ID}] = &d.PfBlockerNG.IPLists[i]
+	}
+	for i := range d.PfBlockerNG.DNSFeeds {
+		m[objectKey{CollectionPfBlockerNGDNSFeeds, d.PfBlockerNG.DNSFeeds[i].ID}] = &d.PfBlockerNG.DNSFeeds[i]
+	}
+	for i := range d.PfBlockerNG.DNSLists {
+		m[objectKey{CollectionPfBlockerNGDNSLists, d.PfBlockerNG.DNSLists[i].ID}] = &d.PfBlockerNG.DNSLists[i]
 	}
 	for i := range d.PfBlockerNG.Scripts {
 		m[objectKey{CollectionPfBlockerNGScripts, d.PfBlockerNG.Scripts[i].ID}] = &d.PfBlockerNG.Scripts[i]
@@ -759,7 +768,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		if target == nil {
 			continue
 		}
-		if _, exists := value["id"]; exists && op.Op == OpCreate && op.Collection != CollectionAddons && op.Collection != CollectionPfBlockerNGIPFeeds && op.Collection != CollectionNetplaneDevices {
+		if _, exists := value["id"]; exists && op.Op == OpCreate && op.Collection != CollectionAddons && !pfbFeeds(op.Collection) && op.Collection != CollectionNetplaneDevices {
 			// Before the schema, which would refuse every field beside an invalid id: unevaluatedProperties.
 			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned)), i)
 			continue
@@ -809,7 +818,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			}
 			assigned := input.assigned[i]
 			// A feed of the catalog keeps its ID; any other create names none. A Netplane device's is its caller's.
-			if op.Collection == CollectionPfBlockerNGIPFeeds || op.Collection == CollectionNetplaneDevices {
+			if pfbFeeds(op.Collection) || op.Collection == CollectionNetplaneDevices {
 				assigned, _ = value["id"].(string)
 			}
 			if assigned != "" {
@@ -1063,6 +1072,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.PfBlockerNG.IPFeeds, e = rewrite(d.PfBlockerNG.IPFeeds, CollectionPfBlockerNGIPFeeds, writes, deleted, createKeys, func(x pfbFeed) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	if d.PfBlockerNG.DNSFeeds, e = rewrite(d.PfBlockerNG.DNSFeeds, CollectionPfBlockerNGDNSFeeds, writes, deleted, createKeys, func(x pfbFeed) string { return x.ID }); e != nil {
+		return empty, e
+	}
 	if d.PfBlockerNG.Scripts, e = rewrite(d.PfBlockerNG.Scripts, CollectionPfBlockerNGScripts, writes, deleted, createKeys, func(x pfbScript) string { return x.ID }); e != nil {
 		return empty, e
 	}
@@ -1117,6 +1129,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			f = rewriteOrdered(&d.NAT.OneToOne, col, func(x oneToOne) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case CollectionPfBlockerNGIPLists:
 			f = rewriteOrdered(&d.PfBlockerNG.IPLists, col, func(x pfbIPList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
+		case CollectionPfBlockerNGDNSLists:
+			f = rewriteOrdered(&d.PfBlockerNG.DNSLists, col, func(x pfbDNSList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case CollectionPfBlockerNGHooks:
 			f = rewriteOrdered(&d.PfBlockerNG.Hooks, col, func(x pfbHook) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		}
@@ -1503,7 +1517,7 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 				resolve(family, "segment")
 			}
 		}
-	case CollectionPfBlockerNGIPLists:
+	case CollectionPfBlockerNGIPLists, CollectionPfBlockerNGDNSLists:
 		for _, side := range []string{"inbound", "outbound"} {
 			if m, ok := v[side].(map[string]any); ok {
 				resolveAll(m, "zones")
@@ -1518,7 +1532,7 @@ func resolveReferences(v map[string]any, col Collection, labels map[string]strin
 				}
 			}
 		}
-	case CollectionPfBlockerNGIPFeeds:
+	case CollectionPfBlockerNGIPFeeds, CollectionPfBlockerNGDNSFeeds:
 		resolve(v, "credential")
 		resolve(v, "script")
 	case CollectionPortForwards:
@@ -1656,6 +1670,10 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.PfBlockerNG.IPFeeds[n].ID
 	case col == CollectionPfBlockerNGIPLists && n < len(d.PfBlockerNG.IPLists):
 		id = d.PfBlockerNG.IPLists[n].ID
+	case col == CollectionPfBlockerNGDNSFeeds && n < len(d.PfBlockerNG.DNSFeeds):
+		id = d.PfBlockerNG.DNSFeeds[n].ID
+	case col == CollectionPfBlockerNGDNSLists && n < len(d.PfBlockerNG.DNSLists):
+		id = d.PfBlockerNG.DNSLists[n].ID
 	case col == CollectionPfBlockerNGScripts && n < len(d.PfBlockerNG.Scripts):
 		id = d.PfBlockerNG.Scripts[n].ID
 	case col == CollectionPfBlockerNGHooks && n < len(d.PfBlockerNG.Hooks):
@@ -1856,6 +1874,10 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				keep := false
 				switch x := index[key].(type) {
 				case *pfbIPList:
+					if detail.Key == string(pfblockerngFeedUnknown) {
+						m = msg.New(pfblockerngUsedByList).With(map[string]any{"list": x.Name})
+					}
+				case *pfbDNSList:
 					if detail.Key == string(pfblockerngFeedUnknown) {
 						m = msg.New(pfblockerngUsedByList).With(map[string]any{"list": x.Name})
 					}

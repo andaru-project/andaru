@@ -149,6 +149,9 @@ func TestRevision(t *testing.T) {
 	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
 		t.Error("the revision depends on more than the configuration")
 	}
+	if revision(strings.Replace(declaration, `"id":"ipl_1"`, `"log":true,"id":"ipl_1"`, 1), secrets) != was {
+		t.Error("a list's log, which is the firewall's alone, starts an Update")
+	}
 	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom List": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)
@@ -289,7 +292,7 @@ func TestWithToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10), Lists: true}) {
+	if f, err := ReadFile(first); err != nil || f != (FileState{Revision: was.Revision, Token: strconv.FormatUint(was.Revision, 10), Lists: true, IPLists: true}) {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if again, err := WithToken(first); err != nil || string(again) != string(first) {
@@ -763,6 +766,11 @@ func TestCheckWhileOff(t *testing.T) {
 			t.Errorf("%s: %+v %v", section, r, err)
 		}
 	}
+	// A feed of DNS lists is judged before a list has it, as one of IP lists is.
+	names, _ := fake(t, `echo '{"fieldErrors":[{"field":"feeds/dnsbl.feeds[0].text","message":"x","code":"typed_line","params":{"line":1,"value":"no such"}}]}'; exit 1`)
+	if r, err := names.Check(t.Context(), json.RawMessage(`{"pfblockerng":{"dnsFeeds":[{"id":"1","name":"a","kind":"custom","content":"domains","text":"no such"}]}}`), nil); err != nil || r == nil || len(r.Problems) != 1 {
+		t.Errorf("a feed of DNS lists alone: %+v %v", r, err)
+	}
 	takes, root := fake(t, `echo '{"sets":[]}'`)
 	if r, err := takes.Check(t.Context(), json.RawMessage(`{"pfblockerng":{`+list+`}}`), nil); r != nil || err != nil {
 		t.Errorf("a good list: %+v %v", r, err)
@@ -1130,7 +1138,7 @@ func updatedCore(t *testing.T, program string, s *Settings, countries map[string
 	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
-	content, _ := s.File(secrets, DNSOff)
+	content, _ := s.File(secrets, DNSForward)
 	write := map[string]string{"settings": content}
 	for code, networks := range countries {
 		write["geoip/cc/"+code+"_v4.txt"] = networks

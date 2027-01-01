@@ -1,6 +1,8 @@
 # Andaru's appliance image: stock Fedora CoreOS with Andaru, its services, and Fedora's firewall packages.
 # Build from the repository root: podman build -f image/Containerfile --build-arg VERSION=1.2.3 .
-ARG BASE_IMAGE=quay.io/fedora/fedora-coreos:stable
+# The one place that names the base: the newest Fedora CoreOS of the stable stream, by version and digest. coreos.yml opens
+# a pull request for each newer one.
+ARG BASE_IMAGE=quay.io/fedora/fedora-coreos:45.20261201.3.2@sha256:3ac81ae22576a6bc3d7593fe93560f0a3ee7eca45857335123c2efe55cd23a25
 
 FROM docker.io/library/node:26.15.1@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS web
 WORKDIR /src/web
@@ -11,8 +13,10 @@ RUN npm run build
 
 FROM docker.io/library/golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS golang
 
-# pfBlockerNG's Core and its Outpost for nftables, from the newest commit of its devel until Andaru's first release, or from
-# the one that --build-arg PFBLOCKERNG_COMMIT names. Core's version, which it logs, and /usr/lib/pfblockerng/COMMIT say which.
+# pfBlockerNG's Core, its Outpost for nftables, and any Go package Andaru's engine imports from pfBlockerNG all build
+# from this single commit: newest devel on main, or a pinned 40-hex commit for a release (or --build-arg
+# PFBLOCKERNG_COMMIT). Plain local Go builds fall back to go.mod once Andaru imports pfBlockerNG/go. Core's version,
+# which it logs, and /usr/lib/pfblockerng/COMMIT say which commit was built.
 FROM golang AS pfblockerng
 ARG PFBLOCKERNG_COMMIT=refs/heads/devel
 WORKDIR /src
@@ -37,6 +41,13 @@ ARG VERSION=0.0.0-dev
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+# Build Andaru's Go programs against the exact same pfBlockerNG checkout Core was built from via a Go workspace,
+# leaving go.mod/go.sum untouched on disk.
+COPY --from=pfblockerng /src/go /pfblockerng/src/go
+# image/go-licenses.sh requires a license file at each linked module's root.
+COPY --from=pfblockerng /src/LICENSE /pfblockerng/src/go/LICENSE
+ENV GOWORK=/pfblockerng/go.work
+RUN go work init . /pfblockerng/src/go
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/src/locales/ web/src/locales/
@@ -44,15 +55,22 @@ COPY web/src/locales/ web/src/locales/
 # read them from fails. So does one whose Core answers in another way than the settings check, the catalog and the
 # request for an Update take.
 COPY --from=pfblockerng /out/pfb-core /pfblockerng/bin/
+COPY --from=pfblockerng /COMMIT /pfblockerng/COMMIT
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /pfblockerng/share/
 COPY --from=pfblockerng /src/go/pfb_core/geoip/countries.json /pfblockerng/countries.json
 RUN PFB_CORE=/pfblockerng/bin/pfb-core PFBLOCKERNG_BUNDLE=/pfblockerng/share/feeds.bundle \
     PFBLOCKERNG_COUNTRIES=/pfblockerng/countries.json CGO_ENABLED=0 \
-    go test -count=1 -run '^Test(ShippedCatalog|ShippedCountries|RealCore|RealCoreExempt)$' ./internal/pfblockerng
+    go test -count=1 -run '^Test(ShippedCatalog|ShippedCountries|RealCore|RealCoreExempt|RealCoreDNSLists)$' ./internal/pfblockerng
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
         -ldflags "-X github.com/andaru-project/andaru/internal/engine.buildVersion=${VERSION}" -o /out/andaru ./cmd/andaru && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-web ./cmd/andaru-web && \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /out/andaru-addon-script ./cmd/andaru-addon-script
+# Fail the build if pfb-core does not match /pfblockerng/COMMIT or any built Andaru binary fell back to a versioned
+# pfBlockerNG module instead of the workspace checkout.
+RUN core_mod=$(go version -m /pfblockerng/bin/pfb-core) && \
+    printf '%s\n' "$core_mod" | awk -F '\t' -v rev="$(cat /pfblockerng/COMMIT)" 'rev != "" && $2 == "build" && $3 == "vcs.revision=" rev { ok = 1 } END { exit !ok }' && \
+    andaru_mod=$(go version -m /out/*) && \
+    printf '%s\n' "$andaru_mod" | awk -F '\t' '$2 == "dep" && $3 == "github.com/pfBlockerNG/pfBlockerNG/go" && $4 != "(devel)" { exit 1 }'
 COPY image/go-licenses.sh /
 RUN sh /go-licenses.sh /licenses/go /out/*
 

@@ -1,0 +1,146 @@
+name: Fedora CoreOS
+
+# Once a day, looks at what Fedora CoreOS has published. For a new stable version, it opens a pull request that moves the
+# base in image/Containerfile. For a new version of testing or next, which become stable weeks later, it runs the install
+# gate on main built on it, again each day until it passes, and keeps one issue while it does not. Nothing is published
+# or signed, and nothing else waits for it.
+on:
+  schedule:
+    - cron: '7 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once could each open an issue.
+concurrency:
+  group: coreos
+
+jobs:
+  pin:
+    if: github.ref == 'refs/heads/main' # a run by hand on a branch only tries the gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # It needs the setting "Allow GitHub Actions to create and approve pull requests".
+      - name: Open a pull request for a new stable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: sh scripts/ci/coreos-pin.sh
+
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      gates: ${{ steps.plan.outputs.gates }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the versions of testing and next that have not passed
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gates=$(sh scripts/ci/coreos-streams.sh plan)
+          echo "$gates" >>"$GITHUB_STEP_SUMMARY"
+          echo "gates=$gates" >>"$GITHUB_OUTPUT"
+
+  gate:
+    needs: plan
+    if: needs.plan.outputs.gates != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # it takes about 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.gates) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install QEMU
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf skopeo xorriso socat bind9-dnsutils
+
+      - name: Build, install and use the ISO
+        env:
+          FCOS_BASE: ${{ matrix.base }}
+          FS: ${{ matrix.fs }}
+        run: sudo FCOS_BASE="$FCOS_BASE" GATE_FS="$FS" sh image/iso/gate/branch.sh
+
+      - name: Make the console log readable
+        if: always()
+        run: sudo chmod -f a+r /var/tmp/andaru-console.* || true
+
+      - name: Keep the console log
+        if: failure() || cancelled() # a job that runs out of time counts as cancelled
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-${{ matrix.stream }}-${{ matrix.fs }}
+          path: /var/tmp/andaru-console.*
+          if-no-files-found: ignore
+
+      # What coreos-streams.sh looks for: this version is not run again.
+      - name: Record the pass
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coreos-${{ matrix.version }}-${{ matrix.fs }}
+          path: /var/tmp/andaru-console.*
+          if-no-files-found: error
+
+  issue:
+    needs: [plan, gate]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GATES: ${{ needs.plan.outputs.gates }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          left=$(sh scripts/ci/coreos-streams.sh left "$GATES")
+          : >body.md
+          [ -z "$left" ] || cat >body.md <<EOF
+          Andaru's main has not passed the install gate on these versions of Fedora CoreOS, which become the stable one
+          weeks later:
+
+          $left
+
+          The gate runs again each day until it passes. The logs are in [the last run]($RUN_URL). Edits here are overwritten.
+          EOF
+          sh scripts/ci/keep-issue.sh 'The install gate has not passed on a coming Fedora CoreOS' body.md \
+            "The install gate passes on Fedora CoreOS's testing and next streams again."

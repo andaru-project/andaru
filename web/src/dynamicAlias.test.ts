@@ -3,13 +3,14 @@ import {
   formatRefreshInterval,
   isInsecureHttpUrl,
   normalizeAliasHostnames,
+  ruleLists,
   validateAliasHostname,
   validateAliasHostnames,
   validateAliasRefreshSeconds,
   validateAliasUrl,
 } from './dynamicAlias';
 import { addressAliasesForFamily } from './natEdit';
-import type { AddressAlias } from './types';
+import type { AddressAlias, Snapshot } from './types';
 
 describe('dynamicAlias', () => {
   it('validates alias URLs and flags insecure http:// URLs', () => {
@@ -83,5 +84,14 @@ describe('dynamicAlias', () => {
     expect(addressAliasesForFamily(aliases, 'ipv6').map((o) => o.value)).toEqual(['adr_v6', 'adr_url', 'adr_dns']);
     expect(addressAliasesForFamily(aliases, 'ipv4', true).map((o) => o.value)).toEqual(['adr_v4']);
     expect(addressAliasesForFamily(aliases, 'ipv6', true).map((o) => o.value)).toEqual(['adr_v6']);
+  });
+
+  it('offers a combined pfBlockerNG list while a list of either kind is on', () => {
+    const offered = (ip: boolean, dns: boolean) => ruleLists({ value: { pfblockerng: { ipSettings: { combined: ['deny'] },
+      ipLists: [{ id: 'ipl_1', name: 'A', enabled: ip, family: 'ipv4', action: 'deny' }], dnsLists: [{ id: 'dnl_1', name: 'B', enabled: dns }] } } as unknown as Snapshot['value'] })
+      .filter((l) => l.offered).map((l) => l.id);
+    expect(offered(true, false)).toEqual(['combined:deny']);
+    expect(offered(false, true)).toEqual(['combined:deny']);
+    expect(offered(false, false)).toEqual([]);
   });
 });

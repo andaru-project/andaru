@@ -92,7 +92,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 		case len(parts) >= 2 && parts[0] == "config" && (parts[1] == "rules" ||
 			len(parts) >= 3 && parts[1] == "nat" && (parts[2] == "port-forwards" || parts[2] == "one-to-one") ||
-			len(parts) >= 3 && parts[1] == "pfblockerng" && (parts[2] == "ipLists" || parts[2] == "hooks")):
+			len(parts) >= 3 && parts[1] == "pfblockerng" && (parts[2] == "ipLists" || parts[2] == "dnsLists" || parts[2] == "hooks")):
 			// An ordered list: its entries, and their order as a resource of its own.
 			collection = config.CollectionRules
 			rest := parts[2:]
@@ -116,7 +116,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "aliases-search"
 			allowed = []string{"GET", "HEAD"}
 		case len(parts) >= 3 && parts[0] == "config" && (parts[1] == "aliases" && (parts[2] == "addresses" || parts[2] == "ports") ||
-			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && (parts[2] == "ipFeeds" || parts[2] == "scripts" || parts[2] == "credentials")):
+			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && (parts[2] == "ipFeeds" || parts[2] == "dnsFeeds" || parts[2] == "scripts" || parts[2] == "credentials")):
 			collection = config.Collection(parts[1] + "." + parts[2])
 			if len(parts) == 3 {
 				route = "collection"

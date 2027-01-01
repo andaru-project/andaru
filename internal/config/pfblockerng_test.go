@@ -84,13 +84,13 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	d := pfbFixture(t,
 		pfbListMap(map[string]any{
 			"inbound":   map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
-			"cidrLimit": 32, "killStates": true,
+			"cidrLimit": 32, "killStates": true, "log": true,
 			"entries": []any{pfbEntryMap("asn", "AS4294967295"), pfbEntryMap("feed", pfbFeed4), map[string]any{"kind": "country", "ref": "NL", "enabled": false}},
 		}),
 		// The other family may use the same name, for the list and for a feed, and one feed may be in several lists.
 		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "killStates": false,
 			"entries": []any{pfbEntryMap("country", "XK"), pfbEntryMap("feed", pfbFeed6)}}),
-		pfbListMap(map[string]any{"id": "ipl_00000000-0000-4000-8000-000000000003", "name": "Again", "cidrLimit": 0}))
+		pfbListMap(map[string]any{"id": "ipl_00000000-0000-4000-8000-000000000003", "name": "Again", "cidrLimit": 0, "log": false}))
 	id := func(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }
 	section := d["pfblockerng"].(map[string]any)
 	section["ipFeeds"] = append(section["ipFeeds"].([]any),
@@ -114,6 +114,10 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	// Kill States is on for a list unless it says no.
 	if got.IPLists[0].KillStates != nil || got.IPLists[1].KillStates == nil || *got.IPLists[1].KillStates {
 		t.Fatalf("%v %v", got.IPLists[0].KillStates, got.IPLists[1].KillStates)
+	}
+	// So is its log.
+	if got.IPLists[0].Log != nil || got.IPLists[2].Log == nil || *got.IPLists[2].Log {
+		t.Fatalf("log %v %v", got.IPLists[0].Log, got.IPLists[2].Log)
 	}
 	if got.Scripts[0].ID != pfbPre || got.Hooks[0].ID != pfbHook2 || got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
 		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
@@ -313,8 +317,8 @@ func TestPfBlockerNGExempt(t *testing.T) {
 		return pfbListMap(with(map[string]any{"action": "exempt", "inbound": nil, "outbound": nil}, fields))
 	}
 	got := accepted(t, pfbFixture(t, exempt(map[string]any{"entries": []any{pfbEntryMap("feed", pfbFeed4), pfbEntryMap("country", "NL"), pfbEntryMap("asn", "AS64500")}}),
-		exempt(map[string]any{"id": pfbList2, "family": "ipv6", "entries": []any{pfbEntryMap("feed", pfbFeed6)}, "killStates": true, "cidrLimit": 0}))).PfBlockerNG
-	if len(got.IPLists) != 2 || got.IPLists[1].Action != "exempt" || got.IPLists[1].KillStates != nil {
+		exempt(map[string]any{"id": pfbList2, "family": "ipv6", "entries": []any{pfbEntryMap("feed", pfbFeed6)}, "killStates": true, "cidrLimit": 0, "log": true}))).PfBlockerNG
+	if len(got.IPLists) != 2 || got.IPLists[1].Action != "exempt" || got.IPLists[1].KillStates != nil || got.IPLists[1].Log != nil {
 		t.Fatalf("%+v", got.IPLists)
 	}
 	for field, c := range map[string]struct {
@@ -327,6 +331,7 @@ func TestPfBlockerNGExempt(t *testing.T) {
 		"contents":   {"deny", "/contents", pfblockerngContentsAliasOnly},
 		"killStates": {false, "/killStates", pfblockerngExemptSetting},
 		"cidrLimit":  {16, "/cidrLimit", pfblockerngExemptSetting},
+		"log":        {false, "/log", pfblockerngExemptSetting},
 	} {
 		refusedKey(t, pfbFixture(t, exempt(map[string]any{field: c.value})), "/pfblockerng/ipLists/0"+c.path, c.key)
 	}

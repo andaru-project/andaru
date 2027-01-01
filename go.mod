@@ -12,6 +12,7 @@ require (
 	github.com/gosnmp/gosnmp v1.47.0
 	github.com/miekg/dns v1.1.75
 	github.com/ncruces/go-sqlite3 v0.39.1
+	github.com/pfBlockerNG/pfBlockerNG/go v0.0.0-20261231214000-e920a58a020a
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.starlark.net v0.0.0-20261221180255-43101ead1d42
 	golang.org/x/crypto v0.62.0

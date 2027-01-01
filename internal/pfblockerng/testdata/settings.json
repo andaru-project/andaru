@@ -348,6 +348,7 @@
         "cidrLimitV4": 16,
         "cidrLimitV6": 48,
         "dnsblIp": false,
+        "dnsblParseMode": "ports",
         "feedHostAllowlist": [
           {
             "cidr": "10.0.0.0/8"
@@ -393,7 +394,10 @@
     },
     "policy/dnsbl": {
       "values": {
-        "enabled": false
+        "blockResponse": "null",
+        "enabled": false,
+        "groups": [],
+        "logBlocks": false
       }
     },
     "policy/ip": {
@@ -443,5 +447,5 @@
       }
     }
   },
-  "revision": 3247193372994510
+  "revision": 2318912333623116
 }

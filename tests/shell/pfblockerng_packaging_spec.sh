@@ -32,8 +32,18 @@ Describe 'pfBlockerNG packaging'
     The output should equal 1
   End
 
-  It 'keeps the DNS journal open for Core, with the limits of that journal alone'
-    wants() { grep -cx 'Wants=systemd-journald@dns.socket nss-lookup.target' "$core" && ! grep '^LogRateLimit' "$core"; }
+  It 'has Core write what the lists log to the firewall log, from the group that their rules log to'
+    logs() {
+      grep -cxF -- '    --firewall-events --firewall-journal /run/systemd/journal.firewall/socket \' "$core" &&
+        grep -cE -- " --log-group $(sed -n 's/.*log prefix %q group \([0-9]*\) .*/\1/p' "$root/internal/render/lists.go")( |\$)" "$outpost"
+    }
+    When call logs
+    The line 1 of output should equal 1
+    The line 2 of output should equal 1
+  End
+
+  It 'keeps both journals open for Core, with the limits of those journals alone'
+    wants() { grep -cx 'Wants=systemd-journald@dns.socket systemd-journald@firewall.socket nss-lookup.target' "$core" && ! grep '^LogRateLimit' "$core"; }
     When call wants
     The output should equal 1
     The status should equal 0

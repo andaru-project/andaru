@@ -107,7 +107,8 @@ unit, so `--unit=andaru-firewall-log.service` finds that entry too. No code of o
 
 journald's rate limit stays at its default, 10000 entries in 30 s for each unit, which journald raises with the free
 space (27,499 got through in the probe). It is what bounds the disk writes of a flood. Because it counts each unit
-apart, a flood on pfBlockerNG's lists will not push Andaru's entries out.
+apart, a flood on pfBlockerNG's lists does not use up the limit of Andaru's entries. The size limit is for both together, so
+such a flood can shorten the history, as one on a logged rule can.
 
 ## Limits and retention
 
