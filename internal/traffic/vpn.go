@@ -94,10 +94,11 @@ func (sc *simContext) vpnListens(p fwsim.Packet) bool {
 	return false
 }
 
-// vpnNetworks are the networks behind the enabled VPN connections: their own, and what is routed into them.
+// vpnNetworks are the networks behind the enabled VPN connections: their own, and what is routed into them or, with
+// sources, what may come out of them.
 // shortcut: the tunnel network of an OpenVPN client is not in the configuration and is missing here, until the
 // simulator reads the live routes (#1151).
-func (sc *simContext) vpnNetworks() []netip.Prefix {
+func (sc *simContext) vpnNetworks(sources bool) []netip.Prefix {
 	var out []netip.Prefix
 	add := func(raw ...string) {
 		for _, r := range raw {
@@ -114,7 +115,7 @@ func (sc *simContext) vpnNetworks() []netip.Prefix {
 		enabled[w.ID] = true
 		add(w.Addresses...)
 		for _, p := range w.Peers {
-			if p.Enabled && (p.RouteAllowedIPs == nil || *p.RouteAllowedIPs) {
+			if p.Enabled && (sources || p.RouteAllowedIPs == nil || *p.RouteAllowedIPs) {
 				add(p.AllowedIPs...)
 			}
 		}
@@ -137,6 +138,9 @@ func (sc *simContext) vpnNetworks() []netip.Prefix {
 			enabled[c.ID] = true
 			add(c.TunnelAddresses...)
 			add(c.VirtualPool...)
+			if sources {
+				add(c.RemoteSubnets...)
+			}
 		}
 	}
 	for _, r := range sc.d.Routes {
@@ -161,10 +165,10 @@ func (sc *simContext) vpnPolicy(from, to netip.Addr) bool {
 	})
 }
 
-// vpnBits is the length of the longest prefix of a VPN connection that holds a, -1 when none does.
-func (sc *simContext) vpnBits(a netip.Addr) int {
+// longest is the length of the longest of the prefixes that holds a, -1 when none does.
+func longest(prefixes []netip.Prefix, a netip.Addr) int {
 	bits := -1
-	for _, px := range sc.vpnNetworks() {
+	for _, px := range prefixes {
 		if px.Contains(a) {
 			bits = max(bits, px.Bits())
 		}
@@ -182,7 +186,7 @@ func (sc *simContext) segmentBits(a netip.Addr) int {
 		}
 	}
 	for _, r := range sc.d.Routes {
-		if px, ok := parsePrefix(r.Destination); ok && r.Enabled && r.Target.Kind == "segment" && px.Contains(a) {
+		if px, ok := parsePrefix(r.Destination); ok && r.Enabled && r.Target.Kind == "segment" && sc.usableLinks[sc.segmentsByID[r.Target.ID].Link] && px.Contains(a) {
 			bits = max(bits, px.Bits())
 		}
 	}
@@ -191,14 +195,17 @@ func (sc *simContext) segmentBits(a netip.Addr) int {
 
 // fromVPN says whether a packet may come out of a tunnel, or is one that IPsec takes from its tunnel alone.
 func (sc *simContext) fromVPN(src, dst netip.Addr) bool {
+	if isLinkLocalIPv6(src) || src.IsUnspecified() {
+		return false
+	}
 	if sc.vpnPolicy(dst, src) {
 		return true
 	}
-	// Any public address can come in on an uplink, also one that a tunnel reaches.
-	if isLinkLocalIPv6(src) || !src.IsPrivate() && slices.Contains(sc.allUplinkSegmentIDs(), sc.ingressSegment.ID) {
+	bits := longest(sc.vpnNetworks(true), src)
+	// Any public address can come in on an uplink, also one of the wide networks of a tunnel for the internet.
+	if bits <= 16 && !src.IsPrivate() && slices.Contains(sc.allUplinkSegmentIDs(), sc.ingressSegment.ID) {
 		return false
 	}
 	// A tunnel for everything (0.0.0.0/0, or its two halves) says nothing of a source.
-	bits := sc.vpnBits(src)
 	return bits > 1 && bits > sc.segmentBits(src)
 }

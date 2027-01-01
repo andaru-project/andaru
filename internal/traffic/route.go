@@ -110,7 +110,7 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
-	vpnBits := sc.vpnBits(dst)
+	vpnBits := longest(sc.vpnNetworks(false), dst)
 
 	// 4. IPv4 Proxy ARP (beating or tying connected and static route prefixes).
 	if dst.Is4() {
@@ -132,7 +132,7 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		if bestStatic != nil {
 			staticBits = bestStatic.prefix.Bits()
 		}
-		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= max(connBits, staticBits, vpnBits) {
+		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= max(connBits, staticBits) && bestProxyArp.prefix.Bits() > vpnBits {
 			id := "route:proxy-arp:" + bestProxyArp.vip.ID
 			sc.meta[id] = ruleMeta{
 				ref:          &ObjectRef{Collection: "virtualAddresses", ID: bestProxyArp.vip.ID, Name: bestProxyArp.vip.Name},
@@ -274,7 +274,7 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 
 	// 6. Proxy NDP /128 beats any shorter connected/delegated/unreachable/static prefix, and ties a /128 static
 	// route at default IPv6 metric (1024), while a /128 static route with a lower metric wins.
-	if dst.Is6() && (bestStatic == nil || bestStatic.prefix.Bits() < 128 || bestStatic.metric >= 1024) {
+	if dst.Is6() && vpnBits < 128 && (bestStatic == nil || bestStatic.prefix.Bits() < 128 || bestStatic.metric >= 1024) {
 		for _, r := range sc.proxyNdpRoutes {
 			if r.ip != dst {
 				continue
@@ -295,12 +295,12 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
-	// A VPN connection wins like a static route does (step 7). A tie with a route or a segment is unknown too.
+	// A VPN connection wins like a static route does (step 7). A tie with another route is unknown too.
 	vpnWins := vpnBits >= 0 &&
 		(bestStatic == nil || vpnBits >= bestStatic.prefix.Bits()) &&
 		(bestConnected == nil || vpnBits >= bestConnected.prefix.Bits()) &&
-		(bestDelegated == nil || vpnBits > bestDelegated.prefix.Bits()) &&
-		(bestUnreachable == nil || vpnBits > bestUnreachable.prefix.Bits())
+		(bestDelegated == nil || vpnBits >= bestDelegated.prefix.Bits()) &&
+		(bestUnreachable == nil || vpnBits >= bestUnreachable.prefix.Bits())
 	if (vpnWins || sc.vpnPolicy(src, dst)) && !isLinkLocalIPv6(src) && !isLinkLocalIPv6(dst) {
 		return vpnRoute()
 	}
