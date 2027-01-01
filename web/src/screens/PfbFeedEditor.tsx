@@ -2,7 +2,7 @@ import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Inp
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { catalogVariant, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
+import { catalogFeed, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
   checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
@@ -47,7 +47,7 @@ interface PfbFeedEditorProps {
 }
 
 export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalog, scripts, credentials, readOnly = false, onClose, onConflict, onSaved, onAdded, onSessionLost }: PfbFeedEditorProps) {
-  const known = 'id' in feed ? catalogVariant(catalog.data, feed.family, feed.id) : undefined;
+  const known = 'id' in feed ? catalogFeed(catalog.data, feed.family, feed.id) : undefined;
   // Only the catalog can tell a feed of its own from another one, but for a Custom Source and a version of one's own.
   const unsure = Boolean(saved && saved.value.kind !== 'custom' && !saved.value.catalogFeed && !catalog.data);
   const start = () => ('id' in feed ? feedDraftOf(known ? followCatalog(feed, known, credentials) : feed, feed.family) : feedDraftOf(undefined, feed.family, feed.kind));
@@ -141,7 +141,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     setFrom(draft.id);
     change({ id: crypto.randomUUID(), catalogFeed: draft.id, name: freeName(draft.name, draft.family, feeds.map((f) => f.value)) });
   };
-  const origin = draft.catalogFeed && (catalogVariant(catalog.data, draft.family, draft.catalogFeed)?.name ?? feeds.find((f) => f.value.id === draft.catalogFeed)?.value.name);
+  const origin = draft.catalogFeed && (catalogFeed(catalog.data, draft.family, draft.catalogFeed)?.name ?? feeds.find((f) => f.value.id === draft.catalogFeed)?.value.name);
   const lookedUp = custom && holdsNames(draft.text);
   // On hold, a feed's schedule downloads nothing.
   const updates = (custom ? lookedUp : draft.state !== 'hold') || Boolean(err('update') || err('update/at'));
