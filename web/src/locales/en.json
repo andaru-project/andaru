@@ -2586,7 +2586,7 @@
   "engine.api.traffic.field.icmp": "ICMP requires IPv4 addresses.",
   "engine.api.traffic.field.icmpType": "Select a valid ICMP type for the chosen protocol.",
   "engine.api.traffic.field.icmpv6": "ICMPv6 requires IPv6 addresses.",
-  "engine.api.traffic.field.ingress": "Select a valid ingress interface.",
+  "engine.api.traffic.field.ingress": "Select a valid ingress segment.",
   "engine.api.traffic.field.mode": "Choose saved or live configuration.",
   "engine.api.traffic.field.protocol": "Choose tcp, udp, icmp, or icmpv6.",
   "engine.api.traffic.field.srcIp": "Enter a valid IPv4 or IPv6 source address.",

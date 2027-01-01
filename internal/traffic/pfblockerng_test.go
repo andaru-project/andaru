@@ -801,4 +801,39 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 	if rTruncDrop.Verdict != traffic.VerdictUnknown || findStep(rTruncDrop, traffic.StageVerdict).Code != "verdict.targetsTruncated" {
 		t.Fatalf("truncated domain with all 16 dropped must yield unknown/verdict.targetsTruncated: %+v", rTruncDrop)
 	}
+
+	// 21. routing.local supplies {owner}, routing.unreachable supplies {label}, and static /128 metric 100 beats proxy NDP /128.
+	rLocal := sim(t, baseConfig(), traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "192.168.1.1", DstPort: intPtr(22)})
+	if step := findStep(rLocal, traffic.StageRouting); step.Code != "routing.local" || step.Params["owner"] == "" {
+		t.Fatalf("routing.local must supply owner param: %+v", step)
+	}
+	v6NdpCfg := baseConfig()
+	v6NdpCfg["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []string{"fd00:1::1/64"}}
+	v6NdpCfg["segments"].([]any)[2].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []string{"fd00:2::1/64"}}
+	v6NdpCfg["virtualAddresses"] = []any{map[string]any{
+		"id": "vip_ndp", "name": "NDP128", "segment": "seg_wan", "kind": "proxyNdp", "address": "2001:db8:88::1/128",
+	}}
+	v6NdpCfg["routes"] = []any{map[string]any{
+		"id": "rte_v6_128", "destination": "2001:db8:88::1/128", "target": map[string]any{"kind": "segment", "id": "seg_dmz"}, "metric": 100, "enabled": true,
+	}}
+	v6NdpCfg["rules"] = []any{map[string]any{
+		"id": "rul_lan_dmz", "name": "LAN to DMZ", "enabled": true, "action": "accept",
+		"from":  map[string]any{"zones": []string{"zon_lan"}, "addresses": []string{}},
+		"to":    map[string]any{"zones": []string{"zon_dmz"}, "addresses": []string{}},
+		"ports": []string{"tcp/443"}, "log": false,
+	}}
+	rNdpStatic := sim(t, v6NdpCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "fd00:1::50", Destination: "2001:db8:88::1", DstPort: intPtr(443)})
+	if rNdpStatic.Verdict != traffic.VerdictAccept || findStep(rNdpStatic, traffic.StageRouting).Ref.ID != "rte_v6_128" {
+		t.Fatalf("static /128 metric 100 must beat proxy NDP /128 (metric 1024): %+v", rNdpStatic)
+	}
+	v6UnreachCfg := baseConfig()
+	v6UnreachCfg["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []string{"fd00:1::1/64"}}
+	v6UnreachCfg["dhcp6"] = []any{map[string]any{
+		"id": "d6_pool", "name": "LAN PD Pool", "segment": "seg_lan",
+		"prefixDelegation": map[string]any{"prefix": "2001:db8:77::/56", "delegatedLength": 64},
+	}}
+	rUnreach := sim(t, v6UnreachCfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "fd00:1::50", Destination: "2001:db8:77::1", DstPort: intPtr(443)})
+	if step := findStep(rUnreach, traffic.StageRouting); step.Code != "routing.unreachable" || step.Params["label"] != "LAN PD Pool" {
+		t.Fatalf("routing.unreachable must supply label param: %+v", step)
+	}
 }

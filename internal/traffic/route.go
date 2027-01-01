@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"cmp"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -40,7 +41,12 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		switch {
 		case owner != nil:
 			ref := owner.ref
-			sc.meta[id] = ruleMeta{code: "routing.local", ref: &ref, isFirewall: true}
+			sc.meta[id] = ruleMeta{
+				code:       "routing.local",
+				params:     map[string]any{"owner": cmp.Or(ref.Name, dst.String())},
+				ref:        &ref,
+				isFirewall: true,
+			}
 		case isIngressBcast:
 			sc.meta[id] = ruleMeta{
 				code:       "routing.broadcast",
@@ -257,8 +263,9 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		return []fwsim.Route{{ID: id, Kind: fwsim.RouteNone}}
 	}
 
-	// 6. Proxy NDP /128 beats any shorter connected/delegated/unreachable/static prefix.
-	if dst.Is6() {
+	// 6. Proxy NDP /128 beats any shorter connected/delegated/unreachable/static prefix, and ties a /128 static
+	// route at default IPv6 metric (1024), while a /128 static route with a lower metric wins.
+	if dst.Is6() && (bestStatic == nil || bestStatic.prefix.Bits() < 128 || bestStatic.metric >= 1024) {
 		for _, r := range sc.proxyNdpRoutes {
 			if r.ip != dst {
 				continue
@@ -368,8 +375,12 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		id := "route:unreachable:" + bestUnreachable.prefix.String()
 		ref := bestUnreachable.ref
 		sc.meta[id] = ruleMeta{
-			code:         "routing.unreachable",
-			params:       map[string]any{"prefix": bestUnreachable.prefix.String(), "segment": bestUnreachable.segment.Name},
+			code: "routing.unreachable",
+			params: map[string]any{
+				"prefix":  bestUnreachable.prefix.String(),
+				"label":   cmp.Or(bestUnreachable.ref.Name, bestUnreachable.segment.Name),
+				"segment": bestUnreachable.segment.Name,
+			},
 			ref:          &ref,
 			verdictCode:  "verdict.unreachable",
 			verdictParam: map[string]any{"prefix": bestUnreachable.prefix.String()},
