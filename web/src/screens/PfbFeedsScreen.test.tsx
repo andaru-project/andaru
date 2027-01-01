@@ -655,6 +655,19 @@ describe('PfbFeedsScreen', () => {
       await waitFor(() => expect(section('Predefined feeds')).toHaveTextContent('1 feed'));
     });
 
+    it('does not offer it again when the catalog cannot be read after it', async () => {
+      let used = false;
+      routes({
+        '/api/v1/pfblockerng/catalog': () => (used ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No catalog.' } }) : jsonResponse(200, newer)),
+        'POST /api/v1/pfblockerng/catalog': () => { used = true; return jsonResponse(200, { version: newer.waiting }); },
+      });
+      renderFeeds(canApply);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use it' }));
+      expect(await screen.findByText('No catalog.')).toBeInTheDocument();
+      expect(screen.getByText('The newer feeds catalog is in use')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use it' })).toBeNull();
+    });
+
     it('says why it could not, and offers it again', async () => {
       routes({
         '/api/v1/pfblockerng/catalog': newer,
