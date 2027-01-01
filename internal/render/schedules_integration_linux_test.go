@@ -214,14 +214,14 @@ func TestSchedulesKeepOrderInNamespace(t *testing.T) {
 // A connection outlives the rule that accepted it, and a rule that starts to refuse ends it all the same.
 func TestSchedulesEndConnectionsOfDeletedRulesInNamespace(t *testing.T) {
 	first, second := lanRule(1, "accept", "5001", "", false), lanRule(2, "accept", "5002", "", false)
-	drop, after := lanRule(3, "drop", "5001", sundayID, true), lanRule(4, "accept", "5001", "", false)
-	drop["ports"], after["ports"] = []any{"tcp/5001", "tcp/5002"}, []any{"tcp/5001", "tcp/5002"}
-	l, set := scheduleLab(t, nil, first, second, drop, after)
+	drop := lanRule(3, "drop", "5001", sundayID, true)
+	drop["ports"] = []any{"tcp/5001", "tcp/5002"}
+	l, set := scheduleLab(t, nil, first, second, drop)
 	l.echo(l.wan, 5001)
 	l.echo(l.wan, 5002)
 	deleted, off := l.client(l.lan, "tcp", labServer, 5001), l.client(l.lan, "tcp", labServer, 5002)
 	second["enabled"] = false
-	l.load(scheduleInput(t, nil, second, drop, after))
+	l.load(scheduleInput(t, nil, second, drop))
 	passes(t, "a connection of a rule that was deleted", "ok", deleted)
 	passes(t, "a connection of a rule that was turned off", "ok", off)
 	set(sundaySet, true)

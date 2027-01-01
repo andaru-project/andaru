@@ -66,8 +66,8 @@ func TestScheduledRules(t *testing.T) {
 		}
 	}
 	// The Schedule is the rule's last match: nft takes no "tcp dport" after it.
-	slots := ruleSlotsOf([]rule{{ID: "rul_00000001-0000-4000-8000-000000000001"}, {ID: "rul_00000002-0000-4000-8000-000000000002"}, {ID: "rul_00000003-0000-4000-8000-000000000003"}})
-	first := slotMark(slots["rul_00000001-0000-4000-8000-000000000001"])
+	const a = "rul_00000001-0000-4000-8000-000000000001"
+	first := slotMark(ruleSlotsOf([]rule{{ID: a}})[a])
 	if line := lineWith(got, "| "+first+" accept"); !strings.HasPrefix(line, "tcp dport { 443 } meta nfproto @"+nightSet+" counter ") {
 		t.Errorf("rule a: %s", line)
 	}

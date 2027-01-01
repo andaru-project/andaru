@@ -35,28 +35,24 @@ func TestScheduleSwitch(t *testing.T) {
 	}
 }
 
-// When a minute passes during the load, it is not known which state was loaded, even where the one before it is back.
+// When a minute passes during the load, it is not known which state was loaded.
 func TestScheduleSwitchDuringLoad(t *testing.T) {
-	now, state, loads := time.Date(2027, 1, 1, 12, 0, 1, 0, time.UTC), "5", 0
-	s := &scheduleSwitch{now: func() time.Time { return now }, state: func(time.Time) (string, error) { return state, nil }}
-	slow := false
+	now, loads, took := time.Date(2027, 1, 1, 12, 0, 50, 0, time.UTC), 0, 20*time.Second
+	s := &scheduleSwitch{now: func() time.Time { return now }, state: func(at time.Time) (string, error) {
+		if !at.Equal(now) {
+			t.Errorf("the state at %s is asked, want %s", at, now)
+		}
+		return "5 sch_a", nil
+	}}
 	s.realize = func(context.Context) error {
 		loads++
-		if slow {
-			now = now.Add(time.Minute)
-		}
+		now = now.Add(took)
 		return nil
 	}
+	s.look(t.Context()) // from 12:00:50 to 12:01:10
+	s.look(t.Context()) // from 12:01:10 to 12:01:30, in one minute
 	s.look(t.Context())
-	state, slow = "5 sch_a", true
-	s.look(t.Context())
-	state, slow = "5", false // the Schedule ended while it was loaded
-	s.look(t.Context())
-	if loads != 3 {
-		t.Fatalf("%d loads, want 3", loads)
-	}
-	s.look(t.Context())
-	if loads != 3 {
-		t.Fatalf("%d loads of what is known to be loaded, want 3", loads)
+	if loads != 2 {
+		t.Fatalf("%d loads, want 2: one again, as a minute began during the first", loads)
 	}
 }

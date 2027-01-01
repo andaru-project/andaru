@@ -40,7 +40,7 @@ const acmeMark = "0x40000000"
 
 // The conntrack mark of a connection an allow rule opened, and the packet mark of a packet a block rule refuses, hold
 // the rule's slot in ruleSlotMask: port forwards hold the low 16 bits, UPnP bit 27, IPsec's packet marks bits 28 and
-// 29, ACME bit 30, a connection that a Schedule ended and its packets bit 31. The slot names the rule's named counters, through the attempts and connections maps.
+// 29, ACME bit 30, a connection that a Schedule ended bit 31, with the packets of it that are held against the rules. The slot names the rule's named counters, through the attempts and connections maps.
 const (
 	slotBits = 0x07ff0000
 	// ruleSlots is how many rules have a slot; the two above are the default policies'.
