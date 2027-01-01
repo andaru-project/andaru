@@ -295,8 +295,8 @@ Commands:
 Without a command, prints as JSON on stdout whether a group, or a DNS setting
 that blocks by itself, is on and, while one is, whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's last
-successful check and that of the country data, and the groups, feeds, countries
-and AS numbers that failed, with why and since when. Without either,
+successful check and that of the country data, and the groups, feeds, countries,
+AS numbers and categories that failed, with why and since when. Without either,
 core and outpost are false whether they run or not.
 A change waits until it is confirmed; pfBlockerNG then puts it into effect in
 an Update at the next quarter hour, whether or not a scheduled download is
@@ -307,7 +307,10 @@ updated, has no scheduled check: only --force-download feeds or all gets it
 again.
 The IP groups are the configuration collection pfblockerng/ipLists, and the
 feeds that they hold are pfblockerng/ipFeeds. Those that block names in DNS are
-pfblockerng/dnsLists and pfblockerng/dnsFeeds. They need the DNS service, as do
+pfblockerng/dnsLists and pfblockerng/dnsFeeds. An entry of kind category, such
+as ut1/adult, takes a category blacklist of the university Toulouse Capitole;
+categories in pfblockerng/dnsSettings says how often those update. DNS groups
+need the DNS service, as do
 the settings in pfblockerng/dnsSettings, of which some block without a group:
 tldAllow, idn, safeSearch, youtube and blockDoh. The JSON calls the groups
 lists. The policies, pfblockerng/policies, have DNS answer some clients in

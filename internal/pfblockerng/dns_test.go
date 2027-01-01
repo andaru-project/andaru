@@ -482,6 +482,7 @@ func TestRealCoreCategories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.DNSSettings.Categories = "never" // an Update that Core starts by itself meanwhile would get the real archive
 	core := updatedCore(t, program, s, map[string]string{"ut1/mixed_adult": "adult.example\n"})
 	failures, err := core.Failures(t.Context())
 	if err != nil {
