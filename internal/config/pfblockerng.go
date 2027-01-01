@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -34,6 +35,7 @@ const (
 	pfblockerngFeedUnknown        msg.Key = "config.pfblockerng.feedUnknown"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
+	pfblockerngCrowdSecURL        msg.Key = "pfblockerng.check.crowdsecURL" // the sentence of Core's refusal
 	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngMirrorSignIn       msg.Key = "config.pfblockerng.mirrorSignIn"
@@ -612,6 +614,14 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			_, e1 := netip.ParsePrefix(h)
 			if a, e2 := netip.ParseAddr(h); e1 != nil && (e2 != nil || a.Zone() != "") {
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
+			}
+		}
+		// Whether the address is one that the bouncer takes is Core's check, made while CrowdSec is on. A username,
+		// password or query is refused here as well: with CrowdSec off nothing else looks at the address, and it is an
+		// ordinary setting, so a password in it would be in the history and in every backup.
+		if c := s.IPSettings.CrowdSec; c != nil {
+			if u, err := url.Parse(c.URL); err != nil || u.User != nil || u.RawQuery != "" {
+				bad("/pfblockerng/ipSettings/crowdsec/url", msg.New(pfblockerngCrowdSecURL))
 			}
 		}
 	}

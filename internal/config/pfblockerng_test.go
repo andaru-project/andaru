@@ -358,6 +358,11 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"CrowdSec without a key":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080"}}, settings + "/crowdsec", ""},
 		"CrowdSec without a URL":    {map[string]any{"crowdsec": map[string]any{"enabled": true, "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
 		"CrowdSec without a switch": {map[string]any{"crowdsec": map[string]any{"url": "http://c.example:8080", "key": map[string]any{"secret": "ck"}}}, settings + "/crowdsec", ""},
+		// Core checks the address only while CrowdSec is on; these two would be a password in the ordinary settings.
+		"a CrowdSec URL with a login, CrowdSec off": {map[string]any{"crowdsec": map[string]any{"enabled": false, "url": "http://u:p@c.example:8080", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with a query, CrowdSec off": {map[string]any{"crowdsec": map[string]any{"enabled": false, "url": "http://c.example:8080/?token=1", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
