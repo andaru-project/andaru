@@ -8034,7 +8034,7 @@
   "traffic.unknown.notApplied": "Cannot check pfBlockerNG list membership because this list has not been applied to the firewall yet.",
   "traffic.unknown.port": "Cannot decide whether this rule matches because the destination port is not known.",
   "traffic.unknown.redirectDynamic": "Cannot evaluate redirect because {segment} has no known live {family} address.",
-  "traffic.unknown.savedDiffers": "Cannot check pfBlockerNG list membership because the saved list differs from the applied configuration.",
+  "traffic.unknown.savedDiffers": "Cannot verify that the applied pfBlockerNG list matches the saved settings. If the settings are already applied, run a pfBlockerNG Update.",
   "traffic.unknown.setsUnknown": "Cannot check pfBlockerNG list membership because pfBlockerNG Core reported the set state as unknown.",
   "traffic.unknown.sourcePort": "Cannot decide whether this rule matches because the source port is not known.",
   "traffic.unknown.unreadable": "Cannot check pfBlockerNG list membership because the list could not be read.",
