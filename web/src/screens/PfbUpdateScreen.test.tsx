@@ -350,7 +350,7 @@ describe('PfbUpdateScreen', () => {
   it.each([
     ['UPDATE_RUNS', 'api.pfblockerng.runs', 'An Update is running already.'],
     ['APPLY_PENDING', 'api.pfblockerng.pending', /^An apply is in progress or waiting for confirmation\./],
-    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect. Add or enable a group and apply it first.'],
+    ['PFBLOCKERNG_OFF', 'api.pfblockerng.off', 'No group is in effect, nor a DNS setting that blocks by itself. Turn one on and apply it first.'],
   ])('explains a refused Update: %s', async (code, key, text) => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,

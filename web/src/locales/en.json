@@ -2525,7 +2525,7 @@
   "engine.api.notifications.unavailable": "Notifications are temporarily unavailable.",
   "engine.api.pfblockerng.catalogUnavailable": "The feeds catalog cannot be read. Feeds of your own can still be added.",
   "engine.api.pfblockerng.countriesUnavailable": "The list of countries that comes with pfBlockerNG cannot be read.",
-  "engine.api.pfblockerng.off": "No group is in effect. Add or enable a group and apply it first.",
+  "engine.api.pfblockerng.off": "No group is in effect, nor a DNS setting that blocks by itself. Turn one on and apply it first.",
   "engine.api.pfblockerng.pending": "An apply is in progress or waiting for confirmation. Wait for it to finish, or confirm it or roll it back first.",
   "engine.api.pfblockerng.runs": "An Update is running already.",
   "engine.api.pfblockerng.statusUnavailable": "pfBlockerNG's status is unavailable. Try again in a minute. System › Logs may say why.",
