@@ -54,6 +54,10 @@ func TestVPNIsUnknown(t *testing.T) {
 		cfg["virtualAddresses"] = list(map[string]any{"id": "vip_host", "name": "Host", "address": "2001:db8:1::70", "kind": "proxyNdp", "segment": "seg_wan", "hostSegment": "seg_dmz"})
 		return cfg
 	}
+	unlinked := func(cfg map[string]any) map[string]any {
+		cfg["segments"] = append(cfg["segments"].([]any), map[string]any{"id": "seg_off", "name": "Off", "zone": "zon_dmz"})
+		return cfg
+	}
 	pool := func(cfg map[string]any) map[string]any {
 		cfg["dhcp6"] = list(map[string]any{"id": "dh6_lan", "name": "LAN", "segment": "seg_lan", "prefixDelegation": map[string]any{"prefix": "fd42::/48"}})
 		return cfg
@@ -121,6 +125,9 @@ func TestVPNIsUnknown(t *testing.T) {
 		{"a DHCPv6 pool in a WireGuard peer's network", pool(with(peer("fd42::/32"))), fromLAN6("fd42::123"), false},
 		{"a DHCP client without an address, a wide network through WireGuard", with(peer("0.0.0.0/5")), packet{"seg_lan", "udp", "0.0.0.0", "255.255.255.255", 9999}, false},
 		{"from a tunnel with public addresses, seen on WAN", with(peer("198.18.7.0/24")), packet{"seg_wan", "tcp", "198.18.7.5", "203.0.113.2", 9999}, true},
+		{"from the internet, the longest network taken as a tunnel for it", with(peer("198.18.0.0/16")), packet{"seg_wan", "tcp", "198.18.0.5", "203.0.113.2", 9999}, false},
+		{"from a tunnel with public addresses, the shortest network", with(peer("198.18.0.0/17")), packet{"seg_wan", "tcp", "198.18.0.5", "203.0.113.2", 9999}, true},
+		{"from a tunnel, with a longer route to a segment without a link", unlinked(with(peer("10.77.0.0/16"), route("segment", "seg_off", "10.77.1.0/24"))), packet{"seg_lan", "tcp", "10.77.1.1", "1.1.1.1", 443}, true},
 		{"from a tunnel with shared addresses, seen on WAN", with(peer("100.64.0.0/24")), packet{"seg_wan", "tcp", "100.64.0.2", "203.0.113.2", 9999}, true},
 		{"from a WireGuard peer without routes", with(wireguard(map[string]any{"peers": list(map[string]any{"enabled": true, "routeAllowedIps": false, "allowedIps": []any{"10.78.0.0/16"}})})), packet{"seg_wan", "tcp", "10.78.1.1", "192.168.1.50", 443}, true},
 		{"from a route-based IPsec connection", with(ipsec(map[string]any{"mode": "route-based", "remoteSubnets": []any{"10.99.0.0/16"}})), packet{"seg_wan", "tcp", "10.99.1.1", "192.168.1.50", 443}, true},
