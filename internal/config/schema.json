@@ -10647,6 +10647,9 @@
             },
             "killStates": {
               "type": "boolean"
+            },
+            "log": {
+              "type": "boolean"
             }
           },
           "required": [

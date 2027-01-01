@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/metrics"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/pfblockerng/pfbtest"
 )
 
 func metricsAddonCatalog(t *testing.T) *addon.Catalog {
@@ -71,7 +74,7 @@ func TestAddonMetricLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	resources := addonResources(stateDir, t.TempDir(), func(context.Context, []string) ([]byte, error) { return nil, nil })
-	server := httptest.NewUnstartedServer(metricsLookups(h, resources))
+	server := httptest.NewUnstartedServer(metricsLookups(h, resources, http.NotFoundHandler()))
 	server.Listener = listener
 	server.Start()
 	defer server.Close()
@@ -120,5 +123,33 @@ func TestAddonMetricLookup(t *testing.T) {
 	seedLiveGeneration(t, stateDir, 2, "7") // stopped: the catalog still lists it
 	if _, err := lookup("stats", "/"); err == nil || !strings.Contains(err.Error(), "no such") {
 		t.Fatalf("not running: %v", err)
+	}
+}
+
+// The metrics listener gets Core's text as it is while Core runs, and a failure while it does not.
+func TestPfbMetrics(t *testing.T) {
+	const text = "# TYPE pfblockerng_metrics_source_up gauge\npfblockerng_metrics_source_up{source=\"pfctl\"} 1\n"
+	core := pfbtest.New(t)
+	core.Answer["GetMetrics"] = text
+	server := httptest.NewUnstartedServer(metricsLookups(http.NotFoundHandler(), http.NotFoundHandler(), pfbMetrics(pfblockerng.Client{Socket: core.Socket})))
+	socket := filepath.Join(t.TempDir(), "engine.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	client := metrics.NewEngineClient(socket)
+	if got, err := client.PfBlockerNG(t.Context()); err != nil || string(got) != text {
+		t.Fatalf("Core runs: %q %v", got, err)
+	}
+	core.Stop()
+	if got, err := client.PfBlockerNG(t.Context()); err == nil {
+		t.Fatalf("Core does not run: %q", got)
+	}
+	core.Start(t)
+	if got, err := client.PfBlockerNG(t.Context()); err != nil || string(got) != text {
+		t.Fatalf("Core runs again: %q %v", got, err)
 	}
 }

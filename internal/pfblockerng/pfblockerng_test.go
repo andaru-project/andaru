@@ -149,6 +149,9 @@ func TestRevision(t *testing.T) {
 	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
 		t.Error("the revision depends on more than the configuration")
 	}
+	if revision(strings.Replace(declaration, `"id":"ipl_1"`, `"log":true,"id":"ipl_1"`, 1), secrets) != was {
+		t.Error("a list's log, which is the firewall's alone, starts an Update")
+	}
 	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "a line of a Custom List": {"198.51.100.0", "198.51.101.0"}, "an entry": {"AS64500", "AS64501"}} {
 		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
 			t.Errorf("the revision does not follow %s", what)
@@ -1238,6 +1241,9 @@ func TestRealCoreExempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	core := updatedCore(t, program, s, map[string]string{"BR": "198.51.100.0/24\n203.0.113.0/24\n", "DE": "203.0.113.128/25\n"})
+	if text, err := core.Metrics(t.Context()); err != nil || !strings.Contains(string(text), "\npfblockerng_metrics_source_up{") {
+		t.Errorf("metrics: %q %v", text, err)
+	}
 	blocked := []string{"pfB_Allow_v4", "pfB_Block_v4", "pfB_Count_v4", "pfB_Deny_Aggregated_v4", "pfB_Join_v4", "pfB_Narrow_v4", "pfB_Own_v4"}
 	opened := []string{"pfB_Allow_v4", "pfB_Count_v4", "pfB_Own_v4"}
 	for address, want := range map[string][]string{

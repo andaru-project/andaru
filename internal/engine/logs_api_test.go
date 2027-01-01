@@ -70,7 +70,7 @@ func TestLogsAPI(t *testing.T) {
 	if rec := get("?source=firewall"); !strings.Contains(rec.Body.String(), `"items":[`) || strings.Contains(rec.Body.String(), "nextCursor") {
 		t.Fatalf("firewall page %s", rec.Body)
 	}
-	if limit != defaultLogsLimit || !slices.Contains(args, "--namespace=firewall") || !slices.Contains(args, "--unit=andaru-firewall-log.service") {
+	if limit != defaultLogsLimit || !slices.Equal(args[len(args)-len(logSources["firewall"]):], logSources["firewall"]) {
 		t.Errorf("firewall args %q limit %d", args, limit)
 	}
 	// DNS is in two journals, told apart by the fields of its entries.
@@ -159,8 +159,13 @@ func TestLogsFirewallFields(t *testing.T) {
 			`{"action":"drop","rule":"policy:input","direction":"input","protocol":"UDP","sourcePort":0,"destinationPort":0}`},
 		"a packet cut short": {`,"ANDARU_ACTION":"drop","ANDARU_RULE":"policy:input","ANDARU_DIRECTION":"input","ANDARU_DEVICE":"ens18"`,
 			`{"action":"drop","rule":"policy:input","direction":"input","interfaceIn":"ens18"}`},
-		"lost packets": {`,"ANDARU_LOST":"12"`, `{"lost":12}`},
-		"no fields":    {``, ``},
+		"a packet that a list's rule for arriving traffic blocked": {`,"PFB_ACTION":"block","PFB_REPEAT":"0","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Abuse_v4","PFB_FEED":"ET_Block_v4","PFB_ENTRY":"198.51.100.0/24","PFB_CLIENT_NAME":"nas","PFB_DIRECTION":"in","PFB_INTERFACE":"ens18","PFB_DEVICE":"ens18","PFB_PROTOCOL":"TCP","PFB_SOURCE":"198.51.100.7","PFB_DESTINATION":"203.0.113.9","PFB_SOURCE_PORT":"40000","PFB_DESTINATION_PORT":"22"`,
+			`{"action":"drop","rule":"ipl_1","list":"pfB_Abuse_v4","feed":"ET_Block_v4","entry":"198.51.100.0/24","client":"nas","interface":"ens18","source":"198.51.100.7","destination":"203.0.113.9","protocol":"TCP","sourcePort":40000,"destinationPort":22}`},
+		"one that a list's rule for leaving traffic blocked": {`,"PFB_ACTION":"block","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Abuse_v4","PFB_DIRECTION":"out"`, `{"action":"reject","rule":"ipl_1","list":"pfB_Abuse_v4"}`},
+		"one that a list allowed":                            {`,"PFB_ACTION":"permit","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Office_v4","PFB_DIRECTION":"in"`, `{"action":"accept","rule":"ipl_1","list":"pfB_Office_v4"}`},
+		"one that a list matched":                            {`,"PFB_ACTION":"match","PFB_RULE":"ipl_1","PFB_LIST":"pfB_Seen_v6","PFB_DIRECTION":"out","PFB_PROTOCOL":"ICMPV6"`, `{"action":"match","rule":"ipl_1","list":"pfB_Seen_v6","protocol":"ICMPv6"}`},
+		"lost packets":                                       {`,"ANDARU_LOST":"12"`, `{"lost":12}`},
+		"no fields":                                          {``, ``},
 	} {
 		t.Run(name, func(t *testing.T) {
 			entries, _, err := parseJournalJSON(strings.NewReader(line+c.fields+"}\n"), 1)
@@ -182,8 +187,8 @@ func TestLogsFirewallFields(t *testing.T) {
 	}
 }
 
-// The firewall log's filters are matches on its journal's fields, all of which must hold; an address matches as source or
-// as destination.
+// The firewall log is what two programs write to its journal, and journald's count of what it dropped of theirs. All
+// filters must hold for an entry of either; an address matches as source or as destination.
 func TestLogsFirewallFilters(t *testing.T) {
 	orig := readJournal
 	t.Cleanup(func() { readJournal = orig })
@@ -200,30 +205,69 @@ func TestLogsFirewallFilters(t *testing.T) {
 		h.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/logs?"+query, nil), authz.LogsRead))
 		return rec
 	}
-	unit := "--unit=andaru-firewall-log.service"
+	packet := func(unit, prefix, action, rule, source, port string, more ...string) map[string]string {
+		fields := map[string]string{"_SYSTEMD_UNIT": unit, prefix + "ACTION": action, prefix + "RULE": rule, prefix + "SOURCE": source, prefix + "DESTINATION": "2001:db8::9", prefix + "DESTINATION_PORT": port}
+		for i := 0; i < len(more); i += 2 {
+			fields[more[i]] = more[i+1]
+		}
+		return fields
+	}
+	const reader, core = "andaru-firewall-log.service", "pfblockerng-core.service"
+	entries := map[string]map[string]string{
+		"rule drops":     packet(reader, "ANDARU_", "drop", "rul_1a-2b", "2001:db8::7", "22"),
+		"rule accepts":   packet(reader, "ANDARU_", "accept", "rul_2", "2001:db8::8", "443"),
+		"rule rejects":   packet(reader, "ANDARU_", "reject", "rul_3", "2001:db8::8", "0"),
+		"forward":        packet(reader, "ANDARU_", "translate", "pfw_1", "2001:db8::8", "80"),
+		"policy":         packet(reader, "ANDARU_", "drop", "policy:input", "2001:db8::8", "23"),
+		"list drops":     packet(core, "PFB_", "block", "ipl_1", "2001:db8::7", "22", "PFB_DIRECTION", "in"),
+		"list rejects":   packet(core, "PFB_", "block", "ipl_1", "2001:db8::8", "443", "PFB_DIRECTION", "out"),
+		"list allows":    packet(core, "PFB_", "permit", "ipl_2", "2001:db8::8", "443", "PFB_DIRECTION", "in"),
+		"list matches":   packet(core, "PFB_", "match", "ipl_3", "2001:db8::8", "443", "PFB_DIRECTION", "in"),
+		"reader dropped": {"_UID": "0", "_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": reader},
+		"Core dropped":   {"_UID": "0", "_SYSTEMD_UNIT": "systemd-journald@firewall.service", "OBJECT_SYSTEMD_UNIT": core},
+		"another's":      packet("forger.service", "ANDARU_", "drop", "rul_1a-2b", "2001:db8::7", "22"),
+		"another's list": packet("forger.service", "PFB_", "block", "ipl_1", "2001:db8::7", "22", "PFB_DIRECTION", "in"),
+	}
 	for query, want := range map[string][]string{
-		"action=drop":           {"ANDARU_ACTION=drop"},
-		"port=22":               {"ANDARU_DESTINATION_PORT=22"},
-		"port=0":                {"ANDARU_DESTINATION_PORT=0"},
-		"rule=policy:input":     {"ANDARU_RULE=policy:input"},
-		"rule=rul_1a-2b":        {"ANDARU_RULE=rul_1a-2b"},
-		"address=198.51.100.7":  {"ANDARU_SOURCE=198.51.100.7", "+", "ANDARU_DESTINATION=198.51.100.7"},
-		"address=2001:DB8:0::7": {"ANDARU_SOURCE=2001:db8::7", "+", "ANDARU_DESTINATION=2001:db8::7"}, // as the log writes it
-		"action=accept&address=192.0.2.1&port=443&rule=rul_1&limit=5&cursor=s%3D9": {
-			"ANDARU_ACTION=accept", "ANDARU_DESTINATION_PORT=443", "ANDARU_RULE=rul_1", "ANDARU_SOURCE=192.0.2.1", "+",
-			"ANDARU_ACTION=accept", "ANDARU_DESTINATION_PORT=443", "ANDARU_RULE=rul_1", "ANDARU_DESTINATION=192.0.2.1"},
+		"":                       {"Core dropped", "forward", "list allows", "list drops", "list matches", "list rejects", "policy", "reader dropped", "rule accepts", "rule drops", "rule rejects"},
+		"&action=drop":           {"list drops", "policy", "rule drops"},
+		"&action=reject":         {"list rejects", "rule rejects"},
+		"&action=accept":         {"list allows", "rule accepts"},
+		"&action=translate":      {"forward"},
+		"&action=match":          {"list matches"},
+		"&port=22":               {"list drops", "rule drops"},
+		"&port=0":                {"rule rejects"},
+		"&rule=policy:input":     {"policy"},
+		"&rule=rul_1a-2b":        {"rule drops"},
+		"&rule=ipl_1":            {"list drops", "list rejects"},
+		"&address=2001:DB8:0::7": {"list drops", "rule drops"}, // as the log writes it
+		"&address=2001:db8::9":   {"forward", "list allows", "list drops", "list matches", "list rejects", "policy", "rule accepts", "rule drops", "rule rejects"},
+		"&action=accept&address=2001:db8::8&port=443&rule=ipl_2&limit=5&cursor=s%3D9": {"list allows"},
+		"&action=accept&address=2001:db8::7&port=443&rule=ipl_2":                      nil,
+		"&action=match&address=2001:db8::9&port=22":                                   nil,
 	} {
-		if rec := get("source=firewall&" + query); rec.Code != http.StatusOK || rec.Body.String() != "{\"items\":[]}\n" {
+		if rec := get("source=firewall" + query); rec.Code != http.StatusOK || rec.Body.String() != "{\"items\":[]}\n" {
 			t.Errorf("%s: %d %s", query, rec.Code, rec.Body)
 		}
-		if i := slices.Index(args, unit); i < 0 || !slices.Equal(args[i+1:], want) {
-			t.Errorf("%s: args %q, want %q after the unit", query, args, want)
+		i := slices.Index(args, "--namespace=firewall")
+		if i < 0 {
+			t.Fatalf("%s: args %q read another journal", query, args)
+		}
+		var got []string
+		for name, fields := range entries {
+			if journalMatch(t, args[i+1:], fields) {
+				got = append(got, name)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: shows %q, want %q", query, got, want)
 		}
 	}
 	for _, query := range []string{"source=firewall&action=block", "source=firewall&action=--help", "source=firewall&address=--file=/etc/shadow",
 		"source=firewall&address=192.0.2.0/24", "source=firewall&address=fe80::1%25eth0", "source=firewall&address=phone", "source=firewall&port=-1",
 		"source=firewall&port=022", "source=firewall&port=65536", "source=firewall&port=ssh", "source=firewall&rule=--all", "source=firewall&rule=rul_1%0Ab",
-		"source=firewall&rule=%2B", "source=firewall&rule=", "source=firewall&port=1&port=2", "source=dns&action=drop", "source=andaru&address=192.0.2.1"} {
+		"source=firewall&rule=%2B", "source=firewall&action=permit", "source=firewall&rule=", "source=firewall&port=1&port=2", "source=dns&action=drop", "source=andaru&address=192.0.2.1"} {
 		if rec := get(query); rec.Code != http.StatusBadRequest || args != nil {
 			t.Errorf("%s: %d %s, args %q", query, rec.Code, rec.Body, args)
 		}
@@ -279,10 +323,12 @@ func TestLogsRuleNames(t *testing.T) {
 	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); !slices.Equal(got, []string{"Allow LAN out", "Web server", "", ""}) {
 		t.Errorf("names %q", got)
 	}
-	if !slices.ContainsFunc(args, func(a string) bool {
-		return strings.HasPrefix(a, "--output-fields=") && strings.Contains(a, ",ANDARU_ACTION,") && strings.Contains(a, ",ANDARU_RULE,")
-	}) {
-		t.Errorf("args %q ask for no firewall fields", args)
+	asked := strings.Split(args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--output-fields=") })], ",")
+	for _, field := range []string{"ANDARU_ACTION", "ANDARU_RULE", "PFB_ACTION", "PFB_RULE", "PFB_LIST", "PFB_FEED", "PFB_ENTRY", "PFB_CLIENT_NAME", "PFB_DIRECTION",
+		"PFB_DEVICE", "PFB_SOURCE", "PFB_DESTINATION", "PFB_PROTOCOL", "PFB_SOURCE_PORT", "PFB_DESTINATION_PORT"} {
+		if !slices.Contains(asked, field) {
+			t.Errorf("args %q do not ask for %s", args, field)
+		}
 	}
 	saved = map[string]string{"rul_1": "LAN to anywhere"}
 	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); got[0] != "LAN to anywhere" {
@@ -297,7 +343,7 @@ func TestLogsRuleNames(t *testing.T) {
 		t.Errorf("names without a store: %q", got)
 	}
 	// Any program may put such fields into the main journal, so they are the firewall log's alone.
-	if names("andaru", authz.LogsRead); slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "ANDARU_") }) {
+	if names("andaru", authz.LogsRead); slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "ANDARU_") || strings.Contains(a, "PFB_") }) {
 		t.Errorf("args %q ask another source for the firewall's fields", args)
 	}
 }
@@ -389,11 +435,16 @@ func TestLogsDNSCrashReporters(t *testing.T) {
 }
 
 // journalMatch is journalctl(1)'s reading of matches: a field's values are alternatives, an entry matches every field
-// named, and "+" separates alternatives.
+// named, and "+" separates alternatives. Of units, which hold for all of them, it knows a unit's own entries and root's about it.
 func journalMatch(t *testing.T, matches []string, fields map[string]string) bool {
 	t.Helper()
 	groups := []map[string][]string{{}}
+	var units []string
 	for _, m := range matches {
+		if unit, ok := strings.CutPrefix(m, "--unit="); ok {
+			units = append(units, unit)
+			continue
+		}
 		if m == "+" {
 			groups = append(groups, map[string][]string{})
 			continue
@@ -404,6 +455,9 @@ func journalMatch(t *testing.T, matches []string, fields map[string]string) bool
 		}
 		g := groups[len(groups)-1]
 		g[field] = append(g[field], value)
+	}
+	if units != nil && !slices.Contains(units, fields["_SYSTEMD_UNIT"]) && (fields["_UID"] != "0" || !slices.Contains(units, fields["OBJECT_SYSTEMD_UNIT"])) {
+		return false
 	}
 	return slices.ContainsFunc(groups, func(g map[string][]string) bool {
 		for field, values := range g {

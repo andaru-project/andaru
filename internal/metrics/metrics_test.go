@@ -204,7 +204,7 @@ const addonsLine = "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its
 func TestMethodsPathsAndIndex(t *testing.T) {
 	h := Handler(Config{Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
 	w := get(t, h, "GET", "/", nil)
-	if w.Code != 200 || w.Body.String() != "Andaru metrics\n"+addonsLine || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+	if w.Code != 200 || w.Body.String() != "Andaru metrics\n/metrics  pfBlockerNG's metrics\n"+addonsLine || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		t.Fatalf("index without node metrics: %d %q", w.Code, w.Body)
 	}
 	if w := get(t, h, "HEAD", "/", nil); w.Code != 200 {
@@ -213,13 +213,13 @@ func TestMethodsPathsAndIndex(t *testing.T) {
 	if w := get(t, h, "POST", "/", nil); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
 		t.Fatalf("POST /: %d %q", w.Code, w.Header())
 	}
-	for _, path := range []string{"/metrics", "/nothing", "/addons"} {
+	for _, path := range []string{"/nothing", "/addons"} {
 		if w := get(t, h, "GET", path, nil); w.Code != 404 {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
 	h = Handler(Config{NodeExporter: true, Auth: Auth{Method: "none"}}, "", addonStub{}, quiet)
-	if w := get(t, h, "GET", "/", nil); w.Body.String() != "Andaru metrics\n/metrics  the host's metrics, from node_exporter\n"+addonsLine {
+	if w := get(t, h, "GET", "/", nil); w.Body.String() != "Andaru metrics\n/metrics  the host's metrics, from node_exporter, and pfBlockerNG's\n"+addonsLine {
 		t.Fatalf("index with node metrics: %q", w.Body)
 	}
 	if w := get(t, h, "DELETE", "/metrics", nil); w.Code != 405 || w.Header().Get("Allow") != "GET, HEAD" {
@@ -286,7 +286,7 @@ func TestServeTLS(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	client.CloseIdleConnections()
-	if resp.StatusCode != 200 || string(body) != "Andaru metrics\n"+addonsLine || resp.TLS == nil {
+	if resp.StatusCode != 200 || string(body) != "Andaru metrics\n/metrics  pfBlockerNG's metrics\n"+addonsLine || resp.TLS == nil {
 		t.Fatalf("%d %q", resp.StatusCode, body)
 	}
 	s.stop()

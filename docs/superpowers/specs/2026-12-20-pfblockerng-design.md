@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, and slices 5 and 6 are built.
+Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, and slices 5 to 8 are built.
 
 ## Decision
 
@@ -176,6 +176,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` or `exempt` |
 | `cidrLimit` | `cidrLimit` | Of an IPv4 list only, with any action but `exempt`: the widest network its feeds may bring, 1 to 32, in place of `cidrLimitV4` (below). Left out: that one |
 | `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below). An `exempt` list takes no `false` |
+| `log` | None: Andaru's own | Whether the list's rules log what they match. Left out: no, as with Andaru's own rules, since the internet's constant noise would fill the log of an inbound list. An `exempt` list takes no `true`, and an `alias` list has no rule that could log |
 | `entries` | `entries` | In order, each with a `kind` (`feed`, `country`, `asn`), a `ref` (the ID of a feed of the list's family, a two-letter code, or a number such as `AS64496`) and `enabled` |
 
 The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
@@ -554,8 +555,8 @@ the script.
   keeps them, and a new list given a deleted one's name starts from nothing. Its refusals
   count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
   ID and count in the set's counter alone.
-- **Each list with a rule has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
-  from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
+- **Each list with a rule has the rule options it has on pfSense:** protocol, ports, the other side's addresses, the interfaces
+  and whether it logs. They are in Andaru's configuration, as Core does not know them.
 - **A rule's `addresses` and `ports` are compared with the packet after NAT,** as those of own rules are: an inbound rule
   for a forwarded port names the internal address and port. Source NAT comes later, so an outbound rule names the sender's own
   address.
@@ -582,7 +583,7 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
 - With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
   accepted is dropped by the default policy anyway. It still counts, and it still refuses the firewall's own
   outgoing traffic. The page says beside the setting what is filtered and what is not; it does not mention the counting.
-- Match rules only count, and log from slice 8 on, so they stand first with every setting.
+- Match rules only count, and log when that is on, so they stand first with every setting.
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 
@@ -812,9 +813,20 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   units. Both names join `AndaruServices`, so that the Logs page and the forwarding have them with Andaru's own.
 - Core writes firewall entries to the `firewall` journal namespace and DNS entries to a new `dns` namespace, as designed
   in [log spaces](2026-12-19-log-spaces-design.md). The Logs page and the forwarding read both.
-- The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
-- The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
-  node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
+- The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1. The log
+  prefix names the action, the set, the side and the list's ID. A packet is logged by each Match list that matches it, and
+  once by the list that decides on it.
+- An entry has the feed and the entry of it that held the address when the packet came, from Core. The page calls a list by the name it
+  has now, as it does a rule, and a deleted one by its set's. Core says `block` for what the list's rule drops (inbound) and
+  for what it rejects (outbound). The API tells them apart by the entry's `PFB_DIRECTION`.
+- **The names of clients** are in the platform document, those of static leases and DHCP clients, so entries have them only
+  while a DNS service is configured (Core keeps the last ones until it restarts when that is removed). Interfaces have none there: the page names them itself.
+- **Losses:** events that the kernel, the Outpost or Core drops in a flood are counted in Core's own messages (the source
+  Andaru), not in the firewall log; what comes while the Outpost does not run is counted nowhere. What journald's rate limit drops shows there, as for Andaru's rules.
+- The metrics listener adds pfBlockerNG's metrics to `/metrics`, as it is a part of the firewall (owner, 2026-12-31). The
+  engine asks Core on each scrape. When Core does not answer, node_exporter's are served alone, and with node
+  metrics off the answer is 502. The unit list of node_exporter's systemd collector gets both services then: it is a
+  text of its own in the rendered files.
 - A program that a check finds down, and another at least 30 s later still does, although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its

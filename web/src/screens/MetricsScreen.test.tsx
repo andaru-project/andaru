@@ -150,7 +150,7 @@ describe('metricsEdit', () => {
       'http://192.168.10.1:9100/metrics', 'http://[fd00::1]:9100/metrics', 'http://192.168.10.5:9100/metrics',
     ]);
     expect(metricsUrls({ ...stored, certificate: 'crt_1', port: 9443 }, snapshot.value.segments, vips)[0]).toBe('https://192.168.10.1:9443/metrics');
-    expect(metricsUrls({ ...stored, nodeExporter: false }, snapshot.value.segments, vips)).toEqual([]);
+    expect(metricsUrls({ ...stored, nodeExporter: false }, snapshot.value.segments, vips)).toEqual(metricsUrls(stored, snapshot.value.segments, vips));
     expect(metricsUrls({ ...stored, enabled: false }, snapshot.value.segments, vips)).toEqual([]);
   });
 
@@ -424,7 +424,7 @@ describe('MetricsScreen', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'monitor (192.168.10.5/32)' })));
   });
 
-  it('keeps listing add-on metrics and the run-time list while node metrics are off', async () => {
+  it('keeps listing every URL and the run-time list while node metrics are off', async () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, nodeExporter: false } },
@@ -432,8 +432,7 @@ describe('MetricsScreen', () => {
     });
     renderMetrics(addonCaps);
 
-    expect(await screen.findByText('Node metrics are off: only add-on metrics are served.')).toBeInTheDocument();
-    expect(screen.queryByText('http://192.168.10.1:9100/metrics')).not.toBeInTheDocument();
+    expect(await screen.findByText('http://192.168.10.1:9100/metrics')).toBeVisible();
     expect(screen.getByText('This segment answers on the addresses it takes at run time:')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add-on metrics' }));
     await waitFor(() => expect(screen.getByText('http://192.168.10.1:9100/addons/stats/metrics')).toBeVisible());
@@ -496,7 +495,7 @@ describe('MetricsScreen', () => {
     expect(screen.getByText('http://192.168.10.1:9100/addons/metrics')).toBeInTheDocument();
   });
 
-  it('lists add-on paths alone when no address is fixed', async () => {
+  it('lists paths alone when no address is fixed', async () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, segments: ['seg_wan'], virtualAddresses: [] } },
@@ -505,6 +504,7 @@ describe('MetricsScreen', () => {
     renderMetrics(addonCaps);
 
     expect(await screen.findByText('No segment or virtual address has a fixed address, so only paths can be listed.')).toBeInTheDocument();
+    expect(screen.getByText('/metrics')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Add-on metrics' }));
     await waitFor(() => expect(screen.getByText('/addons/metrics')).toBeVisible());
     expect(screen.getByText('/addons/stats/metrics')).toBeInTheDocument();

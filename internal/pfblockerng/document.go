@@ -45,6 +45,8 @@ type IPList struct {
 	// CIDRLimit is an IPv4 list's own widest network; 0 is the settings'.
 	CIDRLimit  int   `json:"cidrLimit"`
 	KillStates *bool `json:"killStates"` // nil is true
+	// Log is the administrator's part, as a ListRule is: the firewall's rules log, and Core does not know it.
+	Log bool `json:"log"`
 }
 
 // familyDNS is the family of the feeds of DNS lists, as Core names their projection. The declaration does not state it.

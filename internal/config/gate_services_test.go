@@ -71,7 +71,7 @@ func TestGateServicesSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("jq", "-c", "--arg", "wan_mac", "52:54:00:41:4e:02", "--arg", "ca", caID, "--arg", "cert", certID, "--arg", "tls_crypt", tlsCryptID,
-		"--arg", "psk", "0123456789abcdef", "--arg", "rule", s.Config.Rules[0].ID, "--arg", "refused", "8099", "--argjson", "management", string(management), string(program), file).CombinedOutput()
+		"--arg", "psk", "0123456789abcdef", "--arg", "rule", s.Config.Rules[0].ID, "--arg", "refused", "8099", "--arg", "wan_client", "198.51.100.4", "--argjson", "management", string(management), string(program), file).CombinedOutput()
 	if err != nil {
 		t.Fatalf("jq: %v: %s", err, out)
 	}
@@ -90,6 +90,7 @@ func TestGateServicesSave(t *testing.T) {
 		"log forwarding": c.Logs != nil && c.Logs.Forwarding != nil && c.Logs.Forwarding.Enabled,
 		"default policy": c.Logs != nil && c.Logs.Firewall != nil && c.Logs.Firewall.DefaultPolicy,
 		"logged rule":    c.Rules[0].Log && c.Rules[0].Action == "reject",
+		"logged list":    len(c.PfBlockerNG.IPLists) == 1 && c.PfBlockerNG.IPLists[0].Log,
 	} {
 		if !on {
 			t.Errorf("%s is not on", name)

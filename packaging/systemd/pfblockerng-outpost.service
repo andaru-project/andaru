@@ -13,9 +13,10 @@ Group=pfb-outpost
 SupplementaryGroups=pfb-api
 # Admits Core alone, by its number in sysusers.d. The folder of local feeds, from tmpfiles.d, is the administrator's to
 # fill: a file:///var/lib/andaru/pfblockerng/feeds/ URL names a file directly in it that everybody may read.
+# --log-group: the netlink group that the lists' rules log to (internal/render, listPrefix); the firewall log's reader has 1.
 ExecStart=/usr/lib/pfblockerng/bin/pfb_nft_outpost \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock --core-uid 195 --core-socket /run/pfblockerng-core/api.sock \
-    --set-dir /var/lib/andaru/pfblockerng/sets --feed-local-dir /var/lib/andaru/pfblockerng/feeds
+    --log-group 2 --set-dir /var/lib/andaru/pfblockerng/sets --feed-local-dir /var/lib/andaru/pfblockerng/feeds
 # The socket's directory, from tmpfiles.d.
 ReadWritePaths=/run/pfblockerng-outpost
 StateDirectory=andaru/pfblockerng/sets
@@ -24,7 +25,7 @@ UMask=0077
 Restart=always
 RestartSec=5s
 NoNewPrivileges=yes
-# The Outpost fills the sets over netlink with it, reads them and their counters with nft, and ends connections.
+# The Outpost fills the sets over netlink with it, reads them and their counters with nft, reads the log group, and ends connections.
 CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 RestrictAddressFamilies=AF_UNIX AF_NETLINK

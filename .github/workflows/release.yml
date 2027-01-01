@@ -191,7 +191,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
-          merge-multiple: true
+          path: ${{ runner.temp }}/digests
 
       - name: Install cosign
         run: |
@@ -217,7 +217,7 @@ jobs:
           printf '%s\n' "$TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           podman manifest create andaru:index
           for arch in amd64 arm64; do
-            podman manifest add andaru:index "docker://$IMAGE@$(cat "digest-$arch")"
+            podman manifest add andaru:index "docker://$IMAGE@$(cat "$RUNNER_TEMP/digests/digest-$arch/digest-$arch")"
           done
           # The index goes up under a staging tag nothing follows; its digest is what gets signed.
           podman manifest push --all --digestfile digest andaru:index "docker://$IMAGE:staging-$VERSION"
@@ -227,7 +227,7 @@ jobs:
           # The key in the image must verify what boxes will pull.
           cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$digest" >/dev/null
           for arch in amd64 arm64; do
-            cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$(cat "digest-$arch")" >/dev/null
+            cosign verify --new-bundle-format=false --key image/cosign.pub "$IMAGE@$(cat "$RUNNER_TEMP/digests/digest-$arch/digest-$arch")" >/dev/null
           done
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
@@ -462,7 +462,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: netplane-digest-*
-          merge-multiple: true
+          path: ${{ runner.temp }}/digests
 
       - name: Install cosign
         run: |
@@ -488,7 +488,7 @@ jobs:
             short=${pair%%=*} image=${pair#*=}
             podman manifest create "$short:index"
             for arch in amd64 arm64; do
-              podman manifest add "$short:index" "docker://$image@$(cat "$short-digest-$arch")"
+              podman manifest add "$short:index" "docker://$image@$(cat "$RUNNER_TEMP/digests/netplane-digest-$arch/$short-digest-$arch")"
             done
             # The index goes up under a staging tag nothing follows; its digest is what gets signed: a tag can move.
             podman manifest push --all --digestfile digest "$short:index" "docker://$image:staging-$VERSION"
@@ -498,7 +498,7 @@ jobs:
             # The published key must verify what users pull.
             cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$digest" >/dev/null
             for arch in amd64 arm64; do
-              cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$(cat "$short-digest-$arch")" >/dev/null
+              cosign verify --new-bundle-format=false --key image/cosign.pub "$image@$(cat "$RUNNER_TEMP/digests/netplane-digest-$arch/$short-digest-$arch")" >/dev/null
             done
             echo "$short=$digest" >>"$GITHUB_OUTPUT"
           done
@@ -532,7 +532,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
-          merge-multiple: true
+          path: ${{ runner.temp }}/digests
 
       - name: Install xorriso
         run: |
@@ -556,7 +556,8 @@ jobs:
           tag=stable
           [ "$PRERELEASE" != true ] || tag=next
           # Fails for an ISO of 2 GiB or more, which a release cannot hold.
-          sh image/iso/build.sh "$IMAGE" "$tag" "$(cat "digest-$ARCH")" "$ISO_ARCH" "$(cat digest-amd64)" "$INDEX" \
+          sh image/iso/build.sh "$IMAGE" "$tag" "$(cat "$RUNNER_TEMP/digests/digest-$ARCH/digest-$ARCH")" "$ISO_ARCH" \
+            "$(cat "$RUNNER_TEMP/digests/digest-amd64/digest-amd64")" "$INDEX" \
             "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso"
           # Read back from the ISO: a release has it beside the ISO too.
           xorriso -osirrox on -indev "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso" \
@@ -600,7 +601,6 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: iso-notice-*
-          merge-multiple: true
           path: ${{ runner.temp }}/notices
 
       - name: Archive the source RPMs
@@ -613,7 +613,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends rpm
           mkdir "$RUNNER_TEMP/sources"
           sh scripts/ci/source-rpms.sh "$RUNNER_TEMP/sources/andaru-$VERSION-sources.tar" \
-            "$RUNNER_TEMP/notices/andaru-$VERSION-x86_64-SOURCES.txt" "$RUNNER_TEMP/notices/andaru-$VERSION-aarch64-SOURCES.txt"
+            "$RUNNER_TEMP/notices/iso-notice-x86_64/andaru-$VERSION-x86_64-SOURCES.txt" "$RUNNER_TEMP/notices/iso-notice-aarch64/andaru-$VERSION-aarch64-SOURCES.txt"
           ls -l "$RUNNER_TEMP/sources" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Keep the archive
@@ -720,22 +720,20 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: iso-*
-          merge-multiple: true
-          path: dist
+          path: ${{ runner.temp }}/files
 
       - name: Collect the source RPMs
         if: needs.version.outputs.prerelease == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sources
-          path: dist
+          path: ${{ runner.temp }}/files/sources
 
       - name: Collect the Netplane binaries and their licenses
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: netplane-bin-*
-          merge-multiple: true
-          path: dist
+          path: ${{ runner.temp }}/files
 
       - name: Install cosign
         run: |
@@ -746,7 +744,6 @@ jobs:
           sudo install -m 0755 cosign /usr/local/bin/cosign
 
       - name: Sum and sign
-        working-directory: dist
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -754,20 +751,26 @@ jobs:
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: |
           set -eu
-          set -- "andaru-$VERSION-x86_64.iso" "andaru-$VERSION-aarch64.iso" \
-            "andaru-$VERSION-x86_64-SOURCES.txt" "andaru-$VERSION-aarch64-SOURCES.txt" \
-            "netplane-$VERSION-linux-amd64" "netplane-$VERSION-linux-arm64" \
-            "netplane-$VERSION-linux-amd64-licenses.tar.gz" "netplane-$VERSION-linux-arm64-licenses.tar.gz"
+          mkdir "$RUNNER_TEMP/dist"
+          # Only the files that a job is to give, each from that job's own folder.
+          cd "$RUNNER_TEMP/files"
+          for arch in x86_64 aarch64; do
+            mv "iso-$arch/andaru-$VERSION-$arch.iso" "iso-notice-$arch/andaru-$VERSION-$arch-SOURCES.txt" "$RUNNER_TEMP/dist"
+          done
+          for arch in amd64 arm64; do
+            mv "netplane-bin-$arch/netplane-$VERSION-linux-$arch" "netplane-bin-$arch/netplane-$VERSION-linux-$arch-licenses.tar.gz" "$RUNNER_TEMP/dist"
+          done
           # A release without them fails here, on the pattern itself.
-          [ "$PRERELEASE" = true ] || set -- "$@" "andaru-$VERSION-sources.tar."*
+          [ "$PRERELEASE" = true ] || mv "sources/andaru-$VERSION-sources.tar."[0-9][0-9] "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/dist"
+          set -- *
           sha256sum "$@" >SHA256SUMS
           # Without a signing config, which would make the release need Sigstore's timestamp server too.
           cosign sign-blob --yes --use-signing-config=false --key env://COSIGN_PRIVATE_KEY --bundle SHA256SUMS.cosign.bundle SHA256SUMS
           # The published key must verify what users download.
-          cosign verify-blob --key ../image/cosign.pub --bundle SHA256SUMS.cosign.bundle SHA256SUMS
+          cosign verify-blob --key "$GITHUB_WORKSPACE/image/cosign.pub" --bundle SHA256SUMS.cosign.bundle SHA256SUMS
 
       - name: Publish the release
-        working-directory: dist
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -776,13 +779,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
+          cd "$RUNNER_TEMP/dist"
           # Releases are immutable once published: a rerun after that has nothing left to do.
           if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null)" = false ]; then
             echo "$TAG is already published"
             exit 0
           fi
           # On its own line, so that a failure stops the job.
-          notes=$(sh ../scripts/ci/release-notes.sh "$VERSION")
+          notes=$(sh "$GITHUB_WORKSPACE/scripts/ci/release-notes.sh" "$VERSION")
           notes="$notes
 
           Where the source code of the programs in the image and the ISOs is: \`andaru-$VERSION-<architecture>-SOURCES.txt\` below, and [Source code](https://github.com/$GH_REPO/blob/$TAG/docs/source-code.md)."

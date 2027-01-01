@@ -183,13 +183,17 @@ except (ConnectionRefusedError, PermissionError, OSError) as e: print(type(e).__
 	}
 }
 
-// Every golden with lists is a script nft takes, as are the fixtures without them.
+// Every golden with lists is a script nft takes, with the lists' logs too, as are the fixtures without them.
 func TestListsFilterLoads(t *testing.T) {
 	l := newLab(t)
 	for _, name := range []string{"nat-port-forwards", "ipsec", "filter-acme-http01"} {
 		for _, place := range []ListPlace{ListsFirst, ListsOwnBeforeDeny, ListsOwnFirst} {
 			in := fixture(t, name)
 			in.Lists = testLists(place)
+			l.load(in)
+			for i := range in.Lists.Sets {
+				in.Lists.Sets[i].Log = true
+			}
 			l.load(in)
 		}
 	}

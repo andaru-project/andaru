@@ -59,6 +59,8 @@ type List struct {
 	Inbound, Outbound *pfblockerng.ListRule
 	// ID is what the administrator's rules name the set by: the list's ID, or combined:<class>.
 	ID string
+	// Log has the set's rules log what they match.
+	Log bool
 }
 
 // ListsOf are the lists of a declaration with the sets that Core's check of it named, or the reason the check was not made;
@@ -82,7 +84,7 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 	for _, set := range report.Sets {
 		l := List{Name: set.Name, Family: set.Family, Action: ListAlias, ID: set.List}
 		if i := slices.IndexFunc(s.IPLists, func(l pfblockerng.IPList) bool { return l.ID == set.List }); i >= 0 {
-			l.Action, l.Inbound, l.Outbound = ListAction(s.IPLists[i].Action), s.IPLists[i].Inbound, s.IPLists[i].Outbound
+			l.Action, l.Inbound, l.Outbound, l.Log = ListAction(s.IPLists[i].Action), s.IPLists[i].Inbound, s.IPLists[i].Outbound, s.IPLists[i].Log
 		}
 		out.Sets = append(out.Sets, l)
 	}
@@ -190,7 +192,7 @@ type listRules struct{ match, permit, deny []string }
 // listRules renders the lists' lines of a chain that sees what arrives (inbound), what leaves (outbound) or both; only
 // is a match every line starts with. A line counts in the set's own counter, and one that decides also in its own, whose
 // totals are kept by the comment, list:<the list's ID>, as a rule's are, so a list renamed keeps them; a match rule has no
-// comment, as it neither blocks nor allows.
+// comment, as it neither blocks nor allows. The line that decides on a packet logs it too, when the list's log is on.
 func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) {
 	if f.R.In.Lists == nil {
 		return out
@@ -208,34 +210,51 @@ func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) 
 			if !side.on || side.rule == nil {
 				continue
 			}
-			count, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.ID)
+			record, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.ID)
+			if s.Log {
+				record = fmt.Sprintf("log prefix %q group 2 ", listPrefix(s, side.dir)) + record
+			}
 			for _, m := range f.listMatches(s, side.rule, side.iface, side.dir, side.other) {
 				line := only + m.expr
 				switch s.Action {
 				case ListMatch:
-					// shortcut: a packet that two lines of one rule match, as its addresses or ports overlap, counts twice; make
+					// shortcut: a packet that two lines of one rule match, as its addresses or ports overlap, counts and logs twice; make
 					// them one line should the count of such a rule matter.
-					out.match = append(out.match, line+" "+count)
+					out.match = append(out.match, line+" "+record)
 				case ListPermit:
-					out.permit = append(out.permit, line+" "+count+" counter accept "+id)
+					out.permit = append(out.permit, line+" "+record+" counter accept "+id)
 				case ListDeny:
 					if side.reset == "" || m.protocol != "tcp" && m.protocol != "" {
-						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+						out.deny = append(out.deny, line+" "+record+" counter goto "+side.others+" "+id)
 						continue
 					}
 					tcp := ""
 					if m.protocol == "" {
 						tcp = " meta l4proto tcp"
 					}
-					out.deny = append(out.deny, line+tcp+" "+count+" counter goto "+side.reset+" "+id)
+					out.deny = append(out.deny, line+tcp+" "+record+" counter goto "+side.reset+" "+id)
 					if m.protocol == "" {
-						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+						out.deny = append(out.deny, line+" "+record+" counter goto "+side.others+" "+id)
 					}
 				}
 			}
 		}
 	}
 	return out
+}
+
+// listPrefix is the log prefix by which pfBlockerNG's Outpost, the only reader of netlink group 2, knows a list's rule: what
+// it does, the set, the packet's address at dir that the set is matched against, and the list's ID. Andaru's own rules log to
+// group 1 (logPacket).
+func listPrefix(s List, dir string) string {
+	action, side := string(s.Action), "source"
+	if s.Action == ListDeny {
+		action = "block"
+	}
+	if dir == "daddr" {
+		side = "destination"
+	}
+	return strings.Join([]string{"pfB", action, s.Name, side, s.ID}, " ")
 }
 
 // listMatch is what one line of a list's rule matches, and the one protocol it is for, if any.
