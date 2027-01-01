@@ -12,7 +12,7 @@ type scheduleSwitch struct {
 	// state names the live generation and its active Schedules, "" without one; realize runs andaru realize schedules.
 	state   func() (string, error)
 	realize func(context.Context) error
-	// done is the state that was last loaded.
+	// done is the state that was last loaded, "" when that is not known.
 	done string
 }
 
@@ -35,7 +35,11 @@ func (s *scheduleSwitch) look(ctx context.Context) {
 		slog.Warn("read the Schedules of the live packet filter", "error", err)
 		return
 	}
-	if state == "" || state == s.done {
+	if state == s.done {
+		return
+	}
+	s.done = ""
+	if state == "" {
 		return
 	}
 	if err := s.realize(ctx); err != nil {
@@ -44,5 +48,8 @@ func (s *scheduleSwitch) look(ctx context.Context) {
 		}
 		return
 	}
-	s.done = state
+	// The load took the time once more, maybe after it waited for another.
+	if after, err := s.state(); err == nil && after == state {
+		s.done = state
+	}
 }

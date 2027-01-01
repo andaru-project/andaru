@@ -1155,8 +1155,8 @@ func setElements(e []string) string {
 // ruleSlotsOf gives each rule a slot from 1 to ruleSlots that stays with its ID while other rules come and go, so a
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
 // shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
-// reload count to the slot's new owner, or to none, whose Schedule then ends them, or none does; keep slots in state should that ever matter. Rules past ruleSlots
-// have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
+// reload count to the slot's new owner, whose Schedule then ends them, or to none, and then no Schedule does; keep slots in state
+// should that ever matter. Rules past ruleSlots, in the order of their IDs, have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
 // mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {
 	ids := make([]string, 0, len(rules))

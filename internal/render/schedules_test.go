@@ -58,8 +58,8 @@ func TestScheduledRules(t *testing.T) {
 		"# schedule " + sundaySet + " Europe/Amsterdam 7@00:00-00:00\n",
 		"\tset " + nightSet + " { type nf_proto; }\n",
 		"ct state established,related jump established_forward\n",
-		"\t\tct mark & 0x80000000 == 0x80000000 ct state established ct direction original return\n\t\tct mark & 0x80000000 == 0x80000000 drop\n",
-		"\t\ttype filter hook forward priority filter + 1; policy accept;\n\t\tct mark & 0x80000000 == 0x80000000 ct mark set ct mark & 0x7fffffff\n",
+		"\t\tct mark & 0x80000000 == 0x80000000 ct state established ct direction original meta mark set meta mark | 0x80000000 return\n\t\tct mark & 0x80000000 == 0x80000000 drop\n",
+		"\t\ttype filter hook forward priority filter + 1; policy accept;\n\t\tmeta mark & 0x80000000 == 0x80000000 ct mark set ct mark & 0x7fffffff meta mark set meta mark & 0x7fffffff\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
@@ -67,16 +67,17 @@ func TestScheduledRules(t *testing.T) {
 	}
 	// The Schedule is the rule's last match: nft takes no "tcp dport" after it.
 	slots := ruleSlotsOf([]rule{{ID: "rul_00000001-0000-4000-8000-000000000001"}, {ID: "rul_00000002-0000-4000-8000-000000000002"}, {ID: "rul_00000003-0000-4000-8000-000000000003"}})
-	first, third := slotMark(slots["rul_00000001-0000-4000-8000-000000000001"]), slotMark(slots["rul_00000003-0000-4000-8000-000000000003"])
+	first, second, third := slotMark(slots["rul_00000001-0000-4000-8000-000000000001"]), slotMark(slots["rul_00000002-0000-4000-8000-000000000002"]), slotMark(slots["rul_00000003-0000-4000-8000-000000000003"])
 	if line := lineWith(got, "| "+first+" accept"); !strings.HasPrefix(line, "tcp dport { 443 } meta nfproto @"+nightSet+" counter ") {
 		t.Errorf("rule a: %s", line)
 	}
 	// What a rule accepted is held once its Schedule is over, and what a rule after one that refuses accepted is judged
-	// while that one's Schedule is active: by the rules in order, where one that accepts only ends the judging.
+	// while that one's Schedule is active: by the rules in order, where one that accepts only ends the judging. So is what
+	// the rule that refuses accepted itself, before it was changed.
 	held := "ct mark set ct mark & 0xf800ffff | 0x80000000"
 	for _, want := range []string{
 		"\t\tmeta nfproto != @" + nightSet + " ct mark & 0x07ff0000 { " + first + " } " + held + "\n",
-		"\t\tmeta nfproto @" + sundaySet + " ct direction original ct mark & 0x07ff0000 { " + third + " } jump judge_forward\n",
+		"\t\tmeta nfproto @" + sundaySet + " ct state established ct direction original ct mark & 0x07ff0000 { " + second + ", " + third + " } jump judge_forward\n",
 		"\tchain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + nightSet + " return\n\t\ttcp dport { 443 } meta nfproto @" + sundaySet + " counter " + held + " ",
 	} {
 		if !strings.Contains(got, want) {
@@ -88,6 +89,13 @@ func TestScheduledRules(t *testing.T) {
 		a["schedule"], b["schedule"], a["cutConnections"] = nightID, sundayID, false
 	})
 	if want := "chain judge_forward {\n\t\tct mark & 0x07ff0000 { " + first + " } return\n"; !strings.Contains(kept, want) {
+		t.Errorf("no %q in\n%s", want, kept)
+	}
+	// So does one that refuses.
+	kept = scheduledFilter(t, func(_, a, b, _ map[string]any) {
+		a["action"], a["schedule"], b["schedule"], a["cutConnections"] = "drop", nightID, sundayID, false
+	})
+	if want := "chain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + nightSet + " return\n"; !strings.Contains(kept, want) {
 		t.Errorf("no %q in\n%s", want, kept)
 	}
 	// With UTC, the zone of a firewall that names none, and without cutting, only the rules themselves follow the Schedule.

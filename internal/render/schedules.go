@@ -64,7 +64,7 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 	marked := func(rules []rule) string {
 		var marks []string
 		for _, r := range rules {
-			if slot := f.slots[r.ID]; r.Action == "accept" && slot > 0 {
+			if slot := f.slots[r.ID]; slot > 0 {
 				marks = append(marks, slotMark(slot))
 			}
 		}
@@ -76,18 +76,19 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 	var judge []string
 	// What a rule accepted is held once its Schedule is over.
 	for _, s := range f.R.d.Schedules {
-		if over := marked(slices.DeleteFunc(slices.Clone(rules), func(r rule) bool { return r.Schedule != s.ID || !r.cuts() })); over != "" {
+		if over := marked(slices.DeleteFunc(slices.Clone(rules), func(r rule) bool { return r.Action != "accept" || r.Schedule != s.ID || !r.cuts() })); over != "" {
 			judge = append(judge, "meta nfproto != @"+setName(s.ID)+" "+over+" "+hold)
 		}
 	}
-	// A rule that refuses ends what the rules after it accepted, unless one before it accepts that now: from the first such
-	// rule's connections on, the rules are gone through again, up to the last that refuses. They count and log no packet again.
+	// A rule that refuses ends what the rules after it accepted, and what it accepted itself before it was changed, unless one
+	// before it accepts that now: from the first such rule's connections on, the rules are gone through again, up to the last
+	// that refuses. They count and log no packet again. An ICMP error is no packet of the connection that the rules judge.
 	refuses := func(r rule) bool { return r.Action != "accept" && r.cuts() }
 	if first := slices.IndexFunc(rules, refuses); first >= 0 {
 		if later := marked(rules[first:]); later != "" {
 			for _, sch := range f.R.d.Schedules {
 				if slices.ContainsFunc(rules, func(r rule) bool { return refuses(r) && r.Schedule == sch.ID }) {
-					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct direction original "+later+" jump judge_"+name)
+					judge = append(judge, "meta nfproto @"+setName(sch.ID)+" ct state established ct direction original "+later+" jump judge_"+name)
 				}
 			}
 			last := len(rules) - 1
@@ -105,7 +106,8 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 						again = append(again, own+" return")
 					}
 					fallthrough
-				case r.Action == "accept":
+				case r.Action == "accept", r.Schedule != "" && !r.cuts():
+					r.Action = "accept" // also one that refuses new connections only: what it matches stays open
 					again = append(again, f.ruleLines(r, "return")...)
 				}
 			}
@@ -118,7 +120,8 @@ func (f *filter) establishedLines(name string, tags []string) (lines []string, c
 	held := "ct mark & " + heldMark + " == " + heldMark + " "
 	// An ICMP error about a held connection bears its mark, so a rule that lets it through would release the connection.
 	return []string{"ct state established,related jump established_" + name}, append(chains,
-		namedChain{"established_" + name, "", slices.Concat(tags, judge, []string{held + "ct state established ct direction original return", held + "drop", connectionCount, "accept"})},
-		// A packet gets here once the filter let it through, whichever of its lines did.
-		namedChain{"released_" + name, "type filter hook " + name + " priority filter + 1; policy accept;", []string{held + "ct mark set ct mark & " + heldKeep}})
+		namedChain{"established_" + name, "", slices.Concat(tags, judge, []string{held + "ct state established ct direction original meta mark set meta mark | " + heldMark + " return", held + "drop", connectionCount, "accept"})},
+		// A packet gets here once the filter let it through, whichever of its lines did. Its own mark says that it was held: the
+		// connection's may have come since, by another packet.
+		namedChain{"released_" + name, "type filter hook " + name + " priority filter + 1; policy accept;", []string{"meta mark & " + heldMark + " == " + heldMark + " ct mark set ct mark & " + heldKeep + " meta mark set meta mark & " + heldKeep}})
 }
