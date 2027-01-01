@@ -2,7 +2,7 @@ import { fieldErrors } from './api';
 import { newRowKey } from './dhcpEdit';
 import { t } from './i18n';
 import { newSecretName } from './secrets';
-import { webInterfacePort } from './trafficFlow';
+import { webInterfacePort } from './networkHelpers';
 import type { OidcSettings, OidcSettingsWrite, Snapshot } from './types';
 
 export interface OidcDraft {

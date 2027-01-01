@@ -1,7 +1,7 @@
 import { fieldErrors } from './api';
 import { t } from './i18n';
 import { newRowKey, parseDecimalInt, parseIpv6Groups, staticIpv4 } from './dhcpEdit';
-import { isIpv6Uplink, isUplink } from './trafficFlow';
+import { isIpv6Uplink, isUplink } from './networkHelpers';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, Segment, Snapshot } from './types';
 
 export interface DnsUpstreamDraft {

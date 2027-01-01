@@ -14,6 +14,8 @@ import type {
   AddonDetailResponse,
   AddonListResponse,
   AddonLogsResponse,
+  TrafficSimulateRequest,
+  TrafficSimulateResponse,
   AddonRuntimeView,
   AddonSavedEntry,
   AddonSettingsChoice,
@@ -1046,6 +1048,11 @@ export class ApiClient {
   // The head's questions after an upgrade, with the choices given so far. It saves nothing.
   upgradePreview(choices: Record<string, string> = {}) {
     return this.request<UpgradeView>('/api/v1/config/upgrade/preview', { method: 'POST', body: JSON.stringify({ choices }) }, true);
+  }
+
+  // Evaluates a hypothetical packet or domain in the engine using fwsim and pfBlockerNG Core. Saves nothing.
+  simulateTraffic(req: TrafficSimulateRequest) {
+    return this.request<TrafficSimulateResponse>('/api/v1/traffic/simulate', { method: 'POST', body: JSON.stringify(req) }, true);
   }
 
   // Answers every question of the head the questions came from and saves the result.

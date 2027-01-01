@@ -458,6 +458,8 @@ func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, t
 
 	tb := traceBuilder{
 		sc:           sc,
+		rs:           rs,
+		pkt:          pkt,
 		req:          req,
 		origSrc:      src,
 		origSrcPort:  srcPort,
@@ -476,6 +478,8 @@ func simulateAddress(ctx context.Context, mode Mode, d *declaration, in Input, t
 
 type traceBuilder struct {
 	sc           *simContext
+	rs           *fwsim.Ruleset
+	pkt          fwsim.Packet
 	req          Request
 	origSrc      netip.Addr
 	origSrcPort  uint16
@@ -678,14 +682,81 @@ func (tb *traceBuilder) handleRouting(s fwsim.Step, meta ruleMeta) {
 }
 
 func (tb *traceBuilder) handleFilter(s fwsim.Step, meta ruleMeta) {
+	tb.noteSkippedSchedules(s, meta)
 	if s.Why != "" {
 		tb.recordUnknown("filter", StageFilter, s, meta)
 		return
+	}
+	if meta.scheduleName != "" {
+		tb.sc.warnings = append(tb.sc.warnings, Note{
+			Code: "warning.scheduleActive",
+			Params: map[string]any{
+				"number":   meta.params["number"],
+				"name":     meta.params["name"],
+				"schedule": meta.scheduleName,
+			},
+		})
 	}
 	tb.decidedBy = meta.ref
 	tb.filterLogged = meta.logged
 	tb.filterReset = s.Reset
 	tb.steps = append(tb.steps, tb.sc.filterStep(s, meta, tb.finalDstPort, tb.icmpTypeNorm))
+}
+
+// noteSkippedSchedules emits warnings for enabled rules before the deciding filter rule that
+// would have matched this packet except that their Schedule is inactive or its time zone failed to load.
+func (tb *traceBuilder) noteSkippedSchedules(s fwsim.Step, meta ruleMeta) {
+	if len(tb.sc.skippedScheduled) == 0 {
+		return
+	}
+	limit := -1
+	switch {
+	case strings.HasPrefix(s.Rule, "rule:"):
+		limit = meta.ruleIndex
+	case meta.afterUserRules:
+		limit = len(tb.sc.d.Rules)
+	}
+	if limit <= 0 {
+		return
+	}
+	isInput := tb.chain == ChainInput
+	zone := cmp.Or(tb.sc.d.Clock.TimeZone, "UTC")
+	for _, sk := range tb.sc.skippedScheduled {
+		if sk.isInput != isInput || sk.index >= limit {
+			continue
+		}
+		probeRS := &fwsim.Ruleset{Ingress: tb.rs.Ingress}
+		list := []fwsim.List{{Kind: fwsim.Filter, Rules: sk.rules, Default: fwsim.Drop, DefaultID: "sched-miss"}}
+		if isInput {
+			probeRS.Local = list
+		} else {
+			probeRS.Forward = list
+		}
+		probeRes, err := fwsim.Simulate(probeRS, tb.sc, tb.pkt)
+		if err != nil || probeRes.Verdict != fwsim.Passed {
+			continue
+		}
+		if sk.tzErr {
+			tb.sc.warnings = append(tb.sc.warnings, Note{
+				Code: "warning.scheduleUnknown",
+				Params: map[string]any{
+					"number":   sk.number,
+					"name":     sk.name,
+					"schedule": sk.schedule,
+					"zone":     zone,
+				},
+			})
+		} else {
+			tb.sc.warnings = append(tb.sc.warnings, Note{
+				Code: "warning.scheduleOver",
+				Params: map[string]any{
+					"number":   sk.number,
+					"name":     sk.name,
+					"schedule": sk.schedule,
+				},
+			})
+		}
+	}
 }
 
 func (tb *traceBuilder) handleEgress(s fwsim.Step, meta ruleMeta) {

@@ -88,6 +88,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var (
+		evaluatedVersion     config.Version
 		targetDecl           json.RawMessage
 		liveDecl             json.RawMessage
 		savedDiffersFromLive bool
@@ -96,7 +97,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch mode {
 	case trafficsim.ModeLive:
-		_, decl, pending, err := a.readLiveDeclaration(r.Context())
+		liveVer, decl, pending, err := a.readLiveDeclaration(r.Context())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "live configuration unavailable for traffic simulation", "error", err)
 			writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
@@ -106,6 +107,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeMessage(w, r, http.StatusConflict, "NO_LIVE_CONFIGURATION", msg.New(trafficNoLiveConfig))
 			return
 		}
+		evaluatedVersion = liveVer
 		targetDecl, liveDecl, pendingApply = decl, decl, pending
 	default:
 		saved, err := a.store.Snapshot(r.Context())
@@ -113,6 +115,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeConfigurationError(w, r, err)
 			return
 		}
+		evaluatedVersion = saved.SavedVersion
 		targetDecl = saved.Value
 		liveVersion, decl, pending, err := a.readLiveDeclaration(r.Context())
 		if err != nil {
@@ -186,6 +189,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusServiceUnavailable, "TRAFFIC_UNAVAILABLE", msg.New(trafficUnavailable))
 		return
 	}
+	res.Version = string(evaluatedVersion)
 	writeJSON(w, r, http.StatusOK, res)
 }
 

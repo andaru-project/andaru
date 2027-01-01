@@ -1,7 +1,7 @@
 import { fieldErrors } from './api';
 import { t } from './i18n';
 import { newRowKey } from './dhcpEdit';
-import { isIpv6Uplink } from './trafficFlow';
+import { isIpv6Uplink } from './networkHelpers';
 import type { SavedLink, Segment, UpnpRule, UpnpService } from './types';
 
 type Links = Pick<SavedLink, 'id' | 'kind'>[];

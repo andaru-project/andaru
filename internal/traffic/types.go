@@ -204,6 +204,7 @@ type TargetTrace struct {
 // Response is the JSON result of a traffic simulation.
 type Response struct {
 	Mode          Mode          `json:"mode"`
+	Version       string        `json:"version,omitempty"`
 	TargetKind    TargetKind    `json:"targetKind"`
 	Target        string        `json:"target"`
 	Verdict       Verdict       `json:"verdict"`
@@ -250,6 +251,7 @@ type declaration struct {
 	Rules     []firewallRule `json:"rules"`
 	Schedules []struct {
 		ID     string `json:"id"`
+		Name   string `json:"name"`
 		Ranges []struct {
 			Weekdays []int  `json:"weekdays"`
 			Start    string `json:"start"`

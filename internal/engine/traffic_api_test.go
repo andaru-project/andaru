@@ -232,8 +232,8 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	if err := json.Unmarshal(wSaved.Body.Bytes(), &savedRes); err != nil {
 		t.Fatalf("decode saved response: %v", err)
 	}
-	if savedRes.Verdict != trafficsim.VerdictDrop || savedRes.DecidedBy == nil || savedRes.DecidedBy.ID != "rul_drop" {
-		t.Fatalf("saved mode must evaluate savedDecl (drop), got: %+v", savedRes)
+	if savedRes.Verdict != trafficsim.VerdictDrop || savedRes.Version != string(verSaved) || savedRes.DecidedBy == nil || savedRes.DecidedBy.ID != "rul_drop" {
+		t.Fatalf("saved mode must evaluate savedDecl (drop, version %q), got: %+v", verSaved, savedRes)
 	}
 
 	// 6. Create live generation pointing to verLive ("1", which accepts TCP/443), while saved head stays "2".
@@ -260,6 +260,9 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	var liveRes trafficsim.Response
 	if err := json.Unmarshal(wLive.Body.Bytes(), &liveRes); err != nil {
 		t.Fatalf("decode live response: %v", err)
+	}
+	if liveRes.Version != string(verLive) {
+		t.Fatalf("live mode must report evaluated version %q, got %q", verLive, liveRes.Version)
 	}
 	if liveRes.Verdict != trafficsim.VerdictAccept || liveRes.DecidedBy == nil || liveRes.DecidedBy.ID != "rul_out" {
 		t.Fatalf("live mode must evaluate liveDecl (accept), got: %+v", liveRes)

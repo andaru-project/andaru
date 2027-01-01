@@ -43,16 +43,18 @@ func (sc *simContext) buildRuleset(fam uint8) *fwsim.Ruleset {
 
 	defaultLog := sc.defaultPolicyLogged()
 	sc.meta["policy:input"] = ruleMeta{
-		code:   "filter.defaultPolicy",
-		params: map[string]any{"chain": string(ChainInput)},
-		ref:    &ObjectRef{Collection: "policy", ID: "input", Kind: "defaultPolicy"},
-		logged: defaultLog,
+		code:           "filter.defaultPolicy",
+		params:         map[string]any{"chain": string(ChainInput)},
+		ref:            &ObjectRef{Collection: "policy", ID: "input", Kind: "defaultPolicy"},
+		logged:         defaultLog,
+		afterUserRules: true,
 	}
 	sc.meta["policy:forward"] = ruleMeta{
-		code:   "filter.defaultPolicy",
-		params: map[string]any{"chain": string(ChainForward)},
-		ref:    &ObjectRef{Collection: "policy", ID: "forward", Kind: "defaultPolicy"},
-		logged: defaultLog,
+		code:           "filter.defaultPolicy",
+		params:         map[string]any{"chain": string(ChainForward)},
+		ref:            &ObjectRef{Collection: "policy", ID: "forward", Kind: "defaultPolicy"},
+		logged:         defaultLog,
+		afterUserRules: true,
 	}
 
 	rs.Local = []fwsim.List{{
@@ -207,6 +209,7 @@ func (sc *simContext) buildLocalRules(fam uint8, boundInput []fwsim.Rule) []fwsi
 	rules = append(rules, sc.buildUserRules(fam, true)...)
 
 	// 5. pfBlockerNG listsAfter.
+	sc.markAfterUserRules(listsAfter)
 	rules = append(rules, listsAfter...)
 
 	return rules
@@ -365,8 +368,18 @@ func (sc *simContext) buildForwardRules(fam uint8, boundForward []fwsim.Rule) []
 	rules = append(rules, listsBefore...)
 	rules = append(rules, boundForward...)
 	rules = append(rules, sc.buildUserRules(fam, false)...)
+	sc.markAfterUserRules(listsAfter)
 	rules = append(rules, listsAfter...)
 	return rules
+}
+
+func (sc *simContext) markAfterUserRules(rules []fwsim.Rule) {
+	for _, r := range rules {
+		if m, ok := sc.meta[r.ID]; ok {
+			m.afterUserRules = true
+			sc.meta[r.ID] = m
+		}
+	}
 }
 
 // expandMatchByPorts expands baseMatch into one rule per protocol bucket of portRefs.
@@ -486,8 +499,12 @@ func (sc *simContext) buildPfbRules(fam uint8, inbound, outbound, allowPermit bo
 	}
 }
 
-// scheduleActive says whether a rule with this Schedule, "" for none, applies now.
-func (sc *simContext) scheduleActive(id string) bool {
+// scheduleState reports whether a rule's Schedule ("" for none) applies now, its display name,
+// and whether the configured time zone failed to load.
+func (sc *simContext) scheduleState(id string) (active bool, name string, tzErr bool) {
+	if id == "" {
+		return true, "", false
+	}
 	for _, s := range sc.d.Schedules {
 		if s.ID != id {
 			continue
@@ -501,16 +518,16 @@ func (sc *simContext) scheduleActive(id string) bool {
 			ranges = append(ranges, days+"@"+r.Start+"-"+r.End)
 		}
 		// Without a time zone that reads, the filter does not apply the rule either.
-		active, _ := generation.ScheduleActive(strings.Join(ranges, " "), cmp.Or(sc.d.Clock.TimeZone, "UTC"), sc.in.Now)
-		return active
+		ok, err := generation.ScheduleActive(strings.Join(ranges, " "), cmp.Or(sc.d.Clock.TimeZone, "UTC"), sc.in.Now)
+		return ok, cmp.Or(s.Name, s.ID), err != nil
 	}
-	return id == ""
+	return false, id, false
 }
 
 func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 	var out []fwsim.Rule
 	for i, r := range sc.d.Rules {
-		if !r.Enabled || !sc.scheduleActive(r.Schedule) {
+		if !r.Enabled {
 			continue
 		}
 		if slices.Contains(r.To.Zones, firewallZone) != isInput {
@@ -549,11 +566,30 @@ func (sc *simContext) buildUserRules(fam uint8, isInput bool) []fwsim.Rule {
 			baseMatch.Out = []fwsim.Names{{Any: sc.zoneSegmentIDs(r.To.Zones)}}
 		}
 
+		active, schedName, tzErr := sc.scheduleState(r.Schedule)
+		if !active {
+			probeRules := sc.expandMatchByPorts("sched-probe:"+r.ID, fam, baseMatch, fwsim.Pass, r.Ports, false, false)
+			if len(probeRules) > 0 {
+				sc.skippedScheduled = append(sc.skippedScheduled, skippedScheduledRule{
+					index:    i,
+					number:   i + 1,
+					name:     r.Name,
+					schedule: schedName,
+					tzErr:    tzErr,
+					isInput:  isInput,
+					rules:    probeRules,
+				})
+			}
+			continue
+		}
+
 		id := "rule:" + r.ID
 		sc.meta[id] = ruleMeta{
-			params: map[string]any{"number": i + 1, "name": r.Name},
-			ref:    &ObjectRef{Collection: "rules", ID: r.ID, Name: r.Name, Number: i + 1},
-			logged: r.Log,
+			params:       map[string]any{"number": i + 1, "name": r.Name},
+			ref:          &ObjectRef{Collection: "rules", ID: r.ID, Name: r.Name, Number: i + 1},
+			logged:       r.Log,
+			ruleIndex:    i,
+			scheduleName: schedName,
 		}
 
 		// nft.go:383 emits `reject with tcp reset` ONLY when a TCP port alias matched, never when ports is empty.

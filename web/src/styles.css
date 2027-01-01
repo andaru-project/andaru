@@ -1249,6 +1249,7 @@ body:has([aria-modal="true"]) .notification-toast-stack {
 .traffic-flow-node {
   flex: 1 1 auto;
   border-left-width: 4px;
+  border-left-color: var(--mantine-color-yellow-filled);
 }
 
 .traffic-flow-node--pass {
@@ -1263,7 +1264,9 @@ body:has([aria-modal="true"]) .notification-toast-stack {
   border-left-color: var(--mantine-color-green-filled);
 }
 
-.traffic-flow-node--drop {
+.traffic-flow-node--drop,
+.traffic-flow-node--blocked,
+.traffic-flow-node--error {
   border-left-color: var(--mantine-color-red-filled);
 }
 
@@ -1271,11 +1274,14 @@ body:has([aria-modal="true"]) .notification-toast-stack {
   border-left-color: var(--mantine-color-orange-filled);
 }
 
-.traffic-flow-node--warn {
+.traffic-flow-node--warn,
+.traffic-flow-node--unknown,
+.traffic-flow-node--alert {
   border-left-color: var(--mantine-color-yellow-filled);
 }
 
-.traffic-flow-node--info {
+.traffic-flow-node--info,
+.traffic-flow-node--skipped {
   border-left-color: var(--mantine-color-gray-filled);
 }
 
@@ -1291,15 +1297,6 @@ body:has([aria-modal="true"]) .notification-toast-stack {
 .traffic-flow-detail,
 .channel-target {
   overflow-wrap: anywhere;
-}
-
-.traffic-flow-list {
-  margin: 0;
-  padding-left: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  font-size: var(--mantine-font-size-sm);
 }
 
 @media (max-width: 37.4375em) {

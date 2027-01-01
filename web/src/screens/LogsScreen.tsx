@@ -8,7 +8,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import { useAddressBox } from '../pfblockerng/useAddressBox';
 import { useFeedNames } from '../pfblockerng/feedNames';
 import { familyName } from '../pfblockerng';
-import { parseIp } from '../trafficFlow';
+import { parseIp } from '../networkHelpers';
 import { CertificateSelect } from './CertificateSelect';
 import { ReloadButton } from './ReloadButton';
 import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
