@@ -238,6 +238,7 @@ func TestLogsFirewallFilters(t *testing.T) {
 		"&port=22":               {"list drops", "rule drops"},
 		"&port=0":                {"rule rejects"},
 		"&rule=policy:input":     {"policy"},
+		"&rule=crowdsec":         nil,
 		"&rule=rul_1a-2b":        {"rule drops"},
 		"&rule=ipl_1":            {"list drops", "list rejects"},
 		"&address=2001:DB8:0::7": {"list drops", "rule drops"}, // as the log writes it

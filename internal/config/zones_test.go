@@ -9,6 +9,30 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+// A write of the IP settings takes the switch for CrowdSec's log, as the page sends it, and nothing unknown beside it.
+func TestPfBlockerNGCrowdSecLogWrite(t *testing.T) {
+	set, err := schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(more string) error {
+		v, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"place":"listsFirst","scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true,"reservedFilter":true,"crowdsec":{"enabled":true,"url":"http://c.example:8080","key":{}` + more + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set.objects[CollectionPfBlockerNGIPSettings].Validate(v)
+	}
+	if err := write(""); err != nil {
+		t.Fatalf("without the switch: %v", err)
+	}
+	if err := write(`,"log":true`); err != nil {
+		t.Fatalf("with the switch: %v", err)
+	}
+	if write(`,"log":"yes"`) == nil || write(`,"logs":true`) == nil {
+		t.Fatal("a switch that is no boolean, or an unknown field, is taken")
+	}
+}
+
 func TestZoneOptionalColorSchemaAndCanonical(t *testing.T) {
 	set, err := schemas()
 	if err != nil {

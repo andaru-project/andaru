@@ -117,10 +117,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 	if !got.IPSettings.HAProxy {
 		t.Fatal("the switch for HAProxy is lost")
 	}
-	if !got.IPSettings.CrowdSec.Log {
-		t.Fatal("the switch for the log of CrowdSec is lost")
-	}
-	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
+	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || !c.Log || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
 		t.Fatalf("CrowdSec %+v", c)
 	}
 	if i := slices.IndexFunc(got.IPFeeds, func(f pfbFeed) bool { return f.Name == "m" }); i < 0 || strings.Join(got.IPFeeds[i].Mirrors, ",") != "https://n.example/a,https://m.example/a" {

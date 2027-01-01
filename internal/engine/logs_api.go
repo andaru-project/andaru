@@ -177,8 +177,8 @@ func listAction(action, direction string) string {
 	return action
 }
 
-// firewallRulePattern is the ID of a rule, a port forward, a list or a default policy.
-var firewallRulePattern = regexp.MustCompile(`^[a-z]+[_:][a-z0-9_-]{1,64}$`)
+// firewallRulePattern is the ID of a rule, a port forward, a list, CrowdSec's rules or a default policy.
+var firewallRulePattern = regexp.MustCompile(`^(?:crowdsec|[a-z]+[_:][a-z0-9_-]{1,64})$`)
 
 type logsPage struct {
 	Items      []logEntry `json:"items"`

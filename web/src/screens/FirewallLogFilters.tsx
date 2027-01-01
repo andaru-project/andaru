@@ -3,9 +3,11 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { logFilterNames, type LogFilters, packetActions } from '../firewallLog';
 import { t } from '../i18n';
+import { crowdsecID } from '../pfblockerng';
 import { parseIp } from '../trafficFlow';
 
-const kind = (id: string) => /^(?:pfw|ipl)_/.exec(id)?.[0] ?? 'rul_';
+// CrowdSec's rules stand with the groups, under one ID that is never deleted.
+const kind = (id: string) => (id === crowdsecID ? 'ipl_' : /^(?:pfw|ipl)_/.exec(id)?.[0] ?? 'rul_');
 const deletedName = (id: string) => ({ pfw_: t('logs.filter.deletedPortForward', { id }), ipl_: t('logs.filter.deletedGroup', { name: id }) })[kind(id)] ?? t('logs.filter.deletedRule', { id });
 const policyName = (id: string) => ({ 'policy:input': t('logs.filter.policyInput'), 'policy:forward': t('logs.filter.policyForward') })[id];
 
@@ -54,7 +56,7 @@ export function FirewallLogFilters({ filters, names, seen, onChange }: { filters
     onChange({});
   };
 
-  const nameOf = (id: string) => names?.get(id) ?? seen.get(id) ?? (names ? deletedName(id) : id);
+  const nameOf = (id: string) => (id === crowdsecID ? t('pfb.crowdsec.title') : undefined) ?? names?.get(id) ?? seen.get(id) ?? (names ? deletedName(id) : id);
   const ids = [...new Set([...(names?.keys() ?? []), ...seen.keys(), ...(filters.rule ? [filters.rule] : [])])].filter((id) => !policyName(id));
   const items = (of: string) => ids.filter((id) => kind(id) === of).map((value) => ({ value, label: nameOf(value) }));
   const deciders = [

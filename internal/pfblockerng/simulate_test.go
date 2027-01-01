@@ -368,6 +368,18 @@ func TestUnchangedTables(t *testing.T) {
 		}
 	}
 
+	// The switch for CrowdSec's log is the firewall's part: the sets are the same with it on or off. Another server's are not.
+	const crowdsec = `"ipSettings": {"crowdsec": {"enabled": true, "url": "http://c.example:8080", "key": {"secret": "ck"}}, `
+	withCrowdSec := read(strings.Replace(base, `"ipSettings": {`, crowdsec, 1))
+	logged := read(strings.Replace(base, `"ipSettings": {`, strings.Replace(crowdsec, `"enabled": true`, `"enabled": true, "log": true`, 1), 1))
+	if got := logged.UnchangedTables(withCrowdSec); !got["crowdsec_v4"] || !got["crowdsec_v6"] {
+		t.Fatalf("the switch for the log changes CrowdSec's sets: %v", got)
+	}
+	other := read(strings.Replace(base, `"ipSettings": {`, strings.Replace(crowdsec, "c.example", "d.example", 1), 1))
+	if got := other.UnchangedTables(withCrowdSec); got["crowdsec_v4"] || got["crowdsec_v6"] {
+		t.Fatalf("another CrowdSec server has the same sets: %v", got)
+	}
+
 	// Changing credential secret version of FeedA invalidates ListA, later non-alias ListB, and combined deny,
 	// while leaving independent AliasC (which only uses FeedB) unchanged.
 	credChanged := read(strings.ReplaceAll(base, `"version": "v1"`, `"version": "v2"`))

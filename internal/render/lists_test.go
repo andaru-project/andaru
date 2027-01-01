@@ -468,9 +468,20 @@ func TestCrowdSecSets(t *testing.T) {
 	}
 	logged := listsFixture(t, "filter-two-zones", `{`+strings.Replace(crowdsec, `"enabled":true`, `"enabled":true,"log":true`, 1)+`}`)
 	logged.Secrets["CK"] = "bouncer-key"
-	if f, ok := nftFile(t, render(t, logged)); !ok || !strings.Contains(f.Content,
-		`iifname @uplinks ip saddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 source crowdsec" group 2 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`) {
-		t.Errorf("CrowdSec with its log on does not log:\n%s", f.Content)
+	f, _ = nftFile(t, render(t, logged))
+	for _, line := range []string{
+		`iifname @uplinks ip saddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 source crowdsec" group 2 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec"`,
+		`ip6 saddr @crowdsec_v6 log prefix "pfB block crowdsec_v6 source crowdsec" group 2 `,
+		`ip daddr @crowdsec_v4 log prefix "pfB block crowdsec_v4 destination crowdsec" group 2 `,
+		`ip6 daddr @crowdsec_v6 log prefix "pfB block crowdsec_v6 destination crowdsec" group 2 `,
+	} {
+		if !strings.Contains(f.Content, line) {
+			t.Errorf("CrowdSec with its log on has no %s in\n%s", line, f.Content)
+		}
+	}
+	// Every rule of CrowdSec logs, whatever the family, the direction and the chain.
+	if rules, logs := strings.Count(f.Content, `comment "list:crowdsec"`), strings.Count(f.Content, `log prefix "pfB block crowdsec_v`); rules == 0 || rules != logs {
+		t.Errorf("%d rules of CrowdSec, %d of them log:\n%s", rules, logs, f.Content)
 	}
 	const group = `"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{}}]`
 	with := listsFixture(t, "filter-two-zones", `{`+group+`,`+crowdsec+`}`, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"})

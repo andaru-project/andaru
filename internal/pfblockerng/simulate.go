@@ -89,9 +89,13 @@ func (s *Settings) UnchangedTables(live *Settings) map[string]bool {
 	if s == nil || live == nil {
 		return out
 	}
-	// CrowdSec's sets come from its server alone.
-	if s.CrowdSec() && live.CrowdSec() && *s.IPSettings.CrowdSec == *live.IPSettings.CrowdSec {
-		out[CrowdSecTable(4)], out[CrowdSecTable(6)] = true, true
+	// CrowdSec's sets come from its server alone. Whether its rules log is the firewall's part.
+	if s.CrowdSec() && live.CrowdSec() {
+		saved, running := *s.IPSettings.CrowdSec, *live.IPSettings.CrowdSec
+		saved.Log, running.Log = false, false
+		if saved == running {
+			out[CrowdSecTable(4)], out[CrowdSecTable(6)] = true, true
+		}
 	}
 	if globalSetKey(s) != globalSetKey(live) {
 		return out

@@ -24,7 +24,7 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
     const name = list ? groupOfSet(list) : rule;
     return canReadConfig ? t('logs.packet.deletedGroup', { name }) : t('logs.packet.group', { name });
   }
-  if (rule === crowdsecID) return <Linked text={(name) => name} to="/pfblockerng/ip?tab=crowdsec" place={t('pfb.crowdsec.title')} />;
+  if (rule === crowdsecID) return canReadConfig ? <Linked text={(name) => name} to="/pfblockerng/ip?tab=crowdsec" place={t('pfb.crowdsec.title')} /> : t('pfb.crowdsec.title');
   if (rule.startsWith('policy:')) return t('logs.packet.defaultPolicy');
   const portForward = rule.startsWith('pfw_');
   if (!ruleName && canReadConfig) return portForward ? t('logs.packet.deletedPortForward', { id: rule }) : t('logs.packet.deletedRule', { id: rule });
