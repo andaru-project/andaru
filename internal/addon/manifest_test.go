@@ -590,7 +590,7 @@ func TestManifestHardeningRegressions(t *testing.T) {
 	// Settings hostile inputs: NUL byte, newline in env-bound setting, IPv6 zone ID.
 	m, err := ParseManifest([]byte(`{
 	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.probe", "slug": "probe", "name": "Probe", "version": "1.0.0",
-	  "application": {"name":"Probe","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
+	  "application": {"name":"Probe","version":"1"}, "requires": [{"name":"andaru.extension-api","version":">=1.0.0 <2.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {"image":"ghcr.io/org/probe@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "properties": [
@@ -615,7 +615,7 @@ func TestManifestHardeningRegressions(t *testing.T) {
 func TestEndpointPortSetting(t *testing.T) {
 	good := `{
 	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.web", "slug": "web", "name": "Web", "version": "1.0.0",
-	  "application": {"name":"Web","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
+	  "application": {"name":"Web","version":"1"}, "requires": [{"name":"andaru.extension-api","version":">=1.0.0 <2.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {"image":"ghcr.io/org/web@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1","network":"host"},
 	  "endpoints": [{"name":"http","protocol":"http","port":8080,"portSetting":"/httpPort","exposure":"internal"}],
@@ -721,9 +721,34 @@ func TestJournalAccess(t *testing.T) {
 	}
 }
 
-// withPfbAccess gives the manifest a pfblockerngAccess grant with reasons, JSON items.
+// withPfbAccess gives the manifest a pfblockerngAccess grant with reasons, JSON items, and the extension API that has it.
 func withPfbAccess(s, reasons string) string {
+	s = strings.Replace(s, `">=1.0.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1)
 	return strings.Replace(s, `"interfaces": [`, `"pfblockerngAccess": { "reasons": [`+reasons+`] }, "interfaces": [`, 1)
+}
+
+// Andaru's extension API is 1.1.0: a range that starts there is met, and one that needs more is for a newer Andaru.
+func TestExtensionAPIVersion(t *testing.T) {
+	for _, r := range []string{">=1.1.0 <2.0.0", "1.1.0", ">1.0.0"} {
+		if _, err := ParseManifest([]byte(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `"`+r+`"`, 1))); err != nil {
+			t.Errorf("range %q: %v", r, err)
+		}
+	}
+	for _, r := range []string{">=1.2.0 <2.0.0", "1.0.0", "<1.1.0", ">=1.0.0 <1.1.0"} {
+		_, err := ParseManifest([]byte(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `"`+r+`"`, 1)))
+		if !errors.Is(err, ErrUnsupportedManifestVersion) || !strings.Contains(err.Error(), "is not satisfied by 1.1.0") {
+			t.Errorf("range %q: err = %v, want it left to another Andaru", r, err)
+		}
+	}
+	// A range for a newer API counts before a key that this Andaru does not know, which is what lets an older Andaru
+	// leave out an entry with a new key and keep the rest of the catalog.
+	newer := strings.Replace(strings.Replace(validTailscaleManifest, `">=1.0.0 <2.0.0"`, `">=1.2.0 <2.0.0"`, 1), `"interfaces": [`, `"laterAccess": {}, "interfaces": [`, 1)
+	if _, err := ParseManifest([]byte(newer)); !errors.Is(err, ErrUnsupportedManifestVersion) {
+		t.Errorf("a newer range with an unknown key: err = %v, want it left to another Andaru", err)
+	}
+	if _, err := ParseManifest([]byte(strings.Replace(newer, `">=1.2.0 <2.0.0"`, `">=1.1.0 <2.0.0"`, 1))); err == nil || errors.Is(err, ErrUnsupportedManifestVersion) || !strings.Contains(err.Error(), "laterAccess") {
+		t.Errorf("a met range with an unknown key: err = %v, want the key refused", err)
+	}
 }
 
 func TestPfBlockerNGAccess(t *testing.T) {
@@ -734,6 +759,10 @@ func TestPfBlockerNGAccess(t *testing.T) {
 	if m.PfBlockerNGAccess == nil || len(m.PfBlockerNGAccess.Reasons) != 1 || m.PfBlockerNGAccess.Reasons[0] != (Text{Literal: "Refuses listed clients."}) {
 		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
 	}
+	// Any range that leaves API 1.0.0 out and has 1.1.0 will do.
+	if _, err := ParseManifest([]byte(strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">1.0.0"`, 1))); err != nil {
+		t.Fatalf("with the range >1.0.0: %v", err)
+	}
 	if _, err := ParseManifest([]byte(withJournalAccess(withPfbAccess(rootlessManifest(), `"Asks."`), `"Logs."`))); err != nil {
 		t.Fatalf("with journalAccess too: %v", err)
 	}
@@ -743,6 +772,9 @@ func TestPfBlockerNGAccess(t *testing.T) {
 		{"reasons differ", withPfbAccess(rootlessManifest(), `"Asks.", " Asks. "`), "/pfblockerngAccess/reasons/1: duplicate pfblockerngAccess reason"},
 		{"takes only reasons", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `"pfblockerngAccess": {`, `"pfblockerngAccess": { "api": true,`, 1), "/pfblockerngAccess/api"},
 		{"only rootless", withPfbAccess(validTailscaleManifest, `"Asks."`), "/pfblockerngAccess: only a rootless add-on takes pfblockerngAccess"},
+		// An Andaru with API 1.0.0 refuses the key and the whole catalog with it, so the range must leave that Andaru out.
+		{"not with a range that API 1.0.0 meets", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `">=1.0.0 <2.0.0"`, 1), "/pfblockerngAccess: pfblockerngAccess needs andaru.extension-api 1.1.0 or newer"},
+		{"not with a range that API 1.0.0 meets, whatever its form", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `">=1.1.0 <2.0.0"`, `"<=1.1.0"`, 1), "/pfblockerngAccess: pfblockerngAccess needs andaru.extension-api 1.1.0 or newer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.wantErr) {

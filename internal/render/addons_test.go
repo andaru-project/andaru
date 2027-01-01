@@ -448,7 +448,7 @@ func TestRenderAddonHardeningNewlineLiteralEnvEntrypointAndHealthCmd(t *testing.
 	// Literal Podman --env-file (spaces/empty unquoted), raw Entrypoint=, JSON array HealthCmd=, default env binding name.
 	const customManifest = `{
 	  "manifestVersion": 1, "description": "Test add-on.", "id": "org.test.app", "slug": "app", "name": "App", "version": "1.0.0",
-	  "application": {"name":"App","version":"1"}, "requires": [{"name":"andaru.extension-api","version":"1.0.0"}],
+	  "application": {"name":"App","version":"1"}, "requires": [{"name":"andaru.extension-api","version":">=1.0.0 <2.0.0"}],
 	  "permissions": [{"name":"view","title":"View"}],
 	  "runtime": {
 	    "image": "` + renderTestTailscaleDigest + `", "imageTag": "v1",
