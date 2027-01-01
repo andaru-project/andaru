@@ -62,7 +62,7 @@ func TestAddonPins(t *testing.T) {
 	entry := func(hostname string) json.RawMessage {
 		return json.RawMessage(`{"id":"` + id + `","enabled":` + enabled + `,"settings":{"hostname":"` + hostname + `"},"interfaces":[{"name":"tailscale0","zone":"` + zones.Created["ts"] + `"}]}`)
 	}
-	if _, err = store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: entry("gw")}}}); err != nil {
+	if _, err = store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: entry("gw")}}})); err != nil {
 		t.Fatal(err)
 	}
 	if got := headVersionOf(t, store, id); got != "1.0.0" {
@@ -72,14 +72,14 @@ func TestAddonPins(t *testing.T) {
 	// A newer catalog: the installed add-on stays on 1.0.0, also across a save of its settings.
 	newer := catalogWithVersion(t, "2.0.0")
 	source.Store(newer)
-	replace := func(hostname string, update string) error {
+	replace := func(hostname string, update string, grants ...string) error {
 		_, version, err := store.Get(ctx, "addons", id)
 		if err != nil {
 			return err
 		}
 		changes, err := ObjectChange("replace", "addons", id, &version, entry(hostname))
 		if err == nil && update != "" {
-			changes, err = changes.UpdateAddon(update)
+			changes, err = changes.ConfirmAddon(update, grants)
 		}
 		if err == nil {
 			_, err = store.Save(ctx, actor, changes)
@@ -176,7 +176,7 @@ func TestAddonPins(t *testing.T) {
 	if err := replace("gw3", ""); err == nil || !strings.Contains(err.Error(), "VALIDATION_FAILED") {
 		t.Fatalf("enable with a broken pin: %v", err)
 	}
-	if err := replace("gw4", m2.Digest()); err != nil {
+	if err := replace("gw4", m2.Digest(), "systemAccess"); err != nil { // no pin says that the add-on had the grant
 		t.Fatalf("re-pin through an update: %v", err)
 	}
 	if repinned, _ := store.AddonCatalogAt(ctx, ""); repinned.PinUnavailable(id) {

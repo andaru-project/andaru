@@ -52,8 +52,8 @@ func TestAddonNotInCatalogTurnsOff(t *testing.T) {
 	settings := func(authKey map[string]any, hostname string) map[string]any {
 		return map[string]any{"settings": map[string]any{"hostname": hostname, "fallbackZone": fbZone, "acceptRoutes": false, "authKey": authKey}}
 	}
-	if _, err := origin.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
-		Value: entry(true, settings(map[string]any{"secret": "auth_key", "set": "tskey-1", "expectedVersion": "0"}, "gw"))}}}); err != nil {
+	if _, err := origin.Save(ctx, actor, confirmed(t, origin, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
+		Value: entry(true, settings(map[string]any{"secret": "auth_key", "set": "tskey-1", "expectedVersion": "0"}, "gw"))}}})); err != nil {
 		t.Fatal(err)
 	}
 	backup, err := origin.Export(ctx, "", true)

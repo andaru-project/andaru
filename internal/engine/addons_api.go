@@ -245,7 +245,9 @@ type addonDetailResponse struct {
 	addonSummary
 	SafeMode generation.SafeModeStatus `json:"safeMode"`
 	Manifest *addon.Manifest           `json:"manifest"`
-	WebUI    *addonWebUIView           `json:"webui,omitempty"`
+	// ManifestDigest names the catalog entry of Manifest, which an install confirms (config.Changes.ConfirmAddon).
+	ManifestDigest string          `json:"manifestDigest"`
+	WebUI          *addonWebUIView `json:"webui,omitempty"`
 	// Deprecations are the saved settings that use a deprecated property or option, for configuration readers.
 	Deprecations []addon.Deprecation `json:"deprecations,omitempty"`
 }
@@ -812,11 +814,12 @@ func (a *addonsAPI) handleDetail(w http.ResponseWriter, r *http.Request, m *addo
 		deprecations = addon.Deprecations(m, summary.Saved.Settings)
 	}
 	writeJSON(w, r, http.StatusOK, addonDetailResponse{
-		addonSummary: summary,
-		SafeMode:     safeMode,
-		Manifest:     m,
-		WebUI:        a.buildWebUI(m, saved, installed, snapRaw),
-		Deprecations: deprecations,
+		addonSummary:   summary,
+		SafeMode:       safeMode,
+		Manifest:       m,
+		ManifestDigest: m.Digest(),
+		WebUI:          a.buildWebUI(m, saved, installed, snapRaw),
+		Deprecations:   deprecations,
 	})
 }
 

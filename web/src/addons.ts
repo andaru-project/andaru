@@ -1,7 +1,7 @@
 import { t } from './i18n';
 import { ApiError, type ApiClient } from './api';
 import { newSecretName } from './secrets';
-import type { AddonBusGrantDecision, AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
+import type { AddonBusGrantDecision, AddonDetailResponse, AddonGrant, AddonManifest, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
   try {
@@ -512,9 +512,15 @@ export function buildSettingsPayload(
   };
 }
 
+// manifestGrants are the grants that a manifest declares.
+export function manifestGrants(manifest: AddonManifest): AddonGrant[] {
+  return (['systemAccess', 'journalAccess', 'pfblockerngAccess'] as const).filter((grant) => manifest[grant]);
+}
+
 // installAddon installs an add-on disabled: it is downloaded first when it is not yet (and the user may download it),
 // and an add-on uninstalled with its settings kept starts from what of them its manifest still declares. Nothing is
-// applied: the saved entry is a change. It says whether kept settings that no longer fit were left out.
+// applied: the saved entry is a change. It says whether kept settings that no longer fit were left out. The save names
+// the manifest that the install dialog showed and confirms its grants: the server refuses another one.
 export async function installAddon(api: ApiClient, addon: AddonDetailResponse, canManage: boolean): Promise<boolean> {
   if (!addon.staged.present && !addon.staged.staging && canManage) {
     try {
@@ -525,7 +531,7 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
     }
   }
   if (!addon.settingsKept) {
-    await api.createAddonConfig({ id: addon.id, enabled: false });
+    await api.createAddonConfig({ id: addon.id, enabled: false }, addon.manifestDigest, manifestGrants(addon.manifest));
     return false;
   }
   const saved = await api.addonConfig(addon.id);
@@ -555,7 +561,7 @@ export async function installAddon(api: ApiClient, addon: AddonDetailResponse, c
   // refers to it, so it goes on while each try leaves something out.
   for (let leftOut = false; ; leftOut = true) {
     try {
-      await api.replaceAddonConfig(addon.id, entry, saved.version);
+      await api.replaceAddonConfig(addon.id, entry, saved.version, addon.manifestDigest, manifestGrants(addon.manifest));
       return leftOut;
     } catch (err) {
       if (!(err instanceof ApiError && err.code === 'VALIDATION_FAILED')) throw err;

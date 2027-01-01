@@ -152,8 +152,19 @@ func TestConfigAPIAddonsCRUD(t *testing.T) {
 
 	h := newConfigurationHandlerWithPKI(store, nil)
 
+	// An install names the catalog entry that was seen: another one is refused, and so is a grant that is none.
+	sample, _ := source.Current().ByID("org.andaru.sample")
+	for query, want := range map[string]int{"?manifest=" + strings.Repeat("0", 64): http.StatusPreconditionFailed, "?grants=systemAccess": http.StatusBadRequest,
+		"?manifest=" + sample.Digest() + "&grants=root": http.StatusBadRequest} {
+		refused := httptest.NewRecorder()
+		h.ServeHTTP(refused, withActor(httptest.NewRequest(http.MethodPost, "/api/v1/config/addons"+query, strings.NewReader(`{"id":"org.andaru.sample","enabled":false}`)), authz.ConfigurationWrite))
+		if refused.Code != want {
+			t.Fatalf("POST /api/v1/config/addons%s = %d, not %d: %s", query, refused.Code, want, refused.Body)
+		}
+	}
+
 	// Create
-	req := withActor(httptest.NewRequest(http.MethodPost, "/api/v1/config/addons", bytes.NewReader([]byte(`{"id":"org.andaru.sample","enabled":false,"settings":{"uiHost":"sample.lan"}}`))), authz.ConfigurationWrite)
+	req := withActor(httptest.NewRequest(http.MethodPost, "/api/v1/config/addons?manifest="+sample.Digest()+"&grants=journalAccess,pfblockerngAccess", bytes.NewReader([]byte(`{"id":"org.andaru.sample","enabled":false,"settings":{"uiHost":"sample.lan"}}`))), authz.ConfigurationWrite)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -405,5 +416,92 @@ func TestEndSessionsAtBootOnlyOnFirstStart(t *testing.T) {
 	}
 	if _, err := identities.AuthenticateSession(ctx, afterSel, afterSec, 0, false); err == nil {
 		t.Fatal("a session survived a reboot")
+	}
+}
+
+// An install and an update over HTTP carry the grants that were confirmed to the store (#1136): without them the save
+// is refused with 428, whose own sentence says nothing of a version, and with them it is saved.
+func TestConfigAPIAddonGrants(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("config store requires root")
+	}
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := config.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const id = "org.andaru.logs"
+	entry := func(grants string) (*addon.Catalog, string) {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"manifestVersion": 1, "requires": [{"name": "andaru.extension-api", "version": ">=1.1.0 <2.0.0"}],
+  "id": "` + id + `", "slug": "logs", "name": "Logs", "description": "Logs.", "version": "1.0.0", ` + grants + `
+  "application": {"name": "Logs", "version": "1"}, "permissions": [{"name": "view", "title": "View"}],
+  "runtime": {"image": "` + testAPIAddonDigest + `", "imageTag": "v1", "network": "host"}}`
+		if err := os.WriteFile(filepath.Join(dir, "logs", "manifest.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cat, err := addon.LoadCatalog(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := cat.ByID(id)
+		return cat, m.Digest()
+	}
+	const journal = `"journalAccess": {"reasons": ["Ships the box's logs."]},`
+	withJournal, journalDigest := entry(journal)
+	withBoth, bothDigest := entry(journal + `"pfblockerngAccess": {"reasons": ["Refuses listed clients."]},`)
+	source := addon.NewCatalogSource(withJournal)
+	store.SetCatalog(source)
+	h := newConfigurationHandlerWithPKI(store, nil)
+
+	var saved struct {
+		Version string `json:"version"`
+	}
+	save := func(method, target string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := withActor(httptest.NewRequest(method, "/api/v1/config/addons"+target, strings.NewReader(`{"id":"`+id+`","enabled":false}`)), authz.ConfigurationWrite)
+		if method == http.MethodPut {
+			req.Header.Set("If-Match", `"`+id+`.`+saved.Version+`"`)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code < 300 {
+			if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil || saved.Version == "" {
+				t.Fatalf("%s %s: no version in %s (%v)", method, target, rec.Body, err)
+			}
+		}
+		return rec
+	}
+	for _, step := range []struct {
+		method, target, grant string
+		saved                 int
+	}{
+		{http.MethodPost, "?manifest=" + journalDigest, "journalAccess", http.StatusCreated},
+		{http.MethodPut, "/" + id + "?manifest=" + bothDigest, "pfblockerngAccess", http.StatusOK},
+	} {
+		if step.method == http.MethodPut {
+			source.Store(withBoth)
+		}
+		refused := save(step.method, step.target)
+		var body struct {
+			Error struct {
+				Key     string
+				Details []struct{ Key string }
+			}
+		}
+		if err := json.Unmarshal(refused.Body.Bytes(), &body); err != nil || refused.Code != http.StatusPreconditionRequired ||
+			body.Error.Key != "common.requestInvalid" || len(body.Error.Details) != 1 || body.Error.Details[0].Key != "config.addons.grantsNotConfirmed" {
+			t.Fatalf("%s %s without the grant = %d %s (%v), not 428 common.requestInvalid with config.addons.grantsNotConfirmed", step.method, step.target, refused.Code, refused.Body, err)
+		}
+		if rec := save(step.method, step.target+"&grants="+step.grant); rec.Code != step.saved {
+			t.Fatalf("%s %s with %s = %d, not %d: %s", step.method, step.target, step.grant, rec.Code, step.saved, rec.Body)
+		}
 	}
 }

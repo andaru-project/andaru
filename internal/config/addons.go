@@ -296,7 +296,7 @@ func validateAddons(d *declaration) []FieldError {
 // load or it has none and the catalog does not list it, except the one that disables it and changes nothing else;
 // deleting it is no write. A disabling write may leave out settings the saved entry holds (its defaults, which a
 // manifest that does not load cannot supply again); the saved entry, disabled, is what it saves, so this runs before
-// what checks the result. An update pins the catalog's entry again (Changes.UpdateAddon). setters are the
+// what checks the result. An update pins the catalog's entry again (Changes.ConfirmAddon). setters are the
 // secrets the batch sets, by scope and name: one set to its stored value is refused too, or the answer would confirm it.
 func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte, setters map[string]heldSecret) []FieldError {
 	if cat == nil {

@@ -137,6 +137,7 @@ it('confirms Uninstall with optimistic locking', async () => {
 const [tailscaleItem] = listFixture.items;
 const tailscaleDetail: AddonDetailResponse = {
   ...tailscaleItem,
+  manifestDigest: 'a'.repeat(64),
   safeMode: { active: false, reasons: [] },
   manifest: {
     manifestVersion: 1,
@@ -230,7 +231,8 @@ it('installs a downloaded add-on without downloading it again', async () => {
   expect(await screen.findByTestId('location')).toHaveTextContent('/system/addons/tailscale');
   const calls = fetchMock.mock.calls.map(([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`);
   expect(calls.some((call) => call.includes('/stage'))).toBe(false);
-  expect(calls).toContain('POST /api/v1/config/addons');
+  // The install names the entry that the dialog showed and confirms its grant.
+  expect(calls).toContain(`POST /api/v1/config/addons?manifest=${'a'.repeat(64)}&grants=systemAccess`);
 });
 
 it('installs an add-on again from its kept settings, disabled', async () => {

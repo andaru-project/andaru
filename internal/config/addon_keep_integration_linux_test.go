@@ -37,7 +37,7 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 	install := func() {
 		t.Helper()
 		body := `{"id":"` + id + `","enabled":true,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key","set":"tskey-1","expectedVersion":"0"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}],"busGrants":{"publish":{"notification/addon.tailscale":"granted"}}}`
-		if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: json.RawMessage(body)}}}); err != nil {
+		if _, err := store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{{Op: "create", Collection: "addons", Value: json.RawMessage(body)}}})); err != nil {
 			t.Fatalf("install: %v", err)
 		}
 	}
@@ -61,6 +61,9 @@ func TestAddonUninstallKeepsOrDeletesSettings(t *testing.T) {
 			return err
 		}
 		changes, err := ObjectChange("replace", "addons", id, &view.Version, json.RawMessage(body))
+		if err == nil && strings.Contains(body, `"installed":true`) {
+			changes = confirmed(t, store, changes)
+		}
 		if err == nil {
 			_, err = store.Save(ctx, actor, changes)
 		}

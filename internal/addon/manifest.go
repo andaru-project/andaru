@@ -2311,3 +2311,17 @@ func (m *Manifest) UndeclaredSync() []string {
 	}
 	return names
 }
+
+// GrantNames are the grants a manifest can declare, which an administrator confirms before the add-on gets them.
+var GrantNames = []string{"systemAccess", "journalAccess", "pfblockerngAccess"}
+
+// Grants are the grants the manifest declares, of GrantNames.
+func (m *Manifest) Grants() []string {
+	var grants []string
+	for i, declared := range []bool{m.SystemAccess != nil, m.JournalAccess != nil, m.PfBlockerNGAccess != nil} {
+		if declared {
+			grants = append(grants, GrantNames[i])
+		}
+	}
+	return grants
+}

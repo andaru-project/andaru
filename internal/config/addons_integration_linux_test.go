@@ -90,6 +90,23 @@ func testCatalog(t *testing.T) *addon.Catalog {
 	return cat
 }
 
+// confirmed is the one-operation batch that installs or updates an add-on, with the catalog's entry for it seen and
+// every grant of the entry confirmed, as the administrator does in the dialog.
+func confirmed(t *testing.T, s *Store, c Changes) Changes {
+	t.Helper()
+	var entry struct{ ID string }
+	_ = json.Unmarshal(c.Operations[0].Value, &entry)
+	m, ok := s.Catalog().ByID(entry.ID)
+	if !ok {
+		t.Fatalf("the catalog has no %q", entry.ID)
+	}
+	c, err := c.ConfirmAddon(m.Digest(), m.Grants())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func openAddonTestStore(t *testing.T) *Store {
 	t.Helper()
 	dir := t.TempDir()
@@ -133,11 +150,11 @@ func TestAddonConfigSecretsZonesBackupAndUninstall(t *testing.T) {
 
 	// Create add-on with scoped secret, zone binding, bus grant, and defaultable acceptRoutes.
 	createBody := `{"id":"org.andaru.tailscale","enabled":true,"settings":{"hostname":"gw","fallbackZone":"` + fbZone + `","authKey":{"secret":"auth_key","set":"tskey-auth-SECRET-1","expectedVersion":"0"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}],"busGrants":{"publish":{"notification/addon.tailscale":"granted"},"subscribe":{"certificate/renewed":"denied"}}}`
-	res, err := store.Save(ctx, actor, Changes{Operations: []Operation{{
+	res, err := store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{{
 		Op:         "create",
 		Collection: "addons",
 		Value:      json.RawMessage(createBody),
-	}}})
+	}}}))
 	if err != nil {
 		t.Fatalf("create addon: %v", err)
 	}
@@ -425,7 +442,7 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ObjectChange: %v", err)
 	}
-	createRes, err := store.Save(ctx, actor, objCh)
+	createRes, err := store.Save(ctx, actor, confirmed(t, store, objCh))
 	if err != nil {
 		t.Fatalf("ObjectChange create addon: %v", err)
 	}
@@ -457,9 +474,9 @@ func TestAddonRecoveryDisabledZoneMalformedSecretAndReinstall(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("uninstall addon: %v", err)
 	}
-	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{
+	if _, err := store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{
 		{Op: "create", Collection: "addons", Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":false,"settings":{"hostname":"gw2","authKey":{"secret":"auth_key","set":"tskey-2","expectedVersion":"0"}},"interfaces":[{"name":"tailscale0","zone":"` + tsZone + `"}]}`)},
-	}}); err != nil {
+	}})); err != nil {
 		t.Fatalf("reinstall addon: %v", err)
 	}
 
@@ -521,8 +538,8 @@ func TestAddonSettingsListSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	zone := zRes.Created["lan"]
-	if _, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
-		Value: json.RawMessage(`{"id":"org.andaru.proxy","enabled":false,"settings":{"backends":[{"name":"web","zone":"` + zone + `"},{"name":"db","mode":["tcp"],"httpCheck":false}]}}`)}}}); err != nil {
+	if _, err := store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
+		Value: json.RawMessage(`{"id":"org.andaru.proxy","enabled":false,"settings":{"backends":[{"name":"web","zone":"` + zone + `"},{"name":"db","mode":["tcp"],"httpCheck":false}]}}`)}}})); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	snap, err := store.Snapshot(ctx)
@@ -556,8 +573,8 @@ func TestAddonInstalledDisabledWithoutRequiredSettings(t *testing.T) {
 	}
 	store.SetCatalog(addon.NewCatalogSource(cat))
 	actor := authz.Actor{Kind: "system", ID: "root"}
-	res, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
-		Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":false}`)}}})
+	res, err := store.Save(ctx, actor, confirmed(t, store, Changes{Operations: []Operation{{Op: "create", Collection: "addons",
+		Value: json.RawMessage(`{"id":"org.andaru.tailscale","enabled":false}`)}}}))
 	if err != nil {
 		t.Fatalf("install disabled: %s", faultText(err))
 	}

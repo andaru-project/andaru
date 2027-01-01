@@ -15,6 +15,7 @@ const sampleDigest = 'ghcr.io/example/sample@sha256:0123456789abcdef0123456789ab
 function makeDetail(overrides: Partial<AddonDetailResponse> = {}): AddonDetailResponse {
   return {
     id: 'org.andaru.sample',
+    manifestDigest: 'a'.repeat(64),
     slug: 'sample',
     name: 'Sample Add-on',
     description: 'Provides **mesh** routing.',
@@ -785,6 +786,33 @@ it('says an add-on whose installed manifest no longer loads needs its update sav
   expect(screen.getAllByRole('button', { name: 'Install update' })).toHaveLength(2);
 });
 
+// The page gets the catalog's entry as both the installed manifest and the update of such an add-on, so nothing
+// looks new: every grant of the update is one to confirm (#1136).
+it('asks to confirm every grant of an update when the installed manifest no longer loads, and says which it confirmed', async () => {
+  const base = makeDetail();
+  const manifest = { ...base.manifest, journalAccess: { reasons: ['Ships the logs to your server.'] } };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({
+      pinUnavailable: true,
+      manifest,
+      update: { manifestDigest: 'd'.repeat(64), version: '1.0.1', application: base.application, image: sampleDigest, imageTag: 'v2.0.0', staged: { present: true, staging: false, digest: sampleDigest }, manifest },
+    }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': () => jsonResponse(200, { value: base.saved, version: '5' }),
+  });
+  renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Review update' }));
+  await userEvent.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
+  expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
+  const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([input]) => String(input));
+  expect(puts()).toEqual([]);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Install update' }));
+  await vi.waitFor(() => expect(puts()).toEqual([`/api/v1/config/addons/org.andaru.sample?manifest=${'d'.repeat(64)}&grants=journalAccess`]));
+});
+
 const zonesFixture = {
   items: [
     { value: { id: 'zone-lan', name: 'LAN', inputDefault: 'drop', forwardDefault: 'drop' }, version: '1' },
@@ -943,7 +971,7 @@ it('gives the reason for system access and asks to confirm it before installing'
     '/api/v1/addons/sample': detail,
     '/api/v1/config/zones': { items: [] },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
-    'POST /api/v1/config/addons': (init) => {
+    [`POST /api/v1/config/addons?manifest=${'a'.repeat(64)}&grants=systemAccess`]: (init) => { // the entry that the dialog showed, and its grant
       createBodies.push(JSON.parse(String(init?.body ?? '{}')));
       return jsonResponse(201, { value: { id: 'org.andaru.sample', enabled: false }, version: '1' });
     },
