@@ -433,7 +433,7 @@ describe('PfbGeneralScreen', () => {
     expect(body).toEqual({
       place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, maxFailures: 3,
       checkText: true, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'],
-      proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
+      proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: 'pass', expectedVersion: '1' } },
     });
   });
 

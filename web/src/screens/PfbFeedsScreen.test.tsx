@@ -628,7 +628,7 @@ describe('PfbFeedsScreen', () => {
     expect(screen.getByRole('alert', { name: 'The feeds catalog is unavailable' })).toBeInTheDocument();
   });
 
-  it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
+  it('keeps a stored field named __proto__, and refuses a new value of blanks', async () => {
     const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
     let body: { secrets?: object } = {};
     routes({
@@ -643,9 +643,13 @@ describe('PfbFeedsScreen', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name of field 2' }), { target: { value: 'pad' } });
     fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: '  ' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Value of field 2')).toBeInvalid());
+    expect(body.secrets).toBeUndefined();
+    fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: ' k ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body.secrets).toBeDefined());
     expect(Object.hasOwn(body.secrets!, '__proto__')).toBe(true);
-    expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
+    expect(body.secrets).toMatchObject({ pad: { set: 'k' } });
   });
 
   it('keeps credentials a list uses and their stored values on an edit, and holds the fields while a save runs', async () => {

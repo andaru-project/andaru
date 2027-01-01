@@ -204,7 +204,7 @@ describe('pfblockerng', () => {
   });
 
   it('sets a secret as typed, keeps one stored, and leaves out one never stored', () => {
-    expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: ' s3cret ', expectedVersion: '3' });
+    expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: 's3cret', expectedVersion: '3' });
     // A reference whose value was not restored is kept too: leaving it out would remove it.
     const lost = { ...stored, isSet: false, unresolved: true };
     expect(secretPayload('', lost, 'pfb_proxy')).toEqual({});

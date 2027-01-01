@@ -115,7 +115,7 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
       if (!fieldName.test(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.field'));
       else if (seen.has(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.twice'));
       seen.add(f.field);
-      if (!f.stored && !f.value) found.set(`secrets/${f.key}/value`, t('pfb.credentials.check.value'));
+      if (!f.stored && !f.value.trim()) found.set(`secrets/${f.key}/value`, t('pfb.credentials.check.value'));
     }
     if (found.size > 0) { setErrors(found); setFailure(''); setFocusTick((n) => n + 1); return; }
     // fromEntries makes each name its own key, __proto__ too.
