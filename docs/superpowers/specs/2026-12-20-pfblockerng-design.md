@@ -785,9 +785,9 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   has now, as it does a rule, and a deleted one by its set's. Core says `block` for what the list's rule drops (inbound) and
   for what it rejects (outbound). The API tells them apart by the entry's `PFB_DIRECTION`.
 - **The names of clients** are in the platform document, those of static leases and DHCP clients, so entries have them only
-  while a DNS service is configured. Interfaces have none there: the page names them itself.
+  while a DNS service is configured (Core keeps the last ones until it restarts when that is removed). Interfaces have none there: the page names them itself.
 - **Losses:** events that the kernel, the Outpost or Core drops in a flood are counted in Core's own messages (the source
-  Andaru), not in the firewall log. What journald's rate limit drops shows there, as for Andaru's rules.
+  Andaru), not in the firewall log; what comes while the Outpost does not run is counted nowhere. What journald's rate limit drops shows there, as for Andaru's rules.
 - The metrics listener adds pfBlockerNG's metrics to `/metrics`, as it is a part of the firewall (owner, 2026-12-31). The
   engine asks Core on each scrape. When Core does not answer, node_exporter's are served alone, and with node
   metrics off the answer is 502. The unit list of node_exporter's systemd collector gets both services then: it is a

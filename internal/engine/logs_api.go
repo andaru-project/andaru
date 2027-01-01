@@ -424,8 +424,7 @@ func serveLogs(w http.ResponseWriter, r *http.Request, ruleNames func(context.Co
 }
 
 // firewallFilters are journalctl's matches for the filters of the firewall log, all of which must hold; false if a value
-// is not valid. The journal has an index of its fields, so a search of a full journal of 1 GiB takes about
-// a second.
+// is not valid. The journal has an index of its fields, so a search of a full journal of 1 GiB takes about a second.
 func firewallFilters(query url.Values) ([]string, bool) {
 	actions := firewallAction{[]string{}, []string{}}
 	if action := query.Get("action"); action != "" {

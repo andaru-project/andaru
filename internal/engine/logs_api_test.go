@@ -323,10 +323,12 @@ func TestLogsRuleNames(t *testing.T) {
 	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); !slices.Equal(got, []string{"Allow LAN out", "Web server", "", ""}) {
 		t.Errorf("names %q", got)
 	}
-	if !slices.ContainsFunc(args, func(a string) bool {
-		return strings.HasPrefix(a, "--output-fields=") && strings.Contains(a, ",ANDARU_ACTION,") && strings.Contains(a, ",ANDARU_RULE,") && strings.Contains(a, ",PFB_FEED,")
-	}) {
-		t.Errorf("args %q ask for no firewall fields", args)
+	asked := strings.Split(args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--output-fields=") })], ",")
+	for _, field := range []string{"ANDARU_ACTION", "ANDARU_RULE", "PFB_ACTION", "PFB_RULE", "PFB_LIST", "PFB_FEED", "PFB_ENTRY", "PFB_CLIENT_NAME", "PFB_DIRECTION",
+		"PFB_DEVICE", "PFB_SOURCE", "PFB_DESTINATION", "PFB_PROTOCOL", "PFB_SOURCE_PORT", "PFB_DESTINATION_PORT"} {
+		if !slices.Contains(asked, field) {
+			t.Errorf("args %q do not ask for %s", args, field)
+		}
 	}
 	saved = map[string]string{"rul_1": "LAN to anywhere"}
 	if got := names("firewall", authz.LogsRead, authz.ConfigurationRead); got[0] != "LAN to anywhere" {
