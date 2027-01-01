@@ -40,7 +40,7 @@ const acmeMark = "0x40000000"
 
 // The conntrack mark of a connection an allow rule opened, and the packet mark of a packet a block rule refuses, hold
 // the rule's slot in ruleSlotMask: port forwards hold the low 16 bits, UPnP bit 27, IPsec's packet marks bits 28 and
-// 29, ACME bit 30, a connection that a Schedule ended bit 31. The slot names the rule's named counters, through the attempts and connections maps.
+// 29, ACME bit 30, a connection that a Schedule ended and its packets bit 31. The slot names the rule's named counters, through the attempts and connections maps.
 const (
 	slotBits = 0x07ff0000
 	// ruleSlots is how many rules have a slot; the two above are the default policies'.
@@ -1155,7 +1155,7 @@ func setElements(e []string) string {
 // ruleSlotsOf gives each rule a slot from 1 to ruleSlots that stays with its ID while other rules come and go, so a
 // connection opened before a reload is counted to its rule after it: its ID's hash, or the next free slot after it.
 // shortcut: a rule whose hash another takes moves when that rule comes or goes, and its connections open across the
-// reload count to the slot's new owner, whose Schedule then ends them, or to none, and then no Schedule does; keep slots in state
+// reload count to the slot's new owner, whose Schedule then ends them, or to none, and then the end of no Schedule does; keep slots in state
 // should that ever matter. Rules past ruleSlots, in the order of their IDs, have none: they count no attempts or connection traffic, though what they refuse still counts as blocked; widen the
 // mask if anyone ever has that many.
 func ruleSlotsOf(rules []rule) map[string]int {

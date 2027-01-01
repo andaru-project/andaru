@@ -9,8 +9,9 @@ import (
 // scheduleSwitch turns the Schedules of the live packet filter on and off as time passes. A load of the filter sets them
 // as they are then.
 type scheduleSwitch struct {
-	// state names the live generation and its active Schedules, "" without one; realize runs andaru realize schedules.
-	state   func() (string, error)
+	now func() time.Time
+	// state names the live generation and its Schedules active at a time, "" without one; realize runs andaru realize schedules.
+	state   func(time.Time) (string, error)
 	realize func(context.Context) error
 	// done is the state that was last loaded, "" when that is not known.
 	done string
@@ -30,7 +31,8 @@ func (s *scheduleSwitch) run(ctx context.Context) {
 
 // look loads the Schedules when their state is not the one last loaded.
 func (s *scheduleSwitch) look(ctx context.Context) {
-	state, err := s.state()
+	start := s.now()
+	state, err := s.state(start)
 	if err != nil {
 		slog.Warn("read the Schedules of the live packet filter", "error", err)
 		return
@@ -48,8 +50,8 @@ func (s *scheduleSwitch) look(ctx context.Context) {
 		}
 		return
 	}
-	// The load took the time once more, maybe after it waited for another.
-	if after, err := s.state(); err == nil && after == state {
+	// The load took the time once more, maybe after it waited for another: in the same minute the same Schedules are active.
+	if start.Truncate(time.Minute).Equal(s.now().Truncate(time.Minute)) {
 		s.done = state
 	}
 }

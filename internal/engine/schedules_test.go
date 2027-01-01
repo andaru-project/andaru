@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // The sets are loaded at the start and when what is active changes, and a load that failed is tried again.
 func TestScheduleSwitch(t *testing.T) {
 	state, loads, fail := "5", 0, false
-	s := &scheduleSwitch{state: func() (string, error) { return state, nil }, realize: func(context.Context) error {
+	s := &scheduleSwitch{now: func() time.Time { return time.Time{} }, state: func(time.Time) (string, error) { return state, nil }, realize: func(context.Context) error {
 		loads++
 		if fail {
 			return errors.New("nft")
@@ -22,8 +23,9 @@ func TestScheduleSwitch(t *testing.T) {
 		loads int
 	}{
 		{"5 sch_a", false, 1}, {"5 sch_a", false, 1}, {"5", true, 2}, {"5", false, 3}, {"5", false, 3}, {"6", false, 4},
-		{"", false, 4},  // no live filter with Schedules
-		{"6", false, 5}, // the same generation as before, loaded again
+		{"6 sch_a", true, 5}, {"6", false, 6}, // a load that failed may have been made
+		{"", false, 6},  // no live filter with Schedules
+		{"6", false, 7}, // the same generation as before, loaded again
 	} {
 		state, fail = step.state, step.fail
 		s.look(t.Context())
@@ -33,20 +35,28 @@ func TestScheduleSwitch(t *testing.T) {
 	}
 }
 
-// When a Schedule starts while the load waits, it is not known which state was loaded: it is loaded again.
+// When a minute passes during the load, it is not known which state was loaded, even where the one before it is back.
 func TestScheduleSwitchDuringLoad(t *testing.T) {
-	state, loads := "5", 0
-	s := &scheduleSwitch{state: func() (string, error) { return state, nil }}
+	now, state, loads := time.Date(2027, 1, 1, 12, 0, 1, 0, time.UTC), "5", 0
+	s := &scheduleSwitch{now: func() time.Time { return now }, state: func(time.Time) (string, error) { return state, nil }}
+	slow := false
 	s.realize = func(context.Context) error {
-		if loads++; loads == 1 {
-			state = "5 sch_a"
+		loads++
+		if slow {
+			now = now.Add(time.Minute)
 		}
 		return nil
 	}
 	s.look(t.Context())
-	state = "5"
+	state, slow = "5 sch_a", true
 	s.look(t.Context())
-	if loads != 2 {
-		t.Fatalf("%d loads, want 2", loads)
+	state, slow = "5", false // the Schedule ended while it was loaded
+	s.look(t.Context())
+	if loads != 3 {
+		t.Fatalf("%d loads, want 3", loads)
+	}
+	s.look(t.Context())
+	if loads != 3 {
+		t.Fatalf("%d loads of what is known to be loaded, want 3", loads)
 	}
 }

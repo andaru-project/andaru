@@ -67,22 +67,25 @@ func TestScheduledRules(t *testing.T) {
 	}
 	// The Schedule is the rule's last match: nft takes no "tcp dport" after it.
 	slots := ruleSlotsOf([]rule{{ID: "rul_00000001-0000-4000-8000-000000000001"}, {ID: "rul_00000002-0000-4000-8000-000000000002"}, {ID: "rul_00000003-0000-4000-8000-000000000003"}})
-	first, second, third := slotMark(slots["rul_00000001-0000-4000-8000-000000000001"]), slotMark(slots["rul_00000002-0000-4000-8000-000000000002"]), slotMark(slots["rul_00000003-0000-4000-8000-000000000003"])
+	first := slotMark(slots["rul_00000001-0000-4000-8000-000000000001"])
 	if line := lineWith(got, "| "+first+" accept"); !strings.HasPrefix(line, "tcp dport { 443 } meta nfproto @"+nightSet+" counter ") {
 		t.Errorf("rule a: %s", line)
 	}
 	// What a rule accepted is held once its Schedule is over, and what a rule after one that refuses accepted is judged
 	// while that one's Schedule is active: by the rules in order, where one that accepts only ends the judging. So is what
-	// the other rules accepted, as they may have been changed since.
+	// any other rule accepted, as it may have been changed, turned off or deleted since.
 	held := "ct mark set ct mark & 0xf800ffff | 0x80000000"
 	for _, want := range []string{
 		"\t\tmeta nfproto != @" + nightSet + " ct state established ct mark & 0x07ff0000 { " + first + " } " + held + "\n",
-		"\t\tmeta nfproto @" + sundaySet + " ct state established ct direction original ct mark & 0x07ff0000 { " + first + ", " + second + ", " + third + " } jump judge_forward\n",
+		"\t\tmeta nfproto @" + sundaySet + " ct state established ct direction original ct mark & 0x07ff0000 != 0x00000000 jump judge_forward\n",
 		"\tchain judge_forward {\n\t\ttcp dport { 443 } meta nfproto @" + nightSet + " return\n\t\ttcp dport { 443 } meta nfproto @" + sundaySet + " counter " + held + " ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "meta nfproto != @"+sundaySet) {
+		t.Errorf("the end of a Schedule holds what a rule that refuses accepted before:\n%s", got)
 	}
 	// A rule that keeps its connections keeps them from a later one that refuses, active or not.
 	kept := scheduledFilter(t, func(_, a, b, _ map[string]any) {
