@@ -59,7 +59,7 @@ export function ScriptModal({ api, saved, kind = 'ip', index, onClose, onSaved, 
         <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
-          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={79} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} readOnly={readOnly} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
           <Textarea label={t('pfb.script.content')} readOnly={readOnly} description={t('pfb.script.contentHelp')} required classNames={mono} autosize minRows={8} maxRows={24} maxLength={65536}
             spellCheck={false} value={content} error={errors.get('content')} onChange={(e) => setContent(e.currentTarget.value)} />

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
@@ -88,7 +89,7 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(screen.getByRole('link', { name: 'DNS' })).toHaveAttribute('href', '/network/dns');
   });
 
-  it('turns a group on and keeps the rest of it', async () => {
+  it('turns a group off and keeps the rest of it', async () => {
     const mock = routes();
     renderDns();
     fireEvent.click(await screen.findByRole('switch', { name: 'group 1, Ads enabled' }));
@@ -147,6 +148,7 @@ describe('the DNS page of pfBlockerNG', () => {
     await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Save' })); });
     expect(await editor.findByText('Not this action.')).toBeInTheDocument();
     expect(editor.getByRole('switch', { name: 'AdList enabled' })).toHaveAttribute('aria-invalid', 'true');
+    expect(editor.getByRole('combobox', { name: 'Action of AdList' })).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('saves a new Custom List with the group that it was made in', async () => {
@@ -160,7 +162,67 @@ describe('the DNS page of pfBlockerNG', () => {
     fireEvent.change(feed.getByLabelText(/^Content/), { target: { value: 'zip' } });
     fireEvent.click(feed.getByRole('button', { name: 'Save feed' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
-    expect(operations(mock)[0]![0]).toMatchObject({ op: 'create', collection: 'pfblockerng.dnsFeeds', value: { name: 'Zones', kind: 'custom', content: 'tlds', text: 'zip' } });
+    const { id, ...value } = operations(mock)[0]![0]!.value as { id: string };
+    expect(operations(mock)[0]).toEqual([{ op: 'create', collection: 'pfblockerng.dnsFeeds', value: { id, ...value } }]);
+    // No family, and nothing to update: the engine refuses both.
+    expect(value).toEqual({ name: 'Zones', kind: 'custom', content: 'tlds', text: 'zip' });
+    expect(await editor.findByRole('combobox', { name: 'Action of Zones' })).toHaveValue('deny');
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(operations(mock)).toHaveLength(2));
+    // With all that the group had.
+    expect(operations(mock)[1]).toEqual([{ op: 'replace', collection: 'pfblockerng.dnsLists', id: 'dnl_1', expectedVersion: '2', value: { name: 'Ads', enabled: true, top1m: true, response: 'nxdomain', entries: [...ads.entries, entry(id)] } }]);
+  });
+
+  it('adds no feed of the catalog that was taken out of the group again', async () => {
+    const mock = routes();
+    renderDns();
+    const editor = await editorOf('Edit group 1, Ads');
+    fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bad Names' }));
+    fireEvent.click(editor.getByRole('button', { name: 'Remove Bad Names' }));
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(operations(mock)).toHaveLength(1));
+    expect(operations(mock)[0]!.map((o) => o.collection)).toEqual(['pfblockerng.dnsLists']);
+  });
+
+  it('reads the groups again when a save meets one changed elsewhere', async () => {
+    const mock = routes({ 'POST /api/v1/config/changes': () => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }) });
+    renderDns();
+    const editor = await editorOf('Edit group 1, Ads');
+    const reads = () => mock.mock.calls.filter(([url, init]) => String(url).endsWith('/dnsLists') && (init?.method ?? 'GET') === 'GET').length;
+    const before = reads();
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(editor.getByRole('textbox', { name: /^Name/ })).toHaveValue('Ads');
+  });
+
+  it('moves a group, and deletes one once asked', async () => {
+    const mock = routes({
+      'PUT /api/v1/config/pfblockerng/dnsLists/order': () => jsonResponse(200, { savedVersion: '9' }),
+      'DELETE /api/v1/config/pfblockerng/dnsLists/dnl_2': () => jsonResponse(200, { savedVersion: '9' }),
+    });
+    renderDns();
+    const sent = (method: string) => mock.mock.calls.filter(([, init]) => init?.method === method);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Change order' }));
+    within(screen.getByRole('table', { name: 'DNS groups' })).getAllByRole('row').slice(1).forEach((row, index) => { row.getBoundingClientRect = () => new DOMRect(0, index * 40, 600, 40); });
+    screen.getByRole('button', { name: 'Move group 2, Mine' }).focus();
+    await user.keyboard('[Space]');
+    await user.keyboard('[ArrowUp]');
+    await user.keyboard('[Space]');
+    await waitFor(() => expect(sent('PUT')).toHaveLength(1));
+    expect(JSON.parse(String(sent('PUT')[0]![1]!.body))).toEqual(['dnl_2', 'dnl_1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete group \d, Mine$/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete group' })).getByRole('button', { name: 'Delete group' }));
+    await waitFor(() => expect(sent('DELETE')).toHaveLength(1));
+  });
+
+  it('shows at its group which category failed', async () => {
+    routes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/adult', 'ut1/gone'], since: null, reason }] } });
+    renderDns();
+    await screen.findByText('Ads');
+    await waitFor(() => expect(cell(rowOf('Ads'), 'State').textContent).toMatch(/Failedut1\/adultThe server sent no list/));
   });
 
   it('shows a group to somebody who may not change it, with nothing to save', async () => {

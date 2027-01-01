@@ -75,10 +75,10 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
     setEntries((all) => placeFeed(all, id, '', dnsFeedEntry(id, permit ? 'permit' : 'deny')));
   };
   // What there is to know of the feeds chosen here, where they were chosen.
-  const chosen = draft.entries.filter((e) => !saved?.value.entries?.some((x) => x.ref === e.ref)).flatMap(({ ref }) => {
+  const chosen = draft.entries.filter((e) => !saved?.value.entries?.some((x) => x.ref === e.ref)).flatMap(({ ref, action }) => {
     const feed = feedOf(ref);
     const of = feed && knownAs(catalog.data, feed);
-    const lines = of ? feedNotes(catalog.data, of, ref, draft.entries, feedOf) : [];
+    const lines = of ? feedNotes(catalog.data, of, ref, draft.entries.filter((e) => e.action === action), feedOf) : [];
     return feed && lines.length > 0 ? [{ ref, title: feedTitle(catalog.data, feed), lines }] : [];
   });
 
@@ -135,7 +135,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
                         onToggle={() => setEntry(i, { enabled: !entry.enabled })} onEdit={item && (() => setEditingFeed({ feed: item.value, saved: item }))}
                         onRemove={() => { setEntries((all) => all.filter((_, j) => j !== i)); setErrors((e) => dropRowErrors(e, i)); }}>
                         {readOnly ? <Text size="sm">{t(`pfb.dns.action.${entry.action}`)}</Text> : (
-                          <NativeSelect size="xs" aria-label={t('pfb.dns.group.actionOf', { name })} data={actions.map((a) => ({ value: a, label: t(`pfb.dns.action.${a}`) }))} value={entry.action}
+                          <NativeSelect size="xs" aria-label={t('pfb.dns.group.actionOf', { name })} data={actions.map((a) => ({ value: a, label: t(`pfb.dns.action.${a}`) }))} value={entry.action} error={errors.has(`entries/${i}`)}
                             onChange={(e) => setEntry(i, { action: e.currentTarget.value as PfbDNSAction })} />
                         )}
                       </EntryRow>
