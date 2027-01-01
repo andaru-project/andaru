@@ -523,7 +523,7 @@ func formatTuple(proto Protocol, src netip.Addr, srcPort uint16, dst netip.Addr,
 // pfbSetSpec describes one firewall set produced by pfBlockerNG for the simulated configuration.
 type pfbSetSpec struct {
 	Table    string // e.g. pfB_Block_v4 or pfB_Deny_Aggregated_v4
-	ID       string // list ID (ipl_...) or "combined:<class>"
+	ID       string // list ID (ipl_...), pfblockerng.CrowdSecID or "combined:<class>"
 	Name     string // list display name (or class for combined)
 	Family   uint8  // 4 or 6
 	Action   render.ListAction
