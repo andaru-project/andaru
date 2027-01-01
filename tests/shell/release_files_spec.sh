@@ -55,6 +55,18 @@ Describe 'scripts/ci/check-files.sh'
   End
 End
 
+# Prints the script of the step of release.yml's job JOB that has the line LINE.
+step() { # JOB LINE
+  awk -v job="  $1:" -v line="$2" '
+    /^  [a-z-]+:$/ { in_job = $0 == job }
+    /^      - / || /^  [a-z#]/ { if (found) exit; text = ""; run = 0 }
+    in_job && index($0, line) { found = 1 }
+    run { text = text $0 "\n" }
+    /^        run: \|$/ { run = 1 }
+    END { if (found) printf "%s", text }
+  ' "${SHELLSPEC_PROJECT_ROOT:-$PWD}/.github/workflows/release.yml"
+}
+
 # The "Assemble and sign" steps of release.yml, run with programs that only write down how they were called.
 Describe 'signing an image'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
@@ -62,8 +74,7 @@ Describe 'signing an image'
   sign() { # JOB [VARIABLE=DIGEST...]
     dir=$(mktemp -d) job=$1
     shift
-    awk -v job="  $job:" '/^  [a-z-]+:$/ { in_job = $0 == job } in_job && /^        id: sign$/ { step = 1 } step && /^(      - name|  [a-z#])/ { exit } run { print } step && /^        run: \|$/ { run = 1 }' \
-      "$root/.github/workflows/release.yml" >"$dir/run"
+    step "$job" 'id: sign' >"$dir/run"
     # shellcheck disable=SC2016 # the stub's own
     printf '#!/bin/sh\necho "${0##*/} $*" >>"%s/calls"\ncase "$*" in *--digestfile*) echo sha256:index >digest ;; esac\n' "$dir" >"$dir/podman"
     chmod +x "$dir/podman"
@@ -111,5 +122,65 @@ cosign verify andaru@sha256:b"
       The status should not equal 0
       The output should not include 'cosign sign'
     End
+  End
+End
+
+# The steps that take another job's files, with stand-ins for these and for the program each runs next.
+Describe "a job that takes another job's files"
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}" version=1.2.3
+
+  taken() { # JOB LINE PROGRAM [FILE]: says whether the step gets to PROGRAM, FILE being changed after its job made it.
+    dir=$(mktemp -d)
+    step "$1" "$2" >"$dir/run"
+    (
+      cd "$dir" || exit
+      mkdir bin iso files
+      for arch in x86_64 aarch64; do
+        mkdir -p "notices/iso-notice-$arch" "files/iso-$arch" "files/iso-notice-$arch"
+        echo "iso $arch" >"files/iso-$arch/andaru-$version-$arch.iso"
+        echo "notice $arch" >"files/iso-notice-$arch/andaru-$version-$arch-SOURCES.txt"
+        cp "files/iso-notice-$arch"/* "notices/iso-notice-$arch"
+      done
+      cp files/iso-x86_64/* iso
+      for arch in amd64 arm64; do
+        mkdir "files/netplane-bin-$arch"
+        echo "$arch" >"files/netplane-bin-$arch/netplane-$version-linux-$arch"
+        echo "licenses $arch" >"files/netplane-bin-$arch/netplane-$version-linux-$arch-licenses.tar.gz"
+      done
+      mkdir files/sources
+      echo sources >"files/sources/andaru-$version-sources.tar.00"
+      # As the jobs report them: names without folders.
+      sha256sum files/*/* | sed 's#files/[^/]*/##' >all
+    )
+    case $1 in
+    gate) sums=$(grep 'x86_64\.iso$' "$dir/all") ;;
+    sources) sums=$(grep 'SOURCES\.txt$' "$dir/all") ;;
+    *) sums=$(cat "$dir/all") ;;
+    esac
+    [ -z "${4:-}" ] || echo changed >"$dir/$4"
+    printf '#!/bin/sh\necho reached >"%s/reached"\nexit 1\n' "$dir" >"$dir/bin/$3"
+    chmod +x "$dir/bin/$3"
+    (cd "$root" && env PATH="$dir/bin:$PATH" RUNNER_TEMP="$dir" GITHUB_WORKSPACE="$root" VERSION=$version PRERELEASE=false FS=xfs \
+      SUMS="$sums" sh "$dir/run") >/dev/null 2>"$dir/error"
+    if [ -e "$dir/reached" ]; then echo reached; else grep -o 'not those that their jobs made' "$dir/error"; fi
+    rm -rf "$dir"
+  }
+
+  Parameters
+    gate    'name: Install and use the ISO'  sudo   iso/andaru-1.2.3-x86_64.iso
+    sources 'id: archive'                    sudo   notices/iso-notice-aarch64/andaru-1.2.3-aarch64-SOURCES.txt
+    publish 'name: Sum and sign'             cosign files/iso-aarch64/andaru-1.2.3-aarch64.iso
+    publish 'name: Sum and sign'             cosign files/netplane-bin-amd64/netplane-1.2.3-linux-amd64
+    publish 'name: Sum and sign'             cosign files/sources/andaru-1.2.3-sources.tar.00
+  End
+
+  It "goes on with what was made ($1)"
+    When call taken "$1" "$2" "$3"
+    The output should equal reached
+  End
+
+  It "stops at a changed file ($1, $4)"
+    When call taken "$1" "$2" "$3" "$4"
+    The output should equal 'not those that their jobs made'
   End
 End

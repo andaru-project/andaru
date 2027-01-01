@@ -1,6 +1,6 @@
 #!/bin/sh
 # check-files.sh DIR SUMS: fails unless DIR holds exactly the files that SUMS names, each with its SHA-256. SUMS has the
-# lines of sha256sum; blank ones do not count. Every job of a run can replace another's artifact, but not its outputs: so
+# lines of sha256sum; blank ones do not count, nor do hidden files. Every job of a run can replace another's artifact, but not its outputs: so
 # a job gives the sums of its files as an output, and the job that takes the files checks them with this.
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 DIR SUMS" >&2; exit 2; }
