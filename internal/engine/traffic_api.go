@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -173,7 +172,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Leases6Available:     leasesAvailable,
 		LivePrefixes:         prefixes,
 		Core:                 a.core,
-		Now:                  time.Now(),
+		Now:                  leasesNow(),
 	}
 
 	res, err := trafficsim.Simulate(r.Context(), in, req)

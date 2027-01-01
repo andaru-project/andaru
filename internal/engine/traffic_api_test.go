@@ -117,7 +117,7 @@ func TestTrafficSimulateAPI(t *testing.T) {
 			"ipLists": [{"id":"ipl_1","name":"BadList","enabled":true,"family":"ipv4","action":"deny","outbound":{},"entries":[{"kind":"feed","ref":"ipf_1","enabled":true}]}]
 		}
 	}`)
-	// Saved version "2" drops LAN->WAN TCP/443 (different from live "1").
+	// Saved version "2" drops LAN->WAN TCP/443 (different from live "1"), at the time that leasesNow is set to.
 	savedDecl := json.RawMessage(`{
 		"links": [
 			{"id":"` + lnkWAN + `","name":"WAN","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:01"},
@@ -134,8 +134,9 @@ func TestTrafficSimulateAPI(t *testing.T) {
 		"management": {"segment":"` + segLAN + `","allowedSources":[],"standby":{"address":"192.168.1.2/24","gateway":"192.168.1.1"},"ssh":{"enabled":true,"port":22,"passwords":false}},
 		"nat": {"outbound":{"mode":"automatic"}},
 		"rules": [
-			{"id":"rul_drop","name":"Block out","enabled":true,"action":"drop","from":{"zones":["` + zonLAN + `"],"addresses":[]},"to":{"zones":["` + zonWAN + `"],"addresses":[]},"ports":["tcp/443"],"log":false}
-		]
+			{"id":"rul_drop","name":"Block out","enabled":true,"action":"drop","from":{"zones":["` + zonLAN + `"],"addresses":[]},"to":{"zones":["` + zonWAN + `"],"addresses":[]},"ports":["tcp/443"],"log":false,"schedule":"sch_noon"}
+		],
+		"schedules": [{"id":"sch_noon","name":"Thursday noon","ranges":[{"weekdays":[4],"start":"12:00","end":"12:01"}]}]
 	}`)
 
 	verLive := config.Version("1")
