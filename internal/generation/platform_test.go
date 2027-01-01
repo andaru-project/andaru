@@ -354,6 +354,7 @@ func TestDNSCertificateSync(t *testing.T) {
 // The policies for DNS clients follow the members of the aliases that a source fills.
 func TestPlatformDocumentFollowsAliases(t *testing.T) {
 	b := newBench(t)
+	writeFile(t, b.net.root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
 	b.aliasState("adr_0001-aa", liveFeed, "198.51.100.0/24")
 	files := withPlatform("192.168.40.1")
 	files[pfblockerng.PlatformFile] = string(pfblockerng.Platform{Aliases: map[string]pfblockerng.Alias{"adr_0001-aa": {Feed: liveFeed}, "adr_0009-never": {Feed: liveFeed}}}.Document())
