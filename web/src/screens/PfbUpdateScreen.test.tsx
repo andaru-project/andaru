@@ -216,12 +216,13 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('link', { name: 'Feed drop (IPv4)' })).toBeNull();
   });
 
-  it('names the countries and AS numbers that failed', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }] } });
+  it('names the countries, AS numbers and categories that failed', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['adult', 'press'] }] } });
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Brazil|AS64496/ })).toBeNull();
+    expect(screen.getByText('Categories adult and press (DNS)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Brazil|AS64496|adult/ })).toBeNull();
   });
 
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {

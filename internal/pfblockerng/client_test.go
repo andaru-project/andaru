@@ -97,7 +97,7 @@ func TestClientFailures(t *testing.T) {
 			{"kind":"asn","ref":"AS64500","enabled":true},{"kind":"feed","ref":"` + off + `","enabled":false}]},
 		{"id":"ipl_6","name":"Bad","enabled":true,"family":"ipv6"},{"id":"ipl_7","name":"Off","family":"ipv4","entries":[{"kind":"feed","ref":"` + unused + `","enabled":true}]}],
 		"ipFeeds":[{"id":"` + feed + `","name":"a","family":"ipv4"},{"id":"` + off + `","name":"off","family":"ipv4"},{"id":"` + unused + `","name":"z","family":"ipv4"}],
-		"dnsLists":[{"id":"dnl_1","name":"Ads","enabled":true,"entries":[{"kind":"feed","ref":"` + names + `","enabled":true,"action":"deny"},{"kind":"feed","ref":"` + off + `","enabled":false,"action":"deny"}]},
+		"dnsLists":[{"id":"dnl_1","name":"Ads","enabled":true,"entries":[{"kind":"feed","ref":"` + names + `","enabled":true,"action":"deny"},{"kind":"category","ref":"ut1/adult","enabled":true,"action":"deny"},{"kind":"feed","ref":"` + off + `","enabled":false,"action":"deny"}]},
 			{"id":"dnl_2","name":"Off","entries":[{"kind":"feed","ref":"` + unused + `","enabled":true,"action":"deny"}]}],
 		"dnsFeeds":[{"id":"` + names + `","name":"n"},{"id":"` + off + `","name":"off"},{"id":"` + unused + `","name":"z"}]}}`))
 	if err != nil {
@@ -177,6 +177,9 @@ func TestClientFailures(t *testing.T) {
 		{"dnsbl/snapshot", "dnsbl_snapshot_failed", nil, "shared  dns: The new DNS lists could not be put in use. If there are earlier ones, they stay in use. The lists may be too large for the memory of this firewall. System › Logs may say why."},
 		{"extra/top1m", "http_status", map[string]any{"status": 503}, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded: its server answered with HTTP status 503. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until the download works or TOP1M is turned off."},
 		{"extra/top1m", "extra_failed", nil, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded or prepared. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until that works or TOP1M is turned off. System › Logs may say why."},
+		{"feed/dnsbl:category-ut1-adult", "category_not_in_data", nil, "category [adult] dns: The category blacklists do not have this category. Remove it from its groups."},
+		{"extra/blacklist/ut1", "http_status", map[string]any{"status": 503}, "shared  dns: The category blacklists could not be downloaded or unpacked. Any categories already here stay in use. System › Logs may say why."},
+		{"extra/blacklist/ut1", "blacklist_not_archive", nil, "shared  dns: The category blacklists could not be downloaded or unpacked. Any categories already here stay in use. System › Logs may say why."},
 		{"dnsbl/top1m", "top1m_whitelist_failed", nil, "shared  dns: The list of the most visited domains (TOP1M) could not be downloaded or prepared. If there is an earlier one, it stays in use. If not, no change to a group or a DNS setting takes effect until that works or TOP1M is turned off. System › Logs may say why."},
 		{"feed/dnsbl:" + off, "curl_incomplete", nil, ""}, {"feed/dnsbl:" + unused, "curl_incomplete", nil, ""}, {"feed/dnsbl:" + feed, "curl_incomplete", nil, ""},
 		{"feed/dnsbl:" + names, "regex_feed_heavy", nil, ""}, {"dnsbl/safesearch", "safesearch_row_refused", nil, ""},

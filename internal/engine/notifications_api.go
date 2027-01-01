@@ -71,6 +71,8 @@ const (
 	noticePfbListsCountry    msg.Key = "notify.pfblockerng.lists.countryCount"
 	noticePfbListsNumbers    msg.Key = "notify.pfblockerng.lists.asns"
 	noticePfbListsASN        msg.Key = "notify.pfblockerng.lists.asnCount"
+	noticePfbListsNamed      msg.Key = "notify.pfblockerng.lists.categories"
+	noticePfbListsCategory   msg.Key = "notify.pfblockerng.lists.categoryCount"
 	noticePfbListsDeny       msg.Key = "notify.pfblockerng.lists.combined.deny"
 	noticePfbListsMatch      msg.Key = "notify.pfblockerng.lists.combined.match"
 	noticePfbListsNative     msg.Key = "notify.pfblockerng.lists.combined.native"

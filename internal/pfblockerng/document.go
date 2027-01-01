@@ -80,7 +80,7 @@ type DNSList struct {
 	PolicyOnly bool `json:"policyOnly"`
 }
 
-// DNSEntry is a feed of a DNS list, by its ID, and what is done with the names in it.
+// DNSEntry is a feed of a DNS list, by its ID, or a category such as ut1/adult, and what is done with the names in it.
 type DNSEntry struct {
 	Kind    string    `json:"kind"`
 	Ref     string    `json:"ref"`
@@ -289,6 +289,7 @@ type DNSSettings struct {
 	AllowSharedSuffixes   bool     `json:"allowSharedSuffixes"`
 	FeedsAtPublicSuffixes string   `json:"feedsAtPublicSuffixes"`
 	FeedsAtSharedSuffixes string   `json:"feedsAtSharedSuffixes"`
+	Categories            string   `json:"categories"`
 }
 
 // Core's words for the settings that it names otherwise.
@@ -373,6 +374,22 @@ func (s *Settings) blocksNames() bool {
 	return s.BlocksByItself() || slices.ContainsFunc(s.DNSLists, func(l DNSList) bool { return l.Enabled })
 }
 
+// ut1 is the archive of the category blacklists of the university Toulouse Capitole, the one provider of categories.
+const ut1 = "https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz"
+
+// categories are those that a DNS list which is on uses.
+func (s *Settings) categories() []string {
+	var out []string
+	for _, l := range s.DNSLists {
+		for _, e := range l.Entries {
+			if l.Enabled && e.Enabled && e.Kind == "category" {
+				out = append(out, e.Ref)
+			}
+		}
+	}
+	return out
+}
+
 // feeds are the feeds of all lists.
 func (s *Settings) feeds() []Feed { return slices.Concat(s.IPFeeds, s.DNSFeeds) }
 
@@ -398,7 +415,7 @@ func section(declaration json.RawMessage) (*Settings, error) {
 	s.localDomain = d.DNS.LocalDomain
 	if s.DNSSettings == nil { // those of a fresh install on pfSense
 		s.DNSSettings = &DNSSettings{Response: "null", Top1MSource: "tranco", Top1MCount: 1000, IDN: "off", IDNMalicious: true, YouTube: "off", Parsing: "ports",
-			SharedSuffixes: true, FeedsAtPublicSuffixes: "honor", FeedsAtSharedSuffixes: "honor"}
+			SharedSuffixes: true, FeedsAtPublicSuffixes: "honor", FeedsAtSharedSuffixes: "honor", Categories: "daily"}
 	}
 	return s, nil
 }
@@ -728,7 +745,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
-	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
+	categories := len(s.categories()) > 0
+	schedule["categoryUpdates"], schedule["categoryFrequency"] = categories, every[names.Categories]
+	schedule["categoryProviders"] = []any{map[string]any{"id": "ut1", "title": "UT1", "feed": ut1, "selected": categories, "username": "", "password": ""}}
 	rep := ip.Reputation
 	hooks := []any{}
 	for i, h := range s.Hooks {

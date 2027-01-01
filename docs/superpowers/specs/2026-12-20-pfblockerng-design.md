@@ -352,7 +352,7 @@ one that blocks a name:
 | `description` | None | For the administrator |
 | `enabled` | `action`: `unbound` or `Disabled` | A list that is on needs an entry that is on |
 | `response`, `top1m` | `blockResponse`, `top1mFilter` in `policy/dnsbl` | Its own answer to a blocked name, left out for that of the settings, and whether TOP1M holds for it |
-| `entries` | `entries` | In order, but Core puts the Custom Lists after the feeds it downloads. Each with a `kind` (`feed`), a `ref` (the ID of a DNS feed), `enabled` and an `action` |
+| `entries` | `entries` | In order, but Core puts the Custom Lists after the feeds it downloads. Each with a `kind` (`feed` or `category`), a `ref` (the ID of a DNS feed, or a category such as `ut1/adult`), `enabled` and an `action` |
 
 The `action` of an entry is `deny`, `permit`, which wins over `deny`, or `noAaaa`, which hides the IPv6 addresses of the
 names. Core takes `noAaaa` only for a Custom List of domains or TLDs, and only with whole names in it.
@@ -385,8 +385,14 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
 | `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named. Another name does nothing |
+| `categories` | How often the category blacklists update, as the `every` of a feed |
 | `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix. With `shortRegex`, a longer expression in a Custom List is refused |
 
+- **A category is a source of a list, as a country is,** and no feed: it has no state, script or update of its own. Its names come
+  from one archive of the university Toulouse Capitole (UT1), which pfSense offers under "DNSBL Category", and which is the only provider
+  left there, as Shallalist has closed. So Andaru has no setting for providers: Core downloads the archive once a list that is
+  on uses a category. A category is written with `_`, also where UT1 has a hyphen, as Core reads both alike. A save does not
+  check that UT1 has it, and a failure says so.
 - **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS block by themselves:** with one of them on, Core runs without
   any list, and the warning about the DNS service holds as for a list. pfSense has a switch for all of DNSBL instead.
 - **TLD Allow always lets `arpa` and the last part of the local domain through,** as on pfSense: an unknown name of the box's own

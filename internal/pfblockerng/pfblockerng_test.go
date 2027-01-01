@@ -1140,21 +1140,25 @@ func TestRealCore(t *testing.T) {
 	}
 }
 
-// updatedCore is a Core with s in force and the files geoip, by their names, as its data of countries, once an Update of it
-// has ended.
-func updatedCore(t *testing.T, program string, s *Settings, geoip map[string]string) Client {
+// updatedCore is a Core with s in force and data as what it downloaded before (the files of geoip by their names, the names of
+// UT1's categories by their references), once an Update of it has ended.
+func updatedCore(t *testing.T, program string, s *Settings, data map[string]string) Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute) // Core looks domain names up for one at most
 	defer cancel()
 	dir := t.TempDir()
 	file := func(name string) string { return filepath.Join(dir, name) }
-	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700)); err != nil { // Core makes its socket in a private folder only
+	if err := errors.Join(os.Chmod(dir, 0o700), os.MkdirAll(file("geoip/cc"), 0o700), os.MkdirAll(file("db/ut1"), 0o700)); err != nil { // Core makes its socket in a private folder only
 		t.Fatal(err)
 	}
 	content, _ := s.File(secrets, DNSForward)
 	write := map[string]string{"settings": content}
-	for name, text := range geoip {
-		write["geoip/"+name] = text
+	for ref, text := range data {
+		if category, ok := strings.CutPrefix(ref, "ut1/"); ok {
+			write["db/ut1/ut1_"+category] = text
+		} else {
+			write["geoip/"+ref] = text
+		}
 	}
 	for name, text := range write {
 		if err := os.WriteFile(file(name), []byte(text), 0o600); err != nil {

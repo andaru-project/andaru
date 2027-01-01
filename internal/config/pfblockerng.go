@@ -108,8 +108,8 @@ type pfbDNSList struct {
 	PolicyOnly bool `json:"policyOnly,omitempty"`
 }
 
-// pfbDNSEntry is one feed of a DNS list, by its ID, and what is done with the names in it: deny, permit, which wins over deny,
-// or noAaaa, which hides their IPv6 addresses.
+// pfbDNSEntry is one source of a DNS list, a feed by its ID or a category such as ut1/adult, and what is done with the names in it: deny,
+// permit, which wins over deny, or noAaaa, which hides their IPv6 addresses.
 type pfbDNSEntry struct {
 	Kind    string `json:"kind"`
 	Ref     string `json:"ref"`
@@ -322,6 +322,8 @@ type pfbDNSSettings struct {
 	AllowSharedSuffixes   bool   `json:"allowSharedSuffixes"`
 	FeedsAtPublicSuffixes string `json:"feedsAtPublicSuffixes"`
 	FeedsAtSharedSuffixes string `json:"feedsAtSharedSuffixes"`
+	// Categories is how often the category blacklists update while a list uses one, as the every of a feed.
+	Categories string `json:"categories"`
 }
 
 // blocks says whether s blocks or changes a name with no list on.
@@ -578,7 +580,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		for j, e := range l.Entries {
 			if held[e.Ref] {
 				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngEntryTwice))
-			} else if !dnsFeeds[e.Ref] {
+			} else if e.Kind == "feed" && !dnsFeeds[e.Ref] {
 				bad(fmt.Sprintf("%s/entries/%d/ref", p, j), msg.New(pfblockerngFeedUnknown))
 			}
 			held[e.Ref] = true

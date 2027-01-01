@@ -334,7 +334,7 @@ func TestReadFileIPLists(t *testing.T) {
 const settingsDeclaration = `{"dns":{"localDomain":"home.lan"},"pfblockerng":{"dnsSettings":{"response":"nxdomain","wildcard":true,"wildcardExclusions":["co.example"],
 	"tldAllow":true,"tlds":["org","com"],"top1m":false,"top1mSource":"majestic","top1mCount":50,"top1mTlds":["net"],"idn":"all","idnMalicious":false,"idnSuspicious":true,
 	"cnameValidation":true,"safeSearch":true,"youtube":"strict","blockDoh":true,"parsing":"lenient","shortRegex":true,"sharedSuffixes":false,"allowSharedSuffixes":true,
-	"feedsAtPublicSuffixes":"apex","feedsAtSharedSuffixes":"ignore"}}}`
+	"feedsAtPublicSuffixes":"apex","feedsAtSharedSuffixes":"ignore","categories":"weekly"}}}`
 
 func TestDNSSettingsDocument(t *testing.T) {
 	s, err := Read(json.RawMessage(settingsDeclaration))
@@ -424,5 +424,73 @@ func TestRealCoreDNSSettings(t *testing.T) {
 			strings.Contains(made, `"security.cloudflare-dns.com"`) != c.others || strings.Contains(made, `"dns.google"`) != c.others {
 			t.Errorf("with %q, Core made %d files: %.600s", c.servers, len(files), made)
 		}
+	}
+}
+
+// categoriesDeclaration has categories in a list that is on, one of them switched off there, and in one that is off.
+const categoriesDeclaration = `{"pfblockerng":{"dnsLists":[
+	{"id":"dnl_1","name":"Adults","enabled":true,"entries":[{"kind":"category","ref":"ut1/mixed_adult","enabled":true,"action":"deny"},
+		{"kind":"category","ref":"ut1/gone","enabled":true,"action":"deny"},{"kind":"category","ref":"ut1/games","enabled":false,"action":"deny"}]},
+	{"id":"dnl_2","name":"Off","entries":[{"kind":"category","ref":"ut1/press","enabled":true,"action":"deny"}]}]}}`
+
+// Core gets the archive of the categories only while a list that is on uses one.
+func TestCategories(t *testing.T) {
+	s, err := Read(json.RawMessage(categoriesDeclaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []bool{true, false} {
+		s.DNSLists[0].Enabled = on
+		schedule := s.document(func(string) string { return "" }, DNSForward)["schedule"]
+		if p := schedule["categoryProviders"].([]any)[0].(map[string]any); schedule["categoryUpdates"] != on || p["selected"] != on || schedule["categoryFrequency"] != "EveryDay" {
+			t.Errorf("%v: %v", on, schedule)
+		}
+	}
+	// The categories that failed alike are one failure, and nothing is said of those that no list uses.
+	s.DNSLists[0].Enabled = true
+	failures := []Failure{{"feed/dnsbl:category-ut1-mixed_adult", 2, msg.New(failedCategoryNone)}, {"feed/dnsbl:category-ut1-gone", 1, msg.New(failedCategoryNone)},
+		{"feed/dnsbl:category-ut1-games", 1, msg.New(failedCategoryNone)}, {"feed/dnsbl:category-ut1-press", 1, msg.New(failedCategoryNone)}, {"extra/blacklist/ut1", 3, msg.New(failedCategories)}}
+	want := []ListFailure{{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{"mixed_adult", "gone"}, Since: 1, Reason: msg.New(failedCategoryNone).With(map[string]any{"count": 2})},
+		{Kind: FailedShared, Family: StatusFamilyDNS, Since: 3, Reason: msg.New(failedCategories)}}
+	if failed := s.Failed(failures); !reflect.DeepEqual(failed, want) {
+		t.Errorf("%+v", failed)
+	}
+	// The download of before, while the lists block by a setting alone.
+	s.DNSLists, s.DNSSettings.TLDAllow = nil, true
+	if failed := s.Failed(failures); len(failed) != 0 {
+		t.Errorf("%+v", failed)
+	}
+}
+
+// The Core named by PFB_CORE blocks the names of a category that its provider has, says which one it does not have, and refuses No AAAA
+// for one.
+func TestRealCoreCategories(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	c := Checker{Program: program, File: "/nowhere/settings.json"}
+	if r, err := c.Check(t.Context(), json.RawMessage(categoriesDeclaration), nil); err != nil || len(r.Problems) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(categoriesDeclaration, `"deny"`, `"noAaaa"`, 1)), nil)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/dnsLists/0/entries/0/action" || r.Problems[0].Message.Key != typedNoAAAA {
+		t.Errorf("%+v %v", r, err)
+	}
+	s, err := Read(json.RawMessage(categoriesDeclaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := updatedCore(t, program, s, map[string]string{"ut1/mixed_adult": "adult.example\n"})
+	failures, err := core.Failures(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed := s.Failed(failures); len(failed) != 1 || !slices.Equal(failed[0].Refs, []string{"gone"}) || failed[0].Reason.Key != failedCategoryNone {
+		t.Errorf("%+v", failed)
+	}
+	made, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-UT1_mixed_adult*"))
+	if len(made) == 0 {
+		t.Error("the category was not made")
 	}
 }
