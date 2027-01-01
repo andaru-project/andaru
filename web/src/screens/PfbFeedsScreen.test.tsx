@@ -143,6 +143,10 @@ describe('PfbFeedsScreen', () => {
     look('hnoey');
     expect(found()).toEqual([['Attackers', 'Project Honey Pot']]);
     expect(said).toHaveTextContent('No exact match. Similar names are shown. Showing 1 of 5 feeds');
+    // Without a letter there is nothing to look for.
+    look(' - ');
+    await waitFor(() => expect(found()).toEqual([]));
+    expect(said).toHaveTextContent(/^5 feeds$/);
     look('nothing like it');
     expect(found()).toEqual([]);
     expect(said).toHaveTextContent('No matching feeds.');
@@ -453,6 +457,38 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(sent.operations).toHaveLength(2));
     expect(sent.operations![0]).toMatchObject({ op: 'create', value: { id: 'id-cins' } });
     expect(sent.operations![1]).toMatchObject({ op: 'replace', id: 'ipl_1', value: { name: 'Mine', entries: has('id-isc', 'id-cins') } });
+  });
+
+  it('warns when the group does the opposite of what a feed is for', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Partners', action: 'permit', outbound: {}, inbound: undefined, entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }) });
+    renderFeeds();
+    const noticeOf = async (from: string, feedName: string, group: RegExp) => {
+      fireEvent.click(within(await category(from)).getByRole('button', { name: `Add ${feedName}` }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: group }));
+      const notice = (await screen.findByRole('status', { name: 'Not saved yet' })).textContent;
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return notice;
+    };
+    expect(await noticeOf('Allow lists', 'Somebody', /^Mine/)).toContain('this feed lists addresses to allow, and this group blocks them');
+    const block = await noticeOf('Attackers', 'CINS Army', /^Partners/);
+    expect(block).toContain('this feed lists addresses to block, and this group allows traffic with them');
+    // The feed that has its entries too is off in that group.
+    expect(block).not.toContain('already has its entries');
+    fireEvent.click(screen.getByRole('button', { name: /^Attackers/ }));
+    expect(await noticeOf('Attackers', 'CINS Army', /^Mine/)).not.toContain('Check the action');
+  });
+
+  it('counts a version of your own as the feed, and tells the name that the logs have', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc' }), '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, entries: has('copy') }) });
+    renderFeeds();
+    const row = within(rowOf(await category('Attackers'), 'Internet Storm Center'));
+    expect(row.getByRole('button', { name: 'Open group Mine' })).toBeInTheDocument();
+    fireEvent.click(row.getByRole('button', { name: 'Add Internet Storm Center' }));
+    await screen.findByRole('menu');
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers']);
+    fireEvent.click(screen.getByRole('button', { name: 'About My_block' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Short name: My_block');
   });
 
   it('starts a new group of addresses to allow off, and says why', async () => {

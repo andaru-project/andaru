@@ -111,13 +111,13 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
 
 // A feed is updated as often as its group says, and less often when its provider says so.
 func TestCatalogFrequency(t *testing.T) {
-	for _, c := range [][3]string{
+	for _, c := range []struct{ cron, stated, want string }{
 		{"01hour", "", "1h"}, {"01hour", "irregular", "1h"}, {"01hour", "PT30M", "1h"}, {"01hour", "PT3H", "3h"}, {"01hour", "PT5H", "4h"}, {"02hours", "PT1H", "2h"},
 		{"EveryDay", "PT12H", "daily"}, {"EveryDay", "P1M", "weekly"}, {"04hours", "P1D", "daily"}, {"04hours", "P2W", "weekly"}, {"Weekly", "P1D", "weekly"},
-		{"01hour", "P1Y", "1h"}, {"fortnightly", "P1D", ""},
+		{"01hour", "P1Y", "1h"}, {"fortnightly", "P1D", ""}, {"Never", "P1D", "never"}, {"Weekly", "P99M", "weekly"},
 	} {
-		if got := updateEvery(c[0], c[1]); got != c[2] {
-			t.Errorf("%s, updated %s: %q, not %q", c[0], c[1], got, c[2])
+		if got := updateEvery(c.cron, c.stated); got != c.want {
+			t.Errorf("%s, updated %s: %q, not %q", c.cron, c.stated, got, c.want)
 		}
 	}
 }
@@ -139,8 +139,11 @@ func TestCatalogThatDoesNotRead(t *testing.T) {
 		}
 	}
 	// Without categories, no feed has a place on the page.
-	if _, err := newCatalog([]byte(catalogSample), catalogCategories{}, nil); err == nil {
-		t.Error("no categories: read")
+	some := []CatalogCategory{{ID: "cat.ip.malware"}}
+	for _, c := range []catalogCategories{{IP: some}, {DNSBL: some}} {
+		if _, err := newCatalog([]byte(catalogSample), c, nil); err == nil {
+			t.Errorf("with the categories %+v alone: read", c)
+		}
 	}
 }
 

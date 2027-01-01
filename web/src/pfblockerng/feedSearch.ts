@@ -1,3 +1,4 @@
+import { locale } from '../i18n';
 import type { PfbCatalogFeed } from '../pfbCatalog';
 
 // The search, the order and the filters of pfBlockerNG's catalog of feeds, as on pfSense (pfblockerng_feeds_catalog.js).
@@ -19,7 +20,7 @@ function holdsSimilar(text: string, word: string) {
 }
 
 // plain is text in lower case, without punctuation.
-const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 // searchFeeds are the feeds whose name or short name has every word of query, in any order; when none has, those with names
 // similar to it.
@@ -44,9 +45,9 @@ function day(written = '') {
 
 // sortFeeds are the feeds by name, or by first publication, where those without a date come last.
 export function sortFeeds(feeds: PfbCatalogFeed[], by: FeedOrder): PfbCatalogFeed[] {
-  const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  const order = (a: number, b: number) => (a === b ? 0 : a - b); // also of two without a date
-  return [...feeds].sort((a, b) => (by === 'first' ? order(day(a.firstPublished), day(b.firstPublished)) : 0) || names.compare(a.name, b.name));
+  const names = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  // Of two without a date the difference is NaN, and the names decide.
+  return [...feeds].sort((a, b) => (by === 'first' ? day(a.firstPublished) - day(b.firstPublished) : 0) || names.compare(a.name, b.name));
 }
 
 export const feedFacts = ['languages', 'license', 'commercialUse', 'account'] as const;

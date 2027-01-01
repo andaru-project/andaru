@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -127,13 +128,17 @@ type catalogInfo struct {
 	Warning bool        `json:"warning,omitempty"`
 }
 
-// catalogEvery are Core's frequencies of updates, the most frequent first, as Andaru's update.every.
-var catalogEvery = []struct {
+// frequency is how often Core updates a feed: its own word, Andaru's update.every, and the time between two updates.
+type frequency struct {
 	core, every string
 	time        time.Duration
-}{
+}
+
+// catalogEvery are Core's frequencies, the most frequent first.
+var catalogEvery = []frequency{
 	{"01hour", "1h", time.Hour}, {"02hours", "2h", 2 * time.Hour}, {"03hours", "3h", 3 * time.Hour}, {"04hours", "4h", 4 * time.Hour},
 	{"06hours", "6h", 6 * time.Hour}, {"08hours", "8h", 8 * time.Hour}, {"12hours", "12h", 12 * time.Hour}, {"EveryDay", "daily", day}, {"Weekly", "weekly", 7 * day},
+	{"Never", "never", math.MaxInt64},
 }
 
 const day = 24 * time.Hour
@@ -354,18 +359,19 @@ var duration = regexp.MustCompile(`^P(T?)(\d{1,4})([MHDW])$`)
 // updateEvery is how often to update a feed of the catalog: as its group there says, or less often when its provider
 // updates it less often than that.
 func updateEvery(cron, stated string) string {
-	every := ""
-	var least, longest time.Duration
-	if m := duration.FindStringSubmatch(stated); m != nil {
-		count, _ := strconv.Atoi(m[2])
-		unit := map[string]time.Duration{"TM": time.Minute, "TH": time.Hour, "D": day, "W": 7 * day, "M": 30 * day}[m[1]+m[3]]
-		longest = time.Duration(count) * unit
+	group := slices.IndexFunc(catalogEvery, func(f frequency) bool { return f.core == cron })
+	if group < 0 {
+		return ""
 	}
-	for _, e := range catalogEvery {
-		if e.core == cron {
-			every, least = e.every, e.time
-		} else if every != "" && e.time > least && e.time <= longest {
-			every = e.every
+	every := catalogEvery[group].every
+	if m := duration.FindStringSubmatch(stated); m != nil {
+		clock, number, letter := m[1], m[2], m[3]
+		count, _ := strconv.Atoi(number)
+		unit := map[string]time.Duration{"TM": time.Minute, "TH": time.Hour, "D": day, "W": 7 * day, "M": 30 * day}[clock+letter]
+		for _, f := range catalogEvery[group+1:] {
+			if f.time <= time.Duration(count)*unit {
+				every = f.every
+			}
 		}
 	}
 	return every

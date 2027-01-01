@@ -6,7 +6,7 @@ import { engineText, t } from '../i18n';
 import { addToList, catalogFeed, categoryDraft, feedTitle, storedCredentials, type PfbAddition, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogFeed } from '../pfbCatalog';
 import { external, names, namesOf } from '../pfblockerng/catalogText';
 import { FeedName } from '../pfblockerng/FeedInfo';
-import { KnownFeeds, type FeedTarget } from '../pfblockerng/KnownFeeds';
+import { KnownFeeds, type FeedGroup, type FeedTarget } from '../pfblockerng/KnownFeeds';
 import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, listDraftOf, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
@@ -94,9 +94,9 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
                   <Stack component="section" aria-labelledby={`pfb-known-${family}`}>
                     <Title order={3} size="h4" id={`pfb-known-${family}`}>{t('pfb.feeds.known')}</Title>
                     <Loaded resource={catalog} what={t('pfb.feeds.what')}>
-                      {(c) => (c[family].length === 0 ? <Alert role="status" title={t('pfb.feeds.none', { family: familyName[family] })}>{canWrite && t('pfb.feeds.noneText')}</Alert> : (
-                        <KnownFeeds key={family} feeds={c[family]} have={data.feeds.map((f) => f.value.id)} categories={c.categories.ip} providers={c.credentials} credentials={data.credentials} canWrite={canWrite}
-                          groups={listsOf(data, family).map(({ value: l }) => ({ id: l.id, name: l.name, does: t(`pfb.action.${l.action}`), feeds: l.entries?.map((e) => e.ref) ?? [] }))}
+                      {(c) => (c[family].every((f) => f.discontinued) ? <Alert role="status" title={t('pfb.feeds.none', { family: familyName[family] })}>{canWrite && t('pfb.feeds.noneText')}</Alert> : (
+                        <KnownFeeds feeds={c[family]} have={data.feeds.map((f) => f.value.id)} categories={c.categories.ip} providers={c.credentials} credentials={data.credentials} canWrite={canWrite}
+                          groups={groupsOf(data, family)}
                           onAdd={(feed, target) => setEditing({ list: additionOf(c, feed, target, family, data) })}
                           onOpenGroup={(id) => setEditing({ list: { saved: data.lists.items.find((l) => l.value.id === id), family } })} onProvide={setProviding} onCredentials={() => setTab('credentials')} />
                       ))}
@@ -114,7 +114,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
                 {catalog.error && <Alert color="orange" role="alert" title={t('pfb.feeds.catalogMissing')}>{catalog.error}</Alert>}
                 {catalog.data && <Providers catalog={catalog.data} credentials={data.credentials} canWrite={canWrite} onProvide={setProviding} />}
                 <Paper withBorder p="md">
-                  <CredentialsSection api={api} items={data.credentials} feeds={data.feeds} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} />
+                  <CredentialsSection api={api} items={data.credentials} feeds={data.feeds.map((f) => ({ ...f, value: { ...f.value, name: feedTitle(catalog.data, f.value) } }))} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} />
                 </Paper>
               </Stack>
             )}
@@ -143,17 +143,23 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
   );
 }
 
-const listsOf = (data: FeedsData, family: PfbFamily) => data.lists.items.filter((l) => l.value.family === family);
+// groupsOf are the lists of the family as a feed of the catalog can go there. One with a version of the user's own has the feed.
+function groupsOf(data: FeedsData, family: PfbFamily): FeedGroup[] {
+  const original = new Map(data.feeds.map((f) => [f.value.id, f.value.catalogFeed]));
+  return data.lists.items.filter((l) => l.value.family === family)
+    .map(({ value: l }) => ({ id: l.id, name: l.name, does: t(`pfb.action.${l.action}`), feeds: l.entries?.flatMap((e) => [e.ref, original.get(e.ref) ?? []].flat()) ?? [] }));
+}
 
 // additionOf opens the editor of the list that a feed of the catalog goes to, with the feed in it, and says what there is to
 // know before the save.
 function additionOf(catalog: PfbCatalog, feed: PfbCatalogFeed, target: FeedTarget, family: PfbFamily, data: FeedsData) {
   const saved = 'group' in target ? data.lists.items.find((l) => l.value.id === target.group) : undefined;
   const draft = 'group' in target ? listDraftOf(saved?.value, family) : categoryDraft(feed, target.category, target.name, family);
-  const includedIn = namesOf(feed.includedIn?.filter((id) => draft.entries.some((e) => e.ref === id)), catalog[family]);
+  const includedIn = namesOf(feed.includedIn?.filter((id) => draft.entries.some((e) => e.enabled && e.ref === id)), catalog[family]);
   const notice = [
     t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: feed.name }), ...(feed.info ?? []).filter((i) => i.warning).map((i) => i.text),
-    ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []), ...(!draft.enabled && !saved ? [t('pfb.list.added.permit')] : []), t('pfb.list.added.review'),
+    ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []), ...(!draft.enabled && !saved ? [t('pfb.list.added.permit')] : []),
+    ...(feed.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!feed.permit && draft.action === 'permit' ? [t('pfb.list.added.permitsBad')] : []), t('pfb.list.added.review'),
   ];
   return { saved, family, initial: { ...addToList(draft, feed, data.feeds.map((f) => f.value), data.credentials), notice } };
 }
@@ -268,7 +274,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                   <Table.Tr key={f.id} id={feedAnchor(f.id)} aria-current={linked || undefined} style={linked ? { scrollMarginTop: '8rem', borderInlineStart: '4px solid var(--mantine-primary-color-filled)' } : undefined}>
                     <Table.Td data-label={t('common.name')}>
                       <Group gap="xs" wrap="wrap">
-                        {known ? <FeedName feed={known} title={title} feeds={catalog?.[family] ?? []}>{title}</FeedName> : <Text size="sm" fw={600} ff="monospace">{title}</Text>}
+                        {known ? <FeedName feed={known} title={title} shortName={f.name} feeds={catalog?.[family] ?? []}>{title}</FeedName> : <Text size="sm" fw={600} ff="monospace">{title}</Text>}
                         {known?.discontinued && <Badge size="xs" variant="light" color="orange">{t('pfb.feeds.discontinued')}</Badge>}
                         {failed && <Badge className="narrow-only" size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>}
                         <Badge size="xs" variant="light" color="gray">{t(`pfb.feeds.kind.${k}`)}</Badge>

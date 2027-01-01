@@ -6,7 +6,7 @@ import type { PfbCredentials } from '../pfblockerng';
 import type { SavedObject } from '../types';
 import { external, names, namesOf } from './catalogText';
 import { FeedName } from './FeedInfo';
-import { factValues, feedFacts, searchFeeds, sortFeeds, unknownFact, type FeedFact, type FeedOrder } from './feedSearch';
+import { factValues, feedFacts, plain, searchFeeds, sortFeeds, unknownFact, type FeedFact, type FeedOrder } from './feedSearch';
 
 // A group that a feed can be added to: does is what it does, in a word, and feeds are the IDs of its feeds.
 export interface FeedGroup { id: string; name: string; does?: string; feeds: string[] }
@@ -42,14 +42,13 @@ export function KnownFeeds(props: KnownFeedsProps) {
 
   // A feed that its provider stopped is offered to nobody.
   const offered = props.feeds.filter((f) => !f.discontinued);
-  const narrow = query.trim() !== '' || Object.values(wanted).some(Boolean);
+  const narrow = plain(query) !== '' || Object.values(wanted).some(Boolean);
   const { found, similar } = searchFeeds(offered, query);
   const shown = sortFeeds(found.filter((f) => feedFacts.every((fact) => !wanted[fact] || factValues(f, fact).includes(wanted[fact]))), order);
   const sections = categories.map((category) => ({ category, feeds: shown.filter((f) => f.categories.includes(category.id)) })).filter((s) => s.feeds.length > 0);
   const open = narrow ? sections.map((s) => s.category.id).filter((id) => !closed.includes(id)) : opened;
   const look = (change: () => void) => { change(); setClosed([]); };
 
-  if (offered.length === 0) return null;
   return (
     <Stack>
       <Text size="sm" c="dimmed" maw={720}>{t('pfb.feeds.help')}</Text>
@@ -141,7 +140,7 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
       <Table.Td data-label={t('pfb.feeds.column.feed')}>
         <Stack gap={2} align="flex-start">
           <Group gap={4} wrap="wrap">
-            <FeedName feed={feed} title={feed.name} feeds={feeds}>{feed.website ? <Anchor inherit {...external(feed.website)}>{feed.name}</Anchor> : feed.name}</FeedName>
+            <FeedName feed={feed} title={feed.name} shortName={feed.shortName} feeds={feeds}>{feed.website ? <Anchor inherit {...external(feed.website)}>{feed.name}</Anchor> : feed.name}</FeedName>
             {feed.alternativeOf && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.alternative')}</Badge>}
             {feed.experimental && <Badge size="xs" variant="light" color="orange">{t('pfb.feeds.experimental')}</Badge>}
             {feed.languages?.map((tag) => <Badge key={tag} size="xs" variant="light" color="gray">{languageName(tag)}</Badge>)}

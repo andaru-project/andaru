@@ -90,7 +90,7 @@ export function followCatalog(feed: PfbFeed, v: PfbCatalogFeed, credentials: Arr
 
 // numbered is name, or the first of name_2, name_3 and so on that is not taken, no longer than max.
 function numbered(name: string, taken: string[], max: number) {
-  let free = name;
+  let free = name.slice(0, max);
   for (let n = 2; taken.includes(free); n++) free = `${name.slice(0, max - 1 - String(n).length)}_${n}`;
   return free;
 }

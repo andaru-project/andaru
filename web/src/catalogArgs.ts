@@ -4393,10 +4393,12 @@ export interface CatalogArgs {
   "pfb.ipSettings.save": Record<never, never>;
   "pfb.list.action": Record<never, never>;
   "pfb.list.add": { family: string | number };
+  "pfb.list.added.blocksGood": Record<never, never>;
   "pfb.list.added.feed": { name: string | number };
   "pfb.list.added.feedNew": { name: string | number };
   "pfb.list.added.included": { feeds: string | number };
   "pfb.list.added.permit": Record<never, never>;
+  "pfb.list.added.permitsBad": Record<never, never>;
   "pfb.list.added.review": Record<never, never>;
   "pfb.list.added.title": Record<never, never>;
   "pfb.list.addressesHelp": Record<never, never>;

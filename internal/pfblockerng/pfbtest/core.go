@@ -14,10 +14,10 @@ import (
 	"testing"
 )
 
-// Core answers as pfBlockerNG's Core does. Its fields are under Mu.
 // Categories are those of Catalog, as a bundle of feeds has them too.
 const Categories = `{"ip":[{"id":"cat.ip.malware","label":{"i18n":"about"},"description":{"i18n":"about"}}],"dnsbl":[{"id":"cat.dnsbl.ads","label":{"i18n":"about"},"description":{"i18n":"about"}}]}`
 
+// Core answers as pfBlockerNG's Core does. Its fields are under Mu.
 type Core struct {
 	Socket string
 	Mu     sync.Mutex

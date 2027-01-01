@@ -2,7 +2,7 @@ import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Inp
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { catalogFeed, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
+import { catalogFeed, feedTitle, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
   checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
@@ -145,7 +145,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const lookedUp = custom && holdsNames(draft.text);
   // On hold, a feed's schedule downloads nothing.
   const updates = (custom ? lookedUp : draft.state !== 'hold') || Boolean(err('update') || err('update/at'));
-  const title = saved && !from ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: saved.value.name }) : t(custom ? 'pfb.feed.addCustomFamily' : 'pfb.feed.addFamily', { family: familyName[draft.family] });
+  const title = saved && !from ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: feedTitle(catalog.data, saved.value) }) : t(custom ? 'pfb.feed.addCustomFamily' : 'pfb.feed.addFamily', { family: familyName[draft.family] });
 
   return (
     <Drawer className="pfb-editor" opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy && !adding} position="right" size="lg" title={title} lockScroll={false}

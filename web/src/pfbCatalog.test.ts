@@ -91,6 +91,7 @@ describe('pfBlockerNG catalog', () => {
   it('names a new list for the category, with a number when that is taken', () => {
     expect(categoryGroupName('cat.ip.file-sharing', [])).toBe('File_sharing');
     expect(categoryGroupName('cat.ip.file-sharing', ['File_sharing', 'File_sharing_2'])).toBe('File_sharing_3');
+    expect(categoryGroupName('cat.ip.a-category-of-a-long-name', [])).toBe('A_category_of_a_long_nam');
   });
 
   it('knows a provider\'s saved credentials by the catalog\'s name of them', () => {
