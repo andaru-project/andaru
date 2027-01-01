@@ -23,16 +23,21 @@ func activeSchedules(script []byte, now time.Time) []string {
 	var out []string
 	for _, m := range scheduleLine.FindAllSubmatch(script, -1) {
 		set := string(m[1])
-		loc, err := time.LoadLocation(string(m[2]))
+		active, err := ScheduleActive(string(m[3]), string(m[2]), now)
 		if err != nil {
 			slog.Warn("a Schedule is not active: its time zone does not read", "schedule", set, "error", err)
-			continue
 		}
-		if clientpolicy.ScheduleActive(platformRanges(string(m[3])), now, loc) {
+		if active {
 			out = append(out, set)
 		}
 	}
 	return out
+}
+
+// ScheduleActive says whether a Schedule with ranges such as "57@22:00-06:00" is active now in zone.
+func ScheduleActive(ranges, zone string, now time.Time) (bool, error) {
+	loc, err := time.LoadLocation(zone)
+	return err == nil && clientpolicy.ScheduleActive(platformRanges(ranges), now, loc), err
 }
 
 // platformRanges reads ranges such as "57@22:00-06:00" into pfBlockerNG's, which end on the day they start: one that
