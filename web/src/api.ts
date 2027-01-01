@@ -720,14 +720,14 @@ export class ApiClient {
     return this.request<SavedList<PfbUser>>('/api/v1/config/pfblockerng/users');
   }
 
-  // savePfbUser saves a user with the groups that take or leave it, all or nothing.
-  savePfbUser(user: Omit<PfbUser, 'id'>, saved: SavedObject<PfbUser> | undefined, groups: Array<{ saved: SavedObject<PfbUserGroup>; member: boolean }>) {
+  // savePfbUser saves a user with the groups that change: one that has the user loses it, another takes it. All or nothing.
+  savePfbUser(user: Omit<PfbUser, 'id'>, saved: SavedObject<PfbUser> | undefined, groups: Array<SavedObject<PfbUserGroup>>) {
     const localId = 'user';
     const own = saved?.value.id ?? `@${localId}`;
     return this.applyConfigChanges([
       saved ? { op: 'replace', collection: 'pfblockerng.users', id: saved.value.id, expectedVersion: saved.version, value: { ...user } } : { op: 'create', collection: 'pfblockerng.users', localId, value: { ...user } },
-      ...groups.map(({ saved: { version, value: { id, ...group } }, member }): ConfigBatchOperation => (
-        { op: 'replace', collection: 'pfblockerng.userGroups', id, expectedVersion: version, value: { ...group, users: [...(group.users ?? []).filter((other) => other !== own), ...(member ? [own] : [])] } })),
+      ...groups.map(({ version, value: { id, ...group } }): ConfigBatchOperation => (
+        { op: 'replace', collection: 'pfblockerng.userGroups', id, expectedVersion: version, value: { ...group, users: group.users?.includes(own) ? group.users.filter((other) => other !== own) : [...(group.users ?? []), own] } })),
     ]);
   }
 

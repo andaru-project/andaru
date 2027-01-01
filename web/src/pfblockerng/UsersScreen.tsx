@@ -1,5 +1,5 @@
 import { Alert, Button, Drawer, Fieldset, Group, Modal, MultiSelect, ScrollArea, Stack, Table, TagsInput, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { isAliasLiteral } from '../aliasLiteral';
 import { ApiError, type ApiClient } from '../api';
 import { locale, t } from '../i18n';
@@ -152,15 +152,13 @@ interface Device { mac: string; name: string; address: string }
 
 // devicesOf is each device that has a lease, once, with its IPv4 address when it has one: active leases go before old ones.
 function devicesOf({ v4, v6 }: LeaseView) {
-  const devices = new Map<string, Device>();
   const old = ({ state }: { state: LeaseState }) => Number(state !== 'active');
+  const devices = new Map<string, Device>();
   for (const { mac, hostname, address } of [...v4, ...v6].toSorted((a, b) => old(a) - old(b))) {
-    if (!mac) continue;
-    const known = devices.get(mac.toLowerCase());
-    if (!known) devices.set(mac.toLowerCase(), { mac: mac.toLowerCase(), name: hostname, address });
-    else known.name ||= hostname;
+    const key = mac?.toLowerCase();
+    if (key && !devices.has(key)) devices.set(key, { mac: key, name: hostname, address });
   }
-  return devices;
+  return [...devices.values()];
 }
 
 function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps & { session: Session; saved?: SavedUser; users: SavedUser[]; groups: SavedGroup[] }) {
@@ -170,26 +168,20 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
   const [name, setName] = useState(saved?.value.name ?? '');
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [identifiers, setIdentifiers] = useState(saved?.value.identifiers ?? []);
-  const [member, setMember] = useState(() => groups.filter(({ value }) => saved && has(value, saved.value.id)).map(({ value }) => value.id));
-  const [devices, setDevices] = useState(new Map<string, Device>());
+  const isIn = ({ value }: SavedGroup) => saved !== undefined && has(value, saved.value.id);
+  const [member, setMember] = useState(() => groups.filter(isIn).map(({ value }) => value.id));
   const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(/^\/operations\/0\/value\/(name|description|identifiers(?:\/\d+)?)$/, (error) => t(error instanceof ApiError && error.collection === 'pfblockerng.userGroups' ? 'pfb.groups.noun' : 'pfb.users.noun'), panel);
 
-  // The leases only suggest: without them an address is typed.
+  // The leases only suggest: without them an address is typed. What another user has is not suggested.
   const canSuggest = session.capabilities.includes('status.read');
-  useEffect(() => {
-    if (!canSuggest) return undefined;
-    let open = true;
-    api.leases().then((leases) => { if (open) setDevices(devicesOf(leases)); }, (error: unknown) => { if (open && error instanceof ApiError && error.status === 401) onSessionLost(); });
-    return () => { open = false; };
-    // Once, as the panel opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const free = (device: Device) => !taken.has(device.mac) && !taken.has(device.address);
+  const load = useCallback(async () => (canSuggest ? devicesOf(await api.leases()) : []), [api, canSuggest]);
+  const leased = useResource(load, onSessionLost).data ?? [];
   const taken = new Set(users.filter(({ value }) => value.id !== saved?.value.id).flatMap(({ value }) => value.identifiers));
+  const devices = leased.filter(({ mac, address }) => !taken.has(mac) && !taken.has(address));
 
   // An entry may hold several addresses, as pasted or left in the field, or be part of the name of one device.
   const read = (entries: string[]) => [...new Set(entries.flatMap((entry) => entry.split(/[\s,]+/)).filter(Boolean).map((entry) => {
-    const named = /[.:]/.test(entry) ? [] : [...devices.values()].filter((device) => free(device) && device.name.toLowerCase().includes(entry.toLowerCase()));
+    const named = /[.:]/.test(entry) ? [] : devices.filter((device) => device.name.toLowerCase().includes(entry.toLowerCase()));
     return named.length === 1 ? named[0].mac : entry;
   }))];
 
@@ -200,7 +192,7 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
     if (identifiers.length === 0) missing.set('identifiers', t('pfb.users.addressRequired'));
     if (missing.size > 0) return refuse(missing);
     const user = { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}), identifiers };
-    const changed = groups.map((group) => ({ saved: group, member: member.includes(group.value.id) })).filter((group) => group.member !== (saved !== undefined && has(group.saved.value, saved.value.id)));
+    const changed = groups.filter((group) => member.includes(group.value.id) !== isIn(group));
     void save(() => api.savePfbUser(user, saved, changed), t('pfb.users.saved', { name: user.name }));
   }
 
@@ -214,13 +206,9 @@ function UserEditor({ session, saved, users, groups: now, ...panel }: PanelProps
         required
         clearable
         splitChars={[',', ' ', '\t', '\n', '\r']}
-        data={[...devices.values()].filter(free).map(({ mac }) => mac)}
-        filter={({ options, search }) => options.filter((option) => {
-          const device = 'value' in option && devices.get(option.value);
-          return device && !identifiers.includes(device.mac) && `${device.name} ${device.mac} ${device.address}`.toLowerCase().includes(search.trim().toLowerCase());
-        })}
+        data={devices.map(({ mac, name: device, address }) => ({ value: mac, label: `${device} ${mac} ${address}` }))}
         renderOption={({ option }) => {
-          const device = devices.get(option.value);
+          const device = devices.find(({ mac }) => mac === option.value);
           return <div><Text size="sm">{device?.name || option.value}</Text><Text size="xs" c="dimmed">{device?.name ? `${option.value} · ${device.address}` : device?.address}</Text></div>;
         }}
         value={identifiers}
@@ -238,10 +226,9 @@ function GroupEditor({ saved, users, aliases, ...panel }: PanelProps & { saved?:
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [who, setWho] = useState(saved?.value.users ?? []);
   const [addresses, setAddresses] = useState([...(saved?.value.aliases ?? []), ...(saved?.value.networks ?? [])]);
-  const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(/^\/(name|description|(?:users|networks|aliases)(?:\/\d+)?)$/, t('pfb.groups.noun'), panel);
+  const { form, errors, alert, busy, save, refuse, setErrors } = usePanelSave(/^\/(name|description|users|aliases|networks(?:\/\d+)?)(?:\/|$)/, t('pfb.groups.noun'), panel);
   const networks = addresses.filter((entry) => isAliasLiteral('addresses', entry));
   const named = addresses.filter((entry) => !networks.includes(entry));
-  const aliasNames = named.map((id) => aliases.find(({ value }) => value === id)?.label ?? id);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -254,7 +241,7 @@ function GroupEditor({ saved, users, aliases, ...panel }: PanelProps & { saved?:
     <EditorDrawer title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.groups.add')} submitLabel={t('pfb.groups.save')} {...{ form, alert, busy, onClose, submit }}>
       <TextInput data-autofocus label={t('common.name')} placeholder={t('pfb.groups.namePlaceholder')} maxLength={128} required value={name} error={errors.get('name')} onChange={(event) => setName(event.currentTarget.value)} />
       <Textarea autosize label={t('common.description')} maxLength={4096} minRows={1} maxRows={4} value={description} error={errors.get('description')} onChange={(event) => setDescription(event.currentTarget.value)} />
-      <MultiSelect label={t('pfb.users.title')} searchable clearable data={users.map(({ value }) => ({ value: value.id, label: value.name }))} nothingFoundMessage={t('pfb.users.noneFound')} value={who} error={listErrors(errors, 'users', who.map((id) => users.find(({ value }) => value.id === id)?.value.name ?? id))} onChange={(next) => { setWho(next); setErrors(without(errors, 'users')); }} />
+      <MultiSelect label={t('pfb.users.title')} searchable clearable data={users.map(({ value }) => ({ value: value.id, label: value.name }))} nothingFoundMessage={t('pfb.users.noneFound')} value={who} error={errors.get('users')} onChange={(next) => { setWho(next); setErrors(without(errors, 'users')); }} />
       <AliasMultiSelect
         api={api}
         aliasType="addresses"
@@ -265,7 +252,7 @@ function GroupEditor({ saved, users, aliases, ...panel }: PanelProps & { saved?:
         initialOptions={aliases}
         clearable
         value={addresses}
-        error={[listErrors(errors, 'aliases', aliasNames), listErrors(errors, 'networks', networks)].filter(Boolean).join(' ')}
+        error={[errors.get('aliases'), listErrors(errors, 'networks', networks)].filter(Boolean).join(' ')}
         onChange={(next) => { setAddresses(next); setErrors(without(errors, 'networks', 'aliases')); }}
         onSessionLost={onSessionLost}
       />
