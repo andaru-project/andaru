@@ -115,7 +115,7 @@ describe('UnlocksSection', () => {
   it('offers nothing while no group is on, and to a viewer only the table', async () => {
     fetchRoutes({ [path]: view([], { enabled: false }) });
     const { unmount } = show();
-    expect(await screen.findByText(/No group is on in the running configuration/)).toBeInTheDocument();
+    expect(await screen.findByText(/No IP group is on in the running configuration/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
     unmount();
     fetchRoutes({ [path]: view([one]) });

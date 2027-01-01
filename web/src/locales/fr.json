@@ -5735,7 +5735,6 @@
   "pfb.unlocks.lasting": "Pour retirer définitivement une adresse des groupes Refuser, ouvrez l'onglet IPv4 ou IPv6, créez ou modifiez un groupe avec l'action Exempter, ajoutez-y l'adresse dans une Liste personnalisée, puis enregistrez et appliquez. Si une Liste personnalisée d'un groupe Refuser ne contient aucun nom de domaine, les adresses, réseaux et plages qui y sont saisis restent bloqués tant que vous ne les en retirez pas.",
   "pfb.unlocks.none": "Aucune adresse n'est débloquée.",
   "pfb.unlocks.notChanged": "La modification n'a peut-être pas eu lieu",
-  "pfb.unlocks.off": "Aucun groupe n'est activé dans la configuration en vigueur, aucun groupe ne bloque donc d'adresse.",
   "pfb.unlocks.queued.text": "Elle se termine d'elle-même. Cela prend plus de temps avec de très grandes tables et attend pendant qu'une mise à jour s'exécute ou qu'Outpost est arrêté. D'ici là, le pare-feu peut continuer d'agir comme avant. Un déblocage dont la durée expire avant la fin n'entre jamais en vigueur.",
   "pfb.unlocks.queued.title": "La dernière modification n'est pas terminée",
   "pfb.unlocks.showAll": "Tout afficher ({count})",

@@ -296,6 +296,21 @@ func TestDNSSettingsThatBlock(t *testing.T) {
 	}
 }
 
+// An IP list counts as on by its own switch, in either family, whatever the DNS lists are.
+func TestReadFileIPLists(t *testing.T) {
+	for _, family := range []string{"ipv4", "ipv6"} {
+		for _, on := range []bool{true, false} {
+			s := read(t)
+			s.DNSSettings.SafeSearch = true
+			s.IPLists = []IPList{{Name: "A", Family: family, Action: "deny", Enabled: on}}
+			content, _ := s.File(nil, DNSForward)
+			if f, err := ReadFile([]byte(content)); err != nil || f.IPLists != on || !f.Lists {
+				t.Errorf("%s, on is %v: %+v %v", family, on, f, err)
+			}
+		}
+	}
+}
+
 // settingsDeclaration has each DNS setting that blocks by itself, no list, and each other one away from Core's default.
 const settingsDeclaration = `{"dns":{"localDomain":"home.lan"},"pfblockerng":{"dnsSettings":{"response":"nxdomain","wildcard":true,"wildcardExclusions":["co.example"],
 	"tldAllow":true,"tlds":["org","com"],"top1m":false,"top1mSource":"majestic","top1mCount":50,"top1mTlds":["net"],"idn":"all","idnMalicious":false,"idnSuspicious":true,

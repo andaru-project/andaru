@@ -5735,7 +5735,6 @@
   "pfb.unlocks.lasting": "Para retirar um endereço dos grupos Negar de vez, abra a aba IPv4 ou IPv6, crie ou edite um grupo com a ação Isentar, adicione o endereço em uma Lista personalizada, salve e aplique. Se uma Lista personalizada de um grupo Negar não tiver nomes de domínio, os endereços, redes e faixas digitados nela continuam bloqueados até você removê-los de lá.",
   "pfb.unlocks.none": "Nenhum endereço está desbloqueado.",
   "pfb.unlocks.notChanged": "A alteração pode não ter ocorrido",
-  "pfb.unlocks.off": "Nenhum grupo está ativado na configuração em vigor, portanto nenhum grupo bloqueia endereços.",
   "pfb.unlocks.queued.text": "Ela termina sozinha. Demora mais com listas muito grandes e aguarda enquanto uma atualização está em andamento ou o Outpost não está em execução. Até lá, o firewall ainda pode agir como antes. Um desbloqueio cujo tempo expirar antes do término nunca entra em vigor.",
   "pfb.unlocks.queued.title": "A última alteração não terminou",
   "pfb.unlocks.showAll": "Mostrar tudo ({count})",
