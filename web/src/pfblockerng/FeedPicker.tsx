@@ -1,6 +1,7 @@
 import { Group, Select, Text } from '@mantine/core';
+import { useState } from 'react';
 import { t } from '../i18n';
-import { catalogFeeds, feedTitle, heldBack, type PfbCatalog, type PfbCatalogFeed } from '../pfbCatalog';
+import { catalogFeed, catalogFeeds, heldBack, type PfbCatalog, type PfbCatalogFeed } from '../pfbCatalog';
 import type { PfbCredentials, PfbFeed, PfbKind } from '../pfblockerng';
 import { ReloadButton } from '../screens/ReloadButton';
 import type { SavedObject } from '../types';
@@ -11,10 +12,11 @@ import type { Resource } from '../useResource';
 export function FeedPicker({ family, feeds, held, catalog, credentials, onPick }: {
   family: PfbKind; feeds: PfbFeed[]; held(id: string): boolean; catalog: Resource<PfbCatalog>; credentials: Array<SavedObject<PfbCredentials>>; onPick(id: string, known?: PfbCatalogFeed): void;
 }) {
-  const all = catalogFeeds(catalog.data, family);
-  // Feeds that share a name in the catalog are told apart by their short names.
-  const nameOf = (known: PfbCatalogFeed) => (all.some((f) => f.id !== known.id && f.name === known.name) ? t('pfb.list.pick.sameName', { feed: known.name, name: known.shortName }) : known.name);
-  const offered = all.flatMap((known) => {
+  const [search, setSearch] = useState('');
+  // Either name finds a feed: the long one, and the short one, which the logs have.
+  const named = (feed: string, name: string) => (feed === name ? name : t('pfb.list.pick.named', { feed, name }));
+  const nameOf = (known: PfbCatalogFeed) => named(known.name, known.shortName);
+  const offered = catalogFeeds(catalog.data, family).flatMap((known) => {
     const back = heldBack(known, credentials);
     if (held(known.id) || back?.why === 'discontinued' || feeds.some((f) => f.id === known.id)) return [];
     const label = back?.why === 'fields' ? t('pfb.list.pick.needsField', { feed: nameOf(known), credentials: back.credentials, fields: back.fields.join(', '), place: t('pfb.page.feedsCredentials') })
@@ -26,9 +28,10 @@ export function FeedPicker({ family, feeds, held, catalog, credentials, onPick }
       <Select label={t('pfb.list.pick')} description={t('pfb.list.pickHelp')} placeholder={t('common.search')} searchable value={null} nothingFoundMessage={t('pfb.list.pick.none')} maxDropdownHeight={320}
         // While no feed is highlighted, Enter would save the form around it.
         onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-        onChange={(id) => { if (id) onPick(id, offered.find((o) => o.value === id)?.known); }}
+        searchValue={search} onSearchChange={setSearch}
+        onChange={(id) => { setSearch(''); if (id) onPick(id, offered.find((o) => o.value === id)?.known); }}
         data={[
-          { group: t('pfb.feeds.yours'), items: feeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: feedTitle(catalog.data, f) })) },
+          { group: t('pfb.feeds.yours'), items: feeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: named(catalogFeed(catalog.data, family, f.id)?.name ?? f.name, f.name) })) },
           { group: t('pfb.feeds.known'), items: offered.map(({ value, label, disabled }) => ({ value, label, disabled })) },
         ].filter((g) => g.items.length > 0)} />
       {catalog.error && (

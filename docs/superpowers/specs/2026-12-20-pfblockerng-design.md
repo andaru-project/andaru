@@ -780,6 +780,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   publication go with it. A button after the name tells the short name, which logs use, the address, the script and what else the
   catalog says of the feed. Everywhere else on the page a predefined feed has its long name, unless another feed of
   the catalog has that too, or its saved name is not the catalog's: the user named it, or the name was taken.
+  "Choose a feed" in a group's editor shows both names, and either finds the feed.
   A person adds a known feed to a list that is there or to a new one named for the category: the editor of that list opens
   with the feed in it, not saved, and one all-or-nothing change saves the list and the feed when that is not there yet. The
   catalog suggests no lists: a new one is a Deny list, outbound for the categories that devices of the network ask for

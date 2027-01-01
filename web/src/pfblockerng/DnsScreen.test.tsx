@@ -137,15 +137,13 @@ describe('the DNS page of pfBlockerNG', () => {
     renderDns();
     const editor = await editorOf('Add DNS group');
     fireEvent.change(editor.getByLabelText(/^Name/), { target: { value: 'New' } });
-    for (const feed of ['Good Names', 'Bad Names']) {
+    for (const feed of ['Good Names (Good)', 'Bad Names (Bad)']) {
       fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
       fireEvent.click(await screen.findByRole('option', { name: feed }));
     }
     const search = editor.getByRole('combobox', { name: 'Choose a feed' });
     // Enter with nothing highlighted does not save the group.
     expect(fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })).toBe(false);
-    fireEvent.click(search);
-    expect(await screen.findByRole('option', { name: 'Twin (Twin_B)' })).toBeInTheDocument();
     expect(editor.getByRole('combobox', { name: 'Action of Good Names' })).toHaveValue('permit');
     expect(actions(editor, 'Bad Names')).toEqual(['Deny', 'Permit']);
     fireEvent.click(editor.getByRole('button', { name: 'Add group' }));
@@ -224,12 +222,31 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(operations(mock)[1]).toEqual([{ op: 'replace', collection: 'pfblockerng.dnsLists', id: 'dnl_1', expectedVersion: '2', value: { name: 'Ads', enabled: true, top1m: true, response: 'nxdomain', entries: [...ads.entries, entry(id)] } }]);
   });
 
+  it('finds a feed by its short name, which the logs have', async () => {
+    routes({ '/api/v1/config/pfblockerng/dnsFeeds': saved({ ...adsFeed, id: 'f-good', name: 'Good_2' }) });
+    renderDns();
+    const editor = await editorOf('Add DNS group');
+    const search = editor.getByRole('combobox', { name: 'Choose a feed' });
+    fireEvent.click(search);
+    expect(await screen.findByRole('option', { name: 'Twin (Twin_A)' })).toBeInTheDocument();
+    // One that is saved already has both names too, also where its own is not the catalog's, which was taken.
+    expect(screen.getByRole('option', { name: 'Good Names (Good_2)' })).toBeInTheDocument();
+    // Without the focus, the field takes a change for a browser's autofill.
+    search.focus();
+    fireEvent.change(search, { target: { value: 'twin_b' } });
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'Twin (Twin_A)' })).toBeNull());
+    fireEvent.click(screen.getByRole('option', { name: 'Twin (Twin_B)' }));
+    // The next search starts afresh.
+    expect(editor.getByRole('button', { name: 'Remove Twin_B' })).toBeInTheDocument();
+    expect(search).toHaveValue('');
+  });
+
   it('adds no feed of the catalog that was taken out of the group again', async () => {
     const mock = routes();
     renderDns();
     const editor = await editorOf('Edit group 1, Ads');
     fireEvent.click(editor.getByRole('combobox', { name: 'Choose a feed' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Bad Names' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Bad Names (Bad)' }));
     fireEvent.click(editor.getByRole('button', { name: 'Remove Bad Names' }));
     fireEvent.click(editor.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(operations(mock)).toHaveLength(1));
