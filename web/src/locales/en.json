@@ -6430,7 +6430,7 @@
   "pfb.dns.settings.blockDoh": "Block DNS over HTTPS Servers",
   "pfb.dns.settings.blockDoh.help": "Blocks the DNS over HTTPS servers that pfBlockerNG knows, so that browsers use this firewall's DNS.",
   "pfb.dns.settings.categories": "Update categories",
-  "pfb.dns.settings.categories.help": "How often the category blacklists are downloaded while a group uses one.",
+  "pfb.dns.settings.categories.help": "How often the category blacklists are downloaded while a group uses one. With Never, they are downloaded once, and again only by an Update of all downloadable data.",
   "pfb.dns.settings.check.count": "Enter a number from 1 to 1,000,000.",
   "pfb.dns.settings.check.name": "{name} is not a domain name.",
   "pfb.dns.settings.check.tld": "{name} is not a TLD, such as com.",
