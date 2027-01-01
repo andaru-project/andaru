@@ -274,18 +274,25 @@ func TestDNSFailuresAreNotShared(t *testing.T) {
 
 // Each DNS setting that blocks by itself has Core run, and no other one does.
 func TestDNSSettingsThatBlock(t *testing.T) {
+	c, _ := fake(t, "echo '{}'")
 	for fields, blocks := range map[string]bool{`"tldAllow":true`: true, `"idn":"confusable"`: true, `"safeSearch":true`: true, `"youtube":"moderate"`: true, `"blockDoh":true`: true, `"top1m":true`: false} {
 		// The last of two fields with one name counts.
-		s, err := Read(json.RawMessage(`{"pfblockerng":{"dnsSettings":{"idn":"off","youtube":"off",` + fields + `}}}`))
+		d := json.RawMessage(`{"pfblockerng":{"dnsSettings":{"idn":"off","youtube":"off",` + fields + `}}}`)
+		s, err := Read(d)
 		if err != nil || (s != nil) != blocks {
 			t.Errorf("%s: %v %v", fields, s, err)
 		}
+		// Whatever reads the settings has a report to go with them.
+		if r, err := c.Check(t.Context(), d, nil); err != nil || (r != nil) != blocks {
+			t.Errorf("%s: %v %v", fields, r, err)
+		}
 	}
 	s := read(t)
-	s.DNSSettings.IDN, s.DNSSettings.YouTube = "confusable", "moderate"
+	s.DNSSettings.IDN, s.DNSSettings.YouTube, s.DNSSettings.DoHServers = "confusable", "moderate", []string{"dns.google"}
 	doc := s.document(func(string) string { return "" }, DNSForward)
-	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" {
-		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"]["safeSearchYoutube"])
+	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" ||
+		!reflect.DeepEqual(doc["policy/dnsbl"]["safeSearchDohList"], items("host", []string{`"dns.google"`})) {
+		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"])
 	}
 }
 
