@@ -67,6 +67,11 @@ describe('pfBlockerNG catalog', () => {
     const saved = own({ id: 'id-isc', name: 'ISC_Block' });
     expect(feedTitle(catalog, saved)).toBe('Internet Storm Center');
     expect(feedTitle(undefined, saved)).toBe('ISC_Block');
+    // Another version of it with the same long name has its own name, and a feed that is not one leaves neither the long name.
+    const twin = (more: object) => ({ ...catalog, ipv4: [...catalog.ipv4, { ...catalogFeed(catalog, 'ipv4', saved.id)!, id: 'id-twin', shortName: 'ISC_Twin', ...more }] });
+    expect(feedTitle(twin({ alternativeOf: saved.id }), saved)).toBe('Internet Storm Center');
+    expect(feedTitle(twin({ alternativeOf: saved.id }), { ...saved, id: 'id-twin', name: 'ISC_Twin' })).toBe('ISC_Twin');
+    expect(feedTitle(twin({}), saved)).toBe('ISC_Block');
     expect(feedTitle(catalog, { ...saved, name: 'Storm' })).toBe('Storm');
     expect(feedTitle(catalog, { ...saved, id: 'id-own' })).toBe('ISC_Block');
     expect(feedTitle({ ...catalog, ipv4: [isc, { ...gone, name: isc.name }] }, saved)).toBe('ISC_Block');

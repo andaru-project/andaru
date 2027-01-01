@@ -52,11 +52,11 @@ export const catalogFeeds = (catalog: PfbCatalog | undefined, family: PfbKind): 
 // catalogFeed is the feed with an ID.
 export const catalogFeed = (catalog: PfbCatalog | undefined, family: PfbKind, id: string | undefined) => catalogFeeds(catalog, family).find((f) => f.id === id);
 
-// feedTitle is what the user calls a feed: a predefined one by the catalog's long name, unless another feed has that too or
-// the user named it, and any other by its own name.
+// feedTitle is what the user calls a feed: a predefined one by the catalog's long name, unless the user named it or
+// another feed has that too that is not just another version of it, and any other by its own name.
 export function feedTitle(catalog: PfbCatalog | undefined, { id, name, family }: PfbFeed) {
   const known = catalogFeed(catalog, family, id);
-  return known?.shortName === name && catalogFeeds(catalog, family).every((f) => f.name !== known.name || f.id === id) ? known.name : name;
+  return known?.shortName === name && catalogFeeds(catalog, family).every((f) => f.name !== known.name || f.id === id || f.alternativeOf === id) ? known.name : name;
 }
 
 // knownAs is the feed of the catalog that a saved feed is, also as a version of the user's own with the same address and
