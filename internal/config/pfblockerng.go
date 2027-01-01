@@ -239,6 +239,8 @@ type pfbIPSettings struct {
 	IP2LocationToken *secretReference `json:"ip2locationToken,omitempty"`
 	MaxMind          *pfbMaxMind      `json:"maxmind,omitempty"`
 	CrowdSec         *pfbCrowdSec     `json:"crowdsec,omitempty"`
+	// HAProxy lets the HAProxy add-on ask Core about each client: Core then answers from the Deny lists and from CrowdSec.
+	HAProxy bool `json:"haproxy,omitempty"`
 	// ReservedFilter keeps private and reserved addresses out of every list's feeds, and holds feeds to the limits: a wider
 	// network becomes the address it was written with. 0 is no limit.
 	ReservedFilter bool           `json:"reservedFilter"`

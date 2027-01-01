@@ -48,12 +48,15 @@ const (
 	addonBusSocketHostDir = "/run/andaru-addons/bus-socket"
 	addonBusSocketContDir = "/run/andaru/bus-socket"
 	addonBusSocketCont    = "/run/andaru/bus-socket/bus.sock"
-	addonBusTokenContDir  = "/run/andaru/bus"
-	addonBusTokenCont     = "/run/andaru/bus/token"
-	addonSecretsContDir   = "/run/andaru/secrets"
-	addonCertsContDir     = "/run/andaru/certs"
-	addonSettingsContDir  = "/run/andaru/settings"
-	addonSocketsContDir   = "/run/andaru/sockets"
+	// The folder of pfBlockerNG Core's SPOA socket (packaging: tmpfiles.d and Core's unit), and where an add-on finds it.
+	addonSPOAHostDir     = "/run/pfblockerng-spoa"
+	addonSPOAContDir     = "/run/andaru/pfblockerng-spoa"
+	addonBusTokenContDir = "/run/andaru/bus"
+	addonBusTokenCont    = "/run/andaru/bus/token"
+	addonSecretsContDir  = "/run/andaru/secrets"
+	addonCertsContDir    = "/run/andaru/certs"
+	addonSettingsContDir = "/run/andaru/settings"
+	addonSocketsContDir  = "/run/andaru/sockets"
 )
 
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
@@ -753,16 +756,30 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	}
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
 		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough", "--sdnotify=conmon"}
-	var journalLines []string
+	// A grant's group: the service holds it, and crun keeps it (keep-groups) for the container, where it shows as nogroup.
+	var groups []string
+	if m.JournalAccess != nil || m.PfBlockerNGAccess != nil {
+		argv = append(argv, "--group-add=keep-groups")
+		volumes = slices.Clone(volumes)
+	}
 	if m.JournalAccess != nil {
-		// systemd-journal's files are 0640 to that group: the service holds it, and crun keeps it (keep-groups) for the
-		// container, where it shows as nogroup. container_logreader_t is container_t that may also read log files.
-		argv = append(argv, "--group-add=keep-groups", "--security-opt=label=type:container_logreader_t")
+		// systemd-journal's files are 0640 to that group. container_logreader_t is container_t that may also read log files.
+		argv = append(argv, "--security-opt=label=type:container_logreader_t")
 		// The host's journal and machine ID as they are, read-only and never relabelled (no z or Z); andaru.cil lets
 		// container_logreader_t watch the journal's directories and read the volatile journal.
-		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
+		volumes = append(volumes, "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
 			"/etc/machine-id:/etc/machine-id:ro")
-		journalLines = []string{"SupplementaryGroups=systemd-journal"}
+		groups = append(groups, "systemd-journal")
+	}
+	if m.PfBlockerNGAccess != nil {
+		// The folder and not the socket, which a restarted Core makes anew; never relabelled, as it is Core's: andaru.cil
+		// gives it the type a container may use. Core opens the socket to pfb-spoa.
+		volumes = append(volumes, addonSPOAHostDir+":"+addonSPOAContDir+":ro")
+		groups = append(groups, "pfb-spoa")
+	}
+	var groupLines []string
+	if len(groups) > 0 {
+		groupLines = []string{"SupplementaryGroups=" + strings.Join(groups, " ")}
 	}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)
@@ -785,7 +802,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		exec + joinUnitWords(argv),
 		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
 	}
-	service = slices.Concat(service, journalLines, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
+	service = slices.Concat(service, groupLines, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
 }
 

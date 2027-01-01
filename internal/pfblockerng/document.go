@@ -254,6 +254,8 @@ type IPSettings struct {
 		ExcludedCountries []string `json:"excludedCountries"`
 	} `json:"reputation"`
 	KillStates bool `json:"killStates"`
+	// HAProxy has Core answer an add-on over its SPOA socket, from the Deny lists and from CrowdSec.
+	HAProxy bool `json:"haproxy"`
 	// CrowdSec is the CrowdSec server whose decisions Core's bouncer keeps in the sets crowdsec_v4 and crowdsec_v6; nil is none.
 	CrowdSec *struct {
 		Enabled bool   `json:"enabled"`
@@ -406,9 +408,10 @@ func section(declaration json.RawMessage) (*Settings, error) {
 func (s *Settings) inUse() *Settings {
 	used := *s
 	used.IPLists, used.IPFeeds, used.DNSLists, used.DNSFeeds, used.Credentials, used.Hooks = nil, nil, nil, nil, nil, nil
-	// Core follows CrowdSec's settings at once, without an Update.
+	// Core follows CrowdSec's settings and the switch for HAProxy at once, without an Update.
 	ip := *s.IPSettings
 	ip.CrowdSec = nil
+	ip.HAProxy = false
 	used.IPSettings = &ip
 	refs := map[string]bool{}
 	for _, l := range s.IPLists {
@@ -528,6 +531,8 @@ type FileState struct {
 	Lists, IPLists bool `json:"-"`
 	// CrowdSec says that Core's CrowdSec bouncer is on.
 	CrowdSec bool `json:"-"`
+	// HAProxy says that Core answers an add-on over its SPOA socket.
+	HAProxy bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -543,6 +548,9 @@ func ReadFile(content []byte) (FileState, error) {
 				Values struct{ PfbDNSEnabled bool }
 			}
 			CrowdSec struct {
+				Values struct{ Enabled, SPOA bool }
+			}
+			SPOA struct {
 				Values struct{ Enabled bool }
 			}
 			IPv4  lists `json:"feeds/ipv4"`
@@ -557,6 +565,7 @@ func ReadFile(content []byte) (FileState, error) {
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
 	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
+	f.HAProxy = f.Projections.SPOA.Values.Enabled || f.CrowdSec && f.Projections.CrowdSec.Values.SPOA
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil
@@ -712,10 +721,10 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 	if m := ip.MaxMind; m != nil {
 		account, licenseKey = m.Account, value(m.LicenseKey.Secret)
 	}
-	// The bouncer answers HAProxy with spoa, which Andaru does not use yet; its other settings are read only with that.
+	// spoa: the bouncer answers HAProxy too, by the switch that has the lists answer it, as on pfSense.
 	crowdsec := map[string]any{"enabled": false, "lapiUrl": "", "apiKey": "", "logLevel": "info", "spoa": false}
 	if c := ip.CrowdSec; c != nil && c.Enabled {
-		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"] = true, c.URL, value(c.Key.Secret)
+		crowdsec["enabled"], crowdsec["lapiUrl"], crowdsec["apiKey"], crowdsec["spoa"] = true, c.URL, value(c.Key.Secret), ip.HAProxy
 	}
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"] = ip.ScheduledUpdates
@@ -771,8 +780,9 @@ func (s *Settings) document(value func(name string) string, dns DNS) map[string]
 			"safeSearch": names.SafeSearch, "safeSearchYoutube": youtubeModes[names.YouTube], "safeSearchDoh": names.BlockDoH, "safeSearchDohList": items("host", dohLines(names.DoHServers))},
 		"policy/clients": s.clients(),
 		"crowdsec":       crowdsec,
-		// The parts of Core that Andaru does not use yet.
-		"spoa": {"enabled": false},
+		// Core answers HAProxy from every Deny list that it finds, so only while an IP list is on: the lists that the last
+		// Update left stay when the last one is turned off, as nothing updates them then. The bouncer answers by its own field.
+		"spoa": {"enabled": ip.HAProxy && slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled })},
 	}
 }
 

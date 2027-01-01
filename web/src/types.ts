@@ -2189,6 +2189,8 @@ export interface AddonManifest {
   systemAccess?: { reasons: string[] };
   // journalAccess lets the add-on read the box's journal, every log on it, and says why.
   journalAccess?: { reasons: string[] };
+  // pfblockerngAccess lets the add-on ask pfBlockerNG about clients, and says why.
+  pfblockerngAccess?: { reasons: string[] };
   pages?: AddonPage[];
   properties?: AddonProperty[];
   interfaces?: AddonInterfaceSpec[];

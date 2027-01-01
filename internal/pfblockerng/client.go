@@ -180,6 +180,33 @@ func (c Client) CrowdSec(ctx context.Context) (CrowdSecStatus, error) {
 	return s, nil
 }
 
+// SPOAStatus is what Core's SPOA does, which answers HAProxy.
+type SPOAStatus struct {
+	// Listening says that its socket is open.
+	Listening bool
+	// Asked, Refused and Errors count the questions it was asked, each of which HAProxy sends with a request, those it
+	// answered with a refusal, and the faults of its connections with HAProxy, since it began to listen.
+	Asked, Refused, Errors uint64
+}
+
+// SPOA asks what Core's SPOA does.
+func (c Client) SPOA(ctx context.Context) (SPOAStatus, error) {
+	var answer struct {
+		Listen                   *string
+		Lookups, Blocked, Errors uint64
+	}
+	if err := c.call(ctx, "GetSPOAStatus", nil, &answer); err != nil {
+		return SPOAStatus{}, err
+	}
+	if answer.Listen == nil {
+		return SPOAStatus{}, errors.New("GetSPOAStatus: the answer does not say whether Core listens")
+	}
+	if *answer.Listen == "" {
+		return SPOAStatus{}, nil
+	}
+	return SPOAStatus{Listening: true, Asked: answer.Lookups, Refused: answer.Blocked, Errors: answer.Errors}, nil
+}
+
 // PlatformChanged has Core read the platform document again, and try each of its listeners that it could not bind.
 func (c Client) PlatformChanged(ctx context.Context) error {
 	return c.call(ctx, "PlatformChanged", nil, nil)
@@ -306,7 +333,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script) error {
 
 // noID are the methods that take no ID of the request.
 var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "PlatformChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
-	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true, "CrowdSecStatus": true}
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true, "GetFeedCatalog": true, "GetDNSStatus": true, "GetMetrics": true, "LookupListed": true, "SimulateTraffic": true, "CrowdSecStatus": true, "GetSPOAStatus": true}
 
 // Metrics are the series of pfBlockerNG in the Prometheus text format.
 func (c Client) Metrics(ctx context.Context) ([]byte, error) {

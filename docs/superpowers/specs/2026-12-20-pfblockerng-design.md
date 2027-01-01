@@ -730,7 +730,7 @@ everything where they know it, and its documentation fits both. The look is Anda
 | Page | Tabs |
 | --- | --- |
 | General | None. No switch to turn pfBlockerNG off |
-| IP | General, IPv4, IPv6, GeoIP, Reputation, CrowdSec |
+| IP | General, IPv4, IPv6, GeoIP, Reputation, CrowdSec, HAProxy |
 | DNS | General, Status, DNSBL, DNSBL Groups, DNSBL Category, DNSBL SafeSearch |
 | Update | None |
 | Reports | Unified, Alerts, IP Block Stats, IP Permit Stats, IP Match Stats, DNS Reply, DNS Reply Stats, DNSBL Block Stats |
@@ -876,6 +876,18 @@ because it runs HAProxy in a chroot that it gives no way to put a socket into. p
   connect is there already; it names the engine's domain, so it fits if Core runs in the same one.
 - HAProxy names it as `unix@<path>` in the backend of its SPOE filter. The add-on needs no `hostAccess` port for it.
 
+As built (andaru#1108): the socket is `/run/pfblockerng-spoa/spoa.sock`, its group `pfb-spoa`, the manifest key
+`pfblockerngAccess` with reasons, and the folder is at `/run/andaru/pfblockerng-spoa` in the container, read-only. The
+folder is tmpfiles.d's and not a runtime directory of Core's unit, which systemd would remove under the container when
+Core stops. One switch, `pfblockerng.ipSettings.haproxy`, has Core answer from the Deny lists (`spoa.enabled`) and from
+CrowdSec (`crowdsec.spoa`), as pfBlockerNG's one switch on pfSense does. Andaru sends `spoa.enabled` only while an IP
+list is on: Core answers from every Deny list that it finds, and the lists of the last Update stay when the last IP list
+is turned off, as no Update runs for them then. CrowdSec alone still answers. Core follows it at once, so it is not part of
+the revision that starts an Update. While Core does not answer, HAProxy lets requests pass, as pfBlockerNG's own snippets
+do without AppSec's failure action `deny`. A trial with the real Core, its nft Outpost and the add-on's HAProxy image had
+a listed client and a client banned by CrowdSec refused with 403, another one served, every request served while Core was
+stopped, and the listed client refused again once Core was back, through the same mounted folder.
+
 ## Schedules and group policies
 
 pfBlockerNG is getting Users, User Groups and DNS policies per client, which can follow a Schedule of the platform
@@ -951,7 +963,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Not of pfBlockerNG: Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | Core may later use a newer feeds bundle than the image's, while Andaru's check of the settings gives a list script the image's scripts only | A list script that loads a script new in that bundle is refused, and one that loads a script gone from it is accepted and fails at the Update | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
-| [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |
+| [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opened no SPOA listener when it reached its Outpost over a socket, as here; only pfSense's Outpost bound one | Closed: Core has a flag for a Unix socket that it opens itself, with a group that may connect, and Andaru starts it with both | Slice 12 |
 | [pfBlockerNG#6791](https://github.com/pfBlockerNG/pfBlockerNG/issues/6791): a first TOP1M download that fails ends the whole Update | No change to a group takes effect, IP groups included, until TOP1M downloads or is off. The text of the failure says so | Slice 9 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 9 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 11 |

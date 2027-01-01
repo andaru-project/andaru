@@ -64,6 +64,33 @@ type pfbStatus struct {
 	Failures []pfbFailureView `json:"failures"`
 	// CrowdSec is what Core's CrowdSec bouncer does, absent while the running configuration has it off.
 	CrowdSec *pfbCrowdSecView `json:"crowdsec,omitempty"`
+	// HAProxy is what Core answers HAProxy, absent while the running configuration does not let it ask.
+	HAProxy *pfbHAProxyView `json:"haproxy,omitempty"`
+}
+
+type pfbHAProxyView struct {
+	// Listening is nil when Core does not say.
+	Listening *bool `json:"listening"`
+	// Asked, Refused and Errors count the questions Core was asked, each of which HAProxy sends with a request, those it
+	// answered with a refusal, and the faults of its connections with HAProxy, since it began to listen.
+	Asked   uint64 `json:"asked"`
+	Refused uint64 `json:"refused"`
+	Errors  uint64 `json:"errors"`
+}
+
+// haproxy is what Core answers HAProxy by a settings file that lets it ask.
+func (u *pfbUpdates) haproxy(ctx context.Context, file pfblockerng.FileState) *pfbHAProxyView {
+	if !file.HAProxy {
+		return nil
+	}
+	s, err := u.core.SPOA(ctx)
+	if u.noSPOA.news(err) {
+		slog.WarnContext(ctx, "pfBlockerNG's SPOA status", "error", err)
+	}
+	if err != nil {
+		return &pfbHAProxyView{}
+	}
+	return &pfbHAProxyView{Listening: &s.Listening, Asked: s.Asked, Refused: s.Refused, Errors: s.Errors}
 }
 
 type pfbCrowdSecView struct {
@@ -143,6 +170,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	out := pfbStatus{Lists: []pfbListView{}, Feeds: []pfbFeedView{}, Failures: []pfbFailureView{}}
 	seen, err := u.look(ctx)
 	out.CrowdSec = u.crowdSec(ctx, seen.file)
+	out.HAProxy = u.haproxy(ctx, seen.file)
 	if errors.Is(err, errPfbOff) {
 		return out, nil
 	}

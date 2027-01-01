@@ -106,7 +106,7 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
     expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'GeoIP', 'Reputation', 'CrowdSec']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'GeoIP', 'Reputation', 'CrowdSec', 'HAProxy']);
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(await screen.findByText('Six')).toBeInTheDocument();
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
@@ -1060,7 +1060,7 @@ describe('PfbIPScreen', () => {
   });
 
   it('saves the reputation on its tab, and keeps the settings it does not show', async () => {
-    const saved = { ...base, place: 'ownFirst', reservedFilter: false, killStates: true };
+    const saved = { ...base, place: 'ownFirst', reservedFilter: false, killStates: true, haproxy: true };
     let body: Record<string, unknown> = {};
     routes({
       '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
@@ -1314,6 +1314,72 @@ describe('PfbIPScreen', () => {
     expect(screen.queryByText(/^No IPinfo token is saved/)).toBeNull();
   });
 
+  it('lets HAProxy ask pfBlockerNG on its tab, and says whether pfBlockerNG listens', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let stored: Record<string, unknown> = { value: base, version: '4' };
+    let haproxy: PfbStatus['haproxy'];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, haproxy }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        stored = { value: body, version: '5' };
+        return jsonResponse(200, stored);
+      },
+    });
+    let view = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    const on = await screen.findByRole('switch', { name: 'Let HAProxy ask pfBlockerNG' });
+    expect(on).not.toBeChecked();
+    // What happens to a request while pfBlockerNG does not answer, as on pfSense.
+    expect(screen.getByText('While pfBlockerNG does not answer, HAProxy lets requests pass.')).toBeInTheDocument();
+    expect(screen.getByText('HAProxy refuses every client that is in a Deny group, even if the group is limited to some traffic or a Permit group has the address too.')).toBeInTheDocument();
+    expect(screen.getByText('Also turn on “Ask pfBlockerNG about each client” for each frontend that should ask, in the settings of the HAProxy add-on.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'State' })).toBeNull();
+    fireEvent.click(on);
+    fireEvent.click(screen.getByRole('button', { name: 'Save HAProxy' }));
+    await waitFor(() => expect(bodies).toEqual([{ ...base, haproxy: true }]));
+    // Saved, and not in what runs yet.
+    expect(await screen.findByText('HAProxy cannot ask yet. It can when the change is applied.')).toBeInTheDocument();
+    view.unmount();
+
+    // Applied or not, nothing answers while no IP group and no CrowdSec is on in what runs: a DNS group does not count.
+    const lists = status.lists;
+    status.lists = [{ id: 'dnl_1', family: 'dns' }];
+    onTestFinished(() => { status.lists = lists; });
+    view = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    expect(await screen.findByText('HAProxy gets no answer yet: neither an IP group nor CrowdSec is on in the running configuration.')).toBeInTheDocument();
+    view.unmount();
+    status.lists = lists;
+
+    haproxy = { listening: true, asked: 1204, refused: 7, errors: 2 };
+    view = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    expect(await screen.findByText('pfBlockerNG listens for HAProxy.')).toBeInTheDocument();
+    const counts = within(screen.getByRole('group', { name: 'Since pfBlockerNG last started to listen' }));
+    expect(counts.getAllByRole('term').map((e) => e.textContent)).toEqual(['Checked', 'Refused', 'Connection errors']);
+    expect(counts.getAllByRole('definition').map((e) => e.textContent)).toEqual(['1,204', '7', '2']);
+    view.unmount();
+
+    haproxy = { listening: false, asked: 0, refused: 0, errors: 0 };
+    view = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    expect(await screen.findByText(/^pfBlockerNG does not listen for HAProxy\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'System › Logs' })).toHaveAttribute('href', '/system/logs');
+    view.unmount();
+
+    haproxy = { listening: null, asked: 0, refused: 0, errors: 0 };
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
+    expect(await screen.findByText('pfBlockerNG does not answer, so it is not known whether it listens for HAProxy.')).toBeInTheDocument();
+    // Off again is no field at all, as before it was ever on.
+    fireEvent.click(screen.getByRole('switch', { name: 'Let HAProxy ask pfBlockerNG' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save HAProxy' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual(base);
+  });
+
   it('saves the CrowdSec server and its key on its tab, and says what the connection does', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     let stored: Record<string, unknown> = { value: base, version: '4' };
@@ -1435,7 +1501,7 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('Country data may be missing or old')).toBeInTheDocument();
   });
 
-  it.each(['GeoIP', 'Reputation', 'CrowdSec'])('says on %s that the status could not be read', async (tab) => {
+  it.each(['GeoIP', 'Reputation', 'CrowdSec', 'HAProxy'])('says on %s that the status could not be read', async (tab) => {
     routes({ '/api/v1/pfblockerng/status': () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No status' } }) });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: tab }));

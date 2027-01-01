@@ -721,6 +721,37 @@ func TestJournalAccess(t *testing.T) {
 	}
 }
 
+// withPfbAccess gives the manifest a pfblockerngAccess grant with reasons, JSON items.
+func withPfbAccess(s, reasons string) string {
+	return strings.Replace(s, `"interfaces": [`, `"pfblockerngAccess": { "reasons": [`+reasons+`] }, "interfaces": [`, 1)
+}
+
+func TestPfBlockerNGAccess(t *testing.T) {
+	m, err := ParseManifest([]byte(withPfbAccess(rootlessManifest(), `"Refuses listed clients."`)))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	if m.PfBlockerNGAccess == nil || len(m.PfBlockerNGAccess.Reasons) != 1 || m.PfBlockerNGAccess.Reasons[0] != (Text{Literal: "Refuses listed clients."}) {
+		t.Fatalf("pfblockerngAccess = %+v", m.PfBlockerNGAccess)
+	}
+	if _, err := ParseManifest([]byte(withJournalAccess(withPfbAccess(rootlessManifest(), `"Asks."`), `"Logs."`))); err != nil {
+		t.Fatalf("with journalAccess too: %v", err)
+	}
+	for _, tc := range []struct{ name, manifest, wantErr string }{
+		{"needs a reason", withPfbAccess(rootlessManifest(), ``), "/pfblockerngAccess/reasons: pfblockerngAccess needs 1 to 8 reasons"},
+		{"a reason has no control characters", withPfbAccess(rootlessManifest(), `"a\tb"`), "/pfblockerngAccess/reasons/0: a pfblockerngAccess reason must be"},
+		{"reasons differ", withPfbAccess(rootlessManifest(), `"Asks.", " Asks. "`), "/pfblockerngAccess/reasons/1: duplicate pfblockerngAccess reason"},
+		{"takes only reasons", strings.Replace(withPfbAccess(rootlessManifest(), `"Asks."`), `"pfblockerngAccess": {`, `"pfblockerngAccess": { "api": true,`, 1), "/pfblockerngAccess/api"},
+		{"only rootless", withPfbAccess(validTailscaleManifest, `"Asks."`), "/pfblockerngAccess: only a rootless add-on takes pfblockerngAccess"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // withHostAccess gives the valid manifest's runtime a hostAccess list.
 func withHostAccess(s, items string) string {
 	return strings.Replace(s, `"network": "host",`, `"network": "host", "hostAccess": [`+items+`],`, 1)

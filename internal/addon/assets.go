@@ -252,6 +252,8 @@ func checkTexts(m *Manifest, locales map[string]map[string]string) error {
 				grant = "systemAccess"
 			case m.JournalAccess != nil && slices.Contains(m.JournalAccess.Reasons, reason):
 				grant = "journalAccess"
+			case m.PfBlockerNGAccess != nil && slices.Contains(m.PfBlockerNGAccess.Reasons, reason):
+				grant = "pfblockerngAccess"
 			}
 			if grant != "" && !validReason(v) {
 				return fmt.Errorf("%s/%s.json: %q: a %s reason must be 1 to 200 characters with no control characters", i18nDir, locale, k, grant)

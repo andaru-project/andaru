@@ -102,6 +102,8 @@ export interface PfbIPSettings extends PfbIPSettingsBase {
   maxmind?: { account: string; licenseKey: SecretView };
   // The CrowdSec server whose banned addresses the firewall blocks, and the bouncer key for it.
   crowdsec?: { enabled: boolean; url: string; key: SecretView };
+  // haproxy lets the HAProxy add-on ask pfBlockerNG about each client.
+  haproxy?: boolean;
 }
 type KeepOrSet = SecretWrite | Record<string, never>;
 export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
@@ -110,6 +112,7 @@ export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   ip2locationToken?: KeepOrSet;
   maxmind?: { account: string; licenseKey: KeepOrSet };
   crowdsec?: { enabled: boolean; url: string; key: KeepOrSet };
+  haproxy?: boolean;
 }
 
 export const pfbASNSources: PfbASNSource[] = ['ipinfo', 'ip2location'];
@@ -147,12 +150,14 @@ export interface PfbStatus {
   nextScheduled: string | null;
   countriesCheckedAt?: string | null;
   // The lists that are on, and the feeds.
-  lists: Array<{ id: string }>;
+  lists: Array<{ id: string; family?: PfbFamily | 'dns' }>;
   feeds: Array<{ id: string; checkedAt: string | null }>;
   failures: PfbFailure[];
   // What the CrowdSec connection does, absent while the running configuration has it off. running is null when
   // pfBlockerNG does not say.
   crowdsec?: { running: boolean | null; pulledAt: string | null; failedAt: string | null; bannedV4: number; bannedV6: number };
+  // haproxy is what pfBlockerNG answers HAProxy, absent while the running configuration does not let it ask.
+  haproxy?: { listening: boolean | null; asked: number; refused: number; errors: number };
 }
 
 export interface PfbFailure {
@@ -523,7 +528,7 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
+const settingsField = /^(haproxy|place|combined|scheduledUpdates|updateAt|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|countrySource|asnSource|ipinfoToken|ip2locationToken|maxmind\/(?:account|licenseKey)|maxmind|crowdsec\/(?:enabled|url|key)|crowdsec|reservedFilter|cidrLimitV4|cidrLimitV6|reputation\/(?:maxLimit|max|dMaxLimit|dMax|pMaxLimit|pMax|excludedCountries)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

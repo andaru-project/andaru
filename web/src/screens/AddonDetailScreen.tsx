@@ -46,7 +46,7 @@ import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { PlayMark, RestartMark, StopMark } from './Marks';
 import { InstallAddonModal } from './InstallAddonModal';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import { ConfirmGrantsModal, JournalAccessNote, SystemAccessNote } from './SystemAccess';
+import { ConfirmGrantsModal, JournalAccessNote, PfbAccessNote, SystemAccessNote } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonProperty,
@@ -193,6 +193,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   // What a reviewed update newly asks for, which saving it asks the administrator to confirm.
   const newSystemAccess = reviewing && manifest?.systemAccess && !detail?.manifest.systemAccess ? manifest.systemAccess.reasons ?? [] : undefined;
   const newJournalAccess = reviewing && manifest?.journalAccess && !detail?.manifest.journalAccess ? manifest.journalAccess.reasons ?? [] : undefined;
+  const newPfbAccess = reviewing && manifest?.pfblockerngAccess && !detail?.manifest.pfblockerngAccess ? manifest.pfblockerngAccess.reasons ?? [] : undefined;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
   // A unit restarting after a crash stays activating, so only a unit really changing state counts.
@@ -379,7 +380,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
           : t('addons.detail.enable.needsManager', { name: detail.name }));
       return;
     }
-    if (reviewing && (newSystemAccess !== undefined || newJournalAccess !== undefined)) {
+    if (reviewing && (newSystemAccess !== undefined || newJournalAccess !== undefined || newPfbAccess !== undefined)) {
       setConfirmGrants(update?.manifestDigest ?? '');
       return;
     }
@@ -631,6 +632,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && <Box mt="sm"><SystemAccessNote reasons={manifest.systemAccess.reasons} /></Box>}
               {manifest.journalAccess && <Box mt="sm"><JournalAccessNote reasons={manifest.journalAccess.reasons} /></Box>}
+              {manifest.pfblockerngAccess && <Box mt="sm"><PfbAccessNote reasons={manifest.pfblockerngAccess.reasons} /></Box>}
             </div>
 
             {detail.safeMode.active && (() => {
@@ -1070,6 +1072,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         name={detail?.name ?? ''}
         systemAccess={newSystemAccess}
         journalAccess={newJournalAccess}
+        pfblockerngAccess={newPfbAccess}
         onClose={() => setConfirmGrants(null)}
         onConfirm={() => void save(confirmGrants ?? undefined)}
       />

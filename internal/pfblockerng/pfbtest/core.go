@@ -137,7 +137,7 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			refuse("invalid_argument")
 			return
 		}
-	case "CrowdSecStatus": // Core takes no field with it
+	case "CrowdSecStatus", "GetSPOAStatus": // Core takes no field with it
 		if p.RequestID != "" {
 			refuse("invalid_argument")
 			return
