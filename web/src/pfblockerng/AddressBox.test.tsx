@@ -91,6 +91,11 @@ it('says that no group has an address', async () => {
   expect(dialog).toHaveTextContent('No group has this address.');
 });
 
+it('says that CrowdSec blocks an address', async () => {
+  const { dialog } = await box({ enabled: true, known: true, country: '', asn: '', asName: '', crowdSec: '192.0.2.0/25', groups: [] });
+  expect(dialog).toHaveTextContent('CrowdSec blocks this address (192.0.2.0/25).');
+});
+
 it('says that no group is on', async () => {
   const { dialog } = await box({ enabled: false, known: false, country: '', asn: '', asName: '', groups: [] });
   expect(dialog).toHaveTextContent('No IP group is on in the running configuration');

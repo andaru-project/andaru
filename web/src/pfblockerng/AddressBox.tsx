@@ -33,12 +33,13 @@ function Answer({ api, address, onSessionLost }: AnswerProps) {
   const feeds = useFeedNames(api, ipFeeds, onSessionLost);
   return (
     <Loaded resource={answer} what={t('pfb.address.what')}>
-      {({ enabled, known, country, asn, asName, groups }) => {
+      {({ enabled, known, country, asn, asName, crowdSec, groups }) => {
         if (!enabled) return <Text size="sm">{t('pfb.unlocks.off')}</Text>;
         const where = [country && countryName(country), `${asn} ${asName}`.trim()].filter(Boolean).join(' · ');
         return (
           <Stack gap="sm">
             {where && <Text size="sm">{where}</Text>}
+            {crowdSec && <Text size="sm">{t('pfb.address.crowdsec', { entry: crowdSec })}</Text>}
             {!known && <Text size="sm">{t('pfb.address.unknown')}</Text>}
             {known && groups.length === 0 && <Text size="sm">{t('pfb.address.none')}</Text>}
             {groups.length > 0 && (

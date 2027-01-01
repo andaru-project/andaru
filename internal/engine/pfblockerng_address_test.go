@@ -42,6 +42,12 @@ func TestPfbAddress(t *testing.T) {
 		answers("GET", "192.0.2.1", 200, `"feeds":[`+feeds+`],"reputation":"192.0.2.0/24"}]`)
 	}
 
+	// CrowdSec's sets are no group, and say so by themselves while they have the address.
+	b.core.Answer["LookupListed"] = `{"addresses":[{"address":"192.0.2.1","unknown":[],"sets":[{"table":"crowdsec_v4","class":"crowdsec","state":"held","entry":"192.0.2.0/25","feeds":[]}]}]}`
+	answers("GET", "192.0.2.1", 200, `{"enabled":true,"known":true,"country":"","asn":"","asName":"","crowdSec":"192.0.2.0/25","groups":[]}`)
+	b.core.Answer["LookupListed"] = `{"addresses":[{"address":"192.0.2.1","unknown":[],"sets":[{"table":"crowdsec_v4","class":"crowdsec","state":"unknown","reason":"not_loaded","feeds":[]}]}]}`
+	answers("GET", "192.0.2.1", 200, `{"enabled":true,"known":true,"country":"","asn":"","asName":"","groups":[]}`)
+
 	// What Core cannot tell is not "in no group".
 	b.core.Answer["LookupListed"] = `{"addresses":[{"address":"192.0.2.1","country":"","asn":"","unknown":["sets"],"sets":[]}]}`
 	answers("GET", "192.0.2.1", 200, `{"enabled":true,"known":false,"country":"","asn":"","asName":"","groups":[]}`)
