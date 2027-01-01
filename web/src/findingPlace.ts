@@ -27,7 +27,8 @@ const pages: Page[] = [
   ['pfblockerng/scripts', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
   ...['allowedHosts', 'blockPrivateHosts', 'checkText', 'maxFailures', 'proxy', 'scheduledUpdates', 'updateAt']
     .map((setting): Page => [`pfblockerng/ipSettings/${setting}`, pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general']),
-  ['pfblockerng/ipSettings/maxmind', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=geoip'],
+  ...['maxmind', 'countrySource', 'asnSource', 'ipinfoToken', 'ip2locationToken']
+    .map((setting): Page => [`pfblockerng/ipSettings/${setting}`, pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=geoip']),
   ['pfblockerng/ipSettings/reputation', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=reputation'],
   ['pfblockerng/ipSettings', pfBlockerNG, t('nav.pfblockerng.ip'), '/pfblockerng/ip?tab=general'],
   ['pfblockerng', pfBlockerNG, t('nav.pfblockerng.general'), '/pfblockerng/general'],

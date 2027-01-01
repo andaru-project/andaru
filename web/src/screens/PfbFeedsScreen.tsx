@@ -7,7 +7,7 @@ import { addToList, catalogFeed, categoryDraft, feedTitle, knownAs, storedCreden
 import { external, names } from '../pfblockerng/catalogText';
 import { FeedName } from '../pfblockerng/FeedInfo';
 import { KnownFeeds, type FeedGroup, type FeedTarget } from '../pfblockerng/KnownFeeds';
-import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, listDraftOf, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
+import { familyName, feedAnchor, feedCheck, holdsNames, listDraftOf, missingCountryAccess, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -125,7 +125,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
         <PfbListEditor key={editing.list.saved?.value.id ?? 'new'} api={api} saved={editing.list.saved} family={editing.list.family} initial={editing.list.initial}
           index={editing.list.saved ? resource.data.lists.items.findIndex((i) => i.value.id === editing.list.saved?.value.id) : resource.data.lists.items.length}
           snapshot={resource.data.snapshot} lists={resource.data.lists.items} feeds={resource.data.feeds} scripts={resource.data.scripts} credentials={resource.data.credentials}
-          place={resource.data.snapshot.value.pfblockerng?.ipSettings?.place ?? pfbDefaultSettings.place} countryAccess={hasCountryAccess(resource.data.snapshot.value.pfblockerng?.ipSettings)} readOnly={!canWrite}
+          place={resource.data.snapshot.value.pfblockerng?.ipSettings?.place ?? pfbDefaultSettings.place} missingAccess={missingCountryAccess(resource.data.snapshot.value.pfblockerng?.ipSettings)} readOnly={!canWrite}
           onClose={() => setEditing(undefined)} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} onAdded={() => void saved()}
           onSaved={() => { setEditing(undefined); void saved(); }} />
       )}

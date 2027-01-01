@@ -35,8 +35,9 @@ it.each([
   ['/pfblockerng/ipSettings/proxy/password', 'pfBlockerNG › General', '/pfblockerng/general'],
   ...['allowedHosts/0', 'blockPrivateHosts', 'checkText', 'maxFailures', 'scheduledUpdates', 'updateAt']
     .map((setting) => [`/pfblockerng/ipSettings/${setting}`, 'pfBlockerNG › General', '/pfblockerng/general']),
-  ['/pfblockerng/ipSettings/ipinfoToken', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
-  ['/pfblockerng/ipSettings/maxmind/licenseKey', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip'],
+  ['/pfblockerng/ipSettings/combined/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=general'],
+  ...['maxmind/licenseKey', 'countrySource', 'asnSource', 'ipinfoToken', 'ip2locationToken']
+    .map((setting) => [`/pfblockerng/ipSettings/${setting}`, 'pfBlockerNG › IP', '/pfblockerng/ip?tab=geoip']),
   ['/pfblockerng/ipSettings/reputation/excludedCountries/0', 'pfBlockerNG › IP', '/pfblockerng/ip?tab=reputation'],
   ['/pfblockerng/ipLists/0/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv4'],
   ['/pfblockerng/ipLists/1/name', 'pfBlockerNG › IP › Bad', '/pfblockerng/ip?family=ipv6'],
