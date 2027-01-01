@@ -46,7 +46,7 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
   const form = useSettingsForm<PfbDNSSettings, PfbDNSSettingsWrite, Draft>({
     loaded, readSeq, draftOf, shown, onRefused, onSaved, onConflict, onSessionLost, errorsOf: dnsSettingsErrors, save: (base, changes, version) => saveDnsSettings(api, base, changes, version),
   });
-  const { draft, patch, err, saved } = form;
+  const { draft, patch, err } = form;
   const readOnly = !canWrite;
   const [more, setMore] = useState(false);
   const inMore = ['parsing', 'shortRegex', 'sharedSuffixes', 'allowSharedSuffixes', 'feedsAtPublicSuffixes', 'feedsAtSharedSuffixes'].some((key) => err(key));
@@ -70,12 +70,13 @@ export function DnsSettingsForm({ api, loaded, readSeq, canWrite, shown, onRefus
     return found;
   };
   const change = (): Partial<PfbDNSSettingsWrite> => {
-    const { wildcardExclusions, tlds, top1mTlds, top1mCount, top1mSource, token, storedToken, ...rest } = draft;
-    // What a switch that is off hides stays as it was saved.
+    const { wildcardExclusions, tlds, top1mTlds, top1mCount, top1mSource, token, storedToken, idnMalicious, idnSuspicious, ...rest } = draft;
+    // What is hidden is no change: it stays as it was saved, and the form says itself what the engine has against it.
     return {
       ...rest,
-      wildcardExclusions: draft.wildcard ? namesIn(wildcardExclusions) : saved?.wildcardExclusions,
-      tlds: draft.tldAllow ? namesIn(tlds) : saved?.tlds,
+      ...(draft.wildcard ? { wildcardExclusions: namesIn(wildcardExclusions) } : {}),
+      ...(draft.tldAllow ? { tlds: namesIn(tlds) } : {}),
+      ...(draft.idn === 'confusable' ? { idnMalicious, idnSuspicious } : {}),
       ...(draft.top1m ? { top1mTlds: namesIn(top1mTlds), top1mCount: Number(top1mCount), top1mSource, cloudflareToken: cloudflare ? secretPayload(token, storedToken, 'pfb_cloudflare') : undefined } : {}),
     };
   };

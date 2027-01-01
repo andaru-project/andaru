@@ -68,7 +68,8 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
   const setEntries = (change: (entries: PfbDNSEntry[]) => PfbDNSEntry[]) => setDraft((d) => ({ ...d, entries: change(d.entries) }));
   const setEntry = (index: number, change: Partial<PfbDNSEntry>) => setEntries((all) => all.map((e, i) => (i === index ? { ...e, ...change } : e)));
 
-  const open = readOnly || more || errors.has('response') || errors.has('top1m');
+  const inMore = errors.has('response') || errors.has('top1m');
+  const open = readOnly || more || inMore;
 
   const pick = (id: string, of?: PfbCatalogFeed) => {
     if (of) {
@@ -174,7 +175,7 @@ export function DnsGroupEditor({ api, saved, lists, feeds, scripts, credentials,
               </Fieldset>
               <div>
                 {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={open} aria-controls="pfb-dns-group-more" leftSection={<AccordionChevron className="nav-chevron" data-open={open || undefined} aria-hidden />} onClick={() => setMore(!open)}>{t(open ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
-                <Collapse id="pfb-dns-group-more" expanded={open}>
+                <Collapse id="pfb-dns-group-more" expanded={open} transitionDuration={inMore ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
                     <NativeSelect label={t('pfb.dns.response')} w="fit-content" maw="100%" value={draft.response ?? ''} error={errors.get('response')} data={[{ value: '', label: t('pfb.dns.group.response.settings') }, ...responses.map((v) => ({ value: v, label: t(`pfb.dns.response.${v}`) }))]}
                       onChange={(e) => patch({ response: (e.currentTarget.value || undefined) as PfbResponse | undefined })} />

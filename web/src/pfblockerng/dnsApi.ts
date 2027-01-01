@@ -85,7 +85,6 @@ export const readDnsSettings = (api: ApiClient) => api.singleton<PfbDNSSettings>
 export function saveDnsSettings(api: ApiClient, base: PfbDNSSettings | null, changes: Partial<PfbDNSSettingsWrite>, version: string) {
   const { cloudflareToken, ...rest } = base ?? dnsDefaults;
   const value = { ...rest, ...(cloudflareToken ? { cloudflareToken: {} } : {}), ...changes };
-  if (value.top1mSource !== 'cloudflare') delete value.cloudflareToken;
   return api.request<SavedObject<PfbDNSSettings>>(`${path}/dnsSettings`, { method: 'PUT', headers: ifMatch('pfblockerng.dnsSettings', version), body: JSON.stringify(value) }, true);
 }
 

@@ -156,6 +156,15 @@ describe('the DNS page of pfBlockerNG', () => {
     expect(editor.getByRole('combobox', { name: 'Action of AdList' })).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('opens More options of a group for a refusal there', async () => {
+    routes({ 'POST /api/v1/config/changes': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/operations/0/value/response', message: 'Not this answer.' }] } }) });
+    renderDns();
+    const editor = await editorOf('Edit group 1, Ads');
+    fireEvent.click(editor.getByRole('button', { name: 'Save' }));
+    expect(await editor.findByText('Not this answer.')).toBeInTheDocument();
+    expect(editor.getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('saves a new Custom List with the group that it was made in', async () => {
     const mock = routes();
     renderDns();
@@ -294,6 +303,16 @@ describe('the DNS settings', () => {
     expect(written(mock)[0]).toEqual({ ...dnsDefaults, safeSearch: true, wildcardExclusions: ['a.example'], tlds: ['zip'], top1mTlds: ['com'], dohServers: ['dns.example'], top1mSource: 'cloudflare', cloudflareToken: {} });
   });
 
+  it('drops a change that a switch hides again, and says what the engine has against a hidden setting', async () => {
+    const mock = routes({ ...stored({ idn: 'confusable', wildcardExclusions: ['a.example'] }), [`PUT ${path}`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/wildcardExclusions/0', message: 'Bad domain.' }] } }) });
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^Block suspicious names too/ }));
+    fireEvent.change(screen.getByLabelText('IDN Blocking'), { target: { value: 'off' } });
+    save();
+    expect(await screen.findByText(/Bad domain\./)).toBeInTheDocument();
+    expect(written(mock)[0]).toMatchObject({ idn: 'off', idnSuspicious: false, wildcardExclusions: ['a.example'] });
+  });
+
   it('asks for the token of Cloudflare, and drops it with the source', async () => {
     const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
     await openSettings();
@@ -304,6 +323,24 @@ describe('the DNS settings', () => {
     save();
     await waitFor(() => expect(written(mock)).toHaveLength(1));
     expect(written(mock)[0]!.cloudflareToken).toMatchObject({ set: 'typed', expectedVersion: '0' });
+  });
+
+  it('keeps the stored token of Cloudflare until another one is typed', async () => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'], top1mSource: 'cloudflare', cloudflareToken: token }));
+    await openSettings();
+    fireEvent.click(screen.getByRole('switch', { name: /^SafeSearch/ }));
+    save();
+    await waitFor(() => expect(written(mock)).toHaveLength(1));
+    expect(written(mock)[0]).toMatchObject({ safeSearch: true, cloudflareToken: {} });
+  });
+
+  it('refuses a number of domains that the list cannot have', async () => {
+    const mock = routes(stored({ top1m: true, top1mTlds: ['com'] }));
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('Number of domains'), { target: { value: '' } });
+    save();
+    expect(await screen.findByText('Enter a number from 1 to 1,000,000.')).toBeInTheDocument();
+    expect(written(mock)).toEqual([]);
   });
 
   it('drops the stored token when another source is chosen', async () => {

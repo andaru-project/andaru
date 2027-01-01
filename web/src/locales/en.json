@@ -6466,7 +6466,7 @@
   "pfb.dns.settings.tlds": "Allowed TLDs",
   "pfb.dns.settings.tlds.help": "One on each line, such as com or co.uk. The TLD of your local domain is always allowed.",
   "pfb.dns.settings.token": "Cloudflare API token",
-  "pfb.dns.settings.token.help": "Cloudflare Radar needs one. It is free, for use that is not commercial.",
+  "pfb.dns.settings.token.help": "Cloudflare Radar needs one, which is free. Its data is for non-commercial use only.",
   "pfb.dns.settings.top1m.help": "Groups with TOP1M on never block the most visited domains.",
   "pfb.dns.settings.top1m.title": "Most visited domains",
   "pfb.dns.settings.top1mCount": "Number of domains",
