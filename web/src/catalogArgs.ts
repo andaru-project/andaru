@@ -2520,13 +2520,14 @@ export interface CatalogArgs {
   "logs.packet.allowed": Record<never, never>;
   "logs.packet.between": { from: string | number; to: string | number };
   "logs.packet.blocked": Record<never, never>;
+  "logs.packet.country": { country: string | number };
   "logs.packet.defaultPolicy": Record<never, never>;
   "logs.packet.deletedGroup": { name: string | number };
   "logs.packet.deletedPortForward": { id: string | number };
   "logs.packet.deletedRule": { id: string | number };
   "logs.packet.device": { name: string | number };
+  "logs.packet.entry": { entry: string | number; held: string | number };
   "logs.packet.feed": { feed: string | number };
-  "logs.packet.feedEntry": { entry: string | number; feed: string | number };
   "logs.packet.from": { from: string | number };
   "logs.packet.group": { name: string | number };
   "logs.packet.lost": { count: number };

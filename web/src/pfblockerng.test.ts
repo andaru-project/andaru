@@ -157,13 +157,14 @@ describe('pfblockerng', () => {
     expect(listPayload({ ...d, action: 'match' })).toMatchObject({ cidrLimit: 16, killStates: false });
     expect(listPayload({ ...d, killStates: true, cidrLimit: 0 })).not.toHaveProperty('killStates');
     expect(listPayload({ ...d, family: 'ipv6' })).not.toHaveProperty('cidrLimit');
-    // It logs unless it says no, and an alias or an Exempt group has no rule that could log.
+    // It logs unless it says no. An alias keeps that for the day it is another action's, and the engine takes none of an Exempt group.
     expect(d.log).toBe(true);
     expect(listPayload(d)).not.toHaveProperty('log');
     const silent = { ...d, log: false };
     expect(listDraftOf({ ...list, log: false }, 'ipv4').log).toBe(false);
     expect(listPayload(silent)).toMatchObject({ log: false });
-    for (const action of ['alias', 'exempt'] as const) expect(listPayload({ ...silent, action })).not.toHaveProperty('log');
+    expect(listPayload({ ...silent, action: 'alias' })).toMatchObject({ log: false });
+    expect(listPayload({ ...silent, action: 'exempt' })).not.toHaveProperty('log');
     expect(listErrors(refusal('/pfblockerng/ipLists/0/log'), 0, [], []).get('log')).toBe('bad /pfblockerng/ipLists/0/log');
     expect(listErrors(refusal('/pfblockerng/ipLists/0/cidrLimit'), 0, [], []).get('cidrLimit')).toBe('bad /pfblockerng/ipLists/0/cidrLimit');
     const fields = settingsErrors(refusal('/pfblockerng/ipSettings/reservedFilter', '/pfblockerng/ipSettings/reputation/pMaxLimit', '/pfblockerng/ipSettings/cidrLimitV6'));

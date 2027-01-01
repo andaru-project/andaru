@@ -2,6 +2,7 @@ import { Badge, Button, Table, Text } from '@mantine/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
 import { groupOfSet, packetActions, withoutFamily } from '../firewallLog';
 import { t } from '../i18n';
+import { countryName } from '../pfbCountries';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
 
@@ -29,16 +30,25 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
   return ruleName ? <Linked text={text} to={portForward ? '/firewall/nat' : '/firewall/rules'} place={ruleName} /> : text(rule);
 }
 
+// What of the group held the address: a feed, or a country or an AS number, which the engine names country_NL and asn_AS64496
+// for Core, with _ after it where a feed has that name.
+function holder(name: string, feeds: Map<string, string>) {
+  const own = withoutFamily(name);
+  const [, kind, ref] = (!feeds.has(name) && /^(country|asn)_([A-Z0-9]+)_*$/.exec(own)) || [];
+  if (kind) return kind === 'asn' ? ref : t('logs.packet.country', { country: countryName(ref) });
+  return t('logs.packet.feed', { feed: feeds.get(name) ?? own });
+}
+
 function Packet({ packet, interfaces, feeds, canReadConfig }: { packet: FirewallLogEntry; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean }) {
-  const { action = '', source, destination, protocol, destinationPort, entry, client } = packet;
-  const feed = packet.feed && (feeds.get(packet.feed) ?? withoutFamily(packet.feed));
+  const { action = '', source, destination, protocol, destinationPort, feed, entry, client } = packet;
+  const held = feed && holder(feed, feeds);
   const known = packetActions[action];
   const parts = [
     source && destination && t('logs.packet.addresses', { source, destination }),
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
     place(packet, interfaces),
     decided(packet, canReadConfig),
-    feed && (entry ? t('logs.packet.feedEntry', { feed, entry }) : t('logs.packet.feed', { feed })),
+    held && (entry ? t('logs.packet.entry', { held, entry }) : held),
     client && t('logs.packet.device', { name: client }),
   ].filter(Boolean);
   return (

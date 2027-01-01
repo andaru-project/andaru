@@ -212,7 +212,7 @@ const wanZone = "zon_00000001-0000-4000-8000-000000000001"
 // The options of each direction's rule: its interfaces, the other side's addresses and the ports.
 func TestListOptions(t *testing.T) {
 	in := listsFixture(t, "filter-two-zones", `{"ipLists":[
-		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
+		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","log":true,"inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
 		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]}},
 		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","log":false,"outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]}},
 		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias"},

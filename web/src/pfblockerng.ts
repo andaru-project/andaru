@@ -340,8 +340,8 @@ function rulePayload(r: PfbRuleDraft): PfbListRule {
   };
 }
 
-// listPayload is the list to write. What does not apply to its action is left out, but for an IPv4 list's limit and
-// Kill States, which every list with a set keeps whatever the action.
+// listPayload is the list to write. What does not apply to its action is left out, but for an IPv4 list's limit,
+// Kill States and the log, which every list with a set keeps whatever the action.
 export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const ruled = hasRule(d.action);
   return {
@@ -356,7 +356,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(d.entries.length > 0 ? { entries: d.entries } : {}),
     ...(d.action !== 'exempt' && d.family === 'ipv4' && d.cidrLimit > 0 ? { cidrLimit: d.cidrLimit } : {}),
     ...(d.action !== 'exempt' && !d.killStates ? { killStates: false } : {}),
-    ...(ruled && !d.log ? { log: false } : {}),
+    ...(d.action !== 'exempt' && !d.log ? { log: false } : {}),
   };
 }
 
