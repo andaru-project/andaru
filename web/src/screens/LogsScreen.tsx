@@ -238,6 +238,7 @@ function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSe
       )}
       <RetentionSettings {...panel} />
       <FirewallLog {...panel} />
+      <DnsLog {...panel} />
       <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} readingCAs={readingCAs} onRetryCAs={readCAs} canManageCertificates={canManageCertificates} />
     </>
   );
@@ -404,6 +405,60 @@ function FirewallLog({ api, canWrite, saved, reading, onReload, onSaved, onSessi
               <NumberInput label={t('logs.firewall.maxSize')} description={t('logs.firewall.maxSizeHelp')} min={100} max={10240} step={100} allowDecimal={false} allowNegative={false} clampBehavior="none" styles={{ wrapper: { maxWidth: '10rem' } }}
                 disabled={disabled} value={draft.maxSizeMB} onChange={(maxSizeMB) => patch({ maxSizeMB })} error={validSize(draft.maxSizeMB) ? undefined : t('logs.firewall.maxSizeRange')} />
               {canWrite && <Group><Button type="submit" loading={busy} disabled={!valid || JSON.stringify(draft) === currentText}>{t('common.save')}</Button></Group>}
+            </>
+          )}
+          {notice && <Alert role="status">{notice}</Alert>}
+        </Stack>
+      </form>
+    </Paper>
+  );
+}
+
+function DnsLog({ api, canWrite, saved, reading, onReload, onSaved, onSessionLost }: PanelProps) {
+  const current = saved?.value.dns?.enabled !== false;
+  const [enabled, setEnabled] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [stale, setStale] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [shownSaved, setShownSaved] = useState(saved);
+  if (shownSaved !== saved) {
+    setShownSaved(saved);
+    setStale(false);
+    // Another panel's save leaves a switch that is not saved yet.
+    if ((shownSaved?.value.dns?.enabled !== false) !== current) setEnabled(current);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!canWrite || busy || saved === undefined) return;
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      onSaved(await api.saveLogSettings({ ...saved?.value, dns: { enabled } }, saved?.version ?? '0'));
+      setNotice(t('logs.dns.saved'));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && error.status === 412) setStale(true);
+      else setFailure(saveFailure(error, new Map(), t('logs.dns.what')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Paper component="section" withBorder p="md" aria-labelledby="logs-dns">
+      <form onSubmit={(event) => void submit(event)} noValidate>
+        <Stack gap="sm">
+          <Title order={3} size="h5" id="logs-dns">{t('logs.dns.title')}</Title>
+          {failure && <Alert color="red" role="alert">{failure}</Alert>}
+          {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
+          {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.dns.loading')} />) : (
+            <>
+              <Switch label={t('logs.dns.enabled')} description={t('logs.dns.enabledHelp')} checked={enabled} disabled={!canWrite || busy}
+                onChange={(event) => { setEnabled(event.currentTarget.checked); setNotice(''); setFailure(''); }} />
+              {canWrite && <Group><Button type="submit" loading={busy} disabled={enabled === current}>{t('common.save')}</Button></Group>}
             </>
           )}
           {notice && <Alert role="status">{notice}</Alert>}

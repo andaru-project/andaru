@@ -138,7 +138,7 @@ func (s *Settings) clients() map[string]any {
 		}
 		out = append(out, map[string]any{"id": p.ID, "name": p.Name, "description": "", "enabled": true, "userGroups": items("group", p.UserGroups),
 			"schedule": p.Schedule, "scheduleLabel": "", "bypassAll": p.Bypass, "dnsblGroups": items("group", named(p.DNSLists)),
-			"blockResponse": cmp.Or(p.Response, s.DNSSettings.Response), "logBlocks": false,
+			"blockResponse": cmp.Or(p.Response, s.DNSSettings.Response), "logBlocks": !s.Unlogged,
 			"tldWildcard": feature(p.Wildcard), "tldExclusions": items("domain", p.WildcardExclusions),
 			"tldAllow": feature(p.TLDAllow), "tldAllowList": items("tld", tlds),
 			"top1m": feature(p.Top1M), "top1mCount": cmp.Or(p.Top1MCount, 1000), "top1mInclusions": items("tld", p.Top1MTLDs),

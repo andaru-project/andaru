@@ -138,6 +138,10 @@ func (r *renderer) pfblockerng() error {
 		}
 	}
 	s.Encrypted = r.encryptedDNS()
+	if l := r.d.Logs; l != nil && l.DNS != nil {
+		s.Unlogged = !l.DNS.Enabled
+		sources = append(sources, "/logs")
+	}
 	content, shown := s.File(r.In.Secrets, r.pfbDNS())
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
 		Content: shown, real: content, Sources: sources})

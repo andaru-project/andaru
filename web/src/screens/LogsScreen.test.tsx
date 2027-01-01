@@ -504,6 +504,51 @@ it('asks to sign in again when a save of the firewall log settings finds the ses
   expect(region('Firewall log').queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('has the DNS log on until it is turned off, which is a change to apply that keeps the other settings', async () => {
+  const bodies: unknown[] = [];
+  const versions: unknown[] = [];
+  fetchRoutes({
+    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '2' },
+    'PUT /api/v1/config/logs': (init) => {
+      const value = JSON.parse(String(init?.body));
+      bodies.push(value);
+      versions.push(new Headers(init?.headers).get('If-Match'));
+      return jsonResponse(200, { value, version: String(bodies.length + 2) });
+    },
+  });
+  page();
+  const log = await screen.findByRole('switch', { name: /^Log DNS queries and their answers/ });
+  const save = region('DNS log').getByRole('button', { name: 'Save' });
+  expect(log).toBeChecked();
+  expect(save).toBeDisabled();
+  await userEvent.click(log);
+  // Another panel's save leaves it as it is.
+  const days = region('Retention').getByRole('textbox');
+  await userEvent.clear(days);
+  await userEvent.type(days, '7');
+  await userEvent.click(region('Retention').getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(bodies).toEqual([{ retentionDays: 7 }]));
+  expect(log).not.toBeChecked();
+  await userEvent.click(save);
+  expect(await screen.findByText('Saved. Apply the changes to use this setting for the DNS log.')).toBeInTheDocument();
+  expect(bodies[1]).toEqual({ retentionDays: 7, dns: { enabled: false } });
+  expect(log).not.toBeChecked();
+  expect(save).toBeDisabled();
+  await userEvent.click(log);
+  await userEvent.click(save);
+  await waitFor(() => expect(bodies[2]).toEqual({ retentionDays: 7, dns: { enabled: true } }));
+  expect(versions).toEqual(['"logs.2"', '"logs.3"', '"logs.4"']);
+});
+
+it('shows the DNS log\'s switch to who may not change it', async () => {
+  fetchRoutes({ '/api/v1/config/logs': { value: { dns: { enabled: false } }, version: '2' } });
+  page(['configuration.read']);
+  const log = await screen.findByRole('switch', { name: /^Log DNS queries and their answers/ });
+  expect(log).not.toBeChecked();
+  expect(log).toBeDisabled();
+  expect(region('DNS log').queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+});
+
 it('shows what the default policy dropped like any entry of the firewall log', async () => {
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },

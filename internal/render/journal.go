@@ -25,7 +25,7 @@ func (r *renderer) journal() {
 		// The DNS log keeps the same days in a journal of its own. It replaces the image's file whole, so it holds the
 		// image's other limits too.
 		r.file(JournaldDNSDropIn, "0644", ini(section{"Journal", []string{
-			"SystemMaxUse=1024M", "RateLimitBurst=100000", retention(l.RetentionDays),
+			"SystemMaxUse=1024M", "SystemMaxFileSize=8M", "SystemMaxFiles=128", "RateLimitBurst=100000", retention(l.RetentionDays),
 		}}), []string{"/logs"})
 	}
 	if f := l.Firewall; f != nil {

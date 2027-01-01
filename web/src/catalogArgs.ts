@@ -2474,6 +2474,12 @@ export interface CatalogArgs {
   "logs.column.program": Record<never, never>;
   "logs.column.time": Record<never, never>;
   "logs.description": Record<never, never>;
+  "logs.dns.enabled": Record<never, never>;
+  "logs.dns.enabledHelp": Record<never, never>;
+  "logs.dns.loading": Record<never, never>;
+  "logs.dns.saved": Record<never, never>;
+  "logs.dns.title": Record<never, never>;
+  "logs.dns.what": Record<never, never>;
   "logs.empty": Record<never, never>;
   "logs.failed": Record<never, never>;
   "logs.filter.action": Record<never, never>;

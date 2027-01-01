@@ -54,6 +54,22 @@ func TestFirewallLogSettings(t *testing.T) {
 	}
 }
 
+// The DNS log is on until a setting says otherwise.
+func TestDNSLogSettings(t *testing.T) {
+	with := func(v any) map[string]any {
+		d := fixtureMap(t)
+		d["logs"] = map[string]any{"dns": v}
+		return d
+	}
+	for _, on := range []bool{true, false} {
+		if got := accepted(t, with(map[string]any{"enabled": on})); got.Logs == nil || got.Logs.DNS == nil || got.Logs.DNS.Enabled != on {
+			t.Errorf("%v: %+v", on, got.Logs)
+		}
+	}
+	refusedAt(t, with(map[string]any{"enabled": "no"}), "/logs/dns/enabled")
+	refusedAt(t, with(map[string]any{}), "/logs/dns")
+}
+
 // Forwarding names a server, a transport and at least one source; a CA is a TLS forwarding's, and of this
 // configuration. A disabled one keeps its syntax.
 func TestLogForwarding(t *testing.T) {

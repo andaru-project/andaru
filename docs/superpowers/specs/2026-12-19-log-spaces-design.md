@@ -227,8 +227,12 @@ The retention panel's help says that it covers every other log. The source is ca
 Added with [#803](https://github.com/andaru-project/andaru/issues/803). What pfB-DNS answers and blocks goes to the
 namespace `dns`. What Unbound and Core say about themselves stays in the main journal.
 
-- **Limits:** 1024 MB, and the days of `logs.retentionDays`, which covers every log but the firewall log. It has no
-  settings of its own yet. At the measured 1.2 KB an entry, 1 GB holds about 900,000 answers: a day at 10 a second.
+- **Limits:** 1024 MB, and the days of `logs.retentionDays`, which covers every log but the firewall log. Its one
+  setting of its own, `logs.dns.enabled`, turns it off. At the measured 1.2 KB an entry, 1 GB holds about 900,000 answers: a day at 10 a second.
+- **Files of 8 MB** ([#841](https://github.com/andaru-project/andaru/issues/841)): each flush rewrites the index pages
+  that the new entries touched, and a small file has a small index. At two entries a second journald wrote about 4.4 GB a
+  day in files of 8 MB, and 8.6 GB in those of its default size, in a container. `SystemMaxFiles=128` goes with the 1024 MB.
+  journald may close a file before it is full, as its index fills first, so the log can hold less; how much is still to be measured on a box.
 - **Rate limit:** 100000 in 30 s, at least 3,300 a second. journald multiplies the number by up to 3.25 with this size,
   and by less the fuller the log is, down to 1. Its default, 10000, let 32,500 through while the log was empty, and lost
   half of 2,000 answers a second. Without a limit journald wrote 35,000 a second and used a whole core, so a client that

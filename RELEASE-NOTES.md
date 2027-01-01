@@ -42,6 +42,8 @@ The rules of pfBlockerNG's groups now log what they match, as on pfSense. The fi
 
 Select an address under Diagnostics > Connections or in the firewall log to see which of pfBlockerNG's groups have it now, and the feed, country or AS number behind each. Under Firewall > Rules and Firewall > NAT, each rule, pfBlockerNG group and port forward that logs links to the packets that it logged, and so does the default policy, for an account that may read the logs.
 
+Andaru now logs each DNS query with the device that asked and the answer, or the group and feed that blocked it, as on pfSense. Choose the source DNS under Logs to read it. The log is kept as long as the other logs, grows to at most 1 GB, and is forwarded to a syslog server that gets the DNS logs. It writes to the disk all the time, so you may want it off on a box with small flash storage: turn off "Log DNS queries and their answers" in the settings under Logs.
+
 The dashboard now opens with what needs attention, above the widgets. This takes the place of the Notifications widget, also for an account that had hidden it. A new widget shows how pfBlockerNG's last Update ended and which addresses are unlocked.
 
 The review before an apply now names each object and shows what changed in words, now and after. The JSON stays behind Details, and a secret shows only that it changed.

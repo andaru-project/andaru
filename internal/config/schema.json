@@ -6541,6 +6541,18 @@
           },
           "additionalProperties": false
         },
+        "dns": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
         "forwarding": {
           "type": "object",
           "properties": {

@@ -224,6 +224,9 @@ type declaration struct {
 			MaxSizeMB     int  `json:"maxSizeMB"`
 			DefaultPolicy bool `json:"defaultPolicy"`
 		} `json:"firewall"`
+		DNS *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"dns"`
 		Forwarding *struct {
 			Enabled   bool     `json:"enabled"`
 			Host      string   `json:"host"`
