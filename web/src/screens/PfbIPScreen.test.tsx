@@ -1465,7 +1465,11 @@ describe('PfbIPScreen', () => {
     fireEvent.change(await screen.findByLabelText('AppSec address'), { target: { value: 'http://192.0.2.10:7422' } });
     fireEvent.change(screen.getByLabelText('When AppSec cannot answer'), { target: { value: 'deny' } });
     const provider = screen.getByLabelText('CAPTCHA provider');
+    const captchaSecret = () => screen.getByLabelText('CAPTCHA secret');
+    expect(captchaSecret()).toHaveAttribute('placeholder', 'Stored. Leave blank to keep it.');
     fireEvent.change(provider, { target: { value: 'hcaptcha' } });
+    expect(captchaSecret()).not.toHaveAttribute('placeholder');
+    expect(captchaSecret()).toHaveAccessibleDescription('Enter the secret for this CAPTCHA provider.');
     fireEvent.change(provider, { target: { value: 'turnstile' } });
     expect(screen.getByLabelText('CAPTCHA site key')).toHaveValue('old-site');
     fireEvent.change(provider, { target: { value: 'hcaptcha' } });

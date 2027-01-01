@@ -520,6 +520,10 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
   const storedCaptchaSecret = savedCaptcha?.provider === draft.captchaProvider ? savedCaptcha?.secret : undefined;
   const captchaSiteKey = draft.captchaSiteKey.trim();
   const captchaSecret = secretPayload(draft.captchaSecret, storedCaptchaSecret, 'pfb_captcha');
+  const captchaSecretError = err('crowdsec/captcha/secret');
+  const captchaSecretHelp = savedCaptcha && !storedCaptchaSecret && !captchaSecret && !captchaSecretError
+    ? t('pfb.crowdsec.captcha.secretRequired')
+    : undefined;
   const appsec = appSecURL ? { url: appSecURL, timeout: draft.appSecTimeout.trim() || '500ms', failureAction: draft.appSecFailureAction } : undefined;
   const captcha = draft.captchaProvider && captchaSecret ? { provider: draft.captchaProvider, siteKey: captchaSiteKey, secret: captchaSecret } : undefined;
   // The address and the key, or neither: one is of no use without the other.
@@ -590,7 +594,7 @@ function CrowdSecForm({ api, loaded, readSeq, canWrite, status, timeZone, shown,
                 <TextInput label={t('pfb.crowdsec.captcha.siteKey')} maxLength={256} value={draft.captchaSiteKey}
                   error={err('crowdsec/captcha/siteKey')} onChange={(e) => patch({ captchaSiteKey: e.currentTarget.value })} />
                 <SecretField label={t('pfb.crowdsec.captcha.secret')} stored={storedCaptchaSecret} value={draft.captchaSecret}
-                  error={err('crowdsec/captcha/secret')} onChange={(captchaSecret) => patch({ captchaSecret })} />
+                  description={captchaSecretHelp} error={captchaSecretError} onChange={(captchaSecret) => patch({ captchaSecret })} />
               </SimpleGrid>
             )}
           </Stack>
