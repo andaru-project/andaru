@@ -1,0 +1,191 @@
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { expect, it, vi } from 'vitest';
+import { ApiClient } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { render, screen, waitFor, within } from '../test/render';
+import type { Session } from '../types';
+import { PfbPoliciesScreen } from './PoliciesScreen';
+
+const admin: Session = { account: { id: 'usr_1', login: 'admin', displayName: 'Administrator' }, capabilities: ['configuration.read', 'configuration.write', 'status.read'], csrfToken: 'csrf', expiresAt: '2026-12-29T00:00:00Z', idleTimeoutSeconds: 900 };
+const reader: Session = { ...admin, capabilities: ['configuration.read'] };
+const school = { id: 'pol_school', name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], schedule: 'sch_all', dnsLists: ['dnl_games'], safeSearch: true, youtube: 'strict', blockDoh: false };
+const guests = { id: 'pol_guests', name: 'Guests', enabled: false, userGroups: ['pug_guests', 'pug_children'], bypass: true };
+const policies = '/api/v1/config/pfblockerng/policies';
+const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', version: '9', items: items.map((value) => ({ value, version: '5' })) });
+const snapshot = (pfblockerng: object = {}, rest: object = {}) => ({ state: 'saved', savedVersion: '5', value: {
+  links: [], segments: [], zones: [],
+  dns: { mode: 'recursive', segments: ['seg_1'] },
+  schedules: [{ id: 'sch_all', name: 'All week', ranges: [{ weekdays: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:00' }] }],
+  pfblockerng: {
+    userGroups: [{ id: 'pug_children', name: 'Children' }, { id: 'pug_guests', name: 'Visitors' }],
+    dnsLists: [{ id: 'dnl_ads', name: 'Ads', enabled: true }, { id: 'dnl_games', name: 'Games', enabled: true, policyOnly: true }, { id: 'dnl_old', name: 'Old', enabled: false }],
+    ...pfblockerng,
+  },
+  ...rest,
+} });
+
+function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
+  const fetch = fetchRoutes({ [policies]: list(school, guests), '/api/v1/config': snapshot(), ...routes });
+  const onSaved = vi.fn();
+  render(<MemoryRouter><PfbPoliciesScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return { fetch, onSaved };
+}
+const rows = async () => within(await screen.findByRole('table', { name: 'Policies' })).getAllByRole('row').slice(1);
+const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([path, init]) => ({ path, match: new Headers(init?.headers).get('If-Match'), body: init?.body ? JSON.parse(String(init.body)) : undefined }));
+const ok = () => jsonResponse(200, { savedVersion: '6' });
+const choose = async (user: ReturnType<typeof userEvent.setup>, panel: HTMLElement, name: string | RegExp, option: string) => {
+  await user.click(within(panel).getByRole('combobox', { name }));
+  await user.click(await screen.findByRole('option', { name: option }));
+};
+async function edit(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('button', { name: `Edit the policy ${name}` }));
+  return screen.findByRole('dialog', { name: `Edit ${name}` });
+}
+
+it('shows the policies in their order, what each does, and the DNS settings last', async () => {
+  show();
+  const [first, second, last, ...rest] = await rows();
+  expect(first).toHaveTextContent('1');
+  expect(first).toHaveTextContent('School nightsNo gamesChildrenAll weekActiveBlocks with GamesYouTube strict · SafeSearch on · Block DNS over HTTPS off');
+  expect(second).toHaveTextContent('GuestsVisitors and ChildrenAlwaysBlocks nothing');
+  expect(within(first).getByRole('switch')).toBeChecked();
+  expect(within(second).getByRole('switch')).not.toBeChecked();
+  // The group for policies alone and the one that is off block for nobody else.
+  expect(last).toHaveTextContent('LastDNS settingsEveryoneAlwaysBlocks with Ads');
+  expect(rest).toEqual([]);
+  expect(screen.queryByText(/The DNS service is not on/)).not.toBeInTheDocument();
+});
+
+it('shows what the DNS settings do for everyone, and no state of the schedule of a policy that is off', async () => {
+  show({ [policies]: list({ ...school, enabled: false }), '/api/v1/config': snapshot({ dnsLists: [], dnsSettings: { safeSearch: true, youtube: 'off', idn: 'confusable', tldAllow: false } }) });
+  const [first, last] = await rows();
+  expect(first).toHaveTextContent('All week');
+  expect(first).not.toHaveTextContent('Active');
+  expect(last).toHaveTextContent('AlwaysBlocks confusable IDNs · SafeSearch on');
+});
+
+it('says that no policy works while the DNS service answers no segment', async () => {
+  show({ '/api/v1/config': snapshot({}, { dns: undefined }) });
+  expect(await screen.findByText(/The DNS service is not on for any segment/)).toBeInTheDocument();
+});
+
+it('asks for a user group first', async () => {
+  show({ [policies]: list(), '/api/v1/config': snapshot({ userGroups: [] }) });
+  expect(await screen.findByText('Add a user group first')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Go to users and user groups' })).toHaveAttribute('href', '/pfblockerng/users');
+  expect(screen.queryByRole('button', { name: 'Add policy' })).not.toBeInTheDocument();
+});
+
+it('lets a reader see and change nothing', async () => {
+  show({}, reader);
+  const [first] = await rows();
+  expect(first).toHaveTextContent('On');
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('moves a policy, by the version of the order', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`PUT ${policies}/order`]: ok });
+  expect(await screen.findByRole('button', { name: 'Move the policy School nights up' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Move the policy Guests down' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Move the policy Guests up' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(await screen.findByText('The policy Guests is now number 1.')).toBeInTheDocument();
+  expect(sent(fetch, 'PUT')).toEqual([{ path: `${policies}/order`, match: '"order.9"', body: ['pol_guests', 'pol_school'] }]);
+});
+
+it('turns a policy off with all else as it was, and says why one stays off', async () => {
+  const user = userEvent.setup();
+  const { fetch } = show({
+    [`PUT ${policies}/pol_school`]: ok,
+    [`PUT ${policies}/pol_guests`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/userGroups/0', message: 'The user group is empty.' }] } }),
+  });
+  await user.click(await screen.findByRole('switch', { name: 'The policy School nights is on' }));
+  expect(await screen.findByText('The policy School nights is off.')).toBeInTheDocument();
+  const { id: _id, ...value } = school;
+  void _id;
+  expect(sent(fetch, 'PUT')).toEqual([{ path: `${policies}/pol_school`, match: '"pol_school.5"', body: { ...value, enabled: false } }]);
+
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'The policy Guests is on' })).toBeEnabled());
+  await user.click(screen.getByRole('switch', { name: 'The policy Guests is on' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The user group is empty.');
+});
+
+it('adds a policy with a setting of each kind', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`POST ${policies}`]: ok });
+  await user.click(await screen.findByRole('button', { name: 'Add policy' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add policy' });
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  expect(within(panel).getByText('Enter a name.')).toBeInTheDocument();
+  expect(within(panel).getByText('Choose at least one user group.')).toBeInTheDocument();
+  await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'Homework');
+  await choose(user, panel, /User groups/, 'Children');
+  await choose(user, panel, 'When', 'All week');
+  await choose(user, panel, 'DNS groups', 'Games');
+  await choose(user, panel, 'SafeSearch', 'On');
+  await choose(user, panel, 'Block DNS over HTTPS', 'Off');
+  await user.click(within(panel).getByRole('button', { name: 'More settings' }));
+  await choose(user, panel, 'TLD Allow', 'On');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  expect(within(panel).getByText('Enter at least one TLD.')).toBeInTheDocument();
+  expect(sent(fetch, 'POST')).toEqual([]);
+  await user.type(within(panel).getByRole('combobox', { name: /Allowed TLDs/ }), '.COM, org ');
+  await choose(user, panel, 'IDN blocking', 'Names that can be confused');
+  await user.click(within(panel).getByRole('checkbox', { name: 'Block suspicious names too' }));
+  await choose(user, panel, 'Hiding of IPv6 addresses', 'Off');
+  await choose(user, panel, 'Answer to a blocked name', 'No such name (NXDOMAIN)');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{
+    name: 'Homework', enabled: true, userGroups: ['pug_children'], schedule: 'sch_all', dnsLists: ['dnl_games'], response: 'nxdomain',
+    safeSearch: true, blockDoh: false, tldAllow: true, tlds: ['com', 'org'], idn: 'confusable', idnSuspicious: true, noAaaa: false,
+  }]);
+});
+
+it('takes the settings out of a policy that blocks nothing', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  await user.click(within(panel).getByRole('radio', { name: 'Block nothing' }));
+  expect(within(panel).queryByRole('combobox', { name: 'SafeSearch' })).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], schedule: 'sch_all', bypass: true }]);
+});
+
+it('leaves out what belongs to a setting that is not on, and a setting for the next policy to decide', async () => {
+  const user = userEvent.setup();
+  const top = { ...school, top1m: true, top1mCount: 500, top1mTlds: ['com'] };
+  const { fetch, onSaved } = show({ [policies]: list(top, guests), [`PUT ${policies}/pol_school`]: ok });
+  const panel = await edit(user, 'School nights');
+  // What is set shows without a click on More settings.
+  expect(within(panel).getByRole('textbox', { name: 'Number of domains' })).toHaveValue('500');
+  await choose(user, panel, 'Allow the most visited domains', 'Off');
+  await choose(user, panel, 'SafeSearch', 'Next policy decides');
+  await choose(user, panel, 'When', 'Always');
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'PUT').map(({ body }) => body)).toEqual([{ name: 'School nights', description: 'No games', enabled: true, userGroups: ['pug_children'], dnsLists: ['dnl_games'], youtube: 'strict', blockDoh: false, top1m: false }]);
+});
+
+it('shows a refusal beside its field, also of one under More settings', async () => {
+  const user = userEvent.setup();
+  show({ [`PUT ${policies}/pol_school`]: () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/dnsLists/0', message: 'The DNS group Games is off.' }, { path: '/response', message: 'Not that one.' }] } }) });
+  const panel = await edit(user, 'School nights');
+  expect(within(panel).queryByRole('combobox', { name: 'Answer to a blocked name' })).not.toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save policy' }));
+  await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'DNS groups' })).toHaveAccessibleDescription(/The DNS group Games is off\./));
+  expect(within(panel).getByRole('combobox', { name: 'Answer to a blocked name' })).toHaveAccessibleDescription(/Not that one\./);
+});
+
+it('deletes a policy', async () => {
+  const user = userEvent.setup();
+  const { fetch, onSaved } = show({ [`DELETE ${policies}/pol_guests`]: ok });
+  await user.click(await screen.findByRole('button', { name: 'Delete the policy Guests' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Delete Guests?' })).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(sent(fetch, 'DELETE')).toEqual([{ path: `${policies}/pol_guests`, match: '"pol_guests.5"', body: undefined }]);
+});

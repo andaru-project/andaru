@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
@@ -27,7 +28,7 @@ function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
   });
   const onSaved = vi.fn();
   const onSessionLost = vi.fn();
-  render(<PfbUsersScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={onSessionLost} />);
+  render(<MemoryRouter><PfbUsersScreen api={new ApiClient()} session={session} onSaved={onSaved} onSessionLost={onSessionLost} /></MemoryRouter>);
   return { fetch, onSaved, onSessionLost };
 }
 const table = (name: string) => screen.findByRole('table', { name });
@@ -40,6 +41,7 @@ it('shows each user with its addresses and groups, and each group with its membe
   expect(await row('Users', 'Emma')).toHaveTextContent('Phone and tablet02:00:00:aa:bb:01, 192.0.2.10Children');
   expect(await row('Users', 'Noah')).toHaveTextContent('no group');
   expect(await row('User groups', 'Children')).toHaveTextContent('ChildrenSchoolEmma, Tablets, and 10.5.0.0/24Homework');
+  expect(within(await row('User groups', 'Children')).getByRole('link', { name: 'Homework' })).toHaveAttribute('href', '/pfblockerng/policies');
   expect(await row('User groups', 'Guests')).toHaveTextContent('nobody yetno policy');
 });
 

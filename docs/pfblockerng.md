@@ -61,8 +61,20 @@ Important details:
 - **Factory reset:** Removes all pfBlockerNG configuration and `/var/lib/andaru/pfblockerng` state cleanly with the old stateroot.
 - **Memory sizing for large IP sets:** Routine Updates via the Outpost use netlink and take very little memory (~16 MiB). Full `nftables` table reloads (on boot or firewall apply) require more memory in `nft` proportional to total set size — roughly 70 MiB for 100,000 disjoint addresses, 210 MiB for 300,000, and ~700 MiB for 1,000,000. Size your groups accordingly on memory-constrained hardware.
 
+## Users, user groups and policies
+
+By default, pfB-DNS blocks the same for everyone. A policy changes that for some clients:
+
+- **A user** (**pfBlockerNG › Users**) is a person or a device, by IP addresses, networks or MAC addresses. **A user group** has users, networks and address aliases as members.
+- **A policy** (**pfBlockerNG › Policies**) is for one or more user groups, always or while a schedule is active. It adds DNS groups and turns settings such as SafeSearch or TLD Allow on or off, or it blocks nothing for its groups.
+- **The policies have an order.** What a policy says nothing about is for the next policy of the client to decide, and at last for the DNS settings. Your own Custom Lists are stronger than TLD Allow and IDN blocking, and these are stronger than feeds, whichever policy they are in.
+- **Policies work in pfB-DNS only.** They need the DNS service to be on, and change no firewall rule.
+
+A schedule starts and ends a policy on time, without an Update. A change of a policy applies with the next Update after its apply.
+
 ## What is included
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
 - **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection, Reputation, Kill States, and Temporary Unlocks.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.
+- **Policies:** DNS blocking for each user group, with schedules.

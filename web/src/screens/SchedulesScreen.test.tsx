@@ -16,7 +16,7 @@ const admin: Session = { account: { id: 'usr_1', login: 'admin', displayName: 'A
 const night = { id: 'sch_night', name: 'School nights', description: 'No games', ranges: [{ weekdays: [5, 7], start: '22:00', end: '06:00' }] };
 const work = { id: 'sch_work', name: 'Work', ranges: [{ weekdays: [1, 2, 3, 4, 5], start: '09:00', end: '17:00' }, { weekdays: [6], start: '00:00', end: '00:00' }] };
 const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
-const config = (rules: object[] = []) => ({ state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], rules } });
+const config = (rules: object[] = [], policies: object[] = []) => ({ state: 'saved', savedVersion: '5', value: { links: [], segments: [], zones: [], rules, pfblockerng: { policies } } });
 const clock = { value: { timeZone: 'Europe/Amsterdam' }, version: '4' };
 
 function show(routes: Parameters<typeof fetchRoutes>[0] = {}, session = admin) {
@@ -38,7 +38,7 @@ it('shows each Schedule with its times, whether it is active in the time zone, a
   expect(second).toHaveTextContent('Mon–Fri 09:00–17:00');
   expect(second).toHaveTextContent('Sat, all day');
   expect(within(second).getByText('Not active')).toBeInTheDocument();
-  expect(within(second).getByText('no rule')).toBeInTheDocument();
+  expect(within(second).getByText('nothing')).toBeInTheDocument();
   expect(screen.getByText('Schedules follow Europe/Amsterdam, where it is now Friday 22:30.')).toBeInTheDocument();
 });
 
@@ -241,6 +241,16 @@ it('names the rule that began to use a schedule while its delete was asked', asy
   await waitFor(() => expect(dialog).toHaveTextContent('The firewall rule Office hours uses this schedule.'));
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+});
+
+it('names the policies of pfBlockerNG that use a Schedule, and keeps it', async () => {
+  const user = userEvent.setup();
+  show({ '/api/v1/config': config([], [{ id: 'pol_a', name: 'Homework', schedule: 'sch_night' }, { id: 'pol_b', name: 'Guests' }]) });
+  expect(await screen.findByRole('link', { name: 'Policy Homework' })).toHaveAttribute('href', '/pfblockerng/policies');
+  await user.click(screen.getByRole('button', { name: 'Delete the schedule School nights' }));
+  const used = await screen.findByRole('dialog', { name: 'Delete School nights?' });
+  expect(used).toHaveTextContent('The policy Homework uses this schedule.');
+  expect(within(used).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
 });
 
 it('refuses a time zone again that somebody else changed while the panel is open', async () => {

@@ -7,6 +7,7 @@ import type { ApiClient } from '../api';
 import { locale, t } from '../i18n';
 import { allDay, rangeText, scheduleActive, useMinute, wallClock, weekdayName, weekdays } from '../schedules';
 import { browserTimeZone, timeZoneOptions } from '../timezone';
+import type { PfbPolicy } from '../pfblockerng';
 import type { Clock, Rule, SavedObject, Schedule, ScheduleRange, Session } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
@@ -24,7 +25,7 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
 
   const resource = useResource(useCallback(async () => {
     const [schedules, clock, snapshot] = await Promise.all([api.schedules(), api.clock(), api.config()]);
-    return { schedules: schedules.items.toSorted((a, b) => a.value.name.localeCompare(b.value.name, locale)), clock, rules: snapshot.value.rules ?? [] };
+    return { schedules: schedules.items.toSorted((a, b) => a.value.name.localeCompare(b.value.name, locale)), clock, rules: snapshot.value.rules ?? [], policies: snapshot.value.pfblockerng?.policies ?? [] };
   }, [api]), onSessionLost);
 
   function saved(message: string) {
@@ -45,7 +46,8 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
       {notice && <Alert color="green" role="status" withCloseButton closeButtonLabel={t('common.close')} onClose={() => setNotice('')}>{notice}</Alert>}
       {failure && <Alert color="red" role="alert" title={t('common.notSaved')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setFailure('')}>{failure}</Alert>}
       <Loaded resource={resource} what={t('schedules.what')}>
-        {({ schedules, clock, rules }) => {
+        {({ schedules, clock, rules, policies }) => {
+          const usedBy = (id: string): Uses => ({ rules: rules.filter((rule) => rule.schedule === id), policies: policies.filter((policy) => policy.schedule === id) });
           const zone = clock?.value.timeZone ?? 'UTC';
           const here = wallClock(zone, now);
           return (
@@ -74,7 +76,7 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
                             <Table.Td data-label={t('schedules.column.name')}><Text size="sm" fw={600}>{schedule.name}</Text>{schedule.description && <Text size="sm" c="dimmed">{schedule.description}</Text>}</Table.Td>
                             <Table.Td data-label={t('schedules.column.times')}>{schedule.ranges.map((range, index) => <Text key={index} size="sm">{rangeText(range)}</Text>)}</Table.Td>
                             <Table.Td className="beside" data-label={t('schedules.column.now')}><ActiveBadge active={scheduleActive(schedule.ranges, zone, now)} /></Table.Td>
-                            <Table.Td className="labelled" data-label={t('schedules.column.usedBy')}><UsedBy rules={rules.filter((rule) => rule.schedule === schedule.id)} /></Table.Td>
+                            <Table.Td className="labelled" data-label={t('schedules.column.usedBy')}><UsedBy {...usedBy(schedule.id)} /></Table.Td>
                             {canWrite && (
                               <Table.Td className="row-actions">
                                 <Group gap="xs" wrap="nowrap">
@@ -92,7 +94,7 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
               )}
               {editing && <ScheduleEditor key={editing === 'new' ? 'new' : editing.value.id} {...panel} zone={zone} saved={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
               {zoneOpen && <ZoneEditor {...panel} clock={clock} onClose={() => setZoneOpen(false)} />}
-              {deleting && <DeleteSchedule {...panel} schedule={deleting} rules={rules.filter((rule) => rule.schedule === deleting.value.id)} onClose={() => setDeleting(undefined)} />}
+              {deleting && <DeleteSchedule {...panel} schedule={deleting} {...usedBy(deleting.value.id)} onClose={() => setDeleting(undefined)} />}
             </Stack>
           );
         }}
@@ -101,16 +103,23 @@ export function SchedulesScreen({ api, session, onSaved, onSessionLost }: Schedu
   );
 }
 
-function ActiveBadge({ active }: { active: boolean | undefined }) {
+export function ActiveBadge({ active }: { active: boolean | undefined }) {
   if (active === undefined) return <Badge variant="light" color="gray">{t('schedules.unknown')}</Badge>;
   return <Badge variant="light" color={active ? 'green' : 'gray'}>{t(active ? 'schedules.active' : 'schedules.notActive')}</Badge>;
 }
 
-const ruleNames = (rules: Rule[]) => new Intl.ListFormat(locale).format(rules.map((rule) => rule.name));
+interface Uses { rules: Rule[]; policies: PfbPolicy[] }
 
-function UsedBy({ rules }: { rules: Rule[] }) {
-  if (rules.length === 0) return <Text size="sm" c="dimmed">{t('schedules.unused')}</Text>;
-  return <Anchor component={Link} to="/firewall/rules" size="sm">{t('schedules.usedBy', { count: rules.length, names: ruleNames(rules) })}</Anchor>;
+const namesOf = (items: Array<{ name: string }>) => new Intl.ListFormat(locale).format(items.map(({ name }) => name));
+
+function UsedBy({ rules, policies }: Uses) {
+  if (rules.length + policies.length === 0) return <Text size="sm" c="dimmed">{t('schedules.unused')}</Text>;
+  return (
+    <Group gap="xs">
+      {rules.length > 0 && <Anchor component={Link} to="/firewall/rules" size="sm">{t('schedules.usedBy', { count: rules.length, names: namesOf(rules) })}</Anchor>}
+      {policies.length > 0 && <Anchor component={Link} to="/pfblockerng/policies" size="sm">{t('schedules.usedBy.policy', { count: policies.length, names: namesOf(policies) })}</Anchor>}
+    </Group>
+  );
 }
 
 const field = /^\/(name|description|ranges(?:\/\d+\/(?:weekdays|start|end))?)(?:\/|$)/;
@@ -232,19 +241,22 @@ function ZoneEditor({ clock, ...panel }: PanelProps & { clock: SavedObject<Clock
   );
 }
 
-function DeleteSchedule({ schedule, rules, ...panel }: PanelProps & { schedule: SavedObject<Schedule>; rules: Rule[] }) {
+function DeleteSchedule({ schedule, rules, policies, ...panel }: PanelProps & Uses & { schedule: SavedObject<Schedule> }) {
+  const used = rules.length + policies.length > 0;
   const { api, onClose } = panel;
   const { alert, busy, save } = usePanelSave(/^$/, t('schedules.noun'), panel);
   const { id, name } = schedule.value;
   return (
     <Modal opened onClose={onClose} centered lockScroll={false} title={t('schedules.delete.title', { name })} closeButtonProps={{ 'aria-label': t('common.close') }}>
       <Stack>
-        {/* A rule may have begun to use it: once the page has read that, the text below says so. */}
-        {rules.length === 0 && alert}
-        <Text size="sm">{rules.length > 0 ? t('schedules.delete.used', { count: rules.length, names: ruleNames(rules) }) : t('schedules.delete.text')}</Text>
+        {/* A rule or a policy may have begun to use it: once the page has read that, the text below says so. */}
+        {!used && alert}
+        {!used && <Text size="sm">{t('schedules.delete.text')}</Text>}
+        {rules.length > 0 && <Text size="sm">{t('schedules.delete.used', { count: rules.length, names: namesOf(rules) })}</Text>}
+        {policies.length > 0 && <Text size="sm">{t('schedules.delete.policy', { count: policies.length, names: namesOf(policies) })}</Text>}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>{t(rules.length > 0 ? 'common.close' : 'common.cancel')}</Button>
-          {rules.length === 0 && <Button color="red" loading={busy} onClick={() => void save(() => api.deleteSchedule(id, schedule.version), t('schedules.deleted', { name }))}>{t('common.delete')}</Button>}
+          <Button variant="default" onClick={onClose}>{t(used ? 'common.close' : 'common.cancel')}</Button>
+          {!used && <Button color="red" loading={busy} onClick={() => void save(() => api.deleteSchedule(id, schedule.version), t('schedules.deleted', { name }))}>{t('common.delete')}</Button>}
         </Group>
       </Stack>
     </Modal>
