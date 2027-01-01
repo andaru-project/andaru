@@ -443,8 +443,22 @@ func TestCategories(t *testing.T) {
 	for on, frequency := range map[bool]string{true: "Weekly", false: "Never"} {
 		s.DNSLists[0].Enabled = on
 		schedule := s.document(func(string) string { return "" }, DNSForward)["schedule"]
-		if providers := schedule["categoryProviders"].([]any); schedule["categoryUpdates"] != on || (len(providers) == 1) != on || schedule["categoryFrequency"] != frequency {
+		providers := []any{}
+		if on {
+			providers = append(providers, map[string]any{"id": "ut1", "title": "UT1", "feed": "https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz", "selected": true, "username": "", "password": ""})
+		}
+		if !reflect.DeepEqual(schedule["categoryProviders"], providers) || schedule["categoryUpdates"] != on || schedule["categoryFrequency"] != frequency {
 			t.Errorf("%v: %v", on, schedule)
+		}
+	}
+	// A feed is no category, and without DNS settings the archive is downloaded every day.
+	for kind, frequency := range map[string]string{"feed": "Never", "category": "EveryDay"} {
+		fresh, err := Read(json.RawMessage(`{"pfblockerng":{"dnsLists":[{"id":"dnl_1","name":"One","enabled":true,"entries":[{"kind":"` + kind + `","ref":"ut1/adult","enabled":true,"action":"deny"}]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if schedule := fresh.document(func(string) string { return "" }, DNSForward)["schedule"]; schedule["categoryFrequency"] != frequency {
+			t.Errorf("%s: %v", kind, schedule)
 		}
 	}
 	// The categories that failed alike are one failure, and nothing is said of those that no list uses.
@@ -492,7 +506,10 @@ func TestRealCoreCategories(t *testing.T) {
 		t.Errorf("%+v", failed)
 	}
 	made, _ := filepath.Glob(filepath.Join(filepath.Dir(core.Socket), "resources", "dnsbl~feed-UT1_mixed_adult*"))
-	if len(made) == 0 {
-		t.Error("the category was not made")
+	if len(made) != 1 {
+		t.Fatalf("the category was made as %v", made)
+	}
+	if names, err := os.ReadFile(made[0]); err != nil || !strings.Contains(string(names), "adult.example") {
+		t.Errorf("%s %v", names, err)
 	}
 }

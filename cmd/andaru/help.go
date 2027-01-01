@@ -342,7 +342,8 @@ Commands:
           scheduled  every feed, but one that has its list and is downloaded
                      once or never updated
           feeds      every feed
-          all        every feed, and the country data
+          all        every feed, the country data, the AS number data and
+                     the category blacklists
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no group, and no DNS
           setting or policy that blocks by itself, is on

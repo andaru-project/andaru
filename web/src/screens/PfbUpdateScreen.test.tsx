@@ -141,7 +141,7 @@ describe('PfbUpdateScreen', () => {
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByRole('radio', { name: /^Scheduled feeds/ })).toBeChecked();
-    for (const name of [/^Scheduled feeds/, /^All feeds$/, /^All feeds and country data/, /^Process again/]) {
+    for (const name of [/^Scheduled feeds/, /^All feeds$/, /^All downloadable data/, /^Process again/]) {
       fireEvent.click(await screen.findByRole('radio', { name }));
       const start = screen.getByRole('button', { name: 'Start Update' });
       await waitFor(() => expect(start).toBeEnabled());

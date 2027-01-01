@@ -373,7 +373,7 @@ publish. A Custom List says in `content` what its `text` is: `domains`, `regex` 
   feeds, and what they share, such as TOP1M and the new lists that could not be put in use.
 
 **The DNS settings** (`pfblockerng.dnsSettings`, one object, without a page yet) are those of pfSense's tabs DNSBL and DNSBL
-SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. Left out, they are those of a fresh install there:
+SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest`, `schedule` and `extras`. Left out, they are those of a fresh install there:
 
 | Field | What it does |
 | --- | --- |
@@ -475,7 +475,7 @@ country may be in several lists.
   should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
 - **A changed license key or token is not tried while there is data,** until the next daily check. **Run now** does not
-  try it either. An Update of "All feeds and country data" does, for country and AS number data, and IP › GeoIP says so.
+  try it either. An Update of "All downloadable data" does, for country and AS number data, and IP › GeoIP says so.
   The tab shows when a daily check last worked, while an access is saved, and why the last one did not.
 - **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
   as MaxMind requires current data. It says since when and, for a refused or missing access, to correct it. The data stays in use.
@@ -988,7 +988,7 @@ Each is a pull request that leaves `main` working.
 | 6 | In three pull requests: 6a the address filter, reputation without countries and Kill States; 6b GeoIP, with the countries of reputation; 6c temporary unlocks | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
-| 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
+| 9 | DNS blocking: lists, category blacklists (UT1), whitelist, SafeSearch; the DNS log | DNS blocking works |
 | 10 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
 | 11 | The traffic simulator and the explanations on the other pages, as described in #112 | "Why is this blocked?" |
 | 12 | CrowdSec: its sets, settings, status and key; HAProxy asks Core over SPOA, with the HAProxy add-on's side in `andaru-project/addons` | CrowdSec decisions block; HAProxy refuses listed clients |
