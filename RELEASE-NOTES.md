@@ -58,4 +58,4 @@ Check a download with a current cosign, at least 3.1.3, or 2.6.5 of version 2. O
 
 The firewall's metrics at `/metrics` now include pfBlockerNG's, while pfBlockerNG runs: with one of its lists on, or the DNS service. With node metrics off, `/metrics` now answers with pfBlockerNG's alone, and with an error while pfBlockerNG does not run.
 
-A firewall rule can now follow a Schedule, such as school nights from 21:00 to 07:00, and applies only while the Schedule is active. Add Schedules under Firewall › Schedules, and choose one on the rule. Open connections end with it too, unless you turn that off on the rule. Schedules follow the time zone set on their page, and UTC until you set one.
+A firewall rule can now follow a schedule, such as school nights from 21:00 to 07:00, and applies only while the schedule is active. Add schedules under Firewall › Schedules, and choose one on the rule. Open connections are closed with it too, unless you turn that off on the rule. Schedules follow the time zone set on their page, and UTC until you set one.

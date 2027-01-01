@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 
 const panels = {
-  '/firewall/aliases': 'Add address alias', '/firewall/nat': 'Add port forward', '/firewall/rules': 'Add rule', '/firewall/schedules': 'Add Schedule', '/firewall/zones': 'Add zone',
+  '/firewall/aliases': 'Add address alias', '/firewall/nat': 'Add port forward', '/firewall/rules': 'Add rule', '/firewall/schedules': 'Add schedule', '/firewall/zones': 'Add zone',
   '/network/virtual-ips': 'Add virtual IP', '/pfblockerng/ip': 'Add IPv4 group', '/vpn/ipsec': 'Add connection', '/vpn/openvpn': 'Add instance', '/vpn/wireguard': 'Add interface',
 };
 // Every request gets this one answer: an administrator's session, and a box with nothing on it but two zones.

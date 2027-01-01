@@ -55,9 +55,9 @@ it('looks again at the full minute', async () => {
 it('adds a Schedule past midnight, after it asked for what is missing', async () => {
   const user = userEvent.setup();
   const { fetch, onSaved } = show({ 'POST /api/v1/config/schedules': () => jsonResponse(201, { value: night, version: '6' }) });
-  await user.click(await screen.findByRole('button', { name: 'Add Schedule' }));
-  const panel = await screen.findByRole('dialog', { name: 'Add Schedule' });
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(await screen.findByRole('button', { name: 'Add schedule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add schedule' });
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   expect(within(panel).getByText('Enter a name.')).toBeInTheDocument();
   expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
   expect(within(panel).getAllByText('Enter a time.')).toHaveLength(2);
@@ -66,7 +66,7 @@ it('adds a Schedule past midnight, after it asked for what is missing', async ()
   // The first field to correct takes the focus, which also scrolls to it.
   expect(within(panel).getByRole('textbox', { name: /Name/ })).toHaveFocus();
   await user.type(within(panel).getByRole('textbox', { name: /Name/ }), 'N');
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   expect(within(panel).getByRole('checkbox', { name: 'Monday' })).toHaveFocus();
   expect(within(panel).getByRole('group', { name: 'Days on which it starts' })).toHaveAccessibleDescription('Choose at least one day.');
 
@@ -82,10 +82,10 @@ it('adds a Schedule past midnight, after it asked for what is missing', async ()
   expect(within(second).getByText('Days on which it starts')).toBeInTheDocument();
   await user.click(within(second).getByRole('checkbox', { name: 'Saturday' }));
   await user.click(within(second).getByRole('switch', { name: 'All day' }));
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(fetch, 'POST')).toEqual([expect.objectContaining({ path: '/api/v1/config/schedules', body: { name: 'Nights', ranges: [{ weekdays: [1, 7], start: '21:00', end: '07:00' }, { weekdays: [6], start: '00:00', end: '00:00' }] } })]);
-  expect(await screen.findByRole('status')).toHaveTextContent('The Schedule Nights is saved.');
+  expect(await screen.findByRole('status')).toHaveTextContent('The schedule Nights is saved.');
 });
 
 it('edits a Schedule against its version and shows a refusal beside its field', async () => {
@@ -95,12 +95,12 @@ it('edits a Schedule against its version and shows a refusal beside its field', 
     jsonResponse(200, { value: night, version: '6' }),
   ];
   const { fetch, onSaved } = show({ 'PUT /api/v1/config/schedules/sch_night': () => answers.shift()! });
-  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit the schedule School nights' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   expect(await within(panel).findByText('Name already exists.')).toBeInTheDocument();
   expect(onSaved).not.toHaveBeenCalled();
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(fetch, 'PUT')[1]).toEqual({ path: '/api/v1/config/schedules/sch_night', match: '"sch_night.5"', body: { ...night, id: undefined } });
 });
@@ -108,12 +108,12 @@ it('edits a Schedule against its version and shows a refusal beside its field', 
 it('deletes a Schedule that no rule uses, and only such a one', async () => {
   const user = userEvent.setup();
   const { fetch, onSaved } = show({ 'DELETE /api/v1/config/schedules/sch_work': { savedVersion: '6' } });
-  await user.click(await screen.findByRole('button', { name: 'Delete the Schedule School nights' }));
+  await user.click(await screen.findByRole('button', { name: 'Delete the schedule School nights' }));
   const used = await screen.findByRole('dialog', { name: 'Delete School nights?' });
-  expect(used).toHaveTextContent('The firewall rule Games off uses this Schedule.');
+  expect(used).toHaveTextContent('The firewall rule Games off uses this schedule.');
   expect(within(used).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   await user.click(within(used).getAllByRole('button', { name: 'Close' }).at(-1)!);
-  await user.click(await screen.findByRole('button', { name: 'Delete the Schedule Work' }));
+  await user.click(await screen.findByRole('button', { name: 'Delete the schedule Work' }));
   await user.click(within(await screen.findByRole('dialog', { name: 'Delete Work?' })).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(sent(fetch, 'DELETE')).toEqual([{ path: '/api/v1/config/schedules/sch_work', match: '"sch_work.5"', body: undefined }]);
@@ -124,7 +124,7 @@ it('asks for the time zone of a box that has none, and offers the browser\'s fir
   const user = userEvent.setup();
   const { fetch, onSaved } = show({ '/api/v1/config/clock': { value: null, version: '0' }, 'PUT /api/v1/config/clock': { value: { timeZone: 'America/New_York' }, version: '6' } });
   expect(await screen.findByText('Schedules follow UTC, where it is now Friday 21:30.')).toBeInTheDocument();
-  expect(screen.getByText('Set the time zone first. Until then, the times of every Schedule are in UTC.')).toBeInTheDocument();
+  expect(screen.getByText('Set the time zone first. Until then, the times of every schedule are in UTC.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Set time zone' }));
   const panel = await screen.findByRole('dialog', { name: 'Time zone' });
   const input = within(panel).getByRole('combobox', { name: 'Time zone' });
@@ -146,8 +146,8 @@ it('offers a reader no change', async () => {
 it('keeps the fields while a time passes midnight, and the times while All day is on', async () => {
   const user = userEvent.setup();
   show();
-  await user.click(await screen.findByRole('button', { name: 'Add Schedule' }));
-  const panel = await screen.findByRole('dialog', { name: 'Add Schedule' });
+  await user.click(await screen.findByRole('button', { name: 'Add schedule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add schedule' });
   await user.type(within(panel).getByLabelText(/Start/), '00:00');
   await user.type(within(panel).getByLabelText(/End/), '00:00');
   expect(within(panel).getByRole('switch', { name: 'All day' })).not.toBeChecked();
@@ -163,10 +163,10 @@ it('keeps the fields while a time passes midnight, and the times while All day i
 it('takes the errors of times away with them', async () => {
   const user = userEvent.setup();
   show();
-  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule Work' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit the schedule Work' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit Work' });
   for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) await user.click(within(within(panel).getByRole('group', { name: 'Times 1' })).getByRole('checkbox', { name: day }));
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   expect(within(panel).getByText('Choose at least one day.')).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Remove times 1' }));
   expect(within(panel).queryByText('Choose at least one day.')).not.toBeInTheDocument();
@@ -177,14 +177,14 @@ it('leaves the next panel open when a save of a closed one is answered, and repo
   const answers: Array<(response: Response) => void> = [];
   const { onSaved } = show({ 'PUT /api/v1/config/schedules/sch_night': () => new Promise<Response>((resolve) => { answers.push(resolve); }) });
   const saveAndLeave = async () => {
-    await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit the schedule School nights' }));
     const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
-    await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit School nights' })).not.toBeInTheDocument());
   };
   await saveAndLeave();
-  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule Work' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit the schedule Work' }));
   const next = await screen.findByRole('dialog', { name: 'Edit Work' });
   await act(async () => { answers[0]!(jsonResponse(200, { value: night, version: '6' })); });
   await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
@@ -199,17 +199,17 @@ it('reads the Schedules again after a refusal, so the panel opens on what is sav
   const user = userEvent.setup();
   let saved = list(work, night);
   show({ '/api/v1/config/schedules': () => jsonResponse(200, saved), 'PUT /api/v1/config/schedules/sch_night': () => jsonResponse(412, { error: { code: 'VERSION_CONFLICT', message: 'Changed.' } }) });
-  await user.click(await screen.findByRole('button', { name: 'Edit the Schedule School nights' }));
+  await user.click(await screen.findByRole('button', { name: 'Edit the schedule School nights' }));
   const panel = await screen.findByRole('dialog', { name: 'Edit School nights' });
   saved = list(work, { ...night, name: 'Bedtime' });
-  await user.click(within(panel).getByRole('button', { name: 'Save Schedule' }));
+  await user.click(within(panel).getByRole('button', { name: 'Save schedule' }));
   expect(await within(panel).findByRole('alert')).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
-  expect(await screen.findByRole('button', { name: 'Edit the Schedule Bedtime' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Edit the schedule Bedtime' })).toBeInTheDocument();
 });
 
 it('works with a time zone that the browser does not know', async () => {
   show({ '/api/v1/config/clock': { value: { timeZone: 'Europe/Nowhere' }, version: '4' } });
   expect(within(await row('Work')).getByText('Unknown')).toBeInTheDocument();
-  expect(screen.getByText('Schedules follow Europe/Nowhere. This browser does not know that time zone, so this page cannot tell which Schedules are active now.')).toBeInTheDocument();
+  expect(screen.getByText('Schedules follow Europe/Nowhere. This browser does not know that time zone, so this page cannot tell which schedules are active now.')).toBeInTheDocument();
 });

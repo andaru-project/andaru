@@ -692,13 +692,13 @@ it('says which Schedule a rule follows and whether it is active now, and finds t
   }
 });
 
-it('gives a rule a Schedule, keeps its connections, and takes the Schedule away', async () => {
+it('gives a rule a Schedule, keeps its connections, and takes the schedule away', async () => {
   const user = userEvent.setup();
   const { fetch } = show({ '/api/v1/config': config({ schedules }), '/api/v1/config/rules': list([rule('rul_a', 'LAN out')]), '/api/v1/config/schedules': scheduleList(), 'PUT /api/v1/config/rules/rul_a': () => jsonResponse(200, { value: rule('rul_a', 'LAN out'), version: '10' }) });
   const edit = async (schedule: string, more?: (panel: HTMLElement) => Promise<void>) => {
     await user.click(await screen.findByRole('button', { name: 'Edit rule 1, LAN out' }));
     const panel = await screen.findByRole('dialog', { name: 'Edit rule: LAN out' });
-    expect(within(panel).queryByRole('switch', { name: /^End open connections too/ })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('switch', { name: /^Close open connections too/ })).not.toBeInTheDocument();
     await user.click(within(panel).getByRole('combobox', { name: 'Schedule' }));
     await user.click(await screen.findByRole('option', { name: schedule }));
     await more?.(panel);
@@ -707,9 +707,9 @@ it('gives a rule a Schedule, keeps its connections, and takes the Schedule away'
     return JSON.parse(String(sent(fetch, 'PUT').at(-1)![1]?.body)) as unknown;
   };
   const plain = { ...rule('rul_a', 'LAN out'), id: undefined };
-  // Connections end with the Schedule unless the person says no.
-  expect(await edit('Night', async (panel) => { expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked(); })).toEqual({ ...plain, schedule: 'sch_night' });
-  expect(await edit('Day', (panel) => user.click(within(panel).getByRole('switch', { name: /^End open connections too/ })))).toEqual({ ...plain, schedule: 'sch_day', cutConnections: false });
+  // Connections end with the schedule unless the person says no.
+  expect(await edit('Night', async (panel) => { expect(within(panel).getByRole('switch', { name: /^Close open connections too/ })).toBeChecked(); })).toEqual({ ...plain, schedule: 'sch_night' });
+  expect(await edit('Day', (panel) => user.click(within(panel).getByRole('switch', { name: /^Close open connections too/ })))).toEqual({ ...plain, schedule: 'sch_day', cutConnections: false });
   expect(await edit('Always')).toEqual(plain);
 });
 
@@ -722,5 +722,5 @@ it('offers a Schedule that was added while the rule is open', async () => {
   await screen.findByRole('option', { name: 'Exam week' });
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Always', 'Day', 'Exam week', 'Night']);
   await user.click(screen.getByRole('option', { name: 'Exam week' }));
-  expect(within(panel).getByRole('switch', { name: /^End open connections too/ })).toBeChecked();
+  expect(within(panel).getByRole('switch', { name: /^Close open connections too/ })).toBeChecked();
 });
