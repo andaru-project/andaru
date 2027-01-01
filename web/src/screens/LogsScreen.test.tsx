@@ -7,7 +7,7 @@ import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
-import type { FirewallLogEntry, LogEntry, Session } from '../types';
+import type { DNSLogEntry, FirewallLogEntry, LogEntry, Session } from '../types';
 import { setTimeZone } from '../timezone';
 import { LogsScreen } from './LogsScreen';
 
@@ -89,6 +89,90 @@ it('says in words what the firewall did with a packet', async () => {
   expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
   expect(screen.getByText(/are shown by the names they have now/)).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
+});
+
+// What each entry of the DNS log says, after its time.
+async function dnsRows(items: Array<Partial<LogEntry>>, capabilities = ['logs.read', 'configuration.read']) {
+  const fetchMock = fetchRoutes({
+    '/api/v1/logs?source=dns': { items: items.map((item) => ({ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'pfblockerng', message: 'raw line', ...item })) },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng: {
+      ipLists: [{ id: 'ipl_1', name: 'Abuse', enabled: true, family: 'ipv4' }], dnsLists: [{ id: 'dnl_1', name: 'Ads', enabled: true }], dnsFeeds: [{ id: 'id-easy', name: 'Easy' }] } } },
+    '/api/v1/pfblockerng/catalog': { ipv4: [], ipv6: [], dnsbl: [{ id: 'id-easy', name: 'EasyList', shortName: 'Easy' }], credentials: {} },
+    '/api/v1/config/pki/cas': { items: [] },
+  });
+  render(<MemoryRouter initialEntries={['/system/logs?source=dns']}><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  await screen.findByRole('table');
+  await answered();
+  const rows = screen.getAllByRole('row').slice(1);
+  return { fetchMock, rows, says: rows.map((row) => within(row).getAllByRole('cell')[1]!.textContent) };
+}
+const query: DNSLogEntry = { action: 'answer', name: 'www.example', type: 'A', client: '192.0.2.10' };
+
+it('says in words what pfB-DNS did with a query, and by which group and feed', async () => {
+  const blocked = { ...query, action: 'block', name: 'ads.example', group: 'Ads', feed: 'Easy' };
+  const { fetchMock, rows, says } = await dnsRows([
+    { dns: { ...blocked, entry: 'example' } },
+    { dns: { ...blocked, entry: 'ads.example' } },
+    { dns: { ...blocked, group: 'Gone', feed: 'UT1_mixed_adult' } },
+    { dns: { ...blocked, group: 'TLD_Allow', feed: 'TLD_Allow', entry: 'ads.example', policy: 'pol_1', policyName: 'Night' } },
+    { dns: { ...blocked, group: 'Policy', feed: undefined, policy: 'pol_2' } },
+    { dns: { ...query, action: 'alert', name: 'xn--a', group: 'Homoglyph', feed: 'Homoglyph', entry: 'xn--a [a] Cyrillic' } },
+    { dns: { ...query, action: 'allow', answer: '203.0.113.5', allowedBy: '.example', group: 'Ads', feed: 'Easy', entry: 'www.example' } },
+  ]);
+  expect(says).toEqual([
+    'Blocked192.0.2.10 asked for ads.example (A) · group Ads · feed EasyList (example)',
+    // An entry that is the name itself says nothing more.
+    'Blocked192.0.2.10 asked for ads.example (A) · group Ads · feed EasyList',
+    'Blocked192.0.2.10 asked for ads.example (A) · group Gone · category Partly adult',
+    'Blocked192.0.2.10 asked for ads.example (A) · setting TLD Allow · policy Night',
+    'Blocked192.0.2.10 asked for ads.example (A) · a policy',
+    'Reported192.0.2.10 asked for xn--a (A) · setting IDN Blocking (xn--a [a] Cyrillic)',
+    'Allowed192.0.2.10 asked for www.example (A) · 203.0.113.5 · allowed by .example · otherwise blocked by group Ads · feed EasyList',
+  ]);
+  expect(within(rows[0]!).getByRole('link', { name: 'Ads' })).toHaveAttribute('href', '/pfblockerng/dns');
+  // A group that is no longer there has no page to open.
+  expect(within(rows[2]!).queryByRole('link')).toBeNull();
+  await userEvent.click(within(rows[0]!).getByRole('button', { name: /^Raw line/ }));
+  expect(within(rows[0]!).getByText('raw line')).toBeInTheDocument();
+  // The interfaces' names are the firewall log's.
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/preview/network'))).toBe(false);
+});
+
+it('says what an answer held, and offers the groups of its address', async () => {
+  const { rows, says } = await dnsRows([
+    { dns: { ...query, answer: '203.0.113.5' } },
+    { dns: { ...query, type: 'AAAA', answer: '2001:db8::5' } },
+    { dns: { ...query, type: 'PTR', answer: 'a.example|b.example' } },
+    { dns: { ...query, answer: 'NXDOMAIN' } },
+    { dns: { ...query, type: 'AAAA', answer: 'noAAAA' } },
+    { dns: { ...query, action: 'fail' } },
+    { dns: { action: 'answer', client: '192.0.2.10', type: 'NS' } },
+    { identifier: 'unbound', message: 'notice: init module', priority: 5 },
+    { identifier: 'unbound', message: 'error: no route', priority: 3 },
+    { identifier: 'unbound', message: 'warning: slow', priority: 4 },
+  ]);
+  expect(says).toEqual([
+    'Answered192.0.2.10 asked for www.example (A) · 203.0.113.5',
+    'Answered192.0.2.10 asked for www.example (AAAA) · 2001:db8::5',
+    'Answered192.0.2.10 asked for www.example (PTR) · a.example, b.example',
+    'Answered192.0.2.10 asked for www.example (A) · nothing found',
+    'Answered192.0.2.10 asked for www.example (AAAA) · IPv6 addresses left out',
+    'No answer192.0.2.10 asked for www.example (A)',
+    'Answered192.0.2.10 asked for the DNS root (NS)',
+    'unbound: notice: init module',
+    'Errorunbound: error: no route',
+    'Warningunbound: warning: slow',
+  ]);
+  expect(within(rows[0]!).getByRole('button', { name: '203.0.113.5' })).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(within(rows[1]!).getByRole('button', { name: '2001:db8::5' })).toBeInTheDocument();
+  expect(within(rows[2]!).queryByRole('button', { name: /example/ })).toBeNull();
+});
+
+it('reads the DNS log without the right to read the configuration', async () => {
+  const { fetchMock, rows, says } = await dnsRows([{ dns: { ...query, action: 'block', answer: undefined, group: 'Ads', feed: 'Easy', entry: 'example' } }], ['logs.read']);
+  expect(says).toEqual(['Blocked192.0.2.10 asked for www.example (A) · group Ads · feed Easy (example)']);
+  expect(within(rows[0]!).queryByRole('link')).toBeNull();
+  expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('/api/v1/logs'))).toBe(true);
 });
 
 it('names CrowdSec for a packet that its rules blocked, with a link to its tab', async () => {

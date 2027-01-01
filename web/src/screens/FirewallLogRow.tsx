@@ -1,10 +1,10 @@
-import { Badge, Button, Table, Text } from '@mantine/core';
-import { Fragment, type ReactNode, useId, useState } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { groupOfSet, packetActions } from '../firewallLog';
 import { t } from '../i18n';
 import { holderText } from '../pfblockerng/feedNames';
 import { crowdsecID } from '../pfblockerng';
 import type { FirewallLogEntry, LogEntry } from '../types';
+import { LogRow, LogWords } from './LogRow';
 import { Linked } from './PfbSettingsForm';
 
 function place({ direction, interfaceIn, interfaceOut, interface: on }: FirewallLogEntry, interfaces: Map<string, string>) {
@@ -49,34 +49,16 @@ function Packet({ packet, interfaces, feeds, canReadConfig, ask }: { packet: Fir
     // CrowdSec's rules go by no feed: the one Core names for them is CrowdSec again.
     feed && packet.rule !== crowdsecID && holderText(feed, entry, feeds),
     client && t('logs.packet.device', { name: client }),
-  ].filter(Boolean);
-  return (
-    <Text size="sm" component="div">
-      {action && <Badge size="sm" className="plain-badge" variant="light" color={known?.color ?? 'gray'} mr="xs">{known?.label() ?? action}</Badge>}
-      {parts.map((part, index) => <Fragment key={index}>{index > 0 && ' · '}{part}</Fragment>)}
-    </Text>
-  );
+  ];
+  return <LogWords badge={known?.label() ?? action} color={known?.color ?? 'gray'} parts={parts} />;
 }
 
 // An entry of the firewall log: what happened in words, with the raw line behind a button.
 // interfaces and feeds are their names now, by the kernel's and Core's. ask makes an address one that can be asked about.
 export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig, ask }: { entry: LogEntry; time: string; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const rawId = useId();
-  const raw = <Text size="sm" ff="monospace" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.message}</Text>;
-  const { firewall } = entry;
-  return (
-    <Table.Tr>
-      <Table.Td data-label={t('logs.column.time')} className="tabular" style={{ whiteSpace: 'nowrap' }}>{time}</Table.Td>
-      <Table.Td data-label={t('logs.column.happened')}>
-        {!firewall ? raw : firewall.lost ? (
-          <Text size="sm" component="div"><Badge size="sm" className="plain-badge" variant="light" color="yellow" mr="xs">{t('logs.priority.warning')}</Badge>{t('logs.packet.lost', { count: firewall.lost })}</Text>
-        ) : <Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} ask={ask} />}
-        {open && <div id={rawId}>{raw}</div>}
-      </Table.Td>
-      <Table.Td className="row-actions">
-        {firewall && !firewall.lost && <Button size="compact-xs" variant="default" aria-expanded={open} aria-controls={open ? rawId : undefined} aria-label={t('logs.packet.rawOf', { time })} onClick={() => setOpen(!open)}>{t('logs.packet.raw')}</Button>}
-      </Table.Td>
-    </Table.Tr>
-  );
+  const { firewall, message } = entry;
+  if (!firewall) return <LogRow time={time} message={message} />;
+  return firewall.lost
+    ? <LogRow time={time} message={message} offerRaw={false} words={<LogWords badge={t('logs.priority.warning')} color="yellow" parts={[t('logs.packet.lost', { count: firewall.lost })]} />} />
+    : <LogRow time={time} message={message} words={<Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} ask={ask} />} />;
 }

@@ -187,6 +187,68 @@ func TestLogsFirewallFields(t *testing.T) {
 	}
 }
 
+// What pfB-DNS answered or blocked goes beside the entry's text, and is no packet of the firewall.
+func TestLogsDNSFields(t *testing.T) {
+	const line = `{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"6","SYSLOG_IDENTIFIER":"pfblockerng","MESSAGE":"m"`
+	for name, c := range map[string]struct{ fields, want string }{
+		"a block": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"block","PFB_REPEAT":"0","PFB_QNAME":"ads.example","PFB_CLIENT":"192.0.2.10","PFB_BLOCK_TYPE":"DNSBL","PFB_GROUP":"DNSBL_Ads","PFB_EVALUATED":"example","PFB_FEED":"Easy","PFB_QTYPE":"A","PFB_TRANSPORT":"DoT"`,
+			`{"action":"block","name":"ads.example","type":"A","client":"192.0.2.10","group":"Ads","feed":"Easy","entry":"example"}`},
+		"a policy's block": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"block","PFB_QNAME":"ads.example","PFB_CLIENT":"192.0.2.10","PFB_GROUP":"DNSBL_Policy","PFB_POLICY":"pol_1"`,
+			`{"action":"block","name":"ads.example","client":"192.0.2.10","group":"Policy","policy":"pol_1"}`},
+		"a lookalike name that is only reported": {`,"PFB_KIND":"dnsbl","PFB_ACTION":"alert","PFB_QNAME":"xn--a","PFB_CLIENT":"192.0.2.10","PFB_GROUP":"DNSBL_Homoglyph","PFB_FEED":"Homoglyph"`,
+			`{"action":"alert","name":"xn--a","client":"192.0.2.10","group":"Homoglyph","feed":"Homoglyph"}`},
+		"an answer": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"cache","PFB_QTYPE":"A","PFB_ANSWER_TYPE":"CNAME","PFB_TTL":"300","PFB_QNAME":"www.example","PFB_CLIENT":"192.0.2.10","PFB_ANSWER":"203.0.113.5"`,
+			`{"action":"answer","name":"www.example","type":"A","client":"192.0.2.10","answer":"203.0.113.5"}`},
+		"an answer that an allowed name has although a feed blocks it": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"reply","PFB_QNAME":"www.example","PFB_CLIENT":"192.0.2.10","PFB_ANSWER":"203.0.113.5","PFB_POLICY_ACTION":"permit","PFB_POLICY_RULE":".example","PFB_FEED":"Easy","PFB_GROUP":"DNSBL_Ads","PFB_EVALUATED":"www.example"`,
+			`{"action":"allow","name":"www.example","client":"192.0.2.10","answer":"203.0.113.5","group":"Ads","feed":"Easy","entry":"www.example","allowedBy":".example"}`},
+		"no answer from the servers": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"servfail","PFB_QTYPE":"A","PFB_QNAME":"www.example","PFB_CLIENT":"192.0.2.10"`,
+			`{"action":"fail","name":"www.example","type":"A","client":"192.0.2.10"}`},
+		"an entry of Unbound": {``, `null`},
+		"a packet":            {`,"PFB_KIND":"firewall","PFB_ACTION":"block","PFB_FEED":"ET_Block_v4"`, `null`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entries, _, err := parseJournalJSON(strings.NewReader(line+c.fields+"}\n"), 1)
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("%+v %v", entries, err)
+			}
+			if got, err := json.Marshal(entries[0].DNS); err != nil || string(got) != c.want {
+				t.Errorf("%v\ngot  %s\nwant %s", err, got, c.want)
+			}
+			if c.want != "null" && entries[0].Firewall != nil {
+				t.Errorf("a DNS query is a packet: %+v", entries[0].Firewall)
+			}
+		})
+	}
+}
+
+// A policy has the name it has now, for who may read the configuration.
+func TestLogsDNSPolicyNames(t *testing.T) {
+	orig := readJournal
+	t.Cleanup(func() { readJournal = orig })
+	var args []string
+	readJournal = func(_ context.Context, a []string, _ int) ([]logEntry, string, error) {
+		args = a
+		return []logEntry{{DNS: &dnsEntry{Action: "block", Policy: "pol_1"}}, {Message: "plain"}}, "", nil
+	}
+	h := newHandlerWithDeps(handlerDeps{ruleNames: func(context.Context) (map[string]string, error) { return map[string]string{"pol_1": "Night"}, nil }})
+	for _, c := range []struct {
+		caps []authz.Capability
+		want string
+	}{{[]authz.Capability{authz.LogsRead, authz.ConfigurationRead}, `"policyName":"Night"`}, {[]authz.Capability{authz.LogsRead}, `"policy":"pol_1"}`}} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, withActor(httptest.NewRequest(http.MethodGet, "/api/v1/logs?source=dns", nil), c.caps...))
+		if !strings.Contains(rec.Body.String(), c.want) {
+			t.Errorf("%v: %s, want %s", c.caps, rec.Body, c.want)
+		}
+	}
+	asked := strings.Split(args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--output-fields=") })], ",")
+	for _, field := range []string{"PFB_KIND", "PFB_ACTION", "PFB_REPLY_FROM", "PFB_QNAME", "PFB_QTYPE", "PFB_CLIENT", "PFB_ANSWER", "PFB_GROUP", "PFB_FEED", "PFB_EVALUATED", "PFB_POLICY", "PFB_POLICY_RULE"} {
+		if !slices.Contains(asked, field) {
+			t.Errorf("args %q do not ask for %s", args, field)
+		}
+	}
+}
+
 // The firewall log is what two programs write to its journal, and journald's count of what it dropped of theirs. All
 // filters must hold for an entry of either; an address matches as source or as destination.
 func TestLogsFirewallFilters(t *testing.T) {

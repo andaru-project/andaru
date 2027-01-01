@@ -435,6 +435,27 @@ export interface LogEntry {
   identifier: string;
   message: string;
   firewall?: FirewallLogEntry;
+  dns?: DNSLogEntry;
+}
+
+// What an entry of the DNS log says of a query that pfB-DNS answered or blocked, as far as it is known.
+export interface DNSLogEntry {
+  // answer, fail (no server answered), block, alert (a lookalike name that is only reported) or allow (a name that a group
+  // would block).
+  action: string;
+  name?: string;
+  type?: string;
+  client?: string;
+  answer?: string;
+  // The group's name then, or Core's word for a setting that blocked the name.
+  group?: string;
+  feed?: string;
+  entry?: string;
+  // The rule that allowed the name.
+  allowedBy?: string;
+  // The policy that decided, and the name it has now.
+  policy?: string;
+  policyName?: string;
 }
 
 // What an entry of the firewall log says in fields, as far as the packet could be read.
@@ -1453,6 +1474,7 @@ export interface Snapshot {
       ipFeeds?: PfbFeed[];
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound' | 'log'>>;
       dnsLists?: Array<{ id: string; name: string; enabled: boolean }>;
+      dnsFeeds?: Array<Omit<PfbFeed, 'family'>>;
       userGroups?: PfbUserGroup[];
       dnsSettings?: PfbBlocks & { top1m?: boolean };
       policies?: Array<PfbBlocks & { id: string; name: string; enabled: boolean; userGroups: string[] }>;

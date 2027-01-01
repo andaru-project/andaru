@@ -15,6 +15,7 @@ import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransp
 import { useResource } from '../useResource';
 import { trustableCertificates } from '../x509';
 import { namesByInterface } from '../zones';
+import { DnsLogRow } from './DnsLogRow';
 import { FirewallLogFilters } from './FirewallLogFilters';
 import { FirewallLogRow } from './FirewallLogRow';
 
@@ -66,16 +67,18 @@ function seenGroup(set: string, canReadConfig: boolean) {
 }
 
 const noNames = new Map<string, string>();
-// The names the user gave the interfaces, by the kernel's, those of pfBlockerNG's feeds, by Core's, and those of the rules, port forwards and pfBlockerNG groups, by ID. Until they are
+const noGroups = new Set<string>();
+// The names the user gave the interfaces, by the kernel's, those of pfBlockerNG's feeds, by Core's, and those of the rules, port forwards and pfBlockerNG groups, by ID; for the DNS log, those of its feeds and groups. Until they are
 // read, and if they cannot be, there are none.
-function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => void) {
+function useSavedNames(api: ApiClient, source: 'firewall' | 'dns' | undefined, onSessionLost: () => void) {
   const load = useCallback(async () => {
-    if (!wanted) return undefined;
+    if (!source) return undefined;
     const snapshot = await api.config();
     const { rules = [], nat, pfblockerng } = snapshot.value;
     return {
-      interfaces: namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)),
-      ipFeeds: pfblockerng?.ipFeeds,
+      interfaces: source === 'firewall' ? namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)) : noNames,
+      loggedFeeds: source === 'firewall' ? pfblockerng?.ipFeeds : pfblockerng?.dnsFeeds?.map((feed) => ({ ...feed, family: 'dns' as const })),
+      dnsGroups: new Set(pfblockerng?.dnsLists?.map((list) => list.name)),
       groups: Boolean(pfblockerng?.ipLists?.some((list) => list.enabled)),
       rules: new Map([
         ...[...rules, ...(nat?.portForwards ?? [])].map((rule) => [rule.id, rule.name] as const),
@@ -83,9 +86,9 @@ function useSavedNames(api: ApiClient, wanted: boolean, onSessionLost: () => voi
         ...(pfblockerng?.ipLists ?? []).map((list) => [list.id, t('logs.filter.group', { name: list.name, family: familyName[list.family] })] as const),
       ]),
     };
-  }, [api, wanted]);
+  }, [api, source]);
   const names = useResource(load, onSessionLost).data;
-  const feeds = useFeedNames(api, names?.ipFeeds, onSessionLost);
+  const feeds = useFeedNames(api, names?.loggedFeeds, onSessionLost);
   return names && { ...names, feeds };
 }
 
@@ -106,7 +109,7 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
   const [error, setError] = useState('');
   const requestId = useRef(0);
   useEffect(() => () => { requestId.current += 1; }, []);
-  const names = useSavedNames(api, source === 'firewall' && canReadConfig, onSessionLost);
+  const names = useSavedNames(api, canReadConfig && (source === 'firewall' || source === 'dns') ? source : undefined, onSessionLost);
   // An address can be asked about while an IP group is on: a saved one, as a reader of the log may not read the status.
   const { ask, box } = useAddressBox(api, Boolean(names?.groups), onSessionLost);
 
@@ -153,12 +156,14 @@ function LogViewer({ api, canReadConfig, onSessionLost }: { api: ApiClient; canR
       {source === 'firewall' && <FirewallLogFilters filters={filters} names={names?.rules} seen={new Map(entries.flatMap(({ firewall }) => (firewall?.rule ? [[firewall.rule, firewall.ruleName ?? (firewall.list && seenGroup(firewall.list, canReadConfig))]] : [])))} onChange={(next) => show({ source, period, ...next })} />}
       {source === 'firewall' && <Text c="dimmed" size="sm">{t('logs.source.firewallHelp')}{canReadConfig && ` ${t('logs.source.firewallNames')}`}</Text>}
       {error && <Alert color="red" role="alert" title={t('logs.failed')}>{error}</Alert>}
-      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{filterText ? t('logs.filter.none') : t('logs.empty')}</Alert>) : source === 'firewall' ? (
+      {loading && entries.length === 0 ? <Loader aria-label={t('logs.loading')} /> : entries.length === 0 ? (!error && <Alert role="status">{filterText ? t('logs.filter.none') : t('logs.empty')}</Alert>) : source === 'firewall' || source === 'dns' ? (
         <ScrollArea>
           <Table className="data-table compact" striped>
             <Table.Thead><Table.Tr><Table.Th>{t('logs.column.time')}</Table.Th><Table.Th>{t('logs.column.happened')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
-              {entries.map((entry, index) => <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} ask={ask} />)}
+              {entries.map((entry, index) => source === 'dns'
+                ? <DnsLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} groups={names?.dnsGroups ?? noGroups} feeds={names?.feeds ?? noNames} ask={ask} />
+                : <FirewallLogRow key={`${entry.time}-${index}`} entry={entry} time={formatTimestamp(entry.time, timeZone)} interfaces={names?.interfaces ?? noNames} feeds={names?.feeds ?? noNames} canReadConfig={canReadConfig} ask={ask} />)}
             </Table.Tbody>
           </Table>
         </ScrollArea>

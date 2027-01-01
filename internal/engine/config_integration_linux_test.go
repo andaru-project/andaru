@@ -894,13 +894,17 @@ func TestNATListRoutes(t *testing.T) {
 	if !strings.HasPrefix(o, "oto_") {
 		t.Fatalf("1:1 id %q", o)
 	}
-	// The firewall log names a port forward, a rule and a list as they are saved.
+	// The logs name a port forward, a rule, a list and a policy as they are saved.
 	w = configCall(h, "POST", "/api/v1/config/rules", `{"name":"Allow in","enabled":true,"action":"accept","from":{"zones":["`+zone+`"],"addresses":[]},"to":{"zones":["zon_firewall"],"addresses":[]},"ports":[],"log":true}`, "")
 	expect(w, 201)
 	list := configCall(h, "POST", "/api/v1/config/pfblockerng/ipLists", `{"name":"Abuse","enabled":false,"family":"ipv4","action":"deny","inbound":{},"log":true}`, "")
 	expect(list, 201)
+	group := configCall(h, "POST", "/api/v1/config/pfblockerng/userGroups", `{"name":"Children","networks":["192.0.2.0/24"]}`, "")
+	expect(group, 201)
+	policy := configCall(h, "POST", "/api/v1/config/pfblockerng/policies", `{"name":"Night","enabled":true,"safeSearch":true,"userGroups":["`+valueID(t, apiObject(t, group))+`"]}`, "")
+	expect(policy, 201)
 	names, e := savedRuleNames(store)(t.Context())
-	if want := map[string]string{a: "a", b: "b", valueID(t, apiObject(t, w)): "Allow in", valueID(t, apiObject(t, list)): "Abuse"}; e != nil || !maps.Equal(names, want) {
+	if want := map[string]string{a: "a", b: "b", valueID(t, apiObject(t, w)): "Allow in", valueID(t, apiObject(t, list)): "Abuse", valueID(t, apiObject(t, policy)): "Night"}; e != nil || !maps.Equal(names, want) {
 		t.Fatalf("names %v %v, want %v", names, e, want)
 	}
 	// The whole snapshot, NAT lists included, still matches the served schema.
