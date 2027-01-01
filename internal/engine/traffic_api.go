@@ -133,7 +133,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Live host links, DHCPv6 leases, and delegated prefixes carry live WAN addresses, client hostnames,
 	// and ISP prefixes gated behind status.read; omit them for callers without status.read.
 	actor, hasActor := actorFromRequest(r)
-	if hasActor && (actor.Root || hasCapability(actor, authz.StatusRead)) {
+	if hasActor && hasCapability(actor, authz.StatusRead) {
 		if a.readLinks != nil {
 			l, err := a.readLinks(r.Context())
 			if err != nil {
@@ -208,13 +208,16 @@ func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Versio
 			return "", nil, pending, err
 		}
 		decl := v.Value
+		ver = config.Version(g.SavedVersion)
 		if g.Standby {
 			decl, err = config.StandbyDeclaration(decl)
 			if err != nil {
 				return "", nil, pending, err
 			}
+			// Standby runs a stripped declaration rather than the full saved head.
+			ver = ""
 		}
-		return config.Version(g.SavedVersion), decl, pending, nil
+		return ver, decl, pending, nil
 	}
 	return "", nil, pending, nil
 }

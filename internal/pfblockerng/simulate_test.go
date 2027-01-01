@@ -307,8 +307,26 @@ func TestSimulateDNS(t *testing.T) {
 	if res.AddressesKnown || len(res.Addresses) != 0 {
 		t.Fatalf("unrecognized ip_lists code must fail closed: %+v", res)
 	}
-	if !slices.ContainsFunc(res.Steps, func(s pfblockerng.DNSStep) bool { return s.ID == "ip_lists" && s.Status == pfblockerng.DNSUnknown }) {
-		t.Fatalf("expected ip_lists DNSUnknown step, got %+v", res.Steps)
+	if !slices.ContainsFunc(res.Steps, func(s pfblockerng.DNSStep) bool {
+		return s.ID == pfblockerng.DNSStepUnknown && s.Status == pfblockerng.DNSUnknown && s.Code == pfblockerng.DNSCodeUnknown
+	}) {
+		t.Fatalf("expected unknown ip_lists step, got %+v", res.Steps)
+	}
+
+	// 6. ip_lists with status=unknown and code=no_address must also fail closed.
+	response = `{
+		"input": {"kind": "domain", "target": "example.com", "qtype": "A"},
+		"segments": [
+			{"id": "answer", "status": "pass", "code": "answered"},
+			{"id": "ip_lists", "status": "unknown", "code": "no_address"}
+		]
+	}`
+	res, err = c.SimulateDNS(t.Context(), pfblockerng.DNSSimulateRequest{Target: "example.com"})
+	if err != nil {
+		t.Fatalf("SimulateDNS unknown/no_address: %v", err)
+	}
+	if res.AddressesKnown || !slices.ContainsFunc(res.Steps, func(s pfblockerng.DNSStep) bool { return s.Status == pfblockerng.DNSUnknown }) {
+		t.Fatalf("unknown+no_address must fail closed: %+v", res)
 	}
 }
 

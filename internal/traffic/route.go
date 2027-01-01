@@ -281,17 +281,25 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 
 	// Collect default uplinks ahead of step 7 so a /0 static route compares metrics with them.
 	var uplinks []savedSegment
+	bestUplinkIdx := -1
+	var bestUplinkMetric uint32
 	for _, seg := range sc.d.Segments {
 		if !sc.usableLinks[seg.Link] {
 			continue
 		}
 		if dst.Is4() {
-			if isIPv4DefaultRoute(seg, sc.linksByID) {
-				uplinks = append(uplinks, seg)
+			if !isIPv4DefaultRoute(seg, sc.linksByID) {
+				continue
 			}
-		} else if isIPv6Uplink(seg) {
-			uplinks = append(uplinks, seg)
+		} else if !isIPv6Uplink(seg) {
+			continue
 		}
+		m := uplinkDefaultMetric(seg, dst, sc.linksByID)
+		if bestUplinkIdx < 0 || m < bestUplinkMetric {
+			bestUplinkIdx = len(uplinks)
+			bestUplinkMetric = m
+		}
+		uplinks = append(uplinks, seg)
 	}
 
 	// 7. Static route wins over connected/delegated/unreachable when strictly more specific, or when none matched
@@ -300,14 +308,8 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		(bestConnected == nil || bestStatic.prefix.Bits() > bestConnected.prefix.Bits()) &&
 		(bestDelegated == nil || bestStatic.prefix.Bits() > bestDelegated.prefix.Bits()) &&
 		(bestUnreachable == nil || bestStatic.prefix.Bits() > bestUnreachable.prefix.Bits())
-	if staticWins && bestStatic.prefix.Bits() == 0 && len(uplinks) > 0 {
-		bestUplinkMetric := uplinkDefaultMetric(uplinks[0], dst, sc.linksByID)
-		for _, u := range uplinks[1:] {
-			bestUplinkMetric = min(bestUplinkMetric, uplinkDefaultMetric(u, dst, sc.linksByID))
-		}
-		if bestStatic.metric > bestUplinkMetric {
-			staticWins = false
-		}
+	if staticWins && bestStatic.prefix.Bits() == 0 && len(uplinks) > 0 && bestStatic.metric > bestUplinkMetric {
+		staticWins = false
 	}
 	if staticWins {
 		if isLinkLocalIPv6(src) || isLinkLocalIPv6(dst) {
@@ -447,7 +449,7 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		return []fwsim.Route{{ID: id, Kind: fwsim.RouteNone}}
 	}
 
-	egress := uplinks[0]
+	egress := uplinks[bestUplinkIdx]
 	gw := egress.Addressing.IPv4.Gateway
 	if dst.Is6() {
 		gw = egress.Addressing.IPv6.Gateway

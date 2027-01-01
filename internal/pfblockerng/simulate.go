@@ -513,12 +513,12 @@ func (c Client) SimulateDNS(ctx context.Context, req DNSSimulateRequest) (DNSSim
 			out.Addresses = nil
 			out.Listed = nil
 			status, knownStatus := mapDNSStatus(seg.Status)
-			if !knownStatus || status == DNSError || !knownIPListsCode(seg.Code) {
+			if !knownStatus || status == DNSError || !knownIPListsCode(seg.Code) || (status == DNSUnknown && seg.Code == "no_address") {
 				out.AddressesKnown = false
 				out.Steps = append(out.Steps, DNSStep{
-					ID:     "ip_lists",
+					ID:     DNSStepUnknown,
 					Status: DNSUnknown,
-					Code:   "dns.unknown",
+					Code:   DNSCodeUnknown,
 				})
 				continue
 			}

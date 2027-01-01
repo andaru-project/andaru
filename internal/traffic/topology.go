@@ -521,7 +521,7 @@ func (sc *simContext) resolveAddressRef(ref string, fam uint8, seen map[string]b
 		if sc.resolvedAddrCache == nil {
 			sc.resolvedAddrCache = map[addrCacheKey][]fwsim.Addr{}
 		}
-		sc.resolvedAddrCache[addrCacheKey{ref: ref, fam: fam}] = res
+		sc.resolvedAddrCache[addrCacheKey{ref: ref, fam: fam}] = slices.Clip(res)
 	}
 	return res
 }

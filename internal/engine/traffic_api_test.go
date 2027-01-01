@@ -365,6 +365,14 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	if standbyRes.Verdict != trafficsim.VerdictAccept {
 		t.Fatalf("standby SSH to standby address must be accepted, got: %+v", standbyRes)
 	}
+	// ModeSaved while live is standby derived from the same saved head must still flag savedDiffersFromLive (warning.liveDns).
+	oldHead := store.head
+	store.head = verLive
+	wSavedStandby := call(http.MethodPost, trafficSimulatePath, `{"mode":"saved","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","destination":"example.com","dstPort":443,"resolveUpstream":true}`, authz.ConfigurationRead)
+	store.head = oldHead
+	if wSavedStandby.Code != http.StatusOK || !strings.Contains(wSavedStandby.Body.String(), `"warning.liveDns"`) {
+		t.Fatalf("saved mode against standby live generation must emit warning.liveDns, got %d %s", wSavedStandby.Code, wSavedStandby.Body)
+	}
 	if err := os.WriteFile(filepath.Join(genDir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+string(verLive)+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
