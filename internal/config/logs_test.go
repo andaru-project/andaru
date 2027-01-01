@@ -67,6 +67,7 @@ func TestDNSLogSettings(t *testing.T) {
 		}
 	}
 	refusedAt(t, with(map[string]any{"enabled": "no"}), "/logs/dns/enabled")
+	refusedAt(t, with(map[string]any{}), "/logs/dns")
 }
 
 // Forwarding names a server, a transport and at least one source; a CA is a TLS forwarding's, and of this

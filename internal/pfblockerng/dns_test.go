@@ -84,9 +84,9 @@ func TestDNSLists(t *testing.T) {
 // Without the DNS log no answer and no block is logged. Whether blocks are is part of the lists, so an Update follows, but only with
 // names to block.
 func TestUnlogged(t *testing.T) {
-	file := func(s *Settings) (string, uint64) {
+	file := func(s *Settings, dns DNS) (string, uint64) {
 		t.Helper()
-		content, _ := s.File(nil, DNSForward)
+		content, _ := s.File(nil, dns)
 		f, err := ReadFile([]byte(content))
 		if err != nil {
 			t.Fatal(err)
@@ -95,19 +95,23 @@ func TestUnlogged(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		declaration string
+		dns         DNS
 		follows     bool
-	}{"with DNS lists": {namesDeclaration, true}, "for DNS alone": {"{}", false}} {
+	}{"with DNS lists": {namesDeclaration, DNSForward, true}, "for DNS alone": {"{}", DNSForward, false}, "with the DNS service off": {namesDeclaration, DNSOff, false}} {
 		s, err := section(json.RawMessage(c.declaration))
 		if err != nil {
 			t.Fatal(err)
 		}
-		logged, was := file(s)
+		logged, was := file(s, c.dns)
 		s.Unlogged = true
-		unlogged, now := file(s)
+		unlogged, now := file(s, c.dns)
 		for _, field := range []string{`"replyLogging": `, `"logBlocks": `} {
 			if strings.Contains(logged, field+"false") || strings.Contains(unlogged, field+"true") || strings.Count(logged, field+"true") != strings.Count(unlogged, field+"false") {
 				t.Errorf("%s: %s does not follow the DNS log", name, field)
 			}
+		}
+		if c.follows && !strings.Contains(logged, `"logBlocks": true`) {
+			t.Errorf("%s: the blocks are not logged", name)
 		}
 		if (was != now) != c.follows {
 			t.Errorf("%s: an Update follows it is %v", name, !c.follows)
