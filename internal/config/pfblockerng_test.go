@@ -310,6 +310,8 @@ func TestPfBlockerNGRefused(t *testing.T) {
 			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 		"a CrowdSec URL with a query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?x=1", "key": map[string]any{"secret": "ck"}}},
 			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
+		"a CrowdSec URL with an empty query": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/?", "key": map[string]any{"secret": "ck"}}},
+			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 		"a CrowdSec URL with a fragment": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "http://c.example:8080/#a", "key": map[string]any{"secret": "ck"}}},
 			settings + "/crowdsec/url", pfblockerngCrowdSecURL},
 		"a CrowdSec URL of no web server": {map[string]any{"crowdsec": map[string]any{"enabled": true, "url": "ftp://c.example", "key": map[string]any{"secret": "ck"}}},
@@ -431,6 +433,11 @@ func TestPfBlockerNGSetsInRules(t *testing.T) {
 	off := fixture(alias, side(pfbList1, false))
 	off["pfblockerng"].(map[string]any)["ipLists"].([]any)[0].(map[string]any)["enabled"] = false
 	refusedAt(t, off, at)
+	// CrowdSec makes no combined set: with it alone, the set would keep what the groups last put in it.
+	alone := fixture(nil, side("combined:deny", false))
+	alone["pfblockerng"].(map[string]any)["ipLists"].([]any)[0].(map[string]any)["enabled"] = false
+	alone["pfblockerng"].(map[string]any)["ipSettings"].(map[string]any)["crowdsec"] = map[string]any{"enabled": true, "url": "https://c.example:8080", "key": map[string]any{"secret": "ck"}}
+	refusedAt(t, alone, at)
 	// Nor as a member of an alias, whose content is saved.
 	d := fixture(alias, side(pfbList1, false))
 	d["aliases"] = map[string]any{"ports": []any{}, "addresses": []any{map[string]any{"id": "adr_00000000-0000-4000-8000-000000000099", "name": "g", "kind": "group", "members": []any{pfbList1}}}}

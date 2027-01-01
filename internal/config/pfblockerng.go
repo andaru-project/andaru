@@ -330,10 +330,14 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	return out
 }
 
+// listOn says whether an IP list is on. Only then does an Update fill the combined sets.
+func (p *pfbSettings) listOn() bool {
+	return slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled })
+}
+
 // realized says whether Core has the section: a list or CrowdSec is on, or a setting that blocks by itself. Core may run without, for DNS alone.
 func (p *pfbSettings) realized() bool {
-	return p.DNSSettings.blocks() || slices.ContainsFunc(p.IPLists, func(l pfbIPList) bool { return l.Enabled }) ||
-		slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
+	return p.DNSSettings.blocks() || p.listOn() || slices.ContainsFunc(p.DNSLists, func(l pfbDNSList) bool { return l.Enabled }) ||
 		p.IPSettings != nil && p.IPSettings.CrowdSec != nil && p.IPSettings.CrowdSec.Enabled
 }
 
@@ -379,7 +383,7 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 			out[l.ID] = []int{l.family()}
 		}
 	}
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.listOn() {
 		for _, class := range p.IPSettings.Combined {
 			out["combined:"+class] = []int{4, 6}
 		}
@@ -396,7 +400,7 @@ func (p *pfbSettings) searchable(family string) []address {
 		}
 	}
 	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID, native as Alias Native.
-	if p.IPSettings != nil && p.realized() {
+	if p.IPSettings != nil && p.listOn() {
 		for _, class := range p.IPSettings.Combined {
 			name := "pfBlockerNG " + class
 			if class == "native" {

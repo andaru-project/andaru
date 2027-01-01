@@ -367,7 +367,7 @@ func TestListsLog(t *testing.T) {
 }
 
 // With CrowdSec on, the filter has its two sets, which Core's check does not name, and blocks both in each direction, ahead
-// of the groups. Core fills them as decisions arrive.
+// of the Deny groups. Core fills them as decisions arrive.
 func TestCrowdSecSets(t *testing.T) {
 	const crowdsec = `"ipSettings":{"place":"listsFirst","crowdsec":{"enabled":true,"url":"http://crowdsec.example:8080","key":{"secret":"CK"}}}`
 	in := listsFixture(t, "filter-two-zones", `{`+crowdsec+`}`)

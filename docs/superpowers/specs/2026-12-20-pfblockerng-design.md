@@ -306,7 +306,7 @@ Without this object each of these fields has Core's own default, and the lists c
   address of the box's own networks, a private or reserved address, one of an Exempt list, or one typed in a Custom Source of
   a Permit list, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
   includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
-- **The document is there only while a list is on, or pfB-DNS answers DNS.** Without a list on it holds no list and
+- **The document is there only while a list or CrowdSec is on, or pfB-DNS answers DNS.** Without a list on it holds no list and
   starts no Update. Lists that are off beside one that is on are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
@@ -594,7 +594,9 @@ group wins over CrowdSec. An Exempt group does not: Core takes its addresses out
 CrowdSec's sets. The rules and their counters are known by `list:crowdsec`, where a group's have its ID. The settings are
 `ipSettings.crowdsec`: on or off, the server's address and the bouncer key. They are not part of the revision that starts
 an Update, as Core follows them when an apply tells it of the file, and Core is given nothing of a CrowdSec that is saved
-and off. Core runs with CrowdSec alone; that is not "a list is on", and no Update runs then.
+and off. Core runs with CrowdSec alone; that is not "a list is on": no Update builds a list then, and a rule cannot name a
+combined list. CrowdSec's bouncer ends the open connections
+of an address it newly bans, whatever a Permit group or Kill States says, as it does in pfBlockerNG.
 
 **Their place** is a setting, as it is in pfBlockerNG today (owner, 2026-12-20). It always comes after established
 connections, the fixed protocol rules and every line about management access, its allowed sources and recovery included.

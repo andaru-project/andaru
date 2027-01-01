@@ -378,7 +378,7 @@ func secretFields(collection Collection, value map[string]any) []secretField {
 			fields = append(fields, secretField{"/proxy/password", proxy, "password"})
 		}
 		if crowdsec, ok := value["crowdsec"].(map[string]any); ok {
-			fields = append(fields, secretField{"/crowdsec/key", crowdsec, "key"})
+			fields = append(fields, secretField{crowdSecKeyPath, crowdsec, "key"})
 		}
 		return fields
 	case CollectionMetrics:
