@@ -1,12 +1,12 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { apply, pointers, session } from '../test/fixtures';
+import { apply, pointers } from '../test/fixtures';
 import { render } from '../test/render';
-import type { Snapshot } from '../types';
+import type { Snapshot, TrafficSimulateResponse } from '../types';
 import { TrafficFlowScreen } from './TrafficFlowScreen';
 
 afterEach(() => {
@@ -45,18 +45,432 @@ const liveConfigValue: Snapshot['value'] = {
   rules: [],
 };
 
-function renderSimulator(caps = ['configuration.read', 'status.read'], onSessionLost = vi.fn()) {
+const allowedResponse: TrafficSimulateResponse = {
+  mode: 'saved',
+  version: '6',
+  targetKind: 'address',
+  target: '1.1.1.1',
+  verdict: 'accept',
+  verdictCode: 'label.allowed',
+  chain: 'forward',
+  originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+  finalTuple: 'TCP 203.0.113.2 → 1.1.1.1:443',
+  decidedBy: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 },
+  warnings: [],
+  steps: [
+    { id: 'ingress', stage: 'ingress', status: 'pass', code: 'ingress.entersVia', params: { segment: 'LAN', link: 'eth1', zone: 'LAN' }, ref: { collection: 'segments', id: 'seg_lan', name: 'LAN' }, zone: { id: 'zon_lan', name: 'LAN', color: 'green' }, tuple: 'TCP 192.168.1.50 → 1.1.1.1:443' },
+    { id: 'prerouting', stage: 'prerouting', status: 'info', code: 'prerouting.none' },
+    { id: 'routing', stage: 'routing', status: 'pass', code: 'routing.defaultGateway', params: { segment: 'WAN', gateway: '203.0.113.1', zone: 'WAN' }, ref: { collection: 'segments', id: 'seg_wan', name: 'WAN' }, zone: { id: 'zon_wan', name: 'WAN', color: 'red' }, noteCode: 'routing.chain', noteParams: { chain: 'forward' } },
+    { id: 'filter', stage: 'filter', status: 'accept', code: 'filter.rule', params: { number: 1, name: 'Allow LAN HTTPS', action: 'accept' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+    { id: 'postrouting', stage: 'postrouting', status: 'transform', code: 'postrouting.outbound', params: { address: '203.0.113.2', segment: 'WAN' }, ref: { collection: 'nat.outbound' }, tuple: '192.168.1.50 → 203.0.113.2' },
+    { id: 'verdict', stage: 'verdict', status: 'accept', code: 'verdict.forwarded', params: { segment: 'WAN' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 }, tuple: 'TCP 203.0.113.2 → 1.1.1.1:443' },
+  ],
+};
+
+const droppedLiveResponse: TrafficSimulateResponse = {
+  mode: 'live',
+  version: '4',
+  targetKind: 'address',
+  target: '1.1.1.1',
+  verdict: 'drop',
+  verdictCode: 'label.dropped',
+  chain: 'forward',
+  originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+  finalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+  decidedBy: { collection: 'policy', id: 'forward', kind: 'defaultPolicy' },
+  warnings: [],
+  steps: [
+    { id: 'ingress', stage: 'ingress', status: 'pass', code: 'ingress.entersVia', params: { segment: 'LAN', link: 'eth1', zone: 'LAN' }, ref: { collection: 'segments', id: 'seg_lan', name: 'LAN' } },
+    { id: 'prerouting', stage: 'prerouting', status: 'info', code: 'prerouting.none' },
+    { id: 'routing', stage: 'routing', status: 'pass', code: 'routing.defaultGateway', params: { segment: 'WAN', gateway: '203.0.113.1', zone: 'WAN' }, ref: { collection: 'segments', id: 'seg_wan', name: 'WAN' } },
+    { id: 'filter', stage: 'filter', status: 'drop', code: 'filter.defaultPolicy', params: { chain: 'forward' }, ref: { collection: 'policy', id: 'forward', kind: 'defaultPolicy' } },
+    { id: 'verdict', stage: 'verdict', status: 'drop', code: 'verdict.dropped', ref: { collection: 'policy', id: 'forward', kind: 'defaultPolicy' } },
+  ],
+};
+
+function savedAndLiveRoutes(onSimulate: (body: Record<string, unknown>) => Response) {
+  return fetchRoutes({
+    '/api/v1/config': savedSnapshot,
+    '/api/v1/applies': {
+      pointers: { ...pointers, live: 'app_live', confirmed: 'app_live' },
+      unapplied: true,
+      items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed' })],
+    },
+    '/api/v1/versions/4': {
+      state: 'saved',
+      id: '4',
+      createdAt: '2026-11-26T10:00:00Z',
+      actor: 'admin',
+      changedObjectCount: 1,
+      value: liveConfigValue,
+      changes: [],
+    },
+    'POST /api/v1/traffic/simulate': (init) => onSimulate(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>),
+  });
+}
+
+function renderSimulator(onSessionLost = vi.fn()) {
   render(
     <MemoryRouter>
-      <TrafficFlowScreen api={new ApiClient('csrf')} session={session(caps)} onSessionLost={onSessionLost} />
+      <TrafficFlowScreen api={new ApiClient('csrf')} onSessionLost={onSessionLost} />
     </MemoryRouter>,
   );
   return { onSessionLost };
 }
 
 describe('TrafficFlowScreen', () => {
-  it('simulates traffic, renders semantic flow diagram and ordered text trace with links, switches saved/live, and clears results', async () => {
+  it('renders server 422 field errors, clears submitted probe on 422, normalizes malformed/overflow ports, and toggles protocol', async () => {
     const user = userEvent.setup();
+    const requests: Record<string, unknown>[] = [];
+    savedAndLiveRoutes((body) => {
+      requests.push(body);
+      if (body.srcIp === 'bad') {
+        return jsonResponse(422, {
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'Traffic simulation request is not valid.',
+            key: 'api.traffic.validationFailed',
+            details: [{ path: '/srcIp', message: 'Enter a valid IPv4 or IPv6 source address.', key: 'api.traffic.field.srcIp' }],
+          },
+        });
+      }
+      return jsonResponse(200, allowedResponse);
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+
+    const srcInput = screen.getByLabelText(/^Source address/);
+    await user.type(srcInput, 'bad');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Enter a valid IPv4 or IPv6 source address.')).toBeInTheDocument();
+    expect(srcInput).toHaveFocus();
+
+    // Switching mode after a 422 clears stale field errors and does not re-submit the invalid request.
+    const countAfter422 = requests.length;
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    expect(requests).toHaveLength(countAfter422);
+    expect(screen.queryByText('Enter a valid IPv4 or IPv6 source address.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Saved (v5)' }));
+
+    // Non-numeric and huge ports send 0 so the server returns its catalogued 422 instead of 400 JSON error.
+    await user.clear(srcInput);
+    await user.type(srcInput, '192.168.1.50');
+    const srcPortInput = screen.getByLabelText(/^Source port/);
+    await user.type(srcPortInput, '9999999999999');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(requests.at(-1)?.srcPort).toBe(0));
+    await user.clear(srcPortInput);
+    await user.type(srcPortInput, 'abc');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(requests.at(-1)?.srcPort).toBe(0));
+
+    // Protocol toggle to ICMP hides port inputs and shows ICMP type.
+    await user.selectOptions(screen.getByLabelText('Protocol'), 'icmp');
+    expect(screen.queryByLabelText(/^Destination port/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('ICMP type')).toHaveValue('echo-request');
+  });
+
+  it('renders diagram, saved/live switch, stale ingress notice, and clear without duplicating the trace list', async () => {
+    const user = userEvent.setup();
+    const requests: Record<string, unknown>[] = [];
+    savedAndLiveRoutes((body) => {
+      requests.push(body);
+      return jsonResponse(200, body.mode === 'live' ? droppedLiveResponse : allowedResponse);
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    // Uses the engine-reported version (v6) rather than the page-load snapshot version (v5).
+    expect(screen.getByText('Evaluated against Saved (v6)')).toBeInTheDocument();
+    expect(screen.getByText('Final: TCP 203.0.113.2 → 1.1.1.1:443')).toBeInTheDocument();
+    expect(requests.at(-1)).toMatchObject({ mode: 'saved', ingressSegmentId: 'seg_lan', srcIp: '192.168.1.50', destination: '1.1.1.1', dstPort: 443, resolveUpstream: true });
+
+    const diagram = screen.getByRole('region', { name: 'Flow diagram' });
+    const items = within(diagram).getAllByRole('listitem');
+    expect(items).toHaveLength(6);
+    expect(within(diagram).getAllByRole('link', { name: 'Rule #1 (Allow LAN HTTPS)' })[0]).toHaveAttribute('href', '/firewall/rules');
+    expect(diagram).toHaveTextContent('Outbound NAT masqueraded source address to 203.0.113.2 on WAN.');
+    // Ingress and Routing show only the interface link without "Decided by".
+    expect(items[0]).not.toHaveTextContent('Decided by');
+    expect(within(items[0]).getByRole('link', { name: 'Interface LAN' })).toHaveAttribute('href', '/network/interfaces');
+    expect(items[2]).not.toHaveTextContent('Decided by');
+    expect(within(items[2]).getByRole('link', { name: 'Interface WAN' })).toHaveAttribute('href', '/network/interfaces');
+    expect(screen.queryByRole('region', { name: 'Step-by-step trace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+
+    // Switch to Live (v4) -> re-queries API with mode=live and renders Dropped.
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    expect(await screen.findByText('Dropped')).toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Live (v4)')).toBeInTheDocument();
+    expect(requests.at(-1)).toMatchObject({ mode: 'live', ingressSegmentId: 'seg_lan' });
+
+    // Switch back to Saved, simulate on Guest (not present in Live), verify seg_guest was sent, then switch to Live -> stale-ingress notice without posting.
+    await user.click(screen.getByRole('radio', { name: 'Saved (v5)' }));
+    await waitFor(() => expect(requests.at(-1)?.mode).toBe('saved'));
+    await user.click(screen.getByLabelText(/^Ingress interface/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: /Guest/ }));
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ mode: 'saved', ingressSegmentId: 'seg_guest' }));
+
+    const countBeforeStale = requests.length;
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    expect(await screen.findByText('Ingress interface not present in selected configuration')).toBeInTheDocument();
+    expect(requests).toHaveLength(countBeforeStale);
+
+    // Clear resets notice.
+    await user.click(screen.getByRole('button', { name: 'Clear result' }));
+    expect(screen.queryByText('Ingress interface not present in selected configuration')).not.toBeInTheDocument();
+  });
+
+  it('renders pfBlockerNG unknown verdict (address and domain Core-down) and never Allowed', async () => {
+    const user = userEvent.setup();
+    const coreDownAddressResponse: TrafficSimulateResponse = {
+      mode: 'saved',
+      targetKind: 'address',
+      target: '198.51.100.1',
+      verdict: 'unknown',
+      verdictCode: 'label.unknown',
+      chain: 'forward',
+      originalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+      finalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+      decidedBy: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' },
+      warnings: [],
+      steps: [
+        { id: 'ingress', stage: 'ingress', status: 'pass', code: 'ingress.enters', params: { segment: 'LAN', zone: 'LAN' } },
+        { id: 'filter', stage: 'filter', status: 'unknown', code: 'unknown.coreUnavailable', params: { list: 'BadList' }, ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+        { id: 'verdict', stage: 'verdict', status: 'unknown', code: 'verdict.unknown.coreUnavailable', params: { list: 'BadList' }, ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+      ],
+    };
+
+    const coreDownDomainResponse: TrafficSimulateResponse = {
+      mode: 'saved',
+      targetKind: 'domain',
+      target: 'down.example',
+      verdict: 'unknown',
+      verdictCode: 'label.unknown',
+      chain: 'none',
+      warnings: [],
+      steps: [
+        { id: 'dns_answer', stage: 'dns', status: 'unknown', code: 'dns.coreUnavailable', params: { target: 'down.example' } },
+        { id: 'verdict', stage: 'verdict', status: 'unknown', code: 'verdict.coreUnavailable' },
+      ],
+    };
+
+    fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      'POST /api/v1/traffic/simulate': (init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return jsonResponse(200, body.destination === 'down.example' ? coreDownDomainResponse : coreDownAddressResponse);
+      },
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    const dstInput = screen.getByLabelText(/^Destination address/);
+    await user.type(dstInput, '198.51.100.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+
+    expect(await screen.findAllByText('Unknown')).not.toHaveLength(0);
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
+    expect(screen.getAllByText('pfBlockerNG did not answer, so its lists could not be checked.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Could not check:/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Decided by/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'pfBlockerNG IP list (BadList)' })[0]).toHaveAttribute('href', '/pfblockerng/ip');
+
+    // Domain Core-down (with omitted tuples) renders Unknown with DNS wording and never Allowed.
+    await user.clear(dstInput);
+    await user.type(dstInput, 'down.example');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findAllByText('pfBlockerNG did not answer, so the domain lookup could not be checked.')).not.toHaveLength(0);
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
+  });
+
+  it('renders multi-target domain DNS steps, target switching, and domain-level verdict overrides', async () => {
+    const user = userEvent.setup();
+    const domainResponse: TrafficSimulateResponse = {
+      mode: 'saved',
+      targetKind: 'domain',
+      target: 'example.com',
+      verdict: 'drop',
+      verdictCode: 'label.someBlocked',
+      chain: 'forward',
+      originalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+      finalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+      decidedBy: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' },
+      warnings: [{ code: 'warning.liveDns' }, { code: 'warning.noManagement' }],
+      steps: [
+        { id: 'dns_access', stage: 'dns', status: 'pass', code: 'dns.access.allowed' },
+        { id: 'dns_answer', stage: 'dns', status: 'pass', code: 'dns.answer.answered', params: { rcode: 'NOERROR', addresses: '198.51.100.1, 1.1.1.1' } },
+        { id: 'filter', stage: 'filter', status: 'reject', code: 'filter.pfbDenyOutbound', params: { name: 'BadList', entry: '198.51.100.0/24', feeds: 'Spamhaus' }, ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+        { id: 'verdict', stage: 'verdict', status: 'reject', code: 'verdict.rejected', ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+      ],
+      targets: [
+        {
+          address: '198.51.100.1',
+          verdict: 'reject',
+          verdictCode: 'label.rejected',
+          chain: 'forward',
+          originalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+          finalTuple: 'TCP 192.168.1.50 → 198.51.100.1:443',
+          decidedBy: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' },
+          warnings: [{ code: 'warning.noManagement' }],
+          steps: [
+            { id: 'filter', stage: 'filter', status: 'reject', code: 'filter.pfbDenyOutbound', params: { name: 'BadList', entry: '198.51.100.0/24', feeds: 'Spamhaus' }, ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+            { id: 'verdict', stage: 'verdict', status: 'reject', code: 'verdict.rejected', ref: { collection: 'pfblockerng.ipLists', id: 'ipl_bad', name: 'BadList' } },
+          ],
+        },
+        {
+          address: '1.1.1.1',
+          verdict: 'accept',
+          verdictCode: 'label.allowed',
+          chain: 'forward',
+          originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+          finalTuple: 'TCP 203.0.113.2 → 1.1.1.1:443',
+          decidedBy: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 },
+          warnings: [],
+          steps: [
+            { id: 'filter', stage: 'filter', status: 'accept', code: 'filter.rule', params: { number: 1, name: 'Allow LAN HTTPS', action: 'accept' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+            { id: 'verdict', stage: 'verdict', status: 'accept', code: 'verdict.forwarded', params: { segment: 'WAN' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+          ],
+        },
+      ],
+    };
+
+    const truncatedDomainResponse: TrafficSimulateResponse = {
+      mode: 'saved',
+      targetKind: 'domain',
+      target: 'cdn.example',
+      verdict: 'unknown',
+      verdictCode: 'label.unknown',
+      chain: 'forward',
+      originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+      finalTuple: 'TCP 203.0.113.2 → 1.1.1.1:443',
+      warnings: [{ code: 'warning.targetsTruncated', params: { limit: 16 } }],
+      steps: [
+        { id: 'dns_answer', stage: 'dns', status: 'pass', code: 'dns.answer.answered' },
+        { id: 'filter', stage: 'filter', status: 'accept', code: 'filter.rule', params: { number: 1, name: 'Allow LAN HTTPS', action: 'accept' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+        { id: 'verdict', stage: 'verdict', status: 'unknown', code: 'verdict.targetsTruncated', params: { limit: 16 } },
+      ],
+      targets: [
+        {
+          address: '1.1.1.1',
+          verdict: 'accept',
+          verdictCode: 'label.allowed',
+          chain: 'forward',
+          originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+          finalTuple: 'TCP 203.0.113.2 → 1.1.1.1:443',
+          decidedBy: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 },
+          warnings: [],
+          steps: [
+            { id: 'filter', stage: 'filter', status: 'accept', code: 'filter.rule', params: { number: 1, name: 'Allow LAN HTTPS', action: 'accept' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+            { id: 'verdict', stage: 'verdict', status: 'accept', code: 'verdict.forwarded', params: { segment: 'WAN' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+          ],
+        },
+        {
+          address: '1.0.0.1',
+          verdict: 'accept',
+          verdictCode: 'label.allowed',
+          chain: 'forward',
+          originalTuple: 'TCP 192.168.1.50 → 1.0.0.1:443',
+          finalTuple: 'TCP 203.0.113.2 → 1.0.0.1:443',
+          decidedBy: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 },
+          warnings: [],
+          steps: [
+            { id: 'filter', stage: 'filter', status: 'accept', code: 'filter.rule', params: { number: 1, name: 'Allow LAN HTTPS', action: 'accept' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+            { id: 'verdict', stage: 'verdict', status: 'accept', code: 'verdict.forwarded', params: { segment: 'WAN' }, ref: { collection: 'rules', id: 'rul_allow', name: 'Allow LAN HTTPS', number: 1 } },
+          ],
+        },
+      ],
+    };
+
+    const dnsBlockedMultiResponse: TrafficSimulateResponse = {
+      mode: 'saved',
+      targetKind: 'domain',
+      target: 'ads.example',
+      verdict: 'drop',
+      verdictCode: 'label.dnsBlocked',
+      chain: 'forward',
+      originalTuple: 'TCP 192.168.1.50 → 1.1.1.1:443',
+      finalTuple: 'TCP 203.0.113.2 → 1.1.1.1:443',
+      decidedBy: { collection: 'dns' },
+      warnings: [],
+      steps: [
+        { id: 'dns_layers', stage: 'dns', status: 'blocked', code: 'dns.layers.block' },
+        { id: 'verdict', stage: 'verdict', status: 'blocked', code: 'verdict.dnsBlocked', params: { target: 'ads.example' }, ref: { collection: 'dns' } },
+      ],
+      targets: truncatedDomainResponse.targets,
+    };
+
+    fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      'POST /api/v1/traffic/simulate': (init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        if (body.destination === 'cdn.example') return jsonResponse(200, truncatedDomainResponse);
+        if (body.destination === 'ads.example') return jsonResponse(200, dnsBlockedMultiResponse);
+        return jsonResponse(200, domainResponse);
+      },
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    const dstInput = screen.getByLabelText(/^Destination address/);
+    await user.type(dstInput, 'example.com');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+
+    expect(await screen.findByText('Some addresses blocked')).toBeInTheDocument();
+    expect(screen.getByText('Resolved addresses (2)')).toBeInTheDocument();
+    expect(screen.getAllByText(/pfB-DNS would return a DNS answer/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/DNS checks ask the live pfB-DNS service/i)).toBeInTheDocument();
+    // Primary target's per-target warning is visible on target 1, but must NOT leak onto target 2.
+    expect(screen.getByText(/No usable management segment is configured/i)).toBeInTheDocument();
+
+    const firstTargetBtn = screen.getByRole('button', { name: /198\.51\.100\.1/ });
+    const secondTargetBtn = screen.getByRole('button', { name: /1\.1\.1\.1/ });
+    expect(firstTargetBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(secondTargetBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(secondTargetBtn);
+    expect(secondTargetBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Showing trace for 1.1.1.1')).toBeInTheDocument();
+    expect(screen.getByText('Final: TCP 203.0.113.2 → 1.1.1.1:443')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Flow diagram' })).toHaveTextContent('Matched rule #1 "Allow LAN HTTPS": accept.');
+    expect(screen.queryByText(/No usable management segment is configured/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/DNS checks ask the live pfB-DNS service/i)).toBeInTheDocument();
+
+    // Multi-target domain with verdict.targetsTruncated shows overall Unknown + reason in header while keeping the selected target's trace intact.
+    await user.clear(dstInput);
+    await user.type(dstInput, 'cdn.example');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText(/only the first 16 were traced/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cannot confirm verdict because only the first 16 resolved addresses were traced/i)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Flow diagram' })).toHaveTextContent('Traffic is forwarded out WAN.');
+
+    // Multi-target domain with verdict.dnsBlocked hides withheld targets so the UI never shows them as Resolved/Allowed.
+    await user.clear(dstInput);
+    await user.type(dstInput, 'ads.example');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Blocked by DNS')).toBeInTheDocument();
+    expect(screen.queryByText(/Resolved addresses/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
+    const blockedDiagram = screen.getByRole('region', { name: 'Flow diagram' });
+    expect(blockedDiagram).toHaveTextContent('pfB-DNS would block ads.example.');
+    expect(blockedDiagram).not.toHaveTextContent('Traffic is forwarded out WAN.');
+  });
+
+  it('guards out-of-order responses and clears stale verdict while switching mode', async () => {
+    const user = userEvent.setup();
+    const pending: Array<(resp: Response) => void> = [];
+
     fetchRoutes({
       '/api/v1/config': savedSnapshot,
       '/api/v1/applies': {
@@ -73,86 +487,182 @@ describe('TrafficFlowScreen', () => {
         value: liveConfigValue,
         changes: [],
       },
-      '/api/v1/status/links': { items: [] },
+      'POST /api/v1/traffic/simulate': () => new Promise<Response>((resolve) => {
+        pending.push(resolve);
+      }),
     });
     renderSimulator();
+    await screen.findByText('Connection to test');
 
-    expect(await screen.findByText('Hypothetical packet')).toBeInTheDocument();
-
-    // Client validation catches invalid address and focuses the invalid input.
-    const srcInput = screen.getByLabelText(/^Source address/);
-    await user.type(srcInput, 'not-an-ip');
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
     await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
     await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
-    expect(await screen.findByText('Enter a valid bare IPv4 or IPv6 source address.')).toBeInTheDocument();
-    expect(srcInput).toHaveFocus();
+    await waitFor(() => expect(pending).toHaveLength(1));
 
-    // Fix source address and simulate against Saved (v5) -> Allowed + masqueraded.
+    // Resolve Saved first so Allowed is rendered, then switch to Live while Live is still pending -> Allowed must clear immediately.
+    pending[0](jsonResponse(200, allowedResponse));
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Saved (v6)')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(screen.queryByText('Allowed')).not.toBeInTheDocument();
+
+    // Switch back to Saved while Live (#2) is still in flight; resolve Saved (#3) first, then let stale Live (#2) finish its JSON decode.
+    await user.click(screen.getByRole('radio', { name: 'Saved (v5)' }));
+    await waitFor(() => expect(pending).toHaveLength(3));
+    pending[2](jsonResponse(200, allowedResponse));
+    expect(await screen.findByText('Allowed')).toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Saved (v6)')).toBeInTheDocument();
+
+    let markStaleRead!: () => void;
+    const staleRead = new Promise<void>((resolve) => {
+      markStaleRead = resolve;
+    });
+    const staleResp = jsonResponse(200, droppedLiveResponse);
+    const origText = staleResp.text.bind(staleResp);
+    staleResp.text = async () => {
+      const text = await origText();
+      markStaleRead();
+      return text;
+    };
+    const origJson = staleResp.json.bind(staleResp);
+    staleResp.json = async () => {
+      const value: unknown = await origJson();
+      markStaleRead();
+      return value;
+    };
+
+    pending[1](staleResp);
+    await act(async () => {
+      await staleRead;
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Allowed')).toBeInTheDocument();
+    expect(screen.queryByText('Dropped')).not.toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Saved (v6)')).toBeInTheDocument();
+
+    // Live response without version (standby) uses unversioned label rather than cached Live (v4).
+    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    pending[3](jsonResponse(200, { ...droppedLiveResponse, version: undefined }));
+    expect(await screen.findByText('Dropped')).toBeInTheDocument();
+    expect(screen.getByText('Evaluated against Live configuration')).toBeInTheDocument();
+
+    // Editing a field while a request is pending invalidates a delayed 422 for the previous draft.
+    const srcInput = screen.getByLabelText(/^Source address/);
+    await user.clear(srcInput);
+    await user.type(srcInput, 'bad');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(pending).toHaveLength(5));
     await user.clear(srcInput);
     await user.type(srcInput, '192.168.1.50');
-    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
 
-    expect(await screen.findByText('Allowed')).toBeInTheDocument();
-    expect(screen.getByText('Final: TCP 203.0.113.2 → 1.1.1.1:443')).toBeInTheDocument();
-
-    const diagram = screen.getByRole('region', { name: 'Flow diagram' });
-    expect(within(diagram).getAllByRole('listitem')).toHaveLength(6);
-    const ruleLinks = within(diagram).getAllByRole('link', { name: 'Rule #1 (Allow LAN HTTPS)' });
-    expect(ruleLinks[0]).toHaveAttribute('href', '/firewall/rules');
-
-    const trace = screen.getByRole('region', { name: 'Step-by-step trace' });
-    expect(within(trace).getAllByRole('listitem')).toHaveLength(6);
-    expect(trace).toHaveTextContent('Outbound NAT masqueraded source address to 203.0.113.2 on WAN.');
-
-    // Switch to Live (v4) where Allow LAN HTTPS does not exist -> Dropped by default policy.
-    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
-    expect(await screen.findByText('Dropped')).toBeInTheDocument();
-    expect(within(trace).getByText(/dropped by default forward chain policy/i)).toBeInTheDocument();
-
-    // Switch back to Saved, simulate on Guest (not present in Live), then switch to Live -> shows stale-ingress notice.
-    await user.click(screen.getByRole('radio', { name: 'Saved (v5)' }));
-    await user.click(screen.getByLabelText(/^Ingress interface/, { selector: 'input' }));
-    await user.click(await screen.findByRole('option', { name: /Guest/ }));
-    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
-    expect(await screen.findByText('Allowed')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('radio', { name: 'Live (v4)' }));
-    expect(await screen.findByText('Ingress interface not present in selected configuration')).toBeInTheDocument();
-
-    // Clear result resets the verdict and hides the notice.
-    await user.click(screen.getByRole('button', { name: 'Clear result' }));
-    expect(screen.queryByText('Ingress interface not present in selected configuration')).not.toBeInTheDocument();
-
-    // Protocol toggle to ICMP hides port inputs and shows ICMP type.
-    await user.selectOptions(screen.getByLabelText('Protocol'), 'icmp');
-    expect(screen.queryByLabelText(/^Destination port/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText('ICMP type')).toHaveValue('echo-request');
+    let mark422Read!: () => void;
+    const err422Read = new Promise<void>((resolve) => {
+      mark422Read = resolve;
+    });
+    const stale422 = jsonResponse(422, {
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Traffic simulation request is not valid.',
+        details: [{ path: '/srcIp', message: 'Enter a valid IPv4 or IPv6 source address.', key: 'api.traffic.field.srcIp' }],
+      },
+    });
+    const origErrText = stale422.text.bind(stale422);
+    stale422.text = async () => {
+      const text = await origErrText();
+      mark422Read();
+      return text;
+    };
+    const origErrJson = stale422.json.bind(stale422);
+    stale422.json = async () => {
+      const value: unknown = await origErrJson();
+      mark422Read();
+      return value;
+    };
+    pending[4](stale422);
+    await act(async () => {
+      await err422Read;
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('Enter a valid IPv4 or IPv6 source address.')).not.toBeInTheDocument();
   });
 
-  it('shows empty-config prompt without status.read and propagates 401 session loss', async () => {
+  it('shows empty-config prompt, hidden-field 422 alert, API errors, and propagates 401 session loss on load and submit', async () => {
+    const user = userEvent.setup();
     fetchRoutes({
       '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } },
       '/api/v1/applies': { pointers, unapplied: true, items: [] },
     });
-    const first = render(
-      <MemoryRouter>
-        <TrafficFlowScreen api={new ApiClient('csrf')} session={session(['configuration.read'])} onSessionLost={vi.fn()} />
-      </MemoryRouter>,
-    );
+    renderSimulator();
     expect(await screen.findByText('No segments configured')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Interfaces' })).toHaveAttribute('href', '/network/interfaces');
-    first.unmount();
+    cleanup();
 
-    const onSessionLost = vi.fn();
+    // 422 on a non-rendered field (/mode) shows the error alert rather than failing silently.
+    fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      'POST /api/v1/traffic/simulate': () => jsonResponse(422, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Traffic simulation request is not valid.',
+          details: [{ path: '/mode', message: 'Choose saved or live configuration.' }],
+        },
+      }),
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Simulation failed')).toBeInTheDocument();
+    expect(screen.getByText('Choose saved or live configuration.')).toBeInTheDocument();
+    cleanup();
+
+    // 503 on simulate shows an error alert (never Allowed).
+    fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      'POST /api/v1/traffic/simulate': () => jsonResponse(503, { error: { code: 'TRAFFIC_UNAVAILABLE', message: 'Traffic simulation is unavailable.' } }),
+    });
+    renderSimulator();
+    await screen.findByText('Connection to test');
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Simulation failed')).toBeInTheDocument();
+    expect(screen.getByText('Traffic simulation is unavailable.')).toBeInTheDocument();
+    cleanup();
+
+    // 401 on POST /api/v1/traffic/simulate propagates session loss.
+    const onSubmitSessionLost = vi.fn();
+    fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': { pointers, unapplied: false, items: [] },
+      'POST /api/v1/traffic/simulate': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Expired.' } }),
+    });
+    renderSimulator(onSubmitSessionLost);
+    await screen.findByText('Connection to test');
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    await waitFor(() => expect(onSubmitSessionLost).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    // 401 on initial config load propagates session loss.
+    const onLoadSessionLost = vi.fn();
     fetchRoutes({
       '/api/v1/config': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Expired.' } }),
       '/api/v1/applies': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'Expired.' } }),
     });
-    renderSimulator(['configuration.read'], onSessionLost);
-    await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
+    renderSimulator(onLoadSessionLost);
+    await waitFor(() => expect(onLoadSessionLost).toHaveBeenCalledTimes(1));
   });
 
-  it('treats saved and live as synced when applies.unapplied is false despite newer savedVersion', async () => {
+  it('treats saved and live as synced when applies.unapplied is false and shows standby badge on standby nodes', async () => {
     const fetchMock = fetchRoutes({
       '/api/v1/config': savedSnapshot,
       '/api/v1/applies': {
@@ -160,70 +670,23 @@ describe('TrafficFlowScreen', () => {
         unapplied: false,
         items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed' })],
       },
-      '/api/v1/status/links': { items: [] },
     });
     renderSimulator();
     expect(await screen.findByText('Saved & live (v5)')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Configuration to evaluate' })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/versions/4')).toBe(false);
-  });
-
-  it('says it does not know the lists of pfBlockerNG while one is on', async () => {
-    const list = { id: 'ipl_1', name: 'Drop', enabled: true, family: 'ipv4' as const, action: 'deny' as const, inbound: {} };
-    fetchRoutes({ '/api/v1/config': { ...savedSnapshot, value: { ...savedSnapshot.value, pfblockerng: { ipLists: [list] } } }, '/api/v1/applies': { pointers, unapplied: false, items: [] }, '/api/v1/status/links': { items: [] } });
-    renderSimulator();
-    expect(await screen.findByText(/does not know the addresses in pfBlockerNG's groups/)).toBeInTheDocument();
     cleanup();
-    fetchRoutes({ '/api/v1/config': { ...savedSnapshot, value: { ...savedSnapshot.value, pfblockerng: { ipLists: [{ ...list, enabled: false }] } } }, '/api/v1/applies': { pointers, unapplied: false, items: [] }, '/api/v1/status/links': { items: [] } });
-    renderSimulator();
-    await screen.findByText('Saved (v5)');
-    expect(screen.queryByText(/pfBlockerNG's groups/)).toBeNull();
-  });
 
-  it('says it does not know the lists of pfBlockerNG with no segments too', async () => {
-    const list = { id: 'ipl_1', name: 'Drop', enabled: true, family: 'ipv4' as const, action: 'deny' as const, inbound: {} };
-    fetchRoutes({ '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng: { ipLists: [list] } } }, '/api/v1/applies': { pointers, unapplied: true, items: [] } });
-    renderSimulator(['configuration.read']);
-    expect(await screen.findByText('No segments configured')).toBeInTheDocument();
-    expect(screen.getByText(/does not know the addresses in pfBlockerNG's groups/)).toBeInTheDocument();
-  });
-
-  it('simulates only the saved configuration while the standby configuration runs', async () => {
-    const fetchMock = fetchRoutes({
+    fetchRoutes({
       '/api/v1/config': savedSnapshot,
       '/api/v1/applies': {
         pointers: { ...pointers, live: 'app_live', confirmed: 'app_live' },
         unapplied: true,
         items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed', standby: true })],
       },
-      '/api/v1/status/links': { items: [] },
     });
     renderSimulator();
     expect(await screen.findByText('Saved (v5); live runs the standby configuration')).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: 'Configuration to evaluate' })).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/versions/4')).toBe(false);
-  });
-
-  it('warns that the saved configuration differs from the live one while the standby configuration runs', async () => {
-    const user = userEvent.setup();
-    const dynamicWan: Snapshot = {
-      ...savedSnapshot,
-      value: { ...savedSnapshot.value, segments: savedSnapshot.value.segments.map((s) => (s.id === 'seg_wan' ? { ...s, addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } } : s)) },
-    };
-    fetchRoutes({
-      '/api/v1/config': dynamicWan,
-      '/api/v1/applies': {
-        pointers: { ...pointers, live: 'app_live', confirmed: 'app_live' },
-        unapplied: true,
-        items: [apply({ id: 'app_live', savedVersion: '5', state: 'confirmed', standby: true })],
-      },
-      '/api/v1/status/links': { items: [{ ifIndex: 2, name: 'eth0', linkType: 'ether', mtu: 1500, operState: 'UP', flags: ['UP'], addresses: [{ family: 'ipv4', address: '198.51.100.77', prefixLength: 24, scope: 'global' }] }] },
-    });
-    renderSimulator();
-    expect(await screen.findByText('Saved (v5); live runs the standby configuration')).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
-    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
-    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
-    expect(await screen.findByText('Dynamic DHCP/PPPoE/SLAAC addresses are read from live interfaces because saved-only dynamic leases do not exist yet.')).toBeInTheDocument();
   });
 });

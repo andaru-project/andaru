@@ -38,29 +38,46 @@ const (
 
 // ruleMeta describes how a fwsim Rule.ID or Route.ID renders as structured codes/refs.
 type ruleMeta struct {
-	code         string
-	params       map[string]any
-	ref          *ObjectRef
-	zone         *ZoneBadge
-	isFirewall   bool
-	logged       bool
-	verdictCode  string
-	verdictParam map[string]any
-	noRedirect   bool
-	toSelf       bool
-	reflected    bool
-	pfbTable     string
-	pfbListName  string
-	pfbDirection string // "inbound" or "outbound"
-	pfbAction    render.ListAction
-	proxyArp     bool
-	proxyArpName string
-	proxyArpAddr string
-	outSegName   string
-	hairpin      bool
-	masquerade   bool
-	oneToOne     bool
-	noMgmt       bool
+	code           string
+	params         map[string]any
+	ref            *ObjectRef
+	zone           *ZoneBadge
+	isFirewall     bool
+	logged         bool
+	verdictCode    string
+	verdictParam   map[string]any
+	noRedirect     bool
+	toSelf         bool
+	reflected      bool
+	pfbTable       string
+	pfbListName    string
+	pfbDirection   string // "inbound" or "outbound"
+	pfbAction      render.ListAction
+	proxyArp       bool
+	proxyArpName   string
+	proxyArpAddr   string
+	outSegName     string
+	hairpin        bool
+	masquerade     bool
+	oneToOne       bool
+	noMgmt         bool
+	ruleIndex      int
+	scheduleName   string
+	afterUserRules bool
+}
+
+type scheduleEval struct {
+	active bool
+	name   string
+	tzErr  bool
+}
+
+type skippedScheduledRule struct {
+	index    int
+	fam      uint8
+	schedule string
+	tzErr    bool
+	isInput  bool
 }
 
 type localOwner struct {
@@ -116,6 +133,9 @@ type simContext struct {
 	pfbSets    []pfbSetSpec
 	pfbByID    map[string]map[uint8]string // listID or combined:<class> -> family -> tableName
 	pfbByTable map[string]pfbSetSpec
+
+	scheduleCache    map[string]scheduleEval
+	skippedScheduled []skippedScheduledRule
 
 	linksByID    map[string]savedLink
 	usableLinks  map[string]bool

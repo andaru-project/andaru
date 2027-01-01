@@ -1,18 +1,27 @@
 import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, SegmentedControl, Select, Stack, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError } from '../api';
+import { ApiClient, ApiError, apiErrorMessage, fieldErrors } from '../api';
 import { liveApply } from '../changes';
 import { t } from '../i18n';
-import { simulateTrafficFlow, validateProbe, type FlowStep, type FlowVerdict, type StepOutcome, type TrafficProbe, type TrafficProtocol } from '../trafficFlow';
-import type { Applies, Lease6, LinkStatus, PrefixView, Session, Snapshot } from '../types';
+import { noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, verdictColor, verdictLabel } from '../trafficDisplay';
+import type {
+  Applies,
+  Snapshot,
+  TrafficChain,
+  TrafficMode,
+  TrafficNote,
+  TrafficProtocol,
+  TrafficSimulateRequest,
+  TrafficSimulateResponse,
+  TrafficStep,
+} from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { ZoneBadge, ZonePill } from './ZoneBadge';
 
 interface TrafficFlowScreenProps {
   api: ApiClient;
-  session: Session;
   onSessionLost(): void;
 }
 
@@ -20,34 +29,29 @@ const mono = { input: 'mono-input' };
 
 const protocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
 
-const outcomeColor: Record<StepOutcome, string> = {
-  pass: 'blue',
-  transform: 'violet',
-  accept: 'green',
-  drop: 'red',
-  reject: 'orange',
-  info: 'gray',
-  warn: 'yellow',
-};
-
-const verdictColor: Record<FlowVerdict, string> = {
-  accept: 'green',
-  drop: 'red',
-  reject: 'orange',
-  no_route: 'red',
-};
+function hasSelectableTargets(simulation: TrafficSimulateResponse): boolean {
+  return simulation.verdictCode !== 'label.dnsBlocked' && Boolean(simulation.targets && simulation.targets.length > 1);
+}
 
 interface LoadedContext {
   saved: Snapshot;
   liveVersion: string | null;
-  // The live generation is the standby configuration, which no saved version's declaration describes.
   liveStandby: boolean;
   hasUnapplied: boolean;
   liveSnapshot: Snapshot['value'] | null;
-  liveLinks: LinkStatus[];
-  liveLeases6: Lease6[] | null;
-  livePrefixes: PrefixView | null;
-  liveStatusVersionMismatch: boolean;
+}
+
+interface CompletedSimulation {
+  response: TrafficSimulateResponse;
+  versionLabel: string;
+}
+
+interface RenderedStep {
+  step: TrafficStep;
+  title: string;
+  summary: string;
+  detail?: string;
+  decided?: { label: string; to: string };
 }
 
 function optional<T>(promise: Promise<T>, fallback: T): Promise<T> {
@@ -70,25 +74,38 @@ function normalizeConfigValue(raw: Record<string, unknown>): Snapshot['value'] {
 function parseOptionalPort(raw: string): number | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (!/^\d+$/.test(trimmed)) return Number.NaN;
-  return Number(trimmed);
+  if (!/^\d+$/.test(trimmed)) return 0; // let server return the catalogued 422 port error
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n <= 2147483647 ? n : 0;
 }
 
-function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
-  const color = outcomeColor[step.outcome];
-  const label = t(`traffic.outcome.${step.outcome}`);
+function noteKey(note: TrafficNote): string {
+  return `${note.code}:${JSON.stringify(note.params ?? {})}`;
+}
+
+function versionLabelFor(data: LoadedContext, mode: TrafficMode): string {
+  return mode === 'live' && data.liveVersion
+    ? t('traffic.source.live', { version: data.liveVersion })
+    : t('traffic.source.saved', { version: data.saved.savedVersion });
+}
+
+function FlowStepCard({ item, index }: { item: RenderedStep; index: number }) {
+  const { step, title, summary, detail, decided } = item;
+  const color = statusColor(step.status);
+  const label = statusLabel(step.status);
+  const linkOnly = step.stage === 'ingress' || step.stage === 'routing';
   return (
     <Paper
       withBorder
       radius="md"
       p="sm"
-      className={`traffic-flow-node traffic-flow-node--${step.outcome}`}
+      className={`traffic-flow-node traffic-flow-node--${step.status}`}
     >
       <Stack gap={6}>
         <Group justify="space-between" gap="xs" wrap="wrap">
           <Group gap={6} wrap="nowrap">
-            <Badge size="xs" circle color={color} variant="filled">{index + 1}</Badge>
-            <Text size="sm" fw={600}>{step.title}</Text>
+            <Badge size="xs" circle color={color} variant="filled" aria-hidden="true">{index + 1}</Badge>
+            <Title order={4} size="sm" fw={600}>{title}</Title>
           </Group>
           <Group gap={4} wrap="nowrap">
             <Badge size="xs" color={color} variant="light">{label}</Badge>
@@ -96,12 +113,18 @@ function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
             {step.zone && <ZoneBadge name={step.zone.name} color={step.zone.color} />}
           </Group>
         </Group>
-        <Text size="xs">{step.summary}</Text>
-        {step.detail && <Text size="xs" c="dimmed" ff="monospace" className="traffic-flow-detail">{step.detail}</Text>}
-        {step.decidedBy && (
+        <Text size="xs">{summary}</Text>
+        {detail && <Text size="xs" c="dimmed" ff="monospace" className="traffic-flow-detail">{detail}</Text>}
+        {decided && (
           <Text size="xs" c="dimmed">
-            {t('traffic.decidedBy')}{' '}
-            <Anchor component={Link} to={step.decidedBy.to} size="xs">{step.decidedBy.label}</Anchor>
+            {linkOnly ? (
+              <Anchor component={Link} to={decided.to} size="xs">{decided.label}</Anchor>
+            ) : (
+              <>
+                {t(step.status === 'unknown' ? 'traffic.couldNotCheck' : 'traffic.decidedBy')}{' '}
+                <Anchor component={Link} to={decided.to} size="xs">{decided.label}</Anchor>
+              </>
+            )}
           </Text>
         )}
       </Stack>
@@ -109,31 +132,193 @@ function FlowStepCard({ step, index }: { step: FlowStep; index: number }) {
   );
 }
 
-// Diagnostics traffic simulator: traces a hypothetical packet through NAT, routing, and firewall rules without sending traffic.
-export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowScreenProps) {
-  const canReadStatus = session.capabilities.includes('status.read');
+function VerdictSummaryCard({ completed, isMultiTarget }: { completed: CompletedSimulation; isMultiTarget: boolean }) {
+  const { response: simulation, versionLabel } = completed;
+  const lastOverallStep = simulation.steps.at(-1);
+  const overallDecided = simulation.decidedBy && (!isMultiTarget || simulation.verdict === 'unknown' || simulation.decidedBy.collection === 'dns')
+    ? refDisplay(simulation.decidedBy, simulation.chain, simulation.chain === 'input')
+    : undefined;
+  const overallUnknownReason = simulation.verdict === 'unknown' && lastOverallStep?.stage === 'verdict'
+    ? trafficCodeText(lastOverallStep.code, lastOverallStep.params)
+    : undefined;
+  const showOverallFinal = !isMultiTarget && Boolean((simulation.finalTuple && simulation.finalTuple !== simulation.originalTuple) || simulation.finalNote);
 
-  const load = useCallback(async (): Promise<LoadedContext> => {
-    let saved!: Snapshot;
-    let applies: Applies | null = null;
-    let liveLinks: LinkStatus[] = [];
-    let liveLeases6: Lease6[] | null = null;
-    let livePrefixes: PrefixView | null = null;
-    let liveStatusVersionMismatch = false;
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
+        <Stack gap={4}>
+          <Group gap="xs" wrap="wrap">
+            <Badge size="lg" color={verdictColor(simulation.verdict)} variant="filled">
+              {verdictLabel(simulation.verdictCode)}
+            </Badge>
+            <Text size="sm" c="dimmed">{t('traffic.result.evaluated', { version: versionLabel })}</Text>
+          </Group>
+          {overallUnknownReason && <Text size="sm">{overallUnknownReason}</Text>}
+          {isMultiTarget ? (
+            <Text size="sm" ff="monospace">{simulation.target}</Text>
+          ) : (
+            <>
+              {simulation.originalTuple && <Text size="sm" ff="monospace">{simulation.originalTuple}</Text>}
+              {showOverallFinal && (
+                <Text size="sm" ff="monospace" c="dimmed">
+                  {t('traffic.result.final', { tuple: simulation.finalTuple ?? '' })}
+                  {simulation.finalNote && ` ${noteText(simulation.finalNote)}`}
+                </Text>
+              )}
+            </>
+          )}
+        </Stack>
+        {overallDecided && (
+          <Text size="sm">
+            {t(simulation.verdict === 'unknown' ? 'traffic.couldNotCheck' : 'traffic.decidedBy')}{' '}
+            <Anchor component={Link} to={overallDecided.to} fw={600}>{overallDecided.label}</Anchor>
+          </Text>
+        )}
+      </Group>
+    </Paper>
+  );
+}
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-      [saved, applies, liveLinks, liveLeases6, livePrefixes] = await Promise.all([
-        api.config(),
-        optional(api.listApplies(), null),
-        canReadStatus ? optional(api.links().then((res) => res.items), []) : Promise.resolve([]),
-        canReadStatus ? optional(api.leases().then((res) => res.v6), null) : Promise.resolve(null),
-        canReadStatus ? optional(api.prefixes(), null) : Promise.resolve(null),
-      ]);
-      if (!canReadStatus || !applies) break;
-      const appliesAfter = await optional(api.listApplies(), null);
-      if (!appliesAfter || appliesAfter.pointers.live === applies.pointers.live) break;
-      if (attempt === 1) liveStatusVersionMismatch = true;
+function SimulationDetails({
+  simulation,
+  selectedTarget,
+  onSelectTarget,
+}: {
+  simulation: TrafficSimulateResponse;
+  selectedTarget: string;
+  onSelectTarget(address: string): void;
+}) {
+  const targets = hasSelectableTargets(simulation) ? simulation.targets! : null;
+  const activeTarget = targets
+    ? targets.find((item) => item.address === selectedTarget) ?? targets[0]
+    : null;
+
+  const displayedSteps: TrafficStep[] = activeTarget
+    ? [...simulation.steps.filter((s) => s.stage === 'dns'), ...activeTarget.steps]
+    : simulation.steps;
+
+  const displayedChain: TrafficChain = activeTarget ? activeTarget.chain : simulation.chain;
+
+  // For multi-target domain responses, derive domain-level warnings by subtracting the primary trace's warnings
+  // from response.warnings, then merge with the selected target's own warnings without duplicates.
+  let displayedWarnings: TrafficNote[];
+  if (activeTarget && targets) {
+    const primaryTarget = targets.find((item) => item.originalTuple === simulation.originalTuple) ?? targets[0];
+    const primaryKeys = new Set(primaryTarget.warnings.map(noteKey));
+    const domainWarnings = simulation.warnings.filter((w) => !primaryKeys.has(noteKey(w)));
+    const seen = new Set<string>();
+    displayedWarnings = [];
+    for (const note of [...domainWarnings, ...activeTarget.warnings]) {
+      const key = noteKey(note);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      displayedWarnings.push(note);
     }
+  } else {
+    displayedWarnings = simulation.warnings;
+  }
+
+  const targetDecided = activeTarget?.decidedBy
+    ? refDisplay(activeTarget.decidedBy, activeTarget.chain, activeTarget.chain === 'input')
+    : undefined;
+
+  const renderedSteps: RenderedStep[] = displayedSteps.map((step) => ({
+    step,
+    title: stepTitle(step, displayedChain),
+    summary: trafficCodeText(step.code, step.params),
+    detail: stepDetail(step),
+    decided: step.ref ? refDisplay(step.ref, displayedChain, Boolean(step.isFirewall)) : undefined,
+  }));
+
+  const targetLastStep = activeTarget?.steps.at(-1);
+  const targetUnknownReason = activeTarget?.verdict === 'unknown' && targetLastStep?.stage === 'verdict'
+    ? trafficCodeText(targetLastStep.code, targetLastStep.params)
+    : undefined;
+  const showTargetFinal = Boolean(activeTarget && ((activeTarget.finalTuple && activeTarget.finalTuple !== activeTarget.originalTuple) || activeTarget.finalNote));
+
+  return (
+    <Stack gap="md">
+      {targets && activeTarget && (
+        <Card withBorder radius="md" p="sm">
+          <Stack gap="xs">
+            <Text size="sm" fw={600}>{t('traffic.result.targets', { count: targets.length })}</Text>
+            <Group gap="xs" wrap="wrap">
+              {targets.map((item) => {
+                const active = activeTarget.address === item.address;
+                return (
+                  <Button
+                    key={item.address}
+                    size="xs"
+                    variant={active ? 'filled' : 'default'}
+                    aria-pressed={active}
+                    onClick={() => onSelectTarget(item.address)}
+                    rightSection={<Badge size="xs" color={verdictColor(item.verdict)} variant="filled">{verdictLabel(item.verdictCode)}</Badge>}
+                  >
+                    <Text span ff="monospace" size="xs">{item.address}</Text>
+                  </Button>
+                );
+              })}
+            </Group>
+            <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
+              <Stack gap={2}>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="xs" c="dimmed">{t('traffic.result.targetSelected', { address: activeTarget.address })}</Text>
+                  <Badge size="xs" color={verdictColor(activeTarget.verdict)} variant="light">{verdictLabel(activeTarget.verdictCode)}</Badge>
+                </Group>
+                {targetUnknownReason && <Text size="xs">{targetUnknownReason}</Text>}
+                {activeTarget.originalTuple && <Text size="xs" ff="monospace">{activeTarget.originalTuple}</Text>}
+                {showTargetFinal && (
+                  <Text size="xs" ff="monospace" c="dimmed">
+                    {t('traffic.result.final', { tuple: activeTarget.finalTuple ?? '' })}
+                    {activeTarget.finalNote && ` ${noteText(activeTarget.finalNote)}`}
+                  </Text>
+                )}
+              </Stack>
+              {targetDecided && (
+                <Text size="xs">
+                  {t(activeTarget.verdict === 'unknown' ? 'traffic.couldNotCheck' : 'traffic.decidedBy')}{' '}
+                  <Anchor component={Link} to={targetDecided.to} size="xs" fw={600}>{targetDecided.label}</Anchor>
+                </Text>
+              )}
+            </Group>
+          </Stack>
+        </Card>
+      )}
+
+      {displayedWarnings.length > 0 && (
+        <Alert color="yellow" title={t('traffic.result.notes')}>
+          <Stack gap={4}>
+            {displayedWarnings.map((warning, idx) => (
+              <Text key={`${warning.code}-${idx}`} size="sm">{noteText(warning)}</Text>
+            ))}
+          </Stack>
+        </Alert>
+      )}
+
+      <Card withBorder radius="md" p="md" component="section" aria-labelledby="traffic-flow-diagram-heading">
+        <Title id="traffic-flow-diagram-heading" order={3} size="h5" mb="sm">{t('traffic.result.diagram')}</Title>
+        <ol className="traffic-flow-diagram">
+          {renderedSteps.map((item, index) => (
+            <li key={`${item.step.id}-${index}`} className="traffic-flow-item">
+              <FlowStepCard item={item} index={index} />
+              {index < renderedSteps.length - 1 && (
+                <span className="traffic-flow-arrow" aria-hidden="true">→</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      </Card>
+    </Stack>
+  );
+}
+
+// Diagnostics traffic simulator: submits a hypothetical packet or domain to the engine and renders the returned trace.
+export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps) {
+  const load = useCallback(async (): Promise<LoadedContext> => {
+    const [saved, applies] = await Promise.all([
+      api.config(),
+      optional<Applies | null>(api.listApplies(), null),
+    ]);
 
     const liveItem = applies ? liveApply(applies) : null;
     const liveVersion = liveItem?.savedVersion ?? null;
@@ -144,22 +329,29 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
       ? await optional(api.version(liveVersion).then((detail) => normalizeConfigValue(detail.value)), null)
       : null;
 
-    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot, liveLinks, liveLeases6, livePrefixes, liveStatusVersionMismatch };
-  }, [api, canReadStatus]);
+    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot };
+  }, [api]);
 
   const resource = useResource(load, onSessionLost);
 
-  const [sourceMode, setSourceMode] = useState<'saved' | 'live'>('saved');
+  const [sourceMode, setSourceMode] = useState<TrafficMode>('saved');
   const [ingressSegmentId, setIngressSegmentId] = useState('');
   const [protocol, setProtocol] = useState<TrafficProtocol>('tcp');
   const [srcIp, setSrcIp] = useState('');
   const [srcPort, setSrcPort] = useState('');
-  const [dstIp, setDstIp] = useState('');
+  const [destination, setDestination] = useState('');
   const [dstPort, setDstPort] = useState('443');
   const [icmpType, setIcmpType] = useState('echo-request');
   const [errors, setErrors] = useState(new Map<string, string>());
-  const [submittedProbe, setSubmittedProbe] = useState<TrafficProbe | null>(null);
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedRequest, setSubmittedRequest] = useState<Omit<TrafficSimulateRequest, 'mode'> | null>(null);
+  const [completed, setCompleted] = useState<CompletedSimulation | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState('');
+  const [probeStaleInSource, setProbeStaleInSource] = useState(false);
   const [errorFocusTick, setErrorFocusTick] = useState(0);
+  const requestSeq = useRef(0);
+  const protocolRef = useRef(protocol);
 
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -173,44 +365,106 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
 
   const data = resource.data;
   const canCompareLive = Boolean(data?.liveSnapshot);
-  const effectiveSource = canCompareLive ? sourceMode : 'saved';
-  const activeConfig = useMemo(
-    () => (data ? (effectiveSource === 'live' && data.liveSnapshot ? data.liveSnapshot : data.saved.value) : null),
-    [data, effectiveSource],
-  );
-  const activeVersionLabel = data
-    ? (effectiveSource === 'live' && data.liveVersion ? t('traffic.source.live', { version: data.liveVersion }) : t('traffic.source.saved', { version: data.saved.savedVersion }))
-    : '';
+  const effectiveSource: TrafficMode = canCompareLive ? sourceMode : 'saved';
+  const activeConfig = data
+    ? (effectiveSource === 'live' && data.liveSnapshot ? data.liveSnapshot : data.saved.value)
+    : null;
+  const activeVersionLabel = data ? versionLabelFor(data, effectiveSource) : '';
 
-  const { simulation, probeStaleInSource } = useMemo(() => {
-    if (!submittedProbe || !activeConfig || !data) return { simulation: null, probeStaleInSource: false };
-    if (validateProbe(submittedProbe, activeConfig).size > 0) {
-      return { simulation: null, probeStaleInSource: true };
+  const invalidateInFlight = useCallback(() => {
+    requestSeq.current += 1;
+    setSubmitting(false);
+  }, []);
+
+  const clearResult = useCallback(() => {
+    requestSeq.current += 1;
+    setSubmitting(false);
+    setSubmittedRequest(null);
+    setCompleted(null);
+    setSelectedTarget('');
+    setProbeStaleInSource(false);
+    setSubmitError('');
+    setErrors(new Map());
+  }, []);
+
+  const runSimulation = useCallback(async (mode: TrafficMode, body: Omit<TrafficSimulateRequest, 'mode'>) => {
+    const seq = ++requestSeq.current;
+    setSubmitting(true);
+    setCompleted(null);
+    setSubmitError('');
+    setProbeStaleInSource(false);
+    try {
+      const result = await api.simulateTraffic({ ...body, mode });
+      if (requestSeq.current !== seq) return;
+      const evaluatedLabel = result.version
+        ? t(result.mode === 'live' ? 'traffic.source.live' : 'traffic.source.saved', { version: result.version })
+        : t(result.mode === 'live' ? 'traffic.source.liveCurrent' : 'traffic.source.savedCurrent');
+      setErrors(new Map());
+      setCompleted({ response: result, versionLabel: evaluatedLabel });
+      const primaryTarget = hasSelectableTargets(result)
+        ? (result.targets?.find((item) => item.originalTuple === result.originalTuple) ?? result.targets?.[0])
+        : undefined;
+      setSelectedTarget(primaryTarget ? primaryTarget.address : '');
+    } catch (error) {
+      if (requestSeq.current !== seq) return;
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionLost();
+        return;
+      }
+      setCompleted(null);
+      if (error instanceof ApiError && error.status === 422) {
+        setSubmittedRequest(null);
+        if (error.details.length > 0) {
+          const visible = new Set(
+            protocolRef.current === 'tcp' || protocolRef.current === 'udp'
+              ? ['ingressSegmentId', 'protocol', 'srcIp', 'srcPort', 'destination', 'dstPort']
+              : ['ingressSegmentId', 'protocol', 'srcIp', 'destination', 'icmpType'],
+          );
+          const mapped = fieldErrors(error, (path) => {
+            const field = path.replace(/^\//, '');
+            return visible.has(field) ? field : '';
+          });
+          const general = mapped.get('') ?? '';
+          mapped.delete('');
+          setErrors(mapped);
+          if (mapped.size > 0) setErrorFocusTick((n) => n + 1);
+          setSubmitError(general || (mapped.size === 0 ? apiErrorMessage(error) : ''));
+          return;
+        }
+      }
+      setErrors(new Map());
+      setSubmitError(apiErrorMessage(error));
+    } finally {
+      if (requestSeq.current === seq) setSubmitting(false);
     }
-    return {
-      simulation: simulateTrafficFlow(submittedProbe, activeConfig, data.liveLinks, {
-        evaluatingSavedDiffersFromLive: effectiveSource === 'saved' && (canCompareLive || data.liveStandby),
-        liveLeases6: data.liveLeases6 ?? undefined,
-        livePrefixes: data.livePrefixes ?? undefined,
-        liveStatusVersionMismatch: data.liveStatusVersionMismatch,
-      }),
-      probeStaleInSource: false,
-    };
-  }, [submittedProbe, activeConfig, data, effectiveSource, canCompareLive]);
+  }, [api, onSessionLost]);
+
+  function handleSourceChange(next: TrafficMode) {
+    setSourceMode(next);
+    setErrors(new Map());
+    setSubmitError('');
+    if (!submittedRequest || !data) return;
+    const nextConfig = next === 'live' && data.liveSnapshot ? data.liveSnapshot : data.saved.value;
+    if (!nextConfig.segments.some((s) => s.id === submittedRequest.ingressSegmentId)) {
+      requestSeq.current += 1;
+      setSubmitting(false);
+      setCompleted(null);
+      setProbeStaleInSource(true);
+      return;
+    }
+    void runSimulation(next, submittedRequest);
+  }
 
   const isPortProtocol = protocol === 'tcp' || protocol === 'udp';
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <div>
-          <Title order={2}>{t('traffic.title')}</Title>
-          <Text c="dimmed">
-            {t('traffic.intro')}
-          </Text>
-        </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.refresh')}</Button>
-      </Group>
+      <div>
+        <Title order={2}>{t('traffic.title')}</Title>
+        <Text c="dimmed">
+          {t('traffic.intro')}
+        </Text>
+      </div>
 
       <Loaded resource={resource} what={t('traffic.what')}>
         {({ saved, liveVersion, liveStandby, hasUnapplied }) => {
@@ -236,24 +490,18 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
 
           function submit(event: FormEvent) {
             event.preventDefault();
-            if (!activeConfig) return;
-            const probe: TrafficProbe = {
+            const body: Omit<TrafficSimulateRequest, 'mode'> = {
               ingressSegmentId: selectedSegmentId,
               protocol,
               srcIp: srcIp.trim(),
               srcPort: isPortProtocol ? parseOptionalPort(srcPort) : undefined,
-              dstIp: dstIp.trim(),
+              destination: destination.trim(),
               dstPort: isPortProtocol ? parseOptionalPort(dstPort) : undefined,
               icmpType: !isPortProtocol ? icmpType.trim() : undefined,
+              resolveUpstream: true,
             };
-            const found = validateProbe(probe, activeConfig);
-            setErrors(found);
-            if (found.size > 0) {
-              setSubmittedProbe(null);
-              setErrorFocusTick((n) => n + 1);
-              return;
-            }
-            setSubmittedProbe(probe);
+            setSubmittedRequest(body);
+            void runSimulation(effectiveSource, body);
           }
 
           let sourceLabel = activeVersionLabel;
@@ -264,7 +512,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
               size="xs"
               aria-label={t('traffic.source.label')}
               value={effectiveSource}
-              onChange={(value) => setSourceMode(value === 'live' ? 'live' : 'saved')}
+              onChange={(value) => handleSourceChange(value === 'live' ? 'live' : 'saved')}
               data={[
                 { value: 'saved', label: t('traffic.source.saved', { version: saved.savedVersion }) },
                 { value: 'live', label: t('traffic.source.live', { version: liveVersion ?? '' }) },
@@ -283,15 +531,12 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                 <Alert role="status" title={t('traffic.noSegments.title')}>
                   {t('traffic.noSegments.before')} <Anchor component={Link} to="/network/interfaces">{t('traffic.noSegments.link')}</Anchor> {t('traffic.noSegments.after')}
                 </Alert>
-                {activeConfig.pfblockerng?.ipLists?.some((l) => l.enabled) && <Text size="sm" c="dimmed">{t('traffic.pfbLists')}</Text>}
               </Stack>
             );
           }
 
           return (
             <Stack>
-              {/* The lists' addresses are in the firewall, not in the configuration this traces. */}
-              {activeConfig.pfblockerng?.ipLists?.some((l) => l.enabled) && <Text size="sm" c="dimmed">{t('traffic.pfbLists')}</Text>}
               <Card withBorder radius="md" p="md">
                 <form ref={formRef} onSubmit={submit} noValidate>
                   <Stack gap="sm">
@@ -321,7 +566,10 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                             </Group>
                           );
                         }}
-                        onChange={(value) => setIngressSegmentId(value ?? '')}
+                        onChange={(value) => {
+                          invalidateInFlight();
+                          setIngressSegmentId(value ?? '');
+                        }}
                       />
                       <NativeSelect
                         label={t('traffic.form.protocol')}
@@ -329,7 +577,9 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                         value={protocol}
                         error={errors.get('protocol')}
                         onChange={(event) => {
+                          invalidateInFlight();
                           const next = event.currentTarget.value as TrafficProtocol;
+                          protocolRef.current = next;
                           setProtocol(next);
                           if ((next === 'icmp' || next === 'icmpv6') && !icmpType.trim()) setIcmpType('echo-request');
                         }}
@@ -344,7 +594,10 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                         required
                         value={srcIp}
                         error={errors.get('srcIp')}
-                        onChange={(event) => setSrcIp(event.currentTarget.value)}
+                        onChange={(event) => {
+                          invalidateInFlight();
+                          setSrcIp(event.currentTarget.value);
+                        }}
                       />
                       {isPortProtocol ? (
                         <TextInput
@@ -355,7 +608,10 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                           inputMode="numeric"
                           value={srcPort}
                           error={errors.get('srcPort')}
-                          onChange={(event) => setSrcPort(event.currentTarget.value)}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setSrcPort(event.currentTarget.value);
+                          }}
                         />
                       ) : (
                         <TextInput
@@ -364,7 +620,11 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                           description={t('traffic.form.icmpType.description')}
                           placeholder={t('traffic.form.icmpType.placeholder')}
                           value={icmpType}
-                          onChange={(event) => setIcmpType(event.currentTarget.value)}
+                          error={errors.get('icmpType')}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setIcmpType(event.currentTarget.value);
+                          }}
                         />
                       )}
                     </div>
@@ -373,11 +633,15 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                       <TextInput
                         classNames={mono}
                         label={t('traffic.form.dstIp')}
-                        placeholder={protocol === 'icmpv6' ? '2606:4700:4700::1111' : '1.1.1.1'}
+                        description={t('traffic.form.dstIp.description')}
+                        placeholder={t(protocol === 'icmpv6' ? 'traffic.form.dstIp.placeholderV6' : 'traffic.form.dstIp.placeholderV4')}
                         required
-                        value={dstIp}
-                        error={errors.get('dstIp')}
-                        onChange={(event) => setDstIp(event.currentTarget.value)}
+                        value={destination}
+                        error={errors.get('destination')}
+                        onChange={(event) => {
+                          invalidateInFlight();
+                          setDestination(event.currentTarget.value);
+                        }}
                       />
                       {isPortProtocol && (
                         <TextInput
@@ -388,104 +652,54 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                           required
                           value={dstPort}
                           error={errors.get('dstPort')}
-                          onChange={(event) => setDstPort(event.currentTarget.value)}
+                          onChange={(event) => {
+                            invalidateInFlight();
+                            setDstPort(event.currentTarget.value);
+                          }}
                         />
                       )}
                     </div>
 
                     <Group justify="flex-end" gap="xs">
-                      {submittedProbe && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="default"
-                          onClick={() => {
-                            setSubmittedProbe(null);
-                            setErrors(new Map());
-                          }}
-                        >
+                      {(submittedRequest || completed || probeStaleInSource || submitError) && (
+                        <Button type="button" size="sm" variant="default" onClick={clearResult}>
                           {t('traffic.form.clear')}
                         </Button>
                       )}
-                      <Button type="submit" size="sm">{t('traffic.form.simulate')}</Button>
+                      <Button type="submit" size="sm" loading={submitting}>{t('traffic.form.simulate')}</Button>
                     </Group>
                   </Stack>
                 </form>
               </Card>
 
               <div role="status" aria-live="polite">
+                {submitError && (
+                  <Alert color="red" title={t('traffic.result.errorTitle')}>
+                    {submitError}
+                  </Alert>
+                )}
+
                 {probeStaleInSource && (
                   <Alert color="yellow" title={t('traffic.stale.title')}>
                     {t('traffic.stale.text', { version: activeVersionLabel })}
                   </Alert>
                 )}
 
-                {simulation && (
-                  <Stack gap="md">
-                    <Paper withBorder radius="md" p="md">
-                      <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
-                        <Stack gap={4}>
-                          <Group gap="xs" wrap="wrap">
-                            <Badge size="lg" color={verdictColor[simulation.verdict]} variant="filled">
-                              {simulation.verdictLabel}
-                            </Badge>
-                            <Text size="sm" c="dimmed">{t('traffic.result.evaluated', { version: activeVersionLabel })}</Text>
-                          </Group>
-                          <Text size="sm" ff="monospace">{simulation.originalTuple}</Text>
-                          {simulation.finalTuple !== simulation.originalTuple && (
-                            <Text size="sm" ff="monospace" c="dimmed">{t('traffic.result.final', { tuple: simulation.finalTuple })}</Text>
-                          )}
-                        </Stack>
-                        {simulation.decidedBy && (
-                          <Text size="sm">
-                            {t('traffic.decidedBy')}{' '}
-                            <Anchor component={Link} to={simulation.decidedBy.to} fw={600}>{simulation.decidedBy.label}</Anchor>
-                          </Text>
-                        )}
-                      </Group>
-                    </Paper>
-
-                    {simulation.warnings.length > 0 && (
-                      <Alert color="yellow" title={t('traffic.result.notes')}>
-                        <Stack gap={4}>
-                          {simulation.warnings.map((warning) => (
-                            <Text key={warning} size="sm">{warning}</Text>
-                          ))}
-                        </Stack>
-                      </Alert>
-                    )}
-
-                    <Card withBorder radius="md" p="md" component="section" aria-labelledby="traffic-flow-diagram-heading">
-                      <Title id="traffic-flow-diagram-heading" order={3} size="h5" mb="sm">{t('traffic.result.diagram')}</Title>
-                      <ol className="traffic-flow-diagram">
-                        {simulation.steps.map((step, index) => (
-                          <li key={step.stage} className="traffic-flow-item">
-                            <FlowStepCard step={step} index={index} />
-                            {index < simulation.steps.length - 1 && (
-                              <span className="traffic-flow-arrow" aria-hidden="true">→</span>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    </Card>
-
-                    <Card withBorder radius="md" p="md" component="section" aria-labelledby="traffic-flow-trace-heading">
-                      <Title id="traffic-flow-trace-heading" order={3} size="h5" mb="xs">{t('traffic.result.trace')}</Title>
-                      <ol className="traffic-flow-list">
-                        {simulation.steps.map((step) => (
-                          <li key={step.stage}>
-                            <strong>{t('traffic.result.stepTitle', { title: step.title })}</strong> {step.summary}
-                            {step.detail && <> (<Text span ff="monospace" size="xs" inherit>{step.detail}</Text>)</>}
-                            {step.decidedBy && (
-                              <> — <Anchor component={Link} to={step.decidedBy.to} size="sm">{step.decidedBy.label}</Anchor></>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    </Card>
-                  </Stack>
+                {completed && (
+                  <VerdictSummaryCard
+                    completed={completed}
+                    isMultiTarget={hasSelectableTargets(completed.response)}
+                  />
                 )}
               </div>
+
+              {completed && (
+                <SimulationDetails
+                  simulation={completed.response}
+                  selectedTarget={selectedTarget}
+                  onSelectTarget={setSelectedTarget}
+                />
+              )}
             </Stack>
           );
         }}

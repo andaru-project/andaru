@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
-import { isIpv6Uplink, isUplink } from '../trafficFlow';
+import { isIpv6Uplink, isUplink } from '../networkHelpers';
 import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';

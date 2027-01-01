@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { parseIp, parsePrefix, prefixContains, type ParsedPrefix } from './trafficFlow';
+import { parseIp, parsePrefix, prefixContains, type ParsedPrefix } from './networkHelpers';
 import type { SavedLink, SavedObject, Segment, Snapshot, VirtualAddress, VirtualAddressKind } from './types';
 
 export interface VirtualIpUse {

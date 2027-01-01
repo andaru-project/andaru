@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { pendingNotice, type ChangeState } from '../changes';
 import { t } from '../i18n';
-import { isIpv6Uplink, isUplink } from '../trafficFlow';
+import { isIpv6Uplink, isUplink } from '../networkHelpers';
 import type { Snapshot } from '../types';
 
 // What a freshly installed box still needs, read from its saved settings and its applies: nothing is kept but the

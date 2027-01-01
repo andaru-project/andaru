@@ -3,8 +3,8 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { logFilterNames, type LogFilters, packetActions } from '../firewallLog';
 import { t } from '../i18n';
+import { parseIp } from '../networkHelpers';
 import { crowdsecID } from '../pfblockerng';
-import { parseIp } from '../trafficFlow';
 
 // CrowdSec's rules stand with the groups, under one ID that is never deleted.
 const kind = (id: string) => (id === crowdsecID ? 'ipl_' : /^(?:pfw|ipl)_/.exec(id)?.[0] ?? 'rul_');

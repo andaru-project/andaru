@@ -10,7 +10,7 @@ import {
 } from '../ddnsEdit';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { findLiveLink, isIpv6Uplink } from '../trafficFlow';
+import { findLiveLink, isIpv6Uplink } from '../networkHelpers';
 import type { DdnsEntry, DdnsEntryStatus, DdnsFamilyStatus, DdnsProvider, DdnsSource, LinkStatus, SavedObject, Segment, Session, Snapshot } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';

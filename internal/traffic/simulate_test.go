@@ -989,19 +989,27 @@ func TestSimulateSchedules(t *testing.T) {
 	cfg["rules"] = []any{lan("rul_night", "drop", "sch_night"), lan("rul_any", "accept", "")}
 	cfg["schedules"] = []any{map[string]any{"id": "sch_night", "name": "Night", "ranges": []any{map[string]any{"weekdays": []int{4, 5}, "start": "22:00", "end": "06:00"}}}}
 	cfg["clock"] = map[string]any{"timeZone": "Europe/Amsterdam"}
-	for at, want := range map[string]string{
-		"2026-12-18T20:59:00Z": "rul_any", // Friday 21:59 there
-		"2026-12-18T21:00:00Z": "rul_night",
-		"2026-12-19T04:59:00Z": "rul_night",
-		"2026-12-19T05:00:00Z": "rul_any",
+	for _, tc := range []struct {
+		at, want, warnCode string
+		timeZone           string
+	}{
+		{"2026-12-18T20:59:00Z", "rul_any", "warning.scheduleOver", "Europe/Amsterdam"}, // Friday 21:59 there
+		{"2026-12-18T21:00:00Z", "rul_night", "warning.scheduleActive", "Europe/Amsterdam"},
+		{"2026-12-19T04:59:00Z", "rul_night", "warning.scheduleActive", "Europe/Amsterdam"},
+		{"2026-12-19T05:00:00Z", "rul_any", "warning.scheduleOver", "Europe/Amsterdam"},
+		{"2026-12-18T21:00:00Z", "rul_any", "warning.scheduleUnknown", "Europe/Nowhere"},
 	} {
-		now, err := time.Parse(time.RFC3339, at)
+		cfg["clock"] = map[string]any{"timeZone": tc.timeZone}
+		now, err := time.Parse(time.RFC3339, tc.at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		res := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: "192.168.1.50", Destination: "1.1.1.1", DstPort: intPtr(443)}, func(in *traffic.Input) { in.Now = now })
-		if res.DecidedBy == nil || res.DecidedBy.ID != want {
-			t.Errorf("%s: decided by %+v, want %s", at, res.DecidedBy, want)
+		if res.DecidedBy == nil || res.DecidedBy.ID != tc.want {
+			t.Errorf("%s (%s): decided by %+v, want %s", tc.at, tc.timeZone, res.DecidedBy, tc.want)
+		}
+		if !slices.ContainsFunc(res.Warnings, func(n traffic.Note) bool { return n.Code == tc.warnCode && n.Params["schedule"] == "Night" }) {
+			t.Errorf("%s (%s): expected warning %s for schedule Night, got %+v", tc.at, tc.timeZone, tc.warnCode, res.Warnings)
 		}
 	}
 }

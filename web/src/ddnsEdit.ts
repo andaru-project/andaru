@@ -2,7 +2,7 @@ import { fieldErrors } from './api';
 import { t } from './i18n';
 import { newRowKey } from './dhcpEdit';
 import { newSecretName } from './secrets';
-import { isIpv6Uplink } from './trafficFlow';
+import { isIpv6Uplink } from './networkHelpers';
 import type { DdnsEntry, DdnsEntryWrite, DdnsFamily, DdnsProvider, DdnsSettings, DdnsSource, SavedLink, SecretView, SecretWrite, Segment } from './types';
 import { ipv4Network, isUpnpExternal } from './upnpEdit';
 

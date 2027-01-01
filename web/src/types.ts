@@ -2349,3 +2349,98 @@ export interface AddonLogsResponse {
   cursor?: string;
   truncated: boolean;
 }
+
+export type TrafficProtocol = 'tcp' | 'udp' | 'icmp' | 'icmpv6';
+export type TrafficMode = 'saved' | 'live';
+export type TrafficTargetKind = 'address' | 'domain';
+export type TrafficVerdict = 'accept' | 'drop' | 'reject' | 'no_route' | 'unknown';
+export type TrafficChain = 'input' | 'forward' | 'none';
+export type TrafficStepStage = 'dns' | 'ingress' | 'prerouting' | 'routing' | 'filter' | 'postrouting' | 'verdict';
+export type TrafficStepStatus =
+  | 'pass'
+  | 'transform'
+  | 'accept'
+  | 'drop'
+  | 'reject'
+  | 'info'
+  | 'warn'
+  | 'unknown'
+  | 'alert'
+  | 'blocked'
+  | 'skipped'
+  | 'error';
+
+export interface TrafficObjectRef {
+  collection: string;
+  id?: string;
+  name?: string;
+  number?: number;
+  kind?: string;
+}
+
+export interface TrafficZoneBadge {
+  id: string;
+  name: string;
+  color?: string;
+}
+
+export interface TrafficNote {
+  code: string;
+  params?: Record<string, string | number>;
+}
+
+export interface TrafficStep {
+  id: string;
+  stage: TrafficStepStage;
+  status: TrafficStepStatus;
+  code: string;
+  params?: Record<string, string | number>;
+  ref?: TrafficObjectRef;
+  zone?: TrafficZoneBadge;
+  isFirewall?: boolean;
+  tuple?: string;
+  noteCode?: string;
+  noteParams?: Record<string, string | number>;
+}
+
+export interface TrafficTargetTrace {
+  address: string;
+  verdict: TrafficVerdict;
+  verdictCode: string;
+  chain: TrafficChain;
+  originalTuple?: string;
+  finalTuple?: string;
+  finalNote?: TrafficNote;
+  decidedBy?: TrafficObjectRef;
+  warnings: TrafficNote[];
+  steps: TrafficStep[];
+}
+
+export interface TrafficSimulateRequest {
+  mode?: TrafficMode;
+  ingressSegmentId: string;
+  protocol: TrafficProtocol;
+  srcIp: string;
+  srcPort?: number;
+  destination: string;
+  dstPort?: number;
+  icmpType?: string;
+  resolveUpstream?: boolean;
+}
+
+export interface TrafficSimulateResponse {
+  mode: TrafficMode;
+  version?: string;
+  targetKind: TrafficTargetKind;
+  target: string;
+  verdict: TrafficVerdict;
+  verdictCode: string;
+  chain: TrafficChain;
+  originalTuple?: string;
+  finalTuple?: string;
+  finalNote?: TrafficNote;
+  decidedBy?: TrafficObjectRef;
+  warnings: TrafficNote[];
+  steps: TrafficStep[];
+  targets?: TrafficTargetTrace[];
+}
