@@ -418,8 +418,7 @@ func isLinkUsable(linkID string, linksByID map[string]savedLink, visited map[str
 	return true
 }
 
-func isUplink(seg savedSegment, linksByID map[string]savedLink) bool {
-	l := linksByID[seg.Link]
+func isUplink(seg savedSegment, l savedLink) bool {
 	return seg.Addressing.IPv4.Gateway != "" || seg.Addressing.IPv4.Mode == render.IPv4DHCP || l.Kind == render.LinkPPPoE
 }
 

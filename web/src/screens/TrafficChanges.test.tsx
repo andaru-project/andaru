@@ -8,7 +8,7 @@ import { TrafficChanges } from './TrafficChanges';
 const feed = { collection: 'pfb_feeds', id: 'pff_own', name: 'My names', kind: 'dns' };
 const group = { collection: 'pfb_dns_groups', id: 'pfd_ads', name: 'Ads', kind: 'dns' };
 const permit: TrafficChange = { layer: 'dns', code: 'add_entry', action: 'permit', entry: 'ads.example', group };
-const accept: TrafficChange = { layer: 'rules', code: 'add_rule', action: 'accept', entry: '192.168.1.20' };
+const accept: TrafficChange = { layer: 'rules', code: 'add_rule', action: 'accept', entry: '192.168.1.20', destination: '198.51.100.7' };
 
 function show(verdict: string, changes?: TrafficChange[]) {
   render(<MemoryRouter><TrafficChanges result={{ target: 'ads.example', verdict, changes } as TrafficSimulateResponse} /></MemoryRouter>);
@@ -34,7 +34,7 @@ describe('the changes that turn a result around', () => {
     show('accept', [{ ...accept, action: 'drop', above: { collection: 'filter_rules', id: 'flr_web', name: 'Web', number: 3 } }]);
     open();
     expect(screen.getByText('Block ads.example')).toBeInTheDocument();
-    expect(items()).toEqual([expect.stringMatching(/^For this client, add a rule above .*Web.* that drops 192\.168\.1\.20\.$/)]);
+    expect(items()).toEqual(['Block traffic from 192.168.1.20 to 198.51.100.7 with a rule above Rule #3 (Web).']);
     expect(screen.getByRole('link')).toHaveAttribute('href', '/firewall/rules#flr_web');
     expect(screen.getByText('A change waits until you apply it.')).toBeInTheDocument();
   });

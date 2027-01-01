@@ -45,6 +45,9 @@ func TestChangesOfRules(t *testing.T) {
 	}
 	live := to("198.51.100.7", 443)
 	live.Mode = traffic.ModeLive
+	incoming := traffic.Request{IngressSegmentID: "seg_wan", Protocol: traffic.ProtoTCP, SrcIP: "198.51.100.9", Destination: "203.0.113.2", DstPort: intPtr(9999)}
+	forwarded := incoming
+	forwarded.DstPort = intPtr(8443)
 	for name, test := range map[string]struct {
 		req  traffic.Request
 		want []string
@@ -52,7 +55,9 @@ func TestChangesOfRules(t *testing.T) {
 		"blocked by a rule":                   {to("198.51.100.7", 443), []string{"rules add_rule accept " + client + " rul_block_tcp_https"}},
 		"blocked by no rule":                  {to("1.1.1.1", 80), []string{"rules add_rule accept " + client}},
 		"allowed by a rule":                   {to("1.1.1.1", 443), []string{"rules add_rule drop " + client + " rul_lan_out"}},
-		"to the firewall, blocked by no rule": {to("192.168.1.1", 9999), []string{"rules add_rule accept " + client}},
+		"to the firewall, blocked by no rule": {to("192.168.1.1", 9999), nil},
+		"incoming on WAN":                     {incoming, nil},
+		"forwarded on WAN":                    {forwarded, nil},
 		"a fixed rule decides, before any":    {to("192.168.1.1", 22), nil},
 		"the live configuration":              {live, nil},
 	} {
@@ -92,15 +97,46 @@ func TestChangesOfIPLists(t *testing.T) {
 			live = cfg
 		}
 		got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: test.destination, DstPort: &test.port},
-			func(in *traffic.Input) { in.Core, in.LiveDeclaration = test.core, mustJSON(t, live) })
+			func(in *traffic.Input) {
+				in.Core, in.LiveDeclaration = test.core, mustJSON(t, live)
+				if test.live == nil {
+					in.ComparePfbSets = unchanged("pfB_BadIPs_v4")
+				}
+			})
 		if !slices.Equal(says(got.Changes), test.want) {
 			t.Errorf("%s (%s): %q, want %q", name, got.VerdictCode, says(got.Changes), test.want)
 		}
 	}
 }
 
+func TestExemptAdviceAlsoChangesCombinedDeny(t *testing.T) {
+	cfg := denying("listsFirst")
+	pfb := cfg["pfblockerng"].(map[string]any)
+	pfb["ipSettings"].(map[string]any)["combined"] = []string{"deny"}
+	cfg["rules"] = append([]any{map[string]any{
+		"id": "rul_combined", "name": "Block listed destinations", "enabled": true, "action": "drop",
+		"to": map[string]any{"addresses": []string{"combined:deny"}},
+	}}, cfg["rules"].([]any)...)
+	address := netip.MustParseAddr("1.1.1.1")
+	const group, combined = "pfB_BadIPs_v4", "pfB_Deny_Aggregated_v4"
+	core := &fakeCore{
+		listed: map[netip.Addr]pfblockerng.ListedAddress{address: {Sets: []pfblockerng.ListedSet{
+			{Table: group, State: pfblockerng.SetHeld}, {Table: combined, State: pfblockerng.SetHeld},
+		}}},
+		changes: []pfblockerng.Change{{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Group: "Free", Entry: address.String()}},
+	}
+	got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: address.String(), DstPort: intPtr(443)}, func(in *traffic.Input) {
+		in.Core, in.LiveDeclaration = core, in.Declaration
+		in.ComparePfbSets = unchanged(group, combined)
+	})
+	if got.DecidedBy == nil || got.DecidedBy.ID != "ipl_bad" || !slices.Equal(says(got.Changes), []string{"ip add_entry exempt 1.1.1.1 ipl_free"}) {
+		t.Fatalf("exempt should clear both Deny sets: %+v, advice %v", got.DecidedBy, says(got.Changes))
+	}
+}
+
 func TestChangesOfDomains(t *testing.T) {
 	cfg := denying("listsFirst")
+	cfg["dns"] = map[string]any{"segments": []string{"seg_lan"}}
 	section := cfg["pfblockerng"].(map[string]any)
 	section["dnsFeeds"] = []any{map[string]any{"id": "fed_2", "name": "Mine", "kind": "custom", "content": "domains", "text": "a.example"}}
 	section["dnsLists"] = []any{map[string]any{"id": "dnl_1", "name": "Kids", "enabled": true, "entries": []any{map[string]any{"kind": "feed", "ref": "fed_2", "enabled": true, "action": "permit"}}}}
@@ -134,9 +170,21 @@ func TestChangesOfDomains(t *testing.T) {
 		}
 		port := 443
 		got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: "ads.example", DstPort: &port, ResolveUpstream: true},
-			func(in *traffic.Input) { in.Core, in.LiveDeclaration = core, mustJSON(t, cfg) })
+			func(in *traffic.Input) {
+				in.Core, in.LiveDeclaration = core, mustJSON(t, cfg)
+				in.ComparePfbSets = unchanged("pfB_BadIPs_v4")
+			})
 		if !reflect.DeepEqual(says(got.Changes), test.want) {
 			t.Errorf("%s (%s): %q, want %q", name, got.VerdictCode, says(got.Changes), test.want)
 		}
+	}
+	live := mustJSON(t, cfg)
+	delete(cfg, "dns")
+	core := &fakeCore{dnsResult: pfblockerng.DNSSimulateResult{Blocked: true, Changes: []pfblockerng.Change{permit}}}
+	got := sim(t, cfg, traffic.Request{IngressSegmentID: "seg_lan", Protocol: traffic.ProtoTCP, SrcIP: client, Destination: "ads.example", DstPort: intPtr(443)}, func(in *traffic.Input) {
+		in.Core, in.LiveDeclaration = core, live
+	})
+	if len(got.Changes) != 0 {
+		t.Fatalf("off in the saved DNS configuration: %v", got.Changes)
 	}
 }

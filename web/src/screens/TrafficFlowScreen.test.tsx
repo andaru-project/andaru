@@ -125,7 +125,7 @@ describe('TrafficFlowScreen', () => {
     const user = userEvent.setup();
     savedAndLiveRoutes(() => jsonResponse(200, {
       ...allowedResponse,
-      changes: [{ layer: 'rules', code: 'add_rule', action: 'drop', entry: '192.168.1.50', above: allowedResponse.decidedBy }],
+      changes: [{ layer: 'rules', code: 'add_rule', action: 'drop', entry: '192.168.1.50', destination: '1.1.1.1', above: allowedResponse.decidedBy }],
     }));
     renderSimulator(vi.fn(), canWrite);
     await screen.findByText('Connection to test');

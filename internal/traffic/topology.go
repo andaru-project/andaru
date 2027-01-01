@@ -268,7 +268,7 @@ func (sc *simContext) collectTopology() {
 			continue
 		}
 		l := sc.linksByID[seg.Link]
-		segUplink := isUplink(seg, sc.linksByID)
+		segUplink := isUplink(seg, sc.linksByID[seg.Link])
 
 		if seg.Addressing.IPv4.Mode == render.IPv4Static {
 			for _, raw := range seg.Addressing.IPv4.Addresses {
@@ -478,11 +478,11 @@ func (sc *simContext) zoneSegmentIDs(zones []string) []string {
 }
 
 func (sc *simContext) internalSegmentIDs() []string {
-	return sc.segmentIDs(func(seg savedSegment) bool { return !isUplink(seg, sc.linksByID) })
+	return sc.segmentIDs(func(seg savedSegment) bool { return !isUplink(seg, sc.linksByID[seg.Link]) })
 }
 
 func (sc *simContext) allUplinkSegmentIDs() []string {
-	return sc.segmentIDs(func(seg savedSegment) bool { return isUplink(seg, sc.linksByID) || isIPv6Uplink(seg) })
+	return sc.segmentIDs(func(seg savedSegment) bool { return isUplink(seg, sc.linksByID[seg.Link]) || isIPv6Uplink(seg) })
 }
 
 func (sc *simContext) zoneBadge(zoneID string) (*ZoneBadge, string) {

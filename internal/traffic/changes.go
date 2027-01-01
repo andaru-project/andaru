@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
@@ -42,6 +43,8 @@ type Change struct {
 	Action pfblockerng.ChangeAction `json:"action,omitempty"`
 	// Entry is what to add to a Custom List or to take out of it, or the client that a new rule is for.
 	Entry string `json:"entry,omitempty"`
+	// Destination restricts a rule to the address it was tested against.
+	Destination string `json:"destination,omitempty"`
 	// Feed is the Custom List; without it one has to be made, in Group where there is one.
 	Feed  *ObjectRef `json:"feed,omitempty"`
 	Group *ObjectRef `json:"group,omitempty"`
@@ -52,6 +55,23 @@ type Change struct {
 	Policies []ObjectRef `json:"policies,omitempty"`
 	// Above is the rule that a new rule goes above; without it, the new rule can be the last.
 	Above *ObjectRef `json:"above,omitempty"`
+}
+
+func (c changer) canAdvise() bool {
+	if !c.in.SuggestChanges || c.mode != ModeSaved {
+		return false
+	}
+	for _, segment := range c.d.Segments {
+		if segment.ID != c.req.IngressSegmentID {
+			continue
+		}
+		for _, link := range c.d.Links {
+			if link.ID == segment.Link {
+				return !isUplink(segment, link) && !isIPv6Uplink(segment)
+			}
+		}
+	}
+	return false
 }
 
 // changer finds the changes for the traffic of a request.
@@ -68,13 +88,14 @@ type changer struct {
 // ofAddress are the changes for the traffic to one address. Each was tried out: the traffic that is blocked gets through with
 // it, and the other way round. listed are those that Core has for the address; nil asks it.
 func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Change, error) {
-	if c.mode != ModeSaved || trace.DecidedBy == nil || trace.Verdict == VerdictUnknown || trace.Verdict == VerdictNoRoute {
-		return nil, nil // a change is made in the saved configuration
+	if !c.canAdvise() || trace.Chain != ChainForward || trace.DecidedBy == nil || trace.Verdict == VerdictUnknown || trace.Verdict == VerdictNoRoute ||
+		destinationNAT(trace) {
+		return nil, nil
 	}
 	accepted := trace.Verdict == VerdictAccept
 	var out []Change
 	if at := trace.DecidedBy.Collection; at == collectionRules || at == collectionDefault {
-		rule := Change{Layer: changeRules, Code: changeAddRule, Action: ruleAccept, Entry: c.src.String()}
+		rule := Change{Layer: changeRules, Code: changeAddRule, Action: ruleAccept, Entry: c.src.String(), Destination: trace.Address}
 		place := len(c.d.Rules)
 		if at == collectionRules {
 			place, rule.Above = trace.DecidedBy.Number-1, trace.DecidedBy
@@ -83,10 +104,7 @@ func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Ch
 			rule.Action = ruleDrop
 		}
 		d := *c.d
-		added := firewallRule{Enabled: true, Action: string(rule.Action), From: ruleSide{Addresses: []string{rule.Entry}}}
-		if trace.Chain == ChainInput {
-			added.To.Zones = []string{firewallZone}
-		}
+		added := firewallRule{Enabled: true, Action: string(rule.Action), From: ruleSide{Addresses: []string{rule.Entry}}, To: ruleSide{Addresses: []string{rule.Destination}}}
 		d.Rules = slices.Insert(slices.Clone(d.Rules), place, added)
 		if ok, err := c.turns(trace, &d, c.in); err != nil {
 			return nil, err
@@ -118,26 +136,37 @@ func (c changer) ofAddress(trace TargetTrace, listed []pfblockerng.Change) ([]Ch
 	return out, nil
 }
 
+func destinationNAT(trace TargetTrace) bool {
+	return (trace.DecidedBy != nil && strings.HasPrefix(trace.DecidedBy.Collection, "nat.")) || slices.ContainsFunc(trace.Steps, func(step Step) bool {
+		return step.Stage == StagePrerouting && step.Status == StatusTransform
+	})
+}
+
 // ofDomain are the changes for the traffic to a domain, whose addresses have these traces. There are none when its addresses
 // do not all end alike, and none when one of two layers that block it has no change.
 func (c changer) ofDomain(verdict Verdict, dns pfblockerng.DNSSimulateResult, traces []TargetTrace) ([]Change, error) {
-	if verdict == VerdictUnknown {
+	if !c.canAdvise() || verdict == VerdictUnknown || slices.ContainsFunc(traces, func(trace TargetTrace) bool {
+		return trace.Chain == ChainInput || destinationNAT(trace)
+	}) {
 		return nil, nil
 	}
 	reached := !slices.ContainsFunc(traces, func(t TargetTrace) bool { return t.Verdict != VerdictAccept })
 	var out []Change
-	if (dns.Blocked || reached) && c.mode == ModeSaved && c.coreKnows() {
+	if (dns.Blocked || reached) && c.coreKnows() && c.d.DNS != nil && slices.Contains(c.d.DNS.Segments, c.req.IngressSegmentID) {
 		for _, l := range dns.Changes {
 			if l.Layer == pfblockerng.ChangeDNS {
 				out = append(out, c.named(l, netip.Addr{}))
 			}
 		}
 	}
-	if reached || len(traces) != 1 || dns.Blocked && len(out) == 0 {
-		if !reached {
-			return nil, nil
-		}
+	if dns.Blocked && len(out) == 0 {
+		return nil, nil
+	}
+	if reached {
 		return out, nil
+	}
+	if len(traces) != 1 {
+		return nil, nil
 	}
 	more, err := c.ofAddress(traces[0], append([]pfblockerng.Change{}, dns.Changes...))
 	if err != nil || len(more) == 0 {
@@ -181,6 +210,14 @@ func (c changer) heldAfter(l pfblockerng.Change, dst netip.Addr) map[string]bool
 	}
 	if len(held) == 0 {
 		return nil
+	}
+	if slices.Contains(c.targetPfb.IPSettings.Combined, string(render.ListDeny)) && (l.Action == pfblockerng.ChangeExempt || l.Action == pfblockerng.ChangeDeny) {
+		number := 4
+		if dst.Is6() {
+			number = 6
+		}
+		table := pfblockerng.CombinedTable(string(render.ListDeny), number)
+		held[table] = l.Action == pfblockerng.ChangeDeny
 	}
 	return held
 }

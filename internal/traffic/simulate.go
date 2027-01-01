@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -46,17 +45,8 @@ func Simulate(ctx context.Context, in Input, req Request) (Response, error) {
 			return Response{}, err
 		}
 	}
-	if mode == ModeSaved && !in.PfbWaiting && livePfb != nil {
-		sets := pfbSetsOf(targetPfb)
-		if reflect.DeepEqual(targetPfb, livePfb) {
-			// With the same pfBlockerNG configuration the saved simulation can use the current firewall sets.
-			in.unchangedTables = make(map[string]bool, len(sets))
-			for _, set := range sets {
-				in.unchangedTables[set.Table] = true
-			}
-		} else if len(sets) > 0 && in.ComparePfbSets != nil {
-			in.unchangedTables = in.ComparePfbSets(ctx, targetPfb, livePfb)
-		}
+	if mode == ModeSaved && !in.PfbWaiting && livePfb != nil && len(pfbSetsOf(targetPfb)) > 0 && in.ComparePfbSets != nil {
+		in.unchangedTables = in.ComparePfbSets(ctx, targetPfb, livePfb)
 	}
 
 	c := changer{ctx: ctx, mode: mode, d: &d, in: in, targetPfb: targetPfb, livePfb: livePfb, req: req, src: src}

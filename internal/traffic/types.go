@@ -142,7 +142,9 @@ type Input struct {
 	// has not yet been notified to follow, so live sets are not authoritative.
 	PfbWaiting bool
 	// ComparePfbSets reports the Core sets that can be used to simulate the saved settings.
-	ComparePfbSets   func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool
+	ComparePfbSets func(context.Context, *pfblockerng.Settings, *pfblockerng.Settings) map[string]bool
+	// SuggestChanges permits advice for an account authorized to write the configuration.
+	SuggestChanges   bool
 	LiveLinks        []host.LinkStatus
 	LiveLeases6      []generation.Lease6View
 	Leases6Available bool
@@ -289,8 +291,11 @@ type declaration struct {
 			Port    int  `json:"port"`
 		} `json:"ssh"`
 	} `json:"management"`
-	DHCP             []dhcpEntry      `json:"dhcp"`
-	DHCP6            []dhcp6Entry     `json:"dhcp6"`
+	DHCP  []dhcpEntry  `json:"dhcp"`
+	DHCP6 []dhcp6Entry `json:"dhcp6"`
+	DNS   *struct {
+		Segments []string `json:"segments"`
+	} `json:"dns"`
 	VirtualAddresses []virtualAddress `json:"virtualAddresses"`
 	Routes           []staticRoute    `json:"routes"`
 	VPN              vpnSettings      `json:"vpn"`

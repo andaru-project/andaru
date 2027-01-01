@@ -176,6 +176,7 @@ func (a *trafficAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		LiveDeclaration:      liveDecl,
 		SavedDiffersFromLive: savedDiffersFromLive,
 		PfbWaiting:           pendingApply || generation.ListsEmpty(systemRoot) || (a.pfbWaiting != nil && a.pfbWaiting()),
+		SuggestChanges:       hasActor && hasCapability(actor, authz.ConfigurationWrite),
 		ComparePfbSets: func(ctx context.Context, saved, live *pfblockerng.Settings) map[string]bool {
 			return a.compareSets(ctx, evaluatedVersion, saved, live)
 		},
@@ -232,11 +233,11 @@ func (a *trafficAPI) compareSets(ctx context.Context, version config.Version, sa
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	updated := info.ModTime()
-	if hooks != nil && hooks.ModTime().After(updated) {
-		updated = hooks.ModTime()
+	var hooksChangedAt time.Time
+	if hooks != nil {
+		hooksChangedAt = hooks.ModTime()
 	}
-	listsMatch := current.Token != "" && updateUsesInstalledInputs(update, updated) &&
+	listsMatch := current.Token != "" && updateUsesInstalledInputs(update, info.ModTime(), hooksChangedAt) &&
 		reflect.DeepEqual(saved.Scripts, live.Scripts) && reflect.DeepEqual(saved.Hooks, live.Hooks)
 	// The confirmed apply loaded the file for CrowdSec, which needs no list Update.
 	if !listsMatch && !current.CrowdSec {
@@ -258,11 +259,13 @@ func (a *trafficAPI) compareSets(ctx context.Context, version config.Version, sa
 	return tables
 }
 
-func updateUsesInstalledInputs(update pfblockerng.UpdateState, changedAt time.Time) bool {
+func updateUsesInstalledInputs(update pfblockerng.UpdateState, settingsAt, hooksAt time.Time) bool {
 	// An automatic check of scheduled feeds can report success without rebuilding either set family.
 	built := update.Trigger == pfblockerng.UpdateApply || update.Trigger == pfblockerng.UpdateManual
+	started := time.Unix(update.Started, 0)
+	// The applied token establishes the ordering for settings written in the same second. It says nothing about hooks.
 	return !update.Running && !update.PendingApply && update.Scope == pfblockerng.UpdateBoth && update.Result == pfblockerng.Succeeded &&
-		built && time.Unix(update.Started, 0).After(changedAt)
+		built && !started.Before(settingsAt.Truncate(time.Second)) && started.After(hooksAt)
 }
 
 func (a *trafficAPI) readLiveDeclaration(ctx context.Context) (ver config.Version, decl json.RawMessage, pending bool, err error) {

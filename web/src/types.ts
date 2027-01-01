@@ -2477,6 +2477,7 @@ export interface TrafficChange {
   code: 'add_entry' | 'remove_entry' | 'turn_off' | 'add_rule';
   action?: 'permit' | 'deny' | 'exempt' | 'accept' | 'drop';
   entry?: string;
+  destination?: string;
   feed?: TrafficObjectRef;
   group?: TrafficObjectRef;
   policy?: TrafficObjectRef;

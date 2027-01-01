@@ -77,12 +77,12 @@ function Row({ item, policies, position, status, statusRead, canWrite, unlocked,
 
 interface GroupsData { lists: OrderedList<PfbDNSList>; feeds: Array<SavedObject<PfbFeed>>; scripts: Array<SavedObject<PfbScript>>; credentials: Array<SavedObject<PfbCredentials>>; settings: LoadedSettings<PfbDNSSettings>; policies: PfbPolicy[] }
 
-function Groups({ api, data, status, statusRead, statusPending, canWrite, onSaved, onReload, onSessionLost }: {
-  api: ApiClient; data: GroupsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; onSaved(): Promise<void>; onReload(): Promise<void>; onSessionLost(): void;
+function Groups({ api, data, status, statusRead, statusPending, canWrite, open, onCloseLinked, onSaved, onReload, onSessionLost }: {
+  api: ApiClient; data: GroupsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; open?: string; onCloseLinked(): void; onSaved(): Promise<void>; onReload(): Promise<void>; onSessionLost(): void;
 }) {
   const timeZone = useTimeZone();
   const [unlocked, setUnlocked] = useState(false);
-  const [editing, setEditing] = useState<SavedObject<PfbDNSList> | 'new'>();
+  const [editing, setEditing] = useState<SavedObject<PfbDNSList> | 'new' | undefined>(() => data.lists.items.find(({ value }) => value.id === open));
   const [deleting, setDeleting] = useState<SavedObject<PfbDNSList>>();
   const { items, order, busy, error, setError, change, dnd } = useGroupOrder({ lists: data.lists, family: 'dns', save: (ids, version) => orderDnsLists(api, ids, version), onSaved, onReload, onSessionLost });
   return (
@@ -122,8 +122,8 @@ function Groups({ api, data, status, statusRead, statusPending, canWrite, onSave
       <Text size="sm" c="dimmed">{statusRead ? <Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /> : t('pfb.update.noStatus')}</Text>
       {editing && (
         <DnsGroupEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} lists={data.lists.items} feeds={data.feeds} scripts={data.scripts} credentials={data.credentials} top1m={Boolean(data.settings.saved?.value.top1m)} readOnly={!canWrite}
-          onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
-          onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
+          onClose={() => { setEditing(undefined); onCloseLinked(); }} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          onSaved={() => { const saved = editing; setEditing((current) => (current === saved ? undefined : current)); onCloseLinked(); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}
         onConfirm={() => { const { value, version } = deleting!; void change(() => deleteDnsList(api, value.id, version)).then(() => setDeleting(undefined)); }} />
@@ -135,6 +135,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: { api: ApiCl
   const statusRead = session.capabilities.includes('status.read');
   const canWrite = session.capabilities.includes('configuration.write');
   const [search] = useSearchParams();
+  const [linked, setLinked] = useState(() => search.get('list') ?? undefined);
   const [tab, setTab] = useState(search.get('tab') === 'settings' ? 'settings' : 'groups');
   // The form stays once its tab was opened: its edits, and a refused save, are there when the tab is shown again.
   const [opened, setOpened] = useState(tab === 'settings');
@@ -168,7 +169,7 @@ export function DnsScreen({ api, session, onSaved, onSessionLost }: { api: ApiCl
         <Tabs.Panel value="groups" pt="md">
           {statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>}
           <Loaded resource={resource} what={t('pfb.dns.what')}>
-            {(data) => <Groups api={api} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} onSaved={saved} onReload={resource.reload} onSessionLost={onSessionLost} />}
+            {(data) => <Groups api={api} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} open={linked} onCloseLinked={() => setLinked(undefined)} onSaved={saved} onReload={resource.reload} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         <Tabs.Panel value="settings" pt="md" keepMounted={opened}>

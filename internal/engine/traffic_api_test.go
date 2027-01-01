@@ -37,18 +37,23 @@ func TestTrafficSetComparisonRequiresAppliedInputs(t *testing.T) {
 		"scheduled":     func(u *pfblockerng.UpdateState) { u.Trigger = "scheduled" },
 		"still running": func(u *pfblockerng.UpdateState) { u.Running = true },
 		"apply pending": func(u *pfblockerng.UpdateState) { u.PendingApply = true },
-		"older inputs":  func(u *pfblockerng.UpdateState) { u.Started = placed.Unix() },
+		"older inputs":  func(u *pfblockerng.UpdateState) { u.Started = placed.Unix() - 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			other := valid
 			change(&other)
-			if updateUsesInstalledInputs(other, placed) {
+			if updateUsesInstalledInputs(other, placed, placed) {
 				t.Fatal("accepted an Update that does not prove which inputs were applied")
 			}
 		})
 	}
-	if !updateUsesInstalledInputs(valid, placed) {
+	if !updateUsesInstalledInputs(valid, placed, placed) {
 		t.Fatal("rejected a full Update of the installed inputs")
+	}
+	sameSecond := valid
+	sameSecond.Started = placed.Unix()
+	if !updateUsesInstalledInputs(sameSecond, placed, time.Time{}) || updateUsesInstalledInputs(sameSecond, placed, placed) {
+		t.Fatal("same-second ordering is established by the settings token only")
 	}
 }
 
@@ -246,7 +251,8 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	}
 
 	// 5. Saved mode evaluates savedDecl ("2", which drops TCP/443).
-	wSaved := call(http.MethodPost, trafficSimulatePath, `{"mode":"saved","ingressSegmentId":"`+segLAN+`","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`, authz.ConfigurationRead)
+	const savedProbe = `{"mode":"saved","ingressSegmentId":"` + segLAN + `","protocol":"tcp","srcIp":"192.168.1.50","srcPort":50000,"destination":"1.1.1.1","dstPort":443}`
+	wSaved := call(http.MethodPost, trafficSimulatePath, savedProbe, authz.ConfigurationRead)
 	if wSaved.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d %s", wSaved.Code, wSaved.Body)
 	}
@@ -257,6 +263,15 @@ func TestTrafficSimulateAPI(t *testing.T) {
 	}
 	if savedRes.Verdict != trafficsim.VerdictDrop || savedRes.Version != string(verSaved) || savedRes.DecidedBy == nil || savedRes.DecidedBy.ID != "rul_drop" {
 		t.Fatalf("saved mode must evaluate savedDecl (drop, version %q), got: %+v", verSaved, savedRes)
+	}
+	if len(savedRes.Changes) != 0 {
+		t.Fatal("read-only simulation returned change advice")
+	}
+	wWriter := call(http.MethodPost, trafficSimulatePath, savedProbe, authz.ConfigurationRead, authz.ConfigurationWrite)
+	assertTrafficSchema(t, respSchema, wWriter.Body.Bytes())
+	var writerRes trafficsim.Response
+	if err := json.Unmarshal(wWriter.Body.Bytes(), &writerRes); err != nil || len(writerRes.Changes) != 1 || writerRes.Changes[0].Destination != "1.1.1.1" {
+		t.Fatalf("writer should get a rule for the tested destination: %+v, %v", writerRes, err)
 	}
 
 	// 6. Create live generation pointing to verLive ("1", which accepts TCP/443), while saved head stays "2".

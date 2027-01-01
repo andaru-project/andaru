@@ -5634,10 +5634,10 @@ export interface CatalogArgs {
   "traffic.change.part.address": Record<never, never>;
   "traffic.change.part.name": Record<never, never>;
   "traffic.change.remove": { entry: string | number; place: string | number; who: string | number };
-  "traffic.change.rule.accept": { client: string | number; place: string | number };
-  "traffic.change.rule.acceptAbove": { client: string | number; place: string | number };
-  "traffic.change.rule.drop": { client: string | number; place: string | number };
-  "traffic.change.rule.dropAbove": { client: string | number; place: string | number };
+  "traffic.change.rule.accept": { client: string | number; destination: string | number; place: string | number };
+  "traffic.change.rule.acceptAbove": { client: string | number; destination: string | number; place: string | number };
+  "traffic.change.rule.drop": { client: string | number; destination: string | number; place: string | number };
+  "traffic.change.rule.dropAbove": { client: string | number; destination: string | number; place: string | number };
   "traffic.change.turnOff": { feature: string | number; place: string | number; who: string | number };
   "traffic.change.turnOff.policy": { feature: string | number; place: string | number; who: string | number };
   "traffic.change.waits": Record<never, never>;

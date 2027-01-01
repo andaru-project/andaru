@@ -16,10 +16,11 @@ const features: Record<string, string> = {
 const feedLink = (feed: TrafficObjectRef) => feedPath({ id: feed.id ?? '', family: feed.kind ?? '' });
 const ipGroupLink = (family: string, group?: TrafficObjectRef) => `/pfblockerng/ip?family=${family}${group ? `&list=${encodeURIComponent(group.id ?? '')}` : ''}`;
 
-function ruleLine({ action, entry = '', above }: TrafficChange): ReactNode {
+function ruleLine({ action, entry = '', destination = '', above }: TrafficChange): ReactNode {
   const accept = action === 'accept';
-  if (!above) return <Linked text={(place) => t(accept ? 'traffic.change.rule.accept' : 'traffic.change.rule.drop', { client: entry, place })} to="/firewall/rules" place={t('pfb.page.rules')} />;
-  return <Linked text={(place) => t(accept ? 'traffic.change.rule.acceptAbove' : 'traffic.change.rule.dropAbove', { client: entry, place })} to={`/firewall/rules#${encodeURIComponent(above.id ?? '')}`} place={t('traffic.ref.rule', { number: above.number ?? 0, name: above.name ?? '' })} />;
+  const args = { client: entry, destination };
+  if (!above) return <Linked text={(place) => t(accept ? 'traffic.change.rule.accept' : 'traffic.change.rule.drop', { ...args, place })} to="/firewall/rules" place={t('pfb.page.rules')} />;
+  return <Linked text={(place) => t(accept ? 'traffic.change.rule.acceptAbove' : 'traffic.change.rule.dropAbove', { ...args, place })} to={`/firewall/rules#${encodeURIComponent(above.id ?? '')}`} place={t('traffic.ref.rule', { number: above.number ?? 0, name: above.name ?? '' })} />;
 }
 
 // lineOf is the sentence of a change with its link; undefined for one that this page does not know.
@@ -54,9 +55,10 @@ export function TrafficChanges({ result }: { result: TrafficSimulateResponse }) 
   const blocked = result.verdict !== 'accept';
   const lines = changes.map((change) => ({ layer: change.layer, line: lineOf(change) })).filter(({ line }) => line !== undefined);
   // A target that is blocked by its name and by its address takes a change of each.
-  const parts = blocked && changes.some((c) => c.layer === 'dns') ? [lines.filter((l) => l.layer === 'dns'), lines.filter((l) => l.layer !== 'dns')] : [lines];
-  const two = parts.length === 2 && changes.some((c) => c.layer !== 'dns');
-  if (lines.length === 0 || (two && parts.some((part) => part.length === 0))) return null;
+  const two = blocked && changes.some((c) => c.layer === 'dns') && changes.some((c) => c.layer !== 'dns');
+  const dns = two ? lines.filter((l) => l.layer === 'dns') : [];
+  const address = two ? lines.filter((l) => l.layer !== 'dns') : [];
+  if (lines.length === 0 || (two && (dns.length === 0 || address.length === 0))) return null;
   const list = (part: typeof lines) => <ul className="fixed-rules">{part.map(({ line }, index) => <li key={index}><Text size="sm" span>{line}</Text></li>)}</ul>;
   const title = t(blocked ? 'traffic.change.allow' : 'traffic.change.block', { target: result.target });
   return (
@@ -70,8 +72,8 @@ export function TrafficChanges({ result }: { result: TrafficSimulateResponse }) 
           {two ? (
             <>
               <Text size="sm">{t('traffic.change.both')}</Text>
-              <div><Text size="sm" fw={600}>{t('traffic.change.part.name')}</Text>{list(parts[0])}</div>
-              <div><Text size="sm" fw={600}>{t('traffic.change.part.address')}</Text>{list(parts[1])}</div>
+              <div><Text size="sm" fw={600}>{t('traffic.change.part.name')}</Text>{list(dns)}</div>
+              <div><Text size="sm" fw={600}>{t('traffic.change.part.address')}</Text>{list(address)}</div>
             </>
           ) : list(lines)}
           <Text size="sm" c="dimmed">{t(changes.some((c) => c.layer !== 'rules') ? 'traffic.change.waitsForUpdate' : 'traffic.change.waits')}</Text>

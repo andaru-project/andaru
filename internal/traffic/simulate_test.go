@@ -150,7 +150,7 @@ func baseConfig() map[string]any {
 
 func sim(t *testing.T, cfg map[string]any, req traffic.Request, inOpts ...func(*traffic.Input)) traffic.Response {
 	t.Helper()
-	in := traffic.Input{Declaration: mustJSON(t, cfg)}
+	in := traffic.Input{Declaration: mustJSON(t, cfg), SuggestChanges: true}
 	for _, fn := range inOpts {
 		fn(&in)
 	}
