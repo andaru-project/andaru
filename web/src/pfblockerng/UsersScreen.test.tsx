@@ -12,8 +12,9 @@ const noah = { id: 'pus_noah', name: 'Noah', identifiers: ['192.0.2.20'] };
 const children = { id: 'pug_children', name: 'Children', description: 'School', users: ['pus_emma'], networks: ['10.5.0.0/24'], aliases: ['adr_tablets'] };
 const guests = { id: 'pug_guests', name: 'Guests' };
 const list = (...items: object[]) => ({ state: 'saved', savedVersion: '5', items: items.map((value) => ({ value, version: '5' })) });
-// Noah has the phone by its address. The laptop also has an old lease.
-const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }], v6: [] };
+// Noah has the phone by its address. The laptop also has an old lease, as does the tablet: one whose address is Noah's now.
+const leases = { v4: [{ segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:03', hostname: 'noahs-phone', state: 'active' }, { segment: 's', address: '192.0.2.99', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'expired' }, { segment: 's', address: '192.0.2.31', mac: '02:00:00:aa:bb:02', hostname: 'noahs-laptop', state: 'active' }, { segment: 's', address: '192.0.2.10', mac: '02:00:00:aa:bb:01', hostname: 'emmas-phone', state: 'active' }, { segment: 's', address: '192.0.2.20', mac: '02:00:00:aa:bb:04', hostname: 'tablet', state: 'released' }, { segment: 's', address: '192.0.2.32', mac: '02:00:00:aa:bb:04', hostname: '', state: 'active' }],
+  v6: [{ segment: 's', type: 'address', address: '2001:db8::31', duid: '00', mac: '02:00:00:aa:bb:02', hostname: '', state: 'active' }] };
 const users = '/api/v1/config/pfblockerng/users';
 const groups = '/api/v1/config/pfblockerng/userGroups';
 const changes = '/api/v1/config/changes';
@@ -73,7 +74,8 @@ it('suggests no device that another user has', async () => {
   show();
   await user.click(await screen.findByRole('button', { name: 'Add user' }));
   await user.click(await screen.findByRole('combobox', { name: /Addresses/ }));
-  expect(await screen.findByRole('option', { name: /noahs-laptop/ })).toHaveTextContent('02:00:00:aa:bb:02 · 192.0.2.31, 192.0.2.99');
+  expect(await screen.findByRole('option', { name: /noahs-laptop/ })).toHaveTextContent('02:00:00:aa:bb:02 · 192.0.2.31, 2001:db8::31');
+  expect(screen.getByRole('option', { name: /tablet/ })).toHaveTextContent('02:00:00:aa:bb:04 · 192.0.2.32');
   expect(screen.queryByRole('option', { name: /emmas-phone/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: /noahs-phone/ })).not.toBeInTheDocument();
 });
@@ -94,8 +96,8 @@ async function addLiam(user: ReturnType<typeof userEvent.setup>, typed: string) 
 it.each([
   ['addresses with a comma and a space between them', '192.0.2.30, 192.0.2.31', ['192.0.2.30', '192.0.2.31']],
   ['a comma at the end', '192.0.2.30, ', ['192.0.2.30']],
-  ['the name of a device', 'noahs-laptop', ['02:00:00:aa:bb:02']],
-  ['a name that no one device has', 'nowhere', ['nowhere']],
+  ['the name of a device', 'Noahs-laptop', ['02:00:00:aa:bb:02']],
+  ['a part of a name', 'laptop', ['laptop']],
 ])('takes %s', async (_, typed, identifiers) => {
   const user = userEvent.setup();
   const { fetch, onSaved } = show({ [`POST ${changes}`]: () => jsonResponse(200, { savedVersion: '6' }) });
@@ -189,9 +191,9 @@ it('opens the editor of a user for someone who may not see the leases', async ()
   expect(fetch.mock.calls.map(([path]) => path)).not.toContain('/api/v1/status/leases');
 });
 
-it('adds a user group, and offers it no address range', async () => {
+it('adds a user group, and keeps the address range that is refused', async () => {
   const user = userEvent.setup();
-  const { fetch, onSaved } = show({ [`POST ${groups}`]: () => jsonResponse(201, { value: guests, version: '6' }), '/api/v1/config/aliases/search': { items: [] } });
+  const { fetch, onSaved } = show({ [`POST ${groups}`]: (init) => (String(init?.body).includes('10.0.0.3') ? refusal({ path: '/networks/1', message: 'Expected an IP address or a network.' })() : jsonResponse(201, { value: guests, version: '6' })), '/api/v1/config/aliases/search': { items: [] } });
   await user.click(await screen.findByRole('button', { name: 'Add user group' }));
   const panel = await screen.findByRole('dialog', { name: 'Add user group' });
   await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
@@ -200,13 +202,15 @@ it('adds a user group, and offers it no address range', async () => {
   await user.click(within(panel).getByRole('combobox', { name: 'Users' }));
   await user.click(await screen.findByRole('option', { name: 'Noah' }));
   const members = within(panel).getByRole('combobox', { name: /networks and aliases/ });
-  await user.type(members, '10.0.0.1-10.0.0.9');
-  expect(await screen.findByText('Enter an IP address or a network, or search for an alias.')).toBeInTheDocument();
-  await user.clear(members);
   await user.type(members, '10.0.0.1{Enter}');
+  await user.type(members, '10.0.0.3-10.0.0.9');
+  await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
+  expect(await within(panel).findByText('10.0.0.3-10.0.0.9: Expected an IP address or a network.')).toBeInTheDocument();
+  await user.click(members);
+  await user.keyboard('{Backspace}');
   await user.click(within(panel).getByRole('button', { name: 'Save user group' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
-  expect(sent(fetch, 'POST').map(({ body }) => body)).toEqual([{ name: 'Desk', users: ['pus_noah'], networks: ['10.0.0.1'], aliases: [] }]);
+  expect(sent(fetch, 'POST').slice(1).map(({ body }) => body)).toEqual([{ name: 'Desk', users: ['pus_noah'], networks: ['10.0.0.1'], aliases: [] }]);
 });
 
 it('says what uses a group once the engine refused to delete it', async () => {

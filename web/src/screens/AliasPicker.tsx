@@ -19,7 +19,6 @@ interface AliasSearchBaseProps {
   excludeGroups?: boolean;
   excludeDynamic?: boolean;
   lists?: boolean;
-  excludeRanges?: boolean;
   exclude?: string;
   initialOptions: AliasOption[];
   label: string;
@@ -96,7 +95,6 @@ function useAliasSearch({
   excludeGroups,
   excludeDynamic,
   lists,
-  excludeRanges,
   exclude,
   initialOptions,
   selected,
@@ -113,7 +111,6 @@ function useAliasSearch({
   excludeGroups?: boolean;
   excludeDynamic?: boolean;
   lists?: boolean;
-  excludeRanges?: boolean;
   exclude?: string;
   initialOptions: AliasOption[];
   selected: string[];
@@ -278,9 +275,8 @@ function useAliasSearch({
     if (!trimmed || (singleSelectedLabel !== undefined && searchValue === singleSelectedLabel)) {
       return [];
     }
-    const literals = parseAliasLiterals(aliasType, trimmed, { family, kind });
-    return excludeRanges ? literals.filter(({ value }) => !value.includes('-')) : literals;
-  }, [searchValue, singleSelectedLabel, aliasType, family, kind, excludeRanges]);
+    return parseAliasLiterals(aliasType, trimmed, { family, kind });
+  }, [searchValue, singleSelectedLabel, aliasType, family, kind]);
 
   const literalByValue = useMemo(() => {
     const map = new Map<string, LiteralOption>();
@@ -402,7 +398,7 @@ function useAliasSearch({
 
 export function AliasMultiSelect(props: AliasMultiSelectProps) {
   const {
-    api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, excludeRanges, exclude, initialOptions, value, onChange,
+    api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, exclude, initialOptions, value, onChange,
     label, description, placeholder, error, clearable, readOnly, nothingFoundMessage, debounceMs,
     onItemsResolved, onSessionLost,
   } = props;
@@ -418,7 +414,6 @@ export function AliasMultiSelect(props: AliasMultiSelectProps) {
     excludeGroups,
     excludeDynamic,
     lists,
-    excludeRanges,
     exclude,
     initialOptions,
     selected: value,
