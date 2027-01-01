@@ -10,6 +10,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/metrics"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // metricsUser is the metrics listener's user, which alone may use metrics.EngineSocket; its group owns the socket.
@@ -55,10 +56,27 @@ func addonMetric(stateDir string, catalog catalogAt, settings func(context.Conte
 	}
 }
 
+// pfbMetrics answers the metrics listener's GET /pfblockerng-metrics with what Core answers now, or 502.
+func pfbMetrics(core pfblockerng.Client) http.HandlerFunc {
+	var failed lastError
+	return func(w http.ResponseWriter, r *http.Request) {
+		text, err := core.Metrics(r.Context())
+		if failed.news(err) {
+			slog.WarnContext(r.Context(), "pfBlockerNG's metrics cannot be read", "error", err)
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(text)
+	}
+}
+
 // metricsLookups are the routes the metrics listener's EngineClient asks for.
-func metricsLookups(metric, resources http.Handler) *http.ServeMux {
+func metricsLookups(metric, resources, pfb http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /addon-metric", metric)
 	mux.Handle("GET /addon-resources", resources)
+	mux.Handle("GET /pfblockerng-metrics", pfb)
 	return mux
 }

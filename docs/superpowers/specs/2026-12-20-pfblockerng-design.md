@@ -778,8 +778,10 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - Core writes firewall entries to the `firewall` journal namespace and DNS entries to a new `dns` namespace, as designed
   in [log spaces](2026-12-19-log-spaces-design.md). The Logs page and the forwarding read both.
 - The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
-- The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
-  node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
+- The metrics listener adds pfBlockerNG's metrics to `/metrics`, as it is a part of the firewall (owner, 2026-12-31). The
+  engine asks Core on each scrape. When Core does not answer, node_exporter's are served alone, and with node
+  metrics off the answer is 502. The unit list of node_exporter's systemd collector gets both services then: it is a
+  text of its own in the rendered files.
 - A program that a check finds down, and another at least 30 s later still does, although a list is on or pfB-DNS answers DNS, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - **Lists and feeds that fail** are one notification, with a line for each list or feed that names it, its

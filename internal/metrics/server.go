@@ -1,11 +1,13 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"errors"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -192,21 +194,26 @@ func stop(server *http.Server, log *slog.Logger) {
 	}
 }
 
-// Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); and the
-// running add-ons' metrics, which engine names on each request. Every path asks for the configured credential.
+// Handler answers GET and HEAD on /; /metrics, which is pfBlockerNG's metrics, after those of nodeExporter (host:port) with
+// node metrics on; and the running add-ons' metrics, which engine names on each request. Every path asks for
+// the configured credential.
 func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger) http.Handler {
 	// A GET pattern also answers HEAD; other methods get 405 with Allow.
 	mux := http.NewServeMux()
 	index := "Andaru metrics\n"
+	pfb := logged(engine.PfBlockerNG, "pfBlockerNG", log)
 	if config.NodeExporter {
-		mux.Handle("GET /metrics", nodeProxy(nodeExporter, log))
-		index += "/metrics  the host's metrics, from node_exporter\n"
+		mux.Handle("GET /metrics", nodeProxy(nodeExporter, pfb, log))
+		index += "/metrics  the host's metrics, from node_exporter, and pfBlockerNG's\n"
+	} else {
+		mux.Handle("GET /metrics", figures(pfb, "pfBlockerNG"))
+		index += "/metrics  pfBlockerNG's metrics\n"
 	}
 	addons := addonProxy(engine, log)
 	mux.Handle("GET /addons/{slug}/metrics", addons)
 	mux.Handle("GET /addons/{slug}/metrics/{name}", addons)
 	index += "/addons/SLUG/metrics[/NAME]  a running add-on's metrics, its default one without NAME\n"
-	mux.Handle("GET /addons/metrics", addonResources(engine, log))
+	mux.Handle("GET /addons/metrics", figures(logged(engine.Resources, "the engine", log), "the engine"))
 	index += "/addons/metrics  every add-on's CPU, memory, I/O, pressure, task and network figures\n"
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -215,12 +222,40 @@ func Handler(config Config, nodeExporter string, engine Engine, log *slog.Logger
 	return authenticate(config.Auth, mux, log)
 }
 
-// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters).
-func nodeProxy(address string, log *slog.Logger) http.Handler {
+// nodeProxy proxies to node_exporter at address, keeping the request's query (collect[] filters), and adds what pfb
+// answers, pfBlockerNG's metrics, to its answer. When pfBlockerNG has not answered pfBlockerNGWait after the scrape came,
+// node_exporter's are served alone: its systemd collector says whether the service runs.
+func nodeProxy(address string, pfb func(context.Context) ([]byte, error), log *slog.Logger) http.Handler {
 	transport := proxyTransport()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := time.Now().Add(pfBlockerNGWait) // node_exporter's time counts too: the scraper waits for both
 		target := &url.URL{Scheme: "http", Host: address, Path: "/metrics", RawQuery: r.URL.RawQuery}
-		proxy(target, transport, "node_exporter", log).ServeHTTP(w, r)
+		p := proxy(target, transport, "node_exporter", log)
+		rewrite := p.Rewrite
+		p.Rewrite = func(r *httputil.ProxyRequest) {
+			rewrite(r)
+			// Text can be added only to an answer in the text format that is not compressed.
+			r.Out.Header.Set("Accept", textFormat)
+			r.Out.Header.Set("Accept-Encoding", "identity")
+		}
+		p.ModifyResponse = func(node *http.Response) error {
+			if node.StatusCode != http.StatusOK {
+				return nil
+			}
+			ctx, cancel := context.WithDeadline(r.Context(), limit)
+			defer cancel()
+			text, err := pfb(ctx)
+			if err != nil {
+				return nil
+			}
+			node.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(node.Body, bytes.NewReader(text)), node.Body}
+			node.Header.Del("Content-Length")
+			return nil
+		}
+		p.ServeHTTP(w, r)
 	})
 }
 
@@ -233,7 +268,7 @@ func proxyTransport() *http.Transport {
 }
 
 // proxy streams target's answer, without the scraper's credential; 502 when who does not answer.
-func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.Logger) http.Handler {
+func proxy(target *url.URL, transport http.RoundTripper, who string, log *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL, r.Out.Host = target, ""

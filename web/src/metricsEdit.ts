@@ -171,9 +171,9 @@ export function urlParts(url: string): string[] {
   return url.match(/[^/]*\/+|[^/]+$/g) ?? [''];
 }
 
-// metricsUrls are the node metrics URLs that answer for a saved listener.
+// metricsUrls are the URLs of the firewall's own metrics that answer for a saved listener.
 export function metricsUrls(value: MetricsService | null | undefined, segments: Segment[], vips: VirtualAddress[]): string[] {
-  return value?.nodeExporter ? metricsOrigins(value, segments, vips).map((o) => `${o}/metrics`) : [];
+  return metricsOrigins(value, segments, vips).map((o) => `${o}/metrics`);
 }
 
 // addonMetricPath is the listener's path of an add-on's declared metric: its default one, named /, has no name.

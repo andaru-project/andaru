@@ -121,11 +121,10 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const vips = allVips.filter((v) => isSingleVirtualAddress(v) || listed('virtualAddresses').includes(v.id));
   const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
 
-  const serving = Boolean(saved?.enabled && saved.nodeExporter);
   const urls = metricsUrls(saved, segments, allVips);
-  // Add-on metrics are served whenever the listener is enabled, so its run-time addresses answer then too.
+  // The listener's run-time addresses answer whenever it is enabled.
   const dynamicSegments = saved?.enabled ? runtimeSegments(saved, segments) : [];
-  // Add-on URLs name the first fixed host only: the node URLs above list every host, and the paths are the same on each.
+  // Add-on URLs name the first fixed host only: the URLs of /metrics above list every host, and the paths are the same on each.
   const origins = metricsOrigins(saved, segments, allVips);
   const origin = origins[0] ?? '';
   // Installed add-ons with declared metrics; odd entries (no slug, no metric name) are left out.
@@ -386,8 +385,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
             <Title order={3} size="h5" id="metrics-urls">{t('metrics.urls.title')}</Title>
             <Text size="xs" c="dimmed">{t('metrics.urls.help')}</Text>
             {!saved?.enabled ? <Text size="sm" c="dimmed">{t('metrics.urls.disabled')}</Text>
-              : !serving ? <Text size="sm" c="dimmed">{t('metrics.urls.nothing')}</Text>
-                : urls.map((url) => <UrlRow key={url} url={url} />)}
+              : (origin ? urls : ['/metrics']).map((url) => <UrlRow key={url} url={url} />)}
             {saved?.enabled && !origin && <Text size="sm" c="dimmed">{t('metrics.urls.none')}</Text>}
             {dynamicSegments.length > 0 && (
               <>
