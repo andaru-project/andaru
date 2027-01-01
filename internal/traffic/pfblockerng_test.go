@@ -837,3 +837,76 @@ func TestExtraSimulatorEdgeCases(t *testing.T) {
 		t.Fatalf("routing.unreachable must supply label param: %+v", step)
 	}
 }
+
+// CrowdSec's bans stand after what a Permit group lets through the firewall and ahead of every Deny group, in both directions.
+func TestCrowdSec(t *testing.T) {
+	group := func(id, name, action string) map[string]any {
+		return map[string]any{"id": id, "name": name, "enabled": true, "family": "ipv4", "action": action, "inbound": map[string]any{}, "outbound": map[string]any{},
+			"entries": []any{map[string]any{"kind": "feed", "ref": "fed_1", "enabled": true}}}
+	}
+	withCrowdSec := func(url, place string, lists ...any) map[string]any {
+		cfg := pfbConfig(place, lists)
+		cfg["pfblockerng"].(map[string]any)["ipSettings"].(map[string]any)["crowdsec"] = map[string]any{"enabled": true, "url": url, "key": map[string]any{"secret": "ck", "version": "1"}}
+		return cfg
+	}
+	const url = "http://192.0.2.10:8080"
+	cfg := withCrowdSec(url, "listsFirst", group("ipl_bad", "BadIPs", "deny"), group("ipl_good", "Trusted", "permit"))
+	held := func(address string, tables ...string) *fakeCore {
+		a := netip.MustParseAddr(address)
+		l := pfblockerng.ListedAddress{Address: a}
+		for _, table := range tables {
+			l.Sets = append(l.Sets, pfblockerng.ListedSet{Table: table, State: pfblockerng.SetHeld, Entry: address})
+		}
+		return &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{a: l}}
+	}
+	request := func(mode traffic.Mode, segment, protocol, from, to string, port int) traffic.Request {
+		return traffic.Request{Mode: mode, IngressSegmentID: segment, Protocol: traffic.Protocol(protocol), SrcIP: from, Destination: to, DstPort: &port}
+	}
+	out := request(traffic.ModeLive, "seg_lan", "tcp", "192.168.1.50", "1.1.1.1", 443)
+	saved := request(traffic.ModeSaved, "seg_lan", "tcp", "192.168.1.50", "1.1.1.1", 443)
+	both := []string{"pfB_BadIPs_v4", "crowdsec_v4"}
+	for _, tc := range []struct {
+		name    string
+		cfg     map[string]any
+		live    map[string]any
+		req     traffic.Request
+		core    *fakeCore
+		verdict traffic.Verdict
+		code    string
+		by      string
+	}{
+		{"out, TCP", cfg, nil, out, held("1.1.1.1", both...), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"out, UDP", cfg, nil, request(traffic.ModeLive, "seg_lan", "udp", "192.168.1.50", "1.1.1.1", 53), held("1.1.1.1", both...), traffic.VerdictReject, "filter.crowdsecOutbound", "crowdsec"},
+		{"in", cfg, nil, request(traffic.ModeLive, "seg_wan", "tcp", "1.1.1.1", "203.0.113.2", 443), held("1.1.1.1", both...), traffic.VerdictDrop, "filter.crowdsecInbound", "crowdsec"},
+		{"a Permit group has it too", cfg, nil, out, held("1.1.1.1", append(both, "pfB_Trusted_v4")...), traffic.VerdictAccept, "filter.pfbPermit", "ipl_good"},
+		{"no ban", cfg, nil, out, held("1.1.1.1", "pfB_BadIPs_v4"), traffic.VerdictReject, "filter.pfbDenyOutboundRst", "ipl_bad"},
+		{"without a group", withCrowdSec(url, "listsFirst"), nil, out, held("1.1.1.1", "crowdsec_v4"), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"own rules first", withCrowdSec(url, "ownFirst"), nil, out, held("1.1.1.1", "crowdsec_v4"), traffic.VerdictAccept, "filter.rule", "rul_lan_out"},
+		{"Core cannot tell", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{listed: map[netip.Addr]pfblockerng.ListedAddress{netip.MustParseAddr("1.1.1.1"): {
+			Sets: []pfblockerng.ListedSet{{Table: "crowdsec_v4", State: pfblockerng.SetUnknown, Reason: pfblockerng.SetReasonNotLoaded}}}}}, traffic.VerdictUnknown, "unknown.setsUnknown", "crowdsec"},
+		// Without a group no Update runs, so Core has no sets of groups and its settings file waits for one. CrowdSec needs none.
+		{"no Update yet", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{updateState: pfblockerng.UpdateState{PendingApply: true}, listed: map[netip.Addr]pfblockerng.ListedAddress{netip.MustParseAddr("1.1.1.1"): {
+			SetsUnknown: true, Sets: []pfblockerng.ListedSet{{Table: "crowdsec_v4", State: pfblockerng.SetHeld, Entry: "1.1.1.1"}}}}}, traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"IPv6", cfg, nil, request(traffic.ModeLive, "seg_lan", "tcp", "2001:db8:1::50", "2606:4700:4700::1111", 443), held("2606:4700:4700::1111", "crowdsec_v6"), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"Core does not answer", withCrowdSec(url, "listsFirst"), nil, out, &fakeCore{updateErr: errors.New("refused")}, traffic.VerdictUnknown, "unknown.coreUnavailable", "crowdsec"},
+		{"saved as it runs", cfg, cfg, saved, held("1.1.1.1", "crowdsec_v4"), traffic.VerdictReject, "filter.crowdsecOutboundRst", "crowdsec"},
+		{"saved with another server", withCrowdSec(url, "listsFirst"), withCrowdSec("http://192.0.2.11:8080", "listsFirst"), saved, held("1.1.1.1"), traffic.VerdictUnknown, "unknown.savedDiffers", "crowdsec"},
+		{"saved, and off where it runs", withCrowdSec(url, "listsFirst"), pfbConfig("listsFirst", nil), saved, held("1.1.1.1"), traffic.VerdictUnknown, "unknown.savedDiffers", "crowdsec"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sim(t, tc.cfg, tc.req, func(in *traffic.Input) {
+				in.Core = tc.core
+				if tc.live != nil {
+					in.LiveDeclaration = mustJSON(t, tc.live)
+				}
+			})
+			step := findStep(r, traffic.StageFilter)
+			if r.Verdict != tc.verdict || step == nil || step.Code != tc.code || step.Ref == nil || step.Ref.ID != tc.by {
+				t.Errorf("%s, %+v\nwant %s, %s by %s", r.Verdict, step, tc.verdict, tc.code, tc.by)
+			}
+			if tc.by == "crowdsec" && step != nil && step.Ref != nil && step.Ref.Collection != "pfblockerng.crowdsec" {
+				t.Errorf("decided by %+v", step.Ref)
+			}
+		})
+	}
+}

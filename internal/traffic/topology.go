@@ -694,7 +694,9 @@ func (sc *simContext) holdsPfb(table string, a netip.Addr) fwsim.Holding {
 	if sc.core.updateErr != nil {
 		return fwsim.Holding{Is: fwsim.Maybe, Why: whyCoreUnavailable}
 	}
-	if sc.core.updateState.PendingApply {
+	// What an Update still has to do says nothing of CrowdSec's sets: their server fills them.
+	byUpdate := sc.pfbByTable[table].ID != pfblockerng.CrowdSecID
+	if byUpdate && sc.core.updateState.PendingApply {
 		return fwsim.Holding{Is: fwsim.Maybe, Why: whyUpdatePending}
 	}
 
@@ -712,7 +714,7 @@ func (sc *simContext) holdsPfb(table string, a netip.Addr) fwsim.Holding {
 		listed = res[0]
 		sc.core.listed[unmapped] = listed
 	}
-	if listed.SetsUnknown {
+	if byUpdate && listed.SetsUnknown {
 		return fwsim.Holding{Is: fwsim.Maybe, Why: whySetsUnknown}
 	}
 	for _, s := range listed.Sets {

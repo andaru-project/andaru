@@ -83,11 +83,15 @@ func CombinedTable(class string, family int) string {
 
 // UnchangedTables returns the firewall table names whose Core-defining inputs are identical
 // between s (saved) and live. Any difference in global ingest/policy/extras/hooks/scripts/secrets
-// invalidates all tables so the simulator never treats stale live sets as authoritative.
+// invalidates all tables but CrowdSec's, so the simulator never treats stale live sets as authoritative.
 func (s *Settings) UnchangedTables(live *Settings) map[string]bool {
 	out := map[string]bool{}
 	if s == nil || live == nil {
 		return out
+	}
+	// CrowdSec's sets come from its server alone.
+	if s.CrowdSec() && live.CrowdSec() && *s.IPSettings.CrowdSec == *live.IPSettings.CrowdSec {
+		out[CrowdSecTable(4)], out[CrowdSecTable(6)] = true, true
 	}
 	if globalSetKey(s) != globalSetKey(live) {
 		return out
