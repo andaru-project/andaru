@@ -83,6 +83,7 @@ Describe 'signing an image'
       TOKEN=t GITHUB_ACTOR=a GITHUB_OUTPUT="$dir/out" sh "$dir/run") 2>"$dir/error"
     status=$?
     grep -E 'manifest add|cosign (sign|verify)' "$dir/calls" | sed 's/ --[^ ]*\( env:[^ ]*\| image\/[^ ]*\)\{0,1\}//g'
+    cat "$dir/out" 2>/dev/null
     rm -rf "$dir"
     return "$status"
   }
@@ -94,16 +95,26 @@ podman manifest add andaru:index docker://andaru@sha256:b
 cosign sign andaru@sha256:index
 cosign verify andaru@sha256:index
 cosign verify andaru@sha256:a
-cosign verify andaru@sha256:b"
+cosign verify andaru@sha256:b
+digest=sha256:index"
   End
 
   It "does the same for Netplane's two images"
     When call sign netplane-sign NETPLANE_AMD64=sha256:a NETPLANE_ARM64=sha256:b NETPLANE_HA_AMD64=sha256:c NETPLANE_HA_ARM64=sha256:d
-    The line 1 of output should equal 'podman manifest add netplane:index docker://netplane@sha256:a'
-    The line 2 of output should equal 'podman manifest add netplane:index docker://netplane@sha256:b'
-    The line 7 of output should equal 'podman manifest add netplane-ha:index docker://ha@sha256:c'
-    The line 8 of output should equal 'podman manifest add netplane-ha:index docker://ha@sha256:d'
-    The line 12 of output should equal 'cosign verify ha@sha256:d'
+    The output should equal "podman manifest add netplane:index docker://netplane@sha256:a
+podman manifest add netplane:index docker://netplane@sha256:b
+cosign sign netplane@sha256:index
+cosign verify netplane@sha256:index
+cosign verify netplane@sha256:a
+cosign verify netplane@sha256:b
+podman manifest add netplane-ha:index docker://ha@sha256:c
+podman manifest add netplane-ha:index docker://ha@sha256:d
+cosign sign ha@sha256:index
+cosign verify ha@sha256:index
+cosign verify ha@sha256:c
+cosign verify ha@sha256:d
+netplane=sha256:index
+netplane-ha=sha256:index"
   End
 
   Describe 'without a digest'
@@ -157,14 +168,22 @@ Describe "a job that takes another job's files"
     sources) sums=$(grep 'SOURCES\.txt$' "$dir/all") ;;
     *) sums=$(cat "$dir/all") ;;
     esac
+    # A prerelease has no source archives.
+    [ "${prerelease:-false}" = false ] || { rm -r "$dir/files/sources"; sums=$(grep -v sources "$dir/all"); }
     [ -z "${4:-}" ] || echo changed >"$dir/$4"
     printf '#!/bin/sh\necho reached >"%s/reached"\nexit 1\n' "$dir" >"$dir/bin/$3"
     chmod +x "$dir/bin/$3"
-    (cd "$root" && env PATH="$dir/bin:$PATH" RUNNER_TEMP="$dir" GITHUB_WORKSPACE="$root" VERSION=$version PRERELEASE=false FS=xfs \
+    (cd "$root" && env PATH="$dir/bin:$PATH" RUNNER_TEMP="$dir" GITHUB_WORKSPACE="$root" VERSION=$version PRERELEASE="${prerelease:-false}" FS=xfs \
       SUMS="$sums" sh "$dir/run") >/dev/null 2>"$dir/error"
     if [ -e "$dir/reached" ]; then echo reached; else grep -o 'not those that their jobs made' "$dir/error"; fi
     rm -rf "$dir"
   }
+
+  It 'publishes a prerelease without source archives'
+    prerelease=true
+    When call taken publish 'name: Sum and sign' cosign
+    The output should equal reached
+  End
 
   Parameters
     gate    'name: Install and use the ISO'  sudo   iso/andaru-1.2.3-x86_64.iso
@@ -182,5 +201,18 @@ Describe "a job that takes another job's files"
   It "stops at a changed file ($1, $4)"
     When call taken "$1" "$2" "$3" "$4"
     The output should equal 'not those that their jobs made'
+  End
+End
+
+Describe 'an output of a job that runs once per architecture'
+  # Prints each such output that the job of another architecture can set, too.
+  shared() {
+    grep -E '^      [a-z-]*(amd64|arm64|x86_64|aarch64): ' "${SHELLSPEC_PROJECT_ROOT:-$PWD}/.github/workflows/release.yml" |
+      sed -E "/^ *[a-z-]*(amd64|arm64|x86_64|aarch64): \\$\{\{ matrix\.(arch|iso) == '\1' && /d"
+  }
+
+  It 'is set by the job of its architecture only'
+    When call shared
+    The output should equal ''
   End
 End

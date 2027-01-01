@@ -101,10 +101,10 @@ jobs:
       contents: read
       packages: write
     # What a later job signs or publishes comes from the outputs of the job that made it: every job of a run can replace
-    # another's artifact, but not its outputs. Each architecture sets its own.
+    # another's artifact, but not its outputs. The jobs of a matrix share them, so each may set only its architecture's.
     outputs:
-      amd64: ${{ steps.push.outputs.amd64 }}
-      arm64: ${{ steps.push.outputs.arm64 }}
+      amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.amd64 || '' }}
+      arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.arm64 || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -360,12 +360,12 @@ jobs:
       contents: read
       packages: write
     outputs:
-      netplane-amd64: ${{ steps.push.outputs.netplane-amd64 }}
-      netplane-arm64: ${{ steps.push.outputs.netplane-arm64 }}
-      netplane-ha-amd64: ${{ steps.push.outputs.netplane-ha-amd64 }}
-      netplane-ha-arm64: ${{ steps.push.outputs.netplane-ha-arm64 }}
-      files-amd64: ${{ steps.files.outputs.files-amd64 }}
-      files-arm64: ${{ steps.files.outputs.files-arm64 }}
+      netplane-amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.netplane-amd64 || '' }}
+      netplane-arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.netplane-arm64 || '' }}
+      netplane-ha-amd64: ${{ matrix.arch == 'amd64' && steps.push.outputs.netplane-ha-amd64 || '' }}
+      netplane-ha-arm64: ${{ matrix.arch == 'arm64' && steps.push.outputs.netplane-ha-arm64 || '' }}
+      files-amd64: ${{ matrix.arch == 'amd64' && steps.files.outputs.files-amd64 || '' }}
+      files-arm64: ${{ matrix.arch == 'arm64' && steps.files.outputs.files-arm64 || '' }}
     strategy:
       fail-fast: true
       matrix:
@@ -505,10 +505,10 @@ jobs:
       contents: read
       packages: read
     outputs:
-      iso-x86_64: ${{ steps.build.outputs.iso-x86_64 }}
-      iso-aarch64: ${{ steps.build.outputs.iso-aarch64 }}
-      notice-x86_64: ${{ steps.build.outputs.notice-x86_64 }}
-      notice-aarch64: ${{ steps.build.outputs.notice-aarch64 }}
+      iso-x86_64: ${{ matrix.iso == 'x86_64' && steps.build.outputs.iso-x86_64 || '' }}
+      iso-aarch64: ${{ matrix.iso == 'aarch64' && steps.build.outputs.iso-aarch64 || '' }}
+      notice-x86_64: ${{ matrix.iso == 'x86_64' && steps.build.outputs.notice-x86_64 || '' }}
+      notice-aarch64: ${{ matrix.iso == 'aarch64' && steps.build.outputs.notice-aarch64 || '' }}
     strategy:
       fail-fast: false
       matrix:
