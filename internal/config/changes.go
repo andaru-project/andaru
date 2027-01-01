@@ -1824,7 +1824,7 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 						i = op
 						path = input.path(op, fmt.Sprintf("/identifiers/%d", j), true)
 						m := msg.New(pfblockerngIdentifierTaken).With(map[string]any{"user": existing.Name})
-						detail.Message, detail.Params = m.Error(), m.Params
+						detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 					}
 				}
 			}
