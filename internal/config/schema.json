@@ -11098,12 +11098,13 @@
       "properties": {
         "kind": {
           "enum": [
-            "feed"
+            "feed",
+            "category"
           ]
         },
         "ref": {
-          "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$",
-          "type": "string"
+          "type": "string",
+          "maxLength": 64
         },
         "enabled": {
           "type": "boolean"
@@ -11122,7 +11123,28 @@
         "enabled",
         "action"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "feed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ref": {
+            "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "ref": {
+            "pattern": "^ut1/[a-z0-9_]{1,60}$"
+          }
+        }
+      }
     },
     "pfbDNSListFields": {
       "allOf": [
@@ -11436,6 +11458,20 @@
             "apex",
             "ignore"
           ]
+        },
+        "categories": {
+          "enum": [
+            "never",
+            "1h",
+            "2h",
+            "3h",
+            "4h",
+            "6h",
+            "8h",
+            "12h",
+            "daily",
+            "weekly"
+          ]
         }
       },
       "required": [
@@ -11457,7 +11493,8 @@
         "sharedSuffixes",
         "allowSharedSuffixes",
         "feedsAtPublicSuffixes",
-        "feedsAtSharedSuffixes"
+        "feedsAtSharedSuffixes",
+        "categories"
       ],
       "additionalProperties": false
     },

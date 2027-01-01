@@ -138,7 +138,7 @@ type pfbFailureView struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Family string `json:"family"`
-	// Refs are the country codes or AS numbers that failed, when it is they.
+	// Refs are the country codes, AS numbers or categories that failed, when it is they.
 	Refs   []string   `json:"refs,omitempty"`
 	Since  *time.Time `json:"since"`
 	Reason *msg.Error `json:"reason"`

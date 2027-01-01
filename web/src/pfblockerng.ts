@@ -167,11 +167,11 @@ export interface PfbStatus {
 }
 
 export interface PfbFailure {
-  kind: 'list' | 'combined' | 'feed' | 'country' | 'asn' | 'shared';
+  kind: 'list' | 'combined' | 'feed' | 'country' | 'asn' | 'category' | 'shared';
   id: string;
   name: string;
   family: PfbFamily | 'dns' | '';
-  // The country codes or AS numbers that failed, when it is they.
+  // The country codes, AS numbers or categories that failed, when it is they.
   refs?: string[];
   since: string | null;
   reason: EngineMessage | null;

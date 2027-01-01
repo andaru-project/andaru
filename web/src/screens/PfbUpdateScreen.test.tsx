@@ -141,7 +141,7 @@ describe('PfbUpdateScreen', () => {
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByRole('radio', { name: /^Scheduled feeds/ })).toBeChecked();
-    for (const name of [/^Scheduled feeds/, /^All feeds$/, /^All feeds and country data/, /^Process again/]) {
+    for (const name of [/^Scheduled feeds/, /^All feeds$/, /^All downloadable data/, /^Process again/]) {
       fireEvent.click(await screen.findByRole('radio', { name }));
       const start = screen.getByRole('button', { name: 'Start Update' });
       await waitFor(() => expect(start).toBeEnabled());
@@ -216,12 +216,14 @@ describe('PfbUpdateScreen', () => {
     expect(screen.queryByRole('link', { name: 'Feed drop (IPv4)' })).toBeNull();
   });
 
-  it('names the countries and AS numbers that failed', async () => {
-    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }] } });
+  it('names the countries, AS numbers and categories that failed', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], kind: 'country', id: '', name: '', refs: ['DE', 'BR'] }, { ...status.failures[0], kind: 'asn', id: '', name: '', family: 'ipv6', refs: ['AS64496'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/adult', 'ut1/press'] }, { ...status.failures[0], kind: 'category', id: '', name: '', family: 'dns', refs: ['ut1/gone'] }] } });
     renderUpdate();
     expect(await screen.findByText('Brazil and Germany (IPv4)')).toBeInTheDocument();
     expect(screen.getByText('AS64496 (IPv6)')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Brazil|AS64496/ })).toBeNull();
+    expect(screen.getByText('Categories adult and press (DNS)')).toBeInTheDocument();
+    expect(screen.getByText('Category gone (DNS)')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Brazil|AS64496|adult/ })).toBeNull();
   });
 
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {

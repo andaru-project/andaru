@@ -6333,7 +6333,6 @@
   "pfb.update.failures.one": "{count} falha",
   "pfb.update.failures.other": "{count} falhas",
   "pfb.update.kind": "Tipo de atualização",
-  "pfb.update.kind.all": "Todos os feeds e dados de países",
   "pfb.update.kind.feeds": "Todos os feeds",
   "pfb.update.kind.feeds.help": "Também baixa feeds definidos como Download único ou Nunca.",
   "pfb.update.kind.parse": "Processar novamente",

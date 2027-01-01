@@ -6333,7 +6333,6 @@
   "pfb.update.failures.one": "{count} échec",
   "pfb.update.failures.other": "{count} échecs",
   "pfb.update.kind": "Type de mise à jour",
-  "pfb.update.kind.all": "Toutes les listes et les données de pays",
   "pfb.update.kind.feeds": "Toutes les listes",
   "pfb.update.kind.feeds.help": "Télécharge aussi les listes réglées sur Téléchargement unique ou Jamais.",
   "pfb.update.kind.parse": "Traiter à nouveau",

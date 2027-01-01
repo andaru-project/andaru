@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"reflect"
 	"strconv"
 	"strings"
@@ -368,7 +369,7 @@ func (n *notices) state(ctx context.Context) {
 }
 
 // pfbListLines are a line for each list or feed that failed, with its first reason, as many as a notification takes: the last
-// one then has the number of the others. Countries or AS numbers that failed alike are one line, and data that the lists share
+// one then has the number of the others. Countries, AS numbers or categories that failed alike are one line, and data that the lists share
 // has one for each failure: Failed merged its equal ones before.
 func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 	var failed []pfblockerng.ListFailure
@@ -396,6 +397,14 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 			line = msg.New(noticePfbListsASN).With(map[string]any{"family": family, "count": len(f.Refs), "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedASN:
 			line = msg.New(noticePfbListsNumbers).With(map[string]any{"family": family, "numbers": refs, "reason": f.Reason})
+		case f.Kind == pfblockerng.FailedCategory && many:
+			line = msg.New(noticePfbListsCategoryCount).With(map[string]any{"count": len(f.Refs), "reason": f.Reason})
+		case f.Kind == pfblockerng.FailedCategory:
+			names := make([]string, len(f.Refs))
+			for i, ref := range f.Refs {
+				names[i] = path.Base(ref) // without its provider
+			}
+			line = msg.New(noticePfbListsCategories).With(map[string]any{"count": len(f.Refs), "categories": strings.Join(names, ", "), "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedFeed:
 			line = msg.New(noticePfbListsFeed).With(map[string]any{"family": family, "feed": f.Name, "reason": f.Reason})
 		case f.Kind == pfblockerng.FailedList:

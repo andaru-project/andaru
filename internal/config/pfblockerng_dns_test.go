@@ -22,6 +22,10 @@ func pfbDNSEntryMap(ref, action string) map[string]any {
 	return map[string]any{"kind": "feed", "ref": ref, "enabled": true, "action": action}
 }
 
+func pfbCategoryMap(ref, action string) map[string]any {
+	return with(pfbDNSEntryMap(ref, action), map[string]any{"kind": "category"})
+}
+
 func pfbDNSListMap(fields map[string]any) map[string]any {
 	return with(map[string]any{"id": pfbDNSList1, "name": "Ads", "enabled": true, "entries": []any{pfbDNSEntryMap(pfbNames, "deny")}}, fields)
 }
@@ -50,9 +54,12 @@ func TestPfBlockerNGDNSAccepted(t *testing.T) {
 	got := accepted(t, pfbDNSFixture(t, feeds,
 		pfbDNSListMap(map[string]any{"id": pfbDNSList2, "name": strings.Repeat("a", 64), "entries": []any{pfbDNSEntryMap(pfbTyped, "noAaaa"), pfbDNSEntryMap(pfbNames, "permit")}}),
 		// One feed may be in several lists, and a list that is off may be empty.
-		pfbDNSListMap(nil), pfbDNSListMap(map[string]any{"id": "dnl_00000000-0000-4000-8000-000000000003", "name": "Off", "enabled": false, "entries": nil}))).PfBlockerNG
+		pfbDNSListMap(map[string]any{"entries": []any{pfbDNSEntryMap(pfbNames, "deny"), pfbCategoryMap("ut1/mixed_adult", "permit")}}), pfbDNSListMap(map[string]any{"id": "dnl_00000000-0000-4000-8000-000000000003", "name": "Off", "enabled": false, "entries": nil}))).PfBlockerNG
 	if len(got.DNSLists) != 3 || got.DNSLists[0].ID != pfbDNSList2 || got.DNSLists[0].Entries[0] != (pfbDNSEntry{"feed", pfbTyped, true, "noAaaa"}) {
 		t.Fatalf("the lists or their entries are in another order: %+v", got.DNSLists)
+	}
+	if e := got.DNSLists[1].Entries; len(e) != 2 || e[1] != (pfbDNSEntry{"category", "ut1/mixed_adult", true, "permit"}) {
+		t.Fatalf("%+v", e)
 	}
 	if len(got.DNSFeeds) != 2 || got.DNSFeeds[0].ID != pfbNames || got.DNSFeeds[1].Content != "domains" || got.DNSFeeds[0].Family != "" {
 		t.Fatalf("%+v", got.DNSFeeds)
@@ -83,6 +90,11 @@ func TestPfBlockerNGDNSRefused(t *testing.T) {
 		"a feed of IP lists":         {good, entries(pfbDNSEntryMap(pfbFeed4, "deny")), list + "/entries/0/ref", pfblockerngFeedUnknown},
 		"Core's word for an action":  {good, entries(pfbDNSEntryMap(pfbNames, "noaaaa")), list + "/entries/0/action", ""},
 		"a country":                  {good, entries(map[string]any{"kind": "country", "ref": "NL", "enabled": true, "action": "deny"}), list + "/entries/0/kind", ""},
+		"a category twice":           {good, entries(pfbCategoryMap("ut1/adult", "deny"), pfbCategoryMap("ut1/adult", "permit")), list + "/entries/1/ref", pfblockerngEntryTwice},
+		"a category with a hyphen":   {good, entries(pfbCategoryMap("ut1/audio-video", "deny")), list + "/entries/0/ref", ""},
+		"a category of no provider":  {good, entries(pfbCategoryMap("adult", "deny")), list + "/entries/0/ref", ""},
+		"a feed as a category":       {good, entries(pfbCategoryMap(pfbNames, "deny")), list + "/entries/0/ref", ""},
+		"a category as a feed":       {good, entries(pfbDNSEntryMap("ut1/adult", "deny")), list + "/entries/0/ref", ""},
 		"two lists of a name":        {good, []any{pfbDNSListMap(nil), pfbDNSListMap(map[string]any{"id": pfbDNSList2})}, "/pfblockerng/dnsLists/1/name", ""},
 		"the ID of an IP feed":       {[]any{pfbNamesMap(map[string]any{"id": pfbFeed4})}, nil, feed + "/id", fieldIDDuplicate},
 		"two feeds of a name":        {[]any{pfbNamesMap(nil), pfbNamesMap(map[string]any{"id": pfbTyped})}, nil, "/pfblockerng/dnsFeeds/1/name", ""},
@@ -160,7 +172,7 @@ func TestPfBlockerNGDNSChanges(t *testing.T) {
 func pfbDNSSettingsMap(fields map[string]any) map[string]any {
 	return with(map[string]any{"response": "null", "wildcard": false, "tldAllow": false, "top1m": false, "top1mSource": "tranco", "top1mCount": 1000,
 		"idn": "off", "idnMalicious": true, "idnSuspicious": false, "cnameValidation": false, "safeSearch": false, "youtube": "off", "blockDoh": false,
-		"parsing": "ports", "shortRegex": false, "sharedSuffixes": true, "allowSharedSuffixes": false, "feedsAtPublicSuffixes": "honor", "feedsAtSharedSuffixes": "honor"}, fields)
+		"parsing": "ports", "shortRegex": false, "sharedSuffixes": true, "allowSharedSuffixes": false, "feedsAtPublicSuffixes": "honor", "feedsAtSharedSuffixes": "honor", "categories": "daily"}, fields)
 }
 
 func TestPfBlockerNGDNSSettings(t *testing.T) {
@@ -186,6 +198,7 @@ func TestPfBlockerNGDNSSettings(t *testing.T) {
 		"a suffix for TOP1M":      {map[string]any{"top1mTlds": []any{"co.uk"}}, "/top1mTlds/0", ""},
 		"Core's word for a mode":  {map[string]any{"youtube": "Strict"}, "/youtube", ""},
 		"a source with a token":   {map[string]any{"top1mSource": "cloudflare"}, "/top1mSource", ""},
+		"Core's word for a time":  {map[string]any{"categories": "EveryDay"}, "/categories", ""},
 		"no domain":               {map[string]any{"top1mCount": 0}, "/top1mCount", ""},
 	} {
 		t.Run(name, func(t *testing.T) { refusedKey(t, fixture(c.fields), settings+c.path, c.key) })

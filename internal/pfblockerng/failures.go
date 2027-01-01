@@ -21,6 +21,8 @@ const (
 	failedASNStatus    msg.Key = "pfblockerng.failed.asnStatus"
 	failedASNToken     msg.Key = "pfblockerng.failed.asnToken"
 	failedASNNone      msg.Key = "pfblockerng.failed.asnNoData"
+	failedCategories   msg.Key = "pfblockerng.failed.categories"
+	failedCategoryNone msg.Key = "pfblockerng.failed.categoryNoData"
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
 	failedCountryEmpty msg.Key = "pfblockerng.failed.countryEmpty"
 	failedCountryGone  msg.Key = "pfblockerng.failed.countryDatabase"
@@ -101,6 +103,7 @@ var failures = func() map[string]*msg.Error {
 		"proxy_unusable":                                                      msg.New(failedProxy),
 		"feed_redirect_refused":                                               msg.New(failedRedirect),
 		"names_unanswered whois_partial":                                      msg.New(failedResolve),
+		"category_not_in_data":                                                msg.New(failedCategoryNone),
 		"country_not_in_data":                                                 msg.New(failedCountryNone).With(map[string]any{"source": ofCountries}),
 		"asn_not_in_data":                                                     msg.New(failedASNNone),
 		"asn_data_missing":                                                    msg.New(failedASNData).With(map[string]any{"source": ofASNs}),
@@ -232,6 +235,9 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 			return msg.New(failedASNStatus).With(map[string]any{"status": status})
 		}
 	}
+	if strings.HasPrefix(resource, categoriesDownload) {
+		return msg.New(failedCategories)
+	}
 	if resource == top1mDownload || resource == top1mList {
 		if code == "http_status" && answered {
 			return msg.New(failedTop1MStatus).With(map[string]any{"status": status})
@@ -269,10 +275,11 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 	return msg.New(failedOther)
 }
 
-// Core's work for TOP1M: its download, and the names that it takes from that.
+// Core's work for TOP1M: its download, and the names that it takes from that; and for the category blacklists, by provider.
 const (
-	top1mDownload = "extra/top1m"
-	top1mList     = "dnsbl/top1m"
+	categoriesDownload = "extra/blacklist/"
+	top1mDownload      = "extra/top1m"
+	top1mList          = "dnsbl/top1m"
 )
 
 // StatusFamilyDNS stands for the family of what the DNS lists have.
@@ -285,6 +292,7 @@ const (
 	FailedFeed     = "feed"
 	FailedCountry  = "country"
 	FailedASN      = "asn"
+	FailedCategory = "category"
 	FailedShared   = "shared" // data that the lists share
 )
 
@@ -294,7 +302,7 @@ type ListFailure struct {
 	// ID and Name are the list's or the feed's. Of a combined list, Name is the class. Family is ipv4, ipv6 or StatusFamilyDNS, and
 	// "" for data that all lists share.
 	ID, Name, Family string
-	// Refs are the codes of the countries, or the AS numbers, of any list of the family that failed for this reason.
+	// Refs are the codes of the countries, the AS numbers or the categories as an entry has them, of any list of the family that failed for this reason.
 	Refs   []string
 	Since  int64
 	Reason *msg.Error
@@ -326,6 +334,11 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 			lists["ip-aggregate/"+class+"/"+family] = ListFailure{Kind: FailedCombined, Name: class, Family: family}
 		}
 	}
+	categories := s.categories()
+	for _, ref := range categories {
+		provider, name, _ := strings.Cut(ref, "/")
+		lists["feed/"+familyDNS+":category-"+provider+"-"+name] = ListFailure{Kind: FailedCategory, Family: StatusFamilyDNS, Refs: []string{ref}}
+	}
 	for _, l := range s.DNSLists {
 		if !l.Enabled {
 			continue
@@ -339,9 +352,10 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 	}
 	var out []ListFailure
 	for _, f := range failures {
-		names := strings.HasPrefix(f.resource, "dnsbl/") || f.resource == top1mDownload
+		archive := strings.HasPrefix(f.resource, categoriesDownload)
+		names := strings.HasPrefix(f.resource, "dnsbl/") || f.resource == top1mDownload || archive
 		top1m := f.resource == top1mDownload || f.resource == top1mList
-		if names && !s.blocksNames() || top1m && !s.DNSSettings.Top1M {
+		if names && !s.blocksNames() || top1m && !s.DNSSettings.Top1M || archive && len(categories) == 0 {
 			continue // of what was on before
 		}
 		if f.resource == top1mList && slices.ContainsFunc(failures, func(o Failure) bool { return o.resource == top1mDownload }) {
@@ -371,7 +385,7 @@ func (s *Settings) Failed(failures []Failure) []ListFailure {
 		out = append(out, of)
 	}
 	for i := range out {
-		if key := out[i].Reason.Key; key == failedCountryNone || key == failedASNNone {
+		if key := out[i].Reason.Key; key == failedCountryNone || key == failedASNNone || key == failedCategoryNone {
 			out[i].Reason = with(out[i].Reason, "count", len(out[i].Refs))
 		}
 	}

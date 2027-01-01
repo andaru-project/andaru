@@ -4203,6 +4203,7 @@ export interface CatalogArgs {
   "pfb.every.never": Record<never, never>;
   "pfb.every.weekly": Record<never, never>;
   "pfb.failure.asns": { family: string | number; numbers: string | number };
+  "pfb.failure.categories": { categories: string | number; count: number };
   "pfb.failure.combined": { family: string | number; name: string | number };
   "pfb.failure.countries": { countries: string | number; family: string | number };
   "pfb.failure.feed": { family: string | number; feed: string | number };
