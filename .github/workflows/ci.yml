@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
   # The merge queue tests each queued pull request on top of main and of those ahead of it.
   merge_group:
     types: [checks_requested]
