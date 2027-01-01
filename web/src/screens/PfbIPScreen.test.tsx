@@ -1353,6 +1353,26 @@ describe('PfbIPScreen', () => {
     expect(body).not.toHaveProperty('killStates');
   });
 
+  it('has a group with a rule log what it matches unless it is turned off', async () => {
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered(deny, v6, fresh, unsaved),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: body, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit group 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    const log = () => within(drawer).queryByRole('switch', { name: /^Log what this group matches/ });
+    expect(log()).toBeChecked();
+    for (const [action, there] of [['Alias', false], ['Exempt', false], ['Match', true], ['Permit', true], ['Deny', true]] as const) {
+      fireEvent.click(within(drawer).getByRole('radio', { name: action }));
+      expect(Boolean(log())).toBe(there);
+    }
+    fireEvent.click(log()!);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).toMatchObject({ action: 'deny', log: false }));
+  });
+
   it('makes a list Exempt without what only a rule or a set has, and gives it a direction again with another action', async () => {
     let body: Record<string, unknown> = {};
     routes({

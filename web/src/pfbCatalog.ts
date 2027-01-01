@@ -27,6 +27,14 @@ export function catalogVariant(catalog: PfbCatalog | undefined, family: PfbFamil
   return catalog?.[family]?.flatMap((group) => group.feeds.flatMap((feed) => feed.variants)).find((v) => v.id === id);
 }
 
+// feedTitle is what the user calls a feed: a predefined one by the catalog's long name, unless another feed has that too or
+// the user named it, and any other by its own name.
+export function feedTitle(catalog: PfbCatalog | undefined, { id, name, family }: PfbFeed) {
+  const all = catalog?.[family].flatMap((group) => group.feeds) ?? [];
+  const title = all.find(({ variants: [v] }) => v.id === id && v.name === name)?.provider;
+  return title && all.every((f) => f.provider !== title || f.variants[0].id === id) ? title : name;
+}
+
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
 export const storedCredentials = (id: string | undefined, credentials: Array<SavedObject<PfbCredentials>>) => (id ? credentials.find((c) => c.value.name === id) : undefined);
 

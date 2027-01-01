@@ -90,7 +90,7 @@ func TestGateServicesSave(t *testing.T) {
 		"log forwarding": c.Logs != nil && c.Logs.Forwarding != nil && c.Logs.Forwarding.Enabled,
 		"default policy": c.Logs != nil && c.Logs.Firewall != nil && c.Logs.Firewall.DefaultPolicy,
 		"logged rule":    c.Rules[0].Log && c.Rules[0].Action == "reject",
-		"logged list":    len(c.PfBlockerNG.IPLists) == 1 && c.PfBlockerNG.IPLists[0].Log,
+		"logged list":    len(c.PfBlockerNG.IPLists) == 1 && c.PfBlockerNG.IPLists[0].Log == nil, // the default
 	} {
 		if !on {
 			t.Errorf("%s is not on", name)

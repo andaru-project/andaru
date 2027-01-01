@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogVariant, feedOfCatalog, followCatalog, freeName, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogGroup } from './pfbCatalog';
+import { catalogVariant, feedOfCatalog, feedTitle, followCatalog, freeName, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogGroup } from './pfbCatalog';
 import { feedDraftOf, feedPayload, listPayload, type PfbCredentials, type PfbFeed, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
@@ -86,4 +86,16 @@ describe('pfBlockerNG catalog', () => {
     expect(storedCredentials('qfeeds', [creds('Q-Feeds'), creds('qfeeds')])?.value.id).toBe('fcr_qfeeds');
     expect(storedCredentials(undefined, [creds('qfeeds')])).toBeUndefined();
   });
+});
+
+it('calls a predefined feed by its long name, unless another feed has it or the user named it', () => {
+  const feeds = (...of: Array<[string, string, ...string[]]>) => of.map(([provider, ...names]) => ({ provider, variants: names.map((name) => ({ id: `id-${name}`, name, source: '' })) }));
+  const catalog: PfbCatalog = { credentials: {}, ipv6: [], ipv4: [{ ...group, feeds: feeds(['Storm Center', 'ISC', 'ISC_7d'], ['Spamhaus', 'Drop'], ['Spamhaus', 'EDrop']) }, { ...group, feeds: feeds(['Storm Center', 'ISC']) }] };
+  const title = (name: string, more: Partial<PfbFeed> = {}) => feedTitle(catalog, { id: `id-${name}`, name, family: 'ipv4', kind: 'download', ...more } as PfbFeed);
+  expect(title('ISC')).toBe('Storm Center');
+  expect(title('ISC_7d')).toBe('ISC_7d'); // an alternative has no long name of its own
+  expect(title('Drop')).toBe('Drop');
+  expect(title('Mine', { id: 'id-ISC' })).toBe('Mine');
+  expect(title('ISC', { id: 'f_1' })).toBe('ISC');
+  expect(title('ISC', { family: 'ipv6' })).toBe('ISC');
 });

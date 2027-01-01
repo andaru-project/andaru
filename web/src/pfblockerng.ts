@@ -64,6 +64,8 @@ export interface PfbIPList {
   cidrLimit?: number;
   // Left out: on.
   killStates?: boolean;
+  // Whether its rules write what they match to the firewall log; left out, they do.
+  log?: boolean;
 }
 
 export interface PfbScript { id: string; name: string; description?: string; content: string }
@@ -275,6 +277,7 @@ export interface PfbListDraft {
   entries: PfbEntry[];
   cidrLimit: number;
   killStates: boolean;
+  log: boolean;
 }
 
 let lastKey = 0;
@@ -324,6 +327,7 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     entries: list?.entries ?? [],
     cidrLimit: list?.cidrLimit ?? 0,
     killStates: list?.killStates ?? true,
+    log: list?.log ?? true,
   };
 }
 
@@ -336,8 +340,8 @@ function rulePayload(r: PfbRuleDraft): PfbListRule {
   };
 }
 
-// listPayload is the list to write. What does not apply to its action is left out, but for an IPv4 list's limit and
-// Kill States, which every list with a set keeps whatever the action.
+// listPayload is the list to write. What does not apply to its action is left out, but for an IPv4 list's limit,
+// Kill States and the log, which every list with a set keeps whatever the action.
 export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const ruled = hasRule(d.action);
   return {
@@ -352,6 +356,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(d.entries.length > 0 ? { entries: d.entries } : {}),
     ...(d.action !== 'exempt' && d.family === 'ipv4' && d.cidrLimit > 0 ? { cidrLimit: d.cidrLimit } : {}),
     ...(d.action !== 'exempt' && !d.killStates ? { killStates: false } : {}),
+    ...(d.action !== 'exempt' && !d.log ? { log: false } : {}),
   };
 }
 
@@ -428,7 +433,7 @@ export function dropRowErrors(errors: Map<string, string>, index: number): Map<s
   return out;
 }
 
-const listField = /^(name|description|enabled|family|action|contents|cidrLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|entries\/\d+|entries)(?:\/|$)/;
+const listField = /^(name|description|enabled|family|action|contents|cidrLimit|killStates|log|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|entries\/\d+|entries)(?:\/|$)/;
 
 // pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
 // (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and

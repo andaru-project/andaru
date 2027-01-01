@@ -572,7 +572,7 @@ const ruledLists = [
   ruledList('ipl_z', 'Zeta', 'deny'),
   ruledList('ipl_a', 'Alpha', 'deny', { inbound: { zones: [wan] } }),
   ruledList('ipl_p', 'DNS', 'permit', { inbound: undefined, outbound: {} }),
-  ruledList('ipl_m', 'Watch', 'match', { outbound: {} }),
+  ruledList('ipl_m', 'Watch', 'match', { outbound: {}, log: false }),
   ruledList('ipl_6', 'Alpha', 'deny', { family: 'ipv6' }),
   ruledList('ipl_off', 'Off', 'deny', { enabled: false }),
   ruledList('ipl_alias', 'Mine', 'alias', { inbound: undefined }),
@@ -598,6 +598,8 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
   expect(alpha).toHaveTextContent(/Inbound by\s*zone wan/);
   expect(alpha).toHaveTextContent(/Packets\s*7/);
   expect(watch).toHaveTextContent('Entries unknown');
+  expect(within(watch).getByText('not logged')).toBeInTheDocument();
+  expect(within(alpha).queryByText('not logged')).toBeNull();
   expect(watch).toHaveTextContent('Since the rules were last loaded');
   expect(zeta).toHaveTextContent('Empty: matches nothing yet');
   expect(dns).toHaveTextContent('Not in the firewall yet');
