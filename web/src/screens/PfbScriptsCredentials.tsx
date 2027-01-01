@@ -10,13 +10,14 @@ const mono = { input: 'mono-input' };
 
 // --- Scripts
 
-const scriptName = /^ip_pre_[A-Za-z0-9_]{1,64}\.star$/;
+const scriptName = /^(ip|dnsbl)_pre_[A-Za-z0-9_]{1,64}\.star$/;
 
-export function ScriptModal({ api, saved, index, onClose, onSaved, onConflict, onSessionLost, readOnly = false }: {
+export function ScriptModal({ api, saved, kind = 'ip', index, onClose, onSaved, onConflict, onSessionLost, readOnly = false }: {
   // onConflict: a save met a change made elsewhere; the page reads again, as for a list.
-  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onConflict(): void; onSessionLost(): void; readOnly?: boolean;
+  // kind is what a new script is for: feeds of addresses or of names.
+  api: ApiClient; saved?: SavedObject<PfbScript>; kind?: 'ip' | 'dnsbl'; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onConflict(): void; onSessionLost(): void; readOnly?: boolean;
 }) {
-  const [name, setName] = useState(saved?.value.name ?? 'ip_pre_');
+  const [name, setName] = useState(saved?.value.name ?? `${kind}_pre_`);
   const [description, setDescription] = useState(saved?.value.description ?? '');
   const [content, setContent] = useState(saved?.value.content ?? '');
   const [errors, setErrors] = useState(new Map<string, string>());
@@ -58,7 +59,7 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onConflict, o
         <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
-          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={79} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} readOnly={readOnly} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
           <Textarea label={t('pfb.script.content')} readOnly={readOnly} description={t('pfb.script.contentHelp')} required classNames={mono} autosize minRows={8} maxRows={24} maxLength={65536}
             spellCheck={false} value={content} error={errors.get('content')} onChange={(e) => setContent(e.currentTarget.value)} />

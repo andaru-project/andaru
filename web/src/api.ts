@@ -326,7 +326,7 @@ export class ApiClient {
     return { response, carried, callerSignal, signal, cleanup };
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
+  async request<T>(path: string, init: RequestInit = {}, csrf = false): Promise<T> {
     const { response, carried, callerSignal, signal, cleanup } = await this.send(path, init, csrf);
     let body: unknown;
     try {
@@ -596,7 +596,7 @@ export class ApiClient {
   }
 
   // An unset singleton answers a null value at version 0, the version its first save names.
-  private async singleton<T>(path: string): Promise<SavedObject<T> | null> {
+  async singleton<T>(path: string): Promise<SavedObject<T> | null> {
     const saved = await this.request<SavedObject<T | null>>(path);
     return saved.value == null ? null : saved as SavedObject<T>;
   }

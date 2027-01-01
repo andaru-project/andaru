@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, knownAs, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
+import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, knownAs, letsThrough, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
 import { feedDraftOf, feedPayload, listDraftOf, listPayload, type PfbCredentials, type PfbFeed, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
@@ -67,6 +67,11 @@ describe('pfBlockerNG catalog', () => {
     const saved = own({ id: 'id-isc', name: 'ISC_Block' });
     expect(feedTitle(catalog, saved)).toBe('Internet Storm Center');
     expect(feedTitle(undefined, saved)).toBe('ISC_Block');
+    // Another version of it with the same long name has its own name, and a feed that is not one leaves neither the long name.
+    const twin = (more: object) => ({ ...catalog, ipv4: [...catalog.ipv4, { ...catalogFeed(catalog, 'ipv4', saved.id)!, id: 'id-twin', shortName: 'ISC_Twin', ...more }] });
+    expect(feedTitle(twin({ alternativeOf: saved.id }), saved)).toBe('Internet Storm Center');
+    expect(feedTitle(twin({ alternativeOf: saved.id }), { ...saved, id: 'id-twin', name: 'ISC_Twin' })).toBe('ISC_Twin');
+    expect(feedTitle(twin({}), saved)).toBe('ISC_Block');
     expect(feedTitle(catalog, { ...saved, name: 'Storm' })).toBe('Storm');
     expect(feedTitle(catalog, { ...saved, id: 'id-own' })).toBe('ISC_Block');
     expect(feedTitle({ ...catalog, ipv4: [isc, { ...gone, name: isc.name }] }, saved)).toBe('ISC_Block');
@@ -79,6 +84,15 @@ describe('pfBlockerNG catalog', () => {
     expect(knownAs(catalog, { ...version, source: 'https://mirror.example/block.txt' })).toBeUndefined();
     expect(knownAs(catalog, { ...version, script: 'ip_pre_mine.star' })).toBeUndefined();
     expect(knownAs(catalog, own({}))).toBeUndefined();
+  });
+
+  it('knows a list that lets through also by a version of your own with another address', () => {
+    const allows = { ...catalog, ipv4: [{ ...isc, permit: true }] };
+    for (const feed of [own({ id: 'id-isc' }), own({ catalogFeed: 'id-isc', source: 'https://mirror.example/ok.txt' })]) {
+      expect(letsThrough(allows, feed)).toBe(true);
+      expect(letsThrough(catalog, feed)).toBe(false);
+    }
+    expect(letsThrough(allows, own({}))).toBe(false);
   });
 
   it('puts a feed in a list, and adds it only when it is not there yet', () => {

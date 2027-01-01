@@ -1,12 +1,13 @@
-import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, List, MultiSelect, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogFeed, feedTitle, followCatalog, freeName, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedErrors, feedPayload, hasCredentials, holdsNames, isSentHeader, localFeeds, newHeaderDraft, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
-  type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbScript,
+  checkFeed, familyName, feedDraftOf, feedEntry, feedErrors, feedPayload, hasCredentials, isSentHeader, localFeeds, looksUp, newHeaderDraft, pfbContents, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
+  type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbContent, type PfbFormat, type PfbGroup, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
+import { dnsFeedEntry, saveDnsFeed, type PfbDNSList } from '../pfblockerng/dnsApi';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SavedObject } from '../types';
 import type { Resource } from '../useResource';
@@ -19,9 +20,15 @@ const mono = { input: 'mono-input' };
 const maxHeaders = 16;
 // Example values, typed as is in any language.
 const examples = {
-  script: 'ip_pre_example.star', rsync: 'rsync://example.com/list.txt', ipv4: 'https://example.com/list.txt', ipv6: 'https://example.com/list6.txt', header: '{key}', field: '{field}',
+  script: 'ip_pre_example.star', rsync: 'rsync://example.com/list.txt', ipv4: 'https://example.com/list.txt', ipv6: 'https://example.com/list6.txt', dns: 'https://example.com/domains.txt', header: '{key}', field: '{field}',
   textIPv4: '192.0.2.1\n192.0.2.0/24\n192.0.2.1-192.0.2.9\nexample.com', textIPv6: '2001:db8::1\n2001:db8::/32\nexample.com',
+  domains: 'ads.example.com\n.example.net\n||example.org^', regex: '^ads?[0-9]*\\.', tlds: 'zip\nco.uk', dnsScript: 'dnsbl_pre_example.star',
 };
+
+// contentNotes are what else there is to know of the lines of a Custom List of names, as pfBlockerNG's own page says it.
+const contentNotes = (content: PfbContent) => (content === 'domains'
+  ? [t('pfb.dns.feed.content.domains.adblock'), t('pfb.dns.feed.content.domains.regex'), t('pfb.dns.feed.content.domains.psl'), t('pfb.dns.feed.content.domains.tlds'), t('pfb.dns.feed.content.domains.wildcard'), t('pfb.dns.feed.content.domains.header')]
+  : content === 'regex' ? [t('pfb.dns.feed.content.regex.lookaround'), t('pfb.dns.feed.content.regex.name'), t('pfb.dns.feed.content.regex.limits')] : []);
 
 interface PfbFeedEditorProps {
   api: ApiClient;
@@ -29,7 +36,8 @@ interface PfbFeedEditorProps {
   feed: PfbFeed | { family: PfbFeed['family']; kind: PfbFeed['kind'] };
   saved?: SavedObject<PfbFeed>;
   feeds: Array<SavedObject<PfbFeed>>;
-  lists: Array<SavedObject<PfbIPList>>;
+  // The groups of the feed's kind, and of others, which do not count.
+  lists: Array<SavedObject<PfbGroup>>;
   // Opened from a list that is being edited, which takes the feed itself: the feed's other lists are only named.
   fromList?: { id?: string };
   // Without its data, a saved feed that may be one of it is fixed where it would follow it.
@@ -85,6 +93,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   useFocusRefused(formRef, focusTick);
 
   const custom = draft.kind === 'custom';
+  const dns = draft.family === 'dns';
   const locked = (Boolean(known) && !from) || unsure;
   const err = (key: string) => errors.get(key);
   const inMore = (found: Map<string, string>) => found.has('downloadFrom') || (custom && found.has('script'));
@@ -119,11 +128,12 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
       const entries = l.value.entries ?? [];
       // A version made here is in no list yet, and leaves those not chosen to the feed it is made of.
       if (chosen.includes(l.value.id) === (!from && had.includes(l.value.id))) return [];
-      return [{ ...l, value: { ...l.value, entries: chosen.includes(l.value.id) ? placeFeed(entries, draft.id, from) : entries.filter((e) => e.ref !== draft.id) } }];
+      return [{ ...l, value: { ...l.value, entries: chosen.includes(l.value.id) ? placeFeed(entries, draft.id, from, dns ? dnsFeedEntry(draft.id) : feedEntry(draft.id)) : entries.filter((e) => e.ref !== draft.id) } }];
     });
     try {
-      const result = await api.savePfbFeed(written, from ? undefined : saved, changed);
-      const version = result.items?.find((i) => i.collection === 'pfblockerng.ipFeeds' && i.id === written.id)?.version;
+      const before = from ? undefined : saved;
+      const result = dns ? await saveDnsFeed(api, written, before, changed as Array<SavedObject<PfbDNSList>>) : await api.savePfbFeed(written, before, changed as Array<SavedObject<PfbIPList>>);
+      const version = result.items?.find((i) => i.collection === (dns ? 'pfblockerng.dnsFeeds' : 'pfblockerng.ipFeeds') && i.id === written.id)?.version;
       onSaved({ value: written, version: version ?? result.savedVersion }, from || undefined);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
@@ -131,7 +141,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
       // A locked feed shows no headers and no field names, and its format only while its kind is not known.
       const fields = feedErrors(error, (field) => !locked || !(/^(headers|userField|passwordField)/.test(field) || (field === 'format' && !unsure)));
       refuse(fields);
-      setFailure(saveFailure(error, fields, t(error instanceof ApiError && error.collection === 'pfblockerng.ipLists' ? 'pfb.list.what' : 'pfb.feed.what')));
+      setFailure(saveFailure(error, fields, t(error instanceof ApiError && (error.collection === 'pfblockerng.ipLists' || error.collection === 'pfblockerng.dnsLists') ? 'pfb.list.what' : 'pfb.feed.what')));
     } finally {
       setBusy(false);
     }
@@ -142,7 +152,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
     change({ id: crypto.randomUUID(), catalogFeed: draft.id, name: freeName(draft.name, draft.family, feeds.map((f) => f.value)) });
   };
   const origin = draft.catalogFeed && (catalogFeed(catalog.data, draft.family, draft.catalogFeed)?.name ?? feeds.find((f) => f.value.id === draft.catalogFeed)?.value.name);
-  const lookedUp = custom && holdsNames(draft.text);
+  const lookedUp = looksUp(draft);
   // On hold, a feed's schedule downloads nothing.
   const updates = (custom ? lookedUp : draft.state !== 'hold') || Boolean(err('update') || err('update/at'));
   const title = saved && !from ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: feedTitle(catalog.data, saved.value) }) : t(custom ? 'pfb.feed.addCustomFamily' : 'pfb.feed.addFamily', { family: familyName[draft.family] });
@@ -173,12 +183,24 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
           {draft.catalogFeed && <Text size="sm" c="dimmed">{t('pfb.feed.version', { name: origin || draft.catalogFeed })}</Text>}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
-              <TextInput data-autofocus label={t('common.name')} description={t('pfb.feed.nameHelp')} required classNames={mono} maxLength={128} value={draft.name} error={err('name')}
+              <TextInput data-autofocus label={t('common.name')} description={t(dns ? 'pfb.dns.feed.nameHelp' : 'pfb.feed.nameHelp')} required classNames={mono} maxLength={dns ? 117 : 128} value={draft.name} error={err('name')}
                 onChange={(e) => change({ name: e.currentTarget.value })} />
               <TextInput label={t('common.description')} maxLength={4096} value={draft.description} error={err('description')} onChange={(e) => change({ description: e.currentTarget.value })} />
+              {custom && dns && (
+                <NativeSelect label={t('pfb.dns.feed.content')} data={pfbContents.map((c) => ({ value: c, label: t(`pfb.dns.feed.content.${c}`) }))} value={draft.content} error={err('content')} w="fit-content"
+                  onChange={(e) => change({ content: e.currentTarget.value as PfbContent })} />
+              )}
               {custom ? (
-                <Textarea label={t('pfb.feed.text')} description={t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
-                  placeholder={draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
+                <>
+                  <Textarea label={t('pfb.feed.text')} description={dns ? t(`pfb.dns.feed.content.${draft.content}.help`) : t('pfb.feed.textHelp', { family: familyName[draft.family] })} required classNames={mono} autosize minRows={6} maxRows={20} spellCheck={false}
+                    placeholder={dns ? examples[draft.content] : draft.family === 'ipv4' ? examples.textIPv4 : examples.textIPv6} value={draft.text} error={err('text')} onChange={(e) => change({ text: e.currentTarget.value })} />
+                  {dns && contentNotes(draft.content).length > 0 && (
+                    <Text component="details" size="sm" c="dimmed">
+                      <summary>{t('pfb.dns.feed.content.more')}</summary>
+                      <List size="sm" mt={4} spacing={2}>{contentNotes(draft.content).map((note) => <List.Item key={note}>{note}</List.Item>)}</List>
+                    </Text>
+                  )}
+                </>
               ) : (
                 <SourceFields readOnly={readOnly} locked={locked} unsure={unsure} feed={draft} errors={errors} credentials={ownCredentials} onChange={change} onNewCredentials={() => setAdding('credentials')} />
               )}
@@ -232,7 +254,7 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
       </form>
       {adding === 'script' && (
         <ScriptModal api={api} index={ownScripts.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
-          onSaved={(s) => { setAddedScripts((all) => [...all, s]); change({ script: s.value.id, shipped: false }); setAdding(undefined); onAdded(); }} />
+          kind={dns ? 'dnsbl' : 'ip'} onSaved={(s) => { setAddedScripts((all) => [...all, s]); change({ script: s.value.id, shipped: false }); setAdding(undefined); onAdded(); }} />
       )}
       {adding === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
@@ -264,6 +286,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
   const chosen = credentials.find((c) => c.value.id === feed.credential)?.value;
   const fieldOptions = [{ value: '', label: t('pfb.feed.field.none') }, ...Object.keys(chosen?.secrets ?? {}).sort().map((f) => ({ value: f, label: f }))];
   const http = /^https?:\/\//i.test(feed.source.trim());
+  const about = feed.family === 'dns' && feed.format !== 'rsync' ? t('pfb.dns.feed.source', { folder: localFeeds }) : t(`pfb.feed.source.${feed.format}`, { folder: localFeeds });
   const local = feed.source.trim().toLowerCase().startsWith('file://');
   const state = (
     <NativeSelect label={t('pfb.feed.state')} data={pfbFeedStates.map((s) => ({ value: s, label: t(`pfb.feedState.${s}`) }))} value={feed.state} error={err('state')} w="fit-content"
@@ -288,9 +311,9 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
   }
   return (
     <>
-      <NativeSelect label={t('pfb.feed.format')} description={t(`pfb.format.${feed.format}.help`)} data={pfbFormats.map((f) => ({ value: f, label: t(`pfb.format.${f}`) }))}
+      <NativeSelect label={t('pfb.feed.format')} description={feed.family === 'dns' ? t(`pfb.dns.format.${feed.format === 'rsync' ? 'rsync' : 'auto'}.help`) : t(`pfb.format.${feed.format}.help`)} data={pfbFormats.filter((f) => feed.family !== 'dns' || f !== 'regex').map((f) => ({ value: f, label: t(`pfb.format.${f}`) }))}
         value={feed.format} error={err('format')} w="fit-content" onChange={(e) => onChange({ format: e.currentTarget.value as PfbFormat })} />
-      <TextInput label={t('pfb.feed.source')} description={local ? <>{t(`pfb.feed.source.${feed.format}`, { folder: localFeeds })} {t('pfb.feed.local')}</> : t(`pfb.feed.source.${feed.format}`, { folder: localFeeds })} required classNames={mono} maxLength={2048}
+      <TextInput label={t('pfb.feed.source')} description={local ? <>{about} {t('pfb.feed.local')}</> : about} required classNames={mono} maxLength={2048}
         placeholder={feed.format === 'rsync' ? examples.rsync : examples[feed.family]} value={feed.source} error={err('source')} onChange={(e) => onChange({ source: e.currentTarget.value })} />
       {state}
       {signsIn(feed) && (
@@ -351,17 +374,20 @@ function ScriptFields({ readOnly, feed, error, scripts, onChange, onNew }: {
   if (readOnly) {
     return feed.script || error ? <TextInput variant="filled" label={t('pfb.feed.script')} classNames={mono} readOnly value={scripts.find((s) => s.value.id === feed.script)?.value.name ?? feed.script} error={error} /> : null;
   }
+  // A feed takes the scripts for its kind: their names start with it, as Core asks.
+  const dns = feed.family === 'dns';
+  const fitting = scripts.filter((s) => s.value.id === feed.script || s.value.name.toLowerCase().startsWith(dns ? 'dnsbl_' : 'ip_'));
   // A script that is none of the administrator's own is one that pfBlockerNG ships.
   const shipped = feed.shipped || (feed.script !== '' && !scripts.some((s) => s.value.id === feed.script));
   return (
     <>
       <NativeSelect label={t('pfb.feed.script')} description={t(feed.kind === 'custom' ? 'pfb.feed.scriptCustomHelp' : 'pfb.feed.scriptHelp')} error={shipped ? undefined : error}
         inputContainer={beside(<Button size="xs" variant="default" onClick={onNew}>{t('pfb.script.add')}</Button>)}
-        data={[{ value: '', label: t('pfb.feed.script.none') }, ...scripts.map((s) => ({ value: s.value.id, label: s.value.name })), { value: 'shipped', label: t('pfb.feed.script.shipped') }]}
+        data={[{ value: '', label: t('pfb.feed.script.none') }, ...fitting.map((s) => ({ value: s.value.id, label: s.value.name })), { value: 'shipped', label: t('pfb.feed.script.shipped') }]}
         value={shipped ? 'shipped' : feed.script}
         onChange={(e) => { const v = e.currentTarget.value; onChange(v === 'shipped' ? { script: '', shipped: true } : { script: v, shipped: false }); }} />
       {shipped && (
-        <TextInput label={t('pfb.feed.script.file')} description={t('pfb.feed.script.fileHelp')} required classNames={mono} placeholder={examples.script}
+        <TextInput label={t('pfb.feed.script.file')} description={t('pfb.feed.script.fileHelp', { example: dns ? 'dnsbl_pre_pfB_PhishTank.star' : 'ip_pre_pfB_AWS_EU.star' })} required classNames={mono} placeholder={dns ? examples.dnsScript : examples.script}
           value={feed.script} error={error} onChange={(e) => onChange({ script: e.currentTarget.value.trim(), shipped: true })} />
       )}
     </>
