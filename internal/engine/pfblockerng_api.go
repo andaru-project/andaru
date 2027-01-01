@@ -381,7 +381,7 @@ func (a *pfbAPI) acceptCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := audit.ResultUnavailable // whether Core did it is not known
-	if _, refused := errors.AsType[pfblockerng.Refusal](err); refused {
+	if errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.InvalidArgument) {
 		result = audit.ResultFailure
 	}
 	finish(result)
