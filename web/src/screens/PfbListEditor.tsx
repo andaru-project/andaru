@@ -3,7 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { catalogFeed, feedOfCatalog, feedTitle, heldBack, knownAs, type PfbAddition, type PfbCatalogFeed } from '../pfbCatalog';
+import { feedOfCatalog, feedTitle, heldBack, knownAs, type PfbAddition, type PfbCatalogFeed } from '../pfbCatalog';
 import { names } from '../pfblockerng/catalogText';
 import { countryName } from '../pfbCountries';
 import {
@@ -126,25 +126,32 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     }
     setEntries((all) => placeFeed(all, id));
   };
-  // What there is to know of a feed of the catalog before it is saved in the list, as the list is now.
-  const notes = (known: PfbCatalogFeed) => {
+  // What there is to know of a feed of the catalog, here as the entry ref, before it is saved in the list, as the list is now.
+  const notes = (known: PfbCatalogFeed, ref: string) => {
+    const warnings = (known.info ?? []).filter((i) => i.warning).map((i) => i.text);
+    if (!draft.entries.some((e) => e.ref === ref && e.enabled)) return warnings;
     const includedIn = draft.entries.filter((e) => e.enabled).flatMap((e) => {
       const feed = feedOf(e.ref);
       const other = feed && knownAs(catalog.data, feed);
       return other && !other.discontinued && known.includedIn?.includes(other.id) ? [feedTitle(catalog.data, feed)] : [];
     });
     return [
-      ...(known.info ?? []).filter((i) => i.warning).map((i) => i.text), ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []),
+      ...warnings, ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []),
       ...(known.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!known.permit && (draft.action === 'permit' || draft.action === 'exempt') ? [t('pfb.list.added.permitsBad')] : []),
     ];
   };
   const notice = !initial ? [] : [
-    ...(held(initial.known.id) ? [t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: initial.known.name }), ...notes(initial.known)] : []),
+    ...(held(initial.known.id) ? [t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: initial.known.name }), ...notes(initial.known, initial.known.id)] : []),
     ...(!saved && !draft.enabled && draft.action === 'permit' ? [t('pfb.list.added.permit')] : []), t('pfb.list.added.review'),
   ];
   // The same of the feeds chosen here, where they were chosen.
   const chosen = draft.entries.filter((e) => e.ref !== initial?.known.id && !saved?.value.entries?.some((x) => x.ref === e.ref))
-    .flatMap((e) => catalogFeed(catalog.data, draft.family, e.ref) ?? []).map((known) => ({ known, lines: notes(known) })).filter((c) => c.lines.length > 0);
+    .flatMap(({ ref }) => {
+      const feed = feedOf(ref);
+      const known = feed && knownAs(catalog.data, feed);
+      const lines = known ? notes(known, ref) : [];
+      return feed && lines.length > 0 ? [{ ref, title: feedTitle(catalog.data, feed), lines }] : [];
+    });
   const alias = draft.action === 'alias';
   const exempt = draft.action === 'exempt';
   // As in styles.css: the actions stand one under the other where a row of them would cut their names.
@@ -257,9 +264,16 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                             { group: t('pfb.feeds.yours'), items: familyFeeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: feedTitle(catalog.data, f) })) },
                             { group: t('pfb.feeds.known'), items: catalogOptions.map(({ value, label, disabled }) => ({ value, label, disabled })) },
                           ].filter((g) => g.items.length > 0)} />
-                        {chosen.map(({ known, lines }) => (
-                          <Alert key={known.id} role="status" color="blue" title={known.name}><Stack gap={4}>{lines.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>
-                        ))}
+                        {/* There from the start, so that a screen reader says what comes into it. */}
+                        <div role="status" aria-label={t('pfb.list.pick')}>
+                          {chosen.length > 0 && (
+                            <Stack gap="xs">
+                              {chosen.map(({ ref, title, lines }) => (
+                                <Alert key={ref} role="group" color="blue" title={title}><Stack gap={4}>{lines.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>
+                              ))}
+                            </Stack>
+                          )}
+                        </div>
                         {catalog.error && (
                           <Group gap="xs">
                             <Text size="xs" className="error-text" role="alert">{t('pfb.feeds.catalogMissing')}</Text>

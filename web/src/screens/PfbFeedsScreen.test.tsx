@@ -411,7 +411,7 @@ describe('PfbFeedsScreen', () => {
     expect(row).toHaveTextContent('MineOffGroup offWithoutFeed off');
     fireEvent.click(within(attackers).getByRole('button', { name: 'Add CINS Army' }));
     await screen.findByRole('menu');
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers', 'MineDeny', 'OffGroup off', 'WithoutDeny']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers', 'MineDeny', 'OffDenyGroup off', 'WithoutDeny']);
     fireEvent.click(within(row).getByRole('button', { name: 'Open group Without' }));
     expect(await screen.findByRole('dialog', { name: 'Edit Without' })).toBeInTheDocument();
   });
@@ -533,21 +533,28 @@ describe('PfbFeedsScreen', () => {
   });
 
   it('says of the group what is so now, also of a feed chosen in its editor', async () => {
-    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, action: 'permit' }) });
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, action: 'permit' }), '/api/v1/config/pfblockerng/ipFeeds': saved(feed, { ...feed, id: 'id-mine', name: 'My_allow', catalogFeed: 'id-some', source: 'https://some.example/a.txt' }) });
     renderFeeds();
     fireEvent.click(within(await category('Attackers')).getByRole('button', { name: 'Add CINS Army' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Mine/ }));
     const drawer = within(await screen.findByRole('dialog', { name: 'Edit Mine' }));
     const notice = drawer.getByRole('status', { name: 'Not saved yet' });
+    const choose = async (name: string) => { fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' })); fireEvent.click(await screen.findByRole('option', { name })); };
     expect(notice).toHaveTextContent('Check the action: this feed lists addresses to block');
     await waitFor(() => expect(notice).toHaveTextContent('already has its entries'));
     fireEvent.click(drawer.getByRole('radio', { name: 'Deny' }));
     expect(notice).not.toHaveTextContent('Check the action');
     fireEvent.click(drawer.getByRole('switch', { name: 'isc enabled' }));
     expect(notice).not.toHaveTextContent('already has its entries');
-    fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Somebody' }));
-    expect(drawer.getByRole('status', { name: 'Somebody' })).toHaveTextContent('Check the action: this feed lists addresses to allow');
+    await choose('Somebody');
+    const allows = 'Check the action: this feed lists addresses to allow';
+    expect(within(drawer.getByRole('status', { name: 'Choose a feed' })).getByRole('group', { name: 'Somebody' })).toHaveTextContent(allows);
+    // One that is off in the group does nothing there.
+    fireEvent.click(drawer.getByRole('switch', { name: 'Somebody enabled' }));
+    expect(drawer.queryByRole('group', { name: 'Somebody' })).toBeNull();
+    // A version of your own is the same list.
+    await choose('My_allow');
+    expect(drawer.getByRole('group', { name: 'My_allow' })).toHaveTextContent(allows);
     fireEvent.click(drawer.getByRole('button', { name: 'Remove CINS Army' }));
     expect(notice).toHaveTextContent(/^Not saved yetReview the group, then save\.$/);
   });

@@ -182,7 +182,7 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
               <Menu.Dropdown mah={320} style={{ overflowY: 'auto' }}>
                 <Menu.Item onClick={() => onAdd(feed, { name, category })}>{t('pfb.feeds.toNewList', { name })}</Menu.Item>
                 {others.length > 0 && <Menu.Label>{t('pfb.feeds.toLists')}</Menu.Label>}
-                {others.map((g) => <Menu.Item key={g.id} onClick={() => onAdd(feed, { group: g.id })} rightSection={<Text size="xs" c="dimmed">{g.enabled ? g.does : t('pfb.feeds.listOff')}</Text>}>{g.name}</Menu.Item>)}
+                {others.map((g) => <Menu.Item key={g.id} onClick={() => onAdd(feed, { group: g.id })} rightSection={<Text size="xs" c="dimmed">{g.does}{!g.enabled && <Text span inherit ms={6}>{t('pfb.feeds.listOff')}</Text>}</Text>}>{g.name}</Menu.Item>)}
               </Menu.Dropdown>
             </Menu>
           ) : held.why === 'credentials' && (
