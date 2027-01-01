@@ -6952,7 +6952,7 @@
   "rules.filter.noMatch": "No rule matches the filter.",
   "rules.filter.placeholder": "A name, zone, alias or action",
   "rules.fixed.antiLockout": "Anti-lockout:",
-  "rules.fixed.established": "Traffic of a connection already allowed, and what relates to it, is accepted. Invalid packets are dropped.",
+  "rules.fixed.established": "Traffic of a connection already allowed, and what relates to it, is accepted, unless the schedule of a rule ends the connection. Invalid packets are dropped.",
   "rules.fixed.forwards": "Port forwards that let their own traffic in: {forwards}.",
   "rules.fixed.local": "Loopback and IPv6 neighbor discovery are accepted, and DHCP requests on the segments this firewall serves.",
   "rules.fixed.management": "SSH (TCP {port}) and the web interface (TCP 8443) on this firewall are always accepted from the management segment, {segment}.",
