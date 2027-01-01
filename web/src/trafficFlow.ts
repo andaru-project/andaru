@@ -2,6 +2,7 @@ import { parseAddressLiteralValue, parsePortLiteralValue } from './aliasLiteral'
 import { parseIpv6Groups } from './dhcpEdit';
 import { t } from './i18n';
 import { parsePortSpan } from './natEdit';
+import { scheduleActive } from './schedules';
 import { firewallZone, type AddressAlias, type Lease6, type LinkStatus, type PortAlias, type PortForward, type PrefixView, type RuleSide, type SavedLink, type Segment, type Snapshot } from './types';
 import { kernelName } from './zones';
 
@@ -466,10 +467,11 @@ function evaluateFilter(params: {
   linksById: Map<string, SavedLink>;
   addressesById: Map<string, Partial<AddressAlias> & { id: string; name: string }>;
   portsById: Map<string, Partial<PortAlias> & { id: string; name: string }>;
+  warnings: string[];
 }): FilterDecision {
   const {
     chain, hasManagement, probe, srcIp, srcPort, effectiveDstIp, effectiveDstPort, icmpType,
-    ingressSegment, egressZoneId, matchedPortForward, snapshot, linksById, addressesById, portsById,
+    ingressSegment, egressZoneId, matchedPortForward, snapshot, linksById, addressesById, portsById, warnings,
   } = params;
 
   if (!hasManagement) {
@@ -608,6 +610,15 @@ function evaluateFilter(params: {
     if (!matchesRuleSide(rule.from, ingressSegment.zone, srcIp, false, addressesById)) continue;
     if (!matchesRuleSide(rule.to, egressZoneId ?? '', effectiveDstIp, isInputRule, addressesById)) continue;
     if (rule.ports.length > 0 && !rule.ports.some((pid) => matchesPortAlias(pid, probe.protocol, effectiveDstPort, icmpType, portsById))) continue;
+    const schedule = snapshot.schedules?.find((item) => item.id === rule.schedule);
+    if (schedule) {
+      const args = { number: i + 1, name: rule.name, schedule: schedule.name };
+      const zone = snapshot.clock?.timeZone ?? 'UTC';
+      const active = scheduleActive(schedule.ranges, zone, new Date());
+      if (active === undefined) warnings.push(t('traffic.warning.scheduleUnknown', { ...args, zone }));
+      else warnings.push(t(active ? 'traffic.warning.scheduleActive' : 'traffic.warning.scheduleOver', args));
+      if (!active) continue;
+    }
 
     // nft.go:383 emits `reject with tcp reset` only when a TCP port alias matched (not when ports is empty).
     const rejectTcpReset = rule.action === 'reject' && probe.protocol === 'tcp' && rule.ports.length > 0;
@@ -1293,6 +1304,7 @@ export function simulateTrafficFlow(
 
   // Stage 4: Firewall filter (input or forward chain)
   const filter = evaluateFilter({
+    warnings,
     chain,
     hasManagement,
     probe,

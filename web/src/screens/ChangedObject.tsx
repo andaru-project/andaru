@@ -2,15 +2,20 @@ import { Badge, Button, Code, Group, List, SimpleGrid, Table, Text } from '@mant
 import { type ReactNode, useId, useState } from 'react';
 import { fieldChanges, isSecret, type ObjectDifference, resolveReferences } from '../changes';
 import { t } from '../i18n';
+import { rangeText } from '../schedules';
+import type { ScheduleRange } from '../types';
 
 const wrap = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
 const empty = (value: unknown) => value === '' || (Array.isArray(value) && value.length === 0);
+
+const isRange = (value: unknown): value is ScheduleRange => typeof value === 'object' && value !== null && 'weekdays' in value && Array.isArray(value.weekdays) && 'start' in value && 'end' in value;
 
 // words is a value as a person reads it: undefined for an object, which only JSON shows whole.
 function words(value: unknown): string | undefined {
   if (typeof value === 'boolean') return value ? t('common.on') : t('common.off');
   if (typeof value === 'string' || typeof value === 'number') return String(value);
   if (!Array.isArray(value)) return undefined;
+  if (value.length > 0 && value.every(isRange)) return value.map(rangeText).join('; ');
   const items = value.map(words);
   return items.includes(undefined) || value.some(Array.isArray) ? undefined : items.join(', ');
 }

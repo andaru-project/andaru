@@ -358,7 +358,7 @@ const referencePaths: Record<string, Set<string>> = {
   segments: new Set(['link', 'zone', 'addressing.ipv6.from']),
   'aliases.addresses': new Set(['members']),
   'aliases.ports': new Set(['members']),
-  rules: new Set(['', 'from.zones', 'from.addresses', 'to.zones', 'to.addresses', 'ports']),
+  rules: new Set(['', 'from.zones', 'from.addresses', 'to.zones', 'to.addresses', 'ports', 'schedule']),
   management: new Set(['certificate', 'segment', 'allowedSources', 'recoverySegments', 'zones', 'ssh.segments']),
   virtualAddresses: new Set(['segment', 'hostSegment']),
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
