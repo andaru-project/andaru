@@ -16,6 +16,9 @@ import (
 func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 	dst := p.Dst.Addr
 	src := p.Src.Addr
+	if sc.findLocalOwner(src) != nil {
+		sc.addWarning("warning.sourceIsFirewall", map[string]any{"address": src.String()})
+	}
 
 	if sc.fromVPN(src, dst) {
 		return vpnRoute()

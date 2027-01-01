@@ -6,6 +6,7 @@ import { crowdsecID } from '../pfblockerng';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { LogRow, LogWords } from './LogRow';
 import { Linked } from './PfbSettingsForm';
+import { SimulateLink } from './SimulateLink';
 
 function place({ direction, interfaceIn, interfaceOut, interface: on }: FirewallLogEntry, interfaces: Map<string, string>) {
   if (on) return t('logs.packet.on', { interface: interfaces.get(on) ?? on });
@@ -57,8 +58,11 @@ function Packet({ packet, interfaces, feeds, canReadConfig, ask }: { packet: Fir
 // interfaces and feeds are their names now, by the kernel's and Core's. ask makes an address one that can be asked about.
 export function FirewallLogRow({ entry, time, interfaces, feeds, canReadConfig, ask }: { entry: LogEntry; time: string; interfaces: Map<string, string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
   const { firewall, message } = entry;
+  // What a group or a rule dropped came in by its one interface.
+  const enters = firewall?.interfaceIn ?? (firewall?.action === 'drop' ? firewall.interface : undefined);
   if (!firewall) return <LogRow time={time} message={message} />;
   return firewall.lost
     ? <LogRow time={time} message={message} offerRaw={false} words={<LogWords badge={t('logs.priority.warning')} color="yellow" parts={[t('logs.packet.lost', { count: firewall.lost })]} />} />
-    : <LogRow time={time} message={message} words={<Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} ask={ask} />} />;
+    : <LogRow time={time} message={message} words={<Packet packet={firewall} interfaces={interfaces} feeds={feeds} canReadConfig={canReadConfig} ask={ask} />}
+      simulate={canReadConfig && <SimulateLink enters={interfaces.get(enters ?? '')} source={firewall.source} sourcePort={firewall.sourcePort} destination={firewall.destination} protocol={firewall.protocol} port={firewall.destinationPort} />} />;
 }

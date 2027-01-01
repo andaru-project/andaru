@@ -56,7 +56,7 @@ No change can be applied while a 1:1 NAT entry has the external address that out
 
 A segment's addresses now stay in the order in which you enter them, and the first one is the segment's primary address. DHCP serves its network, and DNS answers on it. Andaru sorted the addresses before.
 
-The traffic simulator (Diagnostics › Traffic simulator) now evaluates traffic on the firewall instead of in the browser, including pfBlockerNG IP lists and domain or URL targets. Domain names are looked up through pfB-DNS, and when pfBlockerNG Core cannot answer or a list is not yet applied, the simulator reports an unknown result rather than showing traffic as allowed.
+The traffic simulator (Diagnostics › Traffic simulator) now evaluates traffic on the firewall instead of in the browser, including pfBlockerNG IP lists and domain or URL targets. Domain names are looked up through pfB-DNS, and when pfBlockerNG Core cannot answer or a list is not yet applied, the simulator reports an unknown result rather than showing traffic as allowed. **Simulate**, on a row of Diagnostics › Connections, the firewall log or the DNS log, opens it with that traffic filled in.
 
 Behind another router, UPnP can now find the public address by itself: choose "Find it" under Services > UPnP & NAT-PMP. The firewall then asks stun.nextcloud.com for it.
 

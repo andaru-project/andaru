@@ -3,10 +3,15 @@ import type {
   TrafficChain,
   TrafficNote,
   TrafficObjectRef,
+  TrafficProtocol,
   TrafficStep,
   TrafficStepStatus,
   TrafficVerdict,
 } from './types';
+
+export const trafficProtocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
+
+export const isTrafficProtocol = (value?: string | null): value is TrafficProtocol => trafficProtocols.includes(value as TrafficProtocol);
 
 interface DisplayRef {
   label: string;
@@ -285,6 +290,7 @@ export function trafficCodeText(rawCode: string, params?: Record<string, string 
     case 'unknown.sourcePort': return t('traffic.unknown.sourcePort');
     case 'unknown.unreadable': return t('traffic.unknown.unreadable');
     case 'unknown.updatePending': return t('traffic.unknown.updatePending');
+    case 'unknown.vpn': return t('traffic.unknown.vpn');
 
     // Warnings
     case 'warning.delegatedInferred': return t('traffic.warning.delegatedInferred', { prefix: p('prefix') });
@@ -299,6 +305,7 @@ export function trafficCodeText(rawCode: string, params?: Record<string, string 
     case 'warning.scheduleActive': return t('traffic.warning.scheduleActive', { number: p('number'), name: p('name'), schedule: p('schedule') });
     case 'warning.scheduleOver': return t('traffic.warning.scheduleOver', { number: p('number'), name: p('name'), schedule: p('schedule') });
     case 'warning.scheduleUnknown': return t('traffic.warning.scheduleUnknown', { number: p('number'), name: p('name'), schedule: p('schedule'), zone: p('zone') });
+    case 'warning.sourceIsFirewall': return t('traffic.warning.sourceIsFirewall', { address: p('address') });
     case 'warning.targetsTruncated': return t('traffic.warning.targetsTruncated', { limit: p('limit') });
 
     // DNS (pfB-DNS)

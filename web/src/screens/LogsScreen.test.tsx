@@ -86,7 +86,7 @@ it('says in words what the firewall did with a packet', async () => {
   expect(cells[6]).toHaveTextContent(/^BlockedPhones to v0 · default policy$/);
   expect(within(rows[0]).getByRole('link', { name: 'Block SSH' })).toHaveAttribute('href', '/firewall/rules');
   expect(within(rows[3]).getByRole('link', { name: 'Web server' })).toHaveAttribute('href', '/firewall/nat');
-  expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(rows[4]).queryByRole('link', { name: /^(?!Simulate)/ })).not.toBeInTheDocument();
   expect(screen.getByText(/are shown by the names they have now/)).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
 });
@@ -154,7 +154,7 @@ it('says in words what pfB-DNS did with a query, and by which group and feed', a
   expect(within(rows[0]!).getByRole('link', { name: 'Ads' })).toHaveAttribute('href', '/pfblockerng/dns');
   expect(screen.queryByRole('link', { name: 'constructor' })).toBeNull();
   // A group that is no longer there has no page to open.
-  expect(within(rows[2]!).queryByRole('link')).toBeNull();
+  expect(within(rows[2]!).queryByRole('link', { name: 'Gone' })).toBeNull();
   await userEvent.click(within(rows[0]!).getByRole('button', { name: /^Raw line/ }));
   expect(within(rows[0]!).getByText('raw line')).toBeInTheDocument();
   // The interfaces' names are the firewall log's.
@@ -168,7 +168,7 @@ it('says what an answer held, and offers the groups of its address', async () =>
     { dns: { ...query, type: 'PTR', answer: 'a.example|b.example' } },
     { dns: { ...query, answer: 'NXDOMAIN' } },
     { dns: { ...query, type: 'AAAA', answer: 'SOA' } },
-    { dns: { ...query, answer: 'NSEC3' } },
+    { dns: { ...query, type: 'HTTPS', answer: 'NSEC3' } },
     { dns: { ...query, type: 'AAAA', answer: 'noAAAA' } },
     { dns: { ...query, action: 'fail' } },
     { dns: { ...query, action: 'fail', type: 'TXT', answer: 'ServFail' } },
@@ -189,7 +189,7 @@ it('says what an answer held, and offers the groups of its address', async () =>
     'Answered192.0.2.10 asked for www.example (PTR) · a.example, b.example',
     'Answered192.0.2.10 asked for www.example (A) · no record found',
     'Answered192.0.2.10 asked for www.example (AAAA) · no record found',
-    'Answered192.0.2.10 asked for www.example (A) · no record found',
+    'Answered192.0.2.10 asked for www.example (HTTPS) · no record found',
     'Answered192.0.2.10 asked for www.example (AAAA) · IPv6 addresses left out',
     'Lookup failed192.0.2.10 asked for www.example (A)',
     'Lookup failed192.0.2.10 asked for www.example (TXT) · ServFail',
@@ -206,6 +206,13 @@ it('says what an answer held, and offers the groups of its address', async () =>
   expect(within(rows[0]!).getByRole('button', { name: '203.0.113.5' })).toHaveAttribute('aria-haspopup', 'dialog');
   expect(within(rows[1]!).getByRole('button', { name: '2001:db8::5' })).toBeInTheDocument();
   expect(within(rows[2]!).queryByRole('button', { name: /example/ })).toBeNull();
+  // A query for an address can be simulated as the connection that follows it.
+  const simulated = rows.map((row) => within(row).queryByRole('link', { name: /^Simulate/ })?.getAttribute('href'));
+  expect(simulated.slice(0, 3)).toEqual(['/diagnostics/traffic-flow?source=192.0.2.10&destination=www.example&protocol=tcp&port=443', '/diagnostics/traffic-flow?source=192.0.2.10&destination=www.example&protocol=tcp&port=443', undefined]);
+  expect(simulated[5]).toBe(simulated[0]);
+  // Nor the DNS root, nor what Unbound says.
+  expect(says[9]).toContain('the DNS root');
+  for (const row of [rows[9]!, rows.at(-1)!]) expect(within(row).queryByRole('link')).toBeNull();
   for (const text of ['spf1', '20260101', '203.0.113.77']) expect(screen.queryByRole('button', { name: new RegExp(text) })).toBeNull();
   // What Unbound says is the raw line already.
   for (const row of rows.slice(-3)) expect(within(row).queryByRole('button')).toBeNull();
@@ -269,7 +276,7 @@ it('says which pfBlockerNG group and which feed had the address of a packet', as
   expect(cells[5]).toHaveTextContent('· feed Gone_v6_too · device');
   expect(within(rows[0]).getByRole('link', { name: 'Abuse' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv4&list=ipl_1');
   expect(within(rows[1]).getByRole('link', { name: 'Seen' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv6&list=ipl_2');
-  expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(rows[2]).queryByRole('link', { name: /^(?!Simulate)/ })).not.toBeInTheDocument();
 });
 
 it('names a country or an AS number of a group as what it is', async () => {
@@ -313,6 +320,19 @@ it('asks about the address of an entry, and only while a group is on', async () 
   }
 });
 
+it('links a packet to the simulator, with the interface where it came in if the entry has it', async () => {
+  const rows = await firewallRows([packet(tcp), packet(listed), packet({ ...tcp, interfaceIn: 'wg0' }), packet({ ...listed, action: 'reject' })]);
+  const link = (row: HTMLElement) => Object.fromEntries(new URL(within(row).getByRole('link', { name: 'Simulate TCP 198.51.100.7 to ' + (row === rows[1] || row === rows[3] ? '192.0.2.10:22' : '203.0.113.9:22') }).getAttribute('href')!, 'http://andaru').searchParams);
+  const sent = { source: '198.51.100.7', sourcePort: '40000', destination: '203.0.113.9', protocol: 'tcp', port: '22' };
+  expect(link(rows[0])).toEqual({ ...sent, interface: 'WAN' });
+  // A group names one interface. Of what it dropped, it is where the packet came in; of what it rejected, the entry does not say.
+  expect(link(rows[1])).toEqual({ ...sent, destination: '192.0.2.10', interface: 'WAN' });
+  expect(link(rows[3])).toEqual({ ...sent, destination: '192.0.2.10' });
+  expect(link(rows[2])).toEqual({ ...sent, interface: 'Phones' });
+  cleanup();
+  expect(within((await firewallRows([packet(tcp)], ['logs.read']))[0]).queryByRole('link', { name: /^Simulate/ })).not.toBeInTheDocument();
+});
+
 it('opens the raw line of one firewall entry under what it says', async () => {
   setTimeZone('UTC');
   const rows = await firewallRows([packet(tcp, 'andaru drop rul_1 IN=ens18'), packet(tcp, 'andaru drop rul_1 IN=ens19')]);
@@ -337,7 +357,7 @@ it('names a deleted rule by its ID, and says how many packets are missing', asyn
   ]);
   expect(rows[0]).toHaveTextContent('· deleted rule rul_1');
   expect(rows[1]).toHaveTextContent('· deleted port forward pfw_1');
-  expect(within(rows[0]).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(rows[0]).queryByRole('link', { name: /^(?!Simulate)/ })).not.toBeInTheDocument();
   expect(rows[2]).toHaveTextContent('Warning12 packets were not logged here');
   expect(within(rows[2]).queryByRole('button')).not.toBeInTheDocument();
   expect(rows[3]).toHaveTextContent('Warning1 packet was not logged here');

@@ -1013,3 +1013,13 @@ func TestSimulateSchedules(t *testing.T) {
 		}
 	}
 }
+
+// The simulator judges what enters the firewall. A connection of the firewall itself, opened from the list, is none.
+func TestSourceIsFirewall(t *testing.T) {
+	for source, want := range map[string]bool{"203.0.113.2": true, "203.0.113.9": false} {
+		r := sim(t, baseConfig(), traffic.Request{IngressSegmentID: "seg_wan", Protocol: traffic.ProtoTCP, SrcIP: source, Destination: "1.1.1.1", DstPort: intPtr(443)})
+		if hasWarning(r, "warning.sourceIsFirewall") != want {
+			t.Errorf("from %s: %+v", source, r.Warnings)
+		}
+	}
+}

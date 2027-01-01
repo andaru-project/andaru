@@ -80,3 +80,22 @@ it.each([
   await answered();
   expect(screen.queryByRole('button', { name: /2001/ })).not.toBeInTheDocument();
 });
+
+it('links a connection to the simulator, for who may read the configuration, if it is one the simulator takes', async () => {
+  const items = [...one.items, { ...one.items[0], protocol: 'gre', sourcePort: undefined, destinationPort: undefined }, { ...one.items[0], source: '127.0.0.1', destination: '127.0.0.1' }, { ...one.items[0], source: '::1', destination: '::1' }];
+  const show = (canReadConfig: boolean) => {
+    fetchRoutes({ '/api/v1/status/connections': { matched: 4, items }, '/api/v1/pfblockerng/status': { enabled: false, lists: [] } });
+    return render(<MemoryRouter><ConnectionsScreen api={new ApiClient()} canReadConfig={canReadConfig} onSessionLost={vi.fn()} /></MemoryRouter>);
+  };
+  const { unmount } = show(true);
+  const links = await screen.findAllByRole('link', { name: /^Simulate/ });
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAccessibleName('Simulate TCP fd00::1 to [2001:db8::3]:443');
+  const url = new URL(links[0].getAttribute('href')!, 'http://andaru');
+  expect([url.pathname, Object.fromEntries(url.searchParams)]).toEqual(['/diagnostics/traffic-flow', { source: 'fd00::1', sourcePort: '5353', destination: '2001:db8::3', protocol: 'tcp', port: '443' }]);
+  unmount();
+  show(false);
+  expect(await screen.findByText('GRE')).toBeInTheDocument();
+  await answered();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+});

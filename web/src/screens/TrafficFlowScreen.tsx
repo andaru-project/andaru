@@ -1,10 +1,11 @@
 import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, SegmentedControl, Select, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, fieldErrors } from '../api';
 import { liveApply } from '../changes';
 import { t } from '../i18n';
-import { noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, verdictColor, verdictLabel } from '../trafficDisplay';
+import { isIpv6Uplink, isUplink, parseIp, parsePrefix, prefixContains } from '../networkHelpers';
+import { isTrafficProtocol, noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, trafficProtocols, verdictColor, verdictLabel } from '../trafficDisplay';
 import type {
   Applies,
   Snapshot,
@@ -26,8 +27,6 @@ interface TrafficFlowScreenProps {
 }
 
 const mono = { input: 'mono-input' };
-
-const protocols: TrafficProtocol[] = ['tcp', 'udp', 'icmp', 'icmpv6'];
 
 function hasSelectableTargets(simulation: TrafficSimulateResponse): boolean {
   return simulation.verdictCode !== 'label.dnsBlocked' && Boolean(simulation.targets && simulation.targets.length > 1);
@@ -77,6 +76,30 @@ function parseOptionalPort(raw: string): number | undefined {
   if (!/^\d+$/.test(trimmed)) return 0; // let server return the catalogued 422 port error
   const n = Number(trimmed);
   return Number.isSafeInteger(n) && n <= 2147483647 ? n : 0;
+}
+
+// The segment where a packet enters, as far as the configuration says: the one of its interface if that is known, else the
+// one whose network holds its source, or the one uplink. '' where it does not say, as for an IPv6 address that may be in a
+// delegated network.
+function ingressOf(source: string, enters: string | null, { segments, links, routes = [] }: Snapshot['value']): string {
+  if (enters) {
+    const link = links.find(({ name }) => name === enters);
+    return segments.find((segment) => segment.link === link?.id)?.id ?? '';
+  }
+  const ip = parseIp(source);
+  if (!ip) return '';
+  const networks = [
+    ...segments.flatMap(({ id, addressing }) => [...(addressing.ipv4.addresses ?? []), ...(addressing.ipv6.addresses ?? [])].map((network) => ({ id, network }))),
+    ...routes.filter(({ enabled, target }) => enabled && target.kind === 'segment').map(({ target, destination }) => ({ id: target.id, network: destination })),
+  ].flatMap(({ id, network }) => {
+    const prefix = parsePrefix(network);
+    return prefix && prefixContains(prefix, ip) ? [{ id, bits: prefix.bits }] : [];
+  }).sort((a, b) => b.bits - a.bits);
+  if (networks.length > 0) return networks[0].id;
+  if (ip.family === 6 && segments.some(({ addressing }) => addressing.ipv6.mode === 'delegated')) return '';
+  const linksById = new Map(links.map((link) => [link.id, link]));
+  const uplinks = segments.filter((segment) => (ip.family === 6 ? isIpv6Uplink(segment) : isUplink(segment, linksById)));
+  return uplinks.length === 1 ? uplinks[0].id : '';
 }
 
 function noteKey(note: TrafficNote): string {
@@ -335,12 +358,15 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
   const resource = useResource(load, onSessionLost);
 
   const [sourceMode, setSourceMode] = useState<TrafficMode>('saved');
+  // A link from another page brings the packet (SimulateLink). It fills the form once, and the user starts the check.
+  const [search] = useSearchParams();
+  const [linked] = useState(() => ({ source: search.get('source'), destination: search.get('destination') ?? '', protocol: search.get('protocol'), port: search.get('port') ?? '', sourcePort: search.get('sourcePort') ?? '', enters: search.get('interface') }));
   const [ingressSegmentId, setIngressSegmentId] = useState('');
-  const [protocol, setProtocol] = useState<TrafficProtocol>('tcp');
-  const [srcIp, setSrcIp] = useState('');
-  const [srcPort, setSrcPort] = useState('');
-  const [destination, setDestination] = useState('');
-  const [dstPort, setDstPort] = useState('443');
+  const [protocol, setProtocol] = useState<TrafficProtocol>(isTrafficProtocol(linked.protocol) ? linked.protocol : 'tcp');
+  const [srcIp, setSrcIp] = useState(linked.source ?? '');
+  const [srcPort, setSrcPort] = useState(linked.sourcePort);
+  const [destination, setDestination] = useState(linked.destination);
+  const [dstPort, setDstPort] = useState(linked.source === null ? '443' : linked.port);
   const [icmpType, setIcmpType] = useState('echo-request');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [submitError, setSubmitError] = useState('');
@@ -486,7 +512,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
 
           const selectedSegmentId = ingressSegmentId && activeConfig.segments.some((s) => s.id === ingressSegmentId)
             ? ingressSegmentId
-            : (activeConfig.segments[0]?.id ?? '');
+            : linked.source === null ? (activeConfig.segments[0]?.id ?? '') : ingressOf(linked.source, linked.enters, activeConfig);
 
           function submit(event: FormEvent) {
             event.preventDefault();
@@ -548,6 +574,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                     <div className="traffic-flow-grid">
                       <Select
                         label={t('traffic.form.ingress')}
+                        placeholder={t('traffic.form.ingress.placeholder')}
                         required
                         allowDeselect={false}
                         data={segmentOptions}
@@ -573,7 +600,7 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
                       />
                       <NativeSelect
                         label={t('traffic.form.protocol')}
-                        data={protocols.map((value) => ({ value, label: t(`traffic.protocol.${value}`) }))}
+                        data={trafficProtocols.map((value) => ({ value, label: t(`traffic.protocol.${value}`) }))}
                         value={protocol}
                         error={errors.get('protocol')}
                         onChange={(event) => {

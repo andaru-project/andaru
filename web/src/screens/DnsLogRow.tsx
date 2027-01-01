@@ -6,6 +6,7 @@ import { categoryName } from '../pfblockerng/categories';
 import type { DNSLogEntry, LogEntry } from '../types';
 import { LogRow, LogWords } from './LogRow';
 import { Linked } from './PfbSettingsForm';
+import { SimulateLink } from './SimulateLink';
 
 const actions: Record<string, { label(): string; color: string }> = {
   answer: { label: () => t('logs.dns.answered'), color: 'green' },
@@ -65,18 +66,19 @@ function blockedBy({ action, name, group, feed, entry }: DNSLogEntry, groups: Se
 
 // An entry of the DNS log: what pfB-DNS did with a query in words. Another program's entry, such as Unbound's, is its text.
 // groups are the DNS groups there are now and feeds the titles of the DNS feeds, both by name. ask makes an address one that
-// can be asked about.
-export function DnsLogRow({ entry: { dns, message, identifier, priority }, time, groups, feeds, ask }: { entry: LogEntry; time: string; groups: Set<string>; feeds: Map<string, string>; ask(address: string): ReactNode }) {
+// can be asked about. The simulator gets the connection that most often follows a query for an address: HTTPS to the name.
+export function DnsLogRow({ entry: { dns, message, identifier, priority }, time, groups, feeds, canReadConfig, ask }: { entry: LogEntry; time: string; groups: Set<string>; feeds: Map<string, string>; canReadConfig: boolean; ask(address: string): ReactNode }) {
   if (!dns) {
     const text = identifier ? `${identifier}: ${message}` : message;
     return priority > 4 ? <LogRow time={time} message={text} /> : (
       <LogRow time={time} message={text} offerRaw={false} words={<LogWords badge={priority < 4 ? t('logs.priority.error') : t('logs.priority.warning')} color={priority < 4 ? 'red' : 'yellow'} parts={[<Text key="text" span size="sm" ff="monospace" style={{ whiteSpace: 'pre-wrap' }}>{text}</Text>]} />} />
     );
   }
-  const { action, client, type, answer, allowedBy, policy, policyName } = dns;
+  const { action, name, client, type, answer, allowedBy, policy, policyName } = dns;
   const asked = question(dns);
   return (
-    <LogRow time={time} message={message} words={<LogWords badge={actions[action]?.label() ?? action} color={actions[action]?.color ?? 'gray'} parts={[
+    <LogRow time={time} message={message} simulate={canReadConfig && name && ['A', 'AAAA', 'HTTPS'].includes(type ?? '') && <SimulateLink source={client} destination={name} protocol="tcp" port={443} />}
+      words={<LogWords badge={actions[action]?.label() ?? action} color={actions[action]?.color ?? 'gray'} parts={[
       client ? t('logs.dns.asked', { client, name: asked }) : asked,
       answer && (action === 'fail' ? answer : answered(answer, type, ask)),
       allowedBy && t('logs.dns.allowedBy', { rule: allowedBy }),

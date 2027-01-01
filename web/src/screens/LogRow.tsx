@@ -1,9 +1,10 @@
-import { Badge, Button, Table, Text } from '@mantine/core';
+import { Badge, Button, Group, Table, Text } from '@mantine/core';
 import { Fragment, type ReactNode, useId, useState } from 'react';
 import { t } from '../i18n';
 
-// An entry that is said in words, with the raw line behind a button, or as the raw line alone when there are none.
-export function LogRow({ time, message, words, offerRaw = Boolean(words) }: { time: string; message: string; words?: ReactNode; offerRaw?: boolean }) {
+// An entry that is said in words, with the raw line behind a button, or as the raw line alone when there are none. simulate
+// is the button that opens the simulator with the entry filled in.
+export function LogRow({ time, message, words, offerRaw = Boolean(words), simulate }: { time: string; message: string; words?: ReactNode; offerRaw?: boolean; simulate?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const rawId = useId();
   const raw = <Text size="sm" ff="monospace" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message}</Text>;
@@ -14,8 +15,11 @@ export function LogRow({ time, message, words, offerRaw = Boolean(words) }: { ti
         {words ?? raw}
         {open && <div id={rawId}>{raw}</div>}
       </Table.Td>
-      <Table.Td className="row-actions">
-        {offerRaw && <Button size="compact-xs" variant="default" aria-expanded={open} aria-controls={open ? rawId : undefined} aria-label={t('logs.packet.rawOf', { time })} onClick={() => setOpen(!open)}>{t('logs.packet.raw')}</Button>}
+      <Table.Td className={simulate ? 'row-actions below' : 'row-actions'}>
+        <Group gap="xs" wrap="nowrap">
+          {simulate}
+          {offerRaw && <Button size="compact-xs" variant="default" aria-expanded={open} aria-controls={open ? rawId : undefined} aria-label={t('logs.packet.rawOf', { time })} onClick={() => setOpen(!open)}>{t('logs.packet.raw')}</Button>}
+        </Group>
       </Table.Td>
     </Table.Tr>
   );
