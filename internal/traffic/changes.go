@@ -204,21 +204,15 @@ func (c changer) heldAfter(l pfblockerng.Change, dst netip.Addr) map[string]bool
 		if list.Family != family || !list.HasSet() || list.Action != string(render.ListDeny) {
 			continue
 		}
-		if l.Action == pfblockerng.ChangeExempt || list.Name == l.Group {
+		// Core's Exempt advice covers the outbound Deny groups it evaluated. Other tables may still have a typed entry.
+		if (l.Action == pfblockerng.ChangeExempt && list.Outbound != nil) || list.Name == l.Group {
 			held[list.Table()] = l.Action == pfblockerng.ChangeDeny
 		}
 	}
 	if len(held) == 0 {
 		return nil
 	}
-	if slices.Contains(c.targetPfb.IPSettings.Combined, string(render.ListDeny)) && (l.Action == pfblockerng.ChangeExempt || l.Action == pfblockerng.ChangeDeny) {
-		number := 4
-		if dst.Is6() {
-			number = 6
-		}
-		table := pfblockerng.CombinedTable(string(render.ListDeny), number)
-		held[table] = l.Action == pfblockerng.ChangeDeny
-	}
+	// Unions can include typed entries from groups Core's advice did not evaluate. Keep their live membership.
 	return held
 }
 

@@ -109,10 +109,17 @@ func TestChangesOfIPLists(t *testing.T) {
 	}
 }
 
-func TestExemptAdviceAlsoChangesCombinedDeny(t *testing.T) {
+func TestExemptAdviceKeepsUnknownCombinedDeny(t *testing.T) {
 	cfg := denying("listsFirst")
 	pfb := cfg["pfblockerng"].(map[string]any)
 	pfb["ipSettings"].(map[string]any)["combined"] = []string{"deny"}
+	pfb["ipLists"] = append(pfb["ipLists"].([]any), map[string]any{
+		"id": "ipl_typed", "name": "Typed", "enabled": true, "family": "ipv4", "action": "alias", "contents": "deny",
+		"entries": []any{map[string]any{"kind": "feed", "ref": "fed_typed", "enabled": true}},
+	})
+	pfb["ipFeeds"] = append(pfb["ipFeeds"].([]any), map[string]any{
+		"id": "fed_typed", "name": "My addresses", "kind": "custom", "family": "ipv4", "text": "1.1.1.1",
+	})
 	cfg["rules"] = append([]any{map[string]any{
 		"id": "rul_combined", "name": "Block listed destinations", "enabled": true, "action": "drop",
 		"to": map[string]any{"addresses": []string{"combined:deny"}},
@@ -121,7 +128,7 @@ func TestExemptAdviceAlsoChangesCombinedDeny(t *testing.T) {
 	const group, combined = "pfB_BadIPs_v4", "pfB_Deny_Aggregated_v4"
 	core := &fakeCore{
 		listed: map[netip.Addr]pfblockerng.ListedAddress{address: {Sets: []pfblockerng.ListedSet{
-			{Table: group, State: pfblockerng.SetHeld}, {Table: combined, State: pfblockerng.SetHeld},
+			{Table: group, State: pfblockerng.SetHeld}, {Table: "pfB_Typed_v4", State: pfblockerng.SetHeld}, {Table: combined, State: pfblockerng.SetHeld},
 		}}},
 		changes: []pfblockerng.Change{{Layer: pfblockerng.ChangeIP, Code: pfblockerng.ChangeAdd, Action: pfblockerng.ChangeExempt, Group: "Free", Entry: address.String()}},
 	}
@@ -129,8 +136,8 @@ func TestExemptAdviceAlsoChangesCombinedDeny(t *testing.T) {
 		in.Core, in.LiveDeclaration = core, in.Declaration
 		in.ComparePfbSets = unchanged(group, combined)
 	})
-	if got.DecidedBy == nil || got.DecidedBy.ID != "ipl_bad" || !slices.Equal(says(got.Changes), []string{"ip add_entry exempt 1.1.1.1 ipl_free"}) {
-		t.Fatalf("exempt should clear both Deny sets: %+v, advice %v", got.DecidedBy, says(got.Changes))
+	if got.DecidedBy == nil || got.DecidedBy.ID != "ipl_bad" || len(got.Changes) != 0 {
+		t.Fatalf("typed membership in combined Deny should prevent Exempt advice: %+v, advice %v", got.DecidedBy, says(got.Changes))
 	}
 }
 
