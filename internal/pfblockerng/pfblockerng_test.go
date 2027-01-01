@@ -1313,7 +1313,7 @@ func TestRealCoreCrowdSec(t *testing.T) {
 	for name, declared := range map[string]string{"alone": `{"pfblockerng":{"ipSettings":{"place":"listsFirst","updateAt":{"weekday":7,"hour":0,"minute":0},` + crowdsec + `}}}`,
 		"with lists": strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{`+crowdsec+`,`, 1)} {
 		if r, err := c.Check(t.Context(), json.RawMessage(declared), keys); err != nil || r == nil || len(r.Problems) != 0 {
-			t.Errorf("%s: %+v %v", name, r, err)
+			t.Fatalf("%s: %+v %v", name, r, err)
 		}
 	}
 	// A key that Core refuses is the key's problem, and its text does not have the key.
