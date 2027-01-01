@@ -42,6 +42,14 @@ func TestVPNIsUnknown(t *testing.T) {
 		return packet{"seg_wan", protocol, "1.1.1.1", "203.0.113.2", port}
 	}
 	fromLAN := func(to string) packet { return packet{"seg_lan", "tcp", "192.168.1.50", to, 443} }
+	fromLAN6 := func(to string) packet { return packet{"seg_lan", "tcp", "fd00:1::50", to, 443} }
+	peer := func(network string) map[string]any {
+		return wireguard(map[string]any{"peers": list(map[string]any{"enabled": true, "allowedIps": []any{network}})})
+	}
+	proxyARP := func(cfg map[string]any) map[string]any {
+		cfg["virtualAddresses"] = list(map[string]any{"id": "vip_range", "name": "Range", "address": "203.0.113.64/28", "kind": "proxyArp", "segment": "seg_wan"})
+		return cfg
+	}
 	server := map[string]any{"role": "server", "protocol": "tcp", "port": 1194, "tunnelNetwork4": "10.8.0.0/24",
 		"clientOverrides": list(map[string]any{"remoteSubnets": []any{"10.88.0.0/16"}})}
 	policy := map[string]any{"mode": "policy-based", "localSubnets": []any{"192.168.1.0/24"}, "remoteSubnets": []any{"10.99.0.0/16"}}
@@ -74,6 +82,29 @@ func TestVPNIsUnknown(t *testing.T) {
 		{"everything through WireGuard, but to a segment", with(wireguard(map[string]any{"peers": list(map[string]any{"enabled": true, "allowedIps": []any{"0.0.0.0/0"}})})), packet{"seg_wan", "tcp", "1.1.1.1", "203.0.113.2", 9999}, false},
 		{"from a tunnel", with(wireguard(nil)), packet{"seg_lan", "tcp", "10.77.1.1", "1.1.1.1", 443}, true},
 		{"past the tunnels", with(wireguard(nil)), fromLAN("1.1.1.1"), false},
+		{"IPsec's first port", with(ipsec(policy)), toFirewall("udp", 500), true},
+		{"IPsec's second port, without NAT traversal", with(ipsec(map[string]any{"mode": "policy-based", "natTraversal": false})), toFirewall("udp", 4500), false},
+		{"IPsec's port, open to another segment alone", with(ipsec(map[string]any{"mode": "policy-based", "localSegment": "seg_lan"})), toFirewall("udp", 500), false},
+		{"the port of an OpenVPN client", with(openvpn(map[string]any{"role": "client", "protocol": "udp", "port": 1194})), toFirewall("udp", 1194), false},
+		{"to an OpenVPN server's clients", with(openvpn(server)), fromLAN("10.8.0.6"), true},
+		{"to an OpenVPN server's clients, IPv6", with(openvpn(map[string]any{"role": "server", "tunnelNetwork6": "fd08::/64"})), fromLAN6("fd08::6"), true},
+		{"through an OpenVPN server's pushed routes, IPv6", with(openvpn(map[string]any{"role": "client", "pullRoutes": true})), fromLAN6("2001:db8:9::1"), true},
+		{"past an OpenVPN client that takes no routes", with(openvpn(map[string]any{"role": "client"})), fromLAN("1.1.1.1"), false},
+		{"to a WireGuard peer that is off", with(wireguard(map[string]any{"peers": list(map[string]any{"allowedIps": []any{"10.77.0.0/16"}})})), fromLAN("10.77.1.1"), false},
+		{"to a WireGuard peer without routes", with(wireguard(map[string]any{"peers": list(map[string]any{"enabled": true, "routeAllowedIps": false, "allowedIps": []any{"10.77.0.0/16"}})})), fromLAN("10.77.1.1"), false},
+		{"a static route to a segment is as long as the tunnel's", with(wireguard(nil), route("segment", "seg_dmz", "10.77.0.0/16")), fromLAN("10.77.1.1"), true},
+		{"a static route to a segment is longer than the tunnel's", with(wireguard(nil), route("segment", "seg_dmz", "10.77.1.0/24")), fromLAN("10.77.1.1"), false},
+		{"a segment's network is a WireGuard peer's too", with(peer("10.20.0.0/24")), fromLAN("10.20.0.15"), true},
+		{"a WireGuard peer in a proxy ARP range", proxyARP(with(peer("203.0.113.70/32"))), fromLAN("203.0.113.70"), true},
+		{"a proxy ARP range in a WireGuard peer's network", proxyARP(with(peer("203.0.0.0/16"))), fromLAN("203.0.113.70"), false},
+		{"link-local, with a link-local address on WireGuard", with(wireguard(map[string]any{"addresses": []any{"fe80::1/64"}})), packet{"seg_lan", "tcp", "fe80::50", "fd00:1::1", 443}, false},
+		{"to a link-local address, everything through WireGuard", with(peer("::/0")), fromLAN6("fe80::99"), false},
+		{"from a network behind a router, in a wider network of a tunnel", with(peer("10.0.0.0/8"), route("segment", "seg_lan", "10.5.0.0/16")), packet{"seg_lan", "tcp", "10.5.1.1", "1.1.1.1", 443}, false},
+		{"from a segment, in a wider network of a tunnel", with(peer("192.168.0.0/16")), fromLAN("1.1.1.1"), false},
+		{"from the internet, the public networks through WireGuard", with(peer("1.0.0.0/8")), toFirewall("tcp", 9999), false},
+		{"from a tunnel, seen on WAN", with(wireguard(nil)), packet{"seg_wan", "tcp", "10.77.1.1", "203.0.113.2", 9999}, true},
+		{"from a segment in an IPsec peer's network to one the connection carries", with(ipsec(map[string]any{"mode": "policy-based", "localSubnets": []any{"10.20.0.0/24"}, "remoteSubnets": []any{"192.168.0.0/16"}})), fromLAN("10.20.0.15"), true},
+		{"an IPsec connection that is off", with(map[string]any{"ipsec": list(map[string]any{"mode": "policy-based", "localSubnets": []any{"192.168.1.0/24"}, "remoteSubnets": []any{"10.99.0.0/16"}})}), fromLAN("10.99.1.1"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := tc.packet

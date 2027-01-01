@@ -110,6 +110,8 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
+	vpnBits := sc.vpnBits(dst)
+
 	// 4. IPv4 Proxy ARP (beating or tying connected and static route prefixes).
 	if dst.Is4() {
 		var bestProxyArp *proxyArpRoute
@@ -130,7 +132,7 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		if bestStatic != nil {
 			staticBits = bestStatic.prefix.Bits()
 		}
-		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= max(connBits, staticBits) {
+		if bestProxyArp != nil && bestProxyArp.prefix.Bits() >= max(connBits, staticBits, vpnBits) {
 			id := "route:proxy-arp:" + bestProxyArp.vip.ID
 			sc.meta[id] = ruleMeta{
 				ref:          &ObjectRef{Collection: "virtualAddresses", ID: bestProxyArp.vip.ID, Name: bestProxyArp.vip.Name},
@@ -293,12 +295,13 @@ func (sc *simContext) Route(p fwsim.Packet) []fwsim.Route {
 		}
 	}
 
-	// A VPN connection wins like a static route does (step 7), and a tie with one is unknown too.
-	if bits := sc.vpnBits(dst); !isLinkLocalIPv6(src) && !isLinkLocalIPv6(dst) && (sc.vpnPolicy(src, dst) || bits >= 0 &&
-		(bestStatic == nil || bits >= bestStatic.prefix.Bits()) &&
-		(bestConnected == nil || bits > bestConnected.prefix.Bits()) &&
-		(bestDelegated == nil || bits > bestDelegated.prefix.Bits()) &&
-		(bestUnreachable == nil || bits > bestUnreachable.prefix.Bits())) {
+	// A VPN connection wins like a static route does (step 7). A tie with a route or a segment is unknown too.
+	vpnWins := vpnBits >= 0 &&
+		(bestStatic == nil || vpnBits >= bestStatic.prefix.Bits()) &&
+		(bestConnected == nil || vpnBits >= bestConnected.prefix.Bits()) &&
+		(bestDelegated == nil || vpnBits > bestDelegated.prefix.Bits()) &&
+		(bestUnreachable == nil || vpnBits > bestUnreachable.prefix.Bits())
+	if (vpnWins || sc.vpnPolicy(src, dst)) && !isLinkLocalIPv6(src) && !isLinkLocalIPv6(dst) {
 		return vpnRoute()
 	}
 

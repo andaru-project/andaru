@@ -95,6 +95,8 @@ func (sc *simContext) vpnListens(p fwsim.Packet) bool {
 }
 
 // vpnNetworks are the networks behind the enabled VPN connections: their own, and what is routed into them.
+// shortcut: the tunnel network of an OpenVPN client is not in the configuration and is missing here, until the
+// simulator reads the live routes (#1151).
 func (sc *simContext) vpnNetworks() []netip.Prefix {
 	var out []netip.Prefix
 	add := func(raw ...string) {
@@ -155,7 +157,7 @@ func (sc *simContext) vpnPolicy(from, to netip.Addr) bool {
 		})
 	}
 	return slices.ContainsFunc(sc.d.VPN.IPsec, func(c ipsecSettings) bool {
-		return c.Enabled && c.Mode == "policy-based" && in(to, c.RemoteSubnets) && (len(c.LocalSubnets) == 0 || in(from, c.LocalSubnets))
+		return c.Enabled && c.Mode == "policy-based" && in(to, c.RemoteSubnets) && in(from, c.LocalSubnets)
 	})
 }
 
@@ -170,20 +172,33 @@ func (sc *simContext) vpnBits(a netip.Addr) int {
 	return bits
 }
 
-// connectedBits is the length of the longest prefix of a segment that holds a, -1 when none does.
-func (sc *simContext) connectedBits(a netip.Addr) int {
+// segmentBits is the length of the longest prefix that holds a and leads to a segment, connected or by a static route,
+// -1 when none does.
+func (sc *simContext) segmentBits(a netip.Addr) int {
 	bits := -1
 	for _, e := range sc.usablePrefixes {
 		if e.prefix.Contains(a) {
 			bits = max(bits, e.prefix.Bits())
 		}
 	}
+	for _, r := range sc.d.Routes {
+		if px, ok := parsePrefix(r.Destination); ok && r.Enabled && r.Target.Kind == "segment" && px.Contains(a) {
+			bits = max(bits, px.Bits())
+		}
+	}
 	return bits
 }
 
-// fromVPN says whether a packet from a comes out of a tunnel. A tunnel for everything (0.0.0.0/0, or its two halves)
-// says nothing of a source.
+// fromVPN says whether a packet may come out of a tunnel, or is one that IPsec takes from its tunnel alone.
 func (sc *simContext) fromVPN(src, dst netip.Addr) bool {
+	if sc.vpnPolicy(dst, src) {
+		return true
+	}
+	// Any public address can come in on an uplink, also one that a tunnel reaches.
+	if isLinkLocalIPv6(src) || !src.IsPrivate() && slices.Contains(sc.allUplinkSegmentIDs(), sc.ingressSegment.ID) {
+		return false
+	}
+	// A tunnel for everything (0.0.0.0/0, or its two halves) says nothing of a source.
 	bits := sc.vpnBits(src)
-	return bits > 1 && bits > sc.connectedBits(src) || sc.connectedBits(src) < 0 && sc.vpnPolicy(dst, src)
+	return bits > 1 && bits > sc.segmentBits(src)
 }
