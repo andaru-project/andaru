@@ -1,7 +1,7 @@
 import { Group, Select, Text } from '@mantine/core';
 import { useState } from 'react';
 import { t } from '../i18n';
-import { catalogFeeds, feedTitle, heldBack, type PfbCatalog, type PfbCatalogFeed } from '../pfbCatalog';
+import { catalogFeed, catalogFeeds, heldBack, type PfbCatalog, type PfbCatalogFeed } from '../pfbCatalog';
 import type { PfbCredentials, PfbFeed, PfbKind } from '../pfblockerng';
 import { ReloadButton } from '../screens/ReloadButton';
 import type { SavedObject } from '../types';
@@ -31,7 +31,7 @@ export function FeedPicker({ family, feeds, held, catalog, credentials, onPick }
         searchValue={search} onSearchChange={setSearch}
         onChange={(id) => { setSearch(''); if (id) onPick(id, offered.find((o) => o.value === id)?.known); }}
         data={[
-          { group: t('pfb.feeds.yours'), items: feeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: named(feedTitle(catalog.data, f), f.name) })) },
+          { group: t('pfb.feeds.yours'), items: feeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: named(catalogFeed(catalog.data, family, f.id)?.name ?? f.name, f.name) })) },
           { group: t('pfb.feeds.known'), items: offered.map(({ value, label, disabled }) => ({ value, label, disabled })) },
         ].filter((g) => g.items.length > 0)} />
       {catalog.error && (

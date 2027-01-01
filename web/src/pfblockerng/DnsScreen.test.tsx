@@ -193,14 +193,14 @@ describe('the DNS page of pfBlockerNG', () => {
   });
 
   it('finds a feed by its short name, which the logs have', async () => {
-    routes({ '/api/v1/config/pfblockerng/dnsFeeds': saved({ ...adsFeed, id: 'f-good', name: 'Good' }) });
+    routes({ '/api/v1/config/pfblockerng/dnsFeeds': saved({ ...adsFeed, id: 'f-good', name: 'Good_2' }) });
     renderDns();
     const editor = await editorOf('Add DNS group');
     const search = editor.getByRole('combobox', { name: 'Choose a feed' });
     fireEvent.click(search);
     expect(await screen.findByRole('option', { name: 'Twin (Twin_A)' })).toBeInTheDocument();
-    // One that is saved already has both names too.
-    expect(screen.getByRole('option', { name: 'Good Names (Good)' })).toBeInTheDocument();
+    // One that is saved already has both names too, also where its own is not the catalog's, which was taken.
+    expect(screen.getByRole('option', { name: 'Good Names (Good_2)' })).toBeInTheDocument();
     // Without the focus, the field takes a change for a browser's autofill.
     search.focus();
     fireEvent.change(search, { target: { value: 'twin_b' } });
