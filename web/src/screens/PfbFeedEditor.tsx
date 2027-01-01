@@ -4,7 +4,7 @@ import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { catalogFeed, feedTitle, followCatalog, freeName, letsThrough, type PfbCatalog } from '../pfbCatalog';
 import {
-  checkFeed, familyName, feedDraftOf, feedEntry, feedErrors, feedPayload, hasCredentials, isSentHeader, localFeeds, looksUp, newHeaderDraft, pfbContents, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
+  authenticates, checkFeed, familyName, feedDraftOf, feedEntry, feedErrors, feedPayload, hasCredentials, isSentHeader, isSentMirror, localFeeds, looksUp, newHeaderDraft, newMirrorDraft, pfbContents, pfbEvery, pfbFeedStates, pfbFormats, placeFeed, signsIn, weakTlsSettings,
   type PfbCredentials, type PfbEvery, type PfbFeed, type PfbFeedDraft, type PfbFeedState, type PfbContent, type PfbFormat, type PfbGroup, type PfbIPList, type PfbScript,
 } from '../pfblockerng';
 import { dnsFeedEntry, saveDnsFeed, type PfbDNSList } from '../pfblockerng/dnsApi';
@@ -19,6 +19,8 @@ import { ReloadButton } from './ReloadButton';
 const mono = { input: 'mono-input' };
 // As many headers as the engine takes for a feed.
 const maxHeaders = 16;
+// And as many mirrors.
+const maxMirrors = 16;
 // Example values, typed as is in any language.
 const examples = {
   script: 'ip_pre_example.star', rsync: 'rsync://example.com/list.txt', ipv4: 'https://example.com/list.txt', ipv6: 'https://example.com/list6.txt', dns: 'https://example.com/domains.txt', header: '{key}', field: '{field}',
@@ -69,8 +71,8 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const [followed, setFollowed] = useState(follows);
   if (follows !== followed && !from) {
     setFollowed(follows);
-    const { source, format, signIn, credential, userField, passwordField, headers, script } = start();
-    setDraft((d) => ({ ...d, source, format, signIn, credential, userField, passwordField, headers, script }));
+    const { source, mirrors, format, signIn, credential, userField, passwordField, headers, script } = start();
+    setDraft((d) => ({ ...d, source, mirrors, format, signIn, credential, userField, passwordField, headers, script }));
   }
   // The lists as they were when the editor opened, with their versions of then, so that a save never overwrites what somebody
   // else has changed since.
@@ -100,11 +102,12 @@ export function PfbFeedEditor({ api, feed, saved, feeds, lists, fromList, catalo
   const inMore = (found: Map<string, string>) => found.has('downloadFrom') || (custom && found.has('script'));
   const change = (values: Partial<PfbFeedDraft>) => {
     setDraft((d) => ({ ...d, ...values }));
-    // A refusal of a script is not one of the script chosen in its place, and one of a header is of its place among those sent.
+    // A refusal of a script is not one of the script chosen in its place, and one of a header or a mirror is of its place among those sent.
     // That of a line may be gone with what was typed.
     if (values.text !== undefined) setErrors((e) => (e.has('text') ? new Map([...e].filter(([key]) => key !== 'text')) : e));
     if (values.script !== undefined) setErrors((e) => new Map([...e].filter(([key]) => key !== 'script')));
     if (values.headers && values.headers.filter(isSentHeader).length !== draft.headers.filter(isSentHeader).length) setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('headers'))));
+    if (values.mirrors && values.mirrors.filter(isSentMirror).length !== draft.mirrors.filter(isSentMirror).length) setErrors((e) => new Map([...e].filter(([key]) => !key.startsWith('mirrors'))));
   };
   const refuse = (found: Map<string, string>) => {
     setErrors(found);
@@ -309,6 +312,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
       <>
         {unsure && <TextInput variant="filled" label={t('pfb.feed.format')} readOnly value={t(`pfb.format.${feed.format}`)} error={err('format')} />}
         <TextInput variant="filled" label={t('pfb.feed.source')} classNames={mono} readOnly value={feed.source} error={err('source')} />
+        <MirrorFields readOnly feed={feed} errors={errors} onChange={onChange} />
         {(feed.credential || err('credential')) && <TextInput variant="filled" label={t('pfb.feed.credential')} readOnly value={chosen?.name ?? ''} error={err('credential')} />}
         {state}
         {weak}
@@ -321,6 +325,7 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
         value={feed.format} error={err('format')} w="fit-content" onChange={(e) => onChange({ format: e.currentTarget.value as PfbFormat })} />
       <TextInput label={t('pfb.feed.source')} description={local ? <>{about} {t('pfb.feed.local')}</> : about} required classNames={mono} maxLength={2048}
         placeholder={feed.format === 'rsync' ? examples.rsync : examples[feed.family]} value={feed.source} error={err('source')} onChange={(e) => onChange({ source: e.currentTarget.value })} />
+      <MirrorFields readOnly={readOnly} feed={feed} errors={errors} onChange={onChange} />
       {state}
       {signsIn(feed) && (
         <>
@@ -371,6 +376,35 @@ function SourceFields({ readOnly, locked, unsure, feed, errors, credentials, onC
       )}
       {weak}
     </>
+  );
+}
+
+// MirrorFields are the addresses tried when that of the feed fails.
+function MirrorFields({ readOnly, feed, errors, onChange }: { readOnly: boolean; feed: PfbFeedDraft; errors: Map<string, string>; onChange(change: Partial<PfbFeedDraft>): void }) {
+  const { mirrors } = feed;
+  if (authenticates(feed)) return mirrors.some(isSentMirror) && !readOnly ? <Text size="sm" className="warning-text">{t('pfb.feed.mirrorsSignIn')}</Text> : null;
+  if (readOnly && mirrors.length === 0) return null;
+  return (
+    <Stack gap={4} role="group" aria-labelledby="pfb-feed-mirrors" aria-describedby="pfb-feed-mirrors-help">
+      <Group justify="space-between">
+        <Input.Label component="div" id="pfb-feed-mirrors">{t('pfb.feed.mirrors')}</Input.Label>
+        {!readOnly && (mirrors.length < maxMirrors ? <Button size="compact-xs" variant="light" onClick={() => onChange({ mirrors: [...mirrors, newMirrorDraft()] })}>{t('pfb.feed.addMirror')}</Button>
+          : <Text size="xs" c="dimmed">{t('pfb.feed.mirrorsFull', { count: maxMirrors })}</Text>)}
+      </Group>
+      <Input.Description id="pfb-feed-mirrors-help">{t('pfb.feed.mirrorsHelp')}</Input.Description>
+      {mirrors.map((m, i) => {
+        const refused = isSentMirror(m) ? errors.get(`mirrors/${mirrors.slice(0, i).filter(isSentMirror).length}`) : undefined;
+        return (
+          <Group key={m.key} align="flex-start" gap="xs" wrap="nowrap">
+            <TextInput className="grow" variant={readOnly ? 'filled' : undefined} readOnly={readOnly} classNames={mono} maxLength={2048} aria-label={t('pfb.feed.mirror', { number: i + 1 })} value={m.url} error={refused} aria-invalid={refused ? true : undefined}
+              onChange={(e) => { const url = e.currentTarget.value; onChange({ mirrors: mirrors.map((x, j) => (j === i ? { ...x, url } : x)) }); }} />
+            {!readOnly && <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.feed.removeMirror', { number: i + 1 })}
+              onClick={() => onChange({ mirrors: mirrors.filter((_, j) => j !== i) })}>{t('common.remove')}</Button>}
+          </Group>
+        );
+      })}
+      {errors.get('mirrors') && <Text size="xs" className="error-text" role="alert">{errors.get('mirrors')}</Text>}
+    </Stack>
   );
 }
 

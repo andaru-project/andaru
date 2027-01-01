@@ -83,6 +83,7 @@ describe('pfBlockerNG catalog', () => {
     expect(knownAs(catalog, version)).toBe(isc);
     expect(knownAs(catalog, { ...version, source: 'https://mirror.example/block.txt' })).toBeUndefined();
     expect(knownAs(catalog, { ...version, script: 'ip_pre_mine.star' })).toBeUndefined();
+    expect(knownAs(catalog, { ...version, mirrors: ['https://mirror.example/block.txt'] })).toBeUndefined();
     expect(knownAs(catalog, own({}))).toBeUndefined();
   });
 

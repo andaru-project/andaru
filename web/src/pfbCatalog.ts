@@ -33,6 +33,8 @@ export interface PfbCatalogFeed {
   commercialUse?: string;
   languages?: string[];
   source: string;
+  // Tried in order when source fails.
+  mirrors?: string[];
   script?: string;
   credential?: string;
   userField?: string;
@@ -59,11 +61,11 @@ export function feedTitle(catalog: PfbCatalog | undefined, { id, name, family }:
   return known?.shortName === name && catalogFeeds(catalog, family).every((f) => f.name !== known.name || f.id === id || f.alternativeOf === id) ? known.name : name;
 }
 
-// knownAs is the feed of the catalog that a saved feed is, also as a version of the user's own with the same address and
-// script. Any other version is another list, of which the catalog says nothing.
+// knownAs is the feed of the catalog that a saved feed is, also as a version of the user's own with the same address, mirrors
+// and script. Any other version is another list, of which the catalog says nothing.
 export function knownAs(catalog: PfbCatalog | undefined, feed: PfbFeed): PfbCatalogFeed | undefined {
   const origin = catalogFeed(catalog, feed.family, feed.catalogFeed);
-  const same = origin && origin.source === feed.source && (origin.script ?? '') === (feed.script ?? '');
+  const same = origin && origin.source === feed.source && (origin.mirrors ?? []).join('\n') === (feed.mirrors ?? []).join('\n') && (origin.script ?? '') === (feed.script ?? '');
   return catalogFeed(catalog, feed.family, feed.id) ?? (same ? origin : undefined);
 }
 
@@ -91,14 +93,14 @@ export function heldBack(feed: PfbCatalogFeed, credentials: Array<SavedObject<Pf
   return fields.length > 0 ? { why: 'fields', credentials: stored.value.name, fields } : undefined;
 }
 
-// followCatalog is a feed with what the catalog has for it: its source, how it signs in, and its script. A source that is to
-// hold a person's own key is no source before it does: a feed that has one keeps it, with how it signs in.
+// followCatalog is a feed with what the catalog has for it: its source, its mirrors, how it signs in, and its script. A source that is to
+// hold a person's own key is no source before it does: a feed that has one keeps it, with its mirrors and how it signs in.
 export function followCatalog(feed: PfbFeed, v: PfbCatalogFeed, credentials: Array<SavedObject<PfbCredentials>>): PfbFeed {
   const script = v.script || undefined;
   if (feed.source && v.source.includes('_API_KEY_')) return { ...feed, script };
   const credential = storedCredentials(v.credential, credentials)?.value.id;
   return {
-    ...feed, source: v.source, script, credential,
+    ...feed, source: v.source, mirrors: credential ? undefined : v.mirrors, script, credential,
     userField: credential && v.userField, passwordField: credential && v.passwordField, headers: credential ? v.headers : undefined,
   };
 }

@@ -42,6 +42,8 @@ export interface PfbFeed {
   update?: { every: PfbEvery; at?: PfbSlot };
   downloadFrom?: string;
   source?: string;
+  // Tried in order when source fails. A feed with a credential has none.
+  mirrors?: string[];
   format?: PfbFormat;
   credential?: string;
   userField?: string;
@@ -303,7 +305,8 @@ export function combinedEntries(counters: FirewallCounters | undefined, c: PfbCl
 
 export interface PfbRuleDraft { on: boolean; zones: string[]; addresses: string[]; not: boolean; ports: string[] }
 export interface PfbHeaderDraft { key: number; name: string; value: string }
-export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'update' | 'state'>> {
+export interface PfbMirrorDraft { key: number; url: string }
+export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'mirrors' | 'update' | 'state'>> {
   state: PfbFeedState;
   every: PfbEvery;
   ownTime: boolean;
@@ -311,6 +314,7 @@ export interface PfbFeedDraft extends Required<Omit<PfbFeed, 'headers' | 'update
   // Sign-in is on: credentials are chosen, or are still to be.
   signIn: boolean;
   headers: PfbHeaderDraft[];
+  mirrors: PfbMirrorDraft[];
   // A script that pfBlockerNG ships was chosen: its file name is typed.
   shipped: boolean;
 }
@@ -351,7 +355,7 @@ export function feedDraftOf(feed: PfbFeed | undefined, family: PfbKind, kind: Pf
   return {
     id: feed?.id ?? crypto.randomUUID(), name: feed?.name ?? '', description: feed?.description ?? '', family: feed?.family ?? family, kind: feed?.kind ?? kind, catalogFeed: feed?.catalogFeed ?? '',
     state: feed?.state ?? 'enabled', skipCertificateCheck: Boolean(feed?.skipCertificateCheck), allowOldTls: Boolean(feed?.allowOldTls), every: everyOf(feed, kind), ownTime: Boolean(feed?.update?.at), at: feed?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
-    downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
+    downloadFrom: feed?.downloadFrom ?? '', source: feed?.source ?? '', mirrors: (feed?.mirrors ?? []).map((url) => ({ key: nextKey(), url })), format: feed?.format ?? 'auto', signIn: Boolean(feed?.credential), credential: feed?.credential ?? '',
     userField: feed?.userField ?? '', passwordField: feed?.passwordField ?? '', headers: (feed?.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
     script: feed?.script ?? '', shipped: false, text: feed?.text ?? '', content: feed?.content ?? 'domains',
   };
@@ -359,6 +363,10 @@ export function feedDraftOf(feed: PfbFeed | undefined, family: PfbKind, kind: Pf
 
 export function newHeaderDraft(): PfbHeaderDraft {
   return { key: nextKey(), name: '', value: '' };
+}
+
+export function newMirrorDraft(): PfbMirrorDraft {
+  return { key: nextKey(), url: '' };
 }
 
 // listDraftOf is the form of a saved list, or of a new one of family: a new list blocks what arrives, as most do.
@@ -419,6 +427,12 @@ export const looksUp = (f: Pick<PfbFeed, 'family' | 'kind' | 'text'>) => f.famil
 // isSentHeader says whether a header row is saved: one with a name or a value. The engine's refusals count those only.
 export const isSentHeader = (h: { name: string; value: string }) => Boolean(h.name.trim() || h.value);
 
+// isSentMirror says the same for the row of a mirror.
+export const isSentMirror = (m: PfbMirrorDraft) => Boolean(m.url.trim());
+
+// authenticates says whether Authentication is on in the form of a feed that can sign in. Such a feed has no mirrors.
+export const authenticates = (d: PfbFeedDraft) => signsIn(d) && d.signIn;
+
 // feedPayload is the feed to write, with its ID. What does not apply to its kind or format is left out.
 export function feedPayload(d: PfbFeedDraft): PfbFeed {
   const base = { id: d.id, name: d.name.trim(), ...(d.description.trim() ? { description: d.description.trim() } : {}), family: d.family, kind: d.kind };
@@ -427,9 +441,10 @@ export function feedPayload(d: PfbFeedDraft): PfbFeed {
   if (d.kind === 'custom') return { ...base, ...(looksUp(d) ? { update } : {}), ...script, ...(d.family === 'dns' ? { content: d.content } : {}), text: d.text };
   const signs = hasCredentials(d);
   const headers = d.headers.filter(isSentHeader);
+  const mirrors = authenticates(d) ? [] : d.mirrors.filter(isSentMirror).map((m) => m.url.trim());
   return {
     ...base, ...(d.catalogFeed ? { catalogFeed: d.catalogFeed } : {}), state: d.state,
-    ...(d.skipCertificateCheck && !signs ? { skipCertificateCheck: true } : {}), ...(d.allowOldTls && !signs ? { allowOldTls: true } : {}), update, source: d.source.trim(), format: d.format,
+    ...(d.skipCertificateCheck && !signs ? { skipCertificateCheck: true } : {}), ...(d.allowOldTls && !signs ? { allowOldTls: true } : {}), update, source: d.source.trim(), ...(mirrors.length > 0 ? { mirrors } : {}), format: d.format,
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
     ...(signs ? { credential: d.credential } : {}),
     ...(signs && d.userField ? { userField: d.userField } : {}),
@@ -520,7 +535,7 @@ export function addedErrors(error: unknown, field: RegExp, entries: Array<{ ref:
   });
 }
 
-const feedField = /^(name|description|state|skipCertificateCheck|allowOldTls|update\/at|update|downloadFrom|source|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text|content)(?:\/|$)/;
+const feedField = /^(name|description|state|skipCertificateCheck|allowOldTls|update\/at|update|downloadFrom|source|mirrors\/\d+|mirrors|format|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers|script|text|content)(?:\/|$)/;
 
 // feedErrors are the refusals of a feed, which is the first operation of its save; the lists that change with it follow. One of
 // a field that is not shown is the form's.
