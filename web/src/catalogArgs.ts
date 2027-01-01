@@ -5716,6 +5716,7 @@ export interface CatalogArgs {
   "traffic.ingress.enters": { segment: string | number; zone: string | number };
   "traffic.ingress.entersVia": { link: string | number; segment: string | number; zone: string | number };
   "traffic.intro": Record<never, never>;
+  "traffic.intro.localDns": Record<never, never>;
   "traffic.label.allowed": Record<never, never>;
   "traffic.label.dnsBlocked": Record<never, never>;
   "traffic.label.dnsNoAddress": Record<never, never>;

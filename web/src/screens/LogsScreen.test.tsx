@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '../tes
 import { issuedPem, selfSignedPem } from '../test/pem';
 import type { DNSLogEntry, FirewallLogEntry, LogEntry, Session } from '../types';
 import { setTimeZone } from '../timezone';
+import { OpenTrafficSimulation } from '../trafficPrefill';
 import { LogsScreen } from './LogsScreen';
 
 afterEach(() => setTimeZone('local'));
@@ -46,7 +47,7 @@ const packet = (firewall: FirewallLogEntry, message = 'andaru drop raw line') =>
 const tcp: FirewallLogEntry = { action: 'drop', rule: 'rul_1', ruleName: 'Block SSH', direction: 'input', interfaceIn: 'ens18', source: '198.51.100.7', destination: '203.0.113.9', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
 
 // What each entry's row says, after its time.
-async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'configuration.read'], catalog: Parameters<typeof fetchRoutes>[0][string] = { ipv4: [{ id: 'id-et', name: 'Emerging Threats', shortName: 'ET_Block' }], ipv6: [{ id: 'id-drop', name: 'Spamhaus DROP', shortName: 'Drop' }], credentials: {} }) {
+async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'configuration.read'], catalog: Parameters<typeof fetchRoutes>[0][string] = { ipv4: [{ id: 'id-et', name: 'Emerging Threats', shortName: 'ET_Block' }], ipv6: [{ id: 'id-drop', name: 'Spamhaus DROP', shortName: 'Drop' }], credentials: {} }, openTraffic = vi.fn()) {
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },
     '/api/v1/logs?source=firewall': { items },
@@ -56,7 +57,7 @@ async function firewallRows(items: LogEntry[], capabilities = ['logs.read', 'con
     '/api/v1/config/pki/cas': { items: [] },
     '/api/v1/preview/network': { resolved: [{ link: 'lnk_1', interface: 'ens18' }, { link: 'lnk_2', interface: 'ens19' }], findings: [] },
   });
-  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter><OpenTrafficSimulation value={openTraffic}><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></OpenTrafficSimulation></MemoryRouter>);
   await userEvent.click(await screen.findByLabelText('Source', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
   await screen.findByRole('table');
@@ -93,6 +94,7 @@ it('says in words what the firewall did with a packet', async () => {
 
 // What each entry of the DNS log says, after its time.
 async function dnsRows(items: Array<Partial<LogEntry>>, capabilities = ['logs.read', 'configuration.read']) {
+  const openTraffic = vi.fn();
   const fetchMock = fetchRoutes({
     '/api/v1/logs?source=dns': { items: items.map((item) => ({ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'pfblockerng', message: 'raw line', ...item })) },
     '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [], pfblockerng: {
@@ -100,11 +102,11 @@ async function dnsRows(items: Array<Partial<LogEntry>>, capabilities = ['logs.re
     '/api/v1/pfblockerng/catalog': { ipv4: [], ipv6: [], dnsbl: [{ id: 'id-easy', name: 'EasyList', shortName: 'Easy' }], credentials: {} },
     '/api/v1/config/pki/cas': { items: [] },
   });
-  render(<MemoryRouter initialEntries={['/system/logs?source=dns']}><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/system/logs?source=dns']}><OpenTrafficSimulation value={openTraffic}><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></OpenTrafficSimulation></MemoryRouter>);
   await screen.findByRole('table');
   await answered();
   const rows = screen.getAllByRole('row').slice(1);
-  return { fetchMock, rows, says: rows.map((row) => within(row).getAllByRole('cell')[1]!.textContent) };
+  return { fetchMock, openTraffic, rows, says: rows.map((row) => within(row).getAllByRole('cell')[1]!.textContent) };
 }
 const query: DNSLogEntry = { action: 'answer', name: 'www.example', type: 'A', client: '192.0.2.10' };
 
@@ -162,7 +164,7 @@ it('says in words what pfB-DNS did with a query, and by which group and feed', a
 });
 
 it('says what an answer held, and offers the groups of its address', async () => {
-  const { rows, says } = await dnsRows([
+  const { rows, says, openTraffic } = await dnsRows([
     { dns: { ...query, answer: '203.0.113.5' } },
     { dns: { ...query, type: 'AAAA', answer: '2001:db8::5' } },
     { dns: { ...query, type: 'PTR', answer: 'a.example|b.example' } },
@@ -207,15 +209,33 @@ it('says what an answer held, and offers the groups of its address', async () =>
   expect(within(rows[1]!).getByRole('button', { name: '2001:db8::5' })).toBeInTheDocument();
   expect(within(rows[2]!).queryByRole('button', { name: /example/ })).toBeNull();
   // A query for an address can be simulated as the connection that follows it.
-  const simulated = rows.map((row) => within(row).queryByRole('link', { name: /^Simulate/ })?.getAttribute('href'));
-  expect(simulated.slice(0, 3)).toEqual(['/diagnostics/traffic-flow?source=192.0.2.10&destination=www.example&protocol=tcp&port=443', '/diagnostics/traffic-flow?source=192.0.2.10&destination=www.example&protocol=tcp&port=443', undefined]);
-  expect(simulated[5]).toBe(simulated[0]);
+  await userEvent.click(within(rows[0]!).getByRole('button', { name: /^Simulate/ }));
+  expect(openTraffic).toHaveBeenCalledWith({ source: '192.0.2.10', destination: 'www.example', protocol: 'tcp', port: 443, resolveUpstream: false });
+  expect(within(rows[1]!).queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+  expect(within(rows[2]!).queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+  expect(within(rows[5]!).getByRole('button', { name: /^Simulate/ })).toBeInTheDocument();
   // Nor the DNS root, nor what Unbound says.
   expect(says[9]).toContain('the DNS root');
-  for (const row of [rows[9]!, rows.at(-1)!]) expect(within(row).queryByRole('link')).toBeNull();
+  for (const row of [rows[9]!, rows.at(-1)!]) expect(within(row).queryByRole('button', { name: /^Simulate/ })).toBeNull();
   for (const text of ['spf1', '20260101', '203.0.113.77']) expect(screen.queryByRole('button', { name: new RegExp(text) })).toBeNull();
   // What Unbound says is the raw line already.
   for (const row of rows.slice(-3)) expect(within(row).queryByRole('button')).toBeNull();
+});
+
+it('simulates compatible DNS hosts and uses the port of a port-qualified HTTPS query', async () => {
+  const { rows, openTraffic } = await dnsRows([
+    { dns: { ...query, type: 'A', client: '2001:db8::7' } },
+    { dns: { ...query, type: 'AAAA', client: '2001:db8::7' } },
+    { dns: { ...query, type: 'AAAA' } },
+    { dns: { ...query, name: 'one two.example' } },
+    { dns: { ...query, name: '192.0.2.1' } },
+    { dns: { ...query, type: 'HTTPS', name: '_8443._https.www.example.' } },
+  ]);
+  for (const i of [0, 2, 3, 4]) expect(within(rows[i]).queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+  await userEvent.click(within(rows[1]).getByRole('button', { name: /^Simulate/ }));
+  expect(openTraffic).toHaveBeenLastCalledWith(expect.objectContaining({ source: '2001:db8::7', destination: 'www.example', port: 443 }));
+  await userEvent.click(within(rows[5]).getByRole('button', { name: /^Simulate/ }));
+  expect(openTraffic).toHaveBeenLastCalledWith(expect.objectContaining({ source: '192.0.2.10', destination: 'www.example', port: 8443 }));
 });
 
 it('does not name a DNS feed by the firewall log\'s feeds while its own are read', async () => {
@@ -321,16 +341,40 @@ it('asks about the address of an entry, and only while a group is on', async () 
 });
 
 it('links a packet to the simulator, with the interface where it came in if the entry has it', async () => {
-  const rows = await firewallRows([packet(tcp), packet(listed), packet({ ...tcp, interfaceIn: 'wg0' }), packet({ ...listed, action: 'reject' })]);
-  const link = (row: HTMLElement) => Object.fromEntries(new URL(within(row).getByRole('link', { name: 'Simulate TCP 198.51.100.7 to ' + (row === rows[1] || row === rows[3] ? '192.0.2.10:22' : '203.0.113.9:22') }).getAttribute('href')!, 'http://andaru').searchParams);
-  const sent = { source: '198.51.100.7', sourcePort: '40000', destination: '203.0.113.9', protocol: 'tcp', port: '22' };
-  expect(link(rows[0])).toEqual({ ...sent, interface: 'WAN' });
+  const openTraffic = vi.fn();
+  const rows = await firewallRows([packet(tcp), packet(listed), packet({ ...tcp, interfaceIn: 'wg0' }), packet({ ...listed, action: 'reject' })], undefined, undefined, openTraffic);
+  for (const row of rows) await userEvent.click(within(row).getByRole('button', { name: /^Simulate/ }));
+  const sent = { source: '198.51.100.7', sourcePort: 40000, destination: '203.0.113.9', protocol: 'tcp', port: 22 };
+  expect(openTraffic).toHaveBeenNthCalledWith(1, { ...sent, ingressInterface: 'ens18' });
   // A group names one interface. Of what it dropped, it is where the packet came in; of what it rejected, the entry does not say.
-  expect(link(rows[1])).toEqual({ ...sent, destination: '192.0.2.10', interface: 'WAN' });
-  expect(link(rows[3])).toEqual({ ...sent, destination: '192.0.2.10' });
-  expect(link(rows[2])).toEqual({ ...sent, interface: 'Phones' });
+  expect(openTraffic).toHaveBeenNthCalledWith(2, { ...sent, destination: '192.0.2.10', ingressInterface: 'ens18' });
+  expect(openTraffic).toHaveBeenNthCalledWith(3, { ...sent, ingressInterface: 'wg0' });
+  expect(openTraffic).toHaveBeenNthCalledWith(4, { ...sent, destination: '192.0.2.10' });
   cleanup();
-  expect(within((await firewallRows([packet(tcp)], ['logs.read']))[0]).queryByRole('link', { name: /^Simulate/ })).not.toBeInTheDocument();
+  expect(within((await firewallRows([packet(tcp)], ['logs.read']))[0]).queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
+});
+
+it('passes the recorded interface even when the network preview is still loading', async () => {
+  const openTraffic = vi.fn();
+  fetchRoutes({
+    '/api/v1/logs?source=firewall': { items: [packet(tcp)] },
+    '/api/v1/config': { state: 'saved', savedVersion: '1', value: { links: [], segments: [], zones: [] } },
+    '/api/v1/config/pki/cas': { items: [] },
+    '/api/v1/preview/network': () => new Promise<Response>(() => {}),
+  });
+  render(<MemoryRouter initialEntries={['/system/logs?source=firewall']}>
+    <OpenTrafficSimulation value={openTraffic}><LogsScreen api={new ApiClient()} session={session(['logs.read', 'configuration.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></OpenTrafficSimulation>
+  </MemoryRouter>);
+  await userEvent.click(await screen.findByRole('button', { name: /^Simulate/ }));
+  expect(openTraffic).toHaveBeenCalledWith(expect.objectContaining({ ingressInterface: 'ens18' }));
+});
+
+it('offers no simulation for incomplete TCP and UDP port tuples', async () => {
+  const rows = await firewallRows([
+    packet({ ...tcp, destinationPort: undefined }),
+    packet({ ...tcp, protocol: 'UDP', sourcePort: 0 }),
+  ]);
+  for (const row of rows) expect(within(row).queryByRole('button', { name: /^Simulate/ })).not.toBeInTheDocument();
 });
 
 it('opens the raw line of one firewall entry under what it says', async () => {

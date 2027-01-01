@@ -1,13 +1,15 @@
 import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, SegmentedControl, Select, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage, fieldErrors } from '../api';
 import { liveApply } from '../changes';
 import { t } from '../i18n';
 import { isIpv6Uplink, isUplink, parseIp, parsePrefix, prefixContains } from '../networkHelpers';
-import { isTrafficProtocol, noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, trafficProtocols, verdictColor, verdictLabel } from '../trafficDisplay';
+import { noteText, refDisplay, statusColor, statusLabel, stepDetail, stepTitle, trafficCodeText, trafficProtocols, verdictColor, verdictLabel } from '../trafficDisplay';
+import type { TrafficPrefill } from '../trafficPrefill';
 import type {
   Applies,
+  Preview,
   Snapshot,
   TrafficChain,
   TrafficMode,
@@ -18,11 +20,13 @@ import type {
   TrafficStep,
 } from '../types';
 import { useResource } from '../useResource';
+import { linksByInterface } from '../zones';
 import { Loaded } from './Loaded';
 import { ZoneBadge, ZonePill } from './ZoneBadge';
 
 interface TrafficFlowScreenProps {
   api: ApiClient;
+  prefill?: TrafficPrefill;
   onSessionLost(): void;
 }
 
@@ -38,6 +42,8 @@ interface LoadedContext {
   liveStandby: boolean;
   hasUnapplied: boolean;
   liveSnapshot: Snapshot['value'] | null;
+  // null means the log named an interface with no match in this version. undefined means it gave no interface.
+  ingressLinks: Record<TrafficMode, string | null | undefined>;
 }
 
 interface CompletedSimulation {
@@ -78,27 +84,40 @@ function parseOptionalPort(raw: string): number | undefined {
   return Number.isSafeInteger(n) && n <= 2147483647 ? n : 0;
 }
 
+const linkLocalNetworks = [parsePrefix('169.254.0.0/16'), parsePrefix('fe80::/10')];
+
 // The segment where a packet enters, as far as the configuration says: the one of its interface if that is known, else the
 // one whose network holds its source, or the one uplink. '' where it does not say, as for an IPv6 address that may be in a
 // delegated network.
-function ingressOf(source: string, enters: string | null, { segments, links, routes = [] }: Snapshot['value']): string {
-  if (enters) {
-    const link = links.find(({ name }) => name === enters);
-    return segments.find((segment) => segment.link === link?.id)?.id ?? '';
-  }
-  const ip = parseIp(source);
-  if (!ip) return '';
-  const networks = [
-    ...segments.flatMap(({ id, addressing }) => [...(addressing.ipv4.addresses ?? []), ...(addressing.ipv6.addresses ?? [])].map((network) => ({ id, network }))),
-    ...routes.filter(({ enabled, target }) => enabled && target.kind === 'segment').map(({ target, destination }) => ({ id: target.id, network: destination })),
-  ].flatMap(({ id, network }) => {
-    const prefix = parsePrefix(network);
-    return prefix && prefixContains(prefix, ip) ? [{ id, bits: prefix.bits }] : [];
-  }).sort((a, b) => b.bits - a.bits);
-  if (networks.length > 0) return networks[0].id;
-  if (ip.family === 6 && segments.some(({ addressing }) => addressing.ipv6.mode === 'delegated')) return '';
+function ingressOf(source: string, ingressLink: string | null | undefined, { segments, links, routes = [] }: Snapshot['value']): string {
   const linksById = new Map(links.map((link) => [link.id, link]));
-  const uplinks = segments.filter((segment) => (ip.family === 6 ? isIpv6Uplink(segment) : isUplink(segment, linksById)));
+  const active = segments.filter(({ addressing, link }) => addressing && linksById.get(link)?.enabled);
+  if (ingressLink !== undefined) return active.find(({ link }) => link === ingressLink)?.id ?? '';
+  const ip = parseIp(source);
+  if (!ip || linkLocalNetworks.some((prefix) => prefix && prefixContains(prefix, ip))) return '';
+  const activeIds = new Set(active.map(({ id }) => id));
+  const networks = [
+    ...segments.flatMap(({ id, addressing }) => [...(addressing?.ipv4?.addresses ?? []), ...(addressing?.ipv6?.addresses ?? [])].map((network) => ({ id, network, metric: -1 }))),
+    ...routes.filter(({ enabled }) => enabled).map(({ target, destination, metric }) => ({
+      id: target.kind === 'segment' ? target.id : null,
+      network: destination,
+      metric: metric || (ip.family === 6 ? 1024 : 0),
+    })),
+  ].flatMap(({ id, network, metric }) => {
+    const prefix = parsePrefix(network);
+    // A default route does not identify a source network.
+    return prefix?.bits && prefixContains(prefix, ip) ? [{ id, metric, bits: prefix.bits }] : [];
+  }).sort((a, b) => b.bits - a.bits || a.metric - b.metric);
+  if (networks.length) {
+    const usable = networks.filter(({ id }) => id === null || activeIds.has(id));
+    const first = usable[0];
+    if (!first?.id || usable.some(({ id, bits, metric }) => id !== first.id && bits === first.bits && metric === first.metric)) return '';
+    return first.id;
+  }
+  if (ip.family === 6 && active.some(({ addressing }) => addressing.ipv6.mode === 'delegated')) return '';
+  const uplinks = active.filter((segment) => (ip.family === 6
+    ? isIpv6Uplink(segment)
+    : segment.addressing.ipv4.mode !== 'none' && isUplink(segment, linksById)));
   return uplinks.length === 1 ? uplinks[0].id : '';
 }
 
@@ -336,7 +355,10 @@ function SimulationDetails({
 }
 
 // Diagnostics traffic simulator: submits a hypothetical packet or domain to the engine and renders the returned trace.
-export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps) {
+export function TrafficFlowScreen({ api, prefill, onSessionLost }: TrafficFlowScreenProps) {
+  // Take the session's pending packet once. The user starts the check.
+  const [linked] = useState(prefill);
+  const recordedInterface = linked?.ingressInterface;
   const load = useCallback(async (): Promise<LoadedContext> => {
     const [saved, applies] = await Promise.all([
       api.config(),
@@ -352,21 +374,29 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       ? await optional(api.version(liveVersion).then((detail) => normalizeConfigValue(detail.value)), null)
       : null;
 
-    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot };
-  }, [api]);
+    async function ingressLink(version: string, value: Snapshot['value']) {
+      if (!recordedInterface) return undefined;
+      const preview = await optional<Preview | null>(api.previewNetwork(version), null);
+      return preview ? linksByInterface({ value }, preview).get(recordedInterface)?.id ?? null : null;
+    }
+    const [savedLink, liveLink] = await Promise.all([
+      ingressLink(saved.savedVersion, saved.value),
+      liveVersion && liveSnapshot ? ingressLink(liveVersion, liveSnapshot) : undefined,
+    ]);
+
+    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot, ingressLinks: { saved: savedLink, live: liveLink } };
+  }, [api, recordedInterface]);
 
   const resource = useResource(load, onSessionLost);
 
   const [sourceMode, setSourceMode] = useState<TrafficMode>('saved');
-  // A link from another page brings the packet (SimulateLink). It fills the form once, and the user starts the check.
-  const [search] = useSearchParams();
-  const [linked] = useState(() => ({ source: search.get('source'), destination: search.get('destination') ?? '', protocol: search.get('protocol'), port: search.get('port') ?? '', sourcePort: search.get('sourcePort') ?? '', enters: search.get('interface') }));
   const [ingressSegmentId, setIngressSegmentId] = useState('');
-  const [protocol, setProtocol] = useState<TrafficProtocol>(isTrafficProtocol(linked.protocol) ? linked.protocol : 'tcp');
-  const [srcIp, setSrcIp] = useState(linked.source ?? '');
-  const [srcPort, setSrcPort] = useState(linked.sourcePort);
-  const [destination, setDestination] = useState(linked.destination);
-  const [dstPort, setDstPort] = useState(linked.source === null ? '443' : linked.port);
+  const [protocol, setProtocol] = useState<TrafficProtocol>(linked?.protocol ?? 'tcp');
+  const [srcIp, setSrcIp] = useState(linked?.source ?? '');
+  const [srcPort, setSrcPort] = useState(String(linked?.sourcePort ?? ''));
+  const [destination, setDestination] = useState(linked?.destination ?? '');
+  const [dstPort, setDstPort] = useState(linked ? String(linked.port ?? '') : '443');
+  const resolveUpstream = linked?.resolveUpstream ?? true;
   const [icmpType, setIcmpType] = useState('echo-request');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [submitError, setSubmitError] = useState('');
@@ -488,12 +518,12 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
       <div>
         <Title order={2}>{t('traffic.title')}</Title>
         <Text c="dimmed">
-          {t('traffic.intro')}
+          {resolveUpstream ? t('traffic.intro') : t('traffic.intro.localDns')}
         </Text>
       </div>
 
       <Loaded resource={resource} what={t('traffic.what')}>
-        {({ saved, liveVersion, liveStandby, hasUnapplied }) => {
+        {({ saved, liveVersion, liveStandby, hasUnapplied, ingressLinks }) => {
           if (!activeConfig) return null;
           const zonesById = new Map(activeConfig.zones.map((z) => [z.id, z]));
           const linksById = new Map(activeConfig.links.map((l) => [l.id, l]));
@@ -510,21 +540,26 @@ export function TrafficFlowScreen({ api, onSessionLost }: TrafficFlowScreenProps
             };
           });
 
-          const selectedSegmentId = ingressSegmentId && activeConfig.segments.some((s) => s.id === ingressSegmentId)
-            ? ingressSegmentId
-            : linked.source === null ? (activeConfig.segments[0]?.id ?? '') : ingressOf(linked.source, linked.enters, activeConfig);
+          const sourceAddress = srcIp.trim();
+          // Saved/Live compares the ingress of the submitted probe where it still exists.
+          const selected = ingressSegmentId || (submittedRequest?.srcIp === sourceAddress ? submittedRequest.ingressSegmentId : '');
+          const selectedSegmentId = selected && activeConfig.segments.some((s) => s.id === selected)
+            ? selected
+            : linked
+              ? ingressOf(sourceAddress, sourceAddress === linked.source ? ingressLinks[effectiveSource] : undefined, activeConfig)
+              : (activeConfig.segments[0]?.id ?? '');
 
           function submit(event: FormEvent) {
             event.preventDefault();
             const body: Omit<TrafficSimulateRequest, 'mode'> = {
               ingressSegmentId: selectedSegmentId,
               protocol,
-              srcIp: srcIp.trim(),
+              srcIp: sourceAddress,
               srcPort: isPortProtocol ? parseOptionalPort(srcPort) : undefined,
               destination: destination.trim(),
               dstPort: isPortProtocol ? parseOptionalPort(dstPort) : undefined,
               icmpType: !isPortProtocol ? icmpType.trim() : undefined,
-              resolveUpstream: true,
+              resolveUpstream,
             };
             setSubmittedRequest(body);
             void runSimulation(effectiveSource, body);

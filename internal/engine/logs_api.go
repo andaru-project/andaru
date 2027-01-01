@@ -321,6 +321,9 @@ func parseJournalJSON(r io.Reader, limit int) ([]logEntry, string, error) {
 			DestinationPort: number(prefix + "DESTINATION_PORT"),
 			Lost:            number("ANDARU_LOST"),
 		}
+		if prefix == "PFB_" && field("PFB_DIRECTION") == "in" {
+			firewall.InterfaceIn = firewall.Interface
+		}
 		if firewall.Protocol == "ICMPV6" { // Core writes all names in capitals
 			firewall.Protocol = "ICMPv6"
 		}

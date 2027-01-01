@@ -6,6 +6,7 @@ import { endpoint, protocolLabel } from '../endpoint';
 import { bytes } from '../format';
 import { locale, t } from '../i18n';
 import { useAddressBox } from '../pfblockerng/useAddressBox';
+import type { Connection } from '../types';
 import { usePolledResource, useResource } from '../useResource';
 import { Breakable } from './Address';
 import { Loaded } from './Loaded';
@@ -16,6 +17,18 @@ const number = new Intl.NumberFormat(locale);
 interface ConnectionsScreenProps { api: ApiClient; canReadConfig: boolean; onSessionLost(): void }
 
 const byteCount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? bytes(value) : '—');
+
+// Keep a focused action with its tuple across polls. Identical tuples, such as two pings, can open the same probe.
+function connectionRows(items: Connection[]) {
+  const counts = new Map<string, number>();
+  return items.map((item) => {
+    const { protocol, source, sourcePort, destination, destinationPort } = item;
+    const tuple = JSON.stringify([protocol, source, sourcePort, destination, destinationPort]);
+    const count = counts.get(tuple) ?? 0;
+    counts.set(tuple, count + 1);
+    return { key: `${tuple}:${count}`, item };
+  });
+}
 
 export function ConnectionsScreen({ api, canReadConfig, onSessionLost }: ConnectionsScreenProps) {
   const [filter, setFilter] = useState('');
@@ -56,16 +69,15 @@ export function ConnectionsScreen({ api, canReadConfig, onSessionLost }: Connect
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {list.items.map((c, index) => (
-                    // A connection has no key of its own (two pings to one host look alike); the rows hold no state.
-                    <Table.Tr key={index}>
+                  {connectionRows(list.items).map(({ key, item: c }) => (
+                    <Table.Tr key={key}>
                       <Table.Td data-label={column.protocol}>{protocolLabel(c.protocol)}</Table.Td>
                       <Table.Td data-label={column.source} ff="monospace" className="address">{ask(c.source, <Breakable text={endpoint(c.source, c.sourcePort)} />)}</Table.Td>
                       <Table.Td data-label={column.destination} ff="monospace" className="address">{ask(c.destination, <Breakable text={endpoint(c.destination, c.destinationPort)} />)}</Table.Td>
                       <Table.Td data-label={column.state}>{c.state || '—'}</Table.Td>
                       <Table.Td data-label={column.sent} className="tabular" style={{ whiteSpace: 'nowrap' }}>{byteCount(c.sentBytes)}</Table.Td>
                       <Table.Td data-label={column.received} className="tabular" style={{ whiteSpace: 'nowrap' }}>{byteCount(c.receivedBytes)}</Table.Td>
-                      {canReadConfig && <Table.Td><SimulateLink source={c.source} sourcePort={c.sourcePort} destination={c.destination} protocol={c.protocol} port={c.destinationPort} /></Table.Td>}
+                      {canReadConfig && <Table.Td><SimulateLink source={c.source} sourcePort={c.sourcePort} destination={c.destination} protocol={c.protocol} port={c.destinationPort} requireSourcePort /></Table.Td>}
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
