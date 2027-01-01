@@ -272,6 +272,17 @@ func TestDNSFailuresAreNotShared(t *testing.T) {
 	}
 }
 
+// Each DNS setting that blocks by itself has Core run, and no other one does.
+func TestDNSSettingsThatBlock(t *testing.T) {
+	for fields, blocks := range map[string]bool{`"tldAllow":true`: true, `"idn":"confusable"`: true, `"safeSearch":true`: true, `"youtube":"moderate"`: true, `"blockDoh":true`: true, `"top1m":true`: false} {
+		// The last of two fields with one name counts.
+		s, err := Read(json.RawMessage(`{"pfblockerng":{"dnsSettings":{"idn":"off","youtube":"off",` + fields + `}}}`))
+		if err != nil || (s != nil) != blocks {
+			t.Errorf("%s: %v %v", fields, s, err)
+		}
+	}
+}
+
 // settingsDeclaration has each DNS setting that blocks by itself, no list, and each other one away from Core's default.
 const settingsDeclaration = `{"dns":{"localDomain":"home.lan"},"pfblockerng":{"dnsSettings":{"response":"nxdomain","wildcard":true,"wildcardExclusions":["co.example"],
 	"tldAllow":true,"tlds":["org","com"],"top1m":false,"top1mSource":"majestic","top1mCount":50,"top1mTlds":["net"],"idn":"all","idnMalicious":false,"idnSuspicious":true,

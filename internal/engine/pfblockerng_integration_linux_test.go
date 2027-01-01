@@ -110,6 +110,13 @@ func TestPfBlockerNGLists(t *testing.T) {
 	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/ipSettings", `{"place":"ownFirst","scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true,"reservedFilter":true}`, `"pfblockerng.ipSettings.0"`); w.Code != http.StatusOK {
 		t.Fatalf("settings: %d %s", w.Code, w.Body)
 	}
+	const dnsSettings = `{"response":"nxdomain","wildcard":false,"tldAllow":false,"top1m":false,"top1mSource":"tranco","top1mCount":1000,"idn":"off","idnMalicious":true,"idnSuspicious":false,"cnameValidation":false,"safeSearch":false,"youtube":"off","blockDoh":false,"parsing":"ports","shortRegex":false,"sharedSuffixes":true,"allowSharedSuffixes":false,"feedsAtPublicSuffixes":"honor","feedsAtSharedSuffixes":"honor"}`
+	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/dnsSettings", dnsSettings, `"pfblockerng.dnsSettings.0"`); w.Code != http.StatusOK {
+		t.Fatalf("DNS settings: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodGet, "/api/v1/config/pfblockerng/dnsSettings", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"response":"nxdomain"`) {
+		t.Fatalf("DNS settings: %d %s", w.Code, w.Body)
+	}
 	// The preview shows the settings' revision, which follows the secret's version in the declaration it is rendered from.
 	revision := func() string {
 		t.Helper()

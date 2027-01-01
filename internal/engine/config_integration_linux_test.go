@@ -762,7 +762,7 @@ func TestUnsetSingletonsAnswerANullValue(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "clock"} {
+	for _, path := range []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "clock", "pfblockerng/ipSettings", "pfblockerng/dnsSettings"} {
 		unset("/api/v1/config/"+path, `"`+strings.ReplaceAll(path, "/", ".")+`.0"`)
 	}
 	// One deleted after a save reads as unset again, and its tag still names the first save's version.
