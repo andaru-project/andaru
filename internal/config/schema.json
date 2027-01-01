@@ -1426,6 +1426,12 @@
         },
         {
           "$ref": "#/$defs/routeWrite"
+        },
+        {
+          "$ref": "#/$defs/scheduleWrite"
+        },
+        {
+          "$ref": "#/$defs/clockSettings"
         }
       ]
     },
@@ -1761,6 +1767,16 @@
             "$ref": "#/$defs/routeStored"
           }
         },
+        "schedules": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/scheduleStored"
+          }
+        },
+        "clock": {
+          "$ref": "#/$defs/clockSettings"
+        },
         "vpn": {
           "type": "object",
           "properties": {
@@ -2064,6 +2080,16 @@
           "items": {
             "$ref": "#/$defs/routeStored"
           }
+        },
+        "schedules": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/scheduleStored"
+          }
+        },
+        "clock": {
+          "$ref": "#/$defs/clockSettings"
         },
         "vpn": {
           "type": "object",
@@ -2755,6 +2781,31 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "clock"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/clockSettings"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "create"
                   },
                   "collection": {
@@ -3255,6 +3306,7 @@
                       "metrics",
                       "logs",
                       "system",
+                      "clock",
                       "oidc",
                       "pfblockerng.ipSettings"
                     ]
@@ -4256,6 +4308,86 @@
                   },
                   "collection": {
                     "enum": [
+                      "schedules"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/scheduleWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "schedules"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/scheduleWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "schedules"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
                       "vpn.wireguard"
                     ]
                   },
@@ -4664,6 +4796,12 @@
         },
         {
           "$ref": "#/$defs/routeStored"
+        },
+        {
+          "$ref": "#/$defs/scheduleStored"
+        },
+        {
+          "$ref": "#/$defs/clockSettings"
         },
         {
           "$ref": "#/$defs/wireguardView"
@@ -5863,6 +6001,102 @@
         }
       },
       "additionalProperties": false
+    },
+    "clockSettings": {
+      "type": "object",
+      "properties": {
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "timeZone"
+      ],
+      "additionalProperties": false
+    },
+    "scheduleID": {
+      "type": "string",
+      "pattern": "^sch_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "scheduleFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/scheduleID"
+            },
+            "ranges": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "weekdays": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 7
+                    }
+                  },
+                  "start": {
+                    "$ref": "#/$defs/timeOfDay"
+                  },
+                  "end": {
+                    "$ref": "#/$defs/timeOfDay"
+                  }
+                },
+                "required": [
+                  "weekdays",
+                  "start",
+                  "end"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "ranges"
+          ]
+        }
+      ]
+    },
+    "timeOfDay": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "scheduleStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/scheduleFields"
+        },
+        {
+          "type": "object",
+          "properties": {},
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "scheduleWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/scheduleFields"
+        }
+      ],
+      "unevaluatedProperties": false
     },
     "systemSettings": {
       "type": "object",

@@ -373,11 +373,11 @@ Commands:
 
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
-  nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns,
-  pfblockerng/ipLists, pfblockerng/ipFeeds, pfblockerng/scripts,
+  nat/one-to-one, routes, schedules, vpn/wireguard, vpn/ipsec, vpn/openvpn,
+  ddns, pfblockerng/ipLists, pfblockerng/ipFeeds, pfblockerng/scripts,
   pfblockerng/hooks, pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
-  oidc, pfblockerng/ipSettings
+  oidc, clock, pfblockerng/ipSettings
 Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,
   pfblockerng/hooks
 

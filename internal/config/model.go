@@ -434,6 +434,8 @@ type declaration struct {
 	PKI              pkiSettings      `json:"pki,omitzero"`
 	ACME             acmeSettings     `json:"acme,omitzero"`
 	Routes           []route          `json:"routes,omitzero"`
+	Schedules        []schedule       `json:"schedules,omitzero"`
+	Clock            *clockSettings   `json:"clock,omitempty"`
 	VPN              vpnSettings      `json:"vpn,omitzero"`
 	UPnP             *upnpService     `json:"upnp,omitempty"`
 	Metrics          *metricsService  `json:"metrics,omitempty"`

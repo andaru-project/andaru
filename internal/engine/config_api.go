@@ -85,7 +85,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "upgrade-preview"
 			allowed = []string{"POST"}
 		case len(parts) == 3 && parts[0] == "config" && (parts[1] == "nat" && parts[2] == "outbound" || parts[1] == "pfblockerng" && parts[2] == "ipSettings"),
-			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc"):
+			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc" || parts[1] == "clock"):
 			// A singleton: one object without an ID, version-checked like any other.
 			collection = config.Collection(strings.Join(parts[1:], "."))
 			route, id = "singleton", string(collection)
@@ -152,7 +152,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				route, id = "object", parts[3]
 				allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 			}
-		case len(parts) >= 2 && parts[0] == "config" && slices.Contains([]config.Collection{config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionRoles, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionAddons, config.CollectionRoutes, config.CollectionDDNS}, config.Collection(parts[1])):
+		case len(parts) >= 2 && parts[0] == "config" && slices.Contains([]config.Collection{config.CollectionLinks, config.CollectionSegments, config.CollectionZones, config.CollectionRoles, config.CollectionDHCP, config.CollectionDHCP6, config.CollectionVirtualAddresses, config.CollectionAddons, config.CollectionRoutes, config.CollectionSchedules, config.CollectionDDNS}, config.Collection(parts[1])):
 			collection = config.Collection(parts[1])
 			if len(parts) == 2 {
 				route = "collection"

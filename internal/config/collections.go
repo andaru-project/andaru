@@ -26,6 +26,7 @@ const (
 	CollectionACMEAccounts           Collection = "acme.accounts"
 	CollectionACMEOrders             Collection = "acme.orders"
 	CollectionRoutes                 Collection = "routes"
+	CollectionSchedules              Collection = "schedules"
 	CollectionWireGuard              Collection = "vpn.wireguard"
 	CollectionIPsec                  Collection = "vpn.ipsec"
 	CollectionOpenVPN                Collection = "vpn.openvpn"
@@ -44,6 +45,7 @@ const (
 	CollectionLogs                   Collection = "logs"
 	CollectionSystem                 Collection = "system"
 	CollectionOIDC                   Collection = "oidc"
+	CollectionClock                  Collection = "clock"
 
 	// The peers inside a tunnel are no collection: they only have an ID prefix.
 	CollectionWireGuardPeers Collection = "vpn.wireguard.peers"
