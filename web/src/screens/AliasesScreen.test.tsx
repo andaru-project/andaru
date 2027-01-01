@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { answered, fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { act, render, screen, waitFor, within } from '../test/render';
 import { AliasesScreen } from './AliasesScreen';
@@ -31,13 +31,13 @@ const config = { state: 'saved', savedVersion: '9', value: {
   pfblockerng: { ipLists: [{ id: 'ipl_a', name: 'Office', enabled: true, family: 'ipv4', action: 'permit', inbound: { addresses: ['adr_lab'] } }], userGroups: [{ id: 'pug_a', name: 'Children', aliases: ['adr_lab'] }] },
 } };
 
-function show(routes: Parameters<typeof fetchRoutes>[0] = {}, capabilities = ['configuration.read', 'configuration.write']) {
+function show(routes: Parameters<typeof fetchRoutes>[0] = {}, capabilities = ['configuration.read', 'configuration.write'], appliedVersion?: string) {
   const onSaved = vi.fn();
   const fetch = fetchRoutes({
     '/api/v1/config/aliases/addresses': list(addresses), '/api/v1/config/aliases/ports': list(ports),
     '/api/v1/config': config, '/api/v1/aliases/addresses/status': { items: [] }, ...routes,
   });
-  render(<MemoryRouter><AliasesScreen api={new ApiClient('csrf')} session={session(capabilities)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter><AliasesScreen api={new ApiClient('csrf')} session={session(capabilities)} appliedVersion={appliedVersion} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
   return { fetch, onSaved };
 }
 const rows = () => screen.getAllByRole('row').slice(1);
@@ -56,6 +56,65 @@ it('lists address and port aliases in one table by name, with what each holds', 
   expect(cells('ping')[2]).toHaveTextContent('ICMP echo-request');
   expect(cells('any ICMPv6')[2]).toHaveTextContent('ICMPv6 any type');
   expect(cells('usual').slice(1, 3).map((cell) => cell.textContent)).toEqual(['Port group', 'web, ping']);
+});
+
+it('looks up a host address on demand while a pfBlockerNG IP group is active', async () => {
+  const user = userEvent.setup();
+  const path = '/api/v1/pfblockerng/addresses/192.168.1.10';
+  const { fetch } = show({
+    [path]: { enabled: true, known: true, country: 'NL', asn: '', asName: '', groups: [] },
+  }, ['configuration.read'], config.savedVersion);
+  const host = await screen.findByRole('button', { name: 'Look up 192.168.1.10 in pfBlockerNG' });
+  expect(within(cells('lab')[2]).queryByRole('button')).not.toBeInTheDocument();
+  expect(within(cells('pool')[2]).queryByRole('button')).not.toBeInTheDocument();
+  expect(fetch.mock.calls.some(([request]) => request === path)).toBe(false);
+  host.focus();
+  await user.keyboard('{Enter}');
+  expect(await within(await screen.findByRole('dialog')).findByText('Netherlands')).toBeInTheDocument();
+});
+
+it('shows the host as text when pfBlockerNG has no active IP group', async () => {
+  show({}, ['configuration.read']);
+  expect(await screen.findByText('192.168.1.10')).toBeInTheDocument();
+  await answered();
+  expect(screen.queryByRole('button', { name: /192\.168\.1\.10/ })).not.toBeInTheDocument();
+});
+
+it('offers the lookup to a configuration reader using the applied IP groups', async () => {
+  const { fetch } = show({
+    '/api/v1/versions/8': { value: config.value },
+    '/api/v1/pfblockerng/status': () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Status read is required.' } }),
+  }, ['configuration.read'], '8');
+  expect(await screen.findByRole('button', { name: /192\.168\.1\.10/ })).toBeInTheDocument();
+  expect(fetch.mock.calls.some(([request]) => request === '/api/v1/versions/8')).toBe(true);
+  expect(fetch.mock.calls.some(([request]) => request === '/api/v1/pfblockerng/status')).toBe(false);
+});
+
+it('leaves the alias as text when the applied version has only DNS groups', async () => {
+  const loaded = vi.fn(() => jsonResponse(200, { value: { ...config.value, pfblockerng: { ipLists: [], dnsLists: [{ id: 'dnl_a', enabled: true }] } } }));
+  show({
+    '/api/v1/versions/8': loaded,
+    '/api/v1/pfblockerng/status': { enabled: true, lists: [{ id: 'dnl_a', family: 'dns' }] },
+  }, undefined, '8');
+  expect(await screen.findByText('192.168.1.10')).toBeInTheDocument();
+  await waitFor(() => expect(loaded).toHaveBeenCalled());
+  await answered();
+  expect(screen.queryByRole('button', { name: /192\.168\.1\.10/ })).not.toBeInTheDocument();
+});
+
+it('updates the lookup when the active version changes while the page is open', async () => {
+  fetchRoutes({
+    '/api/v1/config/aliases/addresses': list(addresses), '/api/v1/config/aliases/ports': list(ports),
+    '/api/v1/config': config,
+  });
+  const props = { api: new ApiClient('csrf'), session: session(['configuration.read']), onSaved: vi.fn(), onSessionLost: vi.fn() };
+  const page = (appliedVersion?: string) => <MemoryRouter><AliasesScreen {...props} appliedVersion={appliedVersion} /></MemoryRouter>;
+  const { rerender } = render(page());
+  expect(await screen.findByText('192.168.1.10')).toBeInTheDocument();
+  rerender(page(config.savedVersion));
+  expect(await screen.findByRole('button', { name: /192\.168\.1\.10/ })).toBeInTheDocument();
+  rerender(page());
+  expect(screen.queryByRole('button', { name: /192\.168\.1\.10/ })).not.toBeInTheDocument();
 });
 
 it('says where each alias is used: rules by their place, groups, the management sources and NAT', async () => {

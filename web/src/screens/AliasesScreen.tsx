@@ -5,6 +5,7 @@ import { ApiError, apiErrorMessage, reportError, type ApiClient } from '../api';
 import { formatRefreshInterval, isInsecureHttpUrl } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { engineText, t } from '../i18n';
+import { useAddressBox } from '../pfblockerng/useAddressBox';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { isDynamicAddressAlias, type AddressAlias, type AliasKinds, type DynamicAliasStatus, type PortAlias, type SavedObject, type Session, type Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -12,7 +13,7 @@ import { Address } from './Address';
 import { AliasEditor } from './AliasEditor';
 import { Loaded } from './Loaded';
 
-interface AliasesScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
+interface AliasesScreenProps { api: ApiClient; session: Session; appliedVersion?: string; onSaved(): void; onSessionLost(): void }
 
 type Kind = keyof AliasKinds;
 // One row of the page: an alias of either kind, with the version that guards it.
@@ -90,10 +91,13 @@ function DynamicStatus({ status, timeZone }: { status: DynamicAliasStatus; timeZ
 }
 
 // What an address alias holds, with addresses in their own type so they break only where they may.
-function Holds({ row, names, status, timeZone }: { row: Row; names: Map<string, string>; status?: DynamicAliasStatus; timeZone: string }) {
+function Holds({ row, names, status, timeZone, ask }: { row: Row; names: Map<string, string>; status?: DynamicAliasStatus; timeZone: string; ask: ReturnType<typeof useAddressBox>['ask'] }) {
   if (row.kind === 'addresses') {
     const alias = row.item.value;
-    if (alias.kind === 'host' && alias.address) return <Address value={alias.address} />;
+    if (alias.kind === 'host' && alias.address) {
+      const { address } = alias;
+      return ask(address, <Address value={address} span />, t('aliases.row.lookup', { address }));
+    }
     if (alias.kind === 'network' && alias.prefix) return <Address value={alias.prefix} />;
     if (alias.kind === 'range' && alias.first && alias.last) return <Group gap={4} wrap="wrap"><Address value={alias.first} />{' '}<Text size="sm">{t('aliases.holds.rangeTo')}</Text>{' '}<Address value={alias.last} /></Group>;
     if (alias.kind === 'url') {
@@ -148,8 +152,9 @@ function uses(id: string, rows: Row[], snapshot: Snapshot): Usage[] {
   return found;
 }
 
-export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesScreenProps) {
+export function AliasesScreen({ api, session, appliedVersion, onSaved, onSessionLost }: AliasesScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
+  const canRead = session.capabilities.includes('configuration.read');
   const timeZone = useTimeZone();
   // The aliases with their versions, and the configuration that names them. They are three reads: when a save
   // landed between them they are read again, twice at most, so "nothing names it" is seldom said of an alias
@@ -173,6 +178,16 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
       }
     }
   }, [api]), onSessionLost);
+  const snapshot = resource.data?.snapshot;
+  const groups = useResource(useCallback(async () => {
+    if (!canRead || !snapshot || !appliedVersion) return;
+    // A configuration reader can see which IP groups are applied without requesting status.read.
+    const liveConfig = appliedVersion === snapshot.savedVersion
+      ? snapshot.value
+      : (await api.version(appliedVersion)).value as Snapshot['value'];
+    return { version: appliedVersion, present: liveConfig.pfblockerng?.ipLists?.some(({ enabled }) => enabled) ?? false };
+  }, [api, appliedVersion, canRead, snapshot]), onSessionLost).data;
+  const { ask, box } = useAddressBox(api, canRead && Boolean(groups?.present && groups.version === appliedVersion), onSessionLost);
   const [show, setShow] = useState<'all' | Kind>('all');
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<Row | Kind>();
@@ -341,7 +356,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
                           <Table.Tr key={alias.id}>
                             <Table.Td data-label={t('aliases.column.name')}><Text size="sm" fw={600}>{alias.name}</Text>{alias.description && <Text size="sm" c="dimmed">{alias.description}</Text>}</Table.Td>
                             <Table.Td data-label={t('aliases.column.kind')} data-column="kind"><Badge variant={row.kind === 'addresses' ? 'default' : 'light'} color="gray" className="alias">{kindLabel(row)}</Badge></Table.Td>
-                            <Table.Td data-label={t('aliases.column.holds')}><Holds row={row} names={names} status={status} timeZone={timeZone} /></Table.Td>
+                            <Table.Td data-label={t('aliases.column.holds')}><Holds row={row} names={names} status={status} timeZone={timeZone} ask={ask} /></Table.Td>
                             <Table.Td data-label={t('aliases.column.usedBy')}>
                               {used.length === 0 ? <Text size="sm" c="dimmed">{t('aliases.usedBy.nothing')}</Text> : (
                                 <details><summary>{t('aliases.usedBy.count', { count: used.length })}</summary><ul className="fixed-rules">{used.map((use) => <li key={use.label}>{use.to ? <Anchor component={Link} to={use.to} size="sm">{use.label}</Anchor> : use.label}</li>)}</ul></details>
@@ -405,6 +420,7 @@ export function AliasesScreen({ api, session, onSaved, onSessionLost }: AliasesS
           );
         }}
       </Loaded>
+      {box}
     </Stack>
   );
 }

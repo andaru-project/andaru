@@ -42,7 +42,7 @@ The firewall log can be filtered by action, address, port and the rule that deci
 
 The rules of pfBlockerNG's groups now log what they match, as on pfSense. The firewall log shows such a packet with the group, and with the feed, country or AS number that had the address. These entries count towards the size and age limits of the firewall log, and are forwarded to a syslog server together with it. To stop them for a group, turn off "Log what this group matches" in its settings under pfBlockerNG > IP.
 
-Select an address under Diagnostics > Connections or in the firewall log to see which of pfBlockerNG's groups have it now, and the feed, country or AS number behind each. Under Firewall > Rules and Firewall > NAT, each rule, pfBlockerNG group and port forward that logs links to the packets that it logged, and so does the default policy, for an account that may read the logs.
+Select an address under Diagnostics > Connections, in the firewall log, or on a host alias under Firewall > Aliases to see which of pfBlockerNG's groups have it now, and the feed, country or AS number behind each. Under Firewall > Rules and Firewall > NAT, each rule, pfBlockerNG group and port forward that logs links to the packets that it logged, and so does the default policy, for an account that may read the logs.
 
 pfBlockerNG can now block domain names for every device that uses the firewall for DNS. Add a group of DNS feeds, categories or your own names under pfBlockerNG > DNS. Its settings also have SafeSearch, YouTube Restrictions, TLD Allow, IDN Blocking and the blocking of DNS over HTTPS servers. Nothing is blocked until you turn one of these on, or a group.
 

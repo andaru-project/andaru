@@ -506,6 +506,7 @@
   "aliases.row.delete.ports": "Delete port alias {name}",
   "aliases.row.edit.addresses": "Edit address alias {name}",
   "aliases.row.edit.ports": "Edit port alias {name}",
+  "aliases.row.lookup": "Look up {address} in pfBlockerNG",
   "aliases.row.refresh.addresses": "Refresh address alias {name}",
   "aliases.row.refresh.ports": "Refresh port alias {name}",
   "aliases.status.attempted": "{entries} · Last attempt {time} — matches nothing until its first fetch.",

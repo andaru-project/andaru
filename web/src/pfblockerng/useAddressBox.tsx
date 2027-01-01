@@ -10,6 +10,6 @@ export function useAddressBox(api: ApiClient, offered: boolean, onSessionLost: (
   const [opened, setOpened] = useState(false);
   return {
     box: <AddressBox api={api} address={address} opened={opened} onClose={() => setOpened(false)} onSessionLost={onSessionLost} />,
-    ask: (of: string, text = of): ReactNode => (offered ? <Anchor component="button" type="button" inherit ta="start" aria-haspopup="dialog" onClick={() => { setAddress(of); setOpened(true); }}>{text}</Anchor> : text),
+    ask: (of: string, text: ReactNode = of, label?: string): ReactNode => (offered ? <Anchor component="button" type="button" inherit ta="start" aria-haspopup="dialog" aria-label={label} onClick={() => { setAddress(of); setOpened(true); }}>{text}</Anchor> : text),
   };
 }

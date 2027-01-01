@@ -502,6 +502,7 @@ export interface CatalogArgs {
   "aliases.row.delete.ports": { name: string | number };
   "aliases.row.edit.addresses": { name: string | number };
   "aliases.row.edit.ports": { name: string | number };
+  "aliases.row.lookup": { address: string | number };
   "aliases.row.refresh.addresses": { name: string | number };
   "aliases.row.refresh.ports": { name: string | number };
   "aliases.status.attempted": { entries: string | number; time: string | number };
