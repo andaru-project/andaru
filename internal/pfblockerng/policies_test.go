@@ -51,10 +51,10 @@ func TestPoliciesDocument(t *testing.T) {
 		{"id": "pol_1", "enabled": true, "userGroups": items("group", []string{"pug_1"}), "schedule": "sch_1", "bypassAll": false, "dnsblGroups": items("group", []string{"Games"}), "blockResponse": "nodata",
 			"tldWildcard": "on", "tldExclusions": items("domain", []string{"x.example"}), "tldAllow": "on", "tldAllowList": items("tld", []string{"arpa", "com", "lan"}),
 			"top1m": "on", "top1mCount": 50, "top1mInclusions": items("tld", []string{"net"}), "idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true,
-			"cnameValidation": "on", "safeSearch": "on", "safeSearchYoutube": "Strict", "safeSearchDoh": "on", "safeSearchDohList": items("host", []string{`"dns.google"`}), "noAaaa": "off"},
+			"cnameValidation": "on", "safeSearch": "on", "safeSearchYoutube": "Strict", "safeSearchDoh": "on", "safeSearchDohList": items("host", []string{"=dns.google"}), "noAaaa": "off"},
 		{"id": "pol_2", "bypassAll": true, "blockResponse": "nxdomain", "safeSearch": "fallthrough", "safeSearchYoutube": "fallthrough"},
 		{"id": "pol_3", "schedule": "", "tldWildcard": "fallthrough", "tldAllow": "fallthrough", "tldAllowList": items("tld", nil), "top1m": "fallthrough", "top1mCount": 1000, "idnMode": "fallthrough",
-			"idnBlockMalicious": true, "idnEscalateSuspicious": false, "cnameValidation": "fallthrough", "safeSearch": "off", "safeSearchDoh": "fallthrough", "safeSearchDohList": items("host", []string{"."}), "noAaaa": "fallthrough"},
+			"idnBlockMalicious": true, "idnEscalateSuspicious": false, "cnameValidation": "fallthrough", "safeSearch": "off", "safeSearchDoh": "fallthrough", "safeSearchDohList": items("host", []string{"*"}), "noAaaa": "fallthrough"},
 	} {
 		for name, value := range want {
 			if p := policies[i].(map[string]any); !reflect.DeepEqual(p[name], value) {

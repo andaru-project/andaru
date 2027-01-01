@@ -321,7 +321,7 @@ func TestPfbCountries(t *testing.T) {
 }
 
 func TestPfbDoHServers(t *testing.T) {
-	a := &pfbAPI{dohServers: filepath.Join(t.TempDir(), "doh.conf")}
+	a := &pfbAPI{dohServers: filepath.Join(t.TempDir(), "doh_servers.txt")}
 	call := func(method string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbDoHServersPath, nil), authz.ConfigurationRead))
@@ -335,11 +335,10 @@ func TestPfbDoHServers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if write("# servers\n"); call(http.MethodGet).Code != 503 {
+	if write("\n"); call(http.MethodGet).Code != 503 {
 		t.Fatal("a list without a server is no list")
 	}
-	google := "local-zone: \"dns.google\" always_nxdomain\n"
-	write("# servers\n" + google + "local-zone: \"a.example\" always_nxdomain\n" + google)
+	write("dns.google\na.example\n")
 	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"servers":["a.example","dns.google"]}` {
 		t.Fatalf("servers: %d %s", w.Code, w.Body)
 	}
