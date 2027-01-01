@@ -9,6 +9,7 @@ import { deleteDnsFeed, dnsFeedEntry, readDnsFeeds, readDnsLists, type PfbDNSLis
 import { DnsGroupEditor } from '../pfblockerng/DnsGroupEditor';
 import { FeedName } from '../pfblockerng/FeedInfo';
 import { KnownFeeds, type FeedGroup, type FeedTarget } from '../pfblockerng/KnownFeeds';
+import { NewerCatalog } from '../pfblockerng/NewerCatalog';
 import { familyName, feedAnchor, feedCheck, holdsNames, listDraftOf, missingCountryAccess, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbGroup, type PfbIPList, type PfbKind, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
@@ -60,6 +61,7 @@ function matcher(filter: string) {
 
 export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
+  const canApply = session.capabilities.includes('configuration.apply');
   const statusRead = session.capabilities.includes('status.read');
   // pfBlockerNG › IP links to the credentials as ?tab=credentials, and a failure to its feed as feedPath has it.
   const [search] = useSearchParams();
@@ -108,6 +110,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
                   <SavedFeeds api={api} catalog={catalog.data} family={family} data={data} status={status.data} failuresKnown={!status.error && status.data?.core === true} canWrite={canWrite} onEdit={setEditing} onChanged={() => void saved()} onSessionLost={onSessionLost} />
                   <Stack component="section" aria-labelledby={`pfb-known-${family}`}>
                     <Title order={3} size="h4" id={`pfb-known-${family}`}>{t('pfb.feeds.known')}</Title>
+                    {canApply && <NewerCatalog api={api} waiting={catalog.data?.waiting} onUsed={() => void catalog.reload()} onSessionLost={onSessionLost} />}
                     <Loaded resource={catalog} what={t('pfb.feeds.what')}>
                       {(c) => (catalogFeeds(c, family).every((f) => f.discontinued) ? <Alert role="status" title={t('pfb.feeds.none', { family: familyName[family] })}>{canWrite && t('pfb.feeds.noneText')}</Alert> : (
                         <KnownFeeds feeds={catalogFeeds(c, family)} have={data.feeds.map(({ value }) => knownAs(c, value)?.id ?? value.id)} categories={family === 'dns' ? c.categories.dnsbl : c.categories.ip} providers={c.credentials} credentials={data.credentials} canWrite={canWrite}
