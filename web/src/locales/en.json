@@ -6183,7 +6183,7 @@
   "pfb.action.match.help": "Blocks and allows nothing: the firewall only counts and logs the traffic that matches.",
   "pfb.action.permit": "Permit",
   "pfb.action.permit.help": "Allows traffic through the firewall for the addresses in the group, ahead of the Deny groups.",
-  "pfb.address.crowdsec": "CrowdSec blocks this address ({entry}).",
+  "pfb.address.crowdsec": "CrowdSec bans this address ({entry}).",
   "pfb.address.exempt": "An Exempt group takes the address out of this group.",
   "pfb.address.first": "Duplicates are removed between Deny groups, so the feeds of another group may list this address too.",
   "pfb.address.none": "No group has this address.",

@@ -91,9 +91,9 @@ it('says that no group has an address', async () => {
   expect(dialog).toHaveTextContent('No group has this address.');
 });
 
-it('says that CrowdSec blocks an address', async () => {
+it('says that CrowdSec bans an address', async () => {
   const { dialog } = await box({ enabled: true, known: true, country: '', asn: '', asName: '', crowdSec: '192.0.2.0/25', groups: [] });
-  expect(dialog).toHaveTextContent('CrowdSec blocks this address (192.0.2.0/25).');
+  expect(dialog).toHaveTextContent('CrowdSec bans this address (192.0.2.0/25).');
 });
 
 it('says that no group is on', async () => {

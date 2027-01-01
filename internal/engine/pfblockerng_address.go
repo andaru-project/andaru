@@ -28,7 +28,7 @@ type pfbAddressView struct {
 	Country string `json:"country"`
 	ASN     string `json:"asn"`
 	ASName  string `json:"asName"`
-	// CrowdSec is the address or network by which CrowdSec blocks the address now, if it does.
+	// CrowdSec is the address or network by which CrowdSec bans the address now, if it does.
 	CrowdSec string `json:"crowdSec,omitempty"`
 	// Groups are the lists of the running configuration that say something of the address, by name.
 	Groups []pfbAddressGroup `json:"groups"`
