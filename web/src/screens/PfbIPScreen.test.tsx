@@ -1343,15 +1343,15 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('HAProxy cannot ask yet. It can when the change is applied.')).toBeInTheDocument();
     view.unmount();
 
-    // Applied or not, nothing answers while no group and no CrowdSec is on in what runs.
-    const lists = status.enabled;
-    status.enabled = false;
-    onTestFinished(() => { status.enabled = lists; });
+    // Applied or not, nothing answers while no IP group and no CrowdSec is on in what runs: a DNS group does not count.
+    const lists = status.lists;
+    status.lists = [{ id: 'dnl_1', family: 'dns' }];
+    onTestFinished(() => { status.lists = lists; });
     view = renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'HAProxy' }));
-    expect(await screen.findByText('HAProxy gets no answer yet: no group and no CrowdSec is on in the running configuration.')).toBeInTheDocument();
+    expect(await screen.findByText('HAProxy gets no answer yet: no IP group and no CrowdSec is on in the running configuration.')).toBeInTheDocument();
     view.unmount();
-    status.enabled = lists;
+    status.lists = lists;
 
     haproxy = { listening: true, asked: 1204, refused: 7, errors: 2 };
     view = renderIP();

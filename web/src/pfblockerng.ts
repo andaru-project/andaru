@@ -150,7 +150,7 @@ export interface PfbStatus {
   nextScheduled: string | null;
   countriesCheckedAt?: string | null;
   // The lists that are on, and the feeds.
-  lists: Array<{ id: string }>;
+  lists: Array<{ id: string; family?: PfbFamily | 'dns' }>;
   feeds: Array<{ id: string; checkedAt: string | null }>;
   failures: PfbFailure[];
   // What the CrowdSec connection does, absent while the running configuration has it off. running is null when

@@ -17,8 +17,8 @@ export function HAProxyForm({ api, loaded, readSeq, canWrite, status, shown, onR
   // What runs follows what is applied, not what is saved: Core's word of it, null when it is saved on and Core does not
   // answer HAProxy, and undefined, with no State section, when there is nothing to say.
   const state = status?.haproxy ?? (status && saved?.haproxy ? null : undefined);
-  // Core runs for a group or for CrowdSec: while neither is on, nothing answers HAProxy, applied or not.
-  const runs = Boolean(status?.enabled || status?.crowdsec);
+  // Core answers HAProxy from the IP groups and from CrowdSec: while neither is on, nothing answers, applied or not.
+  const runs = Boolean(status?.lists.some((l) => l.family !== 'dns') || status?.crowdsec);
   return (
     <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.haproxy.save')} onSubmit={(e) => void form.submit(e, () => new Map(), () => ({ haproxy: draft.on || undefined }))}>
       <Stack>
