@@ -340,3 +340,30 @@ func TestClientCrowdSec(t *testing.T) {
 		}
 	}
 }
+
+// Whether Core listens for HAProxy, and how many clients it was asked about, refused and could not answer. Why it does not
+// listen is Core's text, which stays in its log.
+func TestClientSPOA(t *testing.T) {
+	core := pfbtest.New(t)
+	c := pfblockerng.Client{Socket: core.Socket}
+	core.Answer["GetSPOAStatus"] = `{"enabled":true,"listen":"/run/pfblockerng-spoa/spoa.sock","generation":3,"aliases":[],"lookups":40,"blocked":7,"errors":2,"byAlias":{},"byFeed":{}}`
+	want := pfblockerng.SPOAStatus{Listening: true, Asked: 40, Refused: 7, Errors: 2}
+	if s, err := c.SPOA(t.Context()); err != nil || s != want {
+		t.Errorf("%+v %v, not %+v", s, err, want)
+	}
+	// With CrowdSec alone "enabled" is false, and Core listens all the same.
+	core.Answer["GetSPOAStatus"] = `{"enabled":false,"listen":"/run/pfblockerng-spoa/spoa.sock","lookups":1,"blocked":0,"errors":0}`
+	if s, err := c.SPOA(t.Context()); err != nil || !s.Listening || s.Asked != 1 {
+		t.Errorf("CrowdSec alone: %+v %v", s, err)
+	}
+	core.Answer["GetSPOAStatus"] = `{"enabled":true,"listen":"","listenError":"hunter2","lookups":0,"blocked":0,"errors":0}`
+	if s, err := c.SPOA(t.Context()); err != nil || s != (pfblockerng.SPOAStatus{}) {
+		t.Errorf("not listening: %+v %v", s, err)
+	}
+	for _, answer := range []string{`{}`, `{"listen":7}`, `{"listen":"hunter2","lookups":"x"}`} {
+		core.Answer["GetSPOAStatus"] = answer
+		if s, err := c.SPOA(t.Context()); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %+v %v", answer, s, err)
+		}
+	}
+}

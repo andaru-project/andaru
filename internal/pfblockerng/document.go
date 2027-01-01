@@ -531,6 +531,8 @@ type FileState struct {
 	Lists, IPLists bool `json:"-"`
 	// CrowdSec says that Core's CrowdSec bouncer is on.
 	CrowdSec bool `json:"-"`
+	// HAProxy says that Core answers an add-on over its SPOA socket.
+	HAProxy bool `json:"-"`
 }
 
 // ReadFile is the state of a settings file. Its error says nothing of the content, which holds secrets.
@@ -546,6 +548,9 @@ func ReadFile(content []byte) (FileState, error) {
 				Values struct{ PfbDNSEnabled bool }
 			}
 			CrowdSec struct {
+				Values struct{ Enabled, SPOA bool }
+			}
+			SPOA struct {
 				Values struct{ Enabled bool }
 			}
 			IPv4  lists `json:"feeds/ipv4"`
@@ -560,6 +565,7 @@ func ReadFile(content []byte) (FileState, error) {
 	}
 	f.ServesDNS = f.Projections.DNS.Values.PfbDNSEnabled
 	f.CrowdSec = f.Projections.CrowdSec.Values.Enabled
+	f.HAProxy = f.Projections.SPOA.Values.Enabled || f.CrowdSec && f.Projections.CrowdSec.Values.SPOA
 	f.IPLists = slices.ContainsFunc(slices.Concat(f.Projections.IPv4.Values.Groups, f.Projections.IPv6.Values.Groups), func(g group) bool { return g.Action != "Disabled" })
 	f.Lists = f.IPLists || f.Projections.Names.Values.Enabled
 	return f.FileState, nil

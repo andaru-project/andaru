@@ -369,3 +369,36 @@ func TestPfbCatalog(t *testing.T) {
 		t.Fatalf("post: %d", w.Code)
 	}
 }
+
+// While the running configuration lets HAProxy ask, the status says whether Core listens and what it answered; Core's
+// reason for not listening is not passed on.
+func TestPfbStatusOfHAProxy(t *testing.T) {
+	b := newPfbBench(t)
+	if s, err := b.status(t.Context(), nil); err != nil || s.HAProxy != nil {
+		t.Fatalf("off: %+v %v", s.HAProxy, err)
+	}
+	b.set.HAProxy = true
+	b.core.Answer["GetSPOAStatus"] = `{"enabled":true,"listen":"/run/pfblockerng-spoa/spoa.sock","lookups":40,"blocked":7,"errors":2}`
+	a := &pfbAPI{updates: b.pfbUpdates, down: func(context.Context) ([]string, error) { return nil, nil }}
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodGet, pfbStatusPath, nil), authz.ConfigurationWrite))
+	if want := `"haproxy":{"listening":true,"asked":40,"refused":7,"errors":2}}`; w.Code != 200 || !strings.HasSuffix(strings.TrimSpace(w.Body.String()), want) {
+		t.Fatalf("status: %d %s", w.Code, w.Body)
+	}
+	b.core.Answer["GetSPOAStatus"] = `{"enabled":true,"listen":"","listenError":"hunter2","lookups":0,"blocked":0,"errors":0}`
+	w = httptest.NewRecorder()
+	a.ServeHTTP(w, withActor(httptest.NewRequest(http.MethodGet, pfbStatusPath, nil), authz.ConfigurationWrite))
+	if !strings.Contains(w.Body.String(), `"haproxy":{"listening":false,`) || strings.Contains(w.Body.String(), "hunter2") {
+		t.Fatalf("not listening: %s", w.Body)
+	}
+	// Without a list too, and unknown when Core does not say.
+	b.set.Lists, b.set.CrowdSec = false, true
+	b.core.Answer["CrowdSecStatus"] = `{"running":false,"status":null}`
+	if s, err := b.status(t.Context(), nil); err != nil || s.HAProxy == nil || s.HAProxy.Listening == nil {
+		t.Fatalf("CrowdSec alone: %+v %v", s, err)
+	}
+	b.core.Refuse["GetSPOAStatus"] = "internal"
+	if s, err := b.status(t.Context(), nil); err != nil || s.HAProxy == nil || s.HAProxy.Listening != nil {
+		t.Fatalf("Core does not say: %+v %v", s.HAProxy, err)
+	}
+}

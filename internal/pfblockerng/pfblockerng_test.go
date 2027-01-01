@@ -1457,7 +1457,7 @@ func TestCrowdSec(t *testing.T) {
 	if got := parse(content).Projections["crowdsec"].Values; !reflect.DeepEqual(got, want) {
 		t.Errorf("Core is given %v, not %v", got, want)
 	}
-	if state, err := ReadFile([]byte(content)); err != nil || !state.CrowdSec || state.Lists {
+	if state, err := ReadFile([]byte(content)); err != nil || !state.CrowdSec || state.Lists || state.HAProxy {
 		t.Errorf("the file's state: %+v %v", state, err)
 	}
 	if strings.Contains(shown, "bouncer-key") || parse(shown).Projections["crowdsec"].Values["apiKey"] != "<redacted>" {
@@ -1557,6 +1557,18 @@ func TestHAProxy(t *testing.T) {
 	}
 	if on != plain {
 		t.Error("the revision follows the switch")
+	}
+	for declared, want := range map[string]bool{`"haproxy":true,` + crowdsec: true, `"haproxy":true,`: true, crowdsec: false} {
+		read, err := Read(json.RawMessage(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{`+declared, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := maps.Clone(secrets)
+		keys["ck"] = "bouncer-key"
+		content, _ := read.File(keys, DNSOff)
+		if state, err := ReadFile([]byte(content)); err != nil || state.HAProxy != want {
+			t.Errorf("%s: the file's state %+v %v", declared, state, err)
+		}
 	}
 	// Without CrowdSec only the lists answer.
 	if _, spoa, bouncer := values(strings.Replace(declaration, `"ipSettings":{`, `"ipSettings":{"haproxy":true,`, 1)); spoa["enabled"] != true || bouncer["spoa"] != false {
