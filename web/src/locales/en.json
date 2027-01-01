@@ -3758,7 +3758,7 @@
   "engine.pfblockerng.failed.countryData": "The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why.",
   "engine.pfblockerng.failed.countryDatabase": "There is no country database. It comes from {source}, with the access set in pfBlockerNG › IP › GeoIP. Until it is there, dMax blocks no whole /24, and Max blocks no whole /24 while countries are excluded on IP › Reputation.",
   "engine.pfblockerng.failed.countryEmpty": "This group is empty: the data of {source} has no addresses for the countries in it.",
-  "engine.pfblockerng.failed.countryKey": "{source} refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. Any country data already here stays in use.",
+  "engine.pfblockerng.failed.countryKey": "{source} refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. After a change, this stays until the next download. Any country data already here stays in use.",
   "engine.pfblockerng.failed.countryLookup": "The country database cannot be opened. Until it can, dMax blocks no whole /24, and Max blocks no whole /24 while countries are excluded on IP › Reputation. System › Logs may say why.",
   "engine.pfblockerng.failed.countryNoData.one": "There is no data for this country. Country data comes from {source}, with the access set in pfBlockerNG › IP › GeoIP.",
   "engine.pfblockerng.failed.countryNoData.other": "There is no data for these countries. Country data comes from {source}, with the access set in pfBlockerNG › IP › GeoIP.",

@@ -146,11 +146,11 @@ func TestClientFailures(t *testing.T) {
 		{"ip-set/Bad/ipv6", "country_set_empty", map[string]any{"provider": "ip2location"}, "list Bad ipv6: This group is empty: the data of IP2Location has no addresses for the countries in it."},
 		{"ip-set/Bad/ipv6", "country_set_empty", map[string]any{"provider": "hunter2"}, "list Bad ipv6: pfBlockerNG could not update it. System › Logs may say why."},
 		{"feed/ipv6:country-DE", "country_not_in_data", nil, ""}, {"feed/ipv4:country-NL", "country_not_in_data", nil, ""}, {"feed/ipv6:" + feed, "http_status", nil, ""},
-		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "shared  : MaxMind refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. Any country data already here stays in use."},
+		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "shared  : MaxMind refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. After a change, this stays until the next download. Any country data already here stays in use."},
 		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "shared  : The country data could not be downloaded: MaxMind answered with HTTP status 429. Any country data already here stays in use."},
 		{"extra/geoip/GeoLite2-Country.tar.gz", "extra_failed", nil, "shared  : The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
 		{"extra/geoip/countries", "country_conversion_failed", nil, "shared  : The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
-		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 403}, "shared  : MaxMind refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. Any country data already here stays in use."},
+		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 403}, "shared  : MaxMind refused the access saved for it. Check it in pfBlockerNG › IP › GeoIP. After a change, this stays until the next download. Any country data already here stays in use."},
 		{"extra/geoip", "country_data_old", nil, "shared  : The country data has had no successful check since 1970-01-01. System › Logs may say why. The data here stays in use."},
 		{"extra/geoip", "country_data_old", map[string]any{"reason": "extra_failed"}, "shared  : The country data has had no successful check since 1970-01-01. System › Logs may say why. The data here stays in use."},
 		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 401}, "shared  : The country data has had no successful check since 1970-01-01. MaxMind refuses the access saved for it. Correct it on pfBlockerNG › IP › GeoIP, and apply the change. It is used at the next daily check at the latest. The data here stays in use."},
@@ -209,7 +209,7 @@ func TestClientFailuresNameTheSource(t *testing.T) {
 		{"extra/geoip/ipinfo_lite.mmdb", "http_status", map[string]any{"status": 503}, "IPinfo"},
 		{"extra/geoip/ip2location_lite.mmdb", "http_status", map[string]any{"status": 401}, "IP2Location"},
 		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 401, "provider": "ipinfo"}, "IPinfo"},
-		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 503}, "IP2Location"},
+		{"extra/geoip", "country_data_old", map[string]any{"reason": "http_status", "status": 503}, "MaxMind"},
 	} {
 		core.Failures = []map[string]any{{"resource": f.resource, "stage": "download", "code": f.code, "params": f.params, "since": 1}}
 		failures, err := pfblockerng.Client{Socket: core.Socket}.Failures(t.Context())

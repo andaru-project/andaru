@@ -1,6 +1,7 @@
 package pfblockerng
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -170,10 +171,8 @@ func reason(resource, code string, since int64, params map[string]any) *msg.Erro
 		// Its reason is the code of the failure that keeps it old, with that one's params.
 		why, _ := params["reason"].(string)
 		date := time.Unix(since, 0).UTC().Format(time.DateOnly)
-		var source any = ofCountries
-		if name, ok := sourceNames[provider]; ok {
-			source = name
-		}
+		// Core names every source but MaxMind.
+		source := cmp.Or(sourceNames[provider], sourceNames[SourceMaxMind])
 		switch {
 		case why == "token_missing":
 			return msg.New(failedCountryToken).With(map[string]any{"date": date, "source": source})
