@@ -18,6 +18,7 @@ import (
 
 // Message keys of pfBlockerNG's section.
 const (
+	pfblockerngAddressSpaces      msg.Key = "config.pfblockerng.addressSpaces"
 	pfblockerngAliasRule          msg.Key = "config.pfblockerng.aliasRule"
 	pfblockerngContentsAliasOnly  msg.Key = "config.pfblockerng.contentsAliasOnly"
 	pfblockerngCredentialField    msg.Key = "config.pfblockerng.credentialField"
@@ -625,9 +626,18 @@ func validatePfbFeed(p string, f *pfbFeed, prefix string, scripts map[string]str
 	if len(f.Mirrors) > 0 && f.Credential != "" {
 		bad(p+"/mirrors", msg.New(pfblockerngMirrorSignIn))
 	}
+	// The download trims an address, and Core's check does not: it would miss a login behind a space (pfBlockerNG#6809).
+	spaces := func(address, path string) {
+		if strings.TrimSpace(address) != address {
+			bad(path, msg.New(pfblockerngAddressSpaces))
+		}
+	}
+	spaces(f.Source, p+"/source")
 	for i, mirror := range f.Mirrors {
+		path := fmt.Sprintf("%s/mirrors/%d", p, i)
+		spaces(mirror, path)
 		if mirror == f.Source || slices.Contains(f.Mirrors[:i], mirror) {
-			bad(fmt.Sprintf("%s/mirrors/%d", p, i), msg.New(pfblockerngMirrorTwice))
+			bad(path, msg.New(pfblockerngMirrorTwice))
 		}
 	}
 	switch own := strings.HasSuffix(f.Script, ".star"); { // a file name is that of one of pfBlockerNG's own, for Core's check
