@@ -213,7 +213,7 @@ function ListRules({ lists, counters, after, names: known, canWrite, canReadLogs
                   <Table.Td data-label={t('rules.lists.column.list')}>
                     <Anchor component={Link} to={crowdsec ? '/pfblockerng/ip?tab=crowdsec' : `/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600} aria-label={t('rules.lists.link', { name: l.name, family })}>{l.name}</Anchor>
                     <Text size="xs" c="dimmed">{family}</Text>
-                    {canReadLogs && !crowdsec && l.log !== false && <LoggedPackets id={l.id} name={`${l.name}, ${family}`} />}
+                    {canReadLogs && l.log !== false && <LoggedPackets id={l.id} name={`${l.name}, ${family}`} />}
                   </Table.Td>
                   {f && (
                     <Table.Td data-label={t('rules.lists.column.held')}>
@@ -334,7 +334,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           // pfBlockerNG's lists that have a rule, before and after the port forwards and own rules.
           // CrowdSec's two sets have one row: a Deny in both directions on every uplink.
           const crowdsec: PlacedList | undefined = snapshot.value.pfblockerng?.ipSettings?.crowdsec?.enabled
-            ? { id: crowdsecID, name: t('pfb.crowdsec.title'), enabled: true, family: 'ipv4', action: 'deny', inbound: {}, outbound: {} } : undefined;
+            ? { id: crowdsecID, name: t('pfb.crowdsec.title'), enabled: true, family: 'ipv4', action: 'deny', inbound: {}, outbound: {}, log: Boolean(snapshot.value.pfblockerng.ipSettings.crowdsec.log) } : undefined;
           const lists = placedLists(snapshot.value.pfblockerng?.ipLists ?? [], snapshot.value.pfblockerng?.ipSettings?.place, crowdsec);
 
           const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? t('rules.drag.theRule');

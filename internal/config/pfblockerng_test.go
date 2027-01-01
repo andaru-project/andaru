@@ -111,13 +111,13 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"countrySource": "ip2location", "asnSource": "ipinfo", "ipinfoToken": map[string]any{"secret": "it"}, "ip2locationToken": map[string]any{"secret": "lt"}, "cidrLimitV4": 17, "cidrLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "dMax": true, "dMaxLimit": 50, "pMax": false, "pMaxLimit": 50, "excludedCountries": []any{"NL", "DE"}},
 		"maxmind":    map[string]any{"account": "123456", "licenseKey": map[string]any{"secret": "mk"}},
-		"crowdsec":   map[string]any{"enabled": true, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"}},
+		"crowdsec":   map[string]any{"enabled": true, "url": "http://crowdsec.example:8080", "key": map[string]any{"secret": "ck"}, "log": true},
 		"haproxy":    true})
 	got := accepted(t, d).PfBlockerNG
 	if !got.IPSettings.HAProxy {
 		t.Fatal("the switch for HAProxy is lost")
 	}
-	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
+	if c := got.IPSettings.CrowdSec; c == nil || !c.Enabled || !c.Log || c.URL != "http://crowdsec.example:8080" || c.Key.Secret != "ck" {
 		t.Fatalf("CrowdSec %+v", c)
 	}
 	if i := slices.IndexFunc(got.IPFeeds, func(f pfbFeed) bool { return f.Name == "m" }); i < 0 || strings.Join(got.IPFeeds[i].Mirrors, ",") != "https://n.example/a,https://m.example/a" {

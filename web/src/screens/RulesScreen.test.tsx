@@ -5,7 +5,7 @@ import { ApiClient } from '../api';
 import { badgeColor } from '../test/badge';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen, waitFor, within } from '../test/render';
+import { cleanup, render, screen, waitFor, within } from '../test/render';
 import { zoneColor } from '../zones';
 import { RulesScreen } from './RulesScreen';
 
@@ -640,9 +640,23 @@ it('leads from a group that logs to its packets in the firewall log', async () =
   const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
   expect(within(before).getByRole('link', { name: 'Logged packets of Alpha, IPv6' })).toHaveAttribute('href', '/system/logs?source=firewall&rule=ipl_6&period=all');
   expect(within(before).queryByRole('link', { name: /Logged packets of Watch/ })).not.toBeInTheDocument();
-  // CrowdSec's rules log nothing.
+  // CrowdSec's rules log nothing while its switch is off.
   expect(within(before).getByRole('link', { name: 'CrowdSec, IPv4 and IPv6' })).toBeInTheDocument();
   expect(within(before).queryByRole('link', { name: /Logged packets of CrowdSec/ })).not.toBeInTheDocument();
+});
+
+it('leads from CrowdSec to its packets in the firewall log while its switch for logging is on', async () => {
+  const crowdsec = { enabled: true, url: 'http://192.0.2.10:8080', key: { secret: 'ck', isSet: true }, log: true };
+  show({ '/api/v1/config': config({ pfblockerng: { ipLists: ruledLists, ipSettings: { crowdsec } } }) }, ['configuration.read', 'logs.read']);
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
+  expect(within(before).getByRole('link', { name: 'Logged packets of CrowdSec, IPv4 and IPv6' })).toHaveAttribute('href', '/system/logs?source=firewall&rule=crowdsec&period=all');
+  expect(within(within(before).getByRole('row', { name: /CrowdSec/ })).queryByText('not logged')).toBeNull();
+  cleanup();
+  // With the switch off, its row says so, as a group's does.
+  show({ '/api/v1/config': config({ pfblockerng: { ipSettings: { crowdsec: { ...crowdsec, log: undefined } } } }) }, ['configuration.read', 'logs.read']);
+  const off = await screen.findByRole('region', { name: 'pfBlockerNG groups, before your rules' });
+  expect(within(within(off).getByRole('row', { name: /CrowdSec/ })).getByText('not logged')).toBeInTheDocument();
+  expect(within(off).queryByRole('link', { name: /^Logged packets/ })).toBeNull();
 });
 
 it('leads from a rule and a default policy that log to their packets in the firewall log', async () => {

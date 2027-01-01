@@ -654,7 +654,8 @@ decisions arrive, without an Update, and `--check-settings` does not name them, 
 Its rules stand where the groups' rules stand, after the Match and Permit groups and ahead of the Deny groups, so a Permit
 group wins over CrowdSec. An Exempt group does not: Core takes its addresses out of the Deny groups' files, and not out of
 CrowdSec's sets. The rules and their counters are known by `list:crowdsec`, where a group's have its ID. The settings are
-`ipSettings.crowdsec`: on or off, the server's address and the bouncer key. They are not part of the revision that starts
+`ipSettings.crowdsec`: on or off, the server's address, the bouncer key and `log` (off unless set, as "Log Blocked
+Packets" in pfBlockerNG; the firewall's part, which Core is not given). They are not part of the revision that starts
 an Update, as Core follows them when an apply tells it of the file, and Core is given nothing of a CrowdSec that is saved
 and off. Core runs with CrowdSec alone; that is not "a list is on": no Update builds a list then, and a rule cannot name a
 combined list. CrowdSec's bouncer ends the open connections

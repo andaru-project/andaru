@@ -238,6 +238,7 @@ func TestLogsFirewallFilters(t *testing.T) {
 		"&port=22":               {"list drops", "rule drops"},
 		"&port=0":                {"rule rejects"},
 		"&rule=policy:input":     {"policy"},
+		"&rule=crowdsec":         nil,
 		"&rule=rul_1a-2b":        {"rule drops"},
 		"&rule=ipl_1":            {"list drops", "list rejects"},
 		"&address=2001:DB8:0::7": {"list drops", "rule drops"}, // as the log writes it
@@ -271,6 +272,10 @@ func TestLogsFirewallFilters(t *testing.T) {
 		if rec := get(query); rec.Code != http.StatusBadRequest || args != nil {
 			t.Errorf("%s: %d %s, args %q", query, rec.Code, rec.Body, args)
 		}
+	}
+	// The API's description names the same rule IDs as the engine takes, for GET and for HEAD.
+	if n := strings.Count(string(openAPIDocument), `"pattern": "`+firewallRulePattern.String()+`"`); n != 2 {
+		t.Errorf("%d rule parameters of the OpenAPI document have the pattern %s, want 2", n, firewallRulePattern)
 	}
 	// A search that the time limit ended has not seen the whole period, and says so.
 	failure = fmt.Errorf("journalctl: %w", context.DeadlineExceeded)

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, useId, useState } from 'react';
 import { groupOfSet, packetActions } from '../firewallLog';
 import { t } from '../i18n';
 import { holderText } from '../pfblockerng/feedNames';
+import { crowdsecID } from '../pfblockerng';
 import type { FirewallLogEntry, LogEntry } from '../types';
 import { Linked } from './PfbSettingsForm';
 
@@ -23,6 +24,7 @@ function decided({ rule, ruleName, list }: FirewallLogEntry, canReadConfig: bool
     const name = list ? groupOfSet(list) : rule;
     return canReadConfig ? t('logs.packet.deletedGroup', { name }) : t('logs.packet.group', { name });
   }
+  if (rule === crowdsecID) return canReadConfig ? <Linked text={(name) => name} to="/pfblockerng/ip?tab=crowdsec" place={t('pfb.crowdsec.title')} /> : t('pfb.crowdsec.title');
   if (rule.startsWith('policy:')) return t('logs.packet.defaultPolicy');
   const portForward = rule.startsWith('pfw_');
   if (!ruleName && canReadConfig) return portForward ? t('logs.packet.deletedPortForward', { id: rule }) : t('logs.packet.deletedRule', { id: rule });
@@ -44,7 +46,8 @@ function Packet({ packet, interfaces, feeds, canReadConfig, ask }: { packet: Fir
     protocol && [/^\d/.test(protocol) ? t('logs.packet.protocol', { number: protocol }) : protocol, destinationPort].filter((part) => part !== undefined).join(' '),
     place(packet, interfaces),
     decided(packet, canReadConfig),
-    feed && holderText(feed, entry, feeds),
+    // CrowdSec's rules go by no feed: the one Core names for them is CrowdSec again.
+    feed && packet.rule !== crowdsecID && holderText(feed, entry, feeds),
     client && t('logs.packet.device', { name: client }),
   ].filter(Boolean);
   return (

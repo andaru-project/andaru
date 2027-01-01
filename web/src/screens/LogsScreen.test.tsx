@@ -5,7 +5,7 @@ import { answered, fetchRoutes, jsonResponse, unsetSingleton } from '../test/fet
 import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
-import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { issuedPem, selfSignedPem } from '../test/pem';
 import type { FirewallLogEntry, LogEntry, Session } from '../types';
 import { setTimeZone } from '../timezone';
@@ -89,6 +89,19 @@ it('says in words what the firewall did with a packet', async () => {
   expect(within(rows[4]).queryByRole('link')).not.toBeInTheDocument();
   expect(screen.getByText(/are shown by the names they have now/)).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'Program' })).not.toBeInTheDocument();
+});
+
+it('names CrowdSec for a packet that its rules blocked, with a link to its tab', async () => {
+  // Core names the feed CrowdSec for these rules, which says nothing more than what decided.
+  const blocked = packet({ ...listed, rule: 'crowdsec', ruleName: undefined, list: 'crowdsec_v4', feed: 'CrowdSec', entry: undefined, client: undefined });
+  const rows = await firewallRows([blocked]);
+  expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent(/^Blocked198.51.100.7 to 192.0.2.10 · TCP 22 · on WAN · CrowdSec$/);
+  expect(within(rows[0]).getByRole('link', { name: 'CrowdSec' })).toHaveAttribute('href', '/pfblockerng/ip?tab=crowdsec');
+  cleanup();
+  // Without the right to read the configuration, the name and no link, as for a group.
+  const plain = await firewallRows([blocked], ['logs.read']);
+  expect(within(plain[0]).getAllByRole('cell')[1]).toHaveTextContent(/· CrowdSec$/);
+  expect(within(plain[0]).queryByRole('link', { name: 'CrowdSec' })).toBeNull();
 });
 
 const listed: FirewallLogEntry = { action: 'drop', rule: 'ipl_1', ruleName: 'Abuse', list: 'pfB_Abuse_v4', feed: 'ET_Block_v4', entry: '198.51.100.0/24', client: 'nas', interface: 'ens18', source: '198.51.100.7', destination: '192.0.2.10', protocol: 'TCP', sourcePort: 40000, destinationPort: 22 };
@@ -268,6 +281,23 @@ it('filters by a pfBlockerNG group and by what a Match group saw', async () => {
 it('calls a group in the address that is nowhere else deleted', async () => {
   filteredLog('/system/logs?source=firewall&rule=ipl_8', { items: [] });
   await waitFor(() => expect(screen.getByLabelText('Decided by', { selector: 'input' })).toHaveValue('Deleted group ipl_8'));
+});
+
+it('calls CrowdSec by its name in the filter, in the address or in an entry, and never deleted', async () => {
+  const blocked = packet({ ...listed, rule: 'crowdsec', ruleName: undefined, list: 'crowdsec_v4', feed: undefined, entry: undefined, client: undefined });
+  const { asked } = filteredLog('/system/logs?source=firewall&rule=crowdsec', { items: [] });
+  await waitFor(() => expect(screen.getByLabelText('Decided by', { selector: 'input' })).toHaveValue('CrowdSec'));
+  expect(asked()).toEqual({ source: 'firewall', rule: 'crowdsec' });
+  cleanup();
+  filteredLog('/system/logs?source=firewall', { items: [blocked] });
+  await screen.findByRole('table');
+  await answered();
+  // With the groups, whose rules its own stand beside, and not with the firewall's rules.
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
+  expect(within(await screen.findByRole('group', { name: 'pfBlockerNG groups' })).getByRole('option', { name: 'CrowdSec' })).toBeInTheDocument();
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
+  await choose('Decided by', 'CrowdSec');
+  await waitFor(() => expect(screen.getByLabelText('Decided by', { selector: 'input' })).toHaveValue('CrowdSec'));
 });
 
 it('opens a link with its filters, and drops them with the source', async () => {

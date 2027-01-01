@@ -51,6 +51,10 @@ describe('pfblockerng', () => {
     expect(settingsPayload(withCrowdSec, {}).crowdsec).toEqual({ enabled: true, url: 'http://c.example', key: {} });
     expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/url')).keys()]).toEqual(['crowdsec/url']);
     expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/key')).keys()]).toEqual(['crowdsec/key']);
+    // The switch for CrowdSec's log is kept by a save of another tab, and is no field while it is off.
+    expect(settingsPayload({ ...withCrowdSec, crowdsec: { ...withCrowdSec.crowdsec!, log: true } }, {}).crowdsec).toEqual({ enabled: true, url: 'http://c.example', key: {}, log: true });
+    expect(settingsPayload({ ...withCrowdSec, crowdsec: { ...withCrowdSec.crowdsec!, log: false } }, {}).crowdsec).toEqual({ enabled: true, url: 'http://c.example', key: {} });
+    expect([...settingsErrors(refusal('/pfblockerng/ipSettings/crowdsec/log')).keys()]).toEqual(['crowdsec/log']);
     expect(missingCountryAccess(settings)).toBeUndefined();
     expect(missingCountryAccess({ maxmind: { account: '42', licenseKey: { ...stored, isSet: false } } })).toBe('MaxMind');
     expect(missingCountryAccess(null)).toBe('MaxMind');
