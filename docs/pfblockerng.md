@@ -54,7 +54,7 @@ Important details:
 - **Local `file://` feeds:** Supported from `/var/lib/andaru/pfblockerng/feeds/<name>` (must be world-readable). Local feed files are not included in portable backups.
 - **Starlark-only scripts and hooks:** Administrator-supplied list pre-scripts (`ip_pre_*.star`) and Update hooks (`hook_pre_*.star`, `hook_post_*.star`) are restricted to sandboxed **Starlark** — shell and Python execution is not permitted on the firewall. Scripts and hooks are stored in Andaru's configuration, validated on save, and included in backups.
   - Note: Hooks currently do not receive stored credential sets; avoid hardcoding sensitive secrets in hook source code.
-- **Secrets:** Feed API keys, credential sets, MaxMind license keys, and IPinfo tokens are stored in Andaru's secret store and never appear in logs, events, or notifications.
+- **Secrets:** Feed API keys, credential sets, MaxMind license keys, and the tokens of IPinfo and IP2Location are stored in Andaru's secret store and never appear in logs, events, or notifications.
 
 ## Backups, resets, and memory sizing
 
@@ -65,5 +65,5 @@ Important details:
 ## What is included
 
 - **IP filtering:** IPv4 and IPv6 groups (`deny`, `permit`, `match`, `alias`, `exempt`), aggregated aliases, per-group direction/zone/address/port filters, and CIDR limits.
-- **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection, Reputation, Kill States, and Temporary Unlocks.
+- **Feeds & enrichment:** Curated feeds catalog, shared feeds, Custom Lists, local `file://` feeds, GeoIP country selection and AS numbers with data from MaxMind, IPinfo, or IP2Location, Reputation, Kill States, and Temporary Unlocks.
 - **Automation:** Scheduled and manual Updates, Starlark list scripts and Update hooks, failure notifications, and live entry/hit counters.

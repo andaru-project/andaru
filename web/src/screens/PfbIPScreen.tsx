@@ -496,7 +496,9 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
     ip2locationToken: tokenPayload(draft.ip2location, 'pfb_ip2location'),
   });
   // The access of a source in use, and any other that is stored or typed: what is saved is never hidden.
-  const accesses = pfbCountrySources.filter((s) => s === draft.countrySource || s === draft.asnSource || draft[s].stored || draft[s].typed || (s === 'maxmind' && account));
+  const used = (s: PfbSource) => s === draft.countrySource || s === draft.asnSource;
+  const kept = (s: PfbSource) => !used(s) && Boolean(draft[s].stored || draft[s].typed || (s === 'maxmind' && account));
+  const accesses = [...pfbCountrySources.filter(used), ...pfbCountrySources.filter(kept)];
   const secret = (source: PfbSource, label: string, field: string) => (
     <SecretField label={label} stored={draft[source].stored} value={draft[source].typed} dropped={draft[source].drop} error={err(field)}
       onChange={(typed) => patch({ [source]: { ...draft[source], typed, drop: false } })} onDrop={() => patch({ [source]: { ...draft[source], typed: '', drop: !draft[source].drop } })} />
@@ -535,6 +537,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, shown, on
             <Stack gap="sm">
               <Title order={3} size="h5" id={`pfb-access-${s}`}>{t('pfb.geoip.access.title', { source: sourceName[s] })}</Title>
               <Text size="sm" c="dimmed"><Linked text={(place) => t(`pfb.geoip.access.${s}`, { place })} href={signup[s]} place={t('pfb.geoip.access.signup')} /></Text>
+              {!used(s) && <Text size="sm">{t('pfb.geoip.access.unused')}</Text>}
               {s === 'maxmind' ? (
                 <>
                   <TextInput label={t('pfb.geoip.account')} inputMode="numeric" autoComplete="off" maxLength={20} classNames={{ input: 'mono-input' }} value={draft.account} error={err('maxmind/account') ?? err('maxmind')}

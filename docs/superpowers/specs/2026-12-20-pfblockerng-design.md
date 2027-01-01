@@ -74,7 +74,7 @@ the API, so Core can change it without a change of saved configurations.
    carries `format` and a revision above 0: the render makes both.
 2. **The result of that check** goes into the render's input beside the facts of the host, so that the renderer does not
    run the program itself.
-3. **Secrets** (feed keys, the MaxMind key) stay in Andaru's secret store and are references in the configuration. Only
+3. **Secrets** (feed keys, the access to the sources of country and AS number data) stay in Andaru's secret store and are references in the configuration. Only
    the rendered file has the values. It is readable by Core alone and treated as the add-ons' secret files are.
 4. **`andaru realize` sends `SettingsChanged`** once the file is placed, in an apply and in a rollback. The engine cannot
    be the one: the timer that rolls back an unconfirmed apply runs without it.
@@ -251,7 +251,9 @@ takes no credentials.
 | `maxFailures`, `checkText` | `ingest`: `skipFeedLimit`, `feedSanity` |
 | `blockPrivateHosts`, `allowedHosts` | `ingest`: `feedHostFilter`, `feedHostAllowlist` |
 | `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
-| `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |
+| `countrySource`: `maxmind`, `ipinfo`, `ip2location` | `extras.countryProvider`. Left out: `maxmind` |
+| `asnSource`: `ipinfo`, `ip2location` | `extras.asnProvider`. Left out: `ipinfo` |
+| `ipinfoToken`, `ip2locationToken` | `extras`: the same names, for country data and AS number data. Both are stored secrets |
 | `maxmind`: `account`, `licenseKey` | `extras`: `maxmindAccount`, `maxmindKey`. Both or neither; the key is a stored secret |
 | `reservedFilter`, `cidrLimitV4`, `cidrLimitV6` | `ingest`: the same names, limits 1 to 17 and 1 to 64. Left out: no limit |
 | `reputation`: `max`, `maxLimit`, `dMax`, `dMaxLimit`, `pMax`, `pMaxLimit`, `excludedCountries` | `policy/ip`: the same names, limits 1 to 50; `countryWhitelist`. Left out: all off, no country excluded |
@@ -399,8 +401,7 @@ pfSense's nine lists of continents (Core's `feeds/geoip` stays off). A list may 
 country may be in several lists.
 
 - **A country is its two-letter code** (`DE`, and `XK` for Kosovo), as the `ref` of an entry and in `reputation.excludedCountries`.
-  Nothing of MaxMind's is stored, so another provider ([#291](https://github.com/andaru-project/andaru/issues/291)) can
-  take its place. Continents are not stored either: the page only sorts by them.
+  Nothing of a source's is stored, so each source of country data works with the same lists. Continents are not stored either: the page only sorts by them.
 - **The table of codes and continents** is Core's (`go/pfb_core/geoip/countries.json`), copied into the
   image and read by a test in the image's build. The engine serves it
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
@@ -409,17 +410,22 @@ country may be in several lists.
   Go has no names: five countries at most that fail alike, and only the number of them when there are more.
 - **Core gets an entry for each,** with the name `country_<code>` for its logs (and `_` after it while a feed has that name), and makes the addresses of a country once for
   all lists. A failure names the countries, and one line takes all countries of a family that fail alike.
-- **The data** comes from MaxMind's GeoLite2, with the account ID and license key on IP › GeoIP. Core downloads it in the
-  first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
+- **The data** comes from MaxMind's GeoLite2, IPinfo Lite or IP2Location LITE, as chosen on IP › GeoIP, with the access saved there.
+  Core downloads it in the first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
   day, also while scheduled Updates are off. Every list then follows it: a country has no frequency, no Hold and no Never
-  ([pfBlockerNG#6124](https://github.com/pfBlockerNG/pfBlockerNG/issues/6124)). AS numbers follow IPinfo's data the same way.
+  ([pfBlockerNG#6124](https://github.com/pfBlockerNG/pfBlockerNG/issues/6124)). AS numbers follow the data
+  of IPinfo or IP2Location the same way.
+- **Another source** is a change of the settings, so an Update follows. It asks the new source for country data, and until that
+  succeeds the lists made of the former source's data stay (tried with Core). AS number data of a new source comes in the same
+  Update when country data is downloaded in it, else with the next daily check. The access of a source that is not chosen stays
+  stored. IP2Location has nothing for Kosovo: a list whose countries have no addresses is a failure that names the source.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
   should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
-- **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
+- **A changed license key or token is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
   check last worked, while an access is saved, and why the last one did not.
 - **Old country data is a failure** once no check has worked for a week, or no country lists could be made from the data,
-  because MaxMind requires current data. It says since when and, for a refused key, to correct it. The data stays in use.
+  as MaxMind requires current data. It says since when and, for a refused or missing access, to correct it. The data stays in use.
 - **Like a feed** (tried with Core): the addresses of Exempt lists are taken out where the list blocks, an earlier Deny list keeps an
   address that a later one holds too. Max, dMax and pMax leave a country's networks out
   ([pfBlockerNG#5862](https://github.com/pfBlockerNG/pfBlockerNG/issues/5862)). No script runs on them. Kill States ends its connections too, which was read in Core and not tried. Neither the limit of all lists nor the

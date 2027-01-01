@@ -1280,7 +1280,8 @@ describe('PfbIPScreen', () => {
     fireEvent.click(countries.getByRole('radio', { name: 'IP2Location LITE' }));
     fireEvent.click(numbers.getByRole('radio', { name: 'IP2Location LITE' }));
     // One token is for both, and a stored access of a source that is not chosen stays in sight.
-    expect(access()).toEqual(['Access to MaxMind', 'Access to IP2Location']);
+    expect(access()).toEqual(['Access to IP2Location', 'Access to MaxMind']);
+    expect(within(screen.getByRole('region', { name: 'Access to MaxMind' })).getByText(/^Not used by the sources chosen above/)).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Create a free account' }).map((a) => a.getAttribute('href'))).toContain('https://www.ip2location.com/register');
     fireEvent.change(screen.getByLabelText('IP2Location token'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));

@@ -4378,6 +4378,7 @@ export interface CatalogArgs {
   "pfb.geoip.access.maxmind": { place: string | number };
   "pfb.geoip.access.signup": Record<never, never>;
   "pfb.geoip.access.title": { source: string | number };
+  "pfb.geoip.access.unused": Record<never, never>;
   "pfb.geoip.account": Record<never, never>;
   "pfb.geoip.asn.intro": Record<never, never>;
   "pfb.geoip.asn.ip2location": Record<never, never>;
