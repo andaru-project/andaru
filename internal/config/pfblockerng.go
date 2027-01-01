@@ -262,7 +262,7 @@ type pfbDNSSettings struct {
 	// Wildcard blocks the domains of feeds with all below them, but for WildcardExclusions.
 	Wildcard           bool     `json:"wildcard"`
 	WildcardExclusions []string `json:"wildcardExclusions,omitempty"`
-	// TLDAllow blocks each name that does not end in one of TLDs.
+	// TLDAllow blocks each name whose public suffix, such as com or co.uk, is not in TLDs, nor the last part of that.
 	TLDAllow bool     `json:"tldAllow"`
 	TLDs     []string `json:"tlds,omitempty"`
 	// Top1M keeps the lists that say so from blocking the Top1MCount most visited domains of Top1MTLDs, as Top1MSource has them.
@@ -279,12 +279,12 @@ type pfbDNSSettings struct {
 	CNAMEValidation bool   `json:"cnameValidation"`
 	SafeSearch      bool   `json:"safeSearch"`
 	YouTube         string `json:"youtube"` // off, moderate or strict
-	// BlockDoH blocks the DNS over HTTPS servers that pfBlockerNG knows; with DoHServers, only those.
+	// BlockDoH blocks the DNS over HTTPS servers that pfBlockerNG knows; with DoHServers, only those of them.
 	BlockDoH   bool     `json:"blockDoh"`
 	DoHServers []string `json:"dohServers,omitempty"`
 	// Parsing is which lines of a feed count that are no plain domain: strict, ports or lenient.
 	Parsing string `json:"parsing"`
-	// ShortRegex leaves out regular expressions of more than 200 characters.
+	// ShortRegex leaves out regular expressions of more than 200 characters, and refuses a Custom List with one.
 	ShortRegex bool `json:"shortRegex"`
 	// SharedSuffixes has Wildcard know suffixes such as github.io, under which domains of many owners are, and
 	// AllowSharedSuffixes lets TLDAllow pass the names under them. The last two are what an entry of a feed does that is such a

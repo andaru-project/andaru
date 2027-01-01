@@ -373,13 +373,13 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
 | --- | --- |
 | `response` | The answer to a blocked name: `null` (the address `0.0.0.0` or `::`), `nxdomain` or `nodata` |
 | `wildcard`, `wildcardExclusions` | Blocks the domains of feeds with all below them, but for these |
-| `tldAllow`, `tlds` | Only names that end in these TLDs work |
+| `tldAllow`, `tlds` | Only names of these TLDs or public suffixes work, such as `com` or `co.uk`. Another domain in the list does nothing |
 | `top1m`, `top1mSource`, `top1mCount`, `top1mTlds` | The most visited domains of these TLDs are not blocked by the lists that say so |
 | `idn`, `idnMalicious`, `idnSuspicious` | Blocks names with letters of other alphabets: all, or those that can be confused |
 | `cnameValidation` | Checks the names that an answer leads to as well |
 | `safeSearch`, `youtube` | Search sites and YouTube give restricted results |
-| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those named |
-| `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix |
+| `blockDoh`, `dohServers` | Blocks the DNS over HTTPS servers that pfBlockerNG knows: all, or only those of them that are named. Another name does nothing |
+| `parsing`, `shortRegex`, `sharedSuffixes`, `allowSharedSuffixes`, `feedsAtPublicSuffixes`, `feedsAtSharedSuffixes` | How the lines of feeds are read, and what counts as a public suffix. With `shortRegex`, a longer expression in a Custom List is refused |
 
 - **TLD Allow, IDN Blocking, SafeSearch, YouTube and DNS over HTTPS block by themselves:** with one of them on, Core runs without
   any list, and the warning about the DNS service holds as for a list. pfSense has a switch for all of DNSBL instead.
@@ -387,8 +387,8 @@ SafeSearch, in Core's projections `dns`, `policy/dnsbl`, `ingest` and `extras`. 
   network would be answered as a blocked one. TLD Allow and TOP1M need at least one TLD, without which Core does nothing.
 - **No `dohServers` means all of Core's list,** also a server that a later version adds. On pfSense each is chosen.
 - **Left out:** the Global Application Mode, as a list without an answer of its own follows the settings; the group order
-  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the decision cache;
-  DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
+  Primary, as the lists have an order; Cloudflare as a source of TOP1M, which needs a token and comes later; the size of the
+  decision cache; DNSBL Control, which is a command line of pfSense's; and DNSBL IPs, which need a set and a rule.
 
 ### Countries
 
