@@ -273,6 +273,10 @@ func TestLogsFirewallFilters(t *testing.T) {
 			t.Errorf("%s: %d %s, args %q", query, rec.Code, rec.Body, args)
 		}
 	}
+	// The API's description names the same rule IDs as the engine takes, for GET and for HEAD.
+	if n := strings.Count(string(openAPIDocument), `"pattern": "`+firewallRulePattern.String()+`"`); n != 2 {
+		t.Errorf("%d rule parameters of the OpenAPI document have the pattern %s, want 2", n, firewallRulePattern)
+	}
 	// A search that the time limit ended has not seen the whole period, and says so.
 	failure = fmt.Errorf("journalctl: %w", context.DeadlineExceeded)
 	if rec := get("source=firewall&action=drop"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), string(logsTooSlow)) {

@@ -292,6 +292,10 @@ it('calls CrowdSec by its name in the filter, in the address or in an entry, and
   filteredLog('/system/logs?source=firewall', { items: [blocked] });
   await screen.findByRole('table');
   await answered();
+  // With the groups, whose rules its own stand beside, and not with the firewall's rules.
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
+  expect(within(await screen.findByRole('group', { name: 'pfBlockerNG groups' })).getByRole('option', { name: 'CrowdSec' })).toBeInTheDocument();
+  await userEvent.click(screen.getByLabelText('Decided by', { selector: 'input' }));
   await choose('Decided by', 'CrowdSec');
   await waitFor(() => expect(screen.getByLabelText('Decided by', { selector: 'input' })).toHaveValue('CrowdSec'));
 });
