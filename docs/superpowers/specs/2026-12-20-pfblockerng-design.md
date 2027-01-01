@@ -638,17 +638,19 @@ everything where they know it, and its documentation fits both. The look is Anda
   how it is made, how often its provider updates it, since when it is published, its license and whether that allows commercial use.
   A search finds names with the words in any order, and similar names when none has them; filters and an order by first
   publication go with it. A button after the name tells the short name, which logs use, the address, the script and what else the
-  catalog says of the feed. Everywhere else on the page a predefined feed has its long name, unless the user named it.
+  catalog says of the feed. Everywhere else on the page a predefined feed has its long name, unless another feed of
+  the catalog has that too, or its saved name is not the catalog's: the user named it, or the name was taken.
   A person adds a known feed to a list that is there or to a new one named for the category: the editor of that list opens
   with the feed in it, not saved, and one all-or-nothing change saves the list and the feed when that is not there yet. The
   catalog suggests no lists: a new one is a Deny list, outbound for the categories that devices of the network ask for
   (malware, filter bypass, file sharing) and inbound for the others. For a feed of addresses to allow it is a Permit list that
   starts off, as its user has to decide first what may be reached there. The editor says when the list already has a feed that includes
-  all of the new one's entries. A feed whose name is taken gets the first of `_2`, `_3` and so on that is free, and updates as often as the
+  all of the new one's entries, and when its action is the opposite of what the feed is for, for as long as that is so, also
+  for a feed chosen in the editor. A feed whose name is taken gets the first of `_2`, `_3` and so on that is free, and updates as often as the
   catalog says. A feed that its provider stopped is not offered; one whose credentials are not saved yet or lack a field it
   uses cannot be added, and says why. Credentials are
   found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
-  that need an account and where one registers.
+  of IP feeds that need an account and where one registers.
 - **The catalog's texts** are pfBlockerNG's: what a category is, what there is to know of a feed, and the names of
   credentials and their fields. Each is `{"i18n": key}` with the texts beside the catalog, in the page's language where
   pfBlockerNG has it, and the page resolves them as an add-on's. Warnings stand out. The names of feeds are names, never translated. Andaru has no texts of its own about them.

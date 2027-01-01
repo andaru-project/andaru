@@ -39,9 +39,9 @@ const catalogSample = `{
        "license": "CC0-1.0", "license_url": "https://abuse.ch/terms-of-use/", "commercial_use": "yes", "languages": ["de"], "included_in": ["feodo_all"], "info": [{"i18n": "active"}, {"i18n": "mistakes", "warning": true}],
        "alternate": [
         {"id": "feodo_all", "url": "https://feodotracker.abuse.ch/all.txt", "header": "Feodo_all"},
-        {"id": "feodo_30", "feed": "Feodo Tracker (30 Days)", "url": "https://feodotracker.abuse.ch/30.txt", "header": "Feodo_30", "status": "experimental", "update_frequency": "P1D", "license": "MIT", "first_published": "2021", "info": [{"i18n": "month"}], "categories": ["cat.ip.other"]}]},
+        {"id": "feodo_30", "feed": "Feodo Tracker (30 Days)", "url": "https://feodotracker.abuse.ch/30.txt", "header": "Feodo_30", "status": "experimental", "website": "https://30.example/", "method": "curated", "commercial_use": "no", "languages": ["fr"], "update_frequency": "P1D", "license": "MIT", "first_published": "2021", "info": [{"i18n": "month"}], "categories": ["cat.ip.other"]}]},
       {"id": "gone", "status": "discontinued", "feed": "Gone", "url": "https://gone.example/", "header": "Gone", "credential": "gone", "alternate": [{"id": "gone_too", "url": "https://gone.example/2", "header": "Gone_2"}]},
-      {"id": "odd", "feed": "Odd", "website": "javascript:alert(1)", "license": "unknown", "license_url": "javascript:alert(1)", "commercial_use": "unknown", "url": "http://example.com/plain.txt", "header": "Plain"}
+      {"id": "odd", "feed": "Odd", "website": "javascript:alert(1)", "method": "unknown", "first_published": "unknown", "first_published_url": "javascript:alert(1)", "update_frequency": "unknown", "license": "unknown", "license_url": "javascript:alert(1)", "commercial_use": "unknown", "url": "http://example.com/plain.txt", "header": "Plain"}
     ]},
     "HoneyPot": {"action": "block", "cron": "fortnightly", "feeds": [
       {"id": "honeypot", "url": "https://www.projecthoneypot.org/list_of_ips.php?rss=1", "script": "ip_pre_pfB_ProjectHoneyPot.star", "header": "HoneyPot_IPs"}
@@ -49,7 +49,7 @@ const catalogSample = `{
     "Empty": {"action": "block", "feeds": []}
   },
   "ipv6": {
-    "VPN_6": {"status": "discontinued", "action": "block", "cron": "Weekly", "feeds": [{"id": "vpn", "feed": "VPN", "url": "https://example.com/vpn.txt", "header": "VPNv6"}]},
+    "VPN_6": {"status": "discontinued", "action": "deny", "cron": "Weekly", "feeds": [{"id": "vpn", "feed": "VPN", "url": "https://example.com/vpn.txt", "header": "VPNv6"}]},
     "DNS_6": {"action": "permit", "cron": "EveryDay", "feeds": [{"id": "dns", "feed": "Public DNS", "url": "https://public-dns.info/", "header": "DNS6", "headers": {"X-Key": "{api_token}"}, "credential": "bambenek", "basic": ["username", "password"]}]}
   },
   "dnsbl": {"EasyList": {"action": "block", "cron": "EveryDay", "feeds": [{"id": "easylist", "feed": "EasyList", "url": "https://example.com/easylist.txt", "header": "EasyList", "credential": "dnsbl_only", "categories": ["cat.dnsbl.ads"]}]}}
@@ -76,6 +76,7 @@ func TestCatalogKeepsWhatThePageShows(t *testing.T) {
 	month.ID, month.Name, month.ShortName, month.Source, month.Experimental = "feodo_30", "Feodo Tracker (30 Days)", "Feodo_30", "https://feodotracker.abuse.ch/30.txt", true
 	month.UpdateFrequency, month.Every, month.License, month.LicenseURL = "P1D", "daily", "MIT", ""
 	month.FirstPublished, month.FirstPublishedURL, month.Info, month.Categories = "2021", "", []catalogInfo{{text("month"), false}}, []string{"cat.ip.other"}
+	month.Website, month.Method, month.CommercialUse, month.Languages = "https://30.example/", "curated", "no", []string{"fr"}
 	none := []string{}
 	want := &Catalog{
 		Categories: catalogCategories{

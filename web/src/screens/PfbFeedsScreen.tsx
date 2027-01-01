@@ -3,8 +3,8 @@ import { useCallback, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { engineText, t } from '../i18n';
-import { addToList, catalogFeed, categoryDraft, feedTitle, storedCredentials, type PfbAddition, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogFeed } from '../pfbCatalog';
-import { external, names, namesOf } from '../pfblockerng/catalogText';
+import { addToList, catalogFeed, categoryDraft, feedTitle, knownAs, storedCredentials, type PfbAddition, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogFeed } from '../pfbCatalog';
+import { external, names } from '../pfblockerng/catalogText';
 import { FeedName } from '../pfblockerng/FeedInfo';
 import { KnownFeeds, type FeedGroup, type FeedTarget } from '../pfblockerng/KnownFeeds';
 import { familyName, feedAnchor, feedCheck, hasCountryAccess, holdsNames, listDraftOf, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeed, type PfbIPList, type PfbScript, type PfbStatus, weakTlsSettings } from '../pfblockerng';
@@ -29,9 +29,9 @@ interface FeedsData {
   snapshot: Snapshot;
 }
 
-// The editor open on a list, a saved one or a new one, which a feed of the catalog may just have been added to, unsaved, with
-// what the person is told of it; or on a feed, a saved one or a new one.
-type Editing = { list: { saved?: SavedObject<PfbIPList>; family: PfbFamily; initial?: PfbAddition & { notice: string[] } } }
+// The editor open on a list, a saved one or a new one, which a feed of the catalog may just have been added to, unsaved; or on
+// a feed, a saved one or a new one.
+type Editing = { list: { saved?: SavedObject<PfbIPList>; family: PfbFamily; initial?: PfbAddition & { known: PfbCatalogFeed } } }
   | { feed: PfbFeed | { family: PfbFamily; kind: PfbFeed['kind'] }; saved?: SavedObject<PfbFeed> };
 
 // matcher finds texts that have every word of the filter.
@@ -95,9 +95,9 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
                     <Title order={3} size="h4" id={`pfb-known-${family}`}>{t('pfb.feeds.known')}</Title>
                     <Loaded resource={catalog} what={t('pfb.feeds.what')}>
                       {(c) => (c[family].every((f) => f.discontinued) ? <Alert role="status" title={t('pfb.feeds.none', { family: familyName[family] })}>{canWrite && t('pfb.feeds.noneText')}</Alert> : (
-                        <KnownFeeds feeds={c[family]} have={data.feeds.map((f) => f.value.id)} categories={c.categories.ip} providers={c.credentials} credentials={data.credentials} canWrite={canWrite}
-                          groups={groupsOf(data, family)}
-                          onAdd={(feed, target) => setEditing({ list: additionOf(c, feed, target, family, data) })}
+                        <KnownFeeds feeds={c[family]} have={data.feeds.map(({ value }) => knownAs(c, value)?.id ?? value.id)} categories={c.categories.ip} providers={c.credentials} credentials={data.credentials} canWrite={canWrite}
+                          groups={groupsOf(data, c, family)}
+                          onAdd={(feed, target) => setEditing({ list: additionOf(feed, target, family, data) })}
                           onOpenGroup={(id) => setEditing({ list: { saved: data.lists.items.find((l) => l.value.id === id), family } })} onProvide={setProviding} onCredentials={() => setTab('credentials')} />
                       ))}
                     </Loaded>
@@ -143,25 +143,21 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
   );
 }
 
-// groupsOf are the lists of the family as a feed of the catalog can go there. One with a version of the user's own has the feed.
-function groupsOf(data: FeedsData, family: PfbFamily): FeedGroup[] {
-  const original = new Map(data.feeds.map((f) => [f.value.id, f.value.catalogFeed]));
-  return data.lists.items.filter((l) => l.value.family === family)
-    .map(({ value: l }) => ({ id: l.id, name: l.name, does: t(`pfb.action.${l.action}`), feeds: l.entries?.flatMap((e) => [e.ref, original.get(e.ref) ?? []].flat()) ?? [] }));
+// groupsOf are the lists of the family as a feed of the catalog can go there. One with the same feed as a version of the user's
+// own has the feed.
+function groupsOf(data: FeedsData, catalog: PfbCatalog, family: PfbFamily): FeedGroup[] {
+  const ids = new Map(data.feeds.map(({ value }) => [value.id, knownAs(catalog, value)?.id]));
+  return data.lists.items.filter((l) => l.value.family === family).map(({ value: l }) => ({
+    id: l.id, name: l.name, enabled: l.enabled, does: t(`pfb.action.${l.action}`),
+    feeds: (l.entries ?? []).filter((e) => e.kind === 'feed').map((e) => ({ id: ids.get(e.ref) ?? e.ref, enabled: e.enabled })),
+  }));
 }
 
-// additionOf opens the editor of the list that a feed of the catalog goes to, with the feed in it, and says what there is to
-// know before the save.
-function additionOf(catalog: PfbCatalog, feed: PfbCatalogFeed, target: FeedTarget, family: PfbFamily, data: FeedsData) {
+// additionOf opens the editor of the list that a feed of the catalog goes to, with the feed in it.
+function additionOf(known: PfbCatalogFeed, target: FeedTarget, family: PfbFamily, data: FeedsData) {
   const saved = 'group' in target ? data.lists.items.find((l) => l.value.id === target.group) : undefined;
-  const draft = 'group' in target ? listDraftOf(saved?.value, family) : categoryDraft(feed, target.category, target.name, family);
-  const includedIn = namesOf(feed.includedIn?.filter((id) => draft.entries.some((e) => e.enabled && e.ref === id)), catalog[family]);
-  const notice = [
-    t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: feed.name }), ...(feed.info ?? []).filter((i) => i.warning).map((i) => i.text),
-    ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []), ...(!draft.enabled && !saved ? [t('pfb.list.added.permit')] : []),
-    ...(feed.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!feed.permit && (draft.action === 'permit' || draft.action === 'exempt') ? [t('pfb.list.added.permitsBad')] : []), t('pfb.list.added.review'),
-  ];
-  return { saved, family, initial: { ...addToList(draft, feed, data.feeds.map((f) => f.value), data.credentials), notice } };
+  const draft = 'group' in target ? listDraftOf(saved?.value, family) : categoryDraft(known, target.category, target.name, family);
+  return { saved, family, initial: { ...addToList(draft, known, data.feeds.map((f) => f.value), data.credentials), known } };
 }
 
 // preset is a provider's credentials as the catalog has them, named as pfSense stores them, so its feeds find them.
@@ -263,8 +259,7 @@ function SavedFeeds({ api, catalog, family, data, status, failuresKnown, canWrit
                 const f = item.value;
                 const k = kind(f);
                 const title = feedTitle(catalog, f);
-                // A version at another address is another list, of which the catalog says nothing.
-                const known = catalogFeed(catalog, family, f.id) ?? [catalogFeed(catalog, family, f.catalogFeed)].find((x) => x?.source === f.source);
+                const known = knownAs(catalog, f);
                 const used = usedIn(f.id).length > 0;
                 const failed = failure(f.id);
                 const marks = weakTlsSettings.filter((s) => f[s]);

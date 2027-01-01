@@ -42,10 +42,10 @@ function storedLocale(): string | null {
 export const locale = pickLocale(storedLocale(), typeof navigator === 'undefined' ? [] : navigator.languages ?? []);
 if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
-/** languageName is a locale's name in that language, as a language picker lists it: English, Deutsch. */
-export function languageName(tag: string): string {
+/** languageName is a language's name, in itself as a language picker lists it (English, Deutsch), or in another language. */
+export function languageName(tag: string, shownIn = tag): string {
   try {
-    return new Intl.DisplayNames([tag], { type: 'language' }).of(tag) ?? tag;
+    return new Intl.DisplayNames([shownIn], { type: 'language' }).of(tag) ?? tag;
   } catch {
     return tag; // not a well-formed tag, such as one a newer engine saved
   }

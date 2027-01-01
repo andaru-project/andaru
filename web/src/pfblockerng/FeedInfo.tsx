@@ -17,7 +17,7 @@ function FeedInfo({ feed, title, shortName, feeds }: { feed: PfbCatalogFeed; tit
   const linked = /^https?:/.test(feed.source) && !/\{\w+\}|_API_KEY_/.test(feed.source);
   const includedIn = namesOf(feed.includedIn, feeds);
   return (
-    <Popover width={340} position="bottom-start" shadow="md" withinPortal>
+    <Popover width={340} position="bottom-start" shadow="md" withinPortal trapFocus returnFocus>
       <Popover.Target>
         <ActionIcon variant="subtle" size="sm" aria-label={t('pfb.feeds.about', { name: title })}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -29,7 +29,7 @@ function FeedInfo({ feed, title, shortName, feeds }: { feed: PfbCatalogFeed; tit
       <Popover.Dropdown maw="calc(100vw - 1rem)">
         <Stack gap={6} style={{ overflowWrap: 'anywhere' }}>
           {line(t('pfb.feeds.about.shortName'), <Text span inherit ff="monospace">{shortName}</Text>)}
-          {feed.info?.map((i) => <Text key={i.text} size="sm" className={i.warning ? 'warning-text' : undefined}>{i.warning && <Text span inherit fw={600}>{t('pfb.feeds.warning')}: </Text>}{i.text}</Text>)}
+          {feed.info?.map((i) => <Text key={i.text} size="sm" className={i.warning ? 'warning-text' : undefined}>{i.warning && <Text span inherit fw={600}>{t('pfb.feeds.warning')} </Text>}{i.text}</Text>)}
           {line(t('pfb.feeds.about.address'), linked ? <Anchor inherit {...external(feed.source)}>{feed.source}</Anchor> : feed.source)}
           {feed.script && line(t('pfb.feeds.about.script'), <Text span inherit ff="monospace">{feed.script}</Text>)}
           {includedIn.length > 0 && line(t('pfb.feeds.about.includedIn'), names(includedIn))}

@@ -25,7 +25,7 @@ const examples = {
 
 interface PfbFeedEditorProps {
   api: ApiClient;
-  // The feed the form starts from: a new one, one of the catalog that is not saved yet, or, with saved, a saved one.
+  // The feed the form starts from: a new one, or, with saved, a saved one.
   feed: PfbFeed | { family: PfbFeed['family']; kind: PfbFeed['kind'] };
   saved?: SavedObject<PfbFeed>;
   feeds: Array<SavedObject<PfbFeed>>;

@@ -3,7 +3,8 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { feedOfCatalog, feedTitle, heldBack, type PfbAddition } from '../pfbCatalog';
+import { catalogFeed, feedOfCatalog, feedTitle, heldBack, knownAs, type PfbAddition, type PfbCatalogFeed } from '../pfbCatalog';
+import { names } from '../pfblockerng/catalogText';
 import { countryName } from '../pfbCountries';
 import {
   asNumber, checkList, limitOptions, narrows, familyName, listDraftOf, listErrors, listPayload, hasRule, pfbActions, pfbClasses, dropRowErrors, placeFeed,
@@ -48,9 +49,9 @@ interface PfbListEditorProps {
   onSessionLost(): void;
   // For somebody who may not change it: the list as it is, nothing to save.
   readOnly?: boolean;
-  // What the form starts with, unsaved: a new list, or the saved one, with a feed of the catalog in it, that feed when it is
-  // to be added with the list, and what the person is told of it.
-  initial?: PfbAddition & { notice: string[] };
+  // What the form starts with, unsaved: a new list, or the saved one, with a feed of the catalog in it (known), and that
+  // feed when it is to be added with the list.
+  initial?: PfbAddition & { known: PfbCatalogFeed };
 }
 
 export function PfbListEditor({ api, saved, family, index, snapshot, lists, feeds, scripts, credentials, place, countryAccess, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
@@ -125,6 +126,25 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
     }
     setEntries((all) => placeFeed(all, id));
   };
+  // What there is to know of a feed of the catalog before it is saved in the list, as the list is now.
+  const notes = (known: PfbCatalogFeed) => {
+    const includedIn = draft.entries.filter((e) => e.enabled).flatMap((e) => {
+      const feed = feedOf(e.ref);
+      const other = feed && knownAs(catalog.data, feed);
+      return other && !other.discontinued && known.includedIn?.includes(other.id) ? [feedTitle(catalog.data, feed)] : [];
+    });
+    return [
+      ...(known.info ?? []).filter((i) => i.warning).map((i) => i.text), ...(includedIn.length > 0 ? [t('pfb.list.added.included', { feeds: names(includedIn) })] : []),
+      ...(known.permit && draft.action === 'deny' ? [t('pfb.list.added.blocksGood')] : []), ...(!known.permit && (draft.action === 'permit' || draft.action === 'exempt') ? [t('pfb.list.added.permitsBad')] : []),
+    ];
+  };
+  const notice = !initial ? [] : [
+    ...(held(initial.known.id) ? [t(saved ? 'pfb.list.added.feed' : 'pfb.list.added.feedNew', { name: initial.known.name }), ...notes(initial.known)] : []),
+    ...(!saved && !draft.enabled && draft.action === 'permit' ? [t('pfb.list.added.permit')] : []), t('pfb.list.added.review'),
+  ];
+  // The same of the feeds chosen here, where they were chosen.
+  const chosen = draft.entries.filter((e) => e.ref !== initial?.known.id && !saved?.value.entries?.some((x) => x.ref === e.ref))
+    .flatMap((e) => catalogFeed(catalog.data, draft.family, e.ref) ?? []).map((known) => ({ known, lines: notes(known) })).filter((c) => c.lines.length > 0);
   const alias = draft.action === 'alias';
   const exempt = draft.action === 'exempt';
   // As in styles.css: the actions stand one under the other where a row of them would cut their names.
@@ -183,7 +203,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
           {(!saved || initial) && !readOnly && (
             <Alert role="status" color="blue" title={t(initial ? 'pfb.list.added.title' : 'pfb.list.new.title')}>
-              <Stack gap={4}>{[...(initial?.notice ?? []), ...(saved ? [] : [t('pfb.list.new.text')])].map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack>
+              <Stack gap={4}>{[...notice, ...(saved ? [] : [t('pfb.list.new.text')])].map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack>
             </Alert>
           )}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
@@ -237,6 +257,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, lists, feed
                             { group: t('pfb.feeds.yours'), items: familyFeeds.filter((f) => !held(f.id)).map((f) => ({ value: f.id, label: feedTitle(catalog.data, f) })) },
                             { group: t('pfb.feeds.known'), items: catalogOptions.map(({ value, label, disabled }) => ({ value, label, disabled })) },
                           ].filter((g) => g.items.length > 0)} />
+                        {chosen.map(({ known, lines }) => (
+                          <Alert key={known.id} role="status" color="blue" title={known.name}><Stack gap={4}>{lines.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>
+                        ))}
                         {catalog.error && (
                           <Group gap="xs">
                             <Text size="xs" className="error-text" role="alert">{t('pfb.feeds.catalogMissing')}</Text>

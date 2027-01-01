@@ -147,12 +147,18 @@ const day = 24 * time.Hour
 // catalog, so the image's build sees it rather than the page offering a list of good addresses to block.
 var catalogPermit = map[string]bool{"block": false, "deny": false, "permit": true}
 
-const discontinued = "discontinued"
+// feedStatus is what the catalog says of a feed that is not in normal use.
+type feedStatus string
+
+const (
+	discontinued feedStatus = "discontinued"
+	experimental feedStatus = "experimental"
+)
 
 // rawFeed is a feed of the catalog, or an alternative of one.
 type rawFeed struct {
 	ID         string
-	Status     string
+	Status     feedStatus
 	Info       []rawInfo
 	Feed       string
 	Website    string
@@ -177,8 +183,9 @@ type rawFeed struct {
 }
 
 type rawGroup struct {
-	Status, Action, Cron string
-	Feeds                []rawFeed
+	Status       feedStatus
+	Action, Cron string
+	Feeds        []rawFeed
 }
 
 type rawInfo struct {
@@ -336,7 +343,7 @@ func catalogFeed(f rawFeed, cron string, permit bool) CatalogFeed {
 	}
 	out := CatalogFeed{
 		ID: f.ID, Name: cmp.Or(f.Feed, f.Header), ShortName: f.Header, Categories: append([]string{}, f.Categories...), Permit: permit,
-		Discontinued: f.Status == discontinued, Experimental: f.Status == "experimental", Every: updateEvery(cron, f.UpdateFrequency), Website: link(f.Website), IncludedIn: f.IncludedIn,
+		Discontinued: f.Status == discontinued, Experimental: f.Status == experimental, Every: updateEvery(cron, f.UpdateFrequency), Website: link(f.Website), IncludedIn: f.IncludedIn,
 		Method: known(f.Method), FirstPublished: known(f.FirstPublished), FirstPublishedURL: link(f.FirstPublishedURL), UpdateFrequency: known(f.UpdateFrequency),
 		License: known(f.License), LicenseURL: link(f.LicenseURL), CommercialUse: known(f.CommercialUse), Languages: f.Languages,
 		Source: f.URL, Script: f.Script, Credential: f.Credential,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
+import { addToList, catalogFeed, categoryDraft, categoryGroupName, feedOfCatalog, feedTitle, followCatalog, freeName, heldBack, knownAs, storedCredentials, type PfbCatalog, type PfbCatalogFeed } from './pfbCatalog';
 import { feedDraftOf, feedPayload, listDraftOf, listPayload, type PfbCredentials, type PfbFeed, type PfbIPList } from './pfblockerng';
 import type { SavedObject } from './types';
 
@@ -72,6 +72,15 @@ describe('pfBlockerNG catalog', () => {
     expect(feedTitle({ ...catalog, ipv4: [isc, { ...gone, name: isc.name }] }, saved)).toBe('ISC_Block');
   });
 
+  it('knows a version of your own as the feed only while it is the same list', () => {
+    const version = own({ catalogFeed: 'id-isc', source: isc.source });
+    expect(knownAs(catalog, own({ id: 'id-isc' }))).toBe(isc);
+    expect(knownAs(catalog, version)).toBe(isc);
+    expect(knownAs(catalog, { ...version, source: 'https://mirror.example/block.txt' })).toBeUndefined();
+    expect(knownAs(catalog, { ...version, script: 'ip_pre_mine.star' })).toBeUndefined();
+    expect(knownAs(catalog, own({}))).toBeUndefined();
+  });
+
   it('puts a feed in a list, and adds it only when it is not there yet', () => {
     const mine = listDraftOf(list({ entries: [{ kind: 'feed', ref: 'id-own', enabled: false }] }), 'ipv4');
     const { draft, added } = addToList(mine, isc, [own({ name: 'ISC_Block' })], []);
@@ -84,6 +93,8 @@ describe('pfBlockerNG catalog', () => {
     const of = (id: string, permit?: boolean) => listPayload(categoryDraft({ ...isc, permit }, { id, label: 'L', description: 'What it is.' }, 'New', 'ipv4'));
     expect(of('cat.ip.attackers')).toEqual({ name: 'New', description: 'What it is.', enabled: true, family: 'ipv4', action: 'deny', inbound: {} });
     expect(of('cat.ip.bypass')).toEqual({ name: 'New', description: 'What it is.', enabled: true, family: 'ipv4', action: 'deny', outbound: {} });
+    expect(of('cat.ip.file-sharing')).toHaveProperty('outbound');
+    expect(of('cat.ip.file-sharing')).not.toHaveProperty('inbound');
     // What good addresses may reach is for the user to decide first.
     expect(of('cat.ip.allow', true)).toEqual({ name: 'New', description: 'What it is.', enabled: false, family: 'ipv4', action: 'permit', outbound: {} });
   });

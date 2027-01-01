@@ -56,6 +56,14 @@ export function feedTitle(catalog: PfbCatalog | undefined, { id, name, family }:
   return known?.shortName === name && catalog?.[family].every((f) => f.name !== known.name || f.id === id) ? known.name : name;
 }
 
+// knownAs is the feed of the catalog that a saved feed is, also as a version of the user's own with the same address and
+// script. Any other version is another list, of which the catalog says nothing.
+export function knownAs(catalog: PfbCatalog | undefined, feed: PfbFeed): PfbCatalogFeed | undefined {
+  const origin = catalogFeed(catalog, feed.family, feed.catalogFeed);
+  const same = origin && origin.source === feed.source && (origin.script ?? '') === (feed.script ?? '');
+  return catalogFeed(catalog, feed.family, feed.id) ?? (same ? origin : undefined);
+}
+
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
 export const storedCredentials = (id: string | undefined, credentials: Array<SavedObject<PfbCredentials>>) => (id ? credentials.find((c) => c.value.name === id) : undefined);
 

@@ -1,6 +1,6 @@
 import { Accordion, Anchor, Badge, Button, Group, Menu, NativeSelect, Paper, ScrollArea, SimpleGrid, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
-import { locale, t } from '../i18n';
+import { languageName, locale, t } from '../i18n';
 import { categoryGroupName, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCategory, type PfbCatalogFeed } from '../pfbCatalog';
 import type { PfbCredentials } from '../pfblockerng';
 import type { SavedObject } from '../types';
@@ -8,8 +8,8 @@ import { external, names, namesOf } from './catalogText';
 import { FeedName } from './FeedInfo';
 import { factValues, feedFacts, plain, searchFeeds, sortFeeds, unknownFact, type FeedFact, type FeedOrder } from './feedSearch';
 
-// A group that a feed can be added to: does is what it does, in a word, and feeds are the IDs of its feeds.
-export interface FeedGroup { id: string; name: string; does?: string; feeds: string[] }
+// A group that a feed can be added to: does is what it does, in a word, and feeds are those it has, by the catalog's ID.
+export interface FeedGroup { id: string; name: string; enabled: boolean; does?: string; feeds: Array<{ id: string; enabled: boolean }> }
 
 // Where a feed goes: to a group that is there, or to a new one of a name that is free, for the category it was found in.
 export type FeedTarget = { group: string } | { name: string; category: PfbCatalogCategory };
@@ -97,19 +97,11 @@ function factOptions(feeds: PfbCatalogFeed[], fact: FeedFact) {
 
 function factLabel(fact: FeedFact, value: string): string {
   if (value === unknownFact) return t('pfb.feeds.unknown');
-  if (fact === 'languages') return languageName(value);
+  if (fact === 'languages') return languageName(value, locale);
   if (fact === 'license') return value === 'custom' ? t('pfb.feeds.license.custom') : value;
   if (fact === 'account') return t(value === 'yes' ? 'pfb.feeds.account.yes' : 'pfb.feeds.account.no');
   return value === 'yes' ? t('pfb.feeds.commercialUse.yes') : value === 'no' ? t('pfb.feeds.commercialUse.no') : value;
 }
-
-const languageName = (tag: string) => {
-  try {
-    return new Intl.DisplayNames([locale], { type: 'language' }).of(tag) ?? tag;
-  } catch {
-    return tag;
-  }
-};
 
 function CategoryTable({ category, shown, ...rest }: KnownFeedsProps & { category: PfbCatalogCategory; shown: PfbCatalogFeed[] }) {
   return (
@@ -131,7 +123,7 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
   const provider = feed.credential ? providers[feed.credential] : undefined;
   const signs = storedCredentials(feed.credential, credentials);
   const held = heldBack(feed, credentials);
-  const using = groups.filter((g) => g.feeds.includes(feed.id));
+  const using = groups.filter((g) => g.feeds.some((f) => f.id === feed.id));
   const others = groups.filter((g) => !using.includes(g));
   const inHad = namesOf(feed.includedIn?.filter((id) => have.includes(id)), feeds);
   const name = categoryGroupName(category.id, groups.map((g) => g.name));
@@ -143,7 +135,7 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
             <FeedName feed={feed} title={feed.name} shortName={feed.shortName} feeds={feeds}>{feed.website ? <Anchor inherit {...external(feed.website)}>{feed.name}</Anchor> : feed.name}</FeedName>
             {feed.alternativeOf && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.alternative')}</Badge>}
             {feed.experimental && <Badge size="xs" variant="light" color="orange">{t('pfb.feeds.experimental')}</Badge>}
-            {feed.languages?.map((tag) => <Badge key={tag} size="xs" variant="light" color="gray">{languageName(tag)}</Badge>)}
+            {feed.languages?.map((tag) => <Badge key={tag} size="xs" variant="light" color="gray">{languageName(tag, locale)}</Badge>)}
           </Group>
           {inHad.length > 0 && <Text size="xs" c="dimmed">{t('pfb.feeds.have', { feeds: names(inHad) })}</Text>}
           {provider && (
@@ -167,7 +159,17 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
       <Fact label={t('pfb.feeds.fact.commercialUse')}>{feed.commercialUse && factLabel('commercialUse', feed.commercialUse)}</Fact>
       <Table.Td className={using.length > 0 ? 'labelled' : 'no-value'} data-label={t('pfb.feeds.column.lists')}>
         {using.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.feeds.inNone')}</Text> : (
-          <Group gap={4}>{using.map((g) => <Button key={g.id} size="compact-xs" variant="light" ff="monospace" onClick={() => onOpenGroup(g.id)} aria-label={t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: g.name })}>{g.name}</Button>)}</Group>
+          <Group gap={4}>
+            {using.map((g) => {
+              const off = !g.enabled ? t('pfb.feeds.listOff') : !g.feeds.some((f) => f.id === feed.id && f.enabled) && t('pfb.feeds.feedOff');
+              return (
+                <Group key={g.id} gap={4} wrap="wrap">
+                  <Button size="compact-xs" variant="light" color={off ? 'gray' : 'blue'} ff="monospace" onClick={() => onOpenGroup(g.id)} aria-label={t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: g.name })}>{g.name}</Button>
+                  {off && <Text size="xs" c="dimmed">{off}</Text>}
+                </Group>
+              );
+            })}
+          </Group>
         )}
       </Table.Td>
       {canWrite && (
@@ -180,7 +182,7 @@ function FeedRow({ feed, feeds, have, category, groups, providers, credentials, 
               <Menu.Dropdown mah={320} style={{ overflowY: 'auto' }}>
                 <Menu.Item onClick={() => onAdd(feed, { name, category })}>{t('pfb.feeds.toNewList', { name })}</Menu.Item>
                 {others.length > 0 && <Menu.Label>{t('pfb.feeds.toLists')}</Menu.Label>}
-                {others.map((g) => <Menu.Item key={g.id} onClick={() => onAdd(feed, { group: g.id })} rightSection={g.does && <Text size="xs" c="dimmed">{g.does}</Text>}>{g.name}</Menu.Item>)}
+                {others.map((g) => <Menu.Item key={g.id} onClick={() => onAdd(feed, { group: g.id })} rightSection={<Text size="xs" c="dimmed">{g.enabled ? g.does : t('pfb.feeds.listOff')}</Text>}>{g.name}</Menu.Item>)}
               </Menu.Dropdown>
             </Menu>
           ) : held.why === 'credentials' && (

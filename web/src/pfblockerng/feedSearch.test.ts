@@ -6,11 +6,12 @@ const feed = (name: string, more: Partial<PfbCatalogFeed> = {}): PfbCatalogFeed 
 const names = (feeds: PfbCatalogFeed[]) => feeds.map((f) => f.name);
 
 describe('the search of the feeds catalog', () => {
-  const feeds = [feed('blocklist.de - All', { shortName: 'BlockListDE_All' }), feed('CINS Army', { shortName: 'CINS_army' }), feed('Spamhaus - DROP'), feed('Spamhaus - EDROP')];
+  const feeds = [feed('blocklist.de - All', { shortName: 'BlockListDE_All' }), feed('CINS Army', { shortName: 'CINS_badguys' }), feed('Spamhaus - DROP'), feed('Spamhaus - EDROP')];
 
   it.each([
     ['', names(feeds), false],
     ['army cins', ['CINS Army'], false],
+    ['badguys', ['CINS Army'], false],
     ['Block List', ['blocklist.de - All'], false],
     ['listde_all', ['blocklist.de - All'], false],
     ['drop spamhaus', ['Spamhaus - DROP', 'Spamhaus - EDROP'], false],
@@ -37,8 +38,10 @@ describe('the order and the filters of the feeds catalog', () => {
 
   it('finds a license of several by each, and what is not known as unknown', () => {
     expect(factValues(feed('a', { license: 'MIT OR GPL-2.0-only' }), 'license')).toEqual(['MIT', 'GPL-2.0-only']);
+    expect(factValues(feed('a', { license: 'MIT AND BSD-3-Clause' }), 'license')).toEqual(['MIT', 'BSD-3-Clause']);
     expect(factValues(feed('a'), 'license')).toEqual(['unknown']);
     expect(factValues(feed('a'), 'languages')).toEqual([]);
+    expect(factValues(feed('a', { languages: ['de', 'fr'] }), 'languages')).toEqual(['de', 'fr']);
     expect(factValues(feed('a', { credential: 'x' }), 'account')).toEqual(['yes']);
   });
 });

@@ -294,7 +294,7 @@ func TestPfbCatalog(t *testing.T) {
 	}
 	const shipped = `"i18n":{"en":{"about":"English"},"pt-BR":{"about":"Português"}}`
 	b.core.Catalog = strings.Replace(group, "%s", "Newer", 1)
-	answers("?locale=pt-BR", 200, `"name":"Newer"`, `"i18n":{"pt-BR":{"about":"in pt-BR"}}`)
+	answers("?locale=pt-BR", 200, `"name":"Newer"`, `"ipv6":[]`, `"dnsbl":[]`, `"i18n":{"pt-BR":{"about":"in pt-BR"}}`)
 	answers("", 200, `"i18n":{"en":{"about":"in en"}}`)
 	b.core.Catalog = `{"ipv4":[]}` // of a form that is not known here
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)

@@ -1,7 +1,11 @@
 import { locale } from '../i18n';
 import type { PfbCatalogFeed } from '../pfbCatalog';
 
-// The search, the order and the filters of pfBlockerNG's catalog of feeds, as on pfSense (pfblockerng_feeds_catalog.js).
+// The search, the order and the filters of pfBlockerNG's catalog of feeds, as on pfSense: adapted, with changes, from
+// pfBlockerNG's pfblockerng_feeds_catalog.js, which is licensed under the Apache License, Version 2.0
+// (http://www.apache.org/licenses/LICENSE-2.0).
+// Copyright (c) 2015-2026 Rubicon Communications, LLC (Netgate)
+// Copyright (c) 2015-2024 BBcan177@gmail.com
 
 // holdsSimilar says whether text holds word, or with one mistake in it: a wrong, missing or extra letter, or two swapped ones.
 function holdsSimilar(text: string, word: string) {

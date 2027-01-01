@@ -6344,7 +6344,7 @@
   "pfb.feeds.updated.weeks.one": "Every week",
   "pfb.feeds.updated.weeks.other": "Every {count} weeks",
   "pfb.feeds.viewList": "View group {name}",
-  "pfb.feeds.warning": "Warning",
+  "pfb.feeds.warning": "Warning:",
   "pfb.feeds.what": "the feeds catalog",
   "pfb.feeds.yours": "Your feeds",
   "pfb.feeds.yoursFilter": "Filter your feeds",

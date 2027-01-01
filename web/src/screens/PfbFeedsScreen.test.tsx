@@ -29,10 +29,10 @@ const catalog = {
   ipv4: [
     { id: 'id-isc', name: 'Internet Storm Center', shortName: 'ISC_Block', categories: ['cat.ip.attackers'], website: 'https://isc.sans.edu/', source: 'https://isc.sans.edu/block.txt', every: '1h', method: 'honeypot', updateFrequency: 'PT1H', firstPublished: '2010-05', license: 'CC-BY-4.0', licenseUrl: 'https://isc.sans.edu/license', commercialUse: 'yes' },
     { id: 'id-gone', name: 'Gone', shortName: 'Gone', categories: ['cat.ip.attackers'], discontinued: true, source: 'https://gone.example/list.txt' },
-    { id: 'id-q', name: 'Q-Feeds - Malware', shortName: 'QFeeds_Malware_IP', categories: ['cat.ip.malware'], source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds', license: 'custom', commercialUse: 'no' },
+    { id: 'id-q', name: 'Q-Feeds - Malware', shortName: 'QFeeds_Malware_IP', categories: ['cat.ip.malware'], source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds', license: 'custom', commercialUse: 'no', method: 'curated', updateFrequency: 'PT30M', firstPublished: '2009', firstPublishedUrl: 'https://qfeeds.com/about' },
     { id: 'id-cins', name: 'CINS Army', shortName: 'CINS_army', categories: ['cat.ip.attackers', 'cat.ip.malware'], source: 'https://cinsscore.com/list/ci-badguys.txt', every: '1h', includedIn: ['id-isc'], firstPublished: '< 2010', updateFrequency: 'irregular', info: [{ text: { i18n: 'info.false' }, warning: true }, { text: { i18n: 'info.hourly' } }] },
     { id: 'id-honey', name: 'Project Honey Pot', shortName: 'HoneyPot_IPs', categories: ['cat.ip.attackers'], alternativeOf: 'id-cins', experimental: true, source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' },
-    { id: 'id-some', name: 'Somebody', shortName: 'Some', categories: ['cat.ip.allow'], permit: true, source: 'https://some.example/a.txt' },
+    { id: 'id-some', name: 'Somebody', shortName: 'Some', categories: ['cat.ip.allow'], permit: true, source: 'https://some.example/a.txt', method: 'compiled', updateFrequency: 'P1M' },
   ],
   ipv6: [], dnsbl: [],
   credentials: {
@@ -105,6 +105,10 @@ describe('PfbFeedsScreen', () => {
     const cells = (name: string) => [...rowOf(attackers, name).querySelectorAll('td')].slice(1, -1).map((td) => td.textContent);
     expect(cells('Internet Storm Center')).toEqual(['Honeypots', 'Every hour', '2010-05', 'CC-BY-4.0', 'Allowed', 'Mine']);
     expect(cells('CINS Army')).toEqual(['Unknown', 'Irregular', 'Before 2010', 'Unknown', 'Unknown', 'None']);
+    const malware = rowOf(screen.getByRole('table', { name: 'Feeds in Malware' }), 'Q-Feeds - Malware');
+    expect([...malware.querySelectorAll('td')].slice(1, -1).map((td) => td.textContent)).toEqual(['Curated by hand', 'Every 30 minutes', '2009', "Provider's own terms", 'Not allowed', 'None']);
+    expect(within(malware).getByRole('link', { name: '2009' })).toHaveAttribute('href', 'https://qfeeds.com/about');
+    expect(rowOf(await category('Allow lists'), 'Somebody')).toHaveTextContent(/Compiled.*Every month/);
     const row = within(rowOf(attackers, 'Internet Storm Center'));
     expect(row.getByRole('link', { name: 'Internet Storm Center' })).toHaveAttribute('href', 'https://isc.sans.edu/');
     expect(row.getByRole('link', { name: 'CC-BY-4.0' })).toHaveAttribute('href', 'https://isc.sans.edu/license');
@@ -143,7 +147,7 @@ describe('PfbFeedsScreen', () => {
     look('hnoey');
     expect(found()).toEqual([['Attackers', 'Project Honey Pot']]);
     expect(said).toHaveTextContent('No exact match. Similar names are shown. Showing 1 of 5 feeds');
-    // Without a letter there is nothing to look for.
+    // Without a letter or a digit there is nothing to look for.
     look(' - ');
     await waitFor(() => expect(found()).toEqual([]));
     expect(said).toHaveTextContent(/^5 feeds$/);
@@ -160,6 +164,9 @@ describe('PfbFeedsScreen', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Account' }), { target: { value: 'no' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'first' } });
     await waitFor(() => expect(found()[0]).toEqual(['Attackers', 'CINS Army', 'Internet Storm Center', 'Project Honey Pot']));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Account' }), { target: { value: '' } });
+    look('a');
+    await waitFor(() => expect(found()[1]).toEqual(['Malware', 'Q-Feeds - Malware', 'CINS Army']));
     expect(within(screen.getByRole('combobox', { name: 'License' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any', 'CC-BY-4.0', "Provider's own terms", 'Unknown']);
     // No feed here has a language, so there is nothing to choose.
     expect(screen.queryByRole('combobox', { name: 'Language' })).toBeNull();
@@ -382,6 +389,10 @@ describe('PfbFeedsScreen', () => {
     // Either name finds it.
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter your feeds' }), { target: { value: 'isc_block' } });
     expect(namesIn(table)).toEqual(['Internet Storm Center']);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter your feeds' }), { target: { value: 'storm center' } });
+    expect(namesIn(table)).toEqual(['Internet Storm Center']);
+    fireEvent.click(within(table).getByRole('button', { name: 'Edit Internet Storm Center' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Internet Storm Center' })).toBeInTheDocument();
   });
 
   it('offers only groups of the family that do not have the feed', async () => {
@@ -390,6 +401,19 @@ describe('PfbFeedsScreen', () => {
     fireEvent.click(within(await category('Attackers')).getByRole('button', { name: 'Add Internet Storm Center' }));
     await screen.findByRole('menu');
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers_2', 'AttackersDeny']);
+  });
+
+  it('opens a group from the row of a feed, and marks what is off', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'Off', enabled: false }, { ...isc, id: 'ipl_3', name: 'Without', entries: [{ kind: 'feed', ref: 'id-isc', enabled: false }] }) });
+    renderFeeds();
+    const attackers = await category('Attackers');
+    const row = rowOf(attackers, 'Internet Storm Center');
+    expect(row).toHaveTextContent('MineOffGroup offWithoutFeed off');
+    fireEvent.click(within(attackers).getByRole('button', { name: 'Add CINS Army' }));
+    await screen.findByRole('menu');
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers', 'MineDeny', 'OffGroup off', 'WithoutDeny']);
+    fireEvent.click(within(row).getByRole('button', { name: 'Open group Without' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Without' })).toBeInTheDocument();
   });
 
   it('deletes a feed that no group has, once asked', async () => {
@@ -426,6 +450,7 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(body).toMatchObject({ name: 'qfeeds', description: 'Q-Feeds', secrets: { api_token: { set: 's3cret' } } }));
     // The page reads the credentials again, and the feed can be added.
     await waitFor(() => expect(within(rowOf(screen.getByRole('table', { name: 'Feeds in Malware' }), 'Q-Feeds - Malware')).getByRole('button', { name: 'Add Q-Feeds - Malware' })).toBeEnabled());
+    expect(rowOf(screen.getByRole('table', { name: 'Feeds in Malware' }), 'Q-Feeds - Malware')).toHaveTextContent('Signs in to Q-Feeds with the credential set qfeeds');
   });
 
   it('adds a feed to a new group named for the category, in one save', async () => {
@@ -452,7 +477,10 @@ describe('PfbFeedsScreen', () => {
     const drawer = within(await screen.findByRole('dialog', { name: 'Edit Mine' }));
     const notice = drawer.getByRole('status', { name: 'Not saved yet' });
     expect(notice).toHaveTextContent('CINS Army was added to this group.');
-    expect(notice).toHaveTextContent('This group already has its entries, from Internet Storm Center.');
+    await waitFor(() => expect(notice).toHaveTextContent('This group already has its entries, from isc.'));
+    // Only what warns is said here.
+    expect(notice).toHaveTextContent('May block by mistake.');
+    expect(notice).not.toHaveTextContent('Updates each hour.');
     fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent.operations).toHaveLength(2));
     expect(sent.operations![0]).toMatchObject({ op: 'create', value: { id: 'id-cins' } });
@@ -489,6 +517,39 @@ describe('PfbFeedsScreen', () => {
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['To a new group: Attackers']);
     fireEvent.click(screen.getByRole('button', { name: 'About My_block' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Short name: My_block');
+    // It counts too where the catalog says that it includes another feed.
+    expect(rowOf(screen.getByRole('table', { name: 'Feeds in Attackers' }), 'CINS Army')).toHaveTextContent('Already included in Internet Storm Center, which you have');
+  });
+
+  it('takes a version of your own at another address for another list', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipFeeds': saved({ ...feed, id: 'copy', name: 'My_block', catalogFeed: 'id-isc', source: 'https://mirror.example/block.txt' }), '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, entries: has('copy') }) });
+    renderFeeds();
+    const attackers = await category('Attackers');
+    expect(screen.queryByRole('button', { name: 'About My_block' })).toBeNull();
+    expect(rowOf(attackers, 'CINS Army')).not.toHaveTextContent('Already included');
+    fireEvent.click(within(attackers).getByRole('button', { name: 'Add Internet Storm Center' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Mine/ }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Mine' })).toBeInTheDocument();
+  });
+
+  it('says of the group what is so now, also of a feed chosen in its editor', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, action: 'permit' }) });
+    renderFeeds();
+    fireEvent.click(within(await category('Attackers')).getByRole('button', { name: 'Add CINS Army' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Mine/ }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Edit Mine' }));
+    const notice = drawer.getByRole('status', { name: 'Not saved yet' });
+    expect(notice).toHaveTextContent('Check the action: this feed lists addresses to block');
+    await waitFor(() => expect(notice).toHaveTextContent('already has its entries'));
+    fireEvent.click(drawer.getByRole('radio', { name: 'Deny' }));
+    expect(notice).not.toHaveTextContent('Check the action');
+    fireEvent.click(drawer.getByRole('switch', { name: 'isc enabled' }));
+    expect(notice).not.toHaveTextContent('already has its entries');
+    fireEvent.click(drawer.getByRole('combobox', { name: 'Choose a feed' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Somebody' }));
+    expect(drawer.getByRole('status', { name: 'Somebody' })).toHaveTextContent('Check the action: this feed lists addresses to allow');
+    fireEvent.click(drawer.getByRole('button', { name: 'Remove CINS Army' }));
+    expect(notice).toHaveTextContent(/^Not saved yetReview the group, then save\.$/);
   });
 
   it('starts a new group of addresses to allow off, and says why', async () => {
