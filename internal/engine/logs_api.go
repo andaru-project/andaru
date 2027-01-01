@@ -123,7 +123,7 @@ type logEntry struct {
 
 // dnsEntry is a query that pfB-DNS answered or blocked, as Core's journal has it (eventlog.DNSJournal).
 type dnsEntry struct {
-	// Action is answer, fail when no server answered, block, alert for a lookalike name that is only reported, or allow for
+	// Action is answer, fail when no server gave an answer, block, alert for a lookalike name that is only reported, or allow for
 	// an answer to a name that a group would block.
 	Action string `json:"action"`
 	Name   string `json:"name,omitempty"`
@@ -145,8 +145,14 @@ type dnsEntry struct {
 // dnsFields are the journal's fields of a dnsEntry, for journalctl's --output-fields.
 const dnsFields = ",PFB_KIND,PFB_ACTION,PFB_REPLY_FROM,PFB_QNAME,PFB_QTYPE,PFB_CLIENT,PFB_ANSWER,PFB_GROUP,PFB_FEED,PFB_EVALUATED,PFB_POLICY,PFB_POLICY_RULE"
 
-// dnsOf is an entry's query, read with field; nil if it is about none.
-func dnsOf(field func(string) string) *dnsEntry {
+// dnsRefusals are Core's names of the codes that a server answers with when it does not resolve a name.
+var dnsRefusals = []string{"FormErr", "ServFail", "NotImp", "Refused"}
+
+// dnsOf is an entry's query, read with raw; nil if it is about none. Who asks chooses the name, so its fields are scrubbed
+// of the secret store's values as an entry's text is.
+func dnsOf(raw func(string) string) *dnsEntry {
+	known := redact.Known()
+	field := func(name string) string { return redact.Text(raw(name), known) }
 	e := &dnsEntry{Action: field("PFB_ACTION"), Name: field("PFB_QNAME"), Type: field("PFB_QTYPE"), Client: field("PFB_CLIENT"), Answer: field("PFB_ANSWER"),
 		Group: strings.TrimPrefix(field("PFB_GROUP"), "DNSBL_"), Feed: field("PFB_FEED"), Entry: field("PFB_EVALUATED"), Policy: field("PFB_POLICY")}
 	switch field("PFB_KIND") {
@@ -156,11 +162,14 @@ func dnsOf(field func(string) string) *dnsEntry {
 	default:
 		return nil
 	}
+	if e.Group != "" {
+		e.AllowedBy = field("PFB_POLICY_RULE")
+	}
 	switch {
-	case field("PFB_REPLY_FROM") == "servfail":
+	case field("PFB_REPLY_FROM") == "servfail" || slices.Contains(dnsRefusals, e.Answer):
 		e.Action = "fail"
 	case e.Group != "":
-		e.Action, e.AllowedBy = "allow", field("PFB_POLICY_RULE")
+		e.Action = "allow"
 	default:
 		e.Action = "answer"
 	}

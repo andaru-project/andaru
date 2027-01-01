@@ -2485,6 +2485,7 @@ export interface CatalogArgs {
   "logs.dns.noAaaa": Record<never, never>;
   "logs.dns.nothing": Record<never, never>;
   "logs.dns.policy": { name: string | number };
+  "logs.dns.regex": Record<never, never>;
   "logs.dns.reported": Record<never, never>;
   "logs.dns.root": Record<never, never>;
   "logs.dns.saved": Record<never, never>;

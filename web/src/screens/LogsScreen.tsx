@@ -76,6 +76,7 @@ function useSavedNames(api: ApiClient, source: 'firewall' | 'dns' | undefined, o
     const snapshot = await api.config();
     const { rules = [], nat, pfblockerng } = snapshot.value;
     return {
+      source,
       interfaces: source === 'firewall' ? namesByInterface(snapshot, await api.previewNetwork(snapshot.savedVersion)) : noNames,
       loggedFeeds: source === 'firewall' ? pfblockerng?.ipFeeds : pfblockerng?.dnsFeeds?.map((feed) => ({ ...feed, family: 'dns' as const })),
       dnsGroups: new Set(pfblockerng?.dnsLists?.map((list) => list.name)),
@@ -87,7 +88,9 @@ function useSavedNames(api: ApiClient, source: 'firewall' | 'dns' | undefined, o
       ]),
     };
   }, [api, source]);
-  const names = useResource(load, onSessionLost).data;
+  const read = useResource(load, onSessionLost).data;
+  // Those of the other log stay until this one's are read.
+  const names = read?.source === source ? read : undefined;
   const feeds = useFeedNames(api, names?.loggedFeeds, onSessionLost);
   return names && { ...names, feeds };
 }

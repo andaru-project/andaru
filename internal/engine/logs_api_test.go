@@ -203,6 +203,10 @@ func TestLogsDNSFields(t *testing.T) {
 			`{"action":"allow","name":"www.example","client":"192.0.2.10","answer":"203.0.113.5","group":"Ads","feed":"Easy","entry":"www.example","allowedBy":".example"}`},
 		"no answer from the servers": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"servfail","PFB_QTYPE":"A","PFB_QNAME":"www.example","PFB_CLIENT":"192.0.2.10"`,
 			`{"action":"fail","name":"www.example","type":"A","client":"192.0.2.10"}`},
+		"a server's refusal, also to the firewall's own query": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"resolver","PFB_QNAME":"www.example","PFB_CLIENT":"127.0.0.1","PFB_ANSWER":"ServFail"`,
+			`{"action":"fail","name":"www.example","client":"127.0.0.1","answer":"ServFail"}`},
+		"no answer for a name that is allowed": {`,"PFB_KIND":"dns_reply","PFB_REPLY_FROM":"servfail","PFB_QNAME":"www.example","PFB_POLICY_RULE":".example","PFB_FEED":"Easy","PFB_GROUP":"DNSBL_Ads"`,
+			`{"action":"fail","name":"www.example","group":"Ads","feed":"Easy","allowedBy":".example"}`},
 		"an entry of Unbound": {``, `null`},
 		"a packet":            {`,"PFB_KIND":"firewall","PFB_ACTION":"block","PFB_FEED":"ET_Block_v4"`, `null`},
 	} {
@@ -218,6 +222,20 @@ func TestLogsDNSFields(t *testing.T) {
 				t.Errorf("a DNS query is a packet: %+v", entries[0].Firewall)
 			}
 		})
+	}
+}
+
+// A secret of the store in a query is hidden in the fields as in the text.
+func TestLogsDNSFieldsScrubbed(t *testing.T) {
+	const hidden = "hooks-3f9a1c77d2.example"
+	redact.Learn([]secret.SecretValue{hidden})
+	t.Cleanup(func() { redact.Learn(nil) })
+	entries, _, err := parseJournalJSON(strings.NewReader(`{"__CURSOR":"c","__REALTIME_TIMESTAMP":"1796319859865578","MESSAGE":"Answered `+hidden+`","PFB_KIND":"dns_reply","PFB_QNAME":"`+hidden+`","PFB_ANSWER":"`+hidden+`","PFB_EVALUATED":"`+hidden+`","PFB_GROUP":"DNSBL_Ads","PFB_POLICY_RULE":"`+hidden+`"}`+"\n"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := json.Marshal(entries); err != nil || strings.Contains(string(got), hidden) || !strings.Contains(string(got), `"group":"Ads"`) {
+		t.Errorf("%v %s", err, got)
 	}
 }
 
