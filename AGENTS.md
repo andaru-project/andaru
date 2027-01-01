@@ -54,20 +54,25 @@ it when that is green. So a moved `main` needs no rebase; a conflict does.
 - **To take it out,** before you push to it, for example: "Remove from queue" on its page, or
   `gh api graphql -f query='mutation{dequeuePullRequest(input:{id:"<node ID>"}){clientMutationId}}'`.
   Only waiting, so not queued yet: `gh pr merge N --disable-auto`.
-- **Never pass `--admin`, never push to `main`** (owner, 2026-12-31). GitHub allows both to the owner's account, which
-  agents use, but the right is the owner's alone: no agent lands past the queue, the check or an open review thread.
-  Exception: the coordinator, for one pull request, on the owner's word.
+- **Release branches** ([#1101](https://github.com/andaru-project/andaru/issues/1101)): a version X.Y is tested and
+  released from `release/X.Y`, which the owner cuts from `main`; development goes on in `main`. A fix goes to `main`
+  first. Once it has landed, run `git cherry-pick -x <its commit on main>` on a branch from `origin/release/X.Y` and open
+  a pull request to `release/X.Y`. What only that branch needs, such as a pin, goes there alone. That branch has no merge
+  queue: rebase the pull request on it first, then merge with the same command, which takes the SHA after the rebase,
+  once CI is green and every thread is resolved.
+- **Never pass `--admin`, never push to `main` or `release/*`** (owner, 2026-12-31). GitHub allows both to the owner's
+  account, which agents use, but the right is the owner's alone: no agent lands past the queue, the check or an open
+  review thread. Exception: the coordinator, for one pull request, on the owner's word.
 - **At the start of a session,** switch on the Git hooks of the clone, once for all its worktrees. `.githooks/pre-push`
-  refuses an agent's push to `main`:
+  refuses an agent's push to `main` and `release/*`:
   `git config core.hooksPath "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.githooks"`
 
 ## Release notes
 
 A pull request that changes what a user has to do before an update, or notices after it, adds that to "Next release" in
 `RELEASE-NOTES.md`, in plain sentences for users, and creates the section when the last release took it.
-After a rebase, and once the queue has merged it, check that the note is still there, not in the section of a version
-already released. What only exists
-since the last release has no note when it changes again.
+After a rebase or a cherry-pick, and once it is merged, check that the note is still under "Next release", not in the
+section of a version. What only exists since the last release has no note when it changes again.
 
 ## Localization
 
