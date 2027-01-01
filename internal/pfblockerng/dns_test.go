@@ -281,6 +281,12 @@ func TestDNSSettingsThatBlock(t *testing.T) {
 			t.Errorf("%s: %v %v", fields, s, err)
 		}
 	}
+	s := read(t)
+	s.DNSSettings.IDN, s.DNSSettings.YouTube = "confusable", "moderate"
+	doc := s.document(func(string) string { return "" }, DNSForward)
+	if doc["dns"]["idnMode"] != "confusable" || doc["policy/dnsbl"]["safeSearchYoutube"] != "Moderate" {
+		t.Errorf("%v %v", doc["dns"]["idnMode"], doc["policy/dnsbl"]["safeSearchYoutube"])
+	}
 }
 
 // settingsDeclaration has each DNS setting that blocks by itself, no list, and each other one away from Core's default.
@@ -294,6 +300,7 @@ func TestDNSSettingsDocument(t *testing.T) {
 	if err != nil || s == nil {
 		t.Fatal("settings that block by themselves need no list", err)
 	}
+	s.DNSSettings.Top1M = true
 	s.DNSLists = []DNSList{{Name: "Own", Response: "nodata", Top1M: true}, {Name: "As_set"}}
 	doc := s.document(func(string) string { return "" }, DNSForward)
 	tlds := func(names ...string) []any { return items("tld", names) }
@@ -301,7 +308,7 @@ func TestDNSSettingsDocument(t *testing.T) {
 		"dns": {"tldWildcard": true, "pslIncludePrivate": false, "pslAllowPrivate": true, "pslFeedPrivatePolicy": "ignore", "pslFeedIcannPolicy": "apex",
 			"idnMode": "on", "idnBlockMalicious": false, "idnEscalateSuspicious": true, "cnameValidation": true, "regexCap": true},
 		"policy/dnsbl": {"enabled": true, "blockResponse": "nxdomain", "tldExclusions": items("domain", []string{"co.example"}), "tldAllow": true,
-			"tldAllowGtld": tlds("arpa", "com", "lan", "org"), "top1m": false, "top1mCount": 50, "top1mInclusions": tlds("net"),
+			"tldAllowGtld": tlds("arpa", "com", "lan", "org"), "top1m": true, "top1mCount": 50, "top1mInclusions": tlds("net"),
 			"safeSearch": true, "safeSearchYoutube": "Strict", "safeSearchDoh": true, "safeSearchDohList": items("host", []string{"."})},
 		"ingest": {"dnsblParseMode": "lenient"},
 		"extras": {"top1mProvider": "majestic"},

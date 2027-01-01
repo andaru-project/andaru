@@ -30,7 +30,7 @@ const (
 
 // Why there is no Update now, besides pfblockerng.Conflict while one runs.
 var (
-	errPfbOff     = errors.New("no group is on")
+	errPfbOff     = errors.New("no group, and no DNS setting that blocks by itself, is on")
 	errPfbPending = errors.New("an apply waits for its confirmation")
 )
 
