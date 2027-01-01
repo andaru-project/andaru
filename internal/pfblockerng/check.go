@@ -203,6 +203,13 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	for _, own := range s.Scripts {
 		names = append(names, own.Name)
 	}
+	// Core's check knows pfBlockerNG's own scripts of the image only, and Core may use a newer catalog, whose feeds have others. One that
+	// Core lacks fails in its feed's Update, which says so.
+	for _, f := range s.feeds() {
+		if strings.HasPrefix(f.Script, "ip_pre_pfB_") || strings.HasPrefix(f.Script, "dnsbl_pre_pfB_") {
+			names = append(names, f.Script)
+		}
+	}
 	raw, err := c.judge(ctx, document, inForce, names)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 && inForce != "{}" {
 		// Core may no longer read what an older one placed. Then the whole document is judged as new.

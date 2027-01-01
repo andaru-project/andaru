@@ -586,6 +586,7 @@ export interface CatalogArgs {
   "audit.action.login.success": Record<never, never>;
   "audit.action.password.changed": Record<never, never>;
   "audit.action.permission.denied": Record<never, never>;
+  "audit.action.pfblockerng.catalog_accepted": Record<never, never>;
   "audit.action.pfblockerng.locked": Record<never, never>;
   "audit.action.pfblockerng.unlocked": Record<never, never>;
   "audit.action.pfblockerng.update": Record<never, never>;

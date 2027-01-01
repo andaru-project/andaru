@@ -17,6 +17,9 @@ import (
 // Categories are those of Catalog, as a bundle of feeds has them too.
 const Categories = `{"ip":[{"id":"cat.ip.malware","label":{"i18n":"about"},"description":{"i18n":"about"}}],"dnsbl":[{"id":"cat.dnsbl.ads","label":{"i18n":"about"},"description":{"i18n":"about"}}]}`
 
+// catalogInUse is the version of Core.Catalog.
+const catalogInUse = "v2026-12-23.2.1115aa8"
+
 // Core answers as pfBlockerNG's Core does. Its fields are under Mu.
 type Core struct {
 	Socket string
@@ -44,6 +47,8 @@ type Core struct {
 	Resources  map[string]Resource
 	// Catalog is the catalog of known feeds, whose one text, "about", names the locale it was asked in; "" is none.
 	Catalog string
+	// Waiting is the version of a newer catalog, which Core uses once it is accepted.
+	Waiting string
 	// DNSChanges are the changes of its settings that pfB-DNS was told of, each of which it follows at once.
 	DNSChanges int
 	// Listen are the addresses that pfB-DNS serves on, beside loopback.
@@ -106,9 +111,9 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
 	var p struct {
-		RequestID, Trigger, Scope, ForceDownload, Name, Content, ID, Generation, Locale string
-		Unlocks                                                                         []map[string]any
-		Resources                                                                       map[string]any
+		RequestID, Trigger, Scope, ForceDownload, Name, Content, ID, Generation, Locale, Version string
+		Unlocks                                                                                  []map[string]any
+		Resources                                                                                map[string]any
 	}
 	raw, _ := io.ReadAll(r.Body)
 	refuse := func(code string) {
@@ -132,7 +137,7 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch method {
-	case "StartUpdate", "SaveListScript", "DeleteListScript", "SetTemporaryIPUnlocks":
+	case "StartUpdate", "SaveListScript", "DeleteListScript", "SetTemporaryIPUnlocks", "AcceptFeedCatalog":
 		if p.RequestID == "" {
 			refuse("invalid_argument")
 			return
@@ -165,7 +170,22 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			refuse("unavailable")
 			return
 		}
-		answer = map[string]any{"version": "v2026-12-23.2.1115aa8", "catalog": json.RawMessage(c.Catalog), "categories": json.RawMessage(Categories), "texts": map[string]string{"about": "in " + p.Locale}}
+		shown := map[string]any{"version": catalogInUse, "catalog": json.RawMessage(c.Catalog), "categories": json.RawMessage(Categories), "texts": map[string]string{"about": "in " + p.Locale}}
+		if c.Waiting != "" { // else it is absent
+			shown["waiting"] = c.Waiting
+		}
+		answer = shown
+	case "AcceptFeedCatalog":
+		if p.Version == catalogInUse { // which the real one takes too
+			answer = map[string]string{"version": p.Version}
+			break
+		}
+		if p.Version == "" || p.Version != c.Waiting {
+			refuse("conflict")
+			return
+		}
+		c.Calls, c.Waiting = append(c.Calls, "accept "+p.Version), ""
+		answer = map[string]string{"version": p.Version}
 	case "GetUpdateFailures":
 		answer = map[string]any{"failures": c.Failures}
 	case "StartUpdate":

@@ -21,6 +21,7 @@ import (
 const BundleFile = "/usr/lib/pfblockerng/share/feeds.bundle"
 
 type bundle struct {
+	Version    string
 	Catalog    json.RawMessage
 	Categories catalogCategories
 	Scripts    map[string]string            // by file name
@@ -43,6 +44,10 @@ func readBundle(path string) (b bundle, err error) {
 // Catalog is pfBlockerNG's catalog of known feeds, reduced to what the Feeds page shows: the feeds of each kind by what
 // they block, and the credentials that some need. Its groups are not there: a group is the user's own.
 type Catalog struct {
+	// Version is that of its bundle, and Newer that of one which Core has and uses once it is accepted (Client.AcceptCatalog).
+	Version string `json:"version"`
+	Newer   string `json:"waiting,omitempty"`
+
 	Categories  catalogCategories             `json:"categories"`
 	IPv4        []CatalogFeed                 `json:"ipv4"`
 	IPv6        []CatalogFeed                 `json:"ipv6"`
@@ -235,7 +240,11 @@ func ReadCatalog(path string) (*Catalog, error) {
 	for locale, t := range b.Texts {
 		texts[strings.ReplaceAll(locale, "_", "-")] = t
 	}
-	return newCatalog(b.Catalog, b.Categories, texts)
+	c, err := newCatalog(b.Catalog, b.Categories, texts)
+	if err == nil {
+		c.Version = b.Version
+	}
+	return c, err
 }
 
 // newCatalog reads a catalog of pfBlockerNG's, whose texts are texts, by locale. One of another form fails as a whole, in

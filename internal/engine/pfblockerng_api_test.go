@@ -344,12 +344,19 @@ func TestPfbCatalog(t *testing.T) {
 	const shipped = `"i18n":{"en":{"about":"English"},"pt-BR":{"about":"Português"}}`
 	b.core.Catalog = strings.Replace(group, "%s", "Newer", 1)
 	answers("?locale=pt-BR", 200, `"name":"Newer"`, `"ipv6":[]`, `"dnsbl":[]`, `"i18n":{"pt-BR":{"about":"in pt-BR"}}`)
-	answers("", 200, `"i18n":{"en":{"about":"in en"}}`)
+	answers("", 200, `{"version":"v2026-12-23.2.1115aa8","categories"`, `"i18n":{"en":{"about":"in en"}}`)
+	b.core.Waiting = "v2026-12-31.3.a1f89cb"
+	answers("", 200, `{"version":"v2026-12-23.2.1115aa8","waiting":"v2026-12-31.3.a1f89cb","categories"`)
 	b.core.Catalog = `{"ipv4":[]}` // of a form that is not known here
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
 	b.core.Catalog = ""
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
-	b.core.Called = func(method string) { t.Errorf("%s: no list is on", method) }
+	// Core runs without a list too, for DNS or CrowdSec, and may have a newer catalog then.
+	b.core.Catalog = strings.Replace(group, "%s", "Newer", 1)
+	for _, b.set = range []pfblockerng.FileState{{ServesDNS: true}, {CrowdSec: true}} {
+		answers("", 200, `"name":"Newer"`)
+	}
+	b.core.Called = func(method string) { t.Errorf("%s: nothing is on", method) }
 	b.set = pfblockerng.FileState{}
 	answers("?locale=pt-BR", 200, `"name":"Shipped"`, shipped)
 	for _, query := range []string{"?locale=", "?locale=en&locale=de", "?locale=en&x=1", "?x=1", "?locale=e%22n"} {
@@ -364,9 +371,76 @@ func TestPfbCatalog(t *testing.T) {
 	}
 	answers("", 503, `"api.pfblockerng.catalogUnavailable"`)
 	w := httptest.NewRecorder()
-	a.ServeHTTP(w, httptest.NewRequest(http.MethodPost, pfbCatalogPath, nil))
+	a.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, pfbCatalogPath, nil))
 	if w.Code != 405 {
-		t.Fatalf("post: %d", w.Code)
+		t.Fatalf("delete: %d", w.Code)
+	}
+}
+
+// A newer catalog is used once its version is named, which is audited with it.
+func TestPfbCatalogAccepted(t *testing.T) {
+	var audits *audit.Store
+	if os.Geteuid() == 0 { // the store requires root
+		stateDir := filepath.Join(t.TempDir(), "state")
+		err := os.Mkdir(stateDir, 0o700)
+		if err == nil {
+			audits, err = audit.Open(t.Context(), stateDir)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer audits.Close()
+	}
+	b := newPfbBench(t)
+	b.core.Waiting = "v2026-12-31.3.a1f89cb"
+	a := &pfbAPI{updates: b.pfbUpdates, audits: audits}
+	ctx, leave := context.WithCancel(t.Context())
+	accept := func(path, body string, status int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequestWithContext(ctx, http.MethodPost, path, strings.NewReader(body)), authz.ConfigurationApply))
+		if w.Code != status || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s, want %d %s", body, w.Code, w.Body, status, want)
+		}
+	}
+	for _, body := range []string{"", "{}", `{"version":""}`, `{"version":"v1 2"}`, `{"version":"v2026-12-31.3.a1f89cb","x":1}`} {
+		accept(pfbCatalogPath, body, 400, `"api.pfblockerng.catalogInvalid"`)
+	}
+	accept(pfbCatalogPath+"?locale=en", `{"version":"v2026-12-31.3.a1f89cb"}`, 400, "INVALID_REQUEST")
+	accept(pfbCatalogPath, `{"version":"v2026-12-30.1.0000000"}`, 409, "CATALOG_NOT_WAITING")
+	accept(pfbCatalogPath, `{"version":"v2026-12-31.3.a1f89cb"}`, 200, `{"version":"v2026-12-31.3.a1f89cb"}`)
+	if got := b.core.Took(); got != "accept v2026-12-31.3.a1f89cb" {
+		t.Fatalf("Core took %q", got)
+	}
+	accept(pfbCatalogPath, `{"version":"v2026-12-23.2.1115aa8"}`, 200, `{"version":"v2026-12-23.2.1115aa8"}`) // in use already
+	b.core.Refuse["AcceptFeedCatalog"] = "internal"                                                           // it may be in use all the same
+	accept(pfbCatalogPath, `{"version":"v2026-12-31.3.a1f89cb"}`, 503, "PFBLOCKERNG_UNAVAILABLE")
+	delete(b.core.Refuse, "AcceptFeedCatalog")
+	b.core.Waiting = "v2027-01-01.1.0000000"
+	b.core.Called = func(string) { leave() } // the client is gone before Core answers
+	accept(pfbCatalogPath, `{"version":"v2027-01-01.1.0000000"}`, 200, `{"version":"v2027-01-01.1.0000000"}`)
+	ctx = t.Context()
+	b.core.Stop()
+	accept(pfbCatalogPath, `{"version":"v2026-12-31.3.a1f89cb"}`, 503, "PFBLOCKERNG_UNAVAILABLE")
+	if audits == nil {
+		return
+	}
+	events, err := audits.ListEvents(t.Context(), 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		if e.Result != audit.ResultPending {
+			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
+		}
+	}
+	if want := []string{"pfblockerng.catalog_accepted v2026-12-30.1.0000000 failure", "pfblockerng.catalog_accepted v2026-12-31.3.a1f89cb success",
+		"pfblockerng.catalog_accepted v2026-12-23.2.1115aa8 success",
+		"pfblockerng.catalog_accepted v2026-12-31.3.a1f89cb unavailable",
+		"pfblockerng.catalog_accepted v2027-01-01.1.0000000 success",
+		"pfblockerng.catalog_accepted v2026-12-31.3.a1f89cb unavailable"}; !slices.Equal(got, want) {
+		t.Fatalf("audited %q, want %q", got, want)
 	}
 }
 

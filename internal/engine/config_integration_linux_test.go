@@ -198,7 +198,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/config/vpn/openvpn": {"get", "head", "post"}, "/api/v1/config/vpn/openvpn/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/status/vpn/openvpn": {"get", "head"}, "/api/v1/vpn/openvpn/{id}/client-profile": {"post"}, "/api/v1/vpn/openvpn/import-profile": {"post"}, "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect": {"post"},
 		"/api/v1/config/ddns": {"get", "head", "post"}, "/api/v1/config/ddns/{id}": {"get", "head", "put", "delete"},
-		"/api/v1/pfblockerng/status": {"get", "head"}, "/api/v1/pfblockerng/update": {"post"}, "/api/v1/pfblockerng/catalog": {"get", "head"}, "/api/v1/pfblockerng/countries": {"get", "head"},
+		"/api/v1/pfblockerng/status": {"get", "head"}, "/api/v1/pfblockerng/update": {"post"}, "/api/v1/pfblockerng/catalog": {"get", "head", "post"}, "/api/v1/pfblockerng/countries": {"get", "head"},
 		"/api/v1/pfblockerng/unlocks": {"get", "head", "post"}, "/api/v1/pfblockerng/unlocks/{address}": {"delete"}, "/api/v1/pfblockerng/addresses/{address}": {"get", "head"},
 		"/api/v1/status/ddns": {"get", "head"}, "/api/v1/ddns/{id}/update": {"post"},
 		"/api/v1/config/pfblockerng/ipFeeds": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipFeeds/{id}": {"get", "head", "put", "delete"},

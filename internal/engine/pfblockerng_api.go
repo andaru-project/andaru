@@ -22,6 +22,8 @@ const (
 	pfbPending            msg.Key = "api.pfblockerng.pending"
 	pfbRuns               msg.Key = "api.pfblockerng.runs"
 	pfbStatusUnavailable  msg.Key = "api.pfblockerng.statusUnavailable"
+	pfbCatalogInvalid     msg.Key = "api.pfblockerng.catalogInvalid"
+	pfbCatalogNotWaiting  msg.Key = "api.pfblockerng.catalogNotWaiting"
 	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
 	pfbCountriesUnread    msg.Key = "api.pfblockerng.countriesUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
@@ -31,7 +33,7 @@ const (
 const (
 	pfbStatusPath = "/api/v1/pfblockerng/status"
 	pfbUpdatePath = "/api/v1/pfblockerng/update"
-	// pfbCatalogPath serves the catalog of known feeds (pfbAPI.feeds).
+	// pfbCatalogPath serves the catalog of known feeds (pfbAPI.feeds), and takes the version of a newer one to use.
 	pfbCatalogPath = "/api/v1/pfblockerng/catalog"
 	// pfbCountriesPath serves the countries that a list can hold (pfblockerng.ReadCountries).
 	pfbCountriesPath = "/api/v1/pfblockerng/countries"
@@ -256,7 +258,7 @@ type pfbAPI struct {
 }
 
 func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != pfbCatalogPath && !noQuery(w, r) {
+	if (r.URL.Path != pfbCatalogPath || r.Method == http.MethodPost) && !noQuery(w, r) {
 		return
 	}
 	switch r.URL.Path {
@@ -283,8 +285,12 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case pfbUnlocksPath:
 		a.unlocks(w, r)
 	case pfbCatalogPath:
+		if r.Method == http.MethodPost {
+			a.acceptCatalog(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			methodNotAllowed(w, r, "GET, HEAD")
+			methodNotAllowed(w, r, "GET, HEAD, POST")
 			return
 		}
 		locale := "en"
@@ -328,10 +334,10 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 var localeTag = regexp.MustCompile(`^[A-Za-z0-9-]{1,35}$`)
 
 // feeds is the catalog of known feeds: the one that Core uses, which may be newer than the image's, with its texts in
-// locale. Without a list that is on Core may not run, and the image's is read, whose texts are there in every locale. The
+// locale. While Core does not run, the image's is read, whose texts are there in every locale. The
 // page asks when it opens and on Refresh.
 func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog, error) {
-	if file, err := a.updates.file(); err == nil && file.Lists {
+	if file, err := a.updates.file(); err == nil && (file.Lists || file.ServesDNS || file.CrowdSec) {
 		ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 		defer cancel()
 		catalog, err := a.updates.core.Catalog(ctx, locale)
@@ -341,6 +347,50 @@ func (a *pfbAPI) feeds(ctx context.Context, locale string) (*pfblockerng.Catalog
 		slog.WarnContext(ctx, "pfBlockerNG's Core gave no catalog of feeds, so the image's is shown", "error", err)
 	}
 	return pfblockerng.ReadCatalog(a.bundle)
+}
+
+// catalogVersion is the form of a catalog's version, such as v2026-12-23.2.1115aa8.
+var catalogVersion = regexp.MustCompile(`^v[0-9A-Za-z.-]{1,63}$`)
+
+// acceptCatalog has Core use the newer catalog that waits. It names its version, so that nobody takes one that came after the one they were shown.
+func (a *pfbAPI) acceptCatalog(w http.ResponseWriter, r *http.Request) {
+	var asked struct {
+		Version string `json:"version"`
+	}
+	raw, err := readRequestBody(w, r, 1<<10)
+	if err != nil || !strictJSON(raw, &asked, "version") || !catalogVersion.MatchString(asked.Version) {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(pfbCatalogInvalid))
+		return
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionPfBlockerNGCatalog, asked.Version)
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
+		return
+	}
+	// A client that leaves does not end the change, which Core may have by then.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pfbStepLimit)
+	defer cancel()
+	if err = a.updates.core.AcceptCatalog(ctx, asked.Version); err == nil {
+		finish(audit.ResultSuccess)
+		writeJSON(w, r, http.StatusOK, map[string]string{"version": asked.Version})
+		return
+	}
+	result := audit.ResultUnavailable // whether Core did it is not known
+	if errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.InvalidArgument) {
+		result = audit.ResultFailure
+	}
+	finish(result)
+	if errors.Is(err, pfblockerng.Conflict) {
+		writeMessage(w, r, http.StatusConflict, "CATALOG_NOT_WAITING", msg.New(pfbCatalogNotWaiting).With(map[string]any{"version": asked.Version}))
+		return
+	}
+	slog.ErrorContext(r.Context(), "have pfBlockerNG use its newer catalog of feeds", "error", err)
+	writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))
 }
 
 // pfbForce is what an Update does besides following the settings, as Core names it: nothing when the request does not say.
